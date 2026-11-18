@@ -7264,7 +7264,8 @@ the first angle is a step after the model and not another arm:
     on noise alone, and the masks are not the cause (the inpainted pixels are 3 to 7 % of a dense cell). A finder for
     the truth plates of crowded fields, separate from `Image.FindStarsAsync` (the owner, 2026-11-18), is #2203.
   - **#2203 step 1, 2026-11-18: a lower threshold alone is not the answer.** `dataset starless-plates
-    --detection-sigma` (branch `feat/crowded-plate-finder`) built the SMC, M42 and held-out Tarantula plates at 5, 4
+    --detection-sigma` (on the branch `feat/crowded-plate-finder` then, on main since the PR "dataset starless-plates
+    --detection-sigma") built the SMC, M42 and held-out Tarantula plates at 5, 4
     and 3.5 sigma (`threshold_cmp.py`; the Tarantula's plate is a diagnosis, never a training plate); the 5 sigma build
     reproduces the stored SMC plate to the star. **SMC, the five densest cells:** stars subtracted 2,920 / 3,993 /
     4,890, maxima left at 5 sigma 564 / 166 / 116 and at 4 sigma 1,269 / 612 / 270, but the structure only 3.21 / 3.01

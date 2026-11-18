@@ -131,6 +131,29 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         }
     }
 
+    // #2203: dataset starless-plates --detection-sigma. A run given the finder's threshold builds its plates with it and says
+    // so in its provenance line, so a store built with another threshold is never read as the default one.
+    [Fact]
+    public async Task ARunGivenAnotherThresholdBuildsWithItAndRecordsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var masterPath = Path.Combine(_root, "master.fits");
+        Directory.CreateDirectory(_root);
+        var master = SyntheticMaster(seed: 1);
+        master.WriteToFitsFile(masterPath);
+        master.Release();
+        var outRoot = Path.Combine(_root, "out");
+        var plate = StarlessPlateOptions.Default with { DetectionSigma = 8f };
+
+        (await DatasetStarlessReport.RunAsync(new DatasetStarlessReport.RunOptions([masterPath], outRoot, ProbeHoles: 0, Plate: plate), cancellationToken: ct))
+            .Measured.ShouldBe(1);
+
+        var line = (await File.ReadAllLinesAsync(Path.Combine(outRoot, "stats", DatasetStarlessReport.ProvenanceFileName), ct)).ShouldHaveSingleItem();
+        var record = JsonSerializer.Deserialize(line, DatasetStarlessJsonContext.Default.StarlessRunProvenance).ShouldNotBeNull();
+        record.Builder.ShouldBe(plate);
+        record.Builder.DetectionSigma.ShouldBe(8f);
+    }
+
     /// <summary>A small mono master: a flat sky, white noise and a scatter of round Moffat stars.</summary>
     private static Image SyntheticMaster(int seed)
     {
