@@ -1,5 +1,6 @@
 using Shouldly;
 using TianWen.Lib.Imaging.Workbench;
+using Xunit;
 
 namespace TianWen.Lib.Tests;
 
