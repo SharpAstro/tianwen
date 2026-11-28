@@ -11794,7 +11794,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
         ring -0.26. R4k's targets, by the same measure, read core +0.20, ring +0.13, halo +0.10. This is a mean,
         in which holes and residue can cancel; the dig count above bounds single holes (it counts only pixels
         under the target's median), and the screen above (336 peaks of 933,340 still standing) bounds single
-        residues.
+        bright residues (it counts only peaks the input held 8 noise or more over their surroundings).
       - **A known cost, put to the owner and not yet accepted when this was written:** where the teacher keeps a
         bright star's diffraction spikes or the specks at a centre, R5 is taught to keep them, with no mask to
         hide them. StarXTerminator removes spikes, so the scoring may show it; how many training cells hold
