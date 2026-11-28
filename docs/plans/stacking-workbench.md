@@ -651,9 +651,12 @@ so this runs again", "Not made yet", "Refused: why") with the runner's message f
 checkbox is beside the title and never cut; there is no Settings heading; Gives lists each result with its state; Served by and a
 subtle Command line follow. The frame group panel has the group's detail line with the sensor temperature, a File | Kind | Grade
 header, names without their common prefix (the whole name on hover) and the mockup's footer sentence. The tree nests as the
-mockups do (a master's steps one in, Denoise under the split) and draws steps only (no Source row); Gradient and Remove stars say the mockup's sentence word for word; Crop, Deblur, Stack, Comet stack and Plate solve say the mockup's
-sentence with a true clause added for what the operation also does; Denoise and Add stars are worded for the operation on any
-image, not for the workflow's step, so the mockup's "starless plate" and "Stars are never denoised" are left out. White balance is
+mockups do (a master's steps one in, Denoise under the split) and draws steps only (no Source row); Gradient and Remove stars say the mockup's sentence word for word; Crop (", or cuts to a rectangle stated by hand"), Deblur (the
+blur of the telescope and the seeing), Stack ("with their calibration frames", "for each group"), Comet stack ("the comet's track"
+for the mockup's "the 10P track", "and the stars are trailed") and Plate solve ("and records it; the pixels are not changed") say the
+mockup's sentence with a true clause added or a comet's name made general; Denoise ("in the image while it keeps the detail") and
+Add stars ("onto the starless plate", not the "denoised" one) are worded for the operation on any image, not for the workflow's
+step, so the mockup's "starless plate" and "Stars are never denoised" are left out. `WorkbenchRegistrationTests` pins each sentence. White balance is
 titled "White balance (SPCC)", and every workflow card that fits starts with "Fits" (`workbench workflows` no longer says it
 twice). Not taken: the mockup's setting words for Remove stars ("Protect star cores: keeps saturated cores out of the starless
 plate"), which describe the opposite of what `protectCores` does (it keeps a galaxy's bright core out of the star layer); the
