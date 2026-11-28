@@ -240,7 +240,8 @@ public sealed partial class WorkbenchActions
     // The group's detail line as the Import page words it (the detection's own), with the sensor temperature the files share when they share one.
     private static string DetailOf(DetectedCapture detected, ImmutableArray<DetectedFile> files, DetectedGroupKind[] kinds)
     {
-        var detail = detected.Groups.FirstOrDefault(g => kinds.Contains(g.Kind) && g.Detail.Length > 0)?.Detail ?? string.Empty;
+        // A panel that merges several groups (the lights) says each distinct detail once, so no group is described by another's line.
+        var detail = string.Join("; ", detected.Groups.Where(g => kinds.Contains(g.Kind) && g.Detail.Length > 0).Select(static g => g.Detail).Distinct());
         var temperatures = files.Select(static f => f.SensorTemperatureC).Where(static t => float.IsFinite(t)).Distinct().Take(2).ToList();
         if (temperatures.Count == 1 && !detail.Contains('°'))
         {

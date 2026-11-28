@@ -183,30 +183,41 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     }
 
     // Top left what the canvas shows ("Output of Remove stars (stale)", "Light · 60 s · −5 °C · good"), top right the zoom ("Fit · 22 %"); on a
-    // before/after split a tag at each side says which half is which. Over a translucent strip so the words read on any picture.
+    // before/after split a tag at each side says which half is which. Each text sits on a small tag of its own, as the mockup's tags do, and
+    // an empty text draws nothing: no band across the canvas, so the picture is never veiled.
     private Layout.Node CanvasOverlay(WorkbenchActions actions, ViewerState viewerState, bool drewPicture)
     {
-        var palette = GuiTheme.Palette;
         var caption = CanvasCaption(actions);
         var zoom = drewPicture ? ZoomWords(viewerState) : string.Empty;
-        var strip = Layout.Builder.HStack(
-                Hover(Layout.Builder.Text(caption, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WStar(), caption),
-                Layout.Builder.Text(zoom, BaseFontSize * 0.9f, palette.BodyText, TextAlign.Far).WAuto())
-            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg.WithAlpha(217)).WStar().HFixed(BaseFontSize * 1.9f);
-        var rows = new List<Layout.Node> { strip };
+        var rows = new List<Layout.Node>();
+        if (caption.Length > 0 || zoom.Length > 0)
+        {
+            rows.Add(Layout.Builder.HStack(
+                    caption.Length > 0 ? CanvasTag(caption) : Layout.Builder.Spacer().WAuto(),
+                    Layout.Builder.Spacer().WStar(),
+                    zoom.Length > 0 ? CanvasTag(zoom) : Layout.Builder.Spacer().WAuto())
+                .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, Gap / 2).WStar());
+        }
+
         if (drewPicture && actions.SelectedStepCaption is { } step && actions.EffectiveView() is WorkbenchViewKind.Comparison)
         {
             var before = $"Input · {step.Input ?? "original"}";
             var after = $"Output · {step.Title}";
             rows.Add(Layout.Builder.Spacer().HStar());
-            rows.Add(Layout.Builder.HStack(
-                    Layout.Builder.HStack(Layout.Builder.Text(before, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto()).CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WAuto().WithTooltip(before),
-                    Layout.Builder.Spacer().WStar(),
-                    Layout.Builder.HStack(Layout.Builder.Text(after, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto()).CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WAuto().WithTooltip(after))
+            rows.Add(Layout.Builder.HStack(CanvasTag(before), Layout.Builder.Spacer().WStar(), CanvasTag(after))
                 .Pad(Gap * 2f, Gap * 2f).WStar());
         }
 
+        rows.Add(Layout.Builder.Spacer().HStar());
         return Layout.Builder.VStack([.. rows]).WStar().HStar();
+    }
+
+    // A small translucent tag behind one text of the canvas; a long text ends in an ellipsis with the whole text on hover.
+    private Layout.Node CanvasTag(string text)
+    {
+        var palette = GuiTheme.Palette;
+        return Layout.Builder.HStack(Layout.Builder.Text(text, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto())
+            .CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WAuto().WithTooltip(text);
     }
 
     internal string CanvasCaption(WorkbenchActions actions)
@@ -271,10 +282,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var parts = new List<Layout.Node>();
         var folder = view?.Folder ?? "No project open";
         var waits = actions.ChoiceWaits;
-        // The program's name, then the target and the folder dim beside it: "10P/Tempel 2 · C:	empp_tempel\workdir".
+        // The program's name, then the target and the folder dim beside it: "10P/Tempel 2 · C:\temp\tempel\workdir".
         parts.Add(Layout.Builder.Text("TianWen Edit", BaseFontSize * 1.1f, palette.BodyText).WAuto());
         // A refused New project is said in words in this row, in the place of the folder, whole text on hover: no band of its own, so
-        // nothing is reserved for it and nothing moving when it comes.
+        // nothing is reserved for it and nothing moves when it comes.
         if (state.NewProjectRefusal is { } refusal)
         {
             parts.Add(Layout.Builder.Text(refusal, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar().WithTooltip(refusal));
@@ -392,6 +403,12 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
 
         var controls = actions.SettingControls();
+        if (controls.IsEmpty && panel.SettingsRefusal is null)
+        {
+            // The mockup's sentence for a step with nothing to set (sel.plain), dim, with no heading.
+            rows.Add(Words("This step has no settings to change.", palette.DimText));
+        }
+
         var live = new HashSet<string>(StringComparer.Ordinal);
         foreach (var control in controls)
         {

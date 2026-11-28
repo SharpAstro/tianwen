@@ -22,11 +22,11 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Message">Why the step was refused or blocked; null otherwise.</param>
 public sealed record WorkbenchStepItem(int Index, string Title, StepState State, string Words, string Mark, bool Changed, string? Message)
 {
-    /// <summary>The step's number and title as the bar and the panel show them.</summary>
-    public string Label => $"{Index + 1}  {Title}";
+    /// <summary>The step's title: the tree row and the panel carry no step number.</summary>
+    public string Label => Title;
 
-    /// <summary>The step's whole text for a hover, which the bar may have cut short.</summary>
-    public string Hover => $"{Label}: {Words}{(Message is { Length: > 0 } ? $". {Message}" : string.Empty)}"
+    /// <summary>The step's whole text for a hover, which the tree row may have cut short.</summary>
+    public string Hover => $"{Title}: {Words}{(Message is { Length: > 0 } ? $". {Message}" : string.Empty)}"
         + (Changed ? ". Changed since the last run." : string.Empty);
 
     /// <summary>
@@ -840,7 +840,8 @@ public sealed partial class WorkbenchActions(
                 var before = StepAnswer(image.Steps[i]);
                 if (before.ChangedSinceLastRun || before.State is StepState.WillRun)
                 {
-                    madeAgain = TitleOf(before);
+                    // "was made again" only for a step that has run; one still waiting to run "will be made again".
+                    madeAgain = before.State is StepState.WillRun ? $"{TitleOf(before)} will be made again" : $"{TitleOf(before)} was made again";
                     break;
                 }
             }
@@ -863,7 +864,7 @@ public sealed partial class WorkbenchActions(
             StepState.Kept or StepState.Ran => "Made, still valid",
             StepState.WillRun when step.ChangedSinceLastRun => madeAgain is null
                 ? "Stale: its settings changed since it was made, so this runs again"
-                : $"Stale: {madeAgain} was made again, so this runs again",
+                : $"Stale: {madeAgain}, so this runs again",
             StepState.WillRun => "Not made yet",
             StepState.Refused => said is null ? "Refused" : $"Refused: {said}",
             StepState.Blocked => said is null ? "Blocked by a step before it" : $"Blocked: {said}",

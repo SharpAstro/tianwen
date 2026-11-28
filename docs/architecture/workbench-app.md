@@ -33,23 +33,23 @@ The pieces it holds:
 ## The screen and the layout
 
 One `Layout` tree, built each frame from the state, as `docs/designs/workbench/Main.dc.html` draws it (#2553, section 3): the
-top bar (the project's folder, the image choice where the project has several, New project and Open project), the toolbar,
+top bar ("TianWen Edit", then the target and the folder dim beside it as "<target> · <workdir>", the image choice where the project has several, and the subtle New project and Open… ›), the toolbar,
 then left to right the **project tree** (300 wide), the **panel slot** (340 wide: the selected step's panel, or a frame
-group's files) and the canvas with the viewer's own renderer in a keyed fill, and under them the **status strip**. The
+group's files) and the canvas column (the viewer's own renderer in a keyed fill over a 44 px run bar with the log behind a disclosure), and under all three the full-width **pixel strip** (the pixel readout at the left, where the results are kept at the right). The
 viewer is drawn as the picture alone (`HideChrome`, no info panel, no file list): its own toolbar and info panel are not
 shown, because the workbench's toolbar has the view, Fit, 1:1 and the stretch and the panel beside the tree has a file's
 details. The layout lives in `WorkbenchScreen.cs` (frame, top bar, panel),
-`WorkbenchScreen.Tree.cs` (toolbar, tree, canvas empty state, status strip) and `WorkbenchScreen.NewProject.cs` (the two
+`WorkbenchScreen.Tree.cs` (toolbar, tree, canvas empty state, run bar, pixel strip) and `WorkbenchScreen.NewProject.cs` (the two
 pages); the actions for the tree are `WorkbenchActions.Tree.cs`.
 
 ### The toolbar
 
 One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hover, while no run can start), **■ Stop**, the
-picture choice **Output / Input / Before and after**, Fit, 1:1 and the stretch (a menu of the viewer's stretch modes; the
+picture choice **Output / Input / Before / after**, Fit, 1:1 and the stretch (a menu of the viewer's stretch modes; the
 viewer's own state is the one source). The step's title is cut to 28 characters on a button, the whole title on hover.
 The hits keep their old names (`View:Result` is Output, `View:Original` is Input, `View:Comparison` is Before and after).
-Output is always offered; Input is the step's own input where it has a picture, else the image's original; Before and
-after only where the step has a result and an input.
+All three segments are always shown; one that has nothing to show is dimmed and says why on hover (Input is the step's own
+input where it has a picture, else the image's original; Before / after needs a result and an input).
 
 ### The project tree
 
@@ -83,13 +83,16 @@ separator, `CommonPrefix`; the whole path on hover; a press shows the file), its
 its grade right-aligned. The selected file's details (SELECTED FILE) follow, then the footer "Change a file's kind from its menu; a
 left-out file is not stacked."
 
-### The canvas and the status strip
+### The canvas, the run bar and the pixel strip
 
 The canvas shows Output, Input or both. A step with no output (and Output or Before and after chosen) says so, says what a
 run will do and which steps are kept ("Runs Remove stars, then Denoise. Steps 1 to 5 are kept."; `EmptyStateWords`, from
 the runner's plan through the step) and offers its ▶. With no project open the canvas holds the one line that says to open
-or make one. The strip under it shows the last run (its words, a bar, "9 of 13 made" for the whole project) and the log
-behind a disclosure.
+or make one. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
+file) is top left and the zoom ("Fit · 22 %") top right, each on a small tag of its own; nothing is drawn across the picture
+and an empty text draws no tag. A before/after split has an "Input · ..." and an "Output · ..." tag at its two sides. The
+run bar under the canvas shows the last run (its words, a bar, "9 of 13 made" for the whole project) and the log behind a
+disclosure; the pixel strip under all three columns reads the pixel under the pointer and says where the results are kept.
 
 The look follows `.github/docs/ui-changes.md`. Specifically:
 
@@ -131,13 +134,13 @@ blocked. Selecting a step shows its panel, described under "The step's panel" be
 
 The panel right of the tree, top to bottom: the step's title (one line, an ellipsis and the whole title on hover) with its **On**
 checkbox beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
-`WorkbenchActions.StateLineFor`: "Made, still valid", "Stale: X was made again, so this runs again", "Not made yet", "Refused: why",
+`WorkbenchActions.StateLineFor`: "Made, still valid", "Stale: X was made again" (or "will be made again" while X is itself still to run), "Not made yet", "Refused: why",
 with the runner's message folded in), the settings as controls (no heading), **Gives** (each result with its state word;
 every result has the step's until a state per result exists, #2570), **Served by** and a subtle **Command line**, folded behind a
 disclosure (it can be a path wide) with Copy inside it, then the Job block while a run goes and the stack's masters. Section labels
 are the small dim upper-case ones, never the accent, which is kept for the one main action: the toolbar's **Run to <step>**.
 The panel has no run button of its own (the toolbar's and the row's ▶ are the run; the canvas's empty state keeps a standard
-button), so one view has one accent. The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
+button, drawn with the accent as the mockup does: the empty state's Run is the owner's call). The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
 (`RunOn`, `SetRunOn`) with no control until a place for them is designed.
 
 **Settings are controls the Lib derives**, never written by hand per operation. `OperationSettingsForm.Describe(operation)` reads the
@@ -230,7 +233,9 @@ existing project (`Open project`, a project argument) is always the workbench an
   what a reassignment is saved into), and detects the folder off the render thread (`CaptureDetection.DetectAsync`). The page
   shows the groups found on the left (mark, name, detail, count, and what needs a look said once) and the chosen group's
   files as a table: file, "Is" (a dropdown of the kinds a stack takes, `FrameReassignment.Kinds`, and "Detected" to take an
-  answer back), why, grade, exposure, filter, sensor temperature. A guessed kind carries a question mark, never colour alone.
+  answer back), why, exposure, filter, sensor temperature, and Grade last. The "needs a look" callout groups the files by
+  reason with counts and names a file only where it is alone with its reason (`NeedsALookSummary`); each file's own sentence is
+  on hover, capped at fifteen lines. A guessed kind carries a question mark, never colour alone.
   Columns that do not fit the window are given up from the right (sensor first), never cut. A choice calls
   `WorkbenchProjects.ReassignAsync` and then detects again (keeping the grades already read), so the table shows the saved
   answer. Cancel takes back the project this New project made. "Choose a workflow ›" is the one accent action.
@@ -260,21 +265,20 @@ or Empty workflow; the dialog and refusal rules are unchanged.
   a capture folder equal to the project folder, one inside the step store and a project folder inside the capture folder that
   is not its `workdir` (the stack would read `project.json` and the store among the frames). A failure the routine throws (a project folder that is a
   file, a read-only folder, a drive that went away) is said in the same words. The words are kept in
-  `WorkbenchState.NewProjectRefusal` and shown in a strip under the top bar ("No project was made: ..."), ellipsised with the
-  whole text on hover. The strip's row is always reserved (empty while there is no refusal), so its appearing moves nothing under the pointer; the
-  next successful open clears it.
+  `WorkbenchState.NewProjectRefusal` and shown in the top bar's own row, in the place of the folder ("No project was made: ..."), ellipsised with the
+  whole text on hover. No row is reserved for it, so its appearing moves nothing; the next successful open clears it.
 - **While a run goes or a master is processed the button is dimmed** with the same reason as Open project
   (`WorkbenchActions.ChoiceWaits`), and `NewProject` refuses too, so no dialog opens: a run writes the store, and a press's
   chain would land on whatever was chosen meanwhile. `NewProjectIsDimmedWithItsReasonWhileARunGoes` asserts the press
-  started no work on the tracker (it fails with the guard dropped). The empty strip carries no tooltip; a refusal's hover
+  started no work on the tracker (it fails with the guard dropped). A refusal's hover
   is its whole text (`TheRefusalRowIsReservedSoItsAppearingMovesNothing`).
 - **A project made but not opened is said in words.** If a run (or a chain) started while the dialogs were open, the project
   is on disk but the open is refused: the open project stays as it was and `NewProjectRefusal` says "The project was made
   in <folder> but not opened: <reason>. Use Open project to show it." The reason is read once; when none is left (the run
-  ended meanwhile) the sentence names no cause. The strip is ellipsised with the whole text on hover, and the log says the
+  ended meanwhile) the sentence names no cause. The text is ellipsised with the whole text on hover, and the log says the
   same. `ANewProjectMadeWhileARunStartsIsNotOpenedAndSaysSoInWordsWithTheWholeTextOnHover` pins it.
-- **With no project open the two buttons take the accent**, the colour of an action, since they are all there is to do; with
-  a project open both are standard buttons. The empty canvas says "Open a project, or make a new one from a capture
+- **The two buttons are subtle** in both states, as the mockup draws them: the one accent of the view is the toolbar's Run (or the
+  empty canvas's own button). The empty canvas says "Open a project, or make a new one from a capture
   folder, to see the steps of an image."
 - **A long name never pushes the buttons off the bar.** The project's folder (cut at its start) and a single image name
   (cut at its end) share the width the buttons leave, each with its whole text on hover.

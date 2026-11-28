@@ -237,12 +237,44 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
             "the file to open in the viewer", ct);
         e2e.State.PreviewFrame.ShouldBe(file.FullPath);
 
+        // The top bar says "<target> · <workdir>"; the canvas says what it shows top left and the zoom top right, each on a tag of its own;
+        // the panel's selected-file block words the exposure through the one source.
+        e2e.Frame();
+        e2e.Texts().ShouldContain(t => t.Text.StartsWith("10P/Tempel 2 · ", StringComparison.Ordinal) && t.Text.Contains("workdir", StringComparison.Ordinal),
+            "the top bar: target, a middle dot, the work folder");
+        var canvas = e2e.Host.Screen.CanvasRect;
+        var caption = e2e.Texts().Single(t => t.Text.StartsWith("Light · 60 s", StringComparison.Ordinal) && t.Bounds.X >= canvas.X);
+        var zoom = e2e.Texts().Single(t => t.Text.StartsWith("Fit · ", StringComparison.Ordinal) && t.Text.EndsWith(" %", StringComparison.Ordinal));
+        caption.Bounds.Y.ShouldBe(zoom.Bounds.Y, 1.5f, "caption and zoom share the top row of the canvas");
+        zoom.Bounds.X.ShouldBeGreaterThan(caption.Bounds.X, "the zoom is at the right");
+        Flat(e2e.PanelText()).ShouldContain("60 s", Case.Insensitive, "the selected file's exposure, as the Import page words it");
+
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.KindHitPrefix + file.Place));
         var rows = e2e.MenuRows();
         var dark = WorkbenchActions.KindChoices.ToList().FindIndex(static c => c.Kind == FrameType.Dark);
         e2e.Click(rows[dark]);
         await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Darks").Details.Length == 2, "the file to be a dark", ct);
         (await WorkbenchProjects.ReassignmentsAsync(capture, ct)).Single().Kind.ShouldBe(FrameType.Dark);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AStepWithNoSettingsSaysSoInDimWordsAndHasNoSettingsHeading()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
+        WriteFrame(capture, "light_0001.fits", FrameType.Light, 60);
+        WriteFrame(capture, "dark_0001.fits", FrameType.Dark, 60);
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        var catalog = new OperationCatalog([new StackOperation()]);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, height: 1100);
+        await e2e.OpenProjectAsync(WorkbenchProjects.WorkdirOf(capture), ct);
+
+        e2e.Click(e2e.StepCells()[0]);
+        await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 0 }, "the first step to be selected", ct);
+        e2e.Frame();
+        var panel = e2e.PanelText();
+        string.Join(' ', panel.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ShouldContain("This step has no settings to change.");
+        panel.ShouldNotContain("SETTINGS", Case.Insensitive, "no heading over the settings");
     }
 
     // A light holds a sky with a gentle gradient and a few stars, so a stretch has something to show on the canvas; a

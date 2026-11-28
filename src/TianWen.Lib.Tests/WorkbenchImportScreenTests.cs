@@ -271,6 +271,37 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         callout.ShouldContain("10PTempel2_light_120s_-5C_0006.fits is a light with no dark at −5 °C.");
     }
 
+    [Fact]
+    public void TheNeedsALookCalloutGroupsFilesByReasonAndNamesAFileOnlyWhereItIsAlone()
+    {
+        static DetectedFile File(int i, FrameType kind, bool unsure, string? note) =>
+            new($"light_{i:0000}.fits", $"light_{i:0000}.fits", kind, kind, "test", unsure, false, 60, string.Empty, -5f, 100, "cam", Note: note);
+
+        // 40 lights with no dark and one file of unknown type: two sentences, not forty-one.
+        var many = Enumerable.Range(1, 40).Select(i => File(i, FrameType.Light, false, "no dark at −5 °C"))
+            .Append(File(41, FrameType.Flat, true, null)).ToArray();
+        var words = WorkbenchScreen<RgbaImage>.NeedsALookSummary(many);
+        words.ShouldBe("light_0041.fits has no IMAGETYP card and could be a flat. 40 lights have no dark at −5 °C.");
+
+        WorkbenchScreen<RgbaImage>.NeedsALookSummary(many.Take(2).Append(many[40]).Append(File(42, FrameType.Flat, true, null)))
+            .ShouldBe("2 files have no IMAGETYP card and could be a flat. 2 lights have no dark at −5 °C.");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AFooterRefusalIsSaidInPlaceAndReservesNoBand()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+        var found = e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y;
+
+        e2e.State.Import = e2e.State.Import! with { Refusal = "The folder could not be read: access denied" };
+        e2e.Frame();
+
+        e2e.Texts().ShouldContain(static t => t.Text.StartsWith("The folder could not be read", StringComparison.Ordinal), "the refusal is said");
+        e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y.ShouldBe(found, 0.5f, "no band was reserved for it: nothing moved");
+    }
+
     [Theory]
     [InlineData(UiThemeState.Light)]
     [InlineData(UiThemeState.Dark)]

@@ -651,7 +651,7 @@ so this runs again", "Not made yet", "Refused: why") with the runner's message f
 checkbox is beside the title and never cut; there is no Settings heading; Gives lists each result with its state; Served by and a
 subtle Command line follow. The frame group panel has the group's detail line with the sensor temperature, a File | Kind | Grade
 header, names without their common prefix (the whole name on hover) and the mockup's footer sentence. Left, for the issues that
-own them: a state per result and the Calibrate step (#2570), the comet blend (#2567, #2568), a switch for On (DIR.Lib#156), a
+own them: a state per result (#2570), the Calibrate step (#2567), the comet's two stacks and Blend (#2568), a switch for On (DIR.Lib#156), a
 slider (DIR.Lib#330), bold text for the workflow's name (the engine has none; it is body ink in a subtle button), and the
 issues #2569, #2571 and #2285 for what the mockup shows that the Lib cannot yet say.
 

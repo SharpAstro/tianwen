@@ -279,8 +279,12 @@ public sealed partial class WorkbenchScreen<TSurface>
         var remove = Layout.Builder.Button("Remove", Layout.ButtonKind.Subtle, actions.RemoveSelected, GuiTheme.Theme,
             tooltip: "Remove the selected step").WAuto();
         // The name takes the room the two buttons leave and ends in an ellipsis (the whole name on hover), so Remove is never cut at a narrow tree.
-        var titleText = Layout.Builder.Text($"{actions.WorkflowTitle} ⌄", BaseFontSize, hasProject && waits is null ? palette.BodyText : palette.DimText, trim: TextTrim.End)
-            .WStar().Pad(Gap / 2, 0f);
+        // The chevron is a node of its own, so an ellipsised name never loses the only mark that says the name opens a menu.
+        var titleInk = hasProject && waits is null ? palette.BodyText : palette.DimText;
+        var titleText = Layout.Builder.HStack(
+                Layout.Builder.Text(actions.WorkflowTitle, BaseFontSize, titleInk, trim: TextTrim.End).WStar(),
+                Layout.Builder.Text("⌄", BaseFontSize, palette.DimText, TextAlign.Center).WFixed(BaseFontSize * 1.2f))
+            .WithGap(2f).CrossCenter().WStar().Pad(Gap / 2, 0f);
         var title = hasProject && waits is null
             ? titleText.BgHover(GuiTheme.Hover(palette.PanelBg)).Radius(4f)
                 .WithTooltip($"{actions.WorkflowTitle} ⌄ (the workflow this project's steps came from; choose another to switch to it)")
@@ -461,7 +465,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             var facts = new List<string>();
             if (chosen.ExposureSeconds > 0)
             {
-                facts.Add($"{chosen.ExposureSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
+                facts.Add(CaptureWords.Seconds(chosen.ExposureSeconds));
             }
 
             if (chosen.Filter.Length > 0)
@@ -471,7 +475,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
             if (float.IsFinite(chosen.SensorTemperatureC))
             {
-                facts.Add($"{chosen.SensorTemperatureC.ToString("0.#", CultureInfo.InvariantCulture)} °C");
+                facts.Add(CaptureWords.Temperature(chosen.SensorTemperatureC));
             }
 
             if (chosen.Gain > 0)
@@ -611,7 +615,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     private Layout.Node PixelStrip(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
-        var kept = state.View is { } view ? $"Results kept in {Path.Combine(view.Folder, "store")}" : string.Empty;
+        var kept = state.View is { } view ? $"Results kept in {Path.Combine(view.Folder, StepStore.FolderName)}" : string.Empty;
         var pixel = PixelWords(_viewerState?.CursorPixelInfo);
         return Layout.Builder.HStack(
                 Layout.Builder.Text(pixel, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WAuto().WithTooltip(pixel),

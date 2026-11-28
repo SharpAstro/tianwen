@@ -184,6 +184,30 @@ public sealed partial class WorkbenchScreen<TSurface>
         return string.Join(' ', parts);
     }
 
+    // The callout's text: files grouped by the reason they need a look, with a count, and a file named only where it is alone with its reason
+    // (the mockup's "One has no IMAGETYP card ..."), so 40 lights without a dark are one sentence and not forty. The per-file sentences are the hover.
+    internal static string NeedsALookSummary(IEnumerable<DetectedFile> files)
+    {
+        var sentences = new List<string>();
+        foreach (var byKind in files.Where(static f => f.Unsure).GroupBy(static f => WorkbenchActions.KindLabel(f.Kind)))
+        {
+            var count = byKind.Count();
+            sentences.Add(count == 1
+                ? $"{System.IO.Path.GetFileName(byKind.First().Place)} has no IMAGETYP card and could be {Article(byKind.Key)}."
+                : $"{count} files have no IMAGETYP card and could be {Article(byKind.Key)}.");
+        }
+
+        foreach (var byNote in files.Where(static f => f.Note is not null).GroupBy(static f => f.Note!))
+        {
+            var count = byNote.Count();
+            sentences.Add(count == 1
+                ? $"{System.IO.Path.GetFileName(byNote.First().Place)} is a light with {byNote.Key}."
+                : $"{count} lights have {byNote.Key}.");
+        }
+
+        return string.Join(' ', sentences);
+    }
+
     private static string Article(string kind) => kind.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(kind[0])) ? "an " + kind.ToLowerInvariant() : "a " + kind.ToLowerInvariant();
 
     // The groups found, one row each (mark, name, detail, count), and what needs a look said once under them.
@@ -227,12 +251,14 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (import.NeedsALook > 0)
         {
             var files = capture.Groups.First(static g => g.Kind == DetectedGroupKind.NeedsALook).Files;
-            var reasons = string.Join(' ', files.Select(NeedsALookReason));
+            var reasons = NeedsALookSummary(files);
+            var perFile = files.Select(NeedsALookReason).Where(static r => r.Length > 0).ToList();
+            var everyFile = string.Join('\n', perFile.Take(15)) + (perFile.Count > 15 ? $"\nand {perFile.Count - 15} more" : string.Empty);
 
             rows.Add(Layout.Builder.VStack(
                     Layout.Builder.Text($"⚠ {import.NeedsALook} {(import.NeedsALook == 1 ? "file needs" : "files need")} a look", BaseFontSize, palette.Warn).WStar(),
                     Words(reasons, palette.DimText, FlowRoom.Groups))
-                .WithGap(4f).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar());
+                .WithGap(4f).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar().WithTooltip(everyFile.Length > 0 ? everyFile : reasons));
         }
 
         foreach (var note in capture.Notes)

@@ -396,6 +396,71 @@ public sealed class WorkbenchTreeTests : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
+    public async Task AnEmptyCanvasHasNoCaptionBand(float dpi)
+    {
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), width: 1600);
+        e2e.Frame();
+        var canvas = e2e.Host.Screen.CanvasRect;
+        var top = PixelAt(e2e, canvas.X + 4f, canvas.Y + 4f);
+        var below = PixelAt(e2e, canvas.X + 4f, canvas.Y + (canvas.Height / 2f));
+        Same(top, below).ShouldBeTrue("nothing is drawn over the top of an empty canvas: no strip, no veil");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheCanvasCaptionAndZoomAreTagsAndABeforeAfterSplitNamesBothHalves(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("tags");
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 2 }, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), width: 1600);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 1, ct);
+        e2e.ClickText("Before / after");
+        await e2e.PumpUntilAsync(() => e2e.Actions.EffectiveView() is WorkbenchViewKind.Comparison, "the comparison view", ct);
+        e2e.Frame();
+        var canvas = e2e.Host.Screen.CanvasRect;
+        var texts = e2e.Texts();
+
+        var before = texts.Single(static t => t.Text.StartsWith("Input · ", StringComparison.Ordinal)).Bounds;
+        var after = texts.Single(static t => t.Text.StartsWith("Output · ", StringComparison.Ordinal)).Bounds;
+        before.X.ShouldBeLessThan(after.X, "the input tag is at the left, the output tag at the right");
+        (after.X + after.Width).ShouldBeLessThanOrEqualTo(canvas.X + canvas.Width + 0.5f);
+        var caption = texts.Single(static t => t.Text == "Add: input and output").Bounds;
+        caption.Y.ShouldBeLessThan(before.Y, "the caption is on the top row, the split tags lower");
+        Same(PixelAt(e2e, before.X - 3f, before.Y + (before.Height / 2f)), GuiTheme.Palette.ContentBg).ShouldBeFalse("each tag has a backing of its own");
+
+        // The zoom is the words the viewer's zoom gives.
+        var zoom = new ViewerState { ZoomToFit = true, Zoom = 0.224f };
+        WorkbenchScreen<RgbaImage>.ZoomWords(zoom).ShouldBe("Fit · 22 %");
+        zoom.ZoomToFit = false;
+        zoom.Zoom = 1f;
+        WorkbenchScreen<RgbaImage>.ZoomWords(zoom).ShouldBe("100 %");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task APlannedStepAfterAChangedOneSaysItWillBeMadeAgain(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("stale");
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 2 }, ct)).Refusal.ShouldBeNull();
+        var project = (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull();
+        var edits = project.Images.Single().Edits.ToArray();
+        edits[0] = WorkbenchFixtures.Edit("add", Amount(5));
+        await WorkbenchProjectFile.WriteAsync(folder, project with { Images = [project.Images.Single() with { Edits = [.. edits] }] }, ct);
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 2, ct);
+
+        Joined(e2e).ShouldContain("Stale: Add will be made again, so this runs again");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
     public async Task PlusStepAddsAfterTheSelectedStepAndRemoveTakesItOut(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
