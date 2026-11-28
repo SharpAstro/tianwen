@@ -642,6 +642,19 @@ details under the list, and the comet template builds the comet stack (one run g
 and the blend (no remove-stars split: the run itself gives the star layer). See
 [workbench-app.md](../architecture/workbench-app.md), "What is in the folder" and "The step's panel".
 
+**Match the mockups, #2572 (2026-11-29; the HTML wins, owner's rule 2026-11-28):** the Main screen's tree, frame group panel and
+step panel follow `docs/designs/workbench/Main.dc.html`. The tree header is one row (the workflow's name, + Step ›, Remove, all
+subtle); a step row is a mark, the title, a note and the ▶ slot, with no number; a frame group has a coloured check mark and the
+selected row of either list is the shared selected-row look (`SelectableRow`). One mark set serves tree and panel (✓ made, ↻
+stale, ○ not made, ⚠ refused), and the panel says the state in the mockup's words ("Made, still valid", "Stale: X was made again,
+so this runs again", "Not made yet", "Refused: why") with the runner's message folded in (`FixWords` is gone). The panel's On
+checkbox is beside the title and never cut; there is no Settings heading; Gives lists each result with its state; Served by and a
+subtle Command line follow. The frame group panel has the group's detail line with the sensor temperature, a File | Kind | Grade
+header, names without their common prefix (the whole name on hover) and the mockup's footer sentence. Left, for the issues that
+own them: a state per result and the Calibrate step (#2570), the comet blend (#2567, #2568), a switch for On (DIR.Lib#156), a
+slider (DIR.Lib#330), bold text for the workflow's name (the engine has none; it is body ink in a subtle button), and the
+issues #2569, #2571 and #2285 for what the mockup shows that the Lib cannot yet say.
+
 ### W3 The planetary steps
 
 Tracked as #1643. Import to Export for planetary, at parity with the viewer's Full view (the same master to the bit for the same capture and options),

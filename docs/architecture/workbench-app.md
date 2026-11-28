@@ -55,22 +55,33 @@ after only where the step has a result and an input.
 
 - **Frames**: Lights, Darks, Flats and Bias, each selectable with its count, read once for a project from its capture
   folder (`CaptureDetection` with no grading, off the render thread; a project not in a `workdir` has none). Selecting one
-  lists its files in the panel slot.
+  lists its files in the panel slot. Each group row is a coloured mark (✓ with files, ⚠ for Needs a look, – for Not stacked,
+  ○ empty), its name and its count, on the shared selected-row look (`SelectableRow`).
 - **Workflow**: the Lib's tree (`WorkbenchWorkflows.Tree`) of every image of the project, a split's branches one level in
-  and a join back out. Each step row shows its number, a mark from the runner's report (✓ made, ↻ stale, ○ not made, ⚠
-  refused, – off), its title and a ▶. The marks of the images not on show are read with the image on show: the status
+  and a join back out. Each step row shows a mark from the runner's report (✓ made, ↻ stale, ○ not made, ⚠
+  refused, – off; `WorkbenchActions.TreeMarkFor`, the one set the panel shares), its title, a note ("splits", "joins") and a ▶, with no
+  step number. The selected row takes the shared selected-row look (an accent tint and a bar). The marks of the images not on show are read with the image on show: the status
   is asked for every image at once (`WorkbenchView.Reports`). A press selects (a row of another image opens that image
   first), nothing runs. The ▶ and the toolbar's button are the same run: every step up to the step, the kept ones
   kept, the stale and the missing ones first (`RunToRow`, `RunToHere`). The ▶ is drawn on the selected row and on the row
   under the pointer (`DrawHoveredPlayMarks`: a layout node has no ink of its own for hover, so the mark is painted over
   the slot); the slot is always there and lights on hover, so nothing moves under the pointer.
-- **Header**: the workflow's name as a dropdown that switches workflow (`SwitchWorkflow`, through
+- **Header**: one row, as the mockup draws it: the workflow's name (a subtle clickable text that takes the room the buttons
+  leave and ends in an ellipsis, so Remove is never cut; the engine has no bold) as a dropdown that switches workflow (`SwitchWorkflow`, through
   `WorkbenchWorkflows.ApplyAsync` with the capture's facts read afresh), + Step › (a menu of the operations that take no
   other image; `WorkbenchWorkflows.AddStepAsync` after the selected step, or at the end of the image's steps while a frame group
   is selected, since no step is then shown as selected) and Remove (`RemoveStepAsync`). A switch asks
   first only when `WorkbenchWorkflows.HandChanges` counts a change by hand (in a project no workflow wrote, every step is one), in the Lib's words ("Your 3 changes to the
   steps are replaced; results already made are kept"), with Switch workflow and Keep my steps; a refusal of any of the
   three is said under the header.
+
+### The frame group panel
+
+A selected group shows its name, a detail line (the Import page's, with the sensor temperature: `WorkbenchFrameGroup.Detail`), a
+`File | Kind | Grade` header, then a row for each file: its name without what every name of the group starts with (cut at the last
+separator, `CommonPrefix`; the whole path on hover; a press shows the file), its kind as dim text that opens the reassign menu, and
+its grade right-aligned. The selected file's details (SELECTED FILE) follow, then the footer "Change a file's kind from its menu; a
+left-out file is not stacked."
 
 ### The canvas and the status strip
 
@@ -82,7 +93,8 @@ behind a disclosure.
 
 The look follows `.github/docs/ui-changes.md`. Specifically:
 
-- A step's number and title are one label (`WorkbenchStepItem.Label`), shared by the panel heading and the hover text, so a cut title is cut with an ellipsis and its whole text is on hover.
+- A step's title (`WorkbenchStepItem.Title`; `Label` is the tree row's) is shared by the panel heading and the hover text, so a cut title is cut with an ellipsis and its whole text is on hover.
+- A coloured mark on the selected row's accent tint is pulled toward the body ink so it keeps 4.5:1 there.
 - Step words and marks use the palette's body or error ink and meet contrast in every palette; Night is judged against a
   lower floor than Light and Dark.
 - The image choice is the engine's dropdown (`Layout.Builder.DropdownBox` and `Dropdown` over a `DropdownMenuState`): the
@@ -110,17 +122,19 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
 
 ## Step states
 
-Each tree row shows the number, a mark and the title, with the word from the runner's status on hover, never from a click: kept, will run, not needed,
+Each tree row shows a mark and the title, with the word from the runner's status on hover, never from a click: kept, will run, not needed,
 derived, off, refused, blocked, and a "changed" note (↻ stale) when a step's settings (or a step before it) are not what the last run made it from.
 A step that is running is not a state of the bar: the job panel shows it. A refused step (the operation is unknown, or its settings are refused) says why in the panel, and the steps after it are
 blocked. Selecting a step shows its panel, described under "The step's panel" below.
 
 ## The step's panel (#2553, section 3)
 
-The panel right of the tree, top to bottom: the step's number and title (wrapping, never cut) with its **On** checkbox under it (beside it, it was cut by a narrow panel), what the
-operation does, the state in words with what fixes it (`WorkbenchActions.FixWords`: stale because a setting or an earlier step
-changed, switch it on, change the settings, run to here), the Job block while a run goes, the stack's masters, **Settings**, **Gives**,
-**Served by** and the **Command line**, folded behind a disclosure (it can be a path wide) with Copy inside it. Section labels
+The panel right of the tree, top to bottom: the step's title (one line, an ellipsis and the whole title on hover) with its **On**
+checkbox beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
+`WorkbenchActions.StateLineFor`: "Made, still valid", "Stale: X was made again, so this runs again", "Not made yet", "Refused: why",
+with the runner's message folded in), the settings as controls (no heading), **Gives** (each result with its state word;
+every result has the step's until a state per result exists, #2570), **Served by** and a subtle **Command line**, folded behind a
+disclosure (it can be a path wide) with Copy inside it, then the Job block while a run goes and the stack's masters. Section labels
 are the small dim upper-case ones, never the accent, which is kept for the one main action: the toolbar's **Run to <step>**.
 The panel has no run button of its own (the toolbar's and the row's ▶ are the run; the canvas's empty state keeps a standard
 button), so one view has one accent. The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
