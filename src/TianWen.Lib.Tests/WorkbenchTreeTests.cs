@@ -213,7 +213,7 @@ public sealed class WorkbenchTreeTests : IDisposable
     private static RGBAColor32 FillBesideLabel(WorkbenchE2E e2e, RectF32 label)
         => PixelAt(e2e, label.X - 4f, label.Y + (label.Height / 2f));
 
-    private static bool Same(RGBAColor32 a, RGBAColor32 b) => a.R == b.R && a.G == b.G && a.B == b.B;
+    private static bool Same(RGBAColor32 a, RGBAColor32 b) => a.Red == b.Red && a.Green == b.Green && a.Blue == b.Blue;
 
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
