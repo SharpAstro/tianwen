@@ -200,9 +200,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             var after = $"Output · {step.Title}";
             rows.Add(Layout.Builder.Spacer().HStar());
             rows.Add(Layout.Builder.HStack(
-                    Layout.Builder.Text(before, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WithTooltip(before),
+                    Layout.Builder.HStack(Layout.Builder.Text(before, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto()).CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WAuto().WithTooltip(before),
                     Layout.Builder.Spacer().WStar(),
-                    Layout.Builder.Text(after, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WithTooltip(after))
+                    Layout.Builder.HStack(Layout.Builder.Text(after, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto()).CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WAuto().WithTooltip(after))
                 .Pad(Gap * 2f, Gap * 2f).WStar());
         }
 
