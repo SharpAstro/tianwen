@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using DIR.Lib;
 using TianWen.Lib.Imaging;
@@ -16,7 +17,8 @@ public sealed partial class WorkbenchScreen<TSurface>
 {
     private const float TreeWidth = 300f;
     private const float ToolbarHeight = 44f;
-    private const float StatusHeight = 36f;
+    private const float RunBarHeight = 44f;
+    private const float PixelStripHeight = 24f;
     private const float ProgressWidth = 200f;
     private const float PlaySize = 22f;
     private const float PlayNumberWidth = 18f;
@@ -96,23 +98,25 @@ public sealed partial class WorkbenchScreen<TSurface>
         var running = actions.Jobs.IsRunning;
         var offer = actions.RunToHereOffer();
         var title = actions.SelectedStepTitle;
-        var runLabel = title is null ? "▶ Run" : $"▶ Run to {ShortTitle(title)}";
+        var runLabel = title is null ? "▶ Run" : $"▶ Run to “{ShortTitle(title)}”";
         // The accent is the colour of an action that can be taken: a run that cannot go is a plain, dimmed button that says why.
         var canRun = !running && offer.CanRun;
         var run = Layout.Builder.Button(runLabel, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme,
             tooltip: offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label).WAuto();
-        var stop = Layout.Builder.Button("■ Stop", Layout.ButtonKind.Standard, actions.CancelRun, GuiTheme.Theme,
+        var stop = Layout.Builder.Button("■ Stop", Layout.ButtonKind.Subtle, actions.CancelRun, GuiTheme.Theme,
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
+        // What a run to the selected step does, beside the buttons: ellipsised in a narrow window with the whole sentence on hover.
+        var plan = actions.PlanWords();
         var parts = new List<Layout.Node>
         {
             canRun ? run : run.Disabled(running ? "A run is going" : offer.Label),
             running ? stop : stop.Disabled("No run is going"),
-            Layout.Builder.Spacer().WStar(),
+            Layout.Builder.Text(plan, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar().WithTooltip(plan),
             ViewChoice(actions),
             Layout.Builder.Fill().WFixed(1f).HFixed(BaseFontSize * 1.4f).Bg(palette.Separator),
-            Layout.Builder.Button("Fit", Layout.ButtonKind.Standard, () => { if (_viewerState is { } v) { ViewerActions.ZoomToFit(v); } }, GuiTheme.Theme,
+            Layout.Builder.Button("Fit", Layout.ButtonKind.Subtle, () => { if (_viewerState is { } v) { ViewerActions.ZoomToFit(v); } }, GuiTheme.Theme,
                 tooltip: "Fit the picture to the canvas").WAuto(),
-            Layout.Builder.Button("1:1", Layout.ButtonKind.Standard, () => { if (_viewerState is { } v) { ViewerActions.ZoomToActual(v); } }, GuiTheme.Theme,
+            Layout.Builder.Button("1:1", Layout.ButtonKind.Subtle, () => { if (_viewerState is { } v) { ViewerActions.ZoomToActual(v); } }, GuiTheme.Theme,
                 tooltip: "Show one picture pixel for each screen pixel").WAuto(),
             StretchChoice(),
         };
@@ -124,15 +128,15 @@ public sealed partial class WorkbenchScreen<TSurface>
     private Layout.Node ViewChoice(WorkbenchActions actions)
     {
         var offer = actions.ViewOffer();
+        // Always the three, as the mockup draws them: a segment with nothing to show is dimmed and says why on hover, never hidden.
+        var noOutput = offer.ResultNote ?? "This step has no output yet";
         var kinds = new List<Layout.ButtonGroupOption<WorkbenchViewKind>>
         {
-            new(WorkbenchViewKind.Result, "Output") { Hit = new HitResult.ButtonHit("View:Result") },
+            new(WorkbenchViewKind.Result, "Output") { Hit = new HitResult.ButtonHit("View:Result"), DisabledReason = offer.ResultOffered ? null : noOutput },
             new(WorkbenchViewKind.Original, "Input") { Hit = new HitResult.ButtonHit("View:Original") },
+            new(WorkbenchViewKind.Comparison, "Before / after") { Hit = new HitResult.ButtonHit("View:Comparison"),
+                DisabledReason = offer.ComparisonOffered ? null : offer.ComparisonNote ?? (offer.ResultOffered ? "This step has no input picture to set against its output" : noOutput) },
         };
-        if (offer.ComparisonOffered)
-        {
-            kinds.Add(new(WorkbenchViewKind.Comparison, "Before and after") { Hit = new HitResult.ButtonHit("View:Comparison") });
-        }
 
         var shown = actions.ShowsEmptyState ? WorkbenchViewKind.Result : actions.EffectiveView();
         return Layout.Builder.Segmented<WorkbenchViewKind>([.. kinds], shown, actions.ChooseView, GuiTheme.Theme,
@@ -165,7 +169,8 @@ public sealed partial class WorkbenchScreen<TSurface>
             }
         };
         var current = StretchLabel(viewerState?.StretchModeOn ?? ViewerActions.DefaultStretchMode);
-        return MenuBox($"Stretch: {current}", GuiTheme.Palette.BodyText, _stretchMenu, StretchChoiceHit, "How the picture is stretched for the screen").WFixed(150f);
+        return Layout.Builder.Button($"Stretch: {current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
+            tooltip: "How the picture is stretched for the screen", hit: new HitResult.ButtonHit(StretchChoiceHit)).WAuto();
     }
 
     // ---- Tree ----
@@ -477,8 +482,8 @@ public sealed partial class WorkbenchScreen<TSurface>
         var title = actions.SelectedStepTitle ?? "This step";
         var offer = actions.RunToHereOffer();
         var canRun = offer.CanRun && !actions.Jobs.IsRunning;
-        // A standard button: the one accent of the view is the toolbar's Run to <step>.
-        var run = Layout.Builder.Button($"▶ Run to {ShortTitle(title)}", Layout.ButtonKind.Standard, actions.RunToHere,
+        // The accent button as the mockup draws it (owner's call, 2026-11-28), the second accent of the view.
+        var run = Layout.Builder.Button($"▶ Run to “{ShortTitle(title)}”", Layout.ButtonKind.Accent, actions.RunToHere,
             GuiTheme.Theme, tooltip: offer.CanRun ? $"Make {title}, taking each step before it from the store where it is kept" : offer.Label).WAuto();
         var card = Layout.Builder.VStack(
                 Layout.Builder.Text($"{ShortTitle(title)} has no output yet", BaseFontSize * 1.15f, palette.BodyText, TextAlign.Center, trim: TextTrim.End)
@@ -494,10 +499,10 @@ public sealed partial class WorkbenchScreen<TSurface>
             .Bg(palette.ContentBg).WStar().HStar();
     }
 
-    // ---- Status strip ----
+    // ---- Run bar and pixel strip ----
 
-    // The last run and its progress, and the log behind a disclosure.
-    private Layout.Node StatusStrip(WorkbenchState state, WorkbenchActions actions)
+    // The last run and its progress, and the log behind a disclosure: 44 px inside the canvas column, the open log above it.
+    private Layout.Node RunBar(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
         var (words, fraction, failed) = actions.LastRun();
@@ -508,7 +513,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Fill().WStar(Math.Max(shown, 0.001f)).HStar().Bg(failed ? palette.Error : palette.Success),
                 Layout.Builder.Fill().WStar(Math.Max(1f - shown, 0.001f)).HStar().Bg(palette.RaisedBg))
             .WFixed(ProgressWidth).HFixed(BaseFontSize * 0.5f).Radius(3f);
-        var disclosure = Layout.Builder.Button(state.LogOpen ? "Log ⌃" : "Log ⌄", Layout.ButtonKind.Standard, actions.ToggleLog, GuiTheme.Theme,
+        var disclosure = Layout.Builder.Button(state.LogOpen ? "Log ⌃" : "Log ⌄", Layout.ButtonKind.Subtle, actions.ToggleLog, GuiTheme.Theme,
             tooltip: state.LogOpen ? "Hide the log" : "Show every line the last run said").WAuto();
         var strip = Layout.Builder.HStack(
                 Layout.Builder.Text("Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
@@ -516,13 +521,40 @@ public sealed partial class WorkbenchScreen<TSurface>
                 bar,
                 Layout.Builder.Text(total == 0 ? string.Empty : $"{made} of {total} made", BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
                 disclosure)
-            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(StatusHeight);
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         if (!state.LogOpen)
         {
             return strip;
         }
 
         return Layout.Builder.VStack(LogLines(actions).WStar().HFixed(JobLinesHeight), strip).WStar();
+    }
+
+    // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;
+    // 24 px across the whole window.
+    private Layout.Node PixelStrip(WorkbenchState state, WorkbenchActions actions)
+    {
+        var palette = GuiTheme.Palette;
+        var kept = state.View is { } view ? $"Results kept in {Path.Combine(view.Folder, "store")}" : string.Empty;
+        var pixel = PixelWords(_viewerState?.CursorPixelInfo);
+        return Layout.Builder.HStack(
+                Layout.Builder.Text(pixel, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WAuto().WithTooltip(pixel),
+                Layout.Builder.Text(kept, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar().WithTooltip(kept))
+            .WithGap(Gap * 2f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
+    }
+
+    /// <summary>The pixel readout as the mockup words it: <c>x 120 y 45 · R 0.12 G 0.10 B 0.08</c>, dashes where the pointer is off the picture.</summary>
+    internal static string PixelWords(PixelInfo? info)
+    {
+        if (info is not { } p)
+        {
+            return "x \u2014 y \u2014 · R \u2014 G \u2014 B \u2014";
+        }
+
+        static string Value(float v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+        return p.Values.Length >= 3
+            ? $"x {p.X} y {p.Y} · R {Value(p.Values[0])} G {Value(p.Values[1])} B {Value(p.Values[2])}"
+            : $"x {p.X} y {p.Y} · {(p.Values.Length == 1 ? Value(p.Values[0]) : "\u2014")}";
     }
 
     // Every line the run said, newest last, in a scroll of its own.

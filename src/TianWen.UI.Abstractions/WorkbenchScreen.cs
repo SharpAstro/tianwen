@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using DIR.Lib;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -128,6 +129,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         CanvasRect = ArrangedFills.RectOf(arranged, CanvasKey);
 
+        var drewPicture = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
             if (state.View is null)
@@ -161,7 +163,11 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 // The texture upload a document swap asks for happens inside Render's PrepareFrame, before anything samples the
                 // channel views.
                 _viewer.Render(source, viewerState);
+                drewPicture = true;
             }
+
+            // The caption and the zoom over the canvas, drawn by the workbench after the viewer so each is said once.
+            RenderLayout(CanvasOverlay(actions, viewerState, drewPicture), CanvasRect);
         }
 
         RenderMenu(_imageMenu, ImageChoiceHit, arranged, width, height);
@@ -176,18 +182,84 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         RenderKindMenu(arranged, width, height);
     }
 
+    // Top left what the canvas shows ("Output of Remove stars (stale)", "Light · 60 s · −5 °C · good"), top right the zoom ("Fit · 22 %"); on a
+    // before/after split a tag at each side says which half is which. Over a translucent strip so the words read on any picture.
+    private Layout.Node CanvasOverlay(WorkbenchActions actions, ViewerState viewerState, bool drewPicture)
+    {
+        var palette = GuiTheme.Palette;
+        var caption = CanvasCaption(actions);
+        var zoom = drewPicture ? ZoomWords(viewerState) : string.Empty;
+        var strip = Layout.Builder.HStack(
+                Layout.Builder.Text(caption, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(caption),
+                Layout.Builder.Text(zoom, BaseFontSize * 0.9f, palette.BodyText, TextAlign.Far).WAuto())
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg.WithAlpha(217)).WStar().HFixed(BaseFontSize * 1.9f);
+        var rows = new List<Layout.Node> { strip };
+        if (drewPicture && actions.SelectedStepCaption is { } step && actions.EffectiveView() is WorkbenchViewKind.Comparison)
+        {
+            var before = $"Input · {step.Input ?? "original"}";
+            var after = $"Output · {step.Title}";
+            rows.Add(Layout.Builder.Spacer().HStar());
+            rows.Add(Layout.Builder.HStack(
+                    Layout.Builder.Text(before, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WithTooltip(before),
+                    Layout.Builder.Spacer().WStar(),
+                    Layout.Builder.Text(after, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WithTooltip(after))
+                .Pad(Gap * 2f, Gap * 2f).WStar());
+        }
+
+        return Layout.Builder.VStack([.. rows]).WStar().HStar();
+    }
+
+    internal string CanvasCaption(WorkbenchActions actions)
+    {
+        if (actions.PreviewedFile is { } file)
+        {
+            // "Light · 60 s · −5 °C · maybe cloud": a field the file does not state is left out.
+            var grade = file.Kind == FrameType.Light && file.Grade is not null ? GradeCell(file, false).Words : null;
+            return string.Join(" · ", new[]
+            {
+                file.Kind.ToString(),
+                file.ExposureSeconds > 0 ? CaptureWords.Seconds(file.ExposureSeconds) : null,
+                float.IsNaN(file.SensorTemperatureC) ? null : CaptureWords.Temperature(file.SensorTemperatureC),
+                grade,
+            }.Where(static part => !string.IsNullOrEmpty(part)));
+        }
+
+        if (actions.SelectedStepCaption is not { } step)
+        {
+            return string.Empty;
+        }
+
+        return actions.ShowsEmptyState || actions.EffectiveView() is WorkbenchViewKind.Result
+            ? $"Output of {step.Title}{(step.Stale ? " (stale)" : string.Empty)}"
+            : actions.EffectiveView() is WorkbenchViewKind.Original
+                ? step.Input is { } input ? $"Input of {step.Title}: {input}" : $"Input of {step.Title}"
+                : $"{step.Title}: input and output";
+    }
+
+    // "Fit · 22 %" while the picture is fitted to the canvas, "100 %" once the person chose a zoom.
+    internal static string ZoomWords(ViewerState viewerState)
+    {
+        var percent = $"{Math.Round(viewerState.Zoom * 100f, MidpointRounding.AwayFromZero):0} %";
+        return viewerState.ZoomToFit ? $"Fit · {percent}" : percent;
+    }
+
     private Layout.Node Build(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
+        // The canvas column: the viewer's region over the 44 px run bar (and the open log above it); the pixel strip runs under all three columns.
+        var canvasColumn = Layout.Builder.VStack(
+                Layout.Builder.Fill(key: CanvasKey).WStar().HStar(),
+                RunBar(state, actions).WStar())
+            .WStar().HStar();
         var body = Layout.Builder.HStack(
                 Tree(state, actions).WFixed(TreeWidth).HStar(),
                 Panel(state, actions).WFixed(PanelWidth).HStar(),
-                Layout.Builder.Fill(key: CanvasKey).WStar().HStar())
+                canvasColumn)
             .WStar().HStar();
         var rows = new List<Layout.Node> { TopBar(state, actions).WStar().HFixed(TopBarHeight) };
         rows.Add(Toolbar(state, actions).WStar().HFixed(ToolbarHeight));
         rows.Add(body);
-        rows.Add(StatusStrip(state, actions).WStar());
+        rows.Add(PixelStrip(state, actions).WStar().HFixed(PixelStripHeight));
         return Layout.Builder.VStack([.. rows]).Stretch().Bg(palette.ContentBg);
     }
 
@@ -199,16 +271,19 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var parts = new List<Layout.Node>();
         var folder = view?.Folder ?? "No project open";
         var waits = actions.ChoiceWaits;
+        // The program's name, then the target and the folder dim beside it: "10P/Tempel 2 · C:	empp_tempel\workdir".
+        parts.Add(Layout.Builder.Text("TianWen Edit", BaseFontSize * 1.1f, palette.BodyText).WAuto());
         // A refused New project is said in words in this row, in the place of the folder, whole text on hover: no band of its own, so
-        // nothing is reserved for it and nothing moves when it comes.
+        // nothing is reserved for it and nothing moving when it comes.
         if (state.NewProjectRefusal is { } refusal)
         {
             parts.Add(Layout.Builder.Text(refusal, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar().WithTooltip(refusal));
         }
         else
         {
-            parts.Add(Layout.Builder.Text(folder, BaseFontSize, view is null ? palette.DimText : palette.BodyText, trim: TextTrim.Start)
-                .WStar().HStar().WithTooltip(folder));
+            var where = view is not null && actions.Target is { Length: > 0 } target ? $"{target} · {folder}" : folder;
+            parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
+                .WStar().HStar().WithTooltip(where));
         }
         if (view is { ImageName: { } name } && view.ImageNames.Length > 1)
         {
@@ -228,9 +303,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         // While a run goes it writes the store, and while a press of Process this master lays out its chain that press opens its
         // own result, so no other project or image is read: the controls stay where they are, dimmed, and say why on hover
         // (WorkbenchActions.ChoiceWaits; WorkbenchActions refuses them too).
-        // With no project open these two are all there is to do, so they take the accent, the colour of an action.
-        var kind = view is null ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard;
-        var open = Layout.Builder.Button("Open project", kind, actions.ChooseProject, GuiTheme.Theme,
+        // Both are subtle, as the mockup draws them: the toolbar's Run is the one accent of the view.
+        var kind = Layout.ButtonKind.Subtle;
+        var open = Layout.Builder.Button("Open… ›", kind, actions.ChooseProject, GuiTheme.Theme,
             tooltip: waits ?? "Open a workbench project folder");
         var fresh = Layout.Builder.Button("New project", kind, actions.NewProject, GuiTheme.Theme,
             tooltip: waits ?? "Make a project from a folder of captured frames: it holds one step, the stack");

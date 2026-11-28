@@ -227,7 +227,7 @@ public sealed partial class WorkbenchActions
                     }
                 }
 
-                return new WorkbenchFrames(capture, groups.ToImmutable());
+                return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName);
             }, appToken, logger, "Read what the capture folder holds",
             onError: _ => state.Frames = new WorkbenchFrames(capture, []),
             onFinally: () => state.NeedsRedraw = true);
@@ -447,13 +447,41 @@ public sealed partial class WorkbenchActions
         var runs = steps.Take(selected + 1).Where(static s => s.State is StepState.WillRun).Select(static s => s.Title).ToList();
         var kept = steps.Take(selected).Where(static s => s.State is StepState.Kept or StepState.Ran).Select(static s => s.Index + 1).ToArray();
         var text = runs.Count == 0
-            ? "Nothing needs to run: the step is kept, but it has no picture of its own."
+            ? "Kept: nothing to run."
             : $"Runs {JoinWords(runs)}.";
         return kept.Length == 0 ? text : $"{text} {(kept.Length == 1 ? "Step" : "Steps")} {Ranges(kept)} {(kept.Length == 1 ? "is" : "are")} kept.";
     }
 
     private static string JoinWords(List<string> titles)
         => titles.Count == 1 ? titles[0] : $"{string.Join(", ", titles.Take(titles.Count - 1))}, then {titles[^1]}";
+
+    /// <summary>The target of the capture the project was made from, for the top bar; empty while the capture is unread or names none.</summary>
+    public string Target => state.Frames?.Target ?? string.Empty;
+
+    /// <summary>The plan sentence beside the toolbar's buttons; empty where no step is selected.</summary>
+    public string PlanWords() => SelectedStepTitle is null ? string.Empty : EmptyStateWords();
+
+    /// <summary>The frame detail of the file the canvas shows from a frame group, or null.</summary>
+    public DetectedFile? PreviewedFile
+        => state.SelectedFrames is not null && state.PreviewFrame is { } path
+            ? SelectedFrameGroup?.Details.FirstOrDefault(d => string.Equals(d.FullPath, path, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+    /// <summary>The selected step's title and whether it is stale (changed since its last run) for the canvas caption; null where no step is selected.</summary>
+    public (string Title, bool Stale, string? Input)? SelectedStepCaption
+    {
+        get
+        {
+            if (state.SelectedFrames is not null || !TrySelected(out _, out var image, out var index))
+            {
+                return null;
+            }
+
+            var item = ItemFor(StepAnswer(image.Steps[index]));
+            var input = index > 0 ? ItemFor(StepAnswer(image.Steps[index - 1])).Title : null;
+            return (item.Title, item.Changed, input);
+        }
+    }
 
     /// <summary>The last run and where it is, for the status strip: its words, the fraction where the operation reports one, and the outcome.</summary>
     public (string Words, double? Fraction, bool Failed) LastRun()

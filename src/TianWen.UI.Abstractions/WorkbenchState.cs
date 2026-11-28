@@ -216,7 +216,8 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
 /// <summary>What the project's capture folder holds, as the tree lists it.</summary>
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">Lights, Darks, Flats and Bias, in that order.</param>
-public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups);
+/// <param name="Target">The target of the main light group (the capture's OBJECT card), for the top bar; empty where the files name none.</param>
+public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "");
 
 /// <summary>A workflow switch waiting for the person's answer.</summary>
 /// <param name="Id">The workflow to switch to.</param>
