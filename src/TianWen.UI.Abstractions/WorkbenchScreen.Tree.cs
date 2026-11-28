@@ -278,13 +278,18 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: "Add a step after the selected one, from the operations there are", hit: new HitResult.ButtonHit(AddStepHit)).WAuto();
         var remove = Layout.Builder.Button("Remove", Layout.ButtonKind.Subtle, actions.RemoveSelected, GuiTheme.Theme,
             tooltip: "Remove the selected step").WAuto();
-        var title = Layout.Builder.Button($"{actions.WorkflowTitle} ⌄", Layout.ButtonKind.Subtle, () => _workflowMenu.Popover.Toggle(), GuiTheme.Theme,
-            tooltip: "The workflow this project's steps came from. Choose another to switch to it", hit: new HitResult.ButtonHit(WorkflowChoiceHit)).WAuto();
+        // The name takes the room the two buttons leave and ends in an ellipsis (the whole name on hover), so Remove is never cut at a narrow tree.
+        var titleText = Layout.Builder.Text($"{actions.WorkflowTitle} ⌄", BaseFontSize, hasProject && waits is null ? palette.BodyText : palette.DimText, trim: TextTrim.End)
+            .WStar().Pad(Gap / 2, 0f);
+        var title = hasProject && waits is null
+            ? titleText.BgHover(GuiTheme.Hover(palette.PanelBg)).Radius(4f)
+                .WithTooltip($"{actions.WorkflowTitle}: the workflow this project's steps came from. Choose another to switch to it")
+                .Clickable(new HitResult.ButtonHit(WorkflowChoiceHit), _ => _workflowMenu.Popover.Toggle(), CursorKind.Pointer)
+            : titleText.WithTooltip(waits ?? "No project is open");
         var rows = new List<Layout.Node>
         {
             Layout.Builder.HStack(
-                    waits is not null || !hasProject ? title.Disabled(waits ?? "No project is open") : title,
-                    Layout.Builder.Spacer().WStar(),
+                    title,
                     waits is not null || !hasProject ? add.Disabled(waits ?? "No project is open") : add,
                     waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove)
                 .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar(),
