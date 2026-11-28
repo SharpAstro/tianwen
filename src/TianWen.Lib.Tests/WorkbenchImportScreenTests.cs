@@ -42,6 +42,8 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         new StackOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
+        new CropOperation(),
+        new DeblurOperation(),
         new GradientOperation(Substitute.For<IBackgroundExtractor>(), Substitute.For<IGradientCorrector>()),
         new RemoveStarsOperation(),
         new DenoiseOperation(),
