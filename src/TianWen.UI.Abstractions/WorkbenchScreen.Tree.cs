@@ -283,9 +283,9 @@ public sealed partial class WorkbenchScreen<TSurface>
             .WStar().Pad(Gap / 2, 0f);
         var title = hasProject && waits is null
             ? titleText.BgHover(GuiTheme.Hover(palette.PanelBg)).Radius(4f)
-                .WithTooltip($"{actions.WorkflowTitle}: the workflow this project's steps came from. Choose another to switch to it")
+                .WithTooltip($"{actions.WorkflowTitle} ⌄ (the workflow this project's steps came from; choose another to switch to it)")
                 .Clickable(new HitResult.ButtonHit(WorkflowChoiceHit), _ => _workflowMenu.Popover.Toggle(), CursorKind.Pointer)
-            : titleText.WithTooltip(waits ?? "No project is open");
+            : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "no project is open"})");
         var rows = new List<Layout.Node>
         {
             Layout.Builder.HStack(
