@@ -94,6 +94,39 @@ public sealed class WorkbenchNewProjectTests : IDisposable
         return (new WorkbenchSubCommand(host, catalog, runner).Build(), said);
     }
 
+    /// <summary>
+    /// <c>workbench workflows</c> prints two lines for each built-in workflow: a fitting one's reason starts with "Fits" and is not
+    /// headed again, a refusal is headed "does not fit", exactly one is marked best, and the card's title and summary follow.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheWorkflowsVerbListsEachWorkflowInItsCardsWordsWithOneMarkedBest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Capture("a");
+        var (catalog, runner, _) = Registered();
+        var (command, said) = WorkbenchVerb(catalog, runner);
+
+        (await command.Parse(["workflows", frames]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
+
+        said.Count.ShouldBe(BuiltInWorkflows.All.Length * 2, string.Join(Environment.NewLine, said));
+        said.Count(static line => line.Contains("(best)", StringComparison.Ordinal)).ShouldBe(1);
+        foreach (var template in BuiltInWorkflows.All)
+        {
+            var head = said.Single(line => line.StartsWith($"[workbench] {template.Id}", StringComparison.Ordinal)
+                && !line.StartsWith($"[workbench] {template.Id}-", StringComparison.Ordinal));
+            if (head.Contains(": does not fit. ", StringComparison.Ordinal))
+            {
+                head.ShouldNotContain("Fits");
+            }
+            else
+            {
+                head.ShouldContain(": Fits");
+            }
+
+            said.ShouldContain($"  {template.Title}: {template.Summary}");
+        }
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task ANewProjectHoldsTheCaptureAndItsStackAtTheDefaults()
     {

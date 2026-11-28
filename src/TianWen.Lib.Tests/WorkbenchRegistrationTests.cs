@@ -61,6 +61,40 @@ public sealed class WorkbenchRegistrationTests
     }
 
     /// <summary>
+    /// The docs say these are the mockup's words (docs/designs/workbench/Main.dc.html), and the step panel shows them, so a change
+    /// of one is a change of what a person reads and is made here on purpose.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Invariant")]
+    public void TheOperationsSayTheMockupsSentencesInTheStepPanel()
+    {
+        using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddWorkbench()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var catalog = provider.GetRequiredService<OperationCatalog>();
+
+        var expected = new (string Id, string Sentence)[]
+        {
+            (CropOperation.Id, "Cuts off the stacking edges, where too few frames overlap, or cuts to a rectangle stated by hand."),
+            (GradientOperation.Id, "Removes the sky gradient and light pollution."),
+            (DeblurOperation.Id, "Sharpens stars and detail, keeping their brightness: it takes out the blur of the telescope and the seeing."),
+            (RemoveStarsOperation.Id, "Splits the image into a starless plate and a star layer."),
+            (DenoiseOperation.Id, "Smooths the noise in the image while it keeps the detail."),
+            (AddStarsOperation.Id, "Puts the star layer back onto the starless plate."),
+            (StackOperation.Id, "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group."),
+            (CometStackOperation.Id, "Registers the lights on the nucleus along the comet's track, so the comet is sharp and the stars are trailed."),
+            (SolveOperation.Id, "Finds where the image points on the sky and records it; the pixels are not changed."),
+        };
+        foreach (var (id, sentence) in expected)
+        {
+            catalog.All.Single(each => each.Description.Id == id).Description.Summary.ShouldBe(sentence, id);
+        }
+
+        catalog.All.Single(each => each.Description.Id == WhiteBalanceOperation.Id).Description.Title.ShouldBe("White balance (SPCC)");
+    }
+
+    /// <summary>
     /// The solve is built by hand because it takes the factory's pick: left to the container, a constructor that asks
     /// for an <see cref="IPlateSolver"/> is handed the LAST one registered, which is not the factory.
     /// </summary>
