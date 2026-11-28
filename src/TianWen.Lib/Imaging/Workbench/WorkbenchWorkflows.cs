@@ -132,7 +132,7 @@ public static class BuiltInWorkflows
             Id = MonoLrgb,
             Title = "Mono LRGB",
             Summary = "Stacks each filter of a mono camera; the filters are then combined in the workbench.",
-            Fit = static facts => MonoRefusal(facts, "Mono LRGB", "L, R, G, B", IsLrgb) ?? new(true, $"mono camera, {FilterText(facts)}"),
+            Fit = static facts => MonoRefusal(facts, "Mono LRGB", "L, R, G, B", IsLrgb) ?? new(true, $"Fits: a mono camera, {FilterText(facts)}."),
             Build = BuildStackOnly,
         },
         new WorkflowTemplate
@@ -140,7 +140,7 @@ public static class BuiltInWorkflows
             Id = Narrowband,
             Title = "Narrowband SHO",
             Summary = "Stacks each narrowband filter of a mono camera; the filters are then combined in the workbench.",
-            Fit = static facts => MonoRefusal(facts, "Narrowband SHO", "Ha, OIII, SII", IsNarrowband) ?? new(true, $"mono camera, {FilterText(facts)}"),
+            Fit = static facts => MonoRefusal(facts, "Narrowband SHO", "Ha, OIII, SII", IsNarrowband) ?? new(true, $"Fits: a mono camera, {FilterText(facts)}."),
             Build = BuildStackOnly,
         },
         new WorkflowTemplate
@@ -158,7 +158,7 @@ public static class BuiltInWorkflows
             Id = Empty,
             Title = "Empty",
             Summary = "No steps: the capture only, to add them one by one.",
-            Fit = static _ => new(true, "no steps; fits any folder"),
+            Fit = static _ => new(true, "Fits any folder: no steps, to add them one by one."),
             Build = BuildEmpty,
         },
     ];
@@ -235,7 +235,7 @@ public static class BuiltInWorkflows
 
     private static WorkflowFit CometFit(WorkflowFacts facts)
         => ColourRefusal(facts) ?? (facts.CometTrack is null
-            ? new WorkflowFit(false, "no comet track in the folder (tianwen comet track writes one)")
+            ? new WorkflowFit(false, "Needs a comet track in the folder; tianwen comet track writes one.")
             : new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet"
                 + (facts.TargetName.Length > 0 ? $" named in the headers (OBJECT = {facts.TargetName})" : string.Empty)
                 + $" with its track ({Path.GetFileName(facts.CometTrack)}). Stacks on the comet; the stars come from the same run, trailed, and are finished on their own."));
@@ -725,6 +725,9 @@ public static class WorkbenchWorkflows
                     image.Result is { Length: > 0 } r ? "from " + r : string.Empty));
             }
 
+            // The steps after a split go on with the plate it leaves (the starless one), so they are drawn one deeper, as the mockups draw
+            // Denoise under Remove stars; a join that takes the split's other result comes back out to the split's own depth.
+            var stepDepth = depth;
             for (var i = 0; i < image.Edits.Length; i++)
             {
                 var edit = image.Edits[i];
@@ -735,12 +738,19 @@ public static class WorkbenchWorkflows
                 var kind = split ? WorkflowRowKind.Split : edit.Inputs.Length > 0 ? WorkflowRowKind.Join : WorkflowRowKind.Step;
                 var joinsOut = edit.Inputs.Length > 0 && branchParent is not null
                     && edit.Inputs.Any(input => byName.TryGetValue(input, out var sibling) && sibling.From is not null && BranchParentOf(sibling, byName) == branchParent);
-                var rowDepth = joinsOut ? Math.Max(0, depth - 1) : depth;
+                var rowDepth = joinsOut ? Math.Max(0, stepDepth - 1) : stepDepth;
                 rows.Add(new WorkflowRow(kind, rowDepth, image.Name, i, Title(edit.Operation), edit.Inputs.Length > 0 ? "takes " + string.Join(", ", edit.Inputs) : string.Empty,
                     NoteOf(image, i, kind)));
+                // A split's branches hang one deeper. The one image that goes on from a step's named result (a stack's master) is that
+                // master's steps, drawn one in under the step that made it, as the mockups draw Crop under Stack.
                 foreach (var branch in branches)
                 {
-                    Walk(branch, split ? depth + 1 : depth, split ? image.Name : branchParent);
+                    Walk(branch, rowDepth + 1, split ? image.Name : branchParent);
+                }
+
+                if (split)
+                {
+                    stepDepth = rowDepth + 1;
                 }
             }
 

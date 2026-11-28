@@ -95,6 +95,18 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     }
 
     [Fact]
+    public void EveryCardThatFitsLeadsWithFitsAsTheMockupsCardsDo()
+    {
+        Of(Facts(colour: false, filters: ["L", "R", "G", "B"]), BuiltInWorkflows.MonoLrgb).Fit.Why
+            .ShouldBe("Fits: a mono camera, 4 filters (L, R, G, B).");
+        Of(Facts(colour: false, filters: ["Ha", "OIII"]), BuiltInWorkflows.Narrowband).Fit.Why
+            .ShouldBe("Fits: a mono camera, 2 filters (Ha, OIII).");
+        Of(Facts(), BuiltInWorkflows.Empty).Fit.Why.ShouldBe("Fits any folder: no steps, to add them one by one.");
+        BuiltInWorkflows.Answer(Facts()).Where(static each => each.Fit.Fits)
+            .ShouldAllBe(each => each.Fit.Why.StartsWith("Fits", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void FromACaptureTheFactsCarryTheCfaOfTheLights()
     {
         var light = new DetectedFile("a.fits", "a.fits", FrameType.Light, FrameType.Light, "", false, false, 60, "IDAS", -10f, 100, "cam", Colour: true, Cfa: "GBRG");
@@ -109,7 +121,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var fit = Of(Facts(track: null), BuiltInWorkflows.CometColour).Fit;
 
         fit.Fits.ShouldBeFalse();
-        fit.Why.ShouldContain("no comet track");
+        fit.Why.ShouldBe("Needs a comet track in the folder; tianwen comet track writes one.");
     }
 
     [Fact]
@@ -409,7 +421,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     public void TheDeepSkyTemplateIsTheMockupsOrderLessTheCalibrationThatWaitsOnTheCalibrateOperation()
     {
         StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).ShouldBe(
-            ["Stack", "Crop", "Gradient", "White balance", "Deblur", "Remove stars", "Denoise", "Add stars"]);
+            ["Stack", "Crop", "Gradient", "White balance (SPCC)", "Deblur", "Remove stars", "Denoise", "Add stars"]);
     }
 
     [Fact]
@@ -452,7 +464,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
 
         notes.ShouldBe(
         [
-            ("Stack", "master \"night\""), ("Crop", ""), ("Gradient", ""), ("White balance", ""), ("Deblur", ""),
+            ("Stack", "master \"night\""), ("Crop", ""), ("Gradient", ""), ("White balance (SPCC)", ""), ("Deblur", ""),
             ("Remove stars", "splits"), ("Denoise", "starless"), ("Add stars", "joins"),
         ]);
 
@@ -492,7 +504,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Step, 1, "night-stars", 2),
             (WorkflowRowKind.Split, 1, "night-stars", 3),
             (WorkflowRowKind.Image, 2, "night-stars-stars", -1),
-            (WorkflowRowKind.Step, 1, "night-stars", 4),
+            (WorkflowRowKind.Step, 2, "night-stars", 4),
             (WorkflowRowKind.Join, 1, "night", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 1),
@@ -500,7 +512,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     }
 
     [Fact]
-    public void TheDeepSkyTreeSplitsAtRemoveStarsAndJoinsAtAddStars()
+    public void TheDeepSkyTreeNestsAsTheMockupsDoTheMastersStepsInAndDenoiseUnderTheSplit()
     {
         var project = new WorkbenchProject { Images = BuiltInWorkflows.Find(BuiltInWorkflows.DeepSkyColour)!.Build(Facts("night")) };
 
@@ -508,15 +520,16 @@ public sealed class WorkbenchWorkflowTests : IDisposable
 
         rows.ShouldBe(
         [
+            // Main.dc.html and Workflow.dc.html: Stack 0; Crop, Gradient, White balance, Deblur, Remove stars 1; Denoise 2; Add stars 1.
             (WorkflowRowKind.Step, 0, "night-stack", 0),
-            (WorkflowRowKind.Step, 0, "night-starless", 0),
-            (WorkflowRowKind.Step, 0, "night-starless", 1),
-            (WorkflowRowKind.Step, 0, "night-starless", 2),
-            (WorkflowRowKind.Step, 0, "night-starless", 3),
-            (WorkflowRowKind.Split, 0, "night-starless", 4),
-            (WorkflowRowKind.Image, 1, "night-stars", -1),
-            (WorkflowRowKind.Step, 0, "night-starless", 5),
-            (WorkflowRowKind.Join, 0, "night", 0),
+            (WorkflowRowKind.Step, 1, "night-starless", 0),
+            (WorkflowRowKind.Step, 1, "night-starless", 1),
+            (WorkflowRowKind.Step, 1, "night-starless", 2),
+            (WorkflowRowKind.Step, 1, "night-starless", 3),
+            (WorkflowRowKind.Split, 1, "night-starless", 4),
+            (WorkflowRowKind.Image, 2, "night-stars", -1),
+            (WorkflowRowKind.Step, 2, "night-starless", 5),
+            (WorkflowRowKind.Join, 1, "night", 0),
         ]);
     }
 }

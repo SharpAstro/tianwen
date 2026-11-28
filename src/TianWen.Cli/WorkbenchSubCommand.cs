@@ -91,7 +91,10 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
 
             foreach (var answer in BuiltInWorkflows.Answer(await FactsOfAsync(frames, ct)))
             {
-                consoleHost.WriteScrollable($"[workbench] {answer.Template.Id}: {(answer.Fit.Fits ? "fits" : "does not fit")}{(answer.Best ? " (best)" : string.Empty)}, {answer.Fit.Why}");
+                // A fitting workflow's words already start with "Fits"; a refusal's say what it needs, so only it is headed.
+                consoleHost.WriteScrollable(answer.Fit.Fits
+                    ? $"[workbench] {answer.Template.Id}{(answer.Best ? " (best)" : string.Empty)}: {answer.Fit.Why}"
+                    : $"[workbench] {answer.Template.Id}: does not fit. {answer.Fit.Why}");
                 consoleHost.WriteScrollable($"  {answer.Template.Title}: {answer.Template.Summary}");
             }
 

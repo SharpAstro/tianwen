@@ -57,8 +57,11 @@ input where it has a picture, else the image's original; Before / after needs a 
   folder (`CaptureDetection` with no grading, off the render thread; a project not in a `workdir` has none). Selecting one
   lists its files in the panel slot. Each group row is a coloured mark (✓ with files, ⚠ for Needs a look, – for Not stacked,
   ○ empty), its name and its count, on the shared selected-row look (`SelectableRow`).
-- **Workflow**: the Lib's tree (`WorkbenchWorkflows.Tree`) of every image of the project, a split's branches one level in
-  and a join back out. Each step row shows a mark from the runner's report (✓ made, ↻ stale, ○ not made, ⚠
+- **Workflow**: the Lib's tree (`WorkbenchWorkflows.Tree`) of every image of the project, nested as the mockups draw it: a
+  master's steps one level in under the step that made it, the steps after a split (Denoise on the starless plate) one level
+  further, and a join back out to the split's depth. Only steps are drawn: a source (the comet track) and the result a split
+  hands on (the stars) are said by the step that takes or gives them; an image with no step yet keeps its name row
+  (`TheTreeDrawsStepsOnlyNoSourceRowAndAnImageWithNoStepKeepsItsName`). Each step row shows a mark from the runner's report (✓ made, ↻ stale, ○ not made, ⚠
   refused, – off; `WorkbenchActions.TreeMarkFor`, the one set the panel shares), its title, a note ("splits", "joins") and a ▶, with no
   step number. The selected row takes the shared selected-row look (an accent tint and a bar). The marks of the images not on show are read with the image on show: the status
   is asked for every image at once (`WorkbenchView.Reports`). A press selects (a row of another image opens that image
@@ -96,7 +99,7 @@ disclosure; the pixel strip under all three columns reads the pixel under the po
 
 The look follows `.github/docs/ui-changes.md`. Specifically:
 
-- A step's title (`WorkbenchStepItem.Title`; `Label` is the tree row's) is shared by the panel heading and the hover text, so a cut title is cut with an ellipsis and its whole text is on hover.
+- A step's title (`WorkbenchStepItem.Title`; `Label` is the same title, kept for the callers that name a row by it) is shared by the panel heading and the hover text, so a cut title is cut with an ellipsis and its whole text is on hover.
 - A coloured mark on the selected row's accent tint is pulled toward the body ink so it keeps 4.5:1 there.
 - Step words and marks use the palette's body or error ink and meet contrast in every palette; Night is judged against a
   lower floor than Light and Dark.
@@ -271,7 +274,7 @@ or Empty workflow; the dialog and refusal rules are unchanged.
   (`WorkbenchActions.ChoiceWaits`), and `NewProject` refuses too, so no dialog opens: a run writes the store, and a press's
   chain would land on whatever was chosen meanwhile. `NewProjectIsDimmedWithItsReasonWhileARunGoes` asserts the press
   started no work on the tracker (it fails with the guard dropped). A refusal's hover
-  is its whole text (`TheRefusalRowIsReservedSoItsAppearingMovesNothing`).
+  is its whole text (`TheRefusalInTheTopBarMovesNothingWhenItAppears`).
 - **A project made but not opened is said in words.** If a run (or a chain) started while the dialogs were open, the project
   is on disk but the open is refused: the open project stays as it was and `NewProjectRefusal` says "The project was made
   in <folder> but not opened: <reason>. Use Open project to show it." The reason is read once; when none is left (the run
@@ -345,8 +348,10 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   starts from (remove the branch first).
 - **The tree.** `WorkbenchWorkflows.Tree` makes rows (`Source`, `Image`, `Step`, `Split`, `Join`, each with a depth) from the images'
   starts and the edits' inputs: a step that gives an extra result (remove stars) or several results to several images is a split, its
-  branches one level in; a step that takes another image is a join, drawn back out where it takes a sibling branch.
-- **Verbs.** `workbench workflows <folder>` lists each workflow with fits or not, the best marked; `workbench apply <folder>
+  branches and the steps after it one level in; the image that goes on from a step's named result (a stack's master) is drawn one
+  level in under that step; a step that takes another image is a join, drawn back out where it takes a sibling branch.
+- **Verbs.** `workbench workflows <folder>` lists each workflow in its card's words (a fitting one's start with "Fits", a
+  refusal is headed "does not fit"), the best marked; `workbench apply <folder>
   <workflow|best> [--replace]` applies one and prints its tree.
 - Tests: `WorkbenchWorkflowTests`.
 

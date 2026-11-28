@@ -431,6 +431,8 @@ public sealed class WorkbenchTreeTests : IDisposable
         (after.X + after.Width).ShouldBeLessThanOrEqualTo(canvas.X + canvas.Width + 0.5f);
         var caption = texts.Single(static t => t.Text == "Add: input and output").Bounds;
         caption.Y.ShouldBeLessThan(before.Y, "the caption is on the top row, the split tags lower");
+        before.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the split tags sit at the foot of the canvas, as the mockup's do");
+        (before.Y + before.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
         Same(PixelAt(e2e, before.X - 3f, before.Y + (before.Height / 2f)), GuiTheme.Palette.ContentBg).ShouldBeFalse("each tag has a backing of its own");
 
         // The zoom is the words the viewer's zoom gives.
@@ -486,6 +488,52 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.View?.Image?.Steps.Length == 3 && !e2e.State.IsReading, "the step gone from the answer", ct);
         (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull().Images.Single().Edits.Select(static e => e.Operation)
             .ShouldBe(["add", "add", "served"]);
+    }
+
+    [Fact]
+    public void TheLightsPanelOfSeveralLightGroupsSaysEachDistinctDetailOnceAndTheSharedTemperature()
+    {
+        static DetectedFile Light(string name, double seconds)
+            => new(name, name, Lib.Imaging.FrameType.Light, Lib.Imaging.FrameType.Light, "", false, false, seconds, "IDAS", -5f, 100, "cam");
+        var short1 = Light("a_60.fits", 60);
+        var short2 = Light("b_60.fits", 60);
+        var long1 = Light("c_120.fits", 120);
+        var capture = new DetectedCapture("f",
+        [
+            new DetectedGroup(DetectedGroupKind.Lights, "Lights", "10P · 60 s", [short1, short2], "10P_60s"),
+            new DetectedGroup(DetectedGroupKind.Lights, "Lights", "10P · 120 s", [long1], "10P_120s"),
+            new DetectedGroup(DetectedGroupKind.Lights, "Lights", "10P · 60 s", [], "10P_60s_again"),
+        ], []);
+
+        WorkbenchActions.DetailOf(capture, [short1, short2, long1], [DetectedGroupKind.Lights])
+            .ShouldBe($"10P · 60 s; 10P · 120 s · {CaptureWords.Minus}5 °C", "each group's line once, joined, then the one temperature every file shares");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheTreeDrawsStepsOnlyNoSourceRowAndAnImageWithNoStepKeepsItsName()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("source-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        // "track" is a source: an image with no step of its own that a step of "m" takes, as the comet workflow's track is.
+        var project = WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("track", master),
+            WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("add", Amount(1), "track"), WorkbenchFixtures.Edit("add", Amount(2))));
+        WorkbenchWorkflows.Tree(project, Catalog()).ShouldContain(static row => row.Kind == WorkflowRowKind.Source, "premise: the Lib's tree has the source row");
+        await WorkbenchProjectFile.WriteAsync(folder, project, ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct, "m");
+
+        e2e.Actions.Tree().ShouldAllBe(static row => row.Row.EditIndex >= 0, "the mockup's tree draws steps only");
+        e2e.Frame();
+        e2e.Texts().ShouldNotContain(static t => t.Text == "track", "no row names the source");
+
+        // An image with no step yet keeps its name row, so an empty workflow's tree still says what steps go on.
+        var lone = _folders.Create("lone-").FullName;
+        await WorkbenchProjectFile.WriteAsync(lone, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("lone", WorkbenchFixtures.WriteMaster(lone, "master", WorkbenchFixtures.Master(seed: 2)))), ct);
+        await e2e.OpenProjectAsync(lone, ct);
+        await e2e.PumpUntilAsync(() => e2e.State.View?.ImageName == "lone" && !e2e.State.IsReading, "the second project", ct);
+        e2e.Actions.Tree().Select(static row => row.Row.Label).ShouldBe(["lone"]);
     }
 
     [Theory(Timeout = 120_000)]

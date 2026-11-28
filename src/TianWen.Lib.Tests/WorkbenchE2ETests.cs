@@ -720,7 +720,7 @@ public sealed class WorkbenchE2ETests : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task TheRefusalRowIsReservedSoItsAppearingMovesNothing(float dpi)
+    public async Task TheRefusalInTheTopBarMovesNothingWhenItAppears(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = CaptureFolder();
@@ -729,7 +729,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Frame();
         var before = e2e.RegionOfLabel("New project");
         var hintTop = e2e.Texts().First(static t => t.Text.Contains("make a new one from a capture folder", StringComparison.Ordinal)).Bounds.Y;
-        // The empty row carries no hover text: an empty one would still be drawn, as an empty bubble over the whole strip.
+        // With no refusal nothing carries an empty hover text: an empty one would still be drawn, as an empty bubble.
         e2e.Regions().ShouldNotContain(static r => r.Tooltip == string.Empty, "no painted region has an empty tooltip");
         e2e.FakeFolderPicks(capture);
 

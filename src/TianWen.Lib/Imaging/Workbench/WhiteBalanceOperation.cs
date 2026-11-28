@@ -28,7 +28,7 @@ public sealed class WhiteBalanceOperation : Operation<WhiteBalanceSettings>
     public override OperationDescription Description { get; } = new(
         Id,
         Version: 1,
-        Title: "White balance",
+        Title: "White balance (SPCC)",
         Verb: "image white-balance",
         OperationOutputKind.Stored,
         ExtraInputs: [],

@@ -237,8 +237,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
             "the file to open in the viewer", ct);
         e2e.State.PreviewFrame.ShouldBe(file.FullPath);
 
-        // The top bar says "<target> · <workdir>"; the canvas says what it shows top left and the zoom top right, each on a tag of its own;
-        // the panel's selected-file block words the exposure through the one source.
+        // The top bar says "<target> · <workdir>"; the canvas says what it shows top left and the zoom top right, each on a tag of its own.
         e2e.Frame();
         e2e.Texts().ShouldContain(t => t.Text.StartsWith("10P/Tempel 2 · ", StringComparison.Ordinal) && t.Text.Contains("workdir", StringComparison.Ordinal),
             "the top bar: target, a middle dot, the work folder");
@@ -247,7 +246,6 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         var zoom = e2e.Texts().Single(t => t.Text.StartsWith("Fit · ", StringComparison.Ordinal) && t.Text.EndsWith(" %", StringComparison.Ordinal));
         caption.Bounds.Y.ShouldBe(zoom.Bounds.Y, 1.5f, "caption and zoom share the top row of the canvas");
         zoom.Bounds.X.ShouldBeGreaterThan(caption.Bounds.X, "the zoom is at the right");
-        Flat(e2e.PanelText()).ShouldContain("60 s", Case.Insensitive, "the selected file's exposure, as the Import page words it");
 
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.KindHitPrefix + file.Place));
         var rows = e2e.MenuRows();
@@ -255,6 +253,38 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         e2e.Click(rows[dark]);
         await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Darks").Details.Length == 2, "the file to be a dark", ct);
         (await WorkbenchProjects.ReassignmentsAsync(capture, ct)).Single().Kind.ShouldBe(FrameType.Dark);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheSelectedFileBlockWordsItsExposureAndTemperatureAsTheImportPageDoes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
+        // A sub-second exposure, so the shared words (1/250 s) differ from a plain number (0.004 s); the fixture's sensor is at -5 °C.
+        WriteFrame(capture, "light_0001.fits", FrameType.Light, 0.004);
+        WriteFrame(capture, "light_0002.fits", FrameType.Light, 0.004);
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(new OperationCatalog([new StackOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
+        await e2e.OpenProjectAsync(WorkbenchProjects.WorkdirOf(capture), ct);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder to be read", ct);
+
+        var group = e2e.State.Frames!.Groups.First(static g => g.Details.Length == 2);
+        e2e.Click(e2e.Region("Frames:" + group.Name));
+        e2e.Frame();
+        var file = group.Details.First(static d => d.Place.Contains("light_0001", StringComparison.Ordinal));
+        e2e.Click(e2e.Region("Frame:" + file.Place));
+        await e2e.PumpUntilAsync(() => e2e.State.PreviewFrame == file.FullPath, "the file to be selected", ct);
+        e2e.Frame();
+
+        // Only the words after the block's heading: the group's detail line above it uses the same words and must not answer for it.
+        var panel = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var at = panel.IndexOf("SELECTED FILE", StringComparison.Ordinal);
+        at.ShouldBeGreaterThanOrEqualTo(0, $"the Selected file block; the panel says: {panel}");
+        var block = panel[at..];
+        block.ShouldContain("1/250 s", Case.Sensitive, "the exposure as CaptureWords.Seconds words it");
+        block.ShouldNotContain("0.004 s", Case.Sensitive);
+        block.ShouldContain(CaptureWords.Minus + "5 °C", Case.Sensitive, "a true minus (U+2212), as the mockups draw a temperature");
+        block.ShouldNotContain("-5 °C", Case.Sensitive);
     }
 
     [Fact(Timeout = 120_000)]

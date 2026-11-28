@@ -65,7 +65,14 @@ public sealed partial class WorkbenchActions
         {
             if (row.EditIndex < 0)
             {
-                rows.Add(new WorkbenchTreeRow(row, null, string.Empty, string.Empty, false, 0));
+                // The mockup draws steps only: a source (the comet track a step reads) and the result a split hands on (the stars) are
+                // not steps and are said by the step that takes or gives them. A project image with no step yet keeps its name row, so
+                // an empty workflow's tree still says what it would add steps to.
+                if (row.Kind == WorkflowRowKind.Image && project.Images.FirstOrDefault(each => each.Name == row.Image) is { From: null })
+                {
+                    rows.Add(new WorkbenchTreeRow(row, null, string.Empty, string.Empty, false, 0));
+                }
+
                 continue;
             }
 
@@ -87,7 +94,7 @@ public sealed partial class WorkbenchActions
                     StepStates.Words(step.State), selected, row.EditIndex + 1));
         }
 
-        return rows.MoveToImmutable();
+        return rows.ToImmutable();
     }
 
     /// <summary>How many steps of the whole project are made, and how many there are: "9 of 13 made".</summary>
@@ -238,7 +245,7 @@ public sealed partial class WorkbenchActions
     }
 
     // The group's detail line as the Import page words it (the detection's own), with the sensor temperature the files share when they share one.
-    private static string DetailOf(DetectedCapture detected, ImmutableArray<DetectedFile> files, DetectedGroupKind[] kinds)
+    internal static string DetailOf(DetectedCapture detected, ImmutableArray<DetectedFile> files, DetectedGroupKind[] kinds)
     {
         // A panel that merges several groups (the lights) says each distinct detail once, so no group is described by another's line.
         var detail = string.Join("; ", detected.Groups.Where(g => kinds.Contains(g.Kind) && g.Detail.Length > 0).Select(static g => g.Detail).Distinct());

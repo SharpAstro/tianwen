@@ -199,16 +199,17 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, Gap / 2).WStar());
         }
 
+        // The free height goes above the split's tags, so they sit at the foot of the canvas as the mockup's do (bottom: 72px, which is
+        // its 56px pixel strip plus a margin; the strip is below this canvas here). With no split it ends the column.
+        rows.Add(Layout.Builder.Spacer().HStar());
         if (drewPicture && actions.SelectedStepCaption is { } step && actions.EffectiveView() is WorkbenchViewKind.Comparison)
         {
             var before = $"Input · {step.Input ?? "original"}";
             var after = $"Output · {step.Title}";
-            rows.Add(Layout.Builder.Spacer().HStar());
             rows.Add(Layout.Builder.HStack(CanvasTag(before), Layout.Builder.Spacer().WStar(), CanvasTag(after))
                 .Pad(Gap * 2f, Gap * 2f).WStar());
         }
 
-        rows.Add(Layout.Builder.Spacer().HStar());
         return Layout.Builder.VStack([.. rows]).WStar().HStar();
     }
 

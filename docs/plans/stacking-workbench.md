@@ -650,8 +650,14 @@ stale, ○ not made, ⚠ refused), and the panel says the state in the mockup's 
 so this runs again", "Not made yet", "Refused: why") with the runner's message folded in (`FixWords` is gone). The panel's On
 checkbox is beside the title and never cut; there is no Settings heading; Gives lists each result with its state; Served by and a
 subtle Command line follow. The frame group panel has the group's detail line with the sensor temperature, a File | Kind | Grade
-header, names without their common prefix (the whole name on hover) and the mockup's footer sentence. Left, for the issues that
-own them: a state per result (#2570), the Calibrate step (#2567), the comet's two stacks and Blend (#2568), a switch for On (DIR.Lib#156), a
+header, names without their common prefix (the whole name on hover) and the mockup's footer sentence. The tree nests as the
+mockups do (a master's steps one in, Denoise under the split) and draws steps only (no Source row); the operations' sentences are
+the mockup's words (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars, Stack, Comet stack, Plate solve), White balance is
+titled "White balance (SPCC)", and every workflow card that fits starts with "Fits" (`workbench workflows` no longer says it
+twice). Not taken: the mockup's setting words for Remove stars ("Protect star cores: keeps saturated cores out of the starless
+plate"), which describe the opposite of what `protectCores` does (it keeps a galaxy's bright core out of the star layer); the
+labels are the settings' names ("Protect cores", "Fill digs", "Keep overshoot") and the hints the settings' own true sentences.
+Left, for the issues that own them: a state per result (#2570), the Calibrate step (#2567), the comet's two stacks and Blend (#2568), a switch for On (DIR.Lib#156), a
 slider (DIR.Lib#330), bold text for the workflow's name (the engine has none; it is body ink in a subtle button), and the
 issues #2569, #2571 and #2285 for what the mockup shows that the Lib cannot yet say.
 
