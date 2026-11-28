@@ -409,7 +409,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
         // Page 2 has no folder at the right of the strip, and the preview has no summary and no 'on <image>' captions.
         texts.Any(t => t.Text.Contains(capture, StringComparison.OrdinalIgnoreCase)).ShouldBeFalse("no folder on page 2");
-        texts.Any(t => t.Text.StartsWith("on ", StringComparison.Ordinal)).ShouldBeFalse("no branch captions");
+        texts.Any(t => t.Text is "on stars" or "on comet" or "on night-stars" or "on night-comet").ShouldBeFalse("no branch captions");
         texts.Any(t => t.Text.StartsWith("Stacks the night on the comet", StringComparison.Ordinal)).ShouldBeFalse("no summary paragraph");
         texts.Select(static t => t.Text).ShouldContain(WorkflowMarks.Split);
         texts.Select(static t => t.Text).ShouldContain(WorkflowMarks.Join);

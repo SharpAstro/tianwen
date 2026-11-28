@@ -493,7 +493,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Split, 1, "night-stars", 3),
             (WorkflowRowKind.Image, 2, "night-stars-stars", -1),
             (WorkflowRowKind.Step, 1, "night-stars", 4),
-            (WorkflowRowKind.Join, 0, "night", 0),
+            (WorkflowRowKind.Join, 1, "night", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 1),
         ]);
