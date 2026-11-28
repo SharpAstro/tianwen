@@ -28,6 +28,12 @@ public sealed record WorkbenchStepItem(int Index, string Title, StepState State,
     /// <summary>The step's whole text for a hover, which the bar may have cut short.</summary>
     public string Hover => $"{Label}: {Words}{(Message is { Length: > 0 } ? $". {Message}" : string.Empty)}"
         + (Changed ? ". Changed since the last run." : string.Empty);
+
+    /// <summary>
+    /// The state as the mockup words it, one line the panel shows beside the mark: <c>Made, still valid</c>, <c>Stale: Deblur was made again,
+    /// so this runs again</c>, <c>Not made yet</c>, <c>Refused: why</c>. The runner's message is folded in, so it is said once.
+    /// </summary>
+    public string StateLine { get; init; } = string.Empty;
 }
 
 /// <summary>One setting shown in a step's panel.</summary>
@@ -648,7 +654,7 @@ public sealed partial class WorkbenchActions(
         var items = ImmutableArray.CreateBuilder<WorkbenchStepItem>(image.Steps.Length);
         foreach (var step in image.Steps)
         {
-            items.Add(ItemFor(StepAnswer(step)));
+            items.Add(ItemFor(StepAnswer(step), image));
         }
 
         return items.MoveToImmutable();
@@ -663,7 +669,7 @@ public sealed partial class WorkbenchActions(
         }
 
         var step = StepAnswer(image.Steps[index]);
-        var item = ItemFor(step);
+        var item = ItemFor(step, image);
         var description = catalog.TryGet(step.Operation, out var operation) ? operation.Description : null;
         var edit = view.ProjectImage is { } projectImage && step.Index < projectImage.Edits.Length ? projectImage.Edits[step.Index] : null;
 
@@ -821,24 +827,52 @@ public sealed partial class WorkbenchActions(
             ? plan.Steps[step.Index]
             : step;
 
-    private WorkbenchStepItem ItemFor(StepReport step)
+    // The panel wears the tree's marks (TreeMarkFor): one set, so a step reads the same in both.
+    private WorkbenchStepItem ItemFor(StepReport step, ImageReport? image = null)
     {
-        var title = catalog.TryGet(step.Operation, out var operation) ? operation.Description.Title : step.Operation;
-        return new WorkbenchStepItem(step.Index, title, step.State, step.Words, MarkFor(step.State), step.ChangedSinceLastRun, step.Message);
+        var title = TitleOf(step);
+        // The nearest step before this one that will be made again: what a stale step says it follows.
+        string? madeAgain = null;
+        if (image is not null)
+        {
+            for (var i = Math.Min(step.Index, image.Steps.Length) - 1; i >= 0; i--)
+            {
+                var before = StepAnswer(image.Steps[i]);
+                if (before.ChangedSinceLastRun || before.State is StepState.WillRun)
+                {
+                    madeAgain = TitleOf(before);
+                    break;
+                }
+            }
+        }
+
+        return new WorkbenchStepItem(step.Index, title, step.State, step.Words, TreeMarkFor(step.State, step.ChangedSinceLastRun), step.ChangedSinceLastRun, step.Message)
+        {
+            StateLine = StateLineFor(step, madeAgain),
+        };
     }
 
-    /// <summary>The mark a state is drawn with: a tick for a step that is kept (or ran), and a cross where it cannot go on.</summary>
-    public static string MarkFor(StepState state) => state switch
+    private string TitleOf(StepReport step) => catalog.TryGet(step.Operation, out var operation) ? operation.Description.Title : step.Operation;
+
+    /// <summary>The state in the mockup's words (see <see cref="WorkbenchStepItem.StateLine"/>); <paramref name="madeAgain"/> names the step before it that changed.</summary>
+    internal static string StateLineFor(StepReport step, string? madeAgain)
     {
-        StepState.Kept or StepState.Ran => "✓",
-        StepState.WillRun => "▶",
-        StepState.NotNeeded => "·",
-        StepState.Derived => "∘",
-        StepState.Off => "–",
-        StepState.Refused => "✕",
-        StepState.Blocked => "⊘",
-        _ => string.Empty,
-    };
+        var said = step.Message is { Length: > 0 } message ? message.TrimEnd('.') : null;
+        return step.State switch
+        {
+            StepState.Kept or StepState.Ran => "Made, still valid",
+            StepState.WillRun when step.ChangedSinceLastRun => madeAgain is null
+                ? "Stale: its settings changed since it was made, so this runs again"
+                : $"Stale: {madeAgain} was made again, so this runs again",
+            StepState.WillRun => "Not made yet",
+            StepState.Refused => said is null ? "Refused" : $"Refused: {said}",
+            StepState.Blocked => said is null ? "Blocked by a step before it" : $"Blocked: {said}",
+            StepState.Off => "Switched off; the steps after it take its input",
+            StepState.Derived => "Derived: made from its input when the step after it asks",
+            StepState.NotNeeded => "Not made, and not needed",
+            _ => step.Words,
+        };
+    }
 
     private static ImmutableArray<WorkbenchSettingItem> SettingsOf(string canonical, OperationDescription description)
     {

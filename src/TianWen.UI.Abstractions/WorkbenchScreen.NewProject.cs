@@ -346,7 +346,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     // What the file is taken for, as a dropdown of the kinds a stack takes. The label is the Lib's answer (the kind the detection
     // now gives it, after any reassignment), and a guess carries a question mark, so colour is not the only mark of an unsure kind.
-    private Layout.Node KindCell(DetectedFile file, Action<string, TianWen.Lib.Imaging.FrameType?> reassign)
+    private Layout.Node KindCell(DetectedFile file, Action<string, TianWen.Lib.Imaging.FrameType?> reassign, bool compact = false)
     {
         var palette = GuiTheme.Palette;
         if (file.IsCometTrack)
@@ -372,6 +372,14 @@ public sealed partial class WorkbenchScreen<TSurface>
         // The box is as tall as a control with the row's breathing room above and below, and ends in the small chevron at the text's
         // size (the engine's own box ends in a filled caret); a press toggles the menu as the engine's box does.
         // The text stays the ink; only the box's border says look here (a guess or a light with no dark), and the label's "?" says it too.
+        if (compact)
+        {
+            // The workbench's file list: the kind as dim text, as the mockup draws it; a press opens the same menu.
+            return Layout.Builder.Text(label, BaseFontSize * 0.9f, file.NeedsALook ? palette.Warn : palette.DimText, trim: TextTrim.End)
+                .WithTooltip(tooltip).WStar().HStar()
+                .Clickable(new HitResult.ButtonHit(KindHitPrefix + place), _ => menu.Popover.Toggle(), CursorKind.Pointer);
+        }
+
         var box = MenuBox(label, palette.BodyText, menu, KindHitPrefix + place, tooltip, border: file.NeedsALook ? palette.Warn : null);
         return Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), box, Layout.Builder.Spacer().HStar()).WStar().HStar();
     }

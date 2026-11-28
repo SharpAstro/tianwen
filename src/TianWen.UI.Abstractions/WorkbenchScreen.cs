@@ -361,32 +361,24 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var on = Layout.Builder.Checkbox("On", step.State is not StepState.Off, actions.SetStepEnabled, onStyle, BaseFontSize,
                 new HitResult.ButtonHit(StepSwitchHit))
             .WithTooltip(waits ?? "Switch this step off; the steps after it take its input").WFixed(BaseFontSize * 4.5f);
-        // The switch stands under the title, not beside it: a beside-switch takes a share of a narrow panel and was cut by its edge.
-        rows.Add(Words(step.Label, palette.BodyText, FlowRoom.Panel, BaseFontSize * 1.15f));
-        rows.Add(waits is null ? on : on.Disabled(waits));
+        // The title ends in an ellipsis (the whole title on hover) in the room the switch leaves it, so the switch is always whole beside it
+        // and the panel's edge never cuts it (the mockup's place for it, owner's call 2026-11-28).
+        rows.Add(Layout.Builder.HStack(
+                Layout.Builder.Text(step.Title, BaseFontSize * 1.15f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(step.Title),
+                waits is null ? on : on.Disabled(waits))
+            .WithGap(Gap).CrossCenter().WStar());
         if (panel.Summary.Length > 0)
         {
             rows.Add(Words(panel.Summary, palette.DimText));
         }
 
-        var stateInk = step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : palette.BodyText;
+        // One mark set with the tree, and the state in the mockup's words with the runner's message folded in.
+        var stateInk = step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : step.State is StepState.Kept or StepState.Ran ? palette.Success : palette.DimText;
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Mark, BaseFontSize, stateInk).WAuto(),
-                Words(step.Words, stateInk).WStar())
-            .WithGap(4f).CrossCenter().WStar());
-        if (actions.FixWords(step) is { Length: > 0 } fix)
-        {
-            rows.Add(Words(fix, palette.DimText));
-        }
+                Words(step.StateLine, palette.BodyText).WStar())
+            .WithGap(4f).CrossCenter().WStar().WithTooltip(step.Hover));
 
-        if (step.Message is { Length: > 0 } message)
-        {
-            rows.Add(Words(message, step.State is StepState.Refused or StepState.Blocked ? palette.Error : palette.DimText));
-        }
-
-        // One accent per view: the run is the toolbar's Run to <step> and the row's ▶, so the panel has no run button of its own.
-        AddJob(rows, actions);
-        AddMasters(rows, state, actions, panel);
         if (actions.ComparisonDeclined)
         {
             // What the canvas cannot say: the comparison was asked for and not kept.
@@ -394,18 +386,12 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 palette.DimText));
         }
 
-        rows.Add(Heading("Settings"));
         if (panel.SettingsRefusal is { } settingsRefusal)
         {
             rows.Add(Words(settingsRefusal, palette.Error));
         }
 
         var controls = actions.SettingControls();
-        if (controls.IsEmpty && panel.SettingsRefusal is null)
-        {
-            rows.Add(Words("This step has no settings to change.", palette.DimText));
-        }
-
         var live = new HashSet<string>(StringComparer.Ordinal);
         foreach (var control in controls)
         {
@@ -439,7 +425,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         // The command line is folded away: the line can be a path wide, and what a person came to do is in the settings.
         var open = state.CommandLineOpen;
-        rows.Add(Layout.Builder.Button(open ? "Command line ⌃" : "Command line ⌄", Layout.ButtonKind.Standard, actions.ToggleCommandLine, GuiTheme.Theme,
+        rows.Add(Layout.Builder.Button(open ? "Command line ⌃" : "Command line ⌄", Layout.ButtonKind.Subtle, actions.ToggleCommandLine, GuiTheme.Theme,
             tooltip: "The command that does this step from a terminal").WAuto());
         if (open)
         {
@@ -459,6 +445,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
         }
 
+        // The extras after the mockup's sections: a running job, and the stack's masters.
+        AddJob(rows, actions);
+        AddMasters(rows, state, actions, panel);
         return Column(rows);
     }
 

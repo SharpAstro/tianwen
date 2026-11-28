@@ -209,6 +209,9 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
     /// <summary>The files as the detection described them (kind, why, grade), in the order of <c>Files</c>; what the panel's file list shows.</summary>
     public ImmutableArray<TianWen.Lib.Imaging.Workbench.DetectedFile> Details { get; init; } = [];
 
+    /// <summary>The group's detail line as the Import page words it, with the temperature: <c>10P/Tempel 2 · 60 s · IDAS LPS-D3 · gain 1600 · −5 °C</c>.</summary>
+    public string Detail { get; init; } = string.Empty;
+
     /// <summary>How many files the group holds.</summary>
     public int Count => Files.Length;
 }

@@ -21,7 +21,9 @@ public sealed partial class WorkbenchScreen<TSurface>
     private const float PixelStripHeight = 24f;
     private const float ProgressWidth = 200f;
     private const float PlaySize = 22f;
-    private const float PlayNumberWidth = 18f;
+    private const float MarkWidth = 16f;
+    private const float KindColumnWidth = 72f;
+    private const float GradeColumnWidth = 80f;
     private const float EmptyStateWidth = 420f;
 
     /// <summary>The hit of the stretch choice's box.</summary>
@@ -199,14 +201,23 @@ public sealed partial class WorkbenchScreen<TSurface>
         foreach (var group in frames?.Groups ?? [])
         {
             var selected = state.SelectedFrames == group.Name;
-            var fill = selected ? palette.Selection : palette.PanelBg;
-            var ink = selected ? palette.SelectionText : group.Count > 0 ? palette.BodyText : palette.DimText;
+            var ink = group.Count > 0 ? palette.BodyText : palette.DimText;
             var name = group.Name;
-            rows.Add(Layout.Builder.HStack(
-                    Layout.Builder.Text(group.Name, BaseFontSize, ink, trim: TextTrim.End).WStar(),
-                    Layout.Builder.Text(group.Count.ToString(CultureInfo.InvariantCulture), BaseFontSize * 0.9f, selected ? palette.SelectionText : palette.DimText, TextAlign.Far).WAuto())
-                .WithGap(Gap).CrossCenter().Pad(Gap, 0f).Bg(fill).BgHover(GuiTheme.Hover(fill)).Radius(4f)
-                .WStar().HFixed(TreeRowHeight)
+            // A coloured mark beside the name and the count, as the mockup draws it: a tick for a group with files, a warning for
+            // the files that need a look, a dash for those left out; colour never carries it alone.
+            var (mark, markInk) = group.Name switch
+            {
+                "Needs a look" => ("⚠", palette.Warn),
+                "Not stacked" => ("–", palette.DimText),
+                _ when group.Count > 0 => ("✓", palette.Success),
+                _ => ("○", palette.DimText),
+            };
+            rows.Add(SelectableRow(Layout.Builder.HStack(
+                        Layout.Builder.Text(mark, BaseFontSize, markInk, TextAlign.Center).WFixed(MarkWidth),
+                        Layout.Builder.Text(group.Name, BaseFontSize, ink, trim: TextTrim.End).WStar(),
+                        Layout.Builder.Text(group.Count.ToString(CultureInfo.InvariantCulture), BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
+                    .WithGap(4f).CrossCenter().Pad(Gap / 2, 0f), selected, palette.PanelBg)
+                .HFixed(TreeRowHeight)
                 .WithTooltip($"{group.Name}: {group.Count} {(group.Count == 1 ? "file" : "files")}")
                 .Clickable(new HitResult.ButtonHit($"Frames:{name}"), _ => actions.SelectFrames(name), CursorKind.Pointer));
         }
@@ -257,18 +268,21 @@ public sealed partial class WorkbenchScreen<TSurface>
         };
         var hasProject = state.View?.Project is not null;
         var canRemove = state.SelectedFrames is null && state.SelectedStep >= 0;
-        var add = Layout.Builder.Button("+ Step ›", Layout.ButtonKind.Standard, () => _addMenu.Popover.Toggle(), GuiTheme.Theme,
+        // One row as the mockup draws it: the workflow's name (it opens the menu that switches workflow), then + Step and Remove, all subtle.
+        var add = Layout.Builder.Button("+ Step ›", Layout.ButtonKind.Subtle, () => _addMenu.Popover.Toggle(), GuiTheme.Theme,
             tooltip: "Add a step after the selected one, from the operations there are", hit: new HitResult.ButtonHit(AddStepHit)).WAuto();
-        var remove = Layout.Builder.Button("Remove", Layout.ButtonKind.Standard, actions.RemoveSelected, GuiTheme.Theme,
+        var remove = Layout.Builder.Button("Remove", Layout.ButtonKind.Subtle, actions.RemoveSelected, GuiTheme.Theme,
             tooltip: "Remove the selected step").WAuto();
+        var title = Layout.Builder.Button($"{actions.WorkflowTitle} ⌄", Layout.ButtonKind.Subtle, () => _workflowMenu.Popover.Toggle(), GuiTheme.Theme,
+            tooltip: "The workflow this project's steps came from. Choose another to switch to it", hit: new HitResult.ButtonHit(WorkflowChoiceHit)).WAuto();
         var rows = new List<Layout.Node>
         {
-            MenuBox(actions.WorkflowTitle, palette.BodyText, _workflowMenu, WorkflowChoiceHit,
-                "The workflow this project's steps came from. Choose another to switch to it", hasProject ? waits : "No project is open").Pad(Gap, 0f),
             Layout.Builder.HStack(
+                    waits is not null || !hasProject ? title.Disabled(waits ?? "No project is open") : title,
+                    Layout.Builder.Spacer().WStar(),
                     waits is not null || !hasProject ? add.Disabled(waits ?? "No project is open") : add,
                     waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove)
-                .WithGap(Gap).CrossCenter().Pad(Gap, 0f).WStar(),
+                .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar(),
         };
         if (state.PendingSwitch is { } pending)
         {
@@ -304,9 +318,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
 
         var selected = item.Selected;
-        var fill = selected ? palette.Selection : palette.PanelBg;
-        var ink = selected ? palette.SelectionText : item.State is StepState.Off ? palette.DimText : palette.BodyText;
-        var markInk = selected ? palette.SelectionText : item.State switch
+        var fill = selected ? SelectedRowFill(palette.PanelBg) : palette.PanelBg;
+        var ink = item.State is StepState.Off ? palette.DimText : palette.BodyText;
+        var markInk = item.State switch
         {
             StepState.Kept or StepState.Ran => palette.Success,
             StepState.Refused or StepState.Blocked => palette.Error,
@@ -331,17 +345,16 @@ public sealed partial class WorkbenchScreen<TSurface>
                 .WFixed(PlaySize).HFixed(PlaySize).Bg(selected ? GuiTheme.GoButtonBg : fill).BgHover(GuiTheme.GoButtonBg).Radius(4f)
                 .WithTooltip($"Run every step up to {row.Label}; steps already made are kept")
                 .Clickable(new HitResult.ButtonHit(PlayHitPrefix + $"{image}:{index}"), _ => actions.RunToRow(image, index), CursorKind.Pointer)
-            : Layout.Builder.Spacer().WFixed(PlaySize).HFixed(PlaySize);
-        return Layout.Builder.HStack(
-                indent,
-                Layout.Builder.Text(item.Number.ToString(CultureInfo.InvariantCulture), BaseFontSize * 0.85f, selected ? palette.SelectionText : palette.DimText, TextAlign.Far)
-                    .WFixed(PlayNumberWidth),
-                Layout.Builder.Text(item.Mark, BaseFontSize, markInk, TextAlign.Center).WFixed(16f),
-                Layout.Builder.Text(row.Label, BaseFontSize, ink, trim: TextTrim.End).WStar(),
-                Layout.Builder.Text(note, BaseFontSize * 0.85f, selected ? palette.SelectionText : palette.DimText, TextAlign.Far).WAuto(),
-                play)
-            .WithGap(4f).CrossCenter().Pad(Gap / 2, 0f).Bg(fill).BgHover(GuiTheme.Hover(fill)).Radius(4f)
-            .WStar().HFixed(TreeRowHeight + 2f)
+            : Layout.Builder.Spacer().WFixed(PlaySize).HStar();
+        // Mark, title, note and the ▶ slot, as the mockup draws a step: no number. The selected row takes the list's shared selected look.
+        return SelectableRow(Layout.Builder.HStack(
+                    indent,
+                    Layout.Builder.Text(item.Mark, BaseFontSize, markInk, TextAlign.Center).WFixed(MarkWidth),
+                    Layout.Builder.Text(row.Label, BaseFontSize, ink, trim: TextTrim.End).WStar(),
+                    Layout.Builder.Text(note, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far).WAuto(),
+                    play)
+                .WithGap(4f).CrossCenter().Pad(Gap / 2, 0f), selected, palette.PanelBg)
+            .HFixed(TreeRowHeight + 2f)
             .WithTooltip(hover)
             .Clickable(new HitResult.ButtonHit(hit), _ => actions.SelectTreeRow(image, index), CursorKind.Pointer);
     }
@@ -377,29 +390,46 @@ public sealed partial class WorkbenchScreen<TSurface>
         var rows = new List<Layout.Node>
         {
             Words(group.Name, palette.BodyText, FlowRoom.Panel, BaseFontSize * 1.15f),
-            Words($"{group.Count} {(group.Count == 1 ? "file" : "files")} in {state.Frames?.Folder}. Press a file to see it; change what a file is taken for in its box.", palette.DimText),
         };
+        // The group's detail line (the Import page's, with the temperature), dim under the name.
+        if (group.Detail.Length > 0)
+        {
+            rows.Add(Words(group.Detail, palette.DimText));
+        }
+
+        // The columns' header: File, Kind, Grade right-aligned over its column.
+        if (!group.Details.IsEmpty)
+        {
+            rows.Add(Layout.Builder.HStack(
+                    Layout.Builder.Text("File", BaseFontSize * 0.85f, palette.DimText).WStar(),
+                    Layout.Builder.Text("Kind", BaseFontSize * 0.85f, palette.DimText).WFixed(KindColumnWidth),
+                    Layout.Builder.Text("Grade", BaseFontSize * 0.85f, palette.DimText, TextAlign.Far).WFixed(GradeColumnWidth))
+                .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar());
+        }
+
+        var prefix = CommonPrefix([.. group.Details.Select(static f => f.Place)]);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         DetectedFile? selectedFile = null;
         foreach (var file in group.Details)
         {
             seen.Add(file.Place);
             var picked = string.Equals(state.PreviewFrame, file.FullPath, StringComparison.OrdinalIgnoreCase);
-            var fill = picked ? palette.Selection : palette.PanelBg;
-            var ink = picked ? palette.SelectionText : palette.BodyText;
             var full = file.FullPath;
             // The grade is a short word on the file's row, dim when the file was not graded, as the Import table has it.
             var graded = file.Grade is { } g && (g.Causes != GradeCause.None || g.Share > 0f);
             var gradeWord = file.Grade is { } given ? GradeWords(given) : "not graded";
-            var gradeInk = picked ? palette.SelectionText : file.Grade is { Causes: GradeCause.None, Share: > 0f } ? palette.Success
+            var gradeInk = file.Grade is { Causes: GradeCause.None, Share: > 0f } ? palette.Success
                 : graded ? palette.Warn : palette.DimText;
-            var name = Layout.Builder.Text(file.Place, BaseFontSize, ink, trim: TextTrim.Start).WStar().HStar()
+            // The name without what every file of the group starts with; the whole path is on hover.
+            var shown = prefix.Length > 0 && file.Place.Length > prefix.Length ? file.Place[prefix.Length..] : file.Place;
+            var name = Layout.Builder.Text(shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().HStar()
                 .WithTooltip(file.FullPath)
                 .Clickable(new HitResult.ButtonHit("Frame:" + file.Place), _ => actions.ShowFrameFile(full), CursorKind.Pointer);
             var gradeCell = Layout.Builder.Text(gradeWord, BaseFontSize * 0.85f, gradeInk, TextAlign.Far, trim: TextTrim.End)
-                .WFixed(80f).WithTooltip($"Grade: {gradeWord}");
-            var line = Layout.Builder.HStack(name, gradeCell, KindCell(file, actions.ReassignFrame).WFixed(110f).HStar())
-                .WithGap(Gap / 2).CrossCenter().Pad(Gap / 2, 0f).Bg(fill).BgHover(GuiTheme.Hover(fill)).Radius(4f).WStar().HFixed(TreeRowHeight + 6f);
+                .WFixed(GradeColumnWidth).WithTooltip($"Grade: {gradeWord}");
+            var line = SelectableRow(Layout.Builder.HStack(name, KindCell(file, actions.ReassignFrame, compact: true).WFixed(KindColumnWidth).HStar(), gradeCell)
+                    .WithGap(Gap / 2).CrossCenter().Pad(Gap / 2, 0f), picked, palette.PanelBg)
+                .HFixed(TreeRowHeight + 6f);
             rows.Add(line);
             if (picked)
             {
@@ -473,7 +503,34 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Words("The capture folder holds no file of this kind.", palette.DimText));
         }
 
+        // The mockup's footer sentence, last in the panel.
+        rows.Add(Words("Change a file's kind from its menu; a left-out file is not stacked.", palette.DimText));
         return Column(rows);
+    }
+
+    // What every name starts with, cut back to the last separator so a name is never cut mid-word: "10PTempel2_light_" for the lights.
+    // One file has no prefix to strip.
+    private static string CommonPrefix(string[] places)
+    {
+        if (places.Length < 2)
+        {
+            return string.Empty;
+        }
+
+        var prefix = places[0];
+        foreach (var place in places)
+        {
+            var n = 0;
+            while (n < prefix.Length && n < place.Length && char.ToUpperInvariant(prefix[n]) == char.ToUpperInvariant(place[n]))
+            {
+                n++;
+            }
+
+            prefix = prefix[..n];
+        }
+
+        var cut = prefix.LastIndexOfAny(['_', '-', '/', ' ', '.']);
+        return cut < 0 ? string.Empty : prefix[..(cut + 1)];
     }
 
     // ---- Canvas ----

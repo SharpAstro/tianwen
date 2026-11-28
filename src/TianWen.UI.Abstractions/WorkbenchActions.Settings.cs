@@ -153,17 +153,6 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
     }
 
-    /// <summary>What the runner's answer asks of the person for the step, in words: why it is stale or not made, what fixes a refusal.</summary>
-    public string FixWords(WorkbenchStepItem step) => step.State switch
-    {
-        StepState.Refused or StepState.Blocked => "Change its settings or the step before it, then run again.",
-        StepState.Off => "Switch it on to use it; the steps after it take its input meanwhile.",
-        StepState.WillRun when step.Changed => "Its settings, or a step before it, changed since it was made, so running to here makes it again.",
-        StepState.WillRun => "Run to here makes it.",
-        StepState.Derived => "Made from its input when the step after it asks.",
-        _ => string.Empty,
-    };
-
     /// <summary>What the selected step gives, as the panel lists it: its result and each extra one, with the state in words.</summary>
     public ImmutableArray<(string Name, string State)> Gives()
     {
@@ -173,7 +162,7 @@ public sealed partial class WorkbenchActions
         }
 
         var description = operation.Description;
-        var words = panel.Step.Words;
+        var words = ResultWord(panel.Step);
         var items = ImmutableArray.CreateBuilder<(string, string)>();
         if (description.NamedByRun)
         {
@@ -192,6 +181,19 @@ public sealed partial class WorkbenchActions
 
         return items.ToImmutable();
     }
+
+    // A result's state in the mockup's words: made, stale, not made. Every result of a step has the step's state until a state per
+    // result exists (#2570).
+    internal static string ResultWord(WorkbenchStepItem step) => step.State switch
+    {
+        StepState.Kept or StepState.Ran => "made",
+        StepState.WillRun when step.Changed => "stale",
+        StepState.WillRun => "not made",
+        StepState.Refused or StepState.Blocked => "refused",
+        StepState.Off => "off",
+        StepState.Derived => "derived",
+        _ => step.Words,
+    };
 
     private string StepOperation()
         => TrySelected(out _, out var image, out var index) ? image.Steps[index].Operation : string.Empty;

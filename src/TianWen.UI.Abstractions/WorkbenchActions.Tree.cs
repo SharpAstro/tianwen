@@ -209,7 +209,11 @@ public sealed partial class WorkbenchActions
                 WorkbenchFrameGroup Group(string name, params DetectedGroupKind[] kinds)
                 {
                     var files = Of(kinds);
-                    return new WorkbenchFrameGroup(name, [.. files.Select(static f => f.Place)]) { Details = files };
+                    return new WorkbenchFrameGroup(name, [.. files.Select(static f => f.Place)])
+                    {
+                        Details = files,
+                        Detail = DetailOf(detected, files, kinds),
+                    };
                 }
 
                 // The four a stack always takes are always listed; flat darks, files that need a look and files not stacked only
@@ -231,6 +235,20 @@ public sealed partial class WorkbenchActions
             }, appToken, logger, "Read what the capture folder holds",
             onError: _ => state.Frames = new WorkbenchFrames(capture, []),
             onFinally: () => state.NeedsRedraw = true);
+    }
+
+    // The group's detail line as the Import page words it (the detection's own), with the sensor temperature the files share when they share one.
+    private static string DetailOf(DetectedCapture detected, ImmutableArray<DetectedFile> files, DetectedGroupKind[] kinds)
+    {
+        var detail = detected.Groups.FirstOrDefault(g => kinds.Contains(g.Kind) && g.Detail.Length > 0)?.Detail ?? string.Empty;
+        var temperatures = files.Select(static f => f.SensorTemperatureC).Where(static t => float.IsFinite(t)).Distinct().Take(2).ToList();
+        if (temperatures.Count == 1 && !detail.Contains('°'))
+        {
+            var temperature = CaptureWords.Temperature(temperatures[0]);
+            detail = detail.Length == 0 ? temperature : $"{detail} · {temperature}";
+        }
+
+        return detail;
     }
 
     // Takes the frames answer once it is in, between frames.
