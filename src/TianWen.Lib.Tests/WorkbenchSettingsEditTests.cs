@@ -261,13 +261,12 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
     public async Task AStepWithNoSettingsSaysSoInDimWordsAndHasNoSettingsHeading()
     {
         var ct = TestContext.Current.CancellationToken;
-        var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
-        WriteFrame(capture, "light_0001.fits", FrameType.Light, 60);
-        WriteFrame(capture, "dark_0001.fits", FrameType.Dark, 60);
-        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
-        var catalog = new OperationCatalog([new StackOperation()]);
+        var folder = _folders.Create("plain-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("plain"))), ct);
+        var catalog = new OperationCatalog([new PlainOperation()]);
         await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, height: 1100);
-        await e2e.OpenProjectAsync(WorkbenchProjects.WorkdirOf(capture), ct);
+        await e2e.OpenProjectAsync(folder, ct);
 
         e2e.Click(e2e.StepCells()[0]);
         await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 0 }, "the first step to be selected", ct);

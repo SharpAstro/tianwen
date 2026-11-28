@@ -299,7 +299,8 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.Frame();
 
         // The refusal is a flow of words, so it is read back joined.
-        var said = string.Join(' ', e2e.Texts().OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
+        var said = string.Join(' ', string.Join(' ', e2e.Texts().OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
         said.Contains("The folder could not be read: access denied", StringComparison.Ordinal).ShouldBeTrue("the refusal is said; the page says: " + said);
         e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y.ShouldBe(found, 0.5f, "no band was reserved for it: nothing moved");
     }
