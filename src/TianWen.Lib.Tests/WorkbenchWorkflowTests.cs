@@ -470,7 +470,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         var face = new FontFallbackResolver(AppFace.Text, []);
 
-        foreach (var mark in new[] { WorkbenchScreen.SplitMark, WorkbenchScreen.JoinMark, WorkbenchScreen.StepMark, "\u2018", "\u2019", "\u201C", "\u201D" })
+        foreach (var mark in new[] { WorkflowMarks.Split, WorkflowMarks.Join, WorkflowMarks.Step, "\u2018", "\u2019", "\u201C", "\u201D" })
         {
             face.TryResolveFont(new System.Text.Rune(mark[0])).ShouldNotBeNull($"U+{(int)mark[0]:X4} would draw blank");
         }

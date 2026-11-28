@@ -438,11 +438,6 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     // ---- Workflow ----
 
-    // The preview's marks as the mockup draws them: a fork for a split (U+2442) and a join (U+2443), a bullet for a step; DejaVu Sans has all three.
-    internal const string SplitMark = "\u2442";
-    internal const string JoinMark = "\u2443";
-    internal const string StepMark = "\u2022";
-
     private static string StepsWords(WorkflowChoice choice)
         => choice.StepCount == 1 ? "1 step" : $"{choice.StepCount} steps";
 
@@ -547,7 +542,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 var full = note.Length > 0 ? $"{row.Label}: {note}" : row.Label;
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Spacer().WFixed(row.Depth * TreeIndent).HStar(),
-                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Split ? SplitMark : row.Kind == WorkflowRowKind.Join ? JoinMark : StepMark, BaseFontSize, palette.DimText).WFixed(14f),
+                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Split ? WorkflowMarks.Split : row.Kind == WorkflowRowKind.Join ? WorkflowMarks.Join : WorkflowMarks.Step, BaseFontSize, palette.DimText).WFixed(14f),
                         Layout.Builder.Text(row.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar(2f),
                         Layout.Builder.Text(note, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar())
                     .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(full));
@@ -577,4 +572,12 @@ public sealed partial class WorkbenchScreen<TSurface>
                 waits is not null ? use.Disabled(waits) : use)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
+}
+
+/// <summary>The workflow preview marks as the mockup draws them: a fork for a split (U+2442) and a join (U+2443), a bullet for a step; DejaVu Sans has all three.</summary>
+internal static class WorkflowMarks
+{
+    public const string Split = "\u2442";
+    public const string Join = "\u2443";
+    public const string Step = "\u2022";
 }
