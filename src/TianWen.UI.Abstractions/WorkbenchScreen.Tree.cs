@@ -212,6 +212,11 @@ public sealed partial class WorkbenchScreen<TSurface>
                 _ when group.Count > 0 => ("✓", palette.Success),
                 _ => ("○", palette.DimText),
             };
+            if (selected)
+            {
+                markInk = GuiTheme.Mix(markInk, palette.BodyText, 0.35f);
+            }
+
             rows.Add(SelectableRow(Layout.Builder.HStack(
                         Layout.Builder.Text(mark, BaseFontSize, markInk, TextAlign.Center).WFixed(MarkWidth),
                         Layout.Builder.Text(group.Name, BaseFontSize, ink, trim: TextTrim.End).WStar(),
@@ -327,6 +332,12 @@ public sealed partial class WorkbenchScreen<TSurface>
             StepState.WillRun when item.Mark == "↻" => palette.Warn,
             _ => palette.DimText,
         };
+        // A coloured mark on the accent tint of the selected row is pulled toward the body ink so it keeps its 4.5:1 there.
+        if (selected)
+        {
+            markInk = GuiTheme.Mix(markInk, palette.BodyText, 0.35f);
+        }
+
         var note = row.Kind switch
         {
             WorkflowRowKind.Split => "splits",

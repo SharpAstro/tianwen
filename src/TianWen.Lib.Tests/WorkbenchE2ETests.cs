@@ -74,15 +74,16 @@ public sealed class WorkbenchE2ETests : IDisposable
             cells[i].Height.ShouldBe(cells[0].Height, 0.5f, "of one height");
         }
 
-        // Numbered from one and named by the operation's title; an operation this computer does not know is named by its id.
-        e2e.TextsIn(cells[0]).ShouldContain("1");
+        // Named by the operation's title, with no step number (the mockup has none); an operation this computer does not know is named by its id.
         e2e.TextsIn(cells[0]).ShouldContain("Add");
-        e2e.TextsIn(cells[1]).ShouldContain("2");
         e2e.TextsIn(cells[1]).ShouldContain("Add");
         e2e.TextsIn(cells[2]).ShouldContain("Served");
         e2e.TextsIn(cells[3]).ShouldContain("ghost");
         e2e.TextsIn(cells[4]).ShouldContain("Add");
-        e2e.TextsIn(cells[4]).ShouldContain("5");
+        for (var i = 0; i < cells.Length; i++)
+        {
+            e2e.TextsIn(cells[i]).ShouldNotContain((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), $"step {i + 1} wears no number");
+        }
     }
 
     [Theory(Timeout = 120_000)]
@@ -157,9 +158,9 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Click(e2e.StepCells()[1]);
         e2e.State.SelectedStep.ShouldBe(1);
         var panel = Normalise(e2e.PanelText());
-        panel.ShouldContain("2 Add", Case.Insensitive);
+        panel.ShouldStartWith("Add On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
         panel.ShouldContain(Normalise(_add.Description.Summary), Case.Insensitive, "what the operation does");
-        panel.ShouldContain("Settings", Case.Insensitive);
+        panel.ShouldNotContain("Settings", Case.Insensitive, "the mockup has no Settings heading");
         panel.ShouldContain("amount", Case.Insensitive, "a setting by its name");
         panel.ShouldContain(Normalise(_add.Description.Settings[0].Summary), Case.Insensitive, "and what it does");
         e2e.Actions.SettingControls().Single().Value.ShouldBe("2", "its value as the operation reads it, in its field");

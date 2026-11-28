@@ -377,7 +377,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Mark, BaseFontSize, stateInk).WAuto(),
                 Words(step.StateLine, palette.BodyText).WStar())
-            .WithGap(4f).CrossCenter().WStar().WithTooltip(step.Hover));
+            .WithGap(4f).WStar().WithTooltip(step.Hover));
 
         if (actions.ComparisonDeclined)
         {

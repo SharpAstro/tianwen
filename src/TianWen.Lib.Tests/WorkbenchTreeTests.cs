@@ -215,6 +215,126 @@ public sealed class WorkbenchTreeTests : IDisposable
 
     private static bool Same(RGBAColor32 a, RGBAColor32 b) => a.Red == b.Red && a.Green == b.Green && a.Blue == b.Blue;
 
+    // The mockup's tree header: the workflow's name, + Step and Remove on ONE row, the two buttons subtle (no fill of their own).
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheTreeHeaderIsOneRowOfTheWorkflowNamePlusStepAndRemove(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("header");
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 0, ct);
+
+        var firstStep = e2e.StepCells()[0];
+        var texts = e2e.Texts();
+        var name = texts.Where(t => t.Text.EndsWith(" ⌄", StringComparison.Ordinal) && t.Bounds.Y < firstStep.Y && t.Bounds.X < firstStep.X + firstStep.Width)
+            .OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var add = texts.Single(t => t.Text == "+ Step ›").Bounds;
+        var remove = texts.Single(t => t.Text == "Remove").Bounds;
+
+        add.Y.ShouldBe(name.Y, 1.5f, "+ Step is on the workflow name's row");
+        remove.Y.ShouldBe(name.Y, 1.5f, "and so is Remove");
+        add.X.ShouldBeGreaterThan(name.X + name.Width, "the name first, then + Step");
+        remove.X.ShouldBeGreaterThan(add.X + add.Width, "then Remove");
+        var fill = FillBesideLabel(e2e, name);
+        Same(FillBesideLabel(e2e, add), fill).ShouldBeTrue("+ Step is subtle: no fill of its own");
+        Same(FillBesideLabel(e2e, remove), fill).ShouldBeTrue("Remove is subtle too");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task ATreeRowHasNoNumberAndTheSelectedRowUsesTheSharedSelectedLook(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("rows");
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 1, ct);
+
+        var cells = e2e.StepCells();
+        for (var i = 0; i < cells.Length; i++)
+        {
+            e2e.TextsIn(cells[i]).ShouldNotContain((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), $"row {i + 1} has no step number");
+        }
+
+        // The fill under a row's top edge, in its middle: the shared selected tint on the selected row, the panel's own on the others.
+        var panelBg = GuiTheme.Palette.PanelBg;
+        Same(PixelAt(e2e, cells[1].X + (cells[1].Width / 2f), cells[1].Y + 1f), WorkbenchScreen<RgbaImage>.SelectedRowFill(panelBg))
+            .ShouldBeTrue("the selected row is tinted as every list's selected row");
+        Same(PixelAt(e2e, cells[0].X + (cells[0].Width / 2f), cells[0].Y + 1f), panelBg).ShouldBeTrue("an unselected row keeps the panel's fill");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task EachFrameGroupWearsACheckMarkWhenItHasFiles(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("frame-marks");
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.State.Frames = new WorkbenchFrames(folder,
+        [
+            new("Lights", ["light_0001.fits", "light_0002.fits"]),
+            new("Darks", ["dark_0001.fits"]),
+            new("Flats", []),
+        ]);
+        e2e.Frame();
+
+        e2e.TextsIn(e2e.Region("Frames:Lights")).ShouldContain("✓", "a group with files has a check mark");
+        e2e.TextsIn(e2e.Region("Frames:Darks")).ShouldContain("✓");
+        e2e.TextsIn(e2e.Region("Frames:Flats")).ShouldNotContain("✓", "an empty group has none");
+    }
+
+    // One mark set for the tree and the panel, and the panel's state line in the mockup's words.
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task ThePanelWearsTheTreesMarkAndSaysTheStateInTheMockupsWords(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("words");
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 0 }, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+
+        await SelectAsync(e2e, 0, ct);
+        var made = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        made.ShouldContain("Made, still valid");
+        made.ShouldContain("✓");
+        e2e.Actions.Panel()!.Step.Mark.ShouldBe(e2e.Actions.Tree().First(static r => r.Row.EditIndex == 0).Mark, "the tree and the panel share one mark");
+
+        await SelectAsync(e2e, 1, ct);
+        var todo = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        todo.ShouldContain("Not made yet");
+        todo.ShouldContain("○");
+        e2e.Actions.Panel()!.Step.Mark.ShouldBe(e2e.Actions.Tree().First(static r => r.Row.EditIndex == 1).Mark);
+    }
+
+    // The On checkbox sits beside the step's title and stays inside the panel, even where the panel is narrow.
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f, 900u)]
+    [InlineData(1.5f, 900u)]
+    [InlineData(1f, 1600u)]
+    public async Task TheOnCheckboxIsBesideTheTitleAndInsideThePanel(float dpi, uint width)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("on");
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), width: width, height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 0, ct);
+
+        var panel = e2e.Host.Screen.PanelRect;
+        var on = e2e.Region(WorkbenchScreen<RgbaImage>.StepSwitchHit);
+        var title = e2e.Texts().Where(t => t.Text == "Add" && t.Bounds.X >= panel.X && t.Bounds.Y >= panel.Y).OrderBy(static t => t.Bounds.Y).First().Bounds;
+        (on.Y + (on.Height / 2f)).ShouldBe(title.Y + (title.Height / 2f), 3f, "the checkbox is on the title's row");
+        on.X.ShouldBeGreaterThanOrEqualTo(title.X + title.Width, "beside the title, after it");
+        (on.X + on.Width).ShouldBeLessThanOrEqualTo(panel.X + panel.Width + 0.5f, "never cut by the panel's edge");
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]

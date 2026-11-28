@@ -92,7 +92,8 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         e2e.Host.Screen.CollectRegisteredTextInputs(inputs);
         inputs.Count.ShouldBe(3, "a whole number, a number and a number that may be left out are fields");
         e2e.PanelText().ShouldContain("Flag");
-        e2e.PanelText().ShouldContain("SETTINGS", Case.Sensitive, "a section label is the small dim upper-case one");
+        e2e.PanelText().ShouldNotContain("SETTINGS", Case.Sensitive, "the mockup has no Settings heading");
+        e2e.PanelText().ShouldContain("GIVES", Case.Sensitive, "a section label is the small dim upper-case one");
     }
 
     [Theory(Timeout = 120_000)]
@@ -215,7 +216,20 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         e2e.Click(e2e.Region("Frames:Lights"));
         await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Lights").Details.Length == 2, "the lights", ct);
         e2e.Frame();
-        e2e.Texts().ShouldContain(static t => t.Text.Contains("light_0001", StringComparison.Ordinal), "the file list");
+        e2e.Texts().ShouldContain(static t => t.Text.Contains("0001", StringComparison.Ordinal), "the file list, each name without what every file starts with");
+        e2e.Texts().ShouldNotContain(static t => t.Text.Contains("light_0001", StringComparison.Ordinal), "the common prefix is stripped");
+
+        // The mockup's panel: a detail line under the name, the File | Kind | Grade header, the whole name on hover, the footer sentence.
+        var lights = e2e.State.Frames!.Groups.First(static g => g.Name == "Lights");
+        string Flat(string text) => string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        lights.Detail.ShouldNotBeNullOrWhiteSpace("the group's detail line");
+        Flat(e2e.PanelText()).ShouldContain(Flat(lights.Detail), Case.Insensitive, "the detail line is under the group's name");
+        var header = e2e.Texts().Where(static t => t.Text is "File" or "Kind" or "Grade").OrderBy(static t => t.Bounds.X).ToArray();
+        header.Select(static t => t.Text).ShouldBe(["File", "Kind", "Grade"], "the header of the columns, in order");
+        header.Select(static t => t.Bounds.Y).Max().ShouldBe(header.Select(static t => t.Bounds.Y).Min(), 1.5f, "on one row");
+        var lightFile = lights.Details.First(static d => d.Place.Contains("light_0001", StringComparison.Ordinal));
+        e2e.Regions().ShouldContain(r => r.Tooltip != null && r.Tooltip.Contains(lightFile.FullPath, StringComparison.Ordinal), "the whole name is on hover");
+        Flat(e2e.PanelText()).ShouldContain("Change a file's kind from its menu; a left-out file is not stacked.", Case.Insensitive, "the footer sentence");
 
         var file = e2e.State.Frames!.Groups.First(static g => g.Name == "Lights").Details.First(static d => d.Place.Contains("light_0001", StringComparison.Ordinal));
         e2e.Click(e2e.Region("Frame:" + file.Place));
