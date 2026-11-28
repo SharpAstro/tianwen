@@ -12,7 +12,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     internal const float SelectedBarWidth = 2f;
 
     /// <summary>How far the selected row's fill is mixed from the list's background towards the accent.</summary>
-    internal const float SelectedTint = 0.16f;
+    internal const float SelectedTint = 0.08f;
 
     /// <summary>The fill of a selected row drawn on <paramref name="background"/>.</summary>
     internal static RGBAColor32 SelectedRowFill(RGBAColor32 background) => GuiTheme.Mix(background, GuiTheme.Palette.Accent, SelectedTint);
