@@ -68,6 +68,7 @@ public readonly record struct DetectedGrade(float Share, GradeCause Causes);
 /// <param name="Note">A thing to look at that is not the kind: no dark matches this light. Null otherwise.</param>
 /// <param name="IsCometTrack">The file is a comet track, not a frame.</param>
 /// <param name="Colour">The camera is colour (a Bayer or colour sensor); false for a mono one; null where the file says none.</param>
+/// <param name="Cfa">The Bayer pattern as the sensor type and offsets give it (<c>RGGB</c>, <c>GRBG</c>, <c>GBRG</c>, <c>BGGR</c>); empty for a mono, direct-colour or unknown sensor.</param>
 public sealed record DetectedFile(
     string Place,
     string FullPath,
@@ -84,7 +85,8 @@ public sealed record DetectedFile(
     DetectedGrade? Grade = null,
     string? Note = null,
     bool IsCometTrack = false,
-    bool? Colour = null)
+    bool? Colour = null,
+    string Cfa = "")
 {
     /// <summary>A person should look at this file: its kind is a guess, or it has a note.</summary>
     public bool NeedsALook => Unsure || Note is not null;
@@ -209,7 +211,8 @@ public static class CaptureDetection
                 meta.ExposureDuration.TotalSeconds,
                 meta.Filter.IdentityKey.Length > 0 ? meta.Filter.RawName ?? meta.Filter.DisplayName : string.Empty,
                 meta.CCDTemperature, meta.Gain, meta.Instrument ?? string.Empty,
-                Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true })));
+                Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true },
+                Cfa: meta.SensorType == SensorType.RGGB ? (meta.BayerOffsetX & 1, meta.BayerOffsetY & 1) switch { (0, 0) => "RGGB", (1, 0) => "GRBG", (0, 1) => "GBRG", _ => "BGGR" } : string.Empty)));
         }
 
         var notes = NotesOf(scan);

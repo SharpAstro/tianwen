@@ -106,13 +106,17 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         var at = onWorkflow ? 2 : 1;
         var folder = import?.Folder ?? string.Empty;
+        // Page 1 repeats the folder at the right; page 2 has nothing there (the mockup), so the strip ends with the last step.
+        Layout.Node end = onWorkflow
+            ? Layout.Builder.Spacer().WStar().HStar()
+            : Layout.Builder.Text(folder, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar().HStar().WithTooltip(folder);
         return Layout.Builder.HStack(
                 Item(1, "What is in the folder", at),
                 Layout.Builder.Text("›", BaseFontSize, palette.DimText).WAuto(),
                 Item(2, "Choose a workflow", at),
                 Layout.Builder.Text("›", BaseFontSize, palette.DimText).WAuto(),
                 Item(3, "Workbench", at),
-                Layout.Builder.Text(folder, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar().HStar().WithTooltip(folder))
+                end)
             .WithGap(Gap * 3).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
 
@@ -434,6 +438,11 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     // ---- Workflow ----
 
+    // The preview's marks as the mockup draws them: a fork for a split (U+2442) and a join (U+2443), a bullet for a step; DejaVu Sans has all three.
+    internal const string SplitMark = "\u2442";
+    internal const string JoinMark = "\u2443";
+    internal const string StepMark = "\u2022";
+
     private static string StepsWords(WorkflowChoice choice)
         => choice.StepCount == 1 ? "1 step" : $"{choice.StepCount} steps";
 
@@ -463,18 +472,31 @@ public sealed partial class WorkbenchScreen<TSurface>
             cards.Add(Layout.Builder.Text("DOES NOT FIT", BaseFontSize * 0.8f, palette.DimText).WStar().Pad(0f, Gap));
             foreach (var choice in rest)
             {
+                // The mockup draws these at opacity .55; a blended ink would fall under 4.5:1, so the card is dimmed by role instead:
+                // the title in the dim ink too, no hover and no pointer (the card cannot be chosen).
                 cards.Add(Layout.Builder.VStack(
-                        Layout.Builder.Text(choice.Answer.Template.Title, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar()
+                        Layout.Builder.Text(choice.Answer.Template.Title, BaseFontSize, palette.DimText, trim: TextTrim.End).WStar()
                             .WithTooltip(choice.Answer.Template.Title),
                         Words(choice.Answer.Fit.Why, palette.DimText, FlowRoom.Cards))
                     .WithGap(4f).Pad(Gap * 1.5f).Bg(palette.PanelBg).Radius(6f).WStar());
             }
         }
 
+        cards.Add(EmptyWorkflowButton(import, actions));
+
         return Layout.Builder.HStack(
                 Layout.Builder.VStack([.. cards]).WithGap(Gap * 1.25f).Pad(Gap * 3, Gap * 2.5f).WithScroll(_workflowScroll).WStar().HStar(),
                 Preview(import).WFixed(PreviewWidth).HStar())
             .WStar().HStar();
+    }
+
+    // "Start from an empty workflow": a standard button under the Does-not-fit list, left-aligned (the mockup's align-self:flex-start).
+    private Layout.Node EmptyWorkflowButton(WorkbenchImport import, WorkbenchActions actions)
+    {
+        var empty = Layout.Builder.Button("Start from an empty workflow", Layout.ButtonKind.Standard, () => actions.UseWorkflow(BuiltInWorkflows.Empty),
+            GuiTheme.Theme, tooltip: "Make the project with no steps; add them in the workbench").WAuto();
+        return Layout.Builder.HStack(import.Applying ? empty.Disabled("The workflow is being written") : empty, Layout.Builder.Spacer().WStar())
+            .WStar().Pad(0f, Gap);
     }
 
     // A workflow that fits: its name, how many steps, and why in one line. A press selects it, a double-click uses it.
@@ -513,38 +535,19 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             var title = chosen.Answer.Template.Title;
             rows.Add(Layout.Builder.Text(title, BaseFontSize * 1.15f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(title));
-            rows.Add(Words(chosen.Answer.Template.Summary, palette.DimText, FlowRoom.Preview));
             var steps = chosen.Tree.Where(static row => row.Kind is not (WorkflowRowKind.Source or WorkflowRowKind.Image)).ToList();
             if (steps.Count == 0)
             {
                 rows.Add(Words("No steps: add them in the workbench.", palette.DimText, FlowRoom.Preview));
             }
 
-            string? previousImage = null;
             foreach (var row in steps)
             {
-                // A branch of a split starts under a caption saying which it is ("on stars"), so two branches that both run a Gradient are told
-                // apart. The caption is drawn here from the row's image; the Lib's rows are the steps alone.
-                if (row.Depth > 0 && row.EditIndex == 0 && row.Image != previousImage)
-                {
-                    var branch = "on " + row.Image[(row.Image.LastIndexOf('-') + 1)..];
-                    rows.Add(Layout.Builder.HStack(
-                            Layout.Builder.Spacer().WFixed(row.Depth * TreeIndent).HStar(),
-                            Layout.Builder.Text(branch, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WStar())
-                        .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(row.Image));
-                }
-
-                previousImage = row.Image;
-                var note = row.Kind switch
-                {
-                    WorkflowRowKind.Split => row.Detail.Length > 0 ? row.Detail + " · splits" : "splits",
-                    WorkflowRowKind.Join => row.Detail.Length > 0 ? row.Detail + " · joins" : "joins",
-                    _ => row.Detail,
-                };
+                var note = row.Note;
                 var full = note.Length > 0 ? $"{row.Label}: {note}" : row.Label;
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Spacer().WFixed(row.Depth * TreeIndent).HStar(),
-                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Split ? "◆" : row.Kind == WorkflowRowKind.Join ? "◇" : "•", BaseFontSize, palette.DimText).WFixed(14f),
+                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Split ? SplitMark : row.Kind == WorkflowRowKind.Join ? JoinMark : StepMark, BaseFontSize, palette.DimText).WFixed(14f),
                         Layout.Builder.Text(row.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar(2f),
                         Layout.Builder.Text(note, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar())
                     .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(full));
@@ -568,12 +571,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         var use = Layout.Builder.Button("Use selected workflow ›", Layout.ButtonKind.Accent, () => actions.UseWorkflow(), GuiTheme.Theme,
             tooltip: waits ?? "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
         const string hint = "Or double-click a workflow, or press Enter";
-        var empty = Layout.Builder.Button("Start from an empty workflow", Layout.ButtonKind.Standard, () => actions.UseWorkflow(BuiltInWorkflows.Empty),
-            GuiTheme.Theme, tooltip: "Make the project with no steps; add them in the workbench").WAuto();
         return Layout.Builder.HStack(
                 applying ? back.Disabled(waits!) : back,
                 FooterNote(import?.Refusal, Layout.Builder.Text(hint, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().HStar().WithTooltip(hint)),
-                applying ? empty.Disabled("The workflow is being written") : empty,
                 waits is not null ? use.Disabled(waits) : use)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }

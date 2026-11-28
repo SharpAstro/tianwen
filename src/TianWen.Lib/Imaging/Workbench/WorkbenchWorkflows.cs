@@ -20,6 +20,7 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// <param name="CometTrack">The comet track file's full path where the folder holds one; null otherwise.</param>
 /// <param name="LightSlug">The name the stack gives the results of the main light group: what an image that starts from one of them names.</param>
 /// <param name="TargetName">The target of the main light group, as the files name it; empty where they name none.</param>
+/// <param name="Cfa">The Bayer pattern of the lights (<c>RGGB</c>); empty where the sensor is not a Bayer one or the files say none.</param>
 public sealed record WorkflowFacts(
     string FramesFolder,
     int LightCount,
@@ -27,7 +28,8 @@ public sealed record WorkflowFacts(
     ImmutableArray<string> Filters,
     string? CometTrack,
     string LightSlug,
-    string TargetName = "")
+    string TargetName = "",
+    string Cfa = "")
 {
     /// <summary>The facts of <paramref name="capture"/>: the lights are those taken for lights after any reassignment, the main group is the one with most files.</summary>
     public static WorkflowFacts From(DetectedCapture capture)
@@ -46,7 +48,8 @@ public sealed record WorkflowFacts(
             [.. lights.Select(static file => file.Filter).Where(static filter => filter.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)],
             track?.FullPath,
             main?.Slug ?? string.Empty,
-            main is null ? string.Empty : ObjectOf(main));
+            main is null ? string.Empty : ObjectOf(main),
+            lights.Select(static file => file.Cfa).FirstOrDefault(static pattern => pattern.Length > 0) ?? string.Empty);
     }
 
     // The target is the first word group of the heading: "Lights · 10P/Tempel 2 · 60 s ...".
@@ -112,7 +115,7 @@ public static class BuiltInWorkflows
         {
             Id = CometColour,
             Title = "Comet, colour camera",
-            Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Finishes the comet and the stars each, and blends the comet onto the stars.",
+            Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each, and puts the comet back onto the stars.",
             Fit = CometFit,
             Build = BuildComet,
         },
@@ -120,7 +123,7 @@ public static class BuiltInWorkflows
         {
             Id = DeepSkyColour,
             Title = "Deep sky, colour camera",
-            Summary = "Stacks, balances the colour, takes the gradient out, separates the stars, denoises the plate and puts the stars back.",
+            Summary = "Stacks, crops, takes the gradient out, balances the colour, deblurs, separates the stars, denoises the plate and puts the stars back.",
             Fit = DeepSkyFit,
             Build = BuildDeepSky,
         },
@@ -129,7 +132,7 @@ public static class BuiltInWorkflows
             Id = MonoLrgb,
             Title = "Mono LRGB",
             Summary = "Stacks each filter of a mono camera; the filters are then combined in the workbench.",
-            Fit = static facts => MonoRefusal(facts, "Mono LRGB", "L, R, G and B", IsLrgb) ?? new(true, $"mono camera, {FilterText(facts)}"),
+            Fit = static facts => MonoRefusal(facts, "Mono LRGB", "L, R, G, B", IsLrgb) ?? new(true, $"mono camera, {FilterText(facts)}"),
             Build = BuildStackOnly,
         },
         new WorkflowTemplate
@@ -137,16 +140,16 @@ public static class BuiltInWorkflows
             Id = Narrowband,
             Title = "Narrowband SHO",
             Summary = "Stacks each narrowband filter of a mono camera; the filters are then combined in the workbench.",
-            Fit = static facts => MonoRefusal(facts, "Narrowband SHO", "Ha, OIII and SII", IsNarrowband) ?? new(true, $"mono camera, {FilterText(facts)}"),
+            Fit = static facts => MonoRefusal(facts, "Narrowband SHO", "Ha, OIII, SII", IsNarrowband) ?? new(true, $"mono camera, {FilterText(facts)}"),
             Build = BuildStackOnly,
         },
         new WorkflowTemplate
         {
             Id = QuickLook,
             Title = "Quick look",
-            Summary = "Stacks and balances the colour, nothing more: to see what the night gave.",
+            Summary = "Stacks and crops, nothing more: to see what the night gave.",
             Fit = static facts => facts.LightCount > 0
-                ? new(true, $"{facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")}: a stack and a white balance, for any camera")
+                ? new(true, $"Fits anything: stack and crop {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps.")
                 : NoLights,
             Build = BuildQuickLook,
         },
@@ -207,34 +210,39 @@ public static class BuiltInWorkflows
 
         if (facts.Colour == true)
         {
-            return new WorkflowFit(false, $"the camera is colour: {title} needs a mono camera's frames through {wanted} filters");
+            return new WorkflowFit(false, $"Needs a mono camera and {wanted} filters; these frames are colour.");
         }
 
         if (facts.Filters.Length < 2)
         {
             return new WorkflowFit(false, facts.Filters.Length == 0
-                ? $"{title} needs frames through {wanted} filters, and no filter is named in these frames"
-                : $"{title} needs frames through {wanted} filters, and these are through one ({facts.Filters[0]})");
+                ? $"Needs {wanted} frames; no filter is named in these frames."
+                : $"Needs {wanted} frames; these are through one filter ({facts.Filters[0]}).");
         }
 
         var kinds = facts.Filters.Select(Filter.FromName).Where(ofKind).Select(static filter => filter.Name).Distinct(StringComparer.Ordinal).Count();
         return kinds >= 2
             ? null
-            : new WorkflowFit(false, $"{title} needs frames through {wanted} filters, and these are through {string.Join(", ", facts.Filters)}");
+            : new WorkflowFit(false, $"Needs {wanted} frames; these are through {string.Join(", ", facts.Filters)}.");
     }
 
     private static ImmutableArray<ProjectImage> BuildStackOnly(WorkflowFacts facts)
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] }];
 
+    // "a one-shot colour camera (RGGB)", the pattern only where the files give one.
+    private static string CameraText(WorkflowFacts facts)
+        => facts.Cfa.Length > 0 ? $"a one-shot colour camera ({facts.Cfa})" : "a one-shot colour camera";
+
     private static WorkflowFit CometFit(WorkflowFacts facts)
         => ColourRefusal(facts) ?? (facts.CometTrack is null
             ? new WorkflowFit(false, "no comet track in the folder (tianwen comet track writes one)")
-            : new WorkflowFit(true, $"colour camera, {FilterText(facts)}, comet track {Path.GetFileName(facts.CometTrack)}"));
+            : new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet"
+                + (facts.TargetName.Length > 0 ? $" named in the headers (OBJECT = {facts.TargetName})" : string.Empty)
+                + $" with its track ({Path.GetFileName(facts.CometTrack)}). Stacks on the comet; the stars come from the same run, trailed, and are finished on their own."));
 
     private static WorkflowFit DeepSkyFit(WorkflowFacts facts)
-        => ColourRefusal(facts) ?? new WorkflowFit(true, facts.CometTrack is null
-            ? $"colour camera, {FilterText(facts)}, no comet track"
-            : $"colour camera, {FilterText(facts)}; a comet track is here too, which the comet workflow uses");
+        => ColourRefusal(facts) ?? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}."
+            + (facts.CometTrack is null ? string.Empty : " Treats the comet as any object, so it smears."));
 
     private static string BaseName(WorkflowFacts facts)
     {
@@ -248,17 +256,12 @@ public static class BuiltInWorkflows
     private static ImmutableArray<ProjectImage> BuildEmpty(WorkflowFacts facts)
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder }];
 
+    // The mockup's Quick look is Stack then Crop; the stretch and save waits on #2285, the calibration on #2567.
     private static ImmutableArray<ProjectImage> BuildQuickLook(WorkflowFacts facts)
-    {
-        var name = BaseName(facts);
-        return
-        [
-            new ProjectImage { Name = name, Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] },
-            new ProjectImage { Name = name + "-look", From = name, Result = facts.LightSlug, Edits = [Edit(WhiteBalanceOperation.Id)] },
-        ];
-    }
+        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id), Edit(CropOperation.Id)] }];
 
-    // The enhance's own order for a colour plate (EnhanceChain): the plate, its stars, and the result that puts them back.
+    // The mockup's order for a colour plate: Stack, Crop, Gradient, White balance, Deblur, Remove stars (splits), Denoise (starless), Add stars (joins).
+    // The Calibrate step waits on #2567. The stars the split gives need no step of their own, so their image has none.
     private static ImmutableArray<ProjectImage> BuildDeepSky(WorkflowFacts facts)
     {
         var name = BaseName(facts);
@@ -272,38 +275,51 @@ public static class BuiltInWorkflows
                 Name = starless, From = name + "-stack", Result = facts.LightSlug,
                 Edits =
                 [
-                    Edit(WhiteBalanceOperation.Id),
+                    Edit(CropOperation.Id),
                     Edit(GradientOperation.Id),
+                    Edit(WhiteBalanceOperation.Id),
+                    Edit(DeblurOperation.Id),
                     Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }),
                     Edit(DenoiseOperation.Id),
                 ],
             },
-            new ProjectImage { Name = stars, From = starless, Result = RemoveStarsOperation.Stars, Edits = [Edit(ScnrOperation.Id)] },
+            new ProjectImage { Name = stars, From = starless, Result = RemoveStarsOperation.Stars },
             new ProjectImage { Name = name, From = starless, Edits = [Edit(AddStarsOperation.Id, null, stars)] },
         ];
     }
 
-    // One comet run gives the comet master (the slug) and the star layer (slug + "_stars"); each is finished on its own and the
-    // comet is blended onto the stars.
+    // One comet run gives the comet master (the slug) and the star layer (slug + "_stars"). The star plate is finished like a deep-sky
+    // one (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars); the comet is cropped and its stars removed. The second stack, on
+    // the stars proper, and the Blend step wait on #2568, so the comet goes back on with Add stars, as it did. Calibrate waits on #2567.
     private static ImmutableArray<ProjectImage> BuildComet(WorkflowFacts facts)
     {
         var name = BaseName(facts);
         var track = facts.CometTrack ?? string.Empty;
+        var starPlate = name + "-stars";
+        var starLayer = EnhanceChain.StarsOf(starPlate);
         return
         [
             new ProjectImage { Name = "comet-track", Path = track },
             new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(CometStackOperation.Id, null, "comet-track")] },
             new ProjectImage
             {
-                Name = name + "-comet", From = name + "-comet-stack", Result = facts.LightSlug,
-                Edits = [Edit(GradientOperation.Id), Edit(DenoiseOperation.Id)],
+                Name = starPlate, From = name + "-comet-stack", Result = facts.LightSlug + CometStackOperation.StarsEnding,
+                Edits =
+                [
+                    Edit(CropOperation.Id),
+                    Edit(GradientOperation.Id),
+                    Edit(DeblurOperation.Id),
+                    Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }),
+                    Edit(DenoiseOperation.Id),
+                ],
             },
+            new ProjectImage { Name = starLayer, From = starPlate, Result = RemoveStarsOperation.Stars },
             new ProjectImage
             {
-                Name = name + "-stars", From = name + "-comet-stack", Result = facts.LightSlug + CometStackOperation.StarsEnding,
-                Edits = [Edit(WhiteBalanceOperation.Id), Edit(GradientOperation.Id), Edit(DenoiseOperation.Id)],
+                Name = name + "-comet", From = name + "-comet-stack", Result = facts.LightSlug,
+                Edits = [Edit(CropOperation.Id), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
             },
-            new ProjectImage { Name = name, From = name + "-stars", Edits = [Edit(AddStarsOperation.Id, null, name + "-comet")] },
+            new ProjectImage { Name = name, From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer), Edit(AddStarsOperation.Id, null, name + "-comet")] },
         ];
     }
 }
@@ -345,7 +361,8 @@ public enum WorkflowRowKind
 /// <param name="EditIndex">The edit's index in that image; -1 for a source or an image with no step.</param>
 /// <param name="Label">The row's words: the step's title, or the image's name.</param>
 /// <param name="Detail">Anything beside it: what a join takes, the result a branch starts from; empty otherwise.</param>
-public sealed record WorkflowRow(WorkflowRowKind Kind, int Depth, string Image, int EditIndex, string Label, string Detail);
+/// <param name="Note">What the step makes, as the workflow preview words it: <c>master "night"</c>, <c>comet master</c>, <c>splits</c>, <c>starless</c>, <c>starless comet</c>, <c>joins</c>; empty for a step that only changes what it is given.</param>
+public sealed record WorkflowRow(WorkflowRowKind Kind, int Depth, string Image, int EditIndex, string Label, string Detail, string Note = "");
 
 /// <summary>
 /// The steps of a project as a workflow: applying a built-in one, adding and removing a step, counting hand changes, and the
@@ -719,7 +736,8 @@ public static class WorkbenchWorkflows
                 var joinsOut = edit.Inputs.Length > 0 && branchParent is not null
                     && edit.Inputs.Any(input => byName.TryGetValue(input, out var sibling) && sibling.From is not null && BranchParentOf(sibling, byName) == branchParent);
                 var rowDepth = joinsOut ? Math.Max(0, depth - 1) : depth;
-                rows.Add(new WorkflowRow(kind, rowDepth, image.Name, i, Title(edit.Operation), edit.Inputs.Length > 0 ? "takes " + string.Join(", ", edit.Inputs) : string.Empty));
+                rows.Add(new WorkflowRow(kind, rowDepth, image.Name, i, Title(edit.Operation), edit.Inputs.Length > 0 ? "takes " + string.Join(", ", edit.Inputs) : string.Empty,
+                    NoteOf(image, i, kind)));
                 foreach (var branch in branches)
                 {
                     Walk(branch, split ? depth + 1 : depth, split ? image.Name : branchParent);
@@ -743,6 +761,23 @@ public static class WorkbenchWorkflows
         }
 
         return [.. rows];
+    }
+
+    // What a step makes, from the step and the names of its image: a stack's master, a comet stack's comet master, the starless plate a split leaves
+    // (the step after it carries on with it), the starless comet of a remove stars no branch goes on from, and what a split and a join do.
+    private static string NoteOf(ProjectImage image, int index, WorkflowRowKind kind)
+    {
+        var operation = image.Edits[index].Operation;
+        return operation switch
+        {
+            StackOperation.Id => $"master \"{(image.Name.EndsWith("-stack", StringComparison.Ordinal) ? image.Name[..^"-stack".Length] : image.Name)}\"",
+            CometStackOperation.Id => "comet master",
+            _ when kind == WorkflowRowKind.Split => "splits",
+            _ when kind == WorkflowRowKind.Join => "joins",
+            RemoveStarsOperation.Id => image.Name.EndsWith("-comet", StringComparison.Ordinal) ? "starless comet" : "starless",
+            _ when index > 0 && image.Edits[index - 1].Operation == RemoveStarsOperation.Id && !image.Name.EndsWith("-comet", StringComparison.Ordinal) => "starless",
+            _ => string.Empty,
+        };
     }
 
     // The image a branch image hangs from, following continuations back to the one that starts from a named result; null for a root.
