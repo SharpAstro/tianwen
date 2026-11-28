@@ -116,11 +116,14 @@ public sealed class WorkbenchNewProjectTests : IDisposable
                 && !line.StartsWith($"[workbench] {template.Id}-", StringComparison.Ordinal));
             if (head.Contains(": does not fit. ", StringComparison.Ordinal))
             {
-                head.ShouldNotContain("Fits");
+                head.ShouldNotContain("Fits", Case.Sensitive);
             }
             else
             {
-                head.ShouldContain(": Fits");
+                head.ShouldStartWith($"[workbench] {template.Id}", Case.Sensitive);
+                head.ShouldContain($": Fits", Case.Sensitive);
+                head.ShouldNotContain("fits,", Case.Sensitive);
+                head.ShouldNotContain(": does not fit", Case.Sensitive);
             }
 
             said.ShouldContain($"  {template.Title}: {template.Summary}");

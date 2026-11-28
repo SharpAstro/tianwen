@@ -61,12 +61,13 @@ public sealed class WorkbenchRegistrationTests
     }
 
     /// <summary>
-    /// The docs say these are the mockup's words (docs/designs/workbench/Main.dc.html), and the step panel shows them, so a change
-    /// of one is a change of what a person reads and is made here on purpose.
+    /// The step panel shows these sentences as the operations word them (Gradient and Remove stars are the mockup's words in
+    /// docs/designs/workbench/Main.dc.html; the others add a true clause or are worded for any image), so a change of one is a
+    /// change of what a person reads and is made here on purpose.
     /// </summary>
     [Fact]
     [Trait("Category", "Invariant")]
-    public void TheOperationsSayTheMockupsSentencesInTheStepPanel()
+    public void TheOperationsSayTheirSentencesInTheStepPanel()
     {
         using var provider = new ServiceCollection()
             .AddLogging()
