@@ -572,10 +572,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
     // Where a flow of words stands: straight in the panel's column, or in the job's list of lines (narrower by its own padding
     // and scroll bar). Each has one width the engine arranges, read back by TookRooms.
-    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree }
+    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree, Footer }
 
     // The width, in surface units, the last arrange gave each kind of flow; infinite until a frame has arranged one.
-    private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
+    private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
 
     // The flows this build made, by reference, so the arranged tree tells which node is which flow.
     private readonly Dictionary<Layout.Node, FlowRoom> _flows = new(ReferenceEqualityComparer.Instance);
@@ -584,7 +584,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     // against, so the caller builds again with the arranged widths.
     private bool TookRooms(ImmutableArray<Layout.ArrangedNode<float>> arranged)
     {
-        Span<float> seen = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
+        Span<float> seen = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
         foreach (var node in arranged)
         {
             if (_flows.TryGetValue(node.Node, out var where))

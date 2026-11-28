@@ -207,7 +207,99 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         Shows(e2e, "10PTempel2_light_120s_-5C_0006.fits").ShouldBeTrue("the light no dark matches");
         e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.StartsWith("no IMAGETYP", StringComparison.Ordinal), "the guess says why");
         e2e.Texts().Select(static t => t.Text).ShouldContain("Flat?", "an unsure kind carries a question mark, colour is not the only mark");
-        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("no dark matches", StringComparison.Ordinal));
+        e2e.Texts().Select(static t => t.Text).ShouldContain("IMAGETYP = Light, but no dark at −5 °C", "the Because cell words the missing dark as the mockup does");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheTableEndsInGradeAndALightWithNoDarkGradesNoDarkInTheWarnColour()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+        var lights = e2e.State.Import!.Capture!.Groups.ToList().FindIndex(g => g.Kind == DetectedGroupKind.Lights && g.Files.Any(f => f.Note is not null));
+        e2e.Click(e2e.Region($"Group:{lights}"));
+
+        // The header: File, Is, Because, Exposure, Filter, Sensor, Grade, left to right.
+        var headers = new[] { "File", "Is", "Because", "Exposure", "Filter", "Sensor", "Grade" }
+            .Select(title => e2e.Texts().Where(t => string.Equals(t.Text, title, StringComparison.OrdinalIgnoreCase) && t.Bounds.X > 300f).OrderBy(t => t.Bounds.Y).First())
+            .ToArray();
+        headers.Select(static h => h.Bounds.X).ShouldBe(headers.Select(static h => h.Bounds.X).Order().ToArray(), "Grade is the last column");
+
+        // The light with no dark: its grade names the temperature, drawn in the warn colour.
+        var grade = e2e.TextInks().Single(t => t.Text == "no dark at −5 °C");
+        grade.Ink.ShouldBe(GuiTheme.Palette.Warn);
+        grade.Bounds.X.ShouldBeGreaterThan(headers[5].Bounds.X, "under the Grade column, right of Sensor");
+        e2e.Texts().Select(static t => t.Text).ShouldNotContain(static t => t.Contains("no dark matches", StringComparison.Ordinal));
+
+        e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
+        e2e.TextInks().Single(t => t.Text == "no dark").Ink.ShouldBe(GuiTheme.Palette.Warn, "the Needs a look group says it shorter, in the same colour");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheHintIsOnTheHeadingRowAtTheRightAndNoBandIsReservedForARefusal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+
+        var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Detected from the FITS cards first", StringComparison.Ordinal));
+        var title = e2e.Texts().Where(static t => t.Text == "Lights" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
+        (hint.Bounds.Y + (hint.Bounds.Height / 2f)).ShouldBe(title.Bounds.Y + (title.Bounds.Height / 2f), 2f, "one row, one middle");
+        hint.Bounds.X.ShouldBeGreaterThan(title.Bounds.X);
+        (hint.Bounds.X + hint.Bounds.Width).ShouldBeGreaterThan(1500f, "right-aligned at the page's edge");
+
+        // The strip is 56 units under the 40-unit title bar and nothing sits under it: the groups' first label starts right below.
+        e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y.ShouldBeLessThan(40f + 56f + 24f);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheGroupDetailsAreTheMockupsAndACalloutNamesEachFilesReason()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+        var texts = e2e.Texts().Select(static t => t.Text).ToArray();
+
+        texts.ShouldContain("not sure what these are");
+        texts.ShouldContain("10P.track.json · for a comet stack");
+        texts.ShouldContain("⚠ 2 files need a look");
+        // The callout's sentences are flows of words, so they are read back in order from the groups column.
+        var callout = string.Concat(e2e.Texts().Where(static t => t.Bounds.X < 300f).OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
+        callout.ShouldContain("IMG_0412.fits has no IMAGETYP card and could be a flat.");
+        callout.ShouldContain("10PTempel2_light_120s_-5C_0006.fits is a light with no dark at −5 °C.");
+    }
+
+    [Theory]
+    [InlineData(UiThemeState.Light)]
+    [InlineData(UiThemeState.Dark)]
+    [InlineData(UiThemeState.Night)]
+    public void ASelectedRowsTextMeetsContrastOnItsTint(UiThemeState theme)
+    {
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            var palette = GuiTheme.Palette;
+            var fill = WorkbenchScreen<RgbaImage>.SelectedRowFill(palette.PanelBg);
+            Contrast(palette.BodyText, fill).ShouldBeGreaterThanOrEqualTo(4.5, "body text on the tinted row");
+            Contrast(palette.DimText, fill).ShouldBeGreaterThanOrEqualTo(4.5, "dim text on the tinted row");
+            Contrast(palette.Accent, fill).ShouldBeGreaterThanOrEqualTo(3.0, "the accent bar against the tint");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static double Contrast(RGBAColor32 a, RGBAColor32 b)
+    {
+        static double Luminance(RGBAColor32 c)
+        {
+            static double Channel(byte v) { var s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return (0.2126 * Channel(c.Red)) + (0.7152 * Channel(c.Green)) + (0.0722 * Channel(c.Blue));
+        }
+
+        var (la, lb) = (Luminance(a), Luminance(b));
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
 
     [Theory(Timeout = 120_000)]

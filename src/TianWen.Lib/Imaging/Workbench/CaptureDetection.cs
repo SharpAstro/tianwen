@@ -218,6 +218,7 @@ public static class CaptureDetection
         var calibration = CalibrationResolver.GroupCalibration(files.Select(static each => each.Frame));
         var gradeOf = options.GradeLights ? await GradeAsync(lights, options.MaxGradedLights, cancellationToken) : [];
         var withNotes = new Dictionary<string, DetectedFile>(StringComparer.OrdinalIgnoreCase);
+        var matchedDarks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var set in lights.GroupBy(static each => LightGroupKey(each.Frame)).OrderBy(static set => set.Key, StringComparer.Ordinal))
         {
@@ -227,8 +228,17 @@ public static class CaptureDetection
             var dark = applied.HasFlag(CalibrationApplied.Dark)
                 ? null
                 : CalibrationResolver.BestDark(calibration.GetValueOrDefault(FrameType.Dark), setFrames[0], requireGainMatch: true, maxTempDelta: null, key);
+            if (dark is not null)
+            {
+                foreach (var matched in dark.Frames)
+                {
+                    matchedDarks.Add(matched.Path);
+                }
+            }
+
+            // "no dark at -2 °C": the grade the Import table shows, and the fact the Because cell and the callout are worded from.
             var noDark = !applied.HasFlag(CalibrationApplied.Dark) && dark is null
-                ? $"no dark matches {Seconds(key.Exposure.TotalSeconds)}{(key.Gain >= 0 ? $", gain {key.Gain}" : string.Empty)}{(key.TemperatureC is { } t ? $" at {t} °C" : string.Empty)}"
+                ? key.TemperatureC is { } t ? $"no dark at {CaptureWords.Temperature(t)}" : "no dark"
                 : null;
             var members = set
                 .Select(each => each.File with
@@ -244,11 +254,11 @@ public static class CaptureDetection
 
             var first = setFrames[0].Meta;
             groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", Join(
-                first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain), first.Instrument), members,
+                first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain)), members,
                 Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug()));
         }
 
-        AddCalibration(groups, files, FrameType.Dark, DetectedGroupKind.Darks, "Darks");
+        AddCalibration(groups, files, FrameType.Dark, DetectedGroupKind.Darks, "Darks", matchedDarks);
         AddCalibration(groups, files, FrameType.Flat, DetectedGroupKind.Flats, "Flats");
         AddCalibration(groups, files, FrameType.Bias, DetectedGroupKind.Bias, "Bias");
         AddCalibration(groups, files, FrameType.DarkFlat, DetectedGroupKind.FlatDarks, "Flat darks");
@@ -256,7 +266,7 @@ public static class CaptureDetection
         var track = TracksIn(root);
         if (track.Length > 0)
         {
-            groups.Add(new DetectedGroup(DetectedGroupKind.CometTrack, "Comet track", string.Empty, track));
+            groups.Add(new DetectedGroup(DetectedGroupKind.CometTrack, "Comet track", Join(Path.GetFileName(track[0].FullPath), "for a comet stack"), track));
         }
 
         var notStacked = files.Where(static each => each.File.Kind is not (FrameType.Light or FrameType.Dark or FrameType.Flat or FrameType.Bias or FrameType.DarkFlat))
@@ -270,7 +280,7 @@ public static class CaptureDetection
             .ToImmutableArray();
         if (look.Length > 0)
         {
-            groups.Add(new DetectedGroup(DetectedGroupKind.NeedsALook, "Needs a look", string.Empty, look));
+            groups.Add(new DetectedGroup(DetectedGroupKind.NeedsALook, "Needs a look", "not sure what these are", look));
         }
 
         if (notStacked.Length > 0)
@@ -293,7 +303,7 @@ public static class CaptureDetection
                 var facts = Join(
                     file.ExposureSeconds > 0 ? Seconds(file.ExposureSeconds) : string.Empty,
                     file.Filter,
-                    float.IsFinite(file.SensorTemperatureC) ? $"{file.SensorTemperatureC.ToString("0.#", CultureInfo.InvariantCulture)} °C" : string.Empty,
+                    CaptureWords.Temperature(file.SensorTemperatureC),
                     GainOf(file.Gain),
                     file.Camera);
                 var grade = file.Grade is { } g ? $"grade {Math.Round(g.Share * 100):0} %{(g.Causes != GradeCause.None ? " " + g.Causes.ToString().ToLowerInvariant() : string.Empty)}" : string.Empty;
@@ -309,7 +319,7 @@ public static class CaptureDetection
 
     private static string NameOf(FrameType kind) => kind == FrameType.None ? "none" : kind.ToString();
 
-    private static string Seconds(double seconds) => seconds <= 0 ? string.Empty : $"{seconds.ToString("0.###", CultureInfo.InvariantCulture)} s";
+    private static string Seconds(double seconds) => CaptureWords.Seconds(seconds);
 
     private static string GainOf(int gain) => gain >= 0 ? $"gain {gain}" : string.Empty;
 
@@ -352,7 +362,7 @@ public static class CaptureDetection
         return notes.ToImmutable();
     }
 
-    private static void AddCalibration(List<DetectedGroup> groups, List<(FrameInfo Frame, DetectedFile File)> files, FrameType kind, DetectedGroupKind groupKind, string title)
+    private static void AddCalibration(List<DetectedGroup> groups, List<(FrameInfo Frame, DetectedFile File)> files, FrameType kind, DetectedGroupKind groupKind, string title, HashSet<string>? matchedDarks = null)
     {
         // The calibration sets the stack's own scan finds are by sensor configuration (CalibrationEpochs.SetGroupKey):
         // exposure, filter (for flats), frame shape and gain.
@@ -361,14 +371,26 @@ public static class CaptureDetection
             .OrderBy(static set => set.Key, StringComparer.Ordinal))
         {
             var meta = set.First().Frame.Meta;
+            var members = set.Select(static each => each.File).ToList();
+            var temperatures = members.Select(static file => file.SensorTemperatureC).Where(float.IsFinite).Order().ToList();
             var detail = kind switch
             {
-                FrameType.Flat => Join(FilterOf(meta), GainOf(meta.Gain), meta.Instrument),
-                FrameType.Bias => Join(GainOf(meta.Gain), meta.Instrument),
-                _ => Join(Seconds(meta.ExposureDuration.TotalSeconds), GainOf(meta.Gain), meta.Instrument),
+                // A flat run is its folder (CLAUDE.md, Deep-Sky Stacking): how many the set was shot in.
+                FrameType.Flat => Join(FilterOf(meta), RunsOf(members)),
+                FrameType.Bias => Join(GainOf(meta.Gain)),
+                FrameType.Dark => Join(Seconds(meta.ExposureDuration.TotalSeconds),
+                    temperatures.Count > 0 ? CaptureWords.Temperature(temperatures[temperatures.Count / 2]) : string.Empty,
+                    matchedDarks is not null && members.Any(file => matchedDarks.Contains(file.FullPath)) ? "matched to the lights" : string.Empty),
+                _ => Join(Seconds(meta.ExposureDuration.TotalSeconds), GainOf(meta.Gain)),
             };
             groups.Add(new DetectedGroup(groupKind, title, detail, [.. set.Select(static each => each.File)]));
         }
+    }
+
+    private static string RunsOf(List<DetectedFile> files)
+    {
+        var runs = files.Select(static file => Path.GetDirectoryName(file.Place) ?? string.Empty).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        return runs == 1 ? "one run" : $"{runs} runs";
     }
 
     // The files that are comet tracks: any .json under the folder (never under workdir) that reads as one.

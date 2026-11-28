@@ -52,14 +52,14 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     // The closed box of a menu: its label and the small chevron at the text's size on the control fill, one control tall. A press toggles
     // the menu, as the engine's own box does (whose caret is a filled triangle).
-    private static Layout.Node MenuBox(string label, RGBAColor32 ink, DropdownMenuState<string> menu, string hit, string tooltip, string? disabled = null)
+    private static Layout.Node MenuBox(string label, RGBAColor32 ink, DropdownMenuState<string> menu, string hit, string tooltip, string? disabled = null, RGBAColor32? border = null)
     {
         var palette = GuiTheme.Palette;
         var box = Layout.Builder.HStack(
                 Layout.Builder.Text(label, BaseFontSize, ink, trim: TextTrim.End).WStar(),
                 Layout.Builder.Text("⌄", BaseFontSize, palette.DimText, TextAlign.Center).WAuto())
             .WithGap(4f).CrossCenter().Pad(Gap, 0f).Bg(palette.ControlFill).BgHover(GuiTheme.Hover(palette.ControlFill))
-            .Border(palette.Separator, 1f, 4f)
+            .Border(border ?? palette.Separator, 1f, 4f)
             .WStar().HFixed(GuiTheme.Metrics.ButtonHeight)
             .WithTooltip(tooltip)
             .Clickable(new HitResult.ButtonHit(hit), _ => menu.Popover.Toggle(), CursorKind.Pointer);
