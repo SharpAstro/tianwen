@@ -274,7 +274,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         var panel = e2e.PanelText();
         var flat = string.Join(' ', panel.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         flat.Contains("This step has no settings to change.", StringComparison.OrdinalIgnoreCase).ShouldBeTrue("the panel says: " + flat);
-        panel.ShouldNotContain("SETTINGS", Case.Insensitive, "no heading over the settings");
+        e2e.Texts().ShouldNotContain(static t => string.Equals(t.Text, "Settings", StringComparison.OrdinalIgnoreCase), "no heading over the settings");
     }
 
     // A light holds a sky with a gentle gradient and a few stars, so a stretch has something to show on the canvas; a
