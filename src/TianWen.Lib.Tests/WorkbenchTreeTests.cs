@@ -229,7 +229,9 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         var firstStep = e2e.StepCells()[0];
         var texts = e2e.Texts();
-        var name = texts.Where(t => t.Text.EndsWith(" ⌄", StringComparison.Ordinal) && t.Bounds.Y < firstStep.Y && t.Bounds.X < firstStep.X + firstStep.Width)
+        // The chevron is a node of its own, beside the name.
+        texts.ShouldContain(t => t.Text == "⌄" && t.Bounds.Y < firstStep.Y, "the name's own dropdown mark");
+        var name = texts.Where(t => t.Text == e2e.Actions.WorkflowTitle && t.Bounds.Y < firstStep.Y && t.Bounds.X < firstStep.X + firstStep.Width)
             .OrderBy(static t => t.Bounds.Y).First().Bounds;
         var add = texts.Single(t => t.Text == "+ Step ›").Bounds;
         var remove = texts.Single(t => t.Text == "Remove").Bounds;

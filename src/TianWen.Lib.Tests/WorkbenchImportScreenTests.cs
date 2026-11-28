@@ -298,7 +298,9 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.State.Import = e2e.State.Import! with { Refusal = "The folder could not be read: access denied" };
         e2e.Frame();
 
-        e2e.Texts().ShouldContain(static t => t.Text.StartsWith("The folder could not be read", StringComparison.Ordinal), "the refusal is said");
+        // The refusal is a flow of words, so it is read back joined.
+        var said = string.Join(' ', e2e.Texts().OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
+        said.Contains("The folder could not be read: access denied", StringComparison.Ordinal).ShouldBeTrue("the refusal is said; the page says: " + said);
         e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y.ShouldBe(found, 0.5f, "no band was reserved for it: nothing moved");
     }
 

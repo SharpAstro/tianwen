@@ -273,7 +273,8 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 0 }, "the first step to be selected", ct);
         e2e.Frame();
         var panel = e2e.PanelText();
-        string.Join(' ', panel.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ShouldContain("This step has no settings to change.");
+        var flat = string.Join(' ', panel.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        flat.Contains("This step has no settings to change.", StringComparison.OrdinalIgnoreCase).ShouldBeTrue("the panel says: " + flat);
         panel.ShouldNotContain("SETTINGS", Case.Insensitive, "no heading over the settings");
     }
 
