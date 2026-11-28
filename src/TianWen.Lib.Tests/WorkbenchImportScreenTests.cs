@@ -348,7 +348,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = await CaptureAsync(ct);
-        await using var e2e = await StartAtImportAsync(dpi, capture, ct);
+        await using var e2e = await StartAtImportAsync(dpi, capture, ct, height: 1700);
         await GoToWorkflowAsync(e2e, ct);
 
         var import = e2e.State.Import!;
@@ -377,6 +377,46 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
         e2e.ClickText("‹ Back");
         e2e.State.Stage.ShouldBe(WorkbenchStage.Import);
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheWorkflowPageDimsTheDoesNotFitCardsPutsTheEmptyButtonUnderThemAndPreviewsWithTheMockupsMarksAndNotes(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(dpi, capture, ct, height: 1700);
+        await GoToWorkflowAsync(e2e, ct);
+        var palette = GuiTheme.Palette;
+        var inks = e2e.TextInks();
+
+        // The Does-not-fit titles are in the dim ink (the mockup's opacity .55), which keeps AA contrast on the card's own ground.
+        foreach (var choice in e2e.State.Import!.Workflows.Where(static w => !w.Answer.Fit.Fits))
+        {
+            inks.Single(t => t.Text == choice.Answer.Template.Title).Ink.ShouldBe(palette.DimText, $"{choice.Id} is dimmed");
+        }
+
+        Contrast(palette.DimText, palette.PanelBg).ShouldBeGreaterThanOrEqualTo(4.5, "the dimmed card's text on its ground");
+
+        // The empty-workflow button is under the Does-not-fit list, at the left, and not in the footer.
+        var texts = e2e.Texts();
+        var empty = texts.Single(t => t.Text == "Start from an empty workflow").Bounds;
+        var lastReason = texts.Where(t => t.Text.StartsWith("Needs ", StringComparison.Ordinal)).Max(t => t.Bounds.Y);
+        empty.Y.ShouldBeGreaterThan(lastReason, "under the Does-not-fit list");
+        empty.X.ShouldBeLessThan(texts.Single(t => t.Text == "Does not fit".ToUpperInvariant()).Bounds.X + (200f * dpi), "left-aligned with the cards");
+        empty.Y.ShouldBeLessThan(texts.Single(t => t.Text == "Use selected workflow ›").Bounds.Y, "above the footer");
+
+        // Page 2 has no folder at the right of the strip, and the preview has no summary and no 'on <image>' captions.
+        texts.Any(t => t.Text.Contains(capture, StringComparison.OrdinalIgnoreCase)).ShouldBeFalse("no folder on page 2");
+        texts.Any(t => t.Text.StartsWith("on ", StringComparison.Ordinal)).ShouldBeFalse("no branch captions");
+        texts.Any(t => t.Text.StartsWith("Stacks the night on the comet", StringComparison.Ordinal)).ShouldBeFalse("no summary paragraph");
+        texts.Select(static t => t.Text).ShouldContain(WorkflowMarks.Split);
+        texts.Select(static t => t.Text).ShouldContain(WorkflowMarks.Join);
+        texts.Select(static t => t.Text).ShouldContain("comet master");
+        texts.Select(static t => t.Text).ShouldContain("starless comet");
+        texts.Select(static t => t.Text).ShouldContain("splits");
+        texts.Select(static t => t.Text).ShouldContain("joins");
     }
 
     [Theory(Timeout = 120_000)]
@@ -471,7 +511,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             e2e.State.Import.ShouldBeNull();
         }
 
-        await using var again = await StartAtImportAsync(dpi, capture, ct);
+        await using var again = await StartAtImportAsync(dpi, capture, ct, height: 1700);
         await GoToWorkflowAsync(again, ct);
         again.ClickText("Start from an empty workflow");
         await again.PumpUntilAsync(() => again.State.Stage == WorkbenchStage.Workbench && again.State.View is not null && !again.State.IsReading, "the workbench", ct);

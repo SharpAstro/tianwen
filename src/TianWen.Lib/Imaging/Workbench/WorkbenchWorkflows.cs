@@ -115,7 +115,7 @@ public static class BuiltInWorkflows
         {
             Id = CometColour,
             Title = "Comet, colour camera",
-            Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each, and puts the comet back onto the stars.",
+            Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each; the blend of the comet onto the stars comes with the second stack.",
             Fit = CometFit,
             Build = BuildComet,
         },
@@ -290,7 +290,7 @@ public static class BuiltInWorkflows
 
     // One comet run gives the comet master (the slug) and the star layer (slug + "_stars"). The star plate is finished like a deep-sky
     // one (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars); the comet is cropped and its stars removed. The second stack, on
-    // the stars proper, and the Blend step wait on #2568, so the comet goes back on with Add stars, as it did. Calibrate waits on #2567.
+    // the stars proper, and the Blend step wait on #2568, so the finished comet stays its own image until then. Calibrate waits on #2567.
     private static ImmutableArray<ProjectImage> BuildComet(WorkflowFacts facts)
     {
         var name = BaseName(facts);
@@ -319,7 +319,7 @@ public static class BuiltInWorkflows
                 Name = name + "-comet", From = name + "-comet-stack", Result = facts.LightSlug,
                 Edits = [Edit(CropOperation.Id), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
             },
-            new ProjectImage { Name = name, From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer), Edit(AddStarsOperation.Id, null, name + "-comet")] },
+            new ProjectImage { Name = name, From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer)] },
         ];
     }
 }

@@ -574,10 +574,14 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 }
 
-/// <summary>The workflow preview marks as the mockup draws them: a fork for a split (U+2442) and a join (U+2443), a bullet for a step; DejaVu Sans has all three.</summary>
+/// <summary>
+/// The workflow preview marks. The mockup draws a fork U+2442 for a split and U+2443 for a join, but DejaVu Sans (the bundled face) lacks
+/// the Optical Character Recognition block and would draw them blank, so the nearest forks it has stand in: curly logical and U+22CF (one
+/// stem branching in two) and curly logical or U+22CE (two joining into one). A bullet marks a step.
+/// </summary>
 internal static class WorkflowMarks
 {
-    public const string Split = "\u2442";
-    public const string Join = "\u2443";
+    public const string Split = "\u22cf";
+    public const string Join = "\u22ce";
     public const string Step = "\u2022";
 }

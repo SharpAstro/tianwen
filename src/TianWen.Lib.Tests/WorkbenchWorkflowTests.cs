@@ -432,7 +432,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         images.Single(static image => image.Name == "night-comet").Edits.Select(static edit => edit.Operation).ShouldBe(
             [CropOperation.Id, RemoveStarsOperation.Id]);
         images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation).ShouldBe(
-            [AddStarsOperation.Id, AddStarsOperation.Id], "the comet goes back on with Add stars until the Blend step of #2568");
+            [AddStarsOperation.Id], "the Blend of the comet onto the stars waits on #2568");
         images.SelectMany(static image => image.Edits).Select(static edit => edit.Operation).ShouldNotContain(ScnrOperation.Id);
     }
 
@@ -441,7 +441,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).Length.ShouldBe(8);
         StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(2);
-        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(10);
+        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(9);
     }
 
     [Fact]
@@ -462,7 +462,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         cometNotes.ShouldContain(("night-comet", "Remove stars", "starless comet"));
         cometNotes.ShouldContain(("night-stars", "Remove stars", "splits"));
         cometNotes.ShouldContain(("night-stars", "Denoise", "starless"));
-        cometNotes.Count(static row => row.Note == "joins").ShouldBe(2);
+        cometNotes.Count(static row => row.Note == "joins").ShouldBe(1);
     }
 
     [Fact]
@@ -487,12 +487,15 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         [
             (WorkflowRowKind.Source, 0, "comet-track", -1),
             (WorkflowRowKind.Split, 0, "night-comet-stack", 0),
-            (WorkflowRowKind.Step, 1, "night-comet", 0),
-            (WorkflowRowKind.Step, 1, "night-comet", 1),
             (WorkflowRowKind.Step, 1, "night-stars", 0),
             (WorkflowRowKind.Step, 1, "night-stars", 1),
             (WorkflowRowKind.Step, 1, "night-stars", 2),
+            (WorkflowRowKind.Split, 1, "night-stars", 3),
+            (WorkflowRowKind.Image, 2, "night-stars-stars", -1),
+            (WorkflowRowKind.Step, 1, "night-stars", 4),
             (WorkflowRowKind.Join, 0, "night", 0),
+            (WorkflowRowKind.Step, 1, "night-comet", 0),
+            (WorkflowRowKind.Step, 1, "night-comet", 1),
         ]);
     }
 
@@ -508,9 +511,11 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Step, 0, "night-stack", 0),
             (WorkflowRowKind.Step, 0, "night-starless", 0),
             (WorkflowRowKind.Step, 0, "night-starless", 1),
-            (WorkflowRowKind.Split, 0, "night-starless", 2),
-            (WorkflowRowKind.Step, 1, "night-stars", 0),
+            (WorkflowRowKind.Step, 0, "night-starless", 2),
             (WorkflowRowKind.Step, 0, "night-starless", 3),
+            (WorkflowRowKind.Split, 0, "night-starless", 4),
+            (WorkflowRowKind.Image, 1, "night-stars", -1),
+            (WorkflowRowKind.Step, 0, "night-starless", 5),
             (WorkflowRowKind.Join, 0, "night", 0),
         ]);
     }
