@@ -111,7 +111,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             canRun ? run : run.Disabled(running ? "A run is going" : offer.Label),
             running ? stop : stop.Disabled("No run is going"),
-            Layout.Builder.Text(plan, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar().WithTooltip(plan),
+            Hover(Layout.Builder.Text(plan, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), plan),
             ViewChoice(actions),
             Layout.Builder.Fill().WFixed(1f).HFixed(BaseFontSize * 1.4f).Bg(palette.Separator),
             Layout.Builder.Button("Fit", Layout.ButtonKind.Subtle, () => { if (_viewerState is { } v) { ViewerActions.ZoomToFit(v); } }, GuiTheme.Theme,
@@ -142,6 +142,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.Segmented<WorkbenchViewKind>([.. kinds], shown, actions.ChooseView, GuiTheme.Theme,
             _viewCursor, "WorkbenchViews", BaseFontSize).WAuto();
     }
+
+    // A hover text only where there is text: an empty one would still be drawn, as an empty bubble.
+    private static Layout.Node Hover(Layout.Node node, string text) => text.Length == 0 ? node : node.WithTooltip(text);
 
     // A step's title can be a sentence: the buttons carry the start of it, the tooltip and the panel the whole.
     private static string ShortTitle(string title) => title.Length > 28 ? title[..27] + "…" : title;
@@ -539,7 +542,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var pixel = PixelWords(_viewerState?.CursorPixelInfo);
         return Layout.Builder.HStack(
                 Layout.Builder.Text(pixel, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WAuto().WithTooltip(pixel),
-                Layout.Builder.Text(kept, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar().WithTooltip(kept))
+                Hover(Layout.Builder.Text(kept, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar(), kept))
             .WithGap(Gap * 2f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
     }
 

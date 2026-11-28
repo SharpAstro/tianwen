@@ -190,7 +190,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var caption = CanvasCaption(actions);
         var zoom = drewPicture ? ZoomWords(viewerState) : string.Empty;
         var strip = Layout.Builder.HStack(
-                Layout.Builder.Text(caption, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(caption),
+                Hover(Layout.Builder.Text(caption, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WStar(), caption),
                 Layout.Builder.Text(zoom, BaseFontSize * 0.9f, palette.BodyText, TextAlign.Far).WAuto())
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg.WithAlpha(217)).WStar().HFixed(BaseFontSize * 1.9f);
         var rows = new List<Layout.Node> { strip };
