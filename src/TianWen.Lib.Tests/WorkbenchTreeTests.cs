@@ -165,7 +165,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 1, ct);
 
-        var run = e2e.Texts().Where(static t => t.Text == "▶ Run to Add").OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var run = e2e.Texts().Where(static t => t.Text == "▶ Run to “Add”").OrderBy(static t => t.Bounds.Y).First().Bounds;
         run.Y.ShouldBeLessThan(e2e.Host.Screen.CanvasRect.Y, "the toolbar's button is above the canvas");
         e2e.Click(run);
         await SettleAsync(e2e, ct);
@@ -194,12 +194,83 @@ public sealed class WorkbenchTreeTests : IDisposable
         Joined(e2e).ShouldContain(words);
 
         // Its own play is on the canvas, beside the toolbar's: pressing it runs the same run.
-        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to Served").OrderBy(static t => t.Bounds.Y).ToArray();
+        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).ToArray();
         plays.Length.ShouldBe(2, "the toolbar's button and the canvas's");
         e2e.Click(plays[1].Bounds);
         await SettleAsync(e2e, ct);
         _add.Runs.ShouldBe(2, "the second add ran; the first was kept");
         (await Runner().StatusAsync(folder, "m", ct)).Images.Single().Steps[2].State.ShouldBe(StepState.Kept);
+    }
+
+    private static RGBAColor32 PixelAt(WorkbenchE2E e2e, float x, float y)
+    {
+        var surface = e2e.Renderer.Surface;
+        var i = (((int)y * (int)surface.Width) + (int)x) * 4;
+        return new RGBAColor32(surface.Pixels[i], surface.Pixels[i + 1], surface.Pixels[i + 2], 255);
+    }
+
+    // The fill just left of a button's label, on the middle line: the button's own fill, never a glyph.
+    private static RGBAColor32 FillBesideLabel(WorkbenchE2E e2e, RectF32 label)
+        => PixelAt(e2e, label.X - 4f, label.Y + (label.Height / 2f));
+
+    private static bool Same(RGBAColor32 a, RGBAColor32 b) => a.R == b.R && a.G == b.G && a.B == b.B;
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheTopBarToolbarAndBottomBarsAreTheMockups(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("chrome");
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 0 }, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), width: 1600);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 2, ct);
+        var canvas = e2e.Host.Screen.CanvasRect;
+        var palette = GuiTheme.Palette;
+        RectF32 Text(string text) => e2e.Texts().Where(t => t.Text == text).OrderBy(static t => t.Bounds.Y).First().Bounds;
+
+        // Top bar: the program's name, the folder, and two subtle buttons (no fill at rest, so the bar's own fill shows).
+        var texts = e2e.Texts();
+        texts.ShouldContain(t => t.Text == "TianWen Edit");
+        var (fresh, open) = (Text("New project"), Text("Open… ›"));
+        Same(FillBesideLabel(e2e, fresh), palette.HeaderBg).ShouldBeTrue("New project is subtle");
+        Same(FillBesideLabel(e2e, open), palette.HeaderBg).ShouldBeTrue("Open… › is subtle");
+        Text("TianWen Edit").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
+
+        // Toolbar: Run to the step in curly quotes (the accent: it can go), the plan sentence beside the buttons, three views always.
+        var run = texts.Where(t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).First().Bounds;
+        run.Y.ShouldBeLessThan(canvas.Y);
+        Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
+        var plan = e2e.Actions.EmptyStateWords();
+        texts.ShouldContain(t => t.Text == plan && t.Bounds.Y < canvas.Y && t.Bounds.X > run.X + run.Width, "the plan sentence is beside the buttons");
+        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Stretch: Auto ⌄" })
+        {
+            Same(FillBesideLabel(e2e, Text(subtle)), palette.HeaderBg).ShouldBeTrue($"{subtle} is subtle");
+        }
+
+        foreach (var view in new[] { "Output", "Input", "Before / after" })
+        {
+            texts.ShouldContain(t => t.Text == view, $"{view} is always offered");
+        }
+
+        e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("a segment with nothing to show says why on hover");
+
+        // Canvas: the caption top-left, and the empty state's Run is the accent too.
+        texts.ShouldContain(t => t.Text == "Output of Served" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
+        var play = texts.Where(t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).Last().Bounds;
+        play.Y.ShouldBeGreaterThan(canvas.Y);
+        Same(FillBesideLabel(e2e, play), palette.ContentBg).ShouldBeFalse("the empty state's Run is the accent button");
+
+        // Bottom: the run bar inside the canvas column, then the full-width strip with the pixel readout and where the results are kept.
+        var log = Text("Log ⌄");
+        log.X.ShouldBeGreaterThanOrEqualTo(canvas.X, "the run bar is inside the canvas column");
+        var kept = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal)).Bounds;
+        kept.Y.ShouldBeGreaterThan(log.Y, "the strip is under the run bar");
+        var pixel = texts.Single(t => t.Text == "x — y — · R — G — B —").Bounds;
+        pixel.X.ShouldBeLessThan(canvas.X, "the pixel readout starts at the window's left edge, under the tree");
+        pixel.Y.ShouldBe(kept.Y, 1.5f, "one strip, one middle");
+        (kept.X + kept.Width).ShouldBeGreaterThan(e2e.Renderer.Width * 0.8f, "the results' folder is at the right");
     }
 
     [Theory(Timeout = 120_000)]

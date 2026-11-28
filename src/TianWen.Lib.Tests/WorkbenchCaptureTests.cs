@@ -388,7 +388,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
 
             Keep(e2e, $"workbench-new-{scenario}-{width}x{height}-{theme}-dpi{dpi:0.0}");
 
-            var (fresh, open) = (e2e.RegionOfLabel("New project"), e2e.RegionOfLabel("Open project"));
+            var (fresh, open) = (e2e.RegionOfLabel("New project"), e2e.RegionOfLabel("Open… ›"));
             fresh.Height.ShouldBe(open.Height, 1f, "one height");
             (fresh.Y + (fresh.Height / 2f)).ShouldBe(open.Y + (open.Height / 2f), 1f, "one middle");
             foreach (var r in new[] { fresh, open })

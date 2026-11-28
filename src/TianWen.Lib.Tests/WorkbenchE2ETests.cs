@@ -261,7 +261,9 @@ public sealed class WorkbenchE2ETests : IDisposable
         var topBar = new RectF32(0, 0, e2e.Renderer.Width, e2e.Region("View:Result").Y);
         var words = string.Join(' ', e2e.TextsIn(topBar));
         words.ShouldContain(Path.GetFileName(folder), Case.Sensitive, "the project folder");
-        words.ShouldContain("Open project");
+        words.ShouldContain("TianWen Edit");
+        words.ShouldContain("Open… ›");
+        words.ShouldContain("New project");
         foreach (var absent in new[] { "Guided", "Stack", "Process", "Workflow" })
         {
             words.ShouldNotContain(absent, Case.Insensitive, $"nothing in the top bar for {absent}");
@@ -495,7 +497,8 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         e2e.Texts().ShouldContain(t => t.Text == "Input");
         e2e.Texts().ShouldContain(t => t.Text == "Output", "the output is always chosen, and says so on the canvas when there is none");
-        e2e.Texts().ShouldNotContain(t => t.Text == "Before and after", "step 2 is not made yet");
+        e2e.Texts().ShouldContain(t => t.Text == "Before / after", "the three views are always offered");
+        e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("step 2 is not made yet: the segment says why on hover");
         e2e.Texts().ShouldContain(t => t.Text == "Add has no output yet", "the canvas says so");
         Normalise(e2e.PanelText()).ShouldNotContain("has not been made yet", Case.Sensitive, "said once, on the canvas");
 
@@ -504,7 +507,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.OpenProjectAsync(refusedFolder, ct);
         await SelectAsync(e2e, 3, ct);
         e2e.Texts().ShouldContain(t => t.Text == "ghost has no output yet", "the canvas says so for the refused step");
-        e2e.Texts().ShouldNotContain(t => t.Text == "Before and after");
+        e2e.Texts().ShouldContain(t => t.Text == "Before / after");
     }
 
     [Theory(Timeout = 120_000)]
@@ -653,7 +656,7 @@ public sealed class WorkbenchE2ETests : IDisposable
     {
         await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(StackCatalog()), StackCatalog());
 
-        var (fresh, open) = (e2e.RegionOfLabel("New project"), e2e.RegionOfLabel("Open project"));
+        var (fresh, open) = (e2e.RegionOfLabel("New project"), e2e.RegionOfLabel("Open… ›"));
         fresh.Height.ShouldBe(open.Height, 0.5f, "one height");
         (fresh.Y + (fresh.Height / 2f)).ShouldBe(open.Y + (open.Height / 2f), 0.5f, "one middle");
         (fresh.X + fresh.Width).ShouldBeLessThanOrEqualTo(open.X + 0.5f, "beside it, not over it");
