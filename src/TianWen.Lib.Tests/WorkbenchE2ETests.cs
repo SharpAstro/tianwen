@@ -75,11 +75,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         }
 
         // Named by the operation's title, with no step number (the mockup has none); an operation this computer does not know is named by its id.
-        e2e.TextsIn(cells[0]).ShouldContain("Add");
-        e2e.TextsIn(cells[1]).ShouldContain("Add");
-        e2e.TextsIn(cells[2]).ShouldContain("Served");
+        e2e.TextsIn(cells[0]).ShouldContain("Add pedestal");
+        e2e.TextsIn(cells[1]).ShouldContain("Add pedestal");
+        e2e.TextsIn(cells[2]).ShouldContain("Deblur stars");
         e2e.TextsIn(cells[3]).ShouldContain("ghost");
-        e2e.TextsIn(cells[4]).ShouldContain("Add");
+        e2e.TextsIn(cells[4]).ShouldContain("Add pedestal");
         for (var i = 0; i < cells.Length; i++)
         {
             e2e.TextsIn(cells[i]).ShouldNotContain((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), $"step {i + 1} wears no number");
@@ -158,7 +158,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Click(e2e.StepCells()[1]);
         e2e.State.SelectedStep.ShouldBe(1);
         var panel = Normalise(e2e.PanelText());
-        panel.ShouldStartWith("Add On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
+        panel.ShouldStartWith("Add pedestal On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
         panel.ShouldContain(Normalise(_add.Description.Summary), Case.Insensitive, "what the operation does");
         panel.ShouldNotContain("Settings", Case.Insensitive, "the mockup has no Settings heading");
         panel.ShouldContain("amount", Case.Insensitive, "a setting by its name");
@@ -500,7 +500,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Texts().ShouldContain(t => t.Text == "Output", "the output is always chosen, and says so on the canvas when there is none");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after", "the three views are always offered");
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("step 2 is not made yet: the segment says why on hover");
-        e2e.Texts().ShouldContain(t => t.Text == "Add has no output yet", "the canvas says so");
+        e2e.Texts().ShouldContain(t => t.Text == "Add pedestal has no output yet", "the canvas says so");
         Normalise(e2e.PanelText()).ShouldNotContain("has not been made yet", Case.Sensitive, "said once, on the canvas");
 
         // The unknown operation is refused: nothing was made, and the words say so.

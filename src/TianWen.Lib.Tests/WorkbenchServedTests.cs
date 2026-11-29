@@ -17,8 +17,11 @@ internal sealed class ServedOperation : Operation<AddSettings>
     public int Asked { get; private set; }
 
     public override OperationDescription Description { get; } = new(
-        "served", Version: 1, Title: "Served", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [],
-        Settings: [new OperationSetting("amount", "Not used: two values of it are two settings.")]);
+        "served", Version: 1, Title: "Deblur stars", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [],
+        Settings: [new OperationSetting("amount", "Not used: two values of it are two settings.")])
+    {
+        Summary = "Sharpens the stars with the backend that serves it, and hands the image on otherwise as it is.",
+    };
 
     protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
 

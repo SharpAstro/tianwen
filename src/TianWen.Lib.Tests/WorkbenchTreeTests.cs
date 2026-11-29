@@ -331,7 +331,7 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         var panel = e2e.Host.Screen.PanelRect;
         var on = e2e.Region(WorkbenchScreen<RgbaImage>.StepSwitchHit);
-        var title = e2e.Texts().Where(t => t.Text == "Add" && t.Bounds.X >= panel.X && t.Bounds.Y >= panel.Y).OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var title = e2e.Texts().Where(t => t.Text == "Add pedestal" && t.Bounds.X >= panel.X && t.Bounds.Y >= panel.Y).OrderBy(static t => t.Bounds.Y).First().Bounds;
         (on.Y + (on.Height / 2f)).ShouldBe(title.Y + (title.Height / 2f), 3f, "the checkbox is on the title's row");
         on.X.ShouldBeGreaterThanOrEqualTo(title.X + title.Width, "beside the title, after it");
         (on.X + on.Width).ShouldBeLessThanOrEqualTo(panel.X + panel.Width + 0.5f, "never cut by the panel's edge");
@@ -429,7 +429,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         var after = texts.Single(static t => t.Text.StartsWith("Output · ", StringComparison.Ordinal)).Bounds;
         before.X.ShouldBeLessThan(after.X, "the input tag is at the left, the output tag at the right");
         (after.X + after.Width).ShouldBeLessThanOrEqualTo(canvas.X + canvas.Width + 0.5f);
-        var caption = texts.Single(static t => t.Text == "Add: input and output").Bounds;
+        var caption = texts.Single(static t => t.Text == "Add pedestal: input and output").Bounds;
         caption.Y.ShouldBeLessThan(before.Y, "the caption is on the top row, the split tags lower");
         before.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the split tags sit at the foot of the canvas, as the mockup's do");
         (before.Y + before.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
@@ -477,7 +477,7 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.AddStepHit));
         var titles = e2e.MenuRows().Select(row => string.Join(' ', e2e.TextsIn(row))).ToArray();
-        var served = titles.ToList().FindIndex(static t => t.StartsWith("Served", StringComparison.Ordinal));
+        var served = titles.ToList().FindIndex(static t => t.StartsWith("Deblur stars", StringComparison.Ordinal));
         served.ShouldBeGreaterThanOrEqualTo(0, "the operations of the catalogue are offered");
         e2e.Click(e2e.MenuRows()[served]);
         await e2e.PumpUntilAsync(() => e2e.State.View?.Image?.Steps.Length == 4 && !e2e.State.IsReading, "the new step in the answer", ct);

@@ -22,9 +22,9 @@ internal sealed class GateOperation(string id = "gate") : Operation<AddSettings>
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public override OperationDescription Description { get; } = new(
-        id, Version: 1, Title: "Gate", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [], Settings: [])
+        id, Version: 1, Title: "Remove hot pixels", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [], Settings: [])
     {
-        Summary = "Waits at a gate the test holds, then copies the image.",
+        Summary = "Replaces the hot pixels of the image with their neighbours (the test holds it at a gate first).",
     };
 
     protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;

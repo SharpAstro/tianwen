@@ -142,11 +142,13 @@ internal sealed class AddOperation(string id, bool takesAnother = false) : Opera
     public Action? DuringRun { get; set; }
 
     public override OperationDescription Description { get; } = new(
-        id, Version: 1, Title: "Add", Verb: "none", OperationOutputKind.Stored,
+        id, Version: 1, Title: takesAnother ? "Add image" : "Add pedestal", Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
-        Settings: [new OperationSetting("amount", "What is added to every pixel.")])
+        Settings: [new OperationSetting("amount", takesAnother ? "How much of the second image is added to every pixel." : "Pedestal: what is added to every pixel.")])
     {
-        Summary = "Adds a number to every pixel of the image, and a second image's pixels when it takes one.",
+        Summary = takesAnother
+            ? "Adds a second image's pixels to this one."
+            : "Adds a pedestal, a constant, to every pixel of the image.",
     };
 
     protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
