@@ -261,7 +261,7 @@ public static class BuiltInWorkflows
                 + " and the folder holds no comet track; tianwen comet track writes one.");
         }
 
-        var named = facts.Comet && facts.TargetName.Length > 0 ? $" named in the headers (OBJECT = {facts.TargetName})" : string.Empty;
+        var named = facts.TargetName.Length > 0 ? $" named in the headers (OBJECT = {facts.TargetName})" : string.Empty;
         var tail = " Stacks on the comet; the stars come from the same run, trailed, and are finished on their own.";
         return facts.CometTrack is null
             ? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet{named}. The one to choose for this folder. "

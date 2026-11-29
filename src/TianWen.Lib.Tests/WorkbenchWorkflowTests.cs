@@ -116,12 +116,12 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     }
 
     [Fact]
-    public void ACometWorkflowDoesNotFitWithoutATrackAndSaysSo()
+    public void ACometWorkflowDoesNotFitLightsThatNameNoCometAndHoldNoTrackAndSaysSo()
     {
         var fit = Of(Facts(track: null), BuiltInWorkflows.CometColour).Fit;
 
         fit.Fits.ShouldBeFalse();
-        fit.Why.ShouldBe("Needs a comet track in the folder; tianwen comet track writes one.");
+        fit.Why.ShouldBe("Needs a comet: the lights name none (OBJECT = 10P/Tempel 2) and the folder holds no comet track; tianwen comet track writes one.");
     }
 
     [Fact]
