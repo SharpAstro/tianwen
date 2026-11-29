@@ -522,7 +522,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: "Leave New project; the project this made is taken back").WAuto();
         return Layout.Builder.HStack(
                 FooterNote(import?.Refusal, Layout.Builder.Text(words, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Middle).WStar().HStar().WithTooltip(words)),
-                import is { Applying: true } ? cancel.Disabled("The workflow is being written") : cancel,
+                cancel,
                 waits is not null ? next.Disabled(waits) : next)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
@@ -654,12 +654,18 @@ public sealed partial class WorkbenchScreen<TSurface>
             : null;
         var back = Layout.Builder.Button("‹ Back", Layout.ButtonKind.Standard, actions.BackToImport, GuiTheme.Theme,
             tooltip: "Back to what is in the folder").WAuto();
+        // While the project is made (a comet's track is fetched in it) Cancel stops it and the page stays; the progress line takes the hint's place.
+        var stop = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
+            tooltip: "Stop making the project: nothing is written and nothing is fetched").WAuto();
         var use = Layout.Builder.Button("Use selected workflow ›", Layout.ButtonKind.Accent, () => actions.UseWorkflow(), GuiTheme.Theme,
             tooltip: waits ?? "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
         const string hint = "Or double-click a workflow, or press Enter";
+        var note = applying && import is { ApplyNote.Length: > 0 } ? import.ApplyNote + " ..." : applying ? "Making the project ..." : hint;
+        var noteNode = Layout.Builder.Text(note, BaseFontSize * 0.9f, applying ? palette.Text : palette.DimText, applying ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End)
+            .WStar().HStar().WithTooltip(note);
         return Layout.Builder.HStack(
-                applying ? back.Disabled(waits!) : back,
-                FooterNote(import?.Refusal, Layout.Builder.Text(hint, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().HStar().WithTooltip(hint)),
+                applying ? stop : back,
+                FooterNote(import?.Refusal, noteNode),
                 waits is not null ? use.Disabled(waits) : use)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }

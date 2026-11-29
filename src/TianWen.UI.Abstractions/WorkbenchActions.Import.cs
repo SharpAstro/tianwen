@@ -65,6 +65,9 @@ public sealed partial class WorkbenchActions
     // The reading Cancel stops at once: it is the app's token linked to one of its own, which the Import page's Cancel cancels.
     private CancellationTokenSource? _reading;
 
+    // The making of a project from a workflow (a comet's track is fetched in it): Cancel stops it, and the page stays as it was.
+    private CancellationTokenSource? _applying;
+
     // Reads the folder's inventory under a token Cancel can end. A cancel by the person ends the read quietly; the app's own ends it loudly.
     private async Task ReadInventoryAsync(string folder, string? selectKind, CancellationToken ct)
     {
@@ -215,8 +218,15 @@ public sealed partial class WorkbenchActions
     /// <summary>The Import page's Cancel: the reading stops at once, the project this New project made is taken back (a project that was there before is not touched) and the workbench shows as it was.</summary>
     public void CancelImport()
     {
-        if (state.Import is not { } import || import.Applying)
+        if (state.Import is not { } import)
         {
+            return;
+        }
+
+        if (import.Applying)
+        {
+            // The track fetch (or the write) is stopped; the person stays on the Workflow page to choose again or go back.
+            _applying?.Cancel();
             return;
         }
 
@@ -297,14 +307,37 @@ public sealed partial class WorkbenchActions
         }
 
         var (folder, facts) = (import.Folder, WorkflowFacts.From(capture));
-        state.Import = import with { Applying = true, Refusal = null, ChosenWorkflow = chosen };
+        state.Import = import with { Applying = true, ApplyNote = string.Empty, Refusal = null, ChosenWorkflow = chosen };
         state.NeedsRedraw = true;
-        tracker.RunGuarded(async ct =>
+        var applying = CancellationTokenSource.CreateLinkedTokenSource(appToken);
+        _applying = applying;
+        tracker.RunGuarded(async _ =>
         {
-            var applied = await WorkbenchWorkflows.ApplyAsync(folder, chosen, facts, ct);
+            var ct = applying.Token;
+            ApplyWorkflowResult applied;
+            try
+            {
+                var options = new WorkflowApplyOptions
+                {
+                    Logger = logger,
+                    Progress = new Progress<string>(note =>
+                    {
+                        Update(folder, current => current with { ApplyNote = note });
+                        state.NeedsRedraw = true;
+                    }),
+                };
+                applied = await WorkbenchWorkflows.ApplyAsync(folder, chosen, facts, options, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                logger.LogInformation("Making the project of {Folder} was cancelled", folder);
+                Update(folder, current => current with { Applying = false, ApplyNote = string.Empty, Refusal = "Cancelled: nothing was fetched, and the workflow was not used." });
+                return;
+            }
+
             if (applied.Refusal is { } refusal)
             {
-                Update(folder, current => current with { Applying = false, Refusal = $"The workflow was not used: {refusal}" });
+                Update(folder, current => current with { Applying = false, ApplyNote = string.Empty, Refusal = $"The workflow was not used: {refusal}" });
                 return;
             }
 
@@ -317,11 +350,21 @@ public sealed partial class WorkbenchActions
                 {
                     state.NewProjectRefusal = $"The project was made in {WorkbenchProjects.WorkdirOf(folder)}. Use Open project to show it.";
                 }
+                else if (applied.Notice is { } notice)
+                {
+                    // The project is open; the comet's track could not be fetched, so the top bar says what happened and what to do.
+                    state.NewProjectRefusal = notice;
+                }
 
                 state.NeedsRedraw = true;
             });
         }, appToken, logger, "Apply a workflow to the new project",
-            onError: ex => Update(folder, current => current with { Applying = false, Refusal = $"The workflow was not used: {ex.Message}" }),
-            onFinally: () => state.NeedsRedraw = true);
+            onError: ex => Update(folder, current => current with { Applying = false, ApplyNote = string.Empty, Refusal = $"The workflow was not used: {ex.Message}" }),
+            onFinally: () =>
+            {
+                Interlocked.CompareExchange(ref _applying, null, applying);
+                applying.Dispose();
+                state.NeedsRedraw = true;
+            });
     }
 }

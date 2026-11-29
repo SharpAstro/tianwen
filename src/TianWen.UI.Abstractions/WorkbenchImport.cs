@@ -61,6 +61,9 @@ public sealed record WorkbenchImport(string Folder)
     /// <summary>True from the press of Use selected workflow until the project is written and its read is asked.</summary>
     public bool Applying { get; init; }
 
+    /// <summary>What the making of the project is doing while <see cref="Applying"/>: <c>Asking JPL Horizons for the track of 10P/Tempel 2</c>; empty when it is only writing.</summary>
+    public string ApplyNote { get; init; } = string.Empty;
+
     /// <summary>True while a reassignment is being saved and the capture detected again.</summary>
     public bool Reassigning { get; init; }
 
