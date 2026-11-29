@@ -505,7 +505,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         mono.Answer.Fit.Fits.ShouldBeFalse("these frames are colour");
         Shows(e2e, "DOES NOT FIT").ShouldBeTrue();
         Shows(e2e, mono.Answer.Template.Title).ShouldBeTrue("the workflow that does not fit is listed");
-        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("mono camera", StringComparison.OrdinalIgnoreCase), "its reason is on the page");
+        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("colour", StringComparison.OrdinalIgnoreCase), "its reason (these frames are colour) is on the page");
         e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.CometColour, "the comet workflow is the best fit of a comet folder and is preselected");
     }
 
