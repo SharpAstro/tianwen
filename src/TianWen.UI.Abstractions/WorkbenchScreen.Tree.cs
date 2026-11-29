@@ -19,7 +19,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     private const float ToolbarHeight = 44f;
     private const float RunBarHeight = 44f;
     private const float PixelStripHeight = 24f;
-    private const float ProgressWidth = 200f;
+    private const float ProgressWidth = 120f;
     private const float PlaySize = 22f;
     private const float MarkWidth = 16f;
     private const float KindColumnWidth = 72f;
@@ -631,19 +631,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         var disclosure = Layout.Builder.Button(state.LogOpen ? "Log ⌃" : "Log ⌄", Layout.ButtonKind.Subtle, actions.ToggleLog, GuiTheme.Theme,
             tooltip: state.LogOpen ? "Hide the log" : "Show every line the last run said").WAuto();
         var timing = actions.RunTiming();
-        var levels = Layout.Builder.Segmented<StepLogLevel>(
-            [
-                new(StepLogLevel.Normal, "Normal") { Hit = new HitResult.ButtonHit("LogLevel:Normal") },
-                new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
-            ],
-            state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
         var strip = Layout.Builder.HStack(
                 Layout.Builder.Text("Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
                 Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(words),
                 Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
-                Layout.Builder.Text(total == 0 ? string.Empty : $"{made} of {total} made", BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
-                levels,
+                // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
+                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : $"{made} of {total} made", BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
                 disclosure)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         if (!state.LogOpen)
@@ -651,7 +645,19 @@ public sealed partial class WorkbenchScreen<TSurface>
             return strip;
         }
 
-        return Layout.Builder.VStack(LogLines(state, actions).WStar().HFixed(JobLinesHeight), strip).WStar();
+        // The level belongs to the log, so its selector sits on the log's own header and not in the strip.
+        var levels = Layout.Builder.Segmented<StepLogLevel>(
+            [
+                new(StepLogLevel.Normal, "Normal") { Hit = new HitResult.ButtonHit("LogLevel:Normal") },
+                new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
+            ],
+            state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
+        var header = Layout.Builder.HStack(
+                Layout.Builder.Text("Log", BaseFontSize * 0.9f, palette.DimText).WAuto(),
+                Layout.Builder.Spacer().WStar(),
+                levels)
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
+        return Layout.Builder.VStack(header, LogLines(state, actions).WStar().HFixed(JobLinesHeight), strip).WStar();
     }
 
     // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;

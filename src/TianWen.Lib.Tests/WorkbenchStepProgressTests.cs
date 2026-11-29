@@ -262,8 +262,8 @@ public sealed class WorkbenchStepProgressTests : IDisposable
                 e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
                 e2e.Frame();
                 e2e.Frame();
-                drawn().ShouldContain("left out");
                 Keep(e2e, $"workbench-log-detailed-{width}x{height}-{theme}");
+                drawn().ShouldContain("left out");
             }
             finally
             {

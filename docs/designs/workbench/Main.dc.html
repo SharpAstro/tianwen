@@ -232,13 +232,18 @@ button{font:inherit}
            why it was left out, stacked with its weight or rejected and why, a strip integrated). The level belongs to the log,
            not the run: switching after the run ended shows the per-frame lines it kept. Remembered per person. -->
       <sc-if value="{{logOpen}}" hint-placeholder-val="{{ true }}">
-        <div style="position: absolute; left: 0; right: 0; bottom: 44px; height: 150px; background: #131720; border-top: 1px solid #2a3039; overflow: auto; padding: 8px 14px; font-size: 12px; line-height: 1.5; font-family: Consolas, monospace" class="dim">
+        <div style="position: absolute; left: 0; right: 0; bottom: 44px; height: 183px; background: #131720; border-top: 1px solid #2a3039; font-size: 12px">
+          <div style="height: 33px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #171b22"><span class="dim">Log</span>
+          <div class="seg" style="height: 24px"><button class="on" style="font-size: 12px; padding: 0 10px">Normal</button><button style="font-size: 12px; padding: 0 10px">Detailed</button></div>
+          </div>
+          <div style="height: 150px; overflow: auto; padding: 8px 14px; line-height: 1.5; font-family: Consolas, monospace" class="dim">
           <div>Registering lights: 135 frames</div>
           <div>&nbsp;&nbsp;Light_0001.fits: 412 stars, shift +3.2 -1.4 px, rotation 0.02 deg</div>
           <div>&nbsp;&nbsp;Light_0002.fits: 398 stars, shift +2.9 -1.1 px, rotation 0.02 deg</div>
           <div>&nbsp;&nbsp;Light_0007.fits: left out, only 11 stars matched</div>
           <div>Registering lights: done, 134 of 135 registered, 48 s</div>
           <div>Integrating, 24 strips</div>
+          </div>
         </div>
       </sc-if>
       <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #171b22; border-top: 1px solid #2a3039; font-size: 12px">
@@ -246,7 +251,6 @@ button{font:inherit}
         <span class="dim">1 min 12 s</span>
         <div style="flex: 0 0 160px; height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="width: 22%; height: 100%; background: #4cc38a"></div></div>
         <span class="dim">9 of 13 made</span>
-        <div class="seg" style="height: 24px"><button class="on" style="font-size: 12px; padding: 0 10px">Normal</button><button style="font-size: 12px; padding: 0 10px">Detailed</button></div>
         <button class="btn btn-subtle">Log <span class="dim">⌄</span></button>
       </div>
     </div>
