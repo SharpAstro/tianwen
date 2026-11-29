@@ -758,6 +758,37 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         }
     }
 
+    // A comet folder with no track: the Import page says "a comet" on the object's group, and the Workflow page puts Comet first, preselected,
+    // with the line that the track is fetched when the project is made. Both sizes in every palette, kept to be looked at.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(InventoryCases))]
+    public async Task ACometFolderIsShownAsACometAndTheCometWorkflowIsFirstAtBothSizesInEveryPalette(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await CaptureAsync(ct);
+        File.Delete(Path.Combine(folder, "10P.track.json"));
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
+            e2e.State.Import!.Capture!.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).ShouldAllBe(static g => g.IsComet);
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("a comet", customMessage: "the object's group says it is a comet");
+            Keep(e2e, $"workbench-import-comet-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+
+            await GoToWorkflowAsync(e2e, ct);
+            e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.CometColour, "the comet workflow is the one to choose for this folder");
+            e2e.State.Import.Workflows.First(static w => w.Answer.Fit.Fits).Id.ShouldBe(BuiltInWorkflows.CometColour, "and it is listed first");
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Horizons");
+            Keep(e2e, $"workbench-workflow-comet-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
     private static void Keep(WorkbenchE2E e2e, string name)
     {
         var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
