@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using DIR.Lib;
 using Shouldly;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
@@ -74,14 +75,17 @@ public sealed class WorkbenchOpeningTests : IDisposable
         var screen = e2e.ScreenText();
         screen.ShouldNotContain(NoProject);
         screen.ShouldContain($"Opening {name}: working out where each step stands");
-        e2e.StepCells().Length.ShouldBe(3, "the steps of project.json are listed at once");
+        // No answer is on show, so the rows are the tree's (TreeStep), not the current image's (Step).
+        e2e.Regions().Count(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("TreeStep:", StringComparison.Ordinal))
+            .ShouldBe(3, "the steps of project.json are listed at once");
         screen.ShouldNotContain("not made");
         e2e.Texts().Count(static t => t.Text == "·").ShouldBeGreaterThanOrEqualTo(3, "each step wears the not-yet-known mark, not 'not made'");
 
         var offer = e2e.Actions.RunToHereOffer();
         offer.CanRun.ShouldBeFalse();
-        offer.Label.ShouldContain("Cannot run yet");
-        offer.Label.ShouldContain("Opening " + name);
+        var label = offer.Label.ShouldNotBeNull();
+        label.ShouldContain("Cannot run yet");
+        label.ShouldContain("Opening " + name);
     }
 
     [Fact(Timeout = 120_000)]
