@@ -196,29 +196,22 @@ public sealed class WorkbenchTreeTests : IDisposable
         // Its own play is on the canvas, beside the toolbar's: pressing it runs the same run.
         var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).ToArray();
         plays.Length.ShouldBe(2, "the toolbar's button and the canvas's");
-        // Both Run buttons share one enabled state (WorkbenchScreen.RunOffersGo): idle, both are the accent, the same fill.
-        e2e.Actions.RunOffersGo.ShouldBeTrue("idle with a runnable step");
-        var headerBg = GuiTheme.Palette.HeaderBg;
+        // Both Run buttons come from one builder and follow one offer (RunToHereOffer().CanRun): idle, both are the accent, the same fill.
+        e2e.Actions.RunToHereOffer().CanRun.ShouldBeTrue("idle with a runnable step");
         var toolbarFill = FillBesideLabel(e2e, plays[0].Bounds);
         var cardFill = FillBesideLabel(e2e, plays[1].Bounds);
         toolbarFill.ShouldBe(cardFill, "the toolbar's Run and the card's Run are drawn alike");
-        Same(toolbarFill, headerBg).ShouldBeFalse("idle, both are the accent");
+        Same(toolbarFill, GuiTheme.GoButtonBg).ShouldBeTrue("idle, both are the accent");
         e2e.Click(plays[1].Bounds);
         await SettleAsync(e2e, ct);
         _add.Runs.ShouldBe(2, "the second add ran; the first was kept");
         (await Runner().StatusAsync(folder, "m", ct)).Images.Single().Steps[2].State.ShouldBe(StepState.Kept);
     }
 
-    private static RGBAColor32 PixelAt(WorkbenchE2E e2e, float x, float y)
-    {
-        var surface = e2e.Renderer.Surface;
-        var i = (((int)y * (int)surface.Width) + (int)x) * 4;
-        return new RGBAColor32(surface.Pixels[i], surface.Pixels[i + 1], surface.Pixels[i + 2], 255);
-    }
+    private static RGBAColor32 PixelAt(WorkbenchE2E e2e, float x, float y) => e2e.PixelAt(x, y);
 
     // The fill just left of a button's label, on the middle line: the button's own fill, never a glyph.
-    private static RGBAColor32 FillBesideLabel(WorkbenchE2E e2e, RectF32 label)
-        => PixelAt(e2e, label.X - 4f, label.Y + (label.Height / 2f));
+    private static RGBAColor32 FillBesideLabel(WorkbenchE2E e2e, RectF32 label) => e2e.FillBesideLabel(label);
 
     private static bool Same(RGBAColor32 a, RGBAColor32 b) => a.Red == b.Red && a.Green == b.Green && a.Blue == b.Blue;
 
@@ -238,8 +231,6 @@ public sealed class WorkbenchTreeTests : IDisposable
         var texts = e2e.Texts();
         // The chevron is a node of its own, beside the name.
         texts.ShouldContain(t => t.Text == "⌄" && t.Bounds.Y < firstStep.Y, "the name's own dropdown mark");
-        // One dropdown look: every dropdown draws the small chevron, never the engine's filled triangle.
-        texts.Any(static t => t.Text == "▼" || t.Text == "▾" || t.Text == "▲" || t.Text == "▴").ShouldBeFalse("no filled triangle caret");
         var name = texts.Where(t => t.Text == e2e.Actions.WorkflowTitle && t.Bounds.Y < firstStep.Y && t.Bounds.X < firstStep.X + firstStep.Width)
             .OrderBy(static t => t.Bounds.Y).First().Bounds;
         var add = texts.Single(t => t.Text == "+ Step ›").Bounds;

@@ -105,7 +105,8 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
   lower floor than Light and Dark.
 - The image choice is the shared `MenuBox`, the chevron box every other menu uses (closed `⌄`, open the same mark): the box
   shows the image on show, ellipsised with the whole name on hover, and its menu lists every image of the project to pick
-  directly. A test pins that the box draws `⌄` and not the engine's filled triangle.
+  directly. `TheImageDropdownListsEveryImageAndAPickShowsThatImageDirectly` pins that the box holds the `⌄` text closed and
+  open; the engine's `DropdownBox` draws its filled triangle as an icon, never as that text, so a box built from it fails the test.
 - The panel scrolls (`WithScroll`) rather than cutting what does not fit; the job's lines scroll and follow the end.
 - Text in the panel wraps word by word. A word wider than its flow (a path in a command line) is broken into the longest
   pieces the engine measures as fitting the width the engine arranged that flow at, after a folder separator where one

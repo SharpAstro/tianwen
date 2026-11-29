@@ -140,8 +140,18 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 e2e.ClickRun();
                 await e2e.PumpFramesUntilAsync(
                     () => _gradient.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the gradient at its gate", ct);
-                // During a run neither Run button is live (they follow the one RunOffersGo rule); when it ends both are the accent again.
-                e2e.Actions.RunOffersGo.ShouldBeFalse("a run is going: the toolbar's Run and the card's Run are both disabled");
+                // During a run neither painted Run button is the accent, and both say why on hover; once the run has ended (below, after
+                // the capture) both are the accent again.
+                e2e.Frame();
+                var runs = RunButtons(e2e);
+                runs.Length.ShouldBe(2, "the toolbar's Run and the empty-canvas card's Run");
+                foreach (var run in runs)
+                {
+                    Same(e2e.FillBesideLabel(run), GuiTheme.GoButtonBg).ShouldBeFalse($"'{run}': a run is going, so no Run is the accent");
+                    e2e.TooltipAt(run).ShouldBe("A run is going: the next one can start when it ends");
+                }
+
+                Same(e2e.FillBesideLabel(runs[0]), e2e.FillBesideLabel(runs[1])).ShouldBeTrue("the toolbar's Run and the card's Run are drawn alike");
             }
 
             Keep(e2e, $"workbench-{scenario}-{width}x{height}-{theme}-dpi{dpi:0.0}");
@@ -153,10 +163,16 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 NothingIsCutAtThePanelsEdge(e2e);
                 if (scenario == "running")
                 {
-                    // The run ends and the Run buttons follow the offer again.
+                    // The run ends; a step that will still run (step 4, after the kept step 3) offers both Run buttons as the accent again.
                     _gradient.Release.TrySetResult();
                     await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Jobs.IsRunning, "the run ended", ct);
-                    e2e.Actions.RunOffersGo.ShouldBe(e2e.Actions.RunToHereOffer().CanRun, "outside a run the Run buttons follow the offer alone");
+                    e2e.Click(e2e.StepCells()[3]);
+                    await e2e.PumpFramesUntilAsync(() => e2e.Actions.RunToHereOffer().CanRun && RunButtons(e2e).Length == 2,
+                        "step 4's run offered on the toolbar and the card", ct);
+                    foreach (var run in RunButtons(e2e))
+                    {
+                        Same(e2e.FillBesideLabel(run), GuiTheme.GoButtonBg).ShouldBeTrue($"'{run}': no run is going, so the Run is the accent");
+                    }
                 }
             }
             finally
@@ -255,6 +271,12 @@ public sealed class WorkbenchCaptureTests : IDisposable
             GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         }
     }
+
+    // The painted "▶ Run to …" labels, the toolbar's first and the empty-canvas card's below it.
+    private static RectF32[] RunButtons(WorkbenchE2E e2e)
+        => [.. e2e.Texts().Where(static t => t.Text.StartsWith("▶ Run to", StringComparison.Ordinal)).OrderBy(static t => t.Bounds.Y).Select(static t => t.Bounds)];
+
+    private static bool Same(RGBAColor32 a, RGBAColor32 b) => a.Red == b.Red && a.Green == b.Green && a.Blue == b.Blue;
 
     private static void NothingIsCutSilently(WorkbenchE2E e2e)
     {

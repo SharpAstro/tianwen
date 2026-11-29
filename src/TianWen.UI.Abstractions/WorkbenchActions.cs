@@ -479,13 +479,10 @@ public sealed partial class WorkbenchActions(
         state.NeedsRedraw = true;
     }
 
-    /// <summary>Whether a Run to the selected step can start now: no run is going and the step can be run. Every Run button follows it.</summary>
-    public bool RunOffersGo => OffersGo(RunToHereOffer());
-
-    /// <summary>The same rule for an offer already read this frame, so a button reads the offer once.</summary>
-    public bool OffersGo(WorkbenchRunOffer offer) => !Jobs.IsRunning && offer.CanRun;
-
-    /// <summary>What the "Run to here" button says it will do, from the runner's status through the selected step.</summary>
+    /// <summary>
+    /// What the "Run to here" button says it will do, from the runner's status through the selected step. Its <c>CanRun</c> is the one
+    /// rule every Run button follows: false while a run is going, a read is in flight or the step cannot run.
+    /// </summary>
     public WorkbenchRunOffer RunToHereOffer()
     {
         // The steps and the index come from one read of the view and the selection (TrySelected), so they agree.

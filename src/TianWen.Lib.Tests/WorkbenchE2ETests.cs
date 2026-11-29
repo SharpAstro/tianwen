@@ -521,10 +521,14 @@ public sealed class WorkbenchE2ETests : IDisposable
         await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
         await e2e.OpenProjectAsync(folder, ct, "a");
         e2e.MenuRows().ShouldBeEmpty("the menu is closed until the box is pressed");
+        // One dropdown look: the box draws the small chevron as text (MenuBox), closed and open. The engine's DropdownBox draws its
+        // filled triangle as an icon and holds no such text, so a box built from it again fails here.
+        e2e.TextsIn(e2e.Region(WorkbenchScreen<RgbaImage>.ImageChoiceHit)).ShouldContain("⌄", "the closed box's chevron");
 
         foreach (var (pick, expected) in new[] { (2, "c"), (0, "a"), (1, "b") })
         {
             e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.ImageChoiceHit));
+            e2e.TextsIn(e2e.Region(WorkbenchScreen<RgbaImage>.ImageChoiceHit)).ShouldContain("⌄", "the open box's chevron, the same mark");
             var rows = e2e.MenuRows();
             rows.Length.ShouldBe(3, "every image of the project is a row");
             e2e.TextsIn(rows[pick]).ShouldContain(expected);

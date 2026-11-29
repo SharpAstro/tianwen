@@ -468,7 +468,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
         }
 
-        // The extras after the mockup's sections: and the stack's masters.
+        // The extras after the mockup's sections: the stack's masters.
         AddMasters(rows, state, actions, panel);
         return Column(rows);
     }

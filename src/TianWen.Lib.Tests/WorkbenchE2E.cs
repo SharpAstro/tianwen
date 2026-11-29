@@ -345,6 +345,25 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
             })];
     }
 
+    /// <summary>The painted pixel at (<paramref name="x"/>, <paramref name="y"/>) of the last frame, opaque.</summary>
+    internal RGBAColor32 PixelAt(float x, float y)
+    {
+        var surface = Renderer.Surface;
+        var i = (((int)y * (int)surface.Width) + (int)x) * 4;
+        return new RGBAColor32(surface.Pixels[i], surface.Pixels[i + 1], surface.Pixels[i + 2], 255);
+    }
+
+    /// <summary>The fill just left of a button's label, on the middle line: the button's own fill, never a glyph.</summary>
+    internal RGBAColor32 FillBesideLabel(RectF32 label) => PixelAt(label.X - 4f, label.Y + (label.Height / 2f));
+
+    /// <summary>The hover text of the painted region under the middle of <paramref name="rect"/>; null when none carries one.</summary>
+    internal string? TooltipAt(RectF32 rect)
+    {
+        var (cx, cy) = (rect.X + (rect.Width / 2f), rect.Y + (rect.Height / 2f));
+        return Regions().Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
+            .Select(static r => r.Tooltip).FirstOrDefault();
+    }
+
     /// <summary>The text leaves whose box lies inside <paramref name="rect"/>, left to right.</summary>
     internal IEnumerable<string> TextsIn(RectF32 rect)
         => Texts().Where(t => t.Bounds.X >= rect.X - 0.5f && t.Bounds.Y >= rect.Y - 0.5f
