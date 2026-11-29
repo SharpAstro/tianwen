@@ -56,6 +56,8 @@ public sealed class WorkbenchOpeningTests : IDisposable
 
         seen.Select(static p => (p.Done, p.Total)).ShouldBe([(0, 3), (1, 3), (2, 3), (3, 3)]);
         seen.ShouldAllBe(p => p.Folder == frames);
+        var timings = index.LastTimings.ShouldNotBeNull("the read says where its time went");
+        (timings.Frames, timings.Digested, timings.FromIndex).ShouldBe((3, 3, 0));
     }
 
     [Fact(Timeout = 120_000)]

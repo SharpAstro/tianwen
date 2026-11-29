@@ -20,6 +20,9 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// <param name="Total">Frames in the set; known before the first is read.</param>
 public readonly record struct FrameDigestProgress(string Folder, int Done, int Total);
 
+/// <summary>Where the last fingerprint read's time went: the listing of the folder, the frames' content digests (read from disk, or taken from the index), and the key made of them.</summary>
+public readonly record struct FrameDigestTimings(TimeSpan Listing, TimeSpan Digesting, TimeSpan Keying, int Frames, int FromIndex, int Digested);
+
 /// <summary>
 /// The digest of every frame a project's sets of frames hold, remembered beside the step store under each file's
 /// path, size and last write time, so the key of a night is not the reading of a night on every status
@@ -136,6 +139,9 @@ public sealed class FrameDigestIndex
     public string KeyOf(string folder, bool verify, out string? refusal, CancellationToken cancellationToken = default)
         => KeyOf(folder, verify, out refusal, null, cancellationToken);
 
+    /// <summary>Where the time of the last read that made a key went; null before one.</summary>
+    public FrameDigestTimings? LastTimings { get; private set; }
+
     /// <summary>
     /// As <see cref="KeyOf(string, bool, out string?, CancellationToken)"/>, telling <paramref name="progress"/> (synchronously, on the
     /// walking thread) once when the frames are counted and after each frame, so a screen can say how far the read is. Lib owns the
@@ -150,6 +156,9 @@ public sealed class FrameDigestIndex
             return known0;
         }
 
+        var phase = System.Diagnostics.Stopwatch.StartNew();
+        var fromIndexBefore = FromIndex;
+        var digestedBefore = Digested;
         var seen = new HashSet<string>(PathComparer);
         var frames = new List<(string Place, string Digest)>();
         var images = 0;
@@ -161,6 +170,8 @@ public sealed class FrameDigestIndex
             .Where(stamp => !IsUnder(stamp.Path, workdir))
             .ToList();
         cancellationToken.ThrowIfCancellationRequested();
+        var listing = phase.Elapsed;
+        phase.Restart();
         var done = 0;
         progress?.Report(new FrameDigestProgress(root, 0, stamps.Count));
         foreach (var stamp in stamps)
@@ -210,6 +221,8 @@ public sealed class FrameDigestIndex
             return string.Empty;
         }
 
+        var digesting = phase.Elapsed;
+        phase.Restart();
         _walked[root] = seen;
         frames.Sort(static (a, b) => string.CompareOrdinal(a.Place, b.Place));
         var text = new StringBuilder(Layout).Append('\n');
@@ -221,6 +234,7 @@ public sealed class FrameDigestIndex
         refusal = null;
         var key = ContentDigest.Format(XxHash128.Hash(Encoding.UTF8.GetBytes(text.ToString())));
         _keys[(root, verify)] = key;
+        LastTimings = new FrameDigestTimings(listing, digesting, phase.Elapsed, stamps.Count, FromIndex - fromIndexBefore, Digested - digestedBefore);
         return key;
     }
 
