@@ -207,6 +207,13 @@ public sealed record WorkbenchRunOptions
     /// started, how far it is where its operation reports a fraction, and that it ended with its state and message. A
     /// status reports nothing.</summary>
     public IProgress<WorkbenchProgress>? Progress { get; init; }
+
+    /// <summary>
+    /// Told, synchronously on the thread that does the work, how far the read of each set of frames is (a status as well as a
+    /// run): the count once the frames are listed, then after each. This is what a first open spends its time on, so a screen
+    /// can say "212 of 540" instead of nothing (#2576).
+    /// </summary>
+    public IProgress<FrameDigestProgress>? DigestProgress { get; init; }
 }
 
 /// <summary>
@@ -288,7 +295,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations)
         var store = await StepStore.OpenAsync(Path.Combine(folder, StepStore.FolderName), cancellationToken);
         var frames = await FrameDigestIndex.OpenAsync(store.Folder, cancellationToken);
         frames.KeepOnly(images.Where(static image => !string.IsNullOrWhiteSpace(image.Path)).Select(image => Path.GetFullPath(image.Path, folder)));
-        var planner = new Planner(folder, byName, operations, store, frames, options.VerifyFrames, run ? options.Progress : null, cancellationToken);
+        var planner = new Planner(folder, byName, operations, store, frames, options.VerifyFrames, run ? options.Progress : null, options.DigestProgress, cancellationToken);
         try
         {
             foreach (var image in images)
@@ -1182,7 +1189,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations)
 
     /// <summary>Works out every image's steps and keys, each image once.</summary>
     private sealed class Planner(string folder, Dictionary<string, ProjectImage> byName, OperationCatalog operations, StepStore store,
-        FrameDigestIndex frames, bool verifyFrames, IProgress<WorkbenchProgress>? progress, CancellationToken cancellationToken)
+        FrameDigestIndex frames, bool verifyFrames, IProgress<WorkbenchProgress>? progress, IProgress<FrameDigestProgress>? digestProgress,
+        CancellationToken cancellationToken)
     {
         private readonly Dictionary<string, ImagePlan> _plans = new(StringComparer.Ordinal);
 
@@ -1267,7 +1275,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations)
                     }
                     else
                     {
-                        plan.Key = frames.KeyOf(plan.Path, verifyFrames, out var unreadable, cancellationToken);
+                        plan.Key = frames.KeyOf(plan.Path, verifyFrames, out var unreadable, digestProgress, cancellationToken);
                         plan.Refusal = unreadable;
                     }
                 }

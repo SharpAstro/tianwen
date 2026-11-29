@@ -199,7 +199,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         rows.Add(SectionLabel("FRAMES"));
         if (frames is null)
         {
-            rows.Add(Words(state.View is null ? "Open a project to see its frames." : actions.HasCaptureFolder ? "Reading the capture folder." : "This project was not made from a capture folder, so it has no frames to list.", palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
+            rows.Add(Words(actions.Opening is { } opening ? $"The frames of {opening.Name} are listed when the project is open." : state.View is null ? "Open a project to see its frames." : actions.HasCaptureFolder ? "Reading the capture folder." : "This project was not made from a capture folder, so it has no frames to list.", palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
         }
         else if (frames.Groups.IsEmpty)
         {
@@ -236,7 +236,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
 
         rows.Add(SectionLabel("WORKFLOW").Pad(0f, Gap));
-        if (items.IsEmpty)
+        if (actions.Opening is { } opening2)
+        {
+            // In the place the tree will be: what is being done and how far, then the steps the project file holds, none marked made or not.
+            rows.Add(OpeningProgress(opening2));
+        }
+
+        if (items.IsEmpty && actions.Opening is null)
         {
             rows.Add(Words(state.View is { Refusal: { } refusal } ? refusal : state.View is null ? "No project is open." : "This project has no steps yet.",
                 palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
@@ -254,6 +260,20 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Flow(["✓ made · ", "↻ stale · ", "○ not made · ", "⚠ refused · ", "▶ runs every step up to it"], palette.DimText, tooltip: null, FlowRoom.Tree)
                     .Pad(Gap, Gap / 2))
             .Bg(palette.PanelBg);
+    }
+
+    // "Opening 10p_tempel: reading the frames' fingerprints, 212 of 540" over a bar that fills with it. Nothing is a guess: the words and the
+    // fraction are the runner's count (FrameDigestProgress), and with no count yet the bar is empty and the words say what is being read.
+    private Layout.Node OpeningProgress(WorkbenchOpening opening)
+    {
+        var palette = GuiTheme.Palette;
+        var shown = Math.Clamp(opening.Fraction ?? 0f, 0f, 1f);
+        var bar = Layout.Builder.HStack(
+                Layout.Builder.Fill().WStar(Math.Max(shown, 0.001f)).HStar().Bg(palette.Success),
+                Layout.Builder.Fill().WStar(Math.Max(1f - shown, 0.001f)).HStar().Bg(palette.RaisedBg))
+            .WStar().HFixed(BaseFontSize * 0.5f).Radius(3f);
+        return Layout.Builder.VStack(Words(opening.Words, palette.BodyText, FlowRoom.Tree), bar)
+            .WithGap(Gap / 2).Pad(Gap, Gap / 2).WStar().WithTooltip(opening.Words);
     }
 
     private static Layout.Node SectionLabel(string text)
@@ -304,7 +324,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             Layout.Builder.HStack(
                     title,
-                    waits is not null || !hasProject ? add.Disabled(waits ?? "No project is open") : add,
+                    waits is not null || !hasProject ? add.Disabled(waits ?? (actions.Opening is { } opening ? "The project is being opened: steps can be added when the answer is in" : "No project is open")) : add,
                     waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove)
                 .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar(),
         };

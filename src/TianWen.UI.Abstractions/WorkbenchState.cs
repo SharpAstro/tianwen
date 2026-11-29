@@ -17,6 +17,34 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Image">The runner's report of that image: each edit's state; null when the project was refused.</param>
 /// <param name="Refusal">Why the project cannot be worked on at all (no project file, one that does not read, a status the
 /// runner refused); null when it can.</param>
+/// <summary>
+/// A project on its way open: what the screen can say before the runner has answered (#2576).
+/// </summary>
+/// <param name="Number">The read that owns this opening (<see cref="WorkbenchState.ReadNumber"/>); a superseded read changes nothing.</param>
+/// <param name="Folder">The project's folder as chosen.</param>
+/// <param name="Name">What the person calls it: the capture's folder name for a project in a capture's <c>workdir</c>, else the project's own.</param>
+/// <param name="Project">The project file, once read (it is known without the runner); null until then.</param>
+/// <param name="Digest">How far the fingerprint read of the frames is; null before the first frame is counted.</param>
+public sealed record WorkbenchOpening(int Number, string Folder, string Name, WorkbenchProject? Project, FrameDigestProgress? Digest)
+{
+    /// <summary>The one line the screen says while it works: what is being read and how far.</summary>
+    public string Words => Digest is { Total: > 0 } d
+        ? $"Opening {Name}: reading the frames' fingerprints, {d.Done} of {d.Total}"
+        : Project is null ? $"Opening {Name}: reading the project" : $"Opening {Name}: working out where each step stands";
+
+    /// <summary>How far the fingerprint read is, 0 to 1; null when there is nothing to measure yet.</summary>
+    public float? Fraction => Digest is { Total: > 0 } d ? (float)d.Done / d.Total : null;
+
+    /// <summary>The name a person gives a project folder: a capture's <c>workdir</c> is named by the folder that holds it.</summary>
+    public static string NameOf(string folder)
+    {
+        var full = System.IO.Path.TrimEndingDirectorySeparator(folder);
+        var leaf = System.IO.Path.GetFileName(full);
+        return string.Equals(leaf, "workdir", StringComparison.OrdinalIgnoreCase)
+            && System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(full)) is { Length: > 0 } parent ? parent : leaf;
+    }
+}
+
 public sealed record WorkbenchView(
     string Folder,
     WorkbenchProject? Project,
@@ -172,6 +200,48 @@ public sealed class WorkbenchState
 
     // The number of the newest read started; a read's failure is adopted only while its own number is still this one.
     internal int ReadNumber;
+
+    private WorkbenchOpening? _opening;
+
+    /// <summary>
+    /// The project being opened, from the moment it is chosen until the runner's answer (or its refusal) is on show; null otherwise. While
+    /// it is set the screen names the project, lists the steps <c>project.json</c> holds and draws the fingerprint read's progress, and
+    /// never says no project is open. Written by the read that owns it (a number guards a superseded read), read by the frame.
+    /// </summary>
+    public WorkbenchOpening? Opening => Volatile.Read(ref _opening);
+
+    /// <summary>Starts the opening of a project: its name only, the steps and the progress follow as the read learns them.</summary>
+    internal void BeginOpening(WorkbenchOpening opening) => Volatile.Write(ref _opening, opening);
+
+    /// <summary>The opening is over, whichever way it ended; only the read that owns <paramref name="number"/> may end it.</summary>
+    internal void EndOpening(int number)
+    {
+        var now = Volatile.Read(ref _opening);
+        if (now is not null && now.Number == number)
+        {
+            Interlocked.CompareExchange(ref _opening, null, now);
+        }
+    }
+
+    /// <summary>Records what a read learned of its opening (the project's steps, a step of the fingerprint read), unless a newer read owns it now.</summary>
+    internal void UpdateOpening(int number, Func<WorkbenchOpening, WorkbenchOpening> learn)
+    {
+        while (true)
+        {
+            var now = Volatile.Read(ref _opening);
+            if (now is null || now.Number != number)
+            {
+                return;
+            }
+
+            var next = learn(now);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _opening, next, now), now))
+            {
+                NeedsRedraw = true;
+                return;
+            }
+        }
+    }
 
     /// <summary>The window needs a frame.</summary>
     public bool NeedsRedraw { get; set; } = true;

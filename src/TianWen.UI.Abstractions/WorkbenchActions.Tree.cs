@@ -46,10 +46,24 @@ public sealed partial class WorkbenchActions
     public string WorkflowTitle
         => state.View?.Project?.Workflow is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
 
+    /// <summary>
+    /// The project being opened, while the screen has no answer for it: set from the moment it is chosen (a project of another folder than
+    /// the one on show) until the runner's answer is adopted. The screen says what it is doing from this and never that no project is open;
+    /// null when a project is on show and only re-read (a run's end), so the answer on show is not hidden.
+    /// </summary>
+    public WorkbenchOpening? Opening
+        => state.Opening is { } opening && (state.View is not { } shown || !string.Equals(shown.Folder, opening.Folder, StringComparison.Ordinal))
+            ? opening
+            : null;
+
     /// <summary>The project's rows as the tree draws them, each step in the runner's state.</summary>
     public ImmutableArray<WorkbenchTreeRow> Tree()
     {
-        if (state.View is not { Project: { } project } view)
+        // A project on its way open lists the steps its file holds at once, each marked as being worked out (no runner answer yet).
+        var view = state.View;
+        var opening = Opening;
+        var project = opening is { Project: { } opened } ? opened : view?.Project;
+        if (project is null)
         {
             return [];
         }
@@ -76,9 +90,13 @@ public sealed partial class WorkbenchActions
                 continue;
             }
 
-            var current = string.Equals(row.Image, view.ImageName, StringComparison.Ordinal);
+            var current = view is not null && opening is null && string.Equals(row.Image, view.ImageName, StringComparison.Ordinal);
             StepReport? step = null;
-            if (current && view.Image is { } shown && row.EditIndex < shown.Steps.Length)
+            if (view is null || opening is not null)
+            {
+                // Opening: no step has an answer yet, so none is marked made or not made.
+            }
+            else if (current && view.Image is { } shown && row.EditIndex < shown.Steps.Length)
             {
                 step = StepAnswer(shown.Steps[row.EditIndex]);
             }

@@ -132,7 +132,15 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var drewPicture = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
-            if (state.View is null)
+            if (actions.Opening is { } opening)
+            {
+                // Never the no-project text while a project is on its way open: the canvas names it and says what is being done.
+                RenderLayout(Layout.Builder.VStack(
+                        Layout.Builder.Text(opening.Words, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
+                            .WStar().HStar().WithTooltip(opening.Words))
+                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
+            }
+            else if (state.View is null)
             {
                 RenderLayout(Layout.Builder.VStack(
                         Layout.Builder.Text("Open a project, or make a new one from a capture folder, to see the steps of an image.", BaseFontSize,
@@ -293,6 +301,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         if (state.NewProjectRefusal is { } refusal)
         {
             parts.Add(Layout.Builder.Text(refusal, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar().WithTooltip(refusal));
+        }
+        else if (actions.Opening is { } opening)
+        {
+            // The project is named from the moment it is chosen, with the folder it is read from.
+            var where = $"{opening.Name} · {opening.Folder}";
+            parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
+                .WStar().HStar().WithTooltip(where));
         }
         else if (view is null)
         {

@@ -140,7 +140,10 @@ public sealed partial class WorkbenchActions(
         state.IsReading = true;
         state.NeedsRedraw = true;
         var mine = Interlocked.Increment(ref state.ReadNumber);
-        tracker.RunExclusive<WorkbenchView>(StatusSlot, ct => ReadViewAsync(runner, ProjectFolder(folder), image, ct),
+        var projectFolder = ProjectFolder(folder);
+        // From now until the answer the screen names the project and says what it does; it never falls back to "no project is open".
+        state.BeginOpening(new WorkbenchOpening(mine, projectFolder, WorkbenchOpening.NameOf(projectFolder), null, null));
+        tracker.RunExclusive<WorkbenchView>(StatusSlot, ct => ReadViewAsync(runner, projectFolder, image, state, mine, ct),
             appToken, logger, description,
             // A failed read yields no result for TryCollect, so the refused view is handed to the frame, which adopts it and ends
             // IsReading, unless a newer read has begun by then (its number is newer; its answer, or its own failure, then speaks).
@@ -148,7 +151,10 @@ public sealed partial class WorkbenchActions(
             {
                 if (Volatile.Read(ref state.ReadNumber) == mine)
                 {
-                    state.View = new WorkbenchView(folder, null, [], null, null, $"The project could not be read: {ex.Message}");
+                    // The refusal names the project, so a failed open is never an empty screen with a bare message.
+                    state.View = new WorkbenchView(folder, null, [], null, null,
+                        $"{WorkbenchOpening.NameOf(projectFolder)} could not be opened: {ex.Message}");
+                    state.EndOpening(mine);
                     state.IsReading = false;
                     state.NeedsRedraw = true;
                 }
@@ -488,6 +494,12 @@ public sealed partial class WorkbenchActions(
         // The steps and the index come from one read of the view and the selection (TrySelected), so they agree.
         var hasStep = TrySelected(out _, out var image, out var selected);
         // A read in flight is another answer on its way (the view on show is the old one): a run then would start on the wrong image.
+        if (Opening is { } opening)
+        {
+            // Say why, in the button's own hover: nothing runs on a step whose state is still being worked out.
+            return new WorkbenchRunOffer($"Cannot run yet: {opening.Words}. A step can run when the answer is in", false, selected);
+        }
+
         if (_jobs.IsRunning || state.IsReading || !hasStep)
         {
             return new WorkbenchRunOffer("Run to here", false, selected);
@@ -528,6 +540,11 @@ public sealed partial class WorkbenchActions(
     public WorkbenchRunOffer RunOnOffer()
     {
         var steps = Steps();
+        if (Opening is not null)
+        {
+            return new WorkbenchRunOffer("Cannot run yet: the project is being opened", false, -1);
+        }
+
         if (_jobs.IsRunning || state.IsReading || steps.IsEmpty)
         {
             return new WorkbenchRunOffer(state.RunOn ? "Run on" : "Run next step", false, -1);
@@ -614,6 +631,7 @@ public sealed partial class WorkbenchActions(
 
         var previous = state.View;
         state.View = view;
+        state.EndOpening(Volatile.Read(ref state.ReadNumber));
         state.IsReading = false;
         state.NeedsRedraw = true;
         state.Plan = null;
@@ -901,13 +919,17 @@ public sealed partial class WorkbenchActions(
         return items.MoveToImmutable();
     }
 
-    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string folder, string? image, CancellationToken ct)
+    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string folder, string? image, WorkbenchState state, int number,
+        CancellationToken ct)
     {
         var read = await WorkbenchProjectFile.ReadAsync(folder, ct);
         if (read.Project is not { } project)
         {
-            return new WorkbenchView(folder, null, [], null, null, read.Refusal ?? "The project could not be read.");
+            return new WorkbenchView(folder, null, [], null, null, $"{WorkbenchOpening.NameOf(folder)} could not be opened: {read.Refusal ?? "the project could not be read."}");
         }
+
+        // The steps are known without the runner: the screen lists them at once, marked as being worked out.
+        state.UpdateOpening(number, opening => opening with { Project = project });
 
         var names = project.Images.Select(static i => i.Name).ToImmutableArray();
         var name = image is not null && names.Contains(image) ? image : names.FirstOrDefault();
@@ -917,7 +939,11 @@ public sealed partial class WorkbenchActions(
         }
 
         // Every image is asked at once (the runner plans them all anyway), so the tree marks the steps of the images not on show too.
-        var report = await runner.StatusAsync(folder, (string?)null, ct);
+        // The runner owns the count of the fingerprint read; the screen only draws what it is told (a superseded read's word is dropped).
+        var report = await runner.StatusAsync(folder, new WorkbenchRunOptions
+        {
+            DigestProgress = new TianWen.Lib.SynchronousProgress<FrameDigestProgress>(p => state.UpdateOpening(number, opening => opening with { Digest = p })),
+        }, ct);
         var imageReport = report.Images.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.Ordinal));
         return new WorkbenchView(folder, project, names, name, imageReport, report.Refusal ?? imageReport?.Refusal)
         {
