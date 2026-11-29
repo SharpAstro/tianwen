@@ -479,6 +479,9 @@ public sealed partial class WorkbenchActions(
         state.NeedsRedraw = true;
     }
 
+    /// <summary>Whether a Run to the selected step can start now: no run is going and the step can be run. Every Run button follows it.</summary>
+    public bool RunOffersGo => !Jobs.IsRunning && RunToHereOffer().CanRun;
+
     /// <summary>What the "Run to here" button says it will do, from the runner's status through the selected step.</summary>
     public WorkbenchRunOffer RunToHereOffer()
     {

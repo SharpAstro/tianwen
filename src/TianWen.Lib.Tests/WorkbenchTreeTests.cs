@@ -197,7 +197,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).ToArray();
         plays.Length.ShouldBe(2, "the toolbar's button and the canvas's");
         // Both Run buttons share one enabled state (WorkbenchScreen.RunOffersGo): idle, both are the accent, the same fill.
-        WorkbenchScreen.RunOffersGo(e2e.Actions).ShouldBeTrue("idle with a runnable step");
+        e2e.Actions.RunOffersGo.ShouldBeTrue("idle with a runnable step");
         var headerBg = GuiTheme.Palette.HeaderBg;
         var toolbarFill = FillBesideLabel(e2e, plays[0].Bounds);
         var cardFill = FillBesideLabel(e2e, plays[1].Bounds);

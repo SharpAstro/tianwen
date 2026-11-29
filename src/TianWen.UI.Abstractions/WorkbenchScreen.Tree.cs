@@ -121,15 +121,12 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
     }
 
-    /// <summary>Whether a Run to the selected step can start now: no run is going and the step can be run. Every Run button follows it.</summary>
-    internal static bool RunOffersGo(WorkbenchActions actions) => !actions.Jobs.IsRunning && actions.RunToHereOffer().CanRun;
-
     // The one Run button (toolbar and empty-canvas card): accent while it can go, a plain disabled button with the reason on hover while not.
     private static Layout.Node RunButton(WorkbenchActions actions, string label, string? title)
     {
         var offer = actions.RunToHereOffer();
         var running = actions.Jobs.IsRunning;
-        var canRun = RunOffersGo(actions);
+        var canRun = actions.RunOffersGo;
         var tooltip = running ? "A run is going: the next one can start when it ends"
             : offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label;
         var run = Layout.Builder.Button(label, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: tooltip).WAuto();
