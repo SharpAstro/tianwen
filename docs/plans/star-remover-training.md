@@ -118,7 +118,7 @@ the judge's level:** the Tarantula's crowded flat 96.1 and 96.2 (StarXTerminator
 (96.6), every crowded-field guard held except the Tarantula's standing peaks (10.5 against at least 11, half a peak under). So one net, the wider one, holds on crowded fields what the ten hold
 together. What it does not hold is the Lagoon: the broad light, and the planted stars (57.35 % left
 against at most 45.0). **The review, continued (same day):** giving each channel of a mono frame noise of its own
-returns a quarter to a half of the faint stars a mono frame loses (by k) and none of the nebula's light; on cells with an exact
+returns a quarter to a half of the faint stars a mono frame loses (by k, the noise's size) and none of the nebula's light; on cells with an exact
 truth a mono frame's cost sits in a few cells where a bright compact thing is dug out; and on the guard's row a
 mono frame is not what parts R5 from R4h, the scorecard master's own two brightest levels are. The emission cores
 are taken more than the teacher takes them by all four R5 seeds. What is put to the owner is at the end of R5b's
@@ -12324,9 +12324,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     mono and 10 and 14 % with the noise, R5b's seed 1 16 % of 25 and 8 and 8 %. On dark sky nothing moves (under
     1 % left in every run). The broad light taken on the bright nebula, the guard's statistic: R4h's seed 0 0.58
     in colour, 1.05 as mono, 1.39 and 1.36 with the noise; R5b's seed 1 0.57, 1.22, 1.24 and 1.22. So noise that
-    differs between the channels returns a quarter to a half of the faint stars (by k; at k 0.5 41 % of R4h's 85 stars left as mono and 45 % of R5b's 55, at k 1 26 % and 22 %) and none of the nebula's light. One master
+    differs between the channels returns a quarter to a half of the faint stars (by k, the noise's size; at k 0.5 41 % of R4h's 85 stars left as mono and 45 % of R5b's 55, at k 1 26 % and 22 %) and none of the nebula's light. One master
     and two nets; the colour itself is not tested, it is what is left. Such a dither in the product would mend
-    half of one row and put noise into the input; it is noted and not proposed.
+    a quarter to a half of one row and put noise into the input; it is noted and not proposed.
   - **The guard's row on four masters of the Lagoon** (`mono_test2.py`, `true_mono_plant.py`; broad light taken
     on the bright nebula, as trained):
 
@@ -12579,8 +12579,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       a branch not yet in the tree, a frozen trainer copy and the launch are ready, and the plane's rule is checked
       ("The review, continued"). It needs its registration on main before any training. What the session expects
       of it, from the differences measured between one net's colour run and its mono run and from no training:
-      the Lagoon's broad light falls from 3.36 to somewhere between 1.6 and 2.6 (the factor of 1.3 to 2.1 a mono
-      frame costs), so the guard is as likely missed as met: R4h pays the same factor and holds it, but what parts R5b from R4h is its two brightest levels (13.5 in colour against R4h's 1.1 on the dual-band master), which are not mono; the planted stars fall from 57.35 % to between 44 and 51 %
+      the Lagoon's broad light on the scorecard's master is 3.36, and if all of it scaled by the factor of 1.3 to 2.1 a
+      mono frame costs it would fall to between 1.6 and 2.6, under the bar of at most 2.67; but R5b's excess over the
+      teacher sits in the two brightest levels of that master (the Hourglass table above), which are not mono, and that part may not
+      scale, so the guard is as likely missed as met. R4h pays the same factor and holds it; the same split shows on
+      the dual-band master's single brightest-level column (13.5 for R5b against 1.1 for R4h, in colour); the planted stars fall from 57.35 % to between 44 and 51 %
       if the 6 to 13 points measured on colour masters come off, and nearer the judge's 42.4 if a net does on a
       mono frame what it does on a colour one (in colour R5b's seed 1 stands 2 points ahead of the judge on one
       master and 4 behind on the other); the crowded rows hold, since two thirds of the rows stay as they are.
