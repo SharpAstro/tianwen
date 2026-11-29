@@ -410,7 +410,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpFramesUntilAsync(() => _gate.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the step at its gate", ct);
 
         var panel = Normalise(e2e.ScreenText());
-        panel.ShouldContain("Step 2, Gate: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
+        panel.ShouldContain("Step 2, Remove hot pixels: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
         e2e.ClickText("Log ⌄");
         Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the log behind the disclosure");
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");

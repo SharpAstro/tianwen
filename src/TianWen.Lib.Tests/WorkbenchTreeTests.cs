@@ -165,7 +165,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 1, ct);
 
-        var run = e2e.Texts().Where(static t => t.Text == "▶ Run to “Add”").OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var run = e2e.Texts().Where(static t => t.Text == "▶ Run to “Add pedestal”").OrderBy(static t => t.Bounds.Y).First().Bounds;
         run.Y.ShouldBeLessThan(e2e.Host.Screen.CanvasRect.Y, "the toolbar's button is above the canvas");
         e2e.Click(run);
         await SettleAsync(e2e, ct);
@@ -188,13 +188,13 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         await SelectAsync(e2e, 2, ct);
         var words = e2e.Actions.EmptyStateWords();
-        words.ShouldBe("Runs Add, then Served. Step 1 is kept.", "what running it does, with the kept step numbers");
+        words.ShouldBe("Runs Add pedestal, then Deblur stars. Step 1 is kept.", "what running it does, with the kept step numbers");
         e2e.Actions.ShowsEmptyState.ShouldBeTrue();
-        Joined(e2e).ShouldContain("Served has no output yet");
+        Joined(e2e).ShouldContain("Deblur stars has no output yet");
         Joined(e2e).ShouldContain(words);
 
         // Its own play is on the canvas, beside the toolbar's: pressing it runs the same run.
-        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).ToArray();
+        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).ToArray();
         plays.Length.ShouldBe(2, "the toolbar's button and the canvas's");
         // Both Run buttons come from one builder and follow one offer (RunToHereOffer().CanRun): idle, both are the accent, the same fill.
         e2e.Actions.RunToHereOffer().CanRun.ShouldBeTrue("idle with a runnable step");
@@ -361,7 +361,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         Text("TianWen Edit").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
 
         // Toolbar: Run to the step in curly quotes (the accent: it can go), the plan sentence beside the buttons, three views always.
-        var run = texts.Where(t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var run = texts.Where(t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).First().Bounds;
         run.Y.ShouldBeLessThan(canvas.Y);
         Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
         var plan = e2e.Actions.EmptyStateWords();
@@ -379,8 +379,8 @@ public sealed class WorkbenchTreeTests : IDisposable
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("a segment with nothing to show says why on hover");
 
         // Canvas: the caption top-left, and the empty state's Run is the accent too.
-        texts.ShouldContain(t => t.Text == "Output of Served" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
-        var play = texts.Where(t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).Last().Bounds;
+        texts.ShouldContain(t => t.Text == "Output of Deblur stars" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
+        var play = texts.Where(t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).Last().Bounds;
         play.Y.ShouldBeGreaterThan(canvas.Y);
         Same(FillBesideLabel(e2e, play), palette.ContentBg).ShouldBeFalse("the empty state's Run is the accent button");
 
@@ -461,7 +461,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 2, ct);
 
-        Joined(e2e).ShouldContain("Stale: Add will be made again, so this runs again");
+        Joined(e2e).ShouldContain("Stale: Add pedestal will be made again, so this runs again");
     }
 
     [Theory(Timeout = 120_000)]
