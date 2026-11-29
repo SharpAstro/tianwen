@@ -40,7 +40,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         ("kind", new("Is", Layout.Sizing.Fixed(124f), TextAlign.Near), 124f),
         ("why", new("Because", Layout.Sizing.Star(3f), TextAlign.Near), 170f),
         ("exposure", new("Exposure", Layout.Sizing.Fixed(104f), TextAlign.Far), 104f),
-        ("filter", new("Filter", Layout.Sizing.Fixed(84f), TextAlign.Near), 84f),
+        ("filter", new("Filter", Layout.Sizing.Fixed(132f), TextAlign.Near), 132f),
         ("sensor", new("Sensor", Layout.Sizing.Fixed(88f), TextAlign.Far), 88f),
         ("grade", new("Grade", Layout.Sizing.Fixed(130f), TextAlign.Near), 130f),
     ];
@@ -52,6 +52,9 @@ public sealed partial class WorkbenchScreen<TSurface>
     // the row's Because column, so a narrow window never cuts a title to an ellipsis.
     private float _designWidth = float.PositiveInfinity;
 
+    // The space between the file table's columns: wide enough that a right-aligned Exposure never touches the Filter title beside it.
+    private const float FileTableGap = Gap * 2f;
+
     private ImmutableArray<(string Key, Layout.TableColumn Column)> FileColumnsFor()
     {
         // The files' own area: the window less the groups column, the page's padding and the scroll bar.
@@ -59,7 +62,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var keep = FileColumnSet.ToList();
         foreach (var drop in FileColumnDropOrder)
         {
-            if (keep.Count <= 3 || keep.Sum(static c => c.Min) + ((keep.Count - 1) * Gap) <= room)
+            if (keep.Count <= 3 || keep.Sum(static c => c.Min) + ((keep.Count - 1) * FileTableGap) <= room)
             {
                 break;
             }
@@ -287,7 +290,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Text(hint, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(hint))
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 2.5f, 0f).WStar().HFixed(TopBarHeight);
 
-        var style = new Layout.TableStyle(palette.PanelBg, palette.DimText, GuiTheme.Hover(palette.PanelBg), palette.Accent) { Gap = Gap };
+        var style = new Layout.TableStyle(palette.PanelBg, palette.DimText, GuiTheme.Hover(palette.PanelBg), palette.Accent) { Gap = FileTableGap };
         var rowHeight = GuiTheme.Metrics.ButtonHeight + Gap;
         var columns = FileColumnsFor();
         var span = columns.Select(static c => c.Column).ToArray();

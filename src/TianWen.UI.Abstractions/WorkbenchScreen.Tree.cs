@@ -242,7 +242,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.VStack(
                 TreeHeader(state, actions).WStar(),
                 Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(_treeScroll).WStar().HStar(),
-                Words("✓ made · ↻ stale · ○ not made · ⚠ refused · ▶ runs every step up to it", palette.DimText, FlowRoom.Tree).Pad(Gap, Gap / 2))
+                // Each item is one unbreakable piece of the flow (the mark with its word), so the legend wraps between items only.
+                Flow(["✓ made · ", "↻ stale · ", "○ not made · ", "⚠ refused · ", "▶ runs every step up to it"], palette.DimText, tooltip: null, FlowRoom.Tree)
+                    .Pad(Gap, Gap / 2))
             .Bg(palette.PanelBg);
     }
 

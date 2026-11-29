@@ -291,9 +291,14 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             parts.Add(Layout.Builder.Text(refusal, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar().WithTooltip(refusal));
         }
+        else if (view is null)
+        {
+            // No project: nothing to say here (never a label cut down to a letter); the filler keeps the buttons at the right edge.
+            parts.Add(Layout.Builder.Fill().WStar().HStar());
+        }
         else
         {
-            var where = view is not null && actions.Target is { Length: > 0 } target ? $"{target} · {folder}" : folder;
+            var where = actions.Target is { Length: > 0 } target ? $"{target} · {folder}" : folder;
             parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
                 .WStar().HStar().WithTooltip(where));
         }
@@ -464,7 +469,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
 
         // The extras after the mockup's sections: a running job, and the stack's masters.
-        AddJob(rows, actions);
         AddMasters(rows, state, actions, panel);
         return Column(rows);
     }
@@ -572,31 +576,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                     .WithGap(Gap).CrossCenter().WStar());
             }
         }
-    }
-
-    // The job panel: the running step and how far it is (a bar, and the percentage in words, where the operation reports one), how
-    // the last run ended, and every line the run said, newest last, in a scroll of its own.
-    private void AddJob(List<Layout.Node> rows, WorkbenchActions actions)
-    {
-        var palette = GuiTheme.Palette;
-        var job = actions.Jobs.State;
-        if (!job.Running && job.Outcome is WorkbenchJobOutcome.None)
-        {
-            return;
-        }
-
-        rows.Add(Heading("Job"));
-        var failed = !job.Running && job.Outcome is WorkbenchJobOutcome.Stopped or WorkbenchJobOutcome.Failed;
-        rows.Add(Words(job.Words, failed ? palette.Error : palette.BodyText));
-        if (job.Running && job.Fraction is { } fraction)
-        {
-            var done = (float)Math.Clamp(fraction, 0d, 1d);
-            rows.Add(Layout.Builder.HStack(
-                    Layout.Builder.Fill().WStar(Math.Max(done, 0.001f)).HStar().Bg(palette.Accent),
-                    Layout.Builder.Fill().WStar(Math.Max(1f - done, 0.001f)).HStar().Bg(palette.RaisedBg))
-                .WStar().HFixed(BaseFontSize * 0.6f));
-        }
-
     }
 
     // The stack step's masters, one row each as the runner answered them: the group's name (ellipsised inside its share of the row with
