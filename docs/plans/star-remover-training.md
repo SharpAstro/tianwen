@@ -12723,9 +12723,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     takes each channel's black point from the channel's minimum over its present pixels and balances the sky
     above it to 0.25, so one pixel decides how hard a frame is stretched (#2309). "Present" is
     `Image.AbsentPixels`' rule: a pixel is left out only when it is an exact zero in EVERY channel or NaN in any
-    channel, AND is connected to the border. A pixel absent in one or two channels only, or a stamp's tiny
-    positive residue of about 3e-10, counts as present and can become the darkest. Every run
-    prints both numbers in its log (`StarRemoverRunner: stretched with the black point at each channel's
+    channel, AND is connected to the border. A pixel absent in one or two channels only, or a stamp's residue
+    of 3e-10 or under, of either sign, counts as present (it is not an exact zero) and can become the darkest.
+    Every run prints both numbers in its log (`StarRemoverRunner: stretched with the black point at each channel's
     minimum`); they scale with the frame's peak, so a few percent between a frame and its copy is one stretch.
     It showed as a result too good to be true: R5b's Lagoon row under its bar on the scorecard's master with
     noise added, while the same nets left 24 to 46 % of the planted stars on dark sky where they leave 5 to 8.
@@ -12924,11 +12924,12 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     over its whole 21 px box (line 186) with no check against absent pixels, and `free()` keeps a spot 16 px from
     the array's edge, not from the empty canvas ring (line 144). The guard is to skip a spot whose box touches
     an absent pixel; until it lands, the next read that rebuilds the psf stamp's planted masters rebuilds a void
-    master 2. It is tracked as #2585 (the guard in `plant_stars.py`). The trap itself stays open: the depth rule (black point =
-    median less N sky-noise sigma) was built (#2328: `InputStretchParameters`' `blackPointSigma`, the contract's
-    `StretchBlackPointSigma`, the exporter) and tried as R4i at 40 sigma, which "does not do what #2309 hoped"
-    and is closed (its read above), and a guard (#2341) is needed before any model with a depth ships. What is
-    left for the owner to decide is whether to build that guard and try a depth again, not an export.
+    master 2. It is tracked as #2585 (the guard in `plant_stars.py`). The trap itself stays open: the depth
+    rule (black point = median less N sky-noise sigma) was built (#2328: `InputStretchParameters`'
+    `blackPointSigma`, the contract's `StretchBlackPointSigma`, the exporter) and tried as R4i at 40 sigma, which
+    "does not do what #2309 hoped" and is closed (its read above), and a guard (#2341) is needed before any model
+    with a depth ships. What is left for the owner to decide is whether to build that guard and try a depth again,
+    not an export.
   - **Limits.** The held-out bright ground is three cells of two sessions, and the training cells' cores are ten
     session keys of seven nights; two seeds a recipe. The cue test takes the colour from a colour tile: it does
     not make a mono camera's frame, and its tiles are R4h's cache's, which every net here trained on or beside.
