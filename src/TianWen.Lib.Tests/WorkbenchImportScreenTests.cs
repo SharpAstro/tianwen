@@ -176,7 +176,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         groups.Select(static g => g.Kind).ShouldBe(
             [DetectedGroupKind.Lights, DetectedGroupKind.Lights, DetectedGroupKind.Darks, DetectedGroupKind.Flats, DetectedGroupKind.Bias, DetectedGroupKind.CometTrack, DetectedGroupKind.NeedsALook, DetectedGroupKind.NotStacked],
             "lights first, then the calibration, the track and what needs a look");
-        foreach (var title in new[] { "FOUND", "Lights", "Darks", "Flats", "Bias", "Comet track", "Choose a workflow ›", "Cancel" })
+        foreach (var title in new[] { "FOUND", "10P/Tempel 2", "Darks", "Flats", "Bias", "Comet track", "Choose a workflow ›", "Cancel" })
         {
             Shows(e2e, title).ShouldBeTrue($"the page says '{title}'");
         }
@@ -277,7 +277,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         await using var e2e = await StartAtImportAsync(1f, capture, ct);
 
         var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Read from the FITS cards and the folder names", StringComparison.Ordinal));
-        var title = e2e.Texts().Where(static t => t.Text == "Lights" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
+        var title = e2e.Texts().Where(static t => t.Text == "10P/Tempel 2" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
         (hint.Bounds.Y + (hint.Bounds.Height / 2f)).ShouldBe(title.Bounds.Y + (title.Bounds.Height / 2f), 2f, "one row, one middle");
         hint.Bounds.X.ShouldBeGreaterThan(title.Bounds.X);
         (hint.Bounds.X + hint.Bounds.Width).ShouldBeGreaterThan(1500f, "right-aligned at the page's edge");
