@@ -1,4 +1,4 @@
-"""--grey-share in n2n_smoke.py (docs/plans/star-remover-training.md, "Why R5a fell short"): a share of a batch's rows
+"""--grey-share in n2n_smoke.py (docs/plans/star-remover-training.md, "R6, pre-registered"): a share of a batch's rows
 shown as a mono frame is run, the tile and its target as their channels' mean in every channel and the plane the runner
 gives such a frame.
 

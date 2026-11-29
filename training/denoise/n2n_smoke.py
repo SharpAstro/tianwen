@@ -457,7 +457,7 @@ def with_plane(x, plane, strength=1.0):
 
 
 def grey_rows(x, y, plane, grey):
-    """--grey-share (docs/plans/star-remover-training.md, "Why R5a fell short"): the rows of a batch that `grey` marks,
+    """--grey-share (docs/plans/star-remover-training.md, "R6, pre-registered"): the rows of a batch that `grey` marks,
     shown as a mono frame is run. The runner puts a one-plane master in all three channels (`--mono-as-rgb`), and no
     cache holds such a frame, so a marked row's tile x and its target y [B, C, H, W] become their channels' mean in
     every channel. Its plane [B, H, W] (PLANE_SCALE units) becomes the one the runner gives such a frame: a stored plane
