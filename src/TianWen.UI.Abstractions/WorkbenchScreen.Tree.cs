@@ -453,8 +453,8 @@ public sealed partial class WorkbenchScreen<TSurface>
             var full = file.FullPath;
             // The grade is a short word on the file's row, dim when the file was not graded, as the Import table has it.
             var graded = file.Grade is { } g && (g.Causes != GradeCause.None || g.Share > 0f);
-            var grading = group.Name == "Lights" && state.Grading is { Total: > 0 } run && run.Done < run.Total;
-            var gradeWord = file.Grade is { } given ? GradeWords(given) : grading ? "grading…" : "not graded";
+            var gradingNow = group.Name == "Lights" && state.Grading is { Total: > 0 } run && run.Done < run.Total;
+            var gradeWord = file.Grade is { } given ? GradeWords(given) : gradingNow ? "grading…" : "not graded";
             var gradeInk = file.Grade is { Causes: GradeCause.None, Share: > 0f } ? palette.Success
                 : graded ? palette.Warn : palette.DimText;
             // The name without what every file of the group starts with; the whole path is on hover.

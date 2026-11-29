@@ -230,7 +230,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         if (actions.PreviewedFile is { } file)
         {
             // "Light · 60 s · −5 °C · maybe cloud": a field the file does not state is left out.
-            var grade = file.Kind == FrameType.Light && file.Grade is not null ? GradeCell(file, false).Words : null;
+            var grade = file.Kind == FrameType.Light && file.Grade is { } graded ? GradeWords(graded) : null;
             return string.Join(" · ", new[]
             {
                 file.Kind.ToString(),
