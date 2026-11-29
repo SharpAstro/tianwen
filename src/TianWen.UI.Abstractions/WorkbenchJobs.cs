@@ -28,7 +28,7 @@ public enum WorkbenchJobOutcome
 }
 
 /// <summary>
-/// What the job panel shows, as one immutable value replaced whole: the run's worker thread writes it and the render thread reads
+/// What the job strip shows, as one immutable value replaced whole: the run's worker thread writes it and the render thread reads
 /// it, with nothing to lock.
 /// </summary>
 /// <param name="Running">True while a run is going.</param>
@@ -94,7 +94,7 @@ public sealed class WorkbenchJobs(
 
     private WorkbenchJobState _state = WorkbenchJobState.Idle;
 
-    /// <summary>What the job panel shows now.</summary>
+    /// <summary>What the job strip shows now.</summary>
     public WorkbenchJobState State => Volatile.Read(ref _state);
 
     /// <summary>True while a run is going.</summary>

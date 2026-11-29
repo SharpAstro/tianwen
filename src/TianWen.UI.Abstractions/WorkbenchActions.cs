@@ -480,7 +480,10 @@ public sealed partial class WorkbenchActions(
     }
 
     /// <summary>Whether a Run to the selected step can start now: no run is going and the step can be run. Every Run button follows it.</summary>
-    public bool RunOffersGo => !Jobs.IsRunning && RunToHereOffer().CanRun;
+    public bool RunOffersGo => OffersGo(RunToHereOffer());
+
+    /// <summary>The same rule for an offer already read this frame, so a button reads the offer once.</summary>
+    public bool OffersGo(WorkbenchRunOffer offer) => !Jobs.IsRunning && offer.CanRun;
 
     /// <summary>What the "Run to here" button says it will do, from the runner's status through the selected step.</summary>
     public WorkbenchRunOffer RunToHereOffer()

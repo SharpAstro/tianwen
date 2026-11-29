@@ -126,7 +126,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var offer = actions.RunToHereOffer();
         var running = actions.Jobs.IsRunning;
-        var canRun = actions.RunOffersGo;
+        var canRun = actions.OffersGo(offer);
         var tooltip = running ? "A run is going: the next one can start when it ends"
             : offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label;
         var run = Layout.Builder.Button(label, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: tooltip).WAuto();

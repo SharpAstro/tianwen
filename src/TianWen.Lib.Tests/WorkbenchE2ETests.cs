@@ -340,7 +340,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         answer[0].State.ShouldBe(StepState.Kept);
         answer[1].State.ShouldBe(StepState.Kept);
         answer[2].State.ShouldBe(StepState.WillRun);
-        Normalise(e2e.ScreenText()).ShouldContain("The run finished.", Case.Sensitive, "the job panel says how it ended");
+        Normalise(e2e.ScreenText()).ShouldContain("The run finished.", Case.Sensitive, "the job strip says how it ended");
     }
 
     [Theory(Timeout = 120_000)]

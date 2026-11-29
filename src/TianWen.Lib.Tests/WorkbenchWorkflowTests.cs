@@ -534,6 +534,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Step, 2, "night-comet", 0),
             (WorkflowRowKind.Step, 2, "night-comet", 1),
         ]);
+
+        WorkbenchWorkflows.Tree(project, Catalog(), branchHeadings: true).Where(static row => row.Kind is WorkflowRowKind.Branch).Select(static row => row.Label)
+            .ShouldBe(["Stars", "Comet"], "each branch heading is titled by BranchTitle");
     }
 
     [Fact]

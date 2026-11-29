@@ -19,7 +19,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// <c>tianwen-edit</c>'s guided screen looked at, not only asserted (#1642, W2): a long edit list, step titles that need an
-/// ellipsis, a refused step with its reason selected, a long command line and a run's lines in the job panel, at 1280 x 800 and
+/// ellipsis, a refused step with its reason selected, a long command line and a run's lines in the job strip, at 1280 x 800 and
 /// 2000 x 1100 in the standard (Dark) and Night palettes and once at DPI 1.5. Each render is kept as a PNG under
 /// <c>TIANWEN_KEEP_TEST_OUTPUT=1</c>, beside the test binary, to be looked at against the UI checklist.
 /// </summary>
@@ -140,6 +140,8 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 e2e.ClickRun();
                 await e2e.PumpFramesUntilAsync(
                     () => _gradient.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the gradient at its gate", ct);
+                // During a run neither Run button is live (they follow the one RunOffersGo rule); when it ends both are the accent again.
+                e2e.Actions.RunOffersGo.ShouldBeFalse("a run is going: the toolbar's Run and the card's Run are both disabled");
             }
 
             Keep(e2e, $"workbench-{scenario}-{width}x{height}-{theme}-dpi{dpi:0.0}");
@@ -149,6 +151,13 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 StepWordsAndMarksMeetContrast(e2e, theme);
                 ControlsShareOneHeightAndOneMiddle(e2e);
                 NothingIsCutAtThePanelsEdge(e2e);
+                if (scenario == "running")
+                {
+                    // The run ends and both Run buttons are the accent again.
+                    _gradient.Release.TrySetResult();
+                    await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Jobs.IsRunning, "the run ended", ct);
+                    e2e.Actions.RunOffersGo.ShouldBeTrue("outside a run the Run buttons offer the selected step again");
+                }
             }
             finally
             {

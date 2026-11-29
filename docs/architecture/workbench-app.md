@@ -103,11 +103,9 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
 - A coloured mark on the selected row's accent tint is pulled toward the body ink so it keeps 4.5:1 there.
 - Step words and marks use the palette's body or error ink and meet contrast in every palette; Night is judged against a
   lower floor than Light and Dark.
-- The image choice is the engine's dropdown (`Layout.Builder.DropdownBox` and `Dropdown` over a `DropdownMenuState`): the
-  box shows the image on show, ellipsised with the whole name on hover, and its menu lists every image of the project to
-  pick directly. The menu hangs under the box where the frame arranged it, as wide as the box, and is painted after the
-  viewer, so it is over the canvas. `Dropdown` takes the list's width as a design size while it places the anchor in
-  surface units, so the box's width goes back through the scale (`Scale.ToDesignX`).
+- The image choice is the shared `MenuBox`, the chevron box every other menu uses (closed `⌄`, open the same mark): the box
+  shows the image on show, ellipsised with the whole name on hover, and its menu lists every image of the project to pick
+  directly. A test pins that the box draws `⌄` and not the engine's filled triangle.
 - The panel scrolls (`WithScroll`) rather than cutting what does not fit; the job's lines scroll and follow the end.
 - Text in the panel wraps word by word. A word wider than its flow (a path in a command line) is broken into the longest
   pieces the engine measures as fitting the width the engine arranged that flow at, after a folder separator where one
@@ -116,7 +114,7 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
   sit edge to edge (the space between words is a word's own trailing space, not a gap between leaves), so a broken path
   never reads as two words.
 - `WorkbenchCaptureTests` renders the guided screen at 1280x800 and 2000x1100 in Light, Dark and Night, and 2000x1100 at DPI 1.5,
-  with 14 steps, long titles, a refused step with its reason, a long command line and run lines in the job panel. It
+  with 14 steps, long titles, a refused step with its reason, a long command line and run lines in the job strip. It
   asserts that no text is cut without an ellipsis and its whole text on hover, that step words and marks meet contrast
   against the fill under each text, and that the toolbar's controls and the tree's rows share one height and one middle. With
   `TIANWEN_KEEP_TEST_OUTPUT=1` it keeps a PNG per case in the test binary's folder. The class is in `ThemeCollection`
@@ -130,7 +128,7 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
 
 Each tree row shows a mark and the title, with the word from the runner's status on hover, never from a click: kept, will run, not needed,
 derived, off, refused, blocked, and a "changed" note (↻ stale) when a step's settings (or a step before it) are not what the last run made it from.
-A step that is running is not a state of the bar: the job panel shows it. A refused step (the operation is unknown, or its settings are refused) says why in the panel, and the steps after it are
+A step that is running is not a state of the bar: the job strip at the foot of the canvas shows it. A refused step (the operation is unknown, or its settings are refused) says why in the panel, and the steps after it are
 blocked. Selecting a step shows its panel, described under "The step's panel" below.
 
 ## The step's panel (#2553, section 3)
@@ -140,7 +138,7 @@ checkbox beside it and always whole, what the operation does, the state line (th
 `WorkbenchActions.StateLineFor`: "Made, still valid", "Stale: X was made again" (or "will be made again" while X is itself still to run), "Not made yet", "Refused: why",
 with the runner's message folded in), the settings as controls (no heading), **Gives** (each result with its state word;
 every result has the step's until a state per result exists, #2570), **Served by** and a subtle **Command line**, folded behind a
-disclosure (it can be a path wide) with Copy inside it, then the Job block while a run goes and the stack's masters. Section labels
+disclosure (it can be a path wide) with Copy inside it, then the stack's masters. Section labels
 are the small dim upper-case ones, never the accent, which is kept for the one main action: the toolbar's **Run to <step>**.
 The panel has no run button of its own (the toolbar's and the row's ▶ are the run; the canvas's empty state keeps a standard
 button, drawn with the accent as the mockup does: the empty state's Run is the owner's call). The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
