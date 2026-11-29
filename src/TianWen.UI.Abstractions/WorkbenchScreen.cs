@@ -354,8 +354,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var tooltip = waits is not null
             ? $"{current}. {waits}"
             : $"{current}: image {at + 1} of {names.Length}. Press to choose another";
-        var box = Layout.Builder.DropdownBox(current, _imageMenu, GuiTheme.Theme, new HitResult.ButtonHit(ImageChoiceHit), tooltip: tooltip).WStar();
-        return waits is not null ? box.Disabled(waits) : box;
+        // The same box every other workbench menu draws (small chevron at the text's size), not the engine's filled-triangle caret.
+        return MenuBox(current, GuiTheme.Palette.BodyText, _imageMenu, ImageChoiceHit, tooltip, waits);
     }
 
     // The selected step (#2553 section 3): its name with an on/off, what it does, its state in words with what fixes it, its settings as
