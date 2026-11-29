@@ -120,6 +120,9 @@ public sealed class WorkbenchState
     /// <summary>True while the log is open under the status strip.</summary>
     public bool LogOpen { get; set; }
 
+    /// <summary>How much the log shows: one line a stage (Normal) or one a frame as well (Detailed). A property of the log and not of a run, so it can change after a run ended; kept per person by <see cref="WorkbenchActions.LogLevelChosen"/>.</summary>
+    public TianWen.Lib.Imaging.Workbench.StepLogLevel LogLevel { get; set; }
+
     /// <summary>True when a row's ▶ asked for a run on an image that is not on show yet: the run starts when its status is in.</summary>
     public bool RunAfterStatus { get; set; }
 

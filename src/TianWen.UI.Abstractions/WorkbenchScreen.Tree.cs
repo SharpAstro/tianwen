@@ -630,11 +630,20 @@ public sealed partial class WorkbenchScreen<TSurface>
             .WFixed(ProgressWidth).HFixed(BaseFontSize * 0.5f).Radius(3f);
         var disclosure = Layout.Builder.Button(state.LogOpen ? "Log ⌃" : "Log ⌄", Layout.ButtonKind.Subtle, actions.ToggleLog, GuiTheme.Theme,
             tooltip: state.LogOpen ? "Hide the log" : "Show every line the last run said").WAuto();
+        var timing = actions.RunTiming();
+        var levels = Layout.Builder.Segmented<StepLogLevel>(
+            [
+                new(StepLogLevel.Normal, "Normal") { Hit = new HitResult.ButtonHit("LogLevel:Normal") },
+                new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
+            ],
+            state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
         var strip = Layout.Builder.HStack(
                 Layout.Builder.Text("Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
                 Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(words),
+                Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
                 Layout.Builder.Text(total == 0 ? string.Empty : $"{made} of {total} made", BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
+                levels,
                 disclosure)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         if (!state.LogOpen)
@@ -642,7 +651,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             return strip;
         }
 
-        return Layout.Builder.VStack(LogLines(actions).WStar().HFixed(JobLinesHeight), strip).WStar();
+        return Layout.Builder.VStack(LogLines(state, actions).WStar().HFixed(JobLinesHeight), strip).WStar();
     }
 
     // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;
@@ -673,28 +682,41 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     // Every line the run said, newest last, in a scroll of its own.
-    private Layout.Node LogLines(WorkbenchActions actions)
+    private Layout.Node LogLines(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
-        var lines = actions.Jobs.State.Lines;
+        var job = actions.Jobs.State;
+        var lines = job.Shown(state.LogLevel);
         if (lines.IsEmpty)
         {
             return Words("The run has said nothing yet.", palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
         }
 
-        var nodes = new Layout.Node[lines.Length];
-        for (var i = 0; i < nodes.Length; i++)
+        // Only the end of a long log is built each frame: the list is a scroll of its own, and a log of thousands of lines is no layout to
+        // measure whole. What came before is one line that says so.
+        var first = Math.Max(0, lines.Count - ShownLogLines);
+        var nodes = new List<Layout.Node>(lines.Count - first + 1);
+        if (job.Dropped > 0 || first > 0)
         {
-            nodes[i] = Words(lines[i], palette.DimText, FlowRoom.JobLines);
+            nodes.Add(Words($"{job.Dropped + first} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
         }
 
-        if (lines.Length != _jobLinesDrawn)
+        for (var i = first; i < lines.Count; i++)
+        {
+            // An item line sits under its stage's line, one step in, so the stages still read down the left edge.
+            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "    " + lines[i].Text : lines[i].Text, palette.DimText, FlowRoom.JobLines));
+        }
+
+        if (lines.Count != _jobLinesDrawn)
         {
             // A new line scrolls the list to its end, so the newest is the one in view.
-            _jobLinesDrawn = lines.Length;
+            _jobLinesDrawn = lines.Count;
             _jobScroll.ScrollToEnd();
         }
 
-        return Layout.Builder.VStack(nodes).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(_jobScroll);
+        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(_jobScroll);
     }
+
+    // The lines of the log built into the layout at once.
+    private const int ShownLogLines = 400;
 }

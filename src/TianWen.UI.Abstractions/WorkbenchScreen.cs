@@ -33,6 +33,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     private readonly IReadOnlyList<PixelWidgetBase<TSurface>> _children;
     private readonly ListScrollController _panelScroll = new();
     private readonly ListCursor _viewCursor = new();
+    private readonly ListCursor _logLevelCursor = new();
     private readonly ListScrollController _jobScroll = new();
     private readonly DropdownMenuState<string> _imageMenu = new();
 

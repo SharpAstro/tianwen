@@ -7,6 +7,7 @@ using SharpAstro.AppShell;
 using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.RcAstro;
 using TianWen.Lib;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.Lib.Logging;
@@ -125,6 +126,12 @@ var workbenchState = new WorkbenchState();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
     text => SetClipboardText(text), logger, cts.Token);
+// The log's level is the person's own, kept between starts.
+var external = sp.GetRequiredService<IExternal>();
+workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
+actions.LogLevelChosen = level => tracker.RunGuarded(
+    async ct => await WorkbenchLogLevelSettings.SaveAsync(external, level, ct),
+    cts.Token, logger, "Keep the Workbench log level");
 var host = new WorkbenchHost<VulkanContext>(renderer, imageRenderer, state, controller, workbenchState, actions, tracker, bus,
     logger, cts.Token);
 host.Resize((uint)pixW, (uint)pixH);

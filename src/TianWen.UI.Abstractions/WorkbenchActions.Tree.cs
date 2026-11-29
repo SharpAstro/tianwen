@@ -514,6 +514,22 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
     }
 
+    /// <summary>Where the person's choice of log level is kept; the host sets it (<see cref="WorkbenchLogLevelSettings"/>), a test leaves it null.</summary>
+    public Action<TianWen.Lib.Imaging.Workbench.StepLogLevel>? LogLevelChosen { get; set; }
+
+    /// <summary>Chooses how much the log shows. It reads the lines the run kept at every level, so it works on a run that ended too.</summary>
+    public void SetLogLevel(TianWen.Lib.Imaging.Workbench.StepLogLevel level)
+    {
+        if (state.LogLevel == level)
+        {
+            return;
+        }
+
+        state.LogLevel = level;
+        state.NeedsRedraw = true;
+        LogLevelChosen?.Invoke(level);
+    }
+
     /// <summary>The selected step's title for the toolbar's button; null where no step is selected.</summary>
     public string? SelectedStepTitle
         => state.SelectedFrames is null && TrySelected(out _, out var image, out var index)
@@ -593,6 +609,34 @@ public sealed partial class WorkbenchActions
             var input = index > 0 ? ItemFor(StepAnswer(image.Steps[index - 1])).Title : null;
             return (item.Title, item.Changed, input);
         }
+    }
+
+    /// <summary>
+    /// The run's elapsed time, and while it runs a remaining time only where it is measured from the running phase's own rate:
+    /// "1 min 12 s" or "1 min 12 s, about 2 min left". Empty before any run.
+    /// </summary>
+    public string RunTiming()
+    {
+        var job = _jobs.State;
+        var elapsed = job.Elapsed(_jobs.Time);
+        if (elapsed <= TimeSpan.Zero)
+        {
+            return string.Empty;
+        }
+
+        return job.Remaining(_jobs.Time) is { } left ? $"{Duration(elapsed)}, about {Duration(left)} left" : Duration(elapsed);
+    }
+
+    /// <summary>A span as a person says it: "41 s", "1 min 12 s", "2 h 5 min"; never finer than a second.</summary>
+    public static string Duration(TimeSpan span)
+    {
+        var seconds = (long)Math.Round(Math.Max(span.TotalSeconds, 0));
+        return seconds switch
+        {
+            < 60 => $"{seconds} s",
+            < 3600 => seconds % 60 == 0 ? $"{seconds / 60} min" : $"{seconds / 60} min {seconds % 60} s",
+            _ => seconds % 3600 / 60 == 0 ? $"{seconds / 3600} h" : $"{seconds / 3600} h {seconds % 3600 / 60} min",
+        };
     }
 
     /// <summary>The last run and where it is, for the status strip: its words, the fraction where the operation reports one, and the outcome.</summary>

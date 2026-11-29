@@ -281,6 +281,10 @@ internal sealed class StackSubCommand(
         {
             Description = "Do not place red and blue on green per frame. By default each frame's red and blue centroid offsets from green are measured on its stars and taken out before integration (the debayered paths warp each colour plane by its own shift, the Bayer drizzle deposits each photosite colour by its own), so dispersion that changes with altitude does not fringe the stars. A frame with too few stars aligns with zero offsets and is counted in the log.",
         };
+        var verboseOpt = new Option<bool>("--verbose")
+        {
+            Description = "Say one line for each frame as well as one for each stage: a calibration master built, a light calibrated, a light registered (its stars, shift and rotation, or why it was left out), a strip integrated. By default the run says one line a stage, with its counts and its time. The same two levels the processing app's log offers as Normal and Detailed.",
+        };
         var includeMaybeCloudOpt = new Option<bool>("--include-maybe-cloud")
         {
             Description = "Keep frames named MAYBE_CLOUD_ (the session suspects cloud, #1977) as inputs. Default behaviour is to leave them out, and to say how many. Confirm one as cloud in the viewer to rename it BAD_CLOUD_, or keep it to take the prefix off.",
@@ -369,7 +373,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -667,8 +671,15 @@ internal sealed class StackSubCommand(
             // to avoid flooding the terminal on tile-pipelined strategies
             // that report per-strip.
             var lastIntegrationPct = -1;
+            var verbose = parseResult.GetValue(verboseOpt);
             var progress = new Progress<StackingProgress>(p =>
             {
+                // --verbose: what each item did, worded once by the pipeline (the processing app's Detailed log level).
+                if (verbose && p.Item.Length > 0)
+                {
+                    consoleHost.WriteScrollable($"[stack]   {p.Item}");
+                }
+
                 switch (p.Phase)
                 {
                     case StackingPhase.Scanning when p.Scan is { } s:
@@ -686,7 +697,11 @@ internal sealed class StackSubCommand(
                     case StackingPhase.BuildingMasters:
                         consoleHost.WriteScrollable("[stack] building calibration masters...");
                         break;
-                    case StackingPhase.Registering when p.TotalItems > 0:
+                    case StackingPhase.Measuring when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
+                        // A stage line: where the pass starts and where it ends (every frame with --verbose).
+                        consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: measure {p.CompletedItems}/{p.TotalItems}");
+                        break;
+                    case StackingPhase.Registering when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
                         consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: register {p.CompletedItems}/{p.TotalItems}");
                         break;
                     case StackingPhase.Integrating when p.Integration is { } integ && integ.TotalItems > 0:

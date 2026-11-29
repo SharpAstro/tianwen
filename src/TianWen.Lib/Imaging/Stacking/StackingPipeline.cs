@@ -851,6 +851,9 @@ public sealed class StackingPipeline(
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
         var colourFromManifest = 0;
+        // The measure pass is the long one (load, calibrate, find the stars, one light after another) and used to say nothing until
+        // it ended, which left a status at the share of the phase before it for minutes.
+        progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count));
         foreach (var lf in lightList)
         {
             ct.ThrowIfCancellationRequested();
@@ -968,6 +971,10 @@ public sealed class StackingPipeline(
             // re-calibrating and re-detecting every frame this loop just measured. Centroids only,
             // tens of KB per frame -- the registrar retains them for whole 300-sub sessions.
             frameCandidates.Add((lf, metrics, FrameRegistration.ReferenceScore(metrics), stars));
+            progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, frameCandidates.Count, lightList.Count)
+            {
+                Item = $"{Path.GetFileName(lf.Path)}: calibrated, {stars.Count} stars, HFD {metrics.MedianHfd:0.0}",
+            });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
         if (colourFromManifest > 0)
@@ -1317,10 +1324,22 @@ public sealed class StackingPipeline(
                     starSolution, cometDrift, CometCompose.DriftHours(candidate.Frame.Meta, reference.Meta));
             }
 
-            if (transform is null) { skipCount++; continue; }
+            if (transform is null)
+            {
+                skipCount++;
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count)
+                {
+                    Item = $"{name}: left out, {candidate.Stars.Count} stars did not match the reference",
+                });
+                continue;
+            }
 
             matched.Add((candidate.Frame, null, transform.Value, starOnly ?? transform.Value, frameMetrics));
-            progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count));
+            progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count)
+            {
+                Item = $"{name}: registered, {candidate.Stars.Count} stars, shift {transform.Value.M31:+0.0;-0.0} {transform.Value.M32:+0.0;-0.0} px, "
+                    + $"rotation {MathF.Atan2(transform.Value.M12, transform.Value.M11) * 180f / MathF.PI:0.00} deg",
+            });
         }
         // One census, reused by the summary line here and the collapse warning below -- two
         // renderings of the same numbers is how one of them ends up stale (the registrar learned
@@ -2932,12 +2951,18 @@ public sealed class StackingPipeline(
                 {
                     masters.Add((key, cached));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
+                    progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+                    {
+                        Item = $"kept {Path.GetFileName(masterPath)} ({list.Count} frames, already built)",
+                    });
                     continue;
                 }
                 logger.LogInformation("  {File} was built from other frames than this set's {Count}, rebuilding",
                     Path.GetFileName(masterPath), list.Count);
             }
 
+            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
+            var buildStart = Stopwatch.GetTimestamp();
             var master = await builder(key, list, ct);
             masters.Add((key, master));
             // Shared provenance cards (SWCREATE + DATE-BEG/DATE-END): this write had the same
@@ -2949,6 +2974,10 @@ public sealed class StackingPipeline(
             master.WriteToFitsFile(masterPath, null, headers);
             logger.LogInformation("  built {File} ({Count} input frames, {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}, {Range})",
                 Path.GetFileName(masterPath), list.Count, set.Start, set.End, TemperatureClusters.DescribeRange(list));
+            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+            {
+                Item = $"built {Path.GetFileName(masterPath)} from {list.Count} frames in {Stopwatch.GetElapsedTime(buildStart).TotalSeconds:0.#} s",
+            });
         }
         return masters;
     }

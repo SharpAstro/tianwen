@@ -114,6 +114,12 @@ public enum WorkbenchProgressKind
 
     /// <summary>The step ended; <see cref="WorkbenchProgress.State"/> says how.</summary>
     Ended,
+
+    /// <summary>Where the running step stands in words and counts, in <see cref="WorkbenchProgress.Step"/>.</summary>
+    Detail,
+
+    /// <summary>One line of the running step's log, in <see cref="WorkbenchProgress.Message"/> at <see cref="WorkbenchProgress.Level"/>.</summary>
+    Line,
 }
 
 /// <summary>One report of a run: a step started, how far it is, or that it ended.</summary>
@@ -129,8 +135,14 @@ public sealed record WorkbenchProgress(string Image, int StepIndex, string Opera
     /// <summary>For <see cref="WorkbenchProgressKind.Ended"/>: Ran, Kept, Refused or Blocked.</summary>
     public StepState? State { get; init; }
 
-    /// <summary>For an ended step that was refused or blocked: why.</summary>
+    /// <summary>For an ended step that was refused or blocked: why. For a <see cref="WorkbenchProgressKind.Line"/>: the line.</summary>
     public string? Message { get; init; }
+
+    /// <summary>For <see cref="WorkbenchProgressKind.Detail"/>: where the step stands.</summary>
+    public StepProgress? Step { get; init; }
+
+    /// <summary>For <see cref="WorkbenchProgressKind.Line"/>: the level that shows the line.</summary>
+    public StepLogLevel Level { get; init; }
 }
 
 /// <summary>One image of a project, as a status or a run found it.</summary>
@@ -1012,8 +1024,14 @@ public sealed class WorkbenchRunner(OperationCatalog operations)
             ? new FractionReport(progress, node.ImageName, step.Index, node.Operation?.Description.Id ?? step.Edit.Operation)
             : null;
 
-    private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation) : IProgress<double>
+    private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation) : IProgress<double>, IStepReports
     {
+        public void Detail(StepProgress value)
+            => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Detail) { Step = value });
+
+        public void Line(StepLogLevel level, string text)
+            => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Line) { Level = level, Message = text });
+
         public void Report(double value)
             => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Fraction)
             {
