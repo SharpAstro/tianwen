@@ -104,7 +104,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         // The accent is the colour of an action that can be taken: a run that cannot go is a plain, dimmed button that says why.
         var canRun = !running && offer.CanRun;
         var run = Layout.Builder.Button(runLabel, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme,
-            tooltip: offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label).WAuto();
+            tooltip: running ? "A run is going: the next one can start when it ends" : offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label).WAuto();
         var stop = Layout.Builder.Button("■ Stop", Layout.ButtonKind.Subtle, actions.CancelRun, GuiTheme.Theme,
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
         // What a run to the selected step does, beside the buttons: ellipsised in a narrow window with the whole sentence on hover.

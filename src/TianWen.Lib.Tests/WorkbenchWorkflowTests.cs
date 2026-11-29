@@ -414,7 +414,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     private static string[] StepTitlesOf(string id, WorkflowFacts facts)
     {
         var project = new WorkbenchProject { Images = BuiltInWorkflows.Find(id)!.Build(facts) };
-        return [.. WorkbenchWorkflows.Tree(project, Catalog()).Where(static row => row.Kind is not (WorkflowRowKind.Source or WorkflowRowKind.Image)).Select(static row => row.Label)];
+        return [.. WorkbenchWorkflows.Tree(project, Catalog()).Where(static row => row.Kind is not (WorkflowRowKind.Source or WorkflowRowKind.Image or WorkflowRowKind.Branch)).Select(static row => row.Label)];
     }
 
     [Fact]
@@ -508,6 +508,31 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Join, 1, "night", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 1),
+        ]);
+    }
+
+    [Fact]
+    public void ThePreviewsCometTreeNamesEachBranchOfTheStackSoNoStepHangsWithoutAParent()
+    {
+        var project = new WorkbenchProject { Images = BuiltInWorkflows.Find(BuiltInWorkflows.CometColour)!.Build(Facts("night", track: "c/track.json")) };
+
+        var rows = WorkbenchWorkflows.Tree(project, Catalog(), branchHeadings: true).Select(static row => (row.Kind, row.Depth, row.Image, row.EditIndex)).ToArray();
+
+        rows.ShouldBe(
+        [
+            (WorkflowRowKind.Source, 0, "comet-track", -1),
+            (WorkflowRowKind.Split, 0, "night-comet-stack", 0),
+            (WorkflowRowKind.Branch, 1, "night-stars", -1),
+            (WorkflowRowKind.Step, 2, "night-stars", 0),
+            (WorkflowRowKind.Step, 2, "night-stars", 1),
+            (WorkflowRowKind.Step, 2, "night-stars", 2),
+            (WorkflowRowKind.Split, 2, "night-stars", 3),
+            (WorkflowRowKind.Image, 3, "night-stars-stars", -1),
+            (WorkflowRowKind.Step, 3, "night-stars", 4),
+            (WorkflowRowKind.Join, 2, "night", 0),
+            (WorkflowRowKind.Branch, 1, "night-comet", -1),
+            (WorkflowRowKind.Step, 2, "night-comet", 0),
+            (WorkflowRowKind.Step, 2, "night-comet", 1),
         ]);
     }
 

@@ -126,7 +126,7 @@ public sealed partial class WorkbenchActions
     // The workflows with their answer for the facts and the tree each becomes, worked out with the detection so no frame does it.
     private ImmutableArray<WorkflowChoice> ChoicesFor(WorkflowFacts facts)
         => [.. BuiltInWorkflows.Answer(facts).Select(answer => new WorkflowChoice(answer,
-            WorkbenchWorkflows.Tree(new WorkbenchProject { Images = answer.Template.Build(facts) }, catalog)))];
+            WorkbenchWorkflows.Tree(new WorkbenchProject { Images = answer.Template.Build(facts) }, catalog, branchHeadings: true)))];
 
     // Replaces the page's value whole, when it is still the folder's.
     private void Update(string folder, Func<WorkbenchImport, WorkbenchImport> change)

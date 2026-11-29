@@ -352,6 +352,9 @@ public enum WorkflowRowKind
 
     /// <summary>A step that takes another image of the project (add stars): the branches come back out into it.</summary>
     Join,
+
+    /// <summary>The heading of one branch of a step that gives the run's results to several images (the comet, the stars): not a step, it has no edit.</summary>
+    Branch,
 }
 
 /// <summary>One row of the project's tree.</summary>
@@ -705,9 +708,10 @@ public static class WorkbenchWorkflows
     /// The project's steps as a tree for the screen to draw, worked out from the images' starts and the edits' inputs. An image that starts
     /// from another image's named result is a <b>branch</b>: drawn one deeper, right after the step that gave the result (a split). An image
     /// that goes on from another's end continues it. A step that takes another image is a <b>join</b>; where it takes a sibling branch it is
-    /// drawn back out, one level up from the branch it continues.
+    /// drawn back out, one level up from the branch it continues. With <paramref name="branchHeadings"/> (the workflow preview) each branch of a
+    /// step that gives the run's results to several images is named in a <see cref="WorkflowRowKind.Branch"/> row and its steps hang one deeper.
     /// </summary>
-    public static ImmutableArray<WorkflowRow> Tree(WorkbenchProject project, OperationCatalog? catalog = null)
+    public static ImmutableArray<WorkflowRow> Tree(WorkbenchProject project, OperationCatalog? catalog = null, bool branchHeadings = false)
     {
         ArgumentNullException.ThrowIfNull(project);
         var rows = new List<WorkflowRow>();
@@ -743,9 +747,17 @@ public static class WorkbenchWorkflows
                     NoteOf(image, i, kind)));
                 // A split's branches hang one deeper. The one image that goes on from a step's named result (a stack's master) is that
                 // master's steps, drawn one in under the step that made it, as the mockups draw Crop under Stack.
+                // A step that gives the run's results to two or more images (a comet stack: the comet and the stars) names each branch in a
+                // row of its own, so the steps under it have a parent in the preview, as the mockup's "Stack on the comet" is for its Crop.
+                var named = branchHeadings && split && branches.Count >= 2;
                 foreach (var branch in branches)
                 {
-                    Walk(branch, rowDepth + 1, split ? image.Name : branchParent);
+                    if (named)
+                    {
+                        rows.Add(new WorkflowRow(WorkflowRowKind.Branch, rowDepth + 1, branch.Name, -1, BranchTitle(branch.Name), string.Empty));
+                    }
+
+                    Walk(branch, rowDepth + (named ? 2 : 1), split ? image.Name : branchParent);
                 }
 
                 if (split)
@@ -771,6 +783,13 @@ public static class WorkbenchWorkflows
         }
 
         return [.. rows];
+    }
+
+    // A branch's heading: the last word of its image's name ("night-comet" is "Comet"), the whole name where it has none.
+    private static string BranchTitle(string imageName)
+    {
+        var word = imageName[(imageName.LastIndexOf('-') + 1)..];
+        return word.Length == 0 ? imageName : char.ToUpperInvariant(word[0]) + word[1..];
     }
 
     // What a step makes, from the step and the names of its image: a stack's master, a comet stack's comet master, the starless plate a split leaves

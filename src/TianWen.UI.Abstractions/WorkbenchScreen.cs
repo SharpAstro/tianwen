@@ -192,9 +192,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var rows = new List<Layout.Node>();
         if (caption.Length > 0 || zoom.Length > 0)
         {
+            // A caption longer than the room beside the zoom takes all of it and ends in an ellipsis (whole text on hover), so it never
+            // runs under the zoom tag or off the canvas's right edge. The width is a generous estimate (0.6 em a character plus the tag's padding).
+            var room = Scale.ToDesignX(CanvasRect.Width) - Gap * 3f - Gap * 2f - (zoom.Length > 0 ? zoom.Length * BaseFontSize * 0.9f * 0.6f + Gap * 3f : 0f);
+            var fills = caption.Length * BaseFontSize * 0.9f * 0.6f + Gap * 2f > room;
             rows.Add(Layout.Builder.HStack(
-                    caption.Length > 0 ? CanvasTag(caption) : Layout.Builder.Spacer().WAuto(),
-                    Layout.Builder.Spacer().WStar(),
+                    caption.Length > 0 ? CanvasTag(caption, fills) : Layout.Builder.Spacer().WAuto(),
+                    fills ? Layout.Builder.Spacer().WFixed(0f) : Layout.Builder.Spacer().WStar(),
                     zoom.Length > 0 ? CanvasTag(zoom) : Layout.Builder.Spacer().WAuto())
                 .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, Gap / 2).WStar());
         }
@@ -206,19 +210,24 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             var before = $"Input · {step.Input ?? "original"}";
             var after = $"Output · {step.Title}";
-            rows.Add(Layout.Builder.HStack(CanvasTag(before), Layout.Builder.Spacer().WStar(), CanvasTag(after))
-                .Pad(Gap * 2f, Gap * 2f).WStar());
+            // Two tags that together are wider than the canvas share it, each ending in an ellipsis with its whole text on hover.
+            var splitRoom = Scale.ToDesignX(CanvasRect.Width) - Gap * 4f - Gap * 2f;
+            var share = (before.Length + after.Length) * BaseFontSize * 0.9f * 0.6f + Gap * 4f > splitRoom;
+            rows.Add(Layout.Builder.HStack(CanvasTag(before, share), share ? Layout.Builder.Spacer().WFixed(0f) : Layout.Builder.Spacer().WStar(), CanvasTag(after, share))
+                .WithGap(Gap).Pad(Gap * 2f, Gap * 2f).WStar());
         }
 
         return Layout.Builder.VStack([.. rows]).WStar().HStar();
     }
 
     // A small translucent tag behind one text of the canvas; a long text ends in an ellipsis with the whole text on hover.
-    private Layout.Node CanvasTag(string text)
+    private Layout.Node CanvasTag(string text, bool fill = false)
     {
         var palette = GuiTheme.Palette;
-        return Layout.Builder.HStack(Layout.Builder.Text(text, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto())
-            .CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f).WAuto().WithTooltip(text);
+        var tag = Layout.Builder.HStack((fill ? Layout.Builder.Text(text, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WStar()
+                : Layout.Builder.Text(text, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WAuto()))
+            .CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f);
+        return (fill ? tag.WStar() : tag.WAuto()).WithTooltip(text);
     }
 
     internal string CanvasCaption(WorkbenchActions actions)
@@ -309,12 +318,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         else
         {
             _imageMenu.Close();
-            if (view is { ImageName: { } only })
-            {
-                // A long image name (a capture folder's) ends in an ellipsis with the whole name on hover; it never pushes the buttons off the bar.
-                parts.Add(Layout.Builder.Text(only, BaseFontSize, palette.BodyText, TextAlign.Far, trim: TextTrim.End)
-                    .WStar().HStar().WithTooltip(only));
-            }
+            // A single image has no choice to make and the mockup's bar names none: its name (a fixture's "m", a folder's) is never a
+            // stray label beside the buttons; the canvas and the panel carry it.
         }
 
         // While a run goes it writes the store, and while a press of Process this master lays out its chain that press opens its

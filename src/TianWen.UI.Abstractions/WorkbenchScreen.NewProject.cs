@@ -579,7 +579,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 var full = note.Length > 0 ? $"{row.Label}: {note}" : row.Label;
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Spacer().WFixed(row.Depth * TreeIndent).HStar(),
-                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Split ? WorkflowMarks.Split : row.Kind == WorkflowRowKind.Join ? WorkflowMarks.Join : WorkflowMarks.Step, BaseFontSize, palette.DimText).WFixed(14f),
+                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Branch ? WorkflowMarks.Branch : row.Kind == WorkflowRowKind.Split ? WorkflowMarks.Split : row.Kind == WorkflowRowKind.Join ? WorkflowMarks.Join : WorkflowMarks.Step, BaseFontSize, palette.DimText).WFixed(14f),
                         Layout.Builder.Text(row.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar(2f),
                         Layout.Builder.Text(note, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar())
                     .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(full));
