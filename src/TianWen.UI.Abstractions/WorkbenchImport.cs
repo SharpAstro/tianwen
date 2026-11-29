@@ -64,6 +64,18 @@ public sealed record WorkbenchImport(string Folder)
     /// <summary>True while a reassignment is being saved and the capture detected again.</summary>
     public bool Reassigning { get; init; }
 
+    /// <summary>How many file headers the inventory has read so far and how many it will read; <c>(0, 0)</c> until the walk has counted the folder.</summary>
+    public (int Read, int Total) HeaderProgress { get; init; }
+
+    /// <summary>True once the person asked for the pixels of the files whose kind the cards and the folder leave open; later detections keep asking.</summary>
+    public bool PixelsAsked { get; init; }
+
+    /// <summary>The files whose kind is unknown: the cards and the folder's name leave it open and the pixels were not read.</summary>
+    public int KindUnknown => Capture?.Files.Count(static file => file.KindUnknown) ?? 0;
+
+    /// <summary>How many objects the lights are of (distinct OBJECT cards).</summary>
+    public int Objects => Capture?.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights && g.ObjectName.Length > 0).Select(static g => g.ObjectName).Distinct(System.StringComparer.OrdinalIgnoreCase).Count() ?? 0;
+
     /// <summary>The group on show, or null before the detection answered.</summary>
     public DetectedGroup? Group
         => Capture is { } capture && SelectedGroup >= 0 && SelectedGroup < capture.Groups.Length ? capture.Groups[SelectedGroup] : null;

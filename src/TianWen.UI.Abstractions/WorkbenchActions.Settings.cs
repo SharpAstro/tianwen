@@ -229,6 +229,10 @@ public sealed partial class WorkbenchActions
 
             HandToFrame(() =>
             {
+                // The lights may have changed kind: they are graded again once the inventory is in.
+                state.LightsGraded = false;
+                state.LightGrades = System.Collections.Immutable.ImmutableDictionary<string, DetectedGrade>.Empty;
+                state.Grading = (0, 0);
                 RequestFrames(view, force: true);
                 OpenProjectNow(view.Folder, view.ImageName);
             });

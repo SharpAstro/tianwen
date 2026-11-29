@@ -80,8 +80,14 @@ public sealed class WorkbenchState
     /// <summary>The file of a frame group shown on the canvas (a click on a file of the panel's list); null for none.</summary>
     public string? PreviewFrame { get; set; }
 
-    /// <summary>True once the lights of the capture were graded for the frames panel (grading reads their pixels, so it waits for the first look at the Lights).</summary>
+    /// <summary>True once the lights of the capture were handed to the background grading run (grading reads their pixels, so it waits for the first look at the Lights).</summary>
     public bool LightsGraded { get; set; }
+
+    /// <summary>The verdict of each light graded so far, by place (<see cref="TianWen.Lib.Imaging.Workbench.CaptureDetection.GradeAsync(TianWen.Lib.Imaging.Workbench.DetectedCapture, TianWen.Lib.Imaging.Workbench.CaptureGradingOptions?, System.Threading.CancellationToken)"/>); the frames panel shows them.</summary>
+    public System.Collections.Generic.IReadOnlyDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade> LightGrades { get; set; } = System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade>.Empty;
+
+    /// <summary>How far the background grading is: lights looked at, and lights to look at; <c>(0, 0)</c> when none is under way or done.</summary>
+    public (int Done, int Total) Grading { get; set; }
 
     /// <summary>True while the log is open under the status strip.</summary>
     public bool LogOpen { get; set; }
@@ -220,7 +226,11 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">Lights, Darks, Flats and Bias, in that order.</param>
 /// <param name="Target">The target of the main light group (the capture's OBJECT card), for the top bar; empty where the files name none.</param>
-public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "");
+/// <param name="Folder">The capture folder.</param>
+/// <param name="Groups">The frame groups the tree lists.</param>
+/// <param name="Target">The target's name.</param>
+/// <param name="Capture">The inventory the groups were made from; what the background grading is handed.</param>
+public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "", TianWen.Lib.Imaging.Workbench.DetectedCapture? Capture = null);
 
 /// <summary>A workflow switch waiting for the person's answer.</summary>
 /// <param name="Id">The workflow to switch to.</param>

@@ -2774,13 +2774,15 @@ public sealed class StackingPipeline(
     /// stack registers (#2489).
     /// </summary>
     internal static async Task<FrameScan> ScanFramesAsync(string dataRoot, string? outputDir, bool includeIntegrations,
-        bool includeSuspectedCloud, ImmutableArray<FrameReassignment> reassigned, CancellationToken ct)
+        bool includeSuspectedCloud, ImmutableArray<FrameReassignment> reassigned, CancellationToken ct,
+        IProgress<Workbench.CaptureReadProgress>? progress = null)
     {
         // The project's own folder is never a frame of the capture it belongs to, whatever the output folder is (#2553).
         var source = new FitsFolderFrameSource(dataRoot, recursive: true)
         {
             IncludeSuspectedCloud = includeSuspectedCloud,
             ExcludedFolder = Path.Combine(dataRoot, WorkdirName),
+            Progress = progress is null ? null : (read, total) => progress.Report(new Workbench.CaptureReadProgress(read, total)),
         };
         var kinds = FrameReassignment.LookupOf(reassigned);
         var allFrames = new List<FrameInfo>();

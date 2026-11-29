@@ -172,13 +172,78 @@ public sealed partial class WorkbenchActions
         state.SelectedFrames = name;
         state.PreviewFrame = null;
         state.NeedsRedraw = true;
-        // Grading reads the pixels of the lights, so it is asked once, at the first look at them, off the render thread.
-        if (name == "Lights" && !state.LightsGraded && state.View is { } view)
+        // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
+        if (name == "Lights")
         {
-            state.LightsGraded = true;
-            RequestFrames(view, force: true);
+            StartGrading();
         }
     }
+
+    // The grade is the frame group panel's, not the import's: the lights of the inventory are graded in the background, a few at a time,
+    // each frame released once graded, each judged by LightGrading.Verdict against its own group; the panel fills in as verdicts come.
+    private void StartGrading()
+    {
+        if (state.LightsGraded || state.Frames?.Capture is not { } capture)
+        {
+            return;
+        }
+
+        var total = capture.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).Sum(static g => g.Files.Length);
+        if (total == 0)
+        {
+            return;
+        }
+
+        state.LightsGraded = true;
+        state.Grading = (0, total);
+        state.NeedsRedraw = true;
+        var progress = new InlineGradeProgress(each => HandToFrame(() => ApplyGrades(each.Done, each.Total, each.Grades)));
+        tracker.RunGuarded(async ct =>
+        {
+            var grades = await CaptureDetection.GradeAsync(capture, new CaptureGradingOptions { Progress = progress }, ct);
+            HandToFrame(() => ApplyGrades(total, total, grades));
+        }, appToken, logger, "Grade the lights of the capture in the background",
+            onError: ex => HandToFrame(() =>
+            {
+                state.Grading = (0, 0);
+                state.LightsGraded = false;
+                state.TreeRefusal = $"The lights were not graded: {ex.Message}";
+            }),
+            onFinally: () => state.NeedsRedraw = true);
+    }
+
+    private sealed class InlineGradeProgress(Action<CaptureGradeProgress> report) : IProgress<CaptureGradeProgress>
+    {
+        public void Report(CaptureGradeProgress value) => report(value);
+    }
+
+    // Takes a grading answer between frames: never an older one over a newer one, and the files of the panel carry the verdicts.
+    private void ApplyGrades(int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
+    {
+        if (done < state.Grading.Done)
+        {
+            return;
+        }
+
+        state.LightGrades = grades;
+        state.Grading = done >= total ? (total, total) : (done, total);
+        if (state.Frames is { } frames)
+        {
+            state.Frames = WithGrades(frames, grades);
+        }
+
+        state.NeedsRedraw = true;
+    }
+
+    private static WorkbenchFrames WithGrades(WorkbenchFrames frames, IReadOnlyDictionary<string, DetectedGrade> grades)
+        => grades.Count == 0
+            ? frames
+            : frames with
+            {
+                Groups = [.. frames.Groups.Select(group => group.Name != "Lights"
+                    ? group
+                    : group with { Details = [.. group.Details.Select(file => grades.TryGetValue(file.Place, out var grade) ? file with { Grade = grade } : file)] })],
+            };
 
     /// <summary>The selected frame group; null while a step is selected.</summary>
     public WorkbenchFrameGroup? SelectedFrameGroup
@@ -202,14 +267,12 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        var grade = state.LightsGraded;
-
         tracker.RunExclusive<WorkbenchFrames>(FramesSlot, async ct =>
             {
                 var detected = await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
                 {
                     Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
-                    GradeLights = grade,
+                    GradeLights = false,
                 }, ct);
                 ImmutableArray<DetectedFile> Of(params DetectedGroupKind[] kinds)
                     => [.. detected.Groups.Where(g => kinds.Contains(g.Kind)).SelectMany(static g => g.Files)];
@@ -238,7 +301,7 @@ public sealed partial class WorkbenchActions
                     }
                 }
 
-                return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName);
+                return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName, detected);
             }, appToken, logger, "Read what the capture folder holds",
             onError: _ => state.Frames = new WorkbenchFrames(capture, []),
             onFinally: () => state.NeedsRedraw = true);
@@ -264,8 +327,13 @@ public sealed partial class WorkbenchActions
     {
         if (tracker.TryCollect<WorkbenchFrames>(FramesSlot, out var frames) && frames is not null)
         {
-            state.Frames = frames;
+            state.Frames = WithGrades(frames, state.LightGrades);
             state.NeedsRedraw = true;
+            // The Lights were on show before the inventory came in (or came in again after a reassignment): grading starts now.
+            if (state.SelectedFrames == "Lights")
+            {
+                StartGrading();
+            }
         }
     }
 
