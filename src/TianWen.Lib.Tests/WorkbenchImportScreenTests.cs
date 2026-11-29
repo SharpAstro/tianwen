@@ -208,12 +208,12 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         Shows(e2e, "IMG_0412.fits").ShouldBeTrue("the file with no IMAGETYP");
         Shows(e2e, "10PTempel2_light_120s_-5C_0006.fits").ShouldBeTrue("the light no dark matches");
         e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.StartsWith("no IMAGETYP", StringComparison.Ordinal), "the guess says why");
-        e2e.Texts().Select(static t => t.Text).ShouldContain("Flat?", "an unsure kind carries a question mark, colour is not the only mark");
+        e2e.Texts().Select(static t => t.Text).ShouldContain("Unknown", "a file the cards and the folder leave open is listed as kind unknown, and no pixel was read to guess");
         e2e.Texts().Select(static t => t.Text).ShouldContain("IMAGETYP = Light, but no dark at −5 °C", "the Because cell words the missing dark as the mockup does");
     }
 
     [Fact(Timeout = 120_000)]
-    public async Task TheTableEndsInGradeAndALightWithNoDarkGradesNoDarkInTheWarnColour()
+    public async Task TheImportIsAnInventoryWithNoGradeAndALightWithNoDarkSaysSoInItsBecauseCell()
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = await CaptureAsync(ct);
@@ -221,20 +221,52 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var lights = e2e.State.Import!.Capture!.Groups.ToList().FindIndex(g => g.Kind == DetectedGroupKind.Lights && g.Files.Any(f => f.Note is not null));
         e2e.Click(e2e.Region($"Group:{lights}"));
 
-        // The header: File, Is, Because, Exposure, Filter, Sensor, Grade, left to right.
-        var headers = new[] { "File", "Is", "Because", "Exposure", "Filter", "Sensor", "Grade" }
+        // The header: File, Is, Because, Exposure, Filter, Sensor, Night, left to right; no Grade column, the import grades nothing.
+        var headers = new[] { "File", "Is", "Because", "Exposure", "Filter", "Sensor", "Night" }
             .Select(title => e2e.Texts().Where(t => string.Equals(t.Text, title, StringComparison.OrdinalIgnoreCase) && t.Bounds.X > 300f).OrderBy(t => t.Bounds.Y).First())
             .ToArray();
-        headers.Select(static h => h.Bounds.X).ShouldBe(headers.Select(static h => h.Bounds.X).Order().ToArray(), "Grade is the last column");
+        headers.Select(static h => h.Bounds.X).ShouldBe(headers.Select(static h => h.Bounds.X).Order().ToArray(), "Night is the last column");
+        e2e.Texts().Select(static t => t.Text).ShouldNotContain(static t => string.Equals(t, "Grade", StringComparison.OrdinalIgnoreCase));
+        e2e.Texts().Select(static t => t.Text).ShouldNotContain("good");
 
-        // The light with no dark: its grade names the temperature, drawn in the warn colour.
-        var grade = e2e.TextInks().Single(t => t.Text == "no dark at −5 °C");
-        grade.Ink.ShouldBe(GuiTheme.Palette.Warn);
-        grade.Bounds.X.ShouldBeGreaterThan(headers[5].Bounds.X, "under the Grade column, right of Sensor");
-        e2e.Texts().Select(static t => t.Text).ShouldNotContain(static t => t.Contains("no dark matches", StringComparison.Ordinal));
+        // The light with no dark says so in its Because cell, in the warn colour.
+        e2e.TextInks().Single(t => t.Text == "IMAGETYP = Light, but no dark at −5 °C").Ink.ShouldBe(GuiTheme.Palette.Warn);
 
-        e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
-        e2e.TextInks().Single(t => t.Text == "no dark").Ink.ShouldBe(GuiTheme.Palette.Warn, "the Needs a look group says it shorter, in the same colour");
+        // The group is named by its object, and the inventory line says how many headers were read and that no pixel was.
+        e2e.Texts().Select(static t => t.Text).ShouldContain("10P/Tempel 2");
+        var line = string.Concat(e2e.Texts().Where(static t => t.Bounds.X < 300f).OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
+        line.ShouldContain("file headers");
+        line.ShouldContain("no pixels read");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ChooseAWorkflowWaitsForTheInventoryAndCancelEndsTheReadingAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1600, 1000);
+        // An inventory under way: 312 of 540 headers read, nothing known yet.
+        e2e.State.Import = new WorkbenchImport("C:/temp/10p_tempel") { Detecting = true, HeaderProgress = (312, 540) };
+        e2e.State.Stage = WorkbenchStage.Import;
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+
+        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("312 of 540 file headers", StringComparison.Ordinal), "the progress line");
+        e2e.ClickText("Choose a workflow ›");
+        e2e.State.Stage.ShouldBe(WorkbenchStage.Import, "the button is disabled until the inventory is in");
+
+        e2e.ClickText("Cancel");
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.Import is null, "the workbench again", ct);
+    }
+
+    [Fact]
+    public void AGroupIsNamedByItsObjectAndItsDetailStartsWithWhatItIs()
+    {
+        var group = new DetectedGroup(DetectedGroupKind.Lights, "Lights", "M 31 · 60 s · L · gain 100 · 2 nights", [], "slug", "M 31", 2);
+        WorkbenchScreen<RgbaImage>.GroupName(group).ShouldBe("M 31");
+        WorkbenchScreen<RgbaImage>.GroupDetail(group).ShouldBe("Lights · 60 s · L · gain 100 · 2 nights");
+        var darks = new DetectedGroup(DetectedGroupKind.Darks, "Darks", "60 s", []);
+        WorkbenchScreen<RgbaImage>.GroupName(darks).ShouldBe("Darks");
+        WorkbenchScreen<RgbaImage>.GroupDetail(darks).ShouldBe("60 s");
     }
 
     [Fact(Timeout = 120_000)]
@@ -267,7 +299,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         texts.ShouldContain("⚠ 2 files need a look");
         // The callout's sentences are flows of words, so they are read back in order from the groups column.
         var callout = string.Concat(e2e.Texts().Where(static t => t.Bounds.X < 300f).OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
-        callout.ShouldContain("IMG_0412.fits has no IMAGETYP card and could be a flat.");
+        callout.ShouldContain("IMG_0412.fits has no IMAGETYP card and no folder name: kind unknown.");
         callout.ShouldContain("10PTempel2_light_120s_-5C_0006.fits is a light with no dark at −5 °C.");
     }
 

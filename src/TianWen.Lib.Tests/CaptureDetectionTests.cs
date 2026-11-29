@@ -273,6 +273,100 @@ public sealed class CaptureDetectionTests : IDisposable
         (await WorkbenchProjects.ReassignAsync(folder, "odd.fits", FrameType.Focus, ct)).Refusal.ShouldNotBeNull().ShouldContain("no kind of frame");
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task AnInventoryReadsNoPixelsAndAFileLeftOpenIsKindUnknownUntilThePixelsAreAskedFor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        for (var i = 0; i < 3; i++)
+        {
+            Write(folder, $"light_{i}", FrameType.Light, 60, 300, target: "M31", stars: true);
+        }
+
+        Write(folder, "mystery", FrameType.None, 2, 2000);
+
+        // A fake reader counts every read of pixels; the headers are read by the scan, which never reads the data block.
+        var reads = 0;
+        var fake = new CaptureDetectionOptions { PixelReader = _ => { reads++; return null; } };
+        var inventory = await CaptureDetection.DetectAsync(folder, fake, ct);
+
+        reads.ShouldBe(0, "no pixel is read for the inventory: no grade and no guess");
+        var unknown = inventory.Files.Single(file => file.Place == "mystery.fits");
+        unknown.KindUnknown.ShouldBeTrue();
+        unknown.Kind.ShouldBe(FrameType.None);
+        unknown.Unsure.ShouldBeTrue();
+        unknown.Why.ShouldContain("kind unknown");
+        inventory.Groups.ShouldContain(group => group.Kind == DetectedGroupKind.NeedsALook);
+
+        var asked = new CaptureDetectionOptions { GuessKindFromPixels = true, PixelReader = _ => { reads++; return null; } };
+        await CaptureDetection.DetectAsync(folder, asked, ct);
+        reads.ShouldBe(1, "only the one file the cards and the folder leave open is read, and only when asked");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ALightsGroupIsAnObjectAndAFolderOfTwoObjectsIsTwoGroupsWithTheirNights()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        for (var i = 0; i < 2; i++)
+        {
+            Write(folder, $"b_{i}", FrameType.Light, 60, 300, target: "M33", stars: true);
+            Write(folder, $"a_{i}", FrameType.Light, 60, 300, target: "M31", stars: true);
+        }
+
+        var detected = await CaptureDetection.DetectAsync(folder, null, ct);
+
+        var lights = detected.Groups.Where(group => group.Kind == DetectedGroupKind.Lights).ToArray();
+        lights.Select(static group => group.ObjectName).ShouldBe(["M31", "M33"], "grouped by object first");
+        lights.ShouldAllBe(group => group.Files.Length == 2 && group.Nights == 1 && group.Detail.Contains("1 night"));
+        lights.ShouldAllBe(group => group.Files.All(file => file.ObjectName == group.ObjectName));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task TheHeaderWalkReportsHowFarItIsAndEndsOnTheTotal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        for (var i = 0; i < 4; i++)
+        {
+            Write(folder, $"light_{i}", FrameType.Light, 60, 300, target: "M31");
+        }
+
+        var seen = new System.Collections.Generic.List<CaptureReadProgress>();
+        await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions { Progress = new Immediate(seen) }, ct);
+
+        seen.ShouldNotBeEmpty();
+        seen.ShouldAllBe(each => each.Total == 4);
+        seen.Last().ShouldBe(new CaptureReadProgress(4, 4));
+        seen.Select(static each => each.Read).ShouldBe(seen.Select(static each => each.Read).Order().ToArray());
+    }
+
+    private sealed class Immediate(System.Collections.Generic.List<CaptureReadProgress> seen) : IProgress<CaptureReadProgress>
+    {
+        public void Report(CaptureReadProgress value) => seen.Add(value);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ACancelledReadEndsAtOnceAndGradingReadsEachLightOnceThroughTheOneJudge()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        for (var i = 0; i < 5; i++)
+        {
+            Write(folder, $"light_{i}", FrameType.Light, 60, 300, target: "M31", stars: true);
+        }
+
+        using var cancelled = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await cancelled.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(async () => await CaptureDetection.DetectAsync(folder, null, cancelled.Token));
+
+        var detected = await CaptureDetection.DetectAsync(folder, null, ct);
+        var reads = 0;
+        var grades = await CaptureDetection.GradeAsync(detected, new CaptureGradingOptions { MaxParallel = 2, PixelReader = _ => { System.Threading.Interlocked.Increment(ref reads); return null; } }, ct);
+        reads.ShouldBe(5, "each light is read once, and graded nowhere else");
+        grades.ShouldBeEmpty("a light that could not be read has no grade");
+    }
+
     // Ten lights of each of two groups that the grade's own key cannot tell apart (one exposure and filter, two gains): the
     // brighter gain's frames score ten times the dimmer's.
     private static (string Group, string Place, LightGrade Grade)[] TwoGroupsOfLights()
