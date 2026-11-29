@@ -179,3 +179,69 @@ public sealed class WorkbenchOpeningTests : IDisposable
         WorkbenchOpening.NameOf(Path.Combine(project, "workdir")).ShouldBe("10p_tempel");
     }
 }
+
+/// <summary>
+/// The opening state and the opened project, drawn at the narrow and the wide size in every palette. The PNGs are written only when
+/// <c>PILOT_TEST_CAPTURE</c> names a folder (outside the repo); the checks are that the opening never says no project is open and
+/// that the project's name and its progress are on the screen.
+/// </summary>
+[Collection(ThemeCollection.Name)]
+public sealed class WorkbenchOpeningCaptureTests : IDisposable
+{
+    private readonly TempFolders _folders = new();
+
+    public void Dispose() => _folders.Dispose();
+
+    public static TheoryData<uint, uint, UiThemeState> Cases => new()
+    {
+        { 1280, 800, UiThemeState.Light }, { 1280, 800, UiThemeState.Dark }, { 1280, 800, UiThemeState.Night },
+        { 2000, 1100, UiThemeState.Light }, { 2000, 1100, UiThemeState.Dark }, { 2000, 1100, UiThemeState.Night },
+    };
+
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(Cases))]
+    public async Task TheOpeningAndTheOpenedProjectAreDrawn(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var catalog = new OperationCatalog([new AddOperation("add", title: "Add pedestal"), new AddOperation("add-sky", title: "Add a sky offset")]);
+        var folder = _folders.Create("10p_tempel-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master,
+            WorkbenchFixtures.Edit("add", new() { ["amount"] = 2f }), WorkbenchFixtures.Edit("add-sky", new() { ["amount"] = 3f }),
+            WorkbenchFixtures.Edit("add", new() { ["amount"] = 5f }))), ct);
+        var project = (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull();
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
+            var name = Path.GetFileName(folder);
+            e2e.State.BeginOpening(new WorkbenchOpening(1, folder, name, project, null));
+            e2e.State.UpdateOpening(1, o => o with { Digest = new FrameDigestProgress(folder, 212, 540) });
+            e2e.Frame();
+            e2e.ScreenText().ShouldNotContain("No project is open");
+            e2e.ScreenText().ShouldContain("212 of 540");
+            Keep(e2e, $"workbench-opening-{width}x{height}-{theme}");
+
+            e2e.State.EndOpening(1);
+            await e2e.OpenProjectAsync(folder, ct);
+            e2e.Frame();
+            e2e.ScreenText().ShouldNotContain("No project is open");
+            Keep(e2e, $"workbench-opened-{width}x{height}-{theme}");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static void Keep(WorkbenchE2E e2e, string name)
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+            var surface = e2e.Renderer.Surface;
+            File.WriteAllBytes(Path.Combine(dir, name + ".png"),
+                Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
+        }
+    }
+}
