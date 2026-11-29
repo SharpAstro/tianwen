@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
@@ -139,7 +140,7 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     }
 
     /// <summary>A step that tells the strip and the log what a stack would, then waits at a gate.</summary>
-    private sealed class ReportingOperation(int items) : Operation<AddSettings>
+    private sealed class ReportingOperation(int items, string group = "g", bool realistic = false) : Operation<AddSettings>
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -164,13 +165,27 @@ public sealed class WorkbenchStepProgressTests : IDisposable
             Action<string>? say, IProgress<double>? progress, CancellationToken cancellationToken)
         {
             var steps = (IStepReports)progress!;
-            steps.Line(StepLogLevel.Normal, "Registering lights of g: 135 frames");
-            for (var i = 1; i <= items; i++)
+            steps.Line(StepLogLevel.Normal, "Scanning the folder");
+            steps.Line(StepLogLevel.Normal, "Scanned the folder in 3.1 s");
+            steps.Line(StepLogLevel.Normal, "Building the calibration masters");
+            if (realistic)
             {
-                steps.Line(StepLogLevel.Detailed, $"Light_{i}.fits: registered");
+                steps.Line(StepLogLevel.Detailed, "master_dark_60s.fits: built from 120 frames in 21.4 s");
+                steps.Line(StepLogLevel.Detailed, "master_flat_L.fits: built from 51 frames in 9.8 s");
             }
 
-            steps.Detail(new StepProgress("registering lights", "g", 42, 135));
+            steps.Line(StepLogLevel.Normal, $"Built the calibration masters in 31.2 s");
+            steps.Line(StepLogLevel.Normal, $"Registering lights of {group}: 135 frames");
+            for (var i = 1; i <= items; i++)
+            {
+                steps.Line(StepLogLevel.Detailed, realistic
+                    ? (i % 9 == 0
+                        ? $"Light_{i:0000}.fits: left out, only 11 stars matched the reference"
+                        : $"Light_{i:0000}.fits: registered, {380 + i % 37} stars, shift +{i % 7 + 0.4:0.0} -{i % 5 + 0.2:0.0} px, rotation 0.0{i % 4} deg")
+                    : $"Light_{i}.fits: registered");
+            }
+
+            steps.Detail(new StepProgress("registering lights", group, 42, 135));
             Started.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken);
             if (!inputs[0].TryRead(out var image, out var wcs, out var refusal))
@@ -195,6 +210,81 @@ public sealed class WorkbenchStepProgressTests : IDisposable
         jobs.TryStart(folder, "m", through: null).ShouldBeTrue();
         await step.Started.Task.WaitAsync(TestContext.Current.CancellationToken);
         return (jobs, step, folder);
+    }
+
+    public static TheoryData<uint, uint, UiThemeState> CaptureCases => new()
+    {
+        { 1280, 800, UiThemeState.Light },
+        { 1280, 800, UiThemeState.Dark },
+        { 1280, 800, UiThemeState.Night },
+        { 2000, 1100, UiThemeState.Light },
+        { 2000, 1100, UiThemeState.Dark },
+        { 2000, 1100, UiThemeState.Night },
+    };
+
+    // The strip mid-stack and the log at both levels, kept for a look when PILOT_TEST_CAPTURE names a folder outside the repo (or
+    // TIANWEN_KEEP_TEST_OUTPUT=1); the checks are that the words reach the screen and that Detailed shows what Normal does not.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task TheStripMidStackAndTheLogAtBothLevelsAreOnTheScreen(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var step = new ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true);
+        var catalog = new OperationCatalog([step]);
+        var folder = _folders.Create("workbench-step-progress-capture-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("report"))), ct);
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
+            await e2e.OpenProjectAsync(folder, ct);
+            e2e.Click(e2e.StepCells()[0]);
+            await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
+            e2e.ClickRun();
+            try
+            {
+                await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Detail is not null, "the step reporting where it stands", ct);
+                e2e.Frame();
+                e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135");
+                e2e.ScreenText().ShouldNotContain("percent", Case.Insensitive);
+                Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
+
+                e2e.Actions.ToggleLog();
+                e2e.Frame();
+                e2e.ScreenText().ShouldContain("Registering lights of 10P/Tempel 2 (60 s): 135 frames");
+                e2e.ScreenText().ShouldNotContain("only 11 stars matched");
+                Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
+
+                e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
+                e2e.Frame();
+                e2e.ScreenText().ShouldContain("only 11 stars matched");
+                Keep(e2e, $"workbench-log-detailed-{width}x{height}-{theme}");
+            }
+            finally
+            {
+                step.Release.TrySetResult();
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static void Keep(WorkbenchE2E e2e, string name)
+    {
+        var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
+        if (string.IsNullOrEmpty(to) && Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") != "1")
+        {
+            return;
+        }
+
+        var surface = e2e.Renderer.Surface;
+        var folder = string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to;
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, name + ".png"), Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
     }
 
     [Fact(Timeout = 120_000)]
