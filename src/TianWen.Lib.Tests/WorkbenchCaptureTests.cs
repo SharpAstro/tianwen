@@ -153,10 +153,10 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 NothingIsCutAtThePanelsEdge(e2e);
                 if (scenario == "running")
                 {
-                    // The run ends and both Run buttons are the accent again.
+                    // The run ends and the Run buttons follow the offer again.
                     _gradient.Release.TrySetResult();
                     await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Jobs.IsRunning, "the run ended", ct);
-                    e2e.Actions.RunOffersGo.ShouldBeTrue("outside a run the Run buttons offer the selected step again");
+                    e2e.Actions.RunOffersGo.ShouldBe(e2e.Actions.RunToHereOffer().CanRun, "outside a run the Run buttons follow the offer alone");
                 }
             }
             finally

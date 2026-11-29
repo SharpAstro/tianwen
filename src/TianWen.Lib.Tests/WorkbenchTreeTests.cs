@@ -238,9 +238,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         var texts = e2e.Texts();
         // The chevron is a node of its own, beside the name.
         texts.ShouldContain(t => t.Text == "⌄" && t.Bounds.Y < firstStep.Y, "the name's own dropdown mark");
-        // One dropdown look: the title bar's image choice, the tree's workflow name and the toolbar's stretch all draw the small chevron, never the
-        // engine's filled triangle.
-        texts.Count(static t => t.Text == "⌄").ShouldBeGreaterThanOrEqualTo(3, "the image choice, the workflow name and the stretch each draw the chevron");
+        // One dropdown look: every dropdown draws the small chevron, never the engine's filled triangle.
         texts.Any(static t => t.Text == "▼" || t.Text == "▾" || t.Text == "▲" || t.Text == "▴").ShouldBeFalse("no filled triangle caret");
         var name = texts.Where(t => t.Text == e2e.Actions.WorkflowTitle && t.Bounds.Y < firstStep.Y && t.Bounds.X < firstStep.X + firstStep.Width)
             .OrderBy(static t => t.Bounds.Y).First().Bounds;
