@@ -11942,7 +11942,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   caches and logs that exist: no training, no arm). Two causes in the data; the net's size is not measured here (R5b's read is the comparison).
   The Lagoon's master is the scorecard's one mono frame, and no net of ours has been trained on a mono frame: shown
   as mono, the same net on a colour master takes up to twice a bright nebula's broad light and leaves more of the
-  faint stars on it, which lifts the whole of the Lagoon's rows alike for every net. And the training cells show
+  faint stars on it, which lifts each of the Lagoon's rows alike for every net. And the training cells show
   almost no bright core, so what a net does on one is decided by its seed, and the cores decide which net crosses
   the bar.**
   - **In plain words.** Two things were found.
@@ -12127,7 +12127,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       at every level, where the parent gives 0.64 to 0.87; and beside the cells, on sky of the same master they
       never trained on, 0.97 to 1.00 up to 200 sky sigma. In the 200 to 500 sky sigma bin (the script's own bins; the 46,784 pixels at 200 and over in the judge table
       below are one count over all levels from 200 up, not this bin), where the cells held 1,919 pixels of
-      42,368 beside them, seed 0 takes 1.24 times the teacher and seed 1 1.05. Where the cells held enough of a thing, the rule
+      the bin's 42,368 (40,449 beside them), seed 0 takes 1.24 times the teacher and seed 1 1.05. Where the cells held enough of a thing, the rule
       was learned and carried over; at the core it thins out, in the same order of the seeds.
   - **Every recipe of ours tosses this coin.** The brightest level of each scoring master, broad light taken a
     pixel as trained:
@@ -12139,9 +12139,12 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     | M31's nucleus | 0.24 | 5.7 | 4.7 / 101.7 | 4.5 / 0.9 | 11.5 / 1.8 | 70.5 / 40.7 |
 
     Two seeds of one recipe stand a factor of 3.6 to 22 apart on at least one of the three, for all four recipes;
-    the baseline's own two stand 22 times apart on M31's nucleus. The coin accounts for R4l's seed 0 (61.9 on the Hourglass)
-    and R5a's seed 0 (62.0) on the Lagoon's guard. The other failures sit on lower levels: R4l's seed 1 (3.89) takes
-    23.2 on the Hourglass, inside R4h's 13.7 to 18.7, which at the Hourglass's weight (2,176 of 78,464 pixels) is 0.64
+    the baseline's own two stand 22 times apart on M31's nucleus. The coin is worth about 1.7 of the Lagoon's guard
+    for each of R4l's seed 0 (61.9 on the Hourglass, 1.72 of its 4.52) and R5a's seed 0 (62.0, 1.72 of its 4.66); at
+    the teacher's 14.2 they would still read 3.20 and 3.33, over the 2.67 bar. The failures of all four of those
+    seeds sit mostly on lower levels (2.80 and 2.94 there for the two seeds above, against 1.53 and 1.18 for R4h's
+    two): R4l's seed 1 (3.89) takes
+    23.2 on the Hourglass, just above R4h's 13.7 to 18.7, which at the Hourglass's weight (2,176 of 78,464 pixels) is 0.64
     of the 3.89, so about 3.25 comes from the three lower levels (against 1.18 for R4h's seed 1); R4k's seed 0 (6.61)
     has no per-level split here at all. The teacher is steady because a median
     of ten plates drops the member that takes a core.
