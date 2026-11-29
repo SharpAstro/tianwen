@@ -107,18 +107,18 @@ section 6)** found two causes in the data; the net's size is not measured there 
 scorecard's one mono frame, and every training cache holds one-shot-colour sessions only.** On colour masters of the
 Lagoon the same net run as mono takes 1.3 to 2.1 times the broad light, which StarXTerminator does not, and leaves 6
 to 13 points more of the planted stars; on the two mono masters read our nets stand 17 to 30 points behind the judge
-on the planted row, and on the two colour ones the wider net's first seed stands level with it. **And the training
+on the planted row, and on the two colour ones the wider net's seed 1 stands 2 points ahead of it on one master and 4 behind on the other. **And the training
 cells hold almost no bright core:** 40 cells at random cover a fifth of a frame and none of the 33 thousand pixels
 of nebula at 500 sky sigma or more, and two seeds of one recipe stand 3.6 to 22 times apart on a bright core. So
 the two rows that stand far behind are read where the training data did not go, and neither is shown to be out of
-one net's reach. What the review puts to the owner is at its end; R5b's read follows when its second seed stops.
+one net's reach. What the review puts to the owner is at its end; R5b's read follows.
 **R5b's read (2026-11-30): killed on the mean of its two seeds** by the same guard (3.36 against at most 2.67, both
 seeds over it), with the standing peaks half a peak under their bar. **Both crowded rows are met on both seeds, at
 the judge's level:** the Tarantula's crowded flat 96.1 and 96.2 (StarXTerminator 96.1) and BP 17-19 96.1 and 96.2
-(96.6), every crowded-field guard held. So one net, the wider one, holds on crowded fields what the ten hold
+(96.6), every crowded-field guard held except the Tarantula's standing peaks (10.5 against at least 11, half a peak under). So one net, the wider one, holds on crowded fields what the ten hold
 together. What it does not hold is the Lagoon: the broad light, and the planted stars (57.35 % left
 against at most 45.0). **The review, continued (same day):** giving each channel of a mono frame noise of its own
-returns about half of the faint stars a mono frame loses and none of the nebula's light; on cells with an exact
+returns a quarter to a half of the faint stars a mono frame loses (by k) and none of the nebula's light; on cells with an exact
 truth a mono frame's cost sits in a few cells where a bright compact thing is dug out; and on the guard's row a
 mono frame is not what parts R5 from R4h, the scorecard master's own two brightest levels are. The emission cores
 are taken more than the teacher takes them by all four R5 seeds. What is put to the owner is at the end of R5b's
@@ -12291,15 +12291,15 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       any of it: its second seed was still training when this was written.
   - **Nothing is adopted;** adoption is the owner's.
 - **The review, continued: what a mono frame costs our nets, and where (2026-11-29 late and 2026-11-30, before
-  R5b's second seed was read; weights, plates and caches that exist: no training, no arm). About half of the faint
-  stars a mono frame loses come back when each channel is given noise of its own, and none of the nebula's light;
+  R5b's second seed was read; weights, plates and caches that exist: no training, no arm). A quarter to a half of the
+  faint stars a mono frame loses come back when each channel is given noise of its own (by k, the noise's size), and none of the nebula's light;
   on cells with an exact truth the cost is not spread over the sky but sits in a few cells where a bright compact
   thing is dug out; and on the guard's row a mono frame is not what sets R5 apart from R4h.**
   - **In plain words.** A colour frame gives a net two things a mono frame does not: noise that differs from
     channel to channel while a star is the same in all three, and the nebula's colour. Handing a net the mono
-    frame with fresh noise drawn into each channel gives back about half of the faint stars it otherwise leaves on
+    frame with fresh noise drawn into each channel gives back a quarter to a half of the faint stars (by k) it otherwise leaves on
     bright nebula, so that part is the noise. The light it takes from the nebula does not come back, which leaves
-    the colour as the likely cue there, by elimination and not by test. Where the truth is known exactly, most
+    the colour as the likely cue there, by elimination and not by test. Where the truth is known exactly, away from the drawn stars most
     tiles come out better as mono, since a mono tile is the quieter one; the whole loss is a handful of tiles where
     the net digs out a globular's core or a nebula's bright edge. That is the review's second cause again, the
     bright compact thing, made worse by a mono frame.
@@ -12324,7 +12324,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     mono and 10 and 14 % with the noise, R5b's seed 1 16 % of 25 and 8 and 8 %. On dark sky nothing moves (under
     1 % left in every run). The broad light taken on the bright nebula, the guard's statistic: R4h's seed 0 0.58
     in colour, 1.05 as mono, 1.39 and 1.36 with the noise; R5b's seed 1 0.57, 1.22, 1.24 and 1.22. So noise that
-    differs between the channels returns about half of the faint stars and none of the nebula's light. One master
+    differs between the channels returns a quarter to a half of the faint stars (by k; at k 0.5 41 % of R4h's 85 stars left as mono and 45 % of R5b's 55, at k 1 26 % and 22 %) and none of the nebula's light. One master
     and two nets; the colour itself is not tested, it is what is left. Such a dither in the product would mend
     half of one row and put noise into the input; it is noted and not proposed.
   - **The guard's row on four masters of the Lagoon** (`mono_test2.py`, `true_mono_plant.py`; broad light taken
@@ -12339,7 +12339,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     | dual-band, 2023-08-09, in colour | 0.39 | 0.58 | 0.61 | 0.57 |
     | the same as mono | 0.39 | 1.05 | 1.14 | 1.22 |
 
-    On three of the four masters the two R5 seeds read within 16 % of R4h's seed 0, in colour and as mono alike;
+    On three of the four masters the two R5 seeds read within 17 % of R4h's seed 0, in colour and as mono alike;
     on the scorecard's they read 54 to 82 % over R4h's two. A mono frame's factor is paid by R4h too, which holds
     the guard, so it is not what parts R5 from R4h there: that is the scorecard master's own two brightest levels
     (R5b's read below has its seeds by level), one core on one master. The masters differ in scale and depth, so
@@ -12353,7 +12353,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     cache's held-out cells in two fixed draws each, recomputed from a checkpoint with the frozen trainer copy's
     helpers, once as the run logged it and once with every tile as its channels' mean in all three channels and the
     plane a mono frame gets. In colour it gives each run's last logged figure to seven digits, 8.556411e-6 for
-    R5b's seed 1. Beside it the error of the luminance, the channels' mean against the truth's, which sees the
+    R5b's seed 1 (a single reading at the last logged step, 230,500; the 'best' of the training section is the lowest
+    held-out WINDOW mean, 8.57e-6 at 218,500, so the two are different statistics and a single reading may stand under it). Beside it the error of the luminance, the channels' mean against the truth's, which sees the
     same luminance noise in both runs):
 
     | net | the run's objective, in colour | as mono | luminance error, mono over colour |
@@ -12561,7 +12562,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     stands at two pairs of two.
   - **What it says.**
     - **One net can hold the crowded rows at the judge's level.** Both seeds, both rows, with every guard read on
-      a crowded field held: 96.15 and 96.15, where the ten nets together read 95.7 and 96.6. The width is the one
+      a crowded field held but the Tarantula's standing peaks (10.5 against at least 11): 96.15 and 96.15, where the ten nets together read 95.7 and 96.6. The width is the one
       thing that parts R5b from R5a (94.25 and 93.95), and the gain of about two points is twice the scatter of a
       two-seed mean, which answers the review's open point on the net's size for these rows.
     - **It does not hold the Lagoon.** The rows it fails are the planted stars and the broad light on the
@@ -12579,7 +12580,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       ("The review, continued"). It needs its registration on main before any training. What the session expects
       of it, from the differences measured between one net's colour run and its mono run and from no training:
       the Lagoon's broad light falls from 3.36 to somewhere between 1.6 and 2.6 (the factor of 1.3 to 2.1 a mono
-      frame costs), so the guard is held or nearly; the planted stars fall from 57.35 % to between 44 and 51 %
+      frame costs), so the guard is as likely missed as met: R4h pays the same factor and holds it, but what parts R5b from R4h is its two brightest levels (13.5 in colour against R4h's 1.1 on the dual-band master), which are not mono; the planted stars fall from 57.35 % to between 44 and 51 %
       if the 6 to 13 points measured on colour masters come off, and nearer the judge's 42.4 if a net does on a
       mono frame what it does on a colour one (in colour R5b's seed 1 stands 2 points ahead of the judge on one
       master and 4 behind on the other); the crowded rows hold, since two thirds of the rows stay as they are.
