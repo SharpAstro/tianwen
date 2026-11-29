@@ -12718,9 +12718,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     plates lean on the colour more than their parent does. The planted stars are another matter: our nets stand
     behind StarXTerminator there on a colour frame they never saw as well, so a mono frame is not that row's
     cause.
-  - **The fault.** `ChunkedNafnetRunner.InputStretchParameters` takes each channel's black point from the
-    channel's minimum over its present pixels (the canvas's empty border, exact zeros or NaN, is left out) and
-    balances the sky above it to 0.25, so one pixel decides how hard a frame is stretched (#2309). Every run
+  - **The fault.** `ChunkedNafnetRunner.InputStretchParameters`, for a model whose contract states no depth
+    (`blackPointSigma` null; R4i's contract states 40, and then the point is the median less 40 sky-noise sigma),
+    takes each channel's black point from the channel's minimum over its present pixels and balances the sky
+    above it to 0.25, so one pixel decides how hard a frame is stretched (#2309). "Present" is
+    `Image.AbsentPixels`' rule: a pixel is left out only when it is an exact zero in EVERY channel or NaN in any
+    channel, AND is connected to the border. A pixel absent in one or two channels only, or a stamp's tiny
+    positive residue of about 3e-10, counts as present and can become the darkest. Every run
     prints both numbers in its log (`StarRemoverRunner: stretched with the black point at each channel's
     minimum`); they scale with the frame's peak, so a few percent between a frame and its copy is one stretch.
     It showed as a result too good to be true: R5b's Lagoon row under its bar on the scorecard's master with
@@ -12897,8 +12901,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **The mono arm** (prepared and held): aimed at the broad light, whose cost on bright ground is now
       measured and is larger than the whole row's factor said. If rows shown without colour teach a net to keep
       such ground as rows with colour do, what R5b's mean stands over R4h's in the two brightest levels goes
-      (1.09 of the 1.55) and the row reads about 2.3 against the bar of 2.67; if half of it goes, 2.8. So more
-      likely held than missed, and not by much: two seeds of one arm have stood 0.5 and 1.7 apart on this row.
+      (1.09 of the 1.55) and the row reads about 2.3 against the bar of 2.67; if half of it goes, 2.8. The bar
+      needs 0.69 of the 1.09 (63 percent) to go, and nothing here shows that at least half does, so this is about
+      as likely missed as held, and not by much: two seeds of one arm have stood 0.5 and 1.7 apart on this row.
       It is not expected to move the planted stars. Not shown: that what a net learns from the mean of colour
       tiles carries to a core it has not seen, or to a mono camera's frame.
     - **The bright cells drawn more often:** the one of the two that adds lessons of faint stars on bright
@@ -12915,8 +12920,15 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     both). A colour frame and its channels' mean never share a stretch, each channel having a darkest pixel of
     its own, so a question about a cue is asked on the trainer's forward pass and stored tiles.
     `mono_plant.py`'s mono planted masters are now the unplanted mean plus the planted light, absent where that
-    mean is. What would remove the trap is #2309's black point that does not hang on one pixel; it needs the
-    export and a retrained model with it and is the owner's to decide.
+    mean is. **`training/star-removal/plant_stars.py` owes the same guard and has none:** it adds the psf stamp
+    over its whole 21 px box (line 186) with no check against absent pixels, and `free()` keeps a spot 16 px from
+    the array's edge, not from the empty canvas ring (line 144). The guard is to skip a spot whose box touches
+    an absent pixel; until it lands, the next read that rebuilds the psf stamp's planted masters rebuilds a void
+    master 2. It is tracked as #2585 (the guard in `plant_stars.py`). The trap itself stays open: the depth rule (black point =
+    median less N sky-noise sigma) was built (#2328: `InputStretchParameters`' `blackPointSigma`, the contract's
+    `StretchBlackPointSigma`, the exporter) and tried as R4i at 40 sigma, which "does not do what #2309 hoped"
+    and is closed (its read above), and a guard (#2341) is needed before any model with a depth ships. What is
+    left for the owner to decide is whether to build that guard and try a depth again, not an export.
   - **Limits.** The held-out bright ground is three cells of two sessions, and the training cells' cores are ten
     session keys of seven nights; two seeds a recipe. The cue test takes the colour from a colour tile: it does
     not make a mono camera's frame, and its tiles are R4h's cache's, which every net here trained on or beside.
