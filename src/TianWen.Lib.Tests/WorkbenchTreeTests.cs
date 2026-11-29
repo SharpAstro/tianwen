@@ -241,7 +241,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         // One dropdown look: the title bar's image choice, the tree's workflow name and the toolbar's stretch all draw the small chevron, never the
         // engine's filled triangle.
         texts.Count(static t => t.Text == "⌄").ShouldBeGreaterThanOrEqualTo(3, "the image choice, the workflow name and the stretch each draw the chevron");
-        texts.ShouldNotContain(static t => t.Text is "▼" or "▾" or "▲" or "▴", "no filled triangle caret");
+        texts.Any(static t => t.Text == "▼" || t.Text == "▾" || t.Text == "▲" || t.Text == "▴").ShouldBeFalse("no filled triangle caret");
         var name = texts.Where(t => t.Text == e2e.Actions.WorkflowTitle && t.Bounds.Y < firstStep.Y && t.Bounds.X < firstStep.X + firstStep.Width)
             .OrderBy(static t => t.Bounds.Y).First().Bounds;
         var add = texts.Single(t => t.Text == "+ Step ›").Bounds;
