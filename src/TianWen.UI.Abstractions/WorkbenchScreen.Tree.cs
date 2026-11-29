@@ -98,20 +98,16 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var palette = GuiTheme.Palette;
         var running = actions.Jobs.IsRunning;
-        var offer = actions.RunToHereOffer();
         var title = actions.SelectedStepTitle;
         var runLabel = title is null ? "▶ Run" : $"▶ Run to “{ShortTitle(title)}”";
-        // The accent is the colour of an action that can be taken: a run that cannot go is a plain, dimmed button that says why.
-        var canRun = !running && offer.CanRun;
-        var run = Layout.Builder.Button(runLabel, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme,
-            tooltip: running ? "A run is going: the next one can start when it ends" : offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label).WAuto();
+        var run = RunButton(actions, runLabel, title);
         var stop = Layout.Builder.Button("■ Stop", Layout.ButtonKind.Subtle, actions.CancelRun, GuiTheme.Theme,
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
         // What a run to the selected step does, beside the buttons: ellipsised in a narrow window with the whole sentence on hover.
         var plan = actions.PlanWords();
         var parts = new List<Layout.Node>
         {
-            canRun ? run : run.Disabled(running ? "A run is going" : offer.Label),
+            run,
             running ? stop : stop.Disabled("No run is going"),
             Hover(Layout.Builder.Text(plan, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), plan),
             ViewChoice(actions),
@@ -123,6 +119,21 @@ public sealed partial class WorkbenchScreen<TSurface>
             StretchChoice(),
         };
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
+    }
+
+    /// <summary>Whether a Run to the selected step can start now: no run is going and the step can be run. Every Run button follows it.</summary>
+    internal static bool RunOffersGo(WorkbenchActions actions) => !actions.Jobs.IsRunning && actions.RunToHereOffer().CanRun;
+
+    // The one Run button (toolbar and empty-canvas card): accent while it can go, a plain disabled button with the reason on hover while not.
+    private static Layout.Node RunButton(WorkbenchActions actions, string label, string? title)
+    {
+        var offer = actions.RunToHereOffer();
+        var running = actions.Jobs.IsRunning;
+        var canRun = RunOffersGo(actions);
+        var tooltip = running ? "A run is going: the next one can start when it ends"
+            : offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label;
+        var run = Layout.Builder.Button(label, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: tooltip).WAuto();
+        return canRun ? run : run.Disabled(tooltip);
     }
 
     // Output, Input and Before and after as one choice. Output is always there (a step that made none says so on the canvas); the input
@@ -562,16 +573,14 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var palette = GuiTheme.Palette;
         var title = actions.SelectedStepTitle ?? "This step";
-        var offer = actions.RunToHereOffer();
-        var canRun = offer.CanRun && !actions.Jobs.IsRunning;
-        // The accent button as the mockup draws it (owner's call, 2026-11-28), the second accent of the view.
-        var run = Layout.Builder.Button($"▶ Run to “{ShortTitle(title)}”", Layout.ButtonKind.Accent, actions.RunToHere,
-            GuiTheme.Theme, tooltip: offer.CanRun ? $"Make {title}, taking each step before it from the store where it is kept" : offer.Label).WAuto();
+        // The accent button as the mockup draws it (owner's call, 2026-11-28), the second accent of the view; the same button as the
+        // toolbar's, so both share one enabled state.
+        var run = RunButton(actions, $"▶ Run to “{ShortTitle(title)}”", title);
         var card = Layout.Builder.VStack(
                 Layout.Builder.Text($"{ShortTitle(title)} has no output yet", BaseFontSize * 1.15f, palette.BodyText, TextAlign.Center, trim: TextTrim.End)
                     .WStar().WithTooltip($"{title} has no output yet"),
                 Words(actions.EmptyStateWords(), palette.DimText, FlowRoom.Preview),
-                Layout.Builder.HStack(canRun ? run : run.Disabled(actions.Jobs.IsRunning ? "A run is going" : offer.Label)).WStar())
+                Layout.Builder.HStack(run).WStar())
             .WithGap(Gap * 1.5f);
         // Centred on the canvas, in a column of its own width so the words wrap rather than run across a wide canvas.
         return Layout.Builder.VStack(
