@@ -209,6 +209,9 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
     /// <summary>The files as the detection described them (kind, why, grade), in the order of <c>Files</c>; what the panel's file list shows.</summary>
     public ImmutableArray<TianWen.Lib.Imaging.Workbench.DetectedFile> Details { get; init; } = [];
 
+    /// <summary>The group's detail line as the Import page words it, with the temperature: <c>10P/Tempel 2 · 60 s · IDAS LPS-D3 · gain 1600 · −5 °C</c>.</summary>
+    public string Detail { get; init; } = string.Empty;
+
     /// <summary>How many files the group holds.</summary>
     public int Count => Files.Length;
 }
@@ -216,7 +219,8 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
 /// <summary>What the project's capture folder holds, as the tree lists it.</summary>
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">Lights, Darks, Flats and Bias, in that order.</param>
-public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups);
+/// <param name="Target">The target of the main light group (the capture's OBJECT card), for the top bar; empty where the files name none.</param>
+public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "");
 
 /// <summary>A workflow switch waiting for the person's answer.</summary>
 /// <param name="Id">The workflow to switch to.</param>

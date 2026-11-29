@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using DIR.Lib;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -128,6 +129,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         CanvasRect = ArrangedFills.RectOf(arranged, CanvasKey);
 
+        var drewPicture = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
             if (state.View is null)
@@ -161,7 +163,11 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 // The texture upload a document swap asks for happens inside Render's PrepareFrame, before anything samples the
                 // channel views.
                 _viewer.Render(source, viewerState);
+                drewPicture = true;
             }
+
+            // The caption and the zoom over the canvas, drawn by the workbench after the viewer so each is said once.
+            RenderLayout(CanvasOverlay(actions, viewerState, drewPicture), CanvasRect);
         }
 
         RenderMenu(_imageMenu, ImageChoiceHit, arranged, width, height);
@@ -176,18 +182,100 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         RenderKindMenu(arranged, width, height);
     }
 
+    // Top left what the canvas shows ("Output of Remove stars (stale)", "Light · 60 s · −5 °C · good"), top right the zoom ("Fit · 22 %"); on a
+    // before/after split a tag at each side says which half is which. Each text sits on a small tag of its own, as the mockup's tags do, and
+    // an empty text draws nothing: no band across the canvas, so the picture is never veiled.
+    private Layout.Node CanvasOverlay(WorkbenchActions actions, ViewerState viewerState, bool drewPicture)
+    {
+        var caption = CanvasCaption(actions);
+        var zoom = drewPicture ? ZoomWords(viewerState) : string.Empty;
+        var rows = new List<Layout.Node>();
+        if (caption.Length > 0 || zoom.Length > 0)
+        {
+            // Each tag hugs its text and ends in an ellipsis (whole text on hover) only when the row is short, so a long caption never
+            // runs under the zoom tag; the engine measures the text, nothing here guesses a width.
+            rows.Add(Layout.Builder.HStack(
+                    caption.Length > 0 ? CanvasTag(caption) : Layout.Builder.Spacer().WAuto(),
+                    Layout.Builder.Spacer().WStar(),
+                    zoom.Length > 0 ? CanvasTag(zoom) : Layout.Builder.Spacer().WAuto())
+                .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, Gap / 2).WStar());
+        }
+
+        // The free height goes above the split's tags, so they sit at the foot of the canvas as the mockup's do (bottom: 72px, which is
+        // its 56px pixel strip plus a margin; the strip is below this canvas here). With no split it ends the column.
+        rows.Add(Layout.Builder.Spacer().HStar());
+        if (drewPicture && actions.SelectedStepCaption is { } step && actions.EffectiveView() is WorkbenchViewKind.Comparison)
+        {
+            var before = $"Input · {step.Input ?? "original"}";
+            var after = $"Output · {step.Title}";
+            // Two tags wider than the canvas share it, each ending in an ellipsis with its whole text on hover.
+            rows.Add(Layout.Builder.HStack(CanvasTag(before), Layout.Builder.Spacer().WStar(), CanvasTag(after))
+                .WithGap(Gap).Pad(Gap * 2f, Gap * 2f).WStar());
+        }
+
+        return Layout.Builder.VStack([.. rows]).WStar().HStar();
+    }
+
+    // A small translucent tag behind one text of the canvas; a long text ends in an ellipsis with the whole text on hover.
+    private Layout.Node CanvasTag(string text)
+    {
+        var palette = GuiTheme.Palette;
+        return Layout.Builder.HStack(Layout.Builder.Text(text, BaseFontSize * 0.9f, palette.BodyText, trim: TextTrim.End).WStarUpToContent())
+            .CrossCenter().Pad(Gap, Gap / 2).Bg(palette.HeaderBg.WithAlpha(217)).Radius(4f)
+            .WStarUpToContent().WithTooltip(text);
+    }
+
+    internal string CanvasCaption(WorkbenchActions actions)
+    {
+        if (actions.PreviewedFile is { } file)
+        {
+            // "Light · 60 s · −5 °C · maybe cloud": a field the file does not state is left out.
+            var grade = file.Kind == FrameType.Light && file.Grade is not null ? GradeCell(file, false).Words : null;
+            return string.Join(" · ", new[]
+            {
+                file.Kind.ToString(),
+                file.ExposureSeconds > 0 ? CaptureWords.Seconds(file.ExposureSeconds) : null,
+                float.IsNaN(file.SensorTemperatureC) ? null : CaptureWords.Temperature(file.SensorTemperatureC),
+                grade,
+            }.Where(static part => !string.IsNullOrEmpty(part)));
+        }
+
+        if (actions.SelectedStepCaption is not { } step)
+        {
+            return string.Empty;
+        }
+
+        return actions.ShowsEmptyState || actions.EffectiveView() is WorkbenchViewKind.Result
+            ? $"Output of {step.Title}{(step.Stale ? " (stale)" : string.Empty)}"
+            : actions.EffectiveView() is WorkbenchViewKind.Original
+                ? step.Input is { } input ? $"Input of {step.Title}: {input}" : $"Input of {step.Title}"
+                : $"{step.Title}: input and output";
+    }
+
+    // "Fit · 22 %" while the picture is fitted to the canvas, "100 %" once the person chose a zoom.
+    internal static string ZoomWords(ViewerState viewerState)
+    {
+        var percent = $"{Math.Round(viewerState.Zoom * 100f, MidpointRounding.AwayFromZero):0} %";
+        return viewerState.ZoomToFit ? $"Fit · {percent}" : percent;
+    }
+
     private Layout.Node Build(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
+        // The canvas column: the viewer's region over the 44 px run bar (and the open log above it); the pixel strip runs under all three columns.
+        var canvasColumn = Layout.Builder.VStack(
+                Layout.Builder.Fill(key: CanvasKey).WStar().HStar(),
+                RunBar(state, actions).WStar())
+            .WStar().HStar();
         var body = Layout.Builder.HStack(
                 Tree(state, actions).WFixed(TreeWidth).HStar(),
                 Panel(state, actions).WFixed(PanelWidth).HStar(),
-                Layout.Builder.Fill(key: CanvasKey).WStar().HStar())
+                canvasColumn)
             .WStar().HStar();
         var rows = new List<Layout.Node> { TopBar(state, actions).WStar().HFixed(TopBarHeight) };
         rows.Add(Toolbar(state, actions).WStar().HFixed(ToolbarHeight));
         rows.Add(body);
-        rows.Add(StatusStrip(state, actions).WStar());
+        rows.Add(PixelStrip(state, actions).WStar().HFixed(PixelStripHeight));
         return Layout.Builder.VStack([.. rows]).Stretch().Bg(palette.ContentBg);
     }
 
@@ -199,16 +287,24 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var parts = new List<Layout.Node>();
         var folder = view?.Folder ?? "No project open";
         var waits = actions.ChoiceWaits;
+        // The program's name, then the target and the folder dim beside it: "10P/Tempel 2 · C:\temp\tempel\workdir".
+        parts.Add(Layout.Builder.Text("TianWen Edit", BaseFontSize * 1.1f, palette.BodyText).WAuto());
         // A refused New project is said in words in this row, in the place of the folder, whole text on hover: no band of its own, so
         // nothing is reserved for it and nothing moves when it comes.
         if (state.NewProjectRefusal is { } refusal)
         {
             parts.Add(Layout.Builder.Text(refusal, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar().WithTooltip(refusal));
         }
+        else if (view is null)
+        {
+            // No project: nothing to say here (never a label cut down to a letter); the filler keeps the buttons at the right edge.
+            parts.Add(Layout.Builder.Fill().WStar().HStar());
+        }
         else
         {
-            parts.Add(Layout.Builder.Text(folder, BaseFontSize, view is null ? palette.DimText : palette.BodyText, trim: TextTrim.Start)
-                .WStar().HStar().WithTooltip(folder));
+            var where = actions.Target is { Length: > 0 } target ? $"{target} · {folder}" : folder;
+            parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
+                .WStar().HStar().WithTooltip(where));
         }
         if (view is { ImageName: { } name } && view.ImageNames.Length > 1)
         {
@@ -217,20 +313,16 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         else
         {
             _imageMenu.Close();
-            if (view is { ImageName: { } only })
-            {
-                // A long image name (a capture folder's) ends in an ellipsis with the whole name on hover; it never pushes the buttons off the bar.
-                parts.Add(Layout.Builder.Text(only, BaseFontSize, palette.BodyText, TextAlign.Far, trim: TextTrim.End)
-                    .WStar().HStar().WithTooltip(only));
-            }
+            // A single image has no choice to make and the mockup's bar names none: its name (a fixture's "m", a folder's) is never a
+            // stray label beside the buttons; the canvas and the panel carry it.
         }
 
         // While a run goes it writes the store, and while a press of Process this master lays out its chain that press opens its
         // own result, so no other project or image is read: the controls stay where they are, dimmed, and say why on hover
         // (WorkbenchActions.ChoiceWaits; WorkbenchActions refuses them too).
-        // With no project open these two are all there is to do, so they take the accent, the colour of an action.
-        var kind = view is null ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard;
-        var open = Layout.Builder.Button("Open project", kind, actions.ChooseProject, GuiTheme.Theme,
+        // Both are subtle, as the mockup draws them: the toolbar's Run is the one accent of the view.
+        var kind = Layout.ButtonKind.Subtle;
+        var open = Layout.Builder.Button("Open… ›", kind, actions.ChooseProject, GuiTheme.Theme,
             tooltip: waits ?? "Open a workbench project folder");
         var fresh = Layout.Builder.Button("New project", kind, actions.NewProject, GuiTheme.Theme,
             tooltip: waits ?? "Make a project from a folder of captured frames: it holds one step, the stack");
@@ -257,8 +349,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var tooltip = waits is not null
             ? $"{current}. {waits}"
             : $"{current}: image {at + 1} of {names.Length}. Press to choose another";
-        var box = Layout.Builder.DropdownBox(current, _imageMenu, GuiTheme.Theme, new HitResult.ButtonHit(ImageChoiceHit), tooltip: tooltip).WStar();
-        return waits is not null ? box.Disabled(waits) : box;
+        // The same box every other workbench menu draws (small chevron at the text's size), not the engine's filled-triangle caret.
+        return MenuBox(current, GuiTheme.Palette.BodyText, _imageMenu, ImageChoiceHit, tooltip, waits);
     }
 
     // The selected step (#2553 section 3): its name with an on/off, what it does, its state in words with what fixes it, its settings as
@@ -286,32 +378,24 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var on = Layout.Builder.Checkbox("On", step.State is not StepState.Off, actions.SetStepEnabled, onStyle, BaseFontSize,
                 new HitResult.ButtonHit(StepSwitchHit))
             .WithTooltip(waits ?? "Switch this step off; the steps after it take its input").WFixed(BaseFontSize * 4.5f);
-        // The switch stands under the title, not beside it: a beside-switch takes a share of a narrow panel and was cut by its edge.
-        rows.Add(Words(step.Label, palette.BodyText, FlowRoom.Panel, BaseFontSize * 1.15f));
-        rows.Add(waits is null ? on : on.Disabled(waits));
+        // The title ends in an ellipsis (the whole title on hover) in the room the switch leaves it, so the switch is always whole beside it
+        // and the panel's edge never cuts it (the mockup's place for it, owner's call 2026-11-28).
+        rows.Add(Layout.Builder.HStack(
+                Layout.Builder.Text(step.Title, BaseFontSize * 1.15f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(step.Title),
+                waits is null ? on : on.Disabled(waits))
+            .WithGap(Gap).CrossCenter().WStar());
         if (panel.Summary.Length > 0)
         {
             rows.Add(Words(panel.Summary, palette.DimText));
         }
 
-        var stateInk = step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : palette.BodyText;
+        // One mark set with the tree, and the state in the mockup's words with the runner's message folded in.
+        var stateInk = step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : step.State is StepState.Kept or StepState.Ran ? palette.Success : palette.DimText;
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Mark, BaseFontSize, stateInk).WAuto(),
-                Words(step.Words, stateInk).WStar())
-            .WithGap(4f).CrossCenter().WStar());
-        if (actions.FixWords(step) is { Length: > 0 } fix)
-        {
-            rows.Add(Words(fix, palette.DimText));
-        }
+                Words(step.StateLine, palette.BodyText).WStar())
+            .WithGap(4f).WStar().WithTooltip(step.Hover));
 
-        if (step.Message is { Length: > 0 } message)
-        {
-            rows.Add(Words(message, step.State is StepState.Refused or StepState.Blocked ? palette.Error : palette.DimText));
-        }
-
-        // One accent per view: the run is the toolbar's Run to <step> and the row's ▶, so the panel has no run button of its own.
-        AddJob(rows, actions);
-        AddMasters(rows, state, actions, panel);
         if (actions.ComparisonDeclined)
         {
             // What the canvas cannot say: the comparison was asked for and not kept.
@@ -319,7 +403,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 palette.DimText));
         }
 
-        rows.Add(Heading("Settings"));
         if (panel.SettingsRefusal is { } settingsRefusal)
         {
             rows.Add(Words(settingsRefusal, palette.Error));
@@ -328,6 +411,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var controls = actions.SettingControls();
         if (controls.IsEmpty && panel.SettingsRefusal is null)
         {
+            // The mockup's sentence for a step with nothing to set (sel.plain), dim, with no heading.
             rows.Add(Words("This step has no settings to change.", palette.DimText));
         }
 
@@ -364,7 +448,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         // The command line is folded away: the line can be a path wide, and what a person came to do is in the settings.
         var open = state.CommandLineOpen;
-        rows.Add(Layout.Builder.Button(open ? "Command line ⌃" : "Command line ⌄", Layout.ButtonKind.Standard, actions.ToggleCommandLine, GuiTheme.Theme,
+        rows.Add(Layout.Builder.Button(open ? "Command line ⌃" : "Command line ⌄", Layout.ButtonKind.Subtle, actions.ToggleCommandLine, GuiTheme.Theme,
             tooltip: "The command that does this step from a terminal").WAuto());
         if (open)
         {
@@ -384,6 +468,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
         }
 
+        // The extras after the mockup's sections: the stack's masters.
+        AddMasters(rows, state, actions, panel);
         return Column(rows);
     }
 
@@ -492,31 +578,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
     }
 
-    // The job panel: the running step and how far it is (a bar, and the percentage in words, where the operation reports one), how
-    // the last run ended, and every line the run said, newest last, in a scroll of its own.
-    private void AddJob(List<Layout.Node> rows, WorkbenchActions actions)
-    {
-        var palette = GuiTheme.Palette;
-        var job = actions.Jobs.State;
-        if (!job.Running && job.Outcome is WorkbenchJobOutcome.None)
-        {
-            return;
-        }
-
-        rows.Add(Heading("Job"));
-        var failed = !job.Running && job.Outcome is WorkbenchJobOutcome.Stopped or WorkbenchJobOutcome.Failed;
-        rows.Add(Words(job.Words, failed ? palette.Error : palette.BodyText));
-        if (job.Running && job.Fraction is { } fraction)
-        {
-            var done = (float)Math.Clamp(fraction, 0d, 1d);
-            rows.Add(Layout.Builder.HStack(
-                    Layout.Builder.Fill().WStar(Math.Max(done, 0.001f)).HStar().Bg(palette.Accent),
-                    Layout.Builder.Fill().WStar(Math.Max(1f - done, 0.001f)).HStar().Bg(palette.RaisedBg))
-                .WStar().HFixed(BaseFontSize * 0.6f));
-        }
-
-    }
-
     // The stack step's masters, one row each as the runner answered them: the group's name (ellipsised inside its share of the row with
     // the whole name on hover) and Process this master, on one height and one middle. While a run goes, a read is in flight or a
     // press is still laying out its chain, every button is dimmed and says why on hover. A refusal of the last press is said beside.
@@ -572,10 +633,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
     // Where a flow of words stands: straight in the panel's column, or in the job's list of lines (narrower by its own padding
     // and scroll bar). Each has one width the engine arranges, read back by TookRooms.
-    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree }
+    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree, Footer }
 
     // The width, in surface units, the last arrange gave each kind of flow; infinite until a frame has arranged one.
-    private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
+    private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
 
     // The flows this build made, by reference, so the arranged tree tells which node is which flow.
     private readonly Dictionary<Layout.Node, FlowRoom> _flows = new(ReferenceEqualityComparer.Instance);
@@ -584,7 +645,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     // against, so the caller builds again with the arranged widths.
     private bool TookRooms(ImmutableArray<Layout.ArrangedNode<float>> arranged)
     {
-        Span<float> seen = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
+        Span<float> seen = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
         foreach (var node in arranged)
         {
             if (_flows.TryGetValue(node.Node, out var where))

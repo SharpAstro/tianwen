@@ -65,7 +65,14 @@ public sealed partial class WorkbenchActions
         {
             if (row.EditIndex < 0)
             {
-                rows.Add(new WorkbenchTreeRow(row, null, string.Empty, string.Empty, false, 0));
+                // The mockup draws steps only: a source (the comet track a step reads) and the result a split hands on (the stars) are
+                // not steps and are said by the step that takes or gives them. A project image with no step yet keeps its name row, so
+                // an empty workflow's tree still says what it would add steps to.
+                if (row.Kind == WorkflowRowKind.Image && project.Images.FirstOrDefault(each => each.Name == row.Image) is { From: null })
+                {
+                    rows.Add(new WorkbenchTreeRow(row, null, string.Empty, string.Empty, false, 0));
+                }
+
                 continue;
             }
 
@@ -87,7 +94,7 @@ public sealed partial class WorkbenchActions
                     StepStates.Words(step.State), selected, row.EditIndex + 1));
         }
 
-        return rows.MoveToImmutable();
+        return rows.ToImmutable();
     }
 
     /// <summary>How many steps of the whole project are made, and how many there are: "9 of 13 made".</summary>
@@ -209,7 +216,11 @@ public sealed partial class WorkbenchActions
                 WorkbenchFrameGroup Group(string name, params DetectedGroupKind[] kinds)
                 {
                     var files = Of(kinds);
-                    return new WorkbenchFrameGroup(name, [.. files.Select(static f => f.Place)]) { Details = files };
+                    return new WorkbenchFrameGroup(name, [.. files.Select(static f => f.Place)])
+                    {
+                        Details = files,
+                        Detail = DetailOf(detected, files, kinds),
+                    };
                 }
 
                 // The four a stack always takes are always listed; flat darks, files that need a look and files not stacked only
@@ -227,10 +238,25 @@ public sealed partial class WorkbenchActions
                     }
                 }
 
-                return new WorkbenchFrames(capture, groups.ToImmutable());
+                return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName);
             }, appToken, logger, "Read what the capture folder holds",
             onError: _ => state.Frames = new WorkbenchFrames(capture, []),
             onFinally: () => state.NeedsRedraw = true);
+    }
+
+    // The group's detail line as the Import page words it (the detection's own), with the sensor temperature the files share when they share one.
+    internal static string DetailOf(DetectedCapture detected, ImmutableArray<DetectedFile> files, DetectedGroupKind[] kinds)
+    {
+        // A panel that merges several groups (the lights) says each distinct detail once, so no group is described by another's line.
+        var detail = string.Join("; ", detected.Groups.Where(g => kinds.Contains(g.Kind) && g.Detail.Length > 0).Select(static g => g.Detail).Distinct());
+        var temperatures = files.Select(static f => f.SensorTemperatureC).Where(static t => float.IsFinite(t)).Distinct().Take(2).ToList();
+        if (temperatures.Count == 1 && !detail.Contains('°'))
+        {
+            var temperature = CaptureWords.Temperature(temperatures[0]);
+            detail = detail.Length == 0 ? temperature : $"{detail} · {temperature}";
+        }
+
+        return detail;
     }
 
     // Takes the frames answer once it is in, between frames.
@@ -447,13 +473,41 @@ public sealed partial class WorkbenchActions
         var runs = steps.Take(selected + 1).Where(static s => s.State is StepState.WillRun).Select(static s => s.Title).ToList();
         var kept = steps.Take(selected).Where(static s => s.State is StepState.Kept or StepState.Ran).Select(static s => s.Index + 1).ToArray();
         var text = runs.Count == 0
-            ? "Nothing needs to run: the step is kept, but it has no picture of its own."
+            ? "Kept: nothing to run."
             : $"Runs {JoinWords(runs)}.";
         return kept.Length == 0 ? text : $"{text} {(kept.Length == 1 ? "Step" : "Steps")} {Ranges(kept)} {(kept.Length == 1 ? "is" : "are")} kept.";
     }
 
     private static string JoinWords(List<string> titles)
         => titles.Count == 1 ? titles[0] : $"{string.Join(", ", titles.Take(titles.Count - 1))}, then {titles[^1]}";
+
+    /// <summary>The target of the capture the project was made from, for the top bar; empty while the capture is unread or names none.</summary>
+    public string Target => state.Frames?.Target ?? string.Empty;
+
+    /// <summary>The plan sentence beside the toolbar's buttons; empty where no step is selected.</summary>
+    public string PlanWords() => SelectedStepTitle is null ? string.Empty : EmptyStateWords();
+
+    /// <summary>The frame detail of the file the canvas shows from a frame group, or null.</summary>
+    public DetectedFile? PreviewedFile
+        => state.SelectedFrames is not null && state.PreviewFrame is { } path
+            ? SelectedFrameGroup?.Details.FirstOrDefault(d => string.Equals(d.FullPath, path, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+    /// <summary>The selected step's title and whether it is stale (changed since its last run) for the canvas caption; null where no step is selected.</summary>
+    public (string Title, bool Stale, string? Input)? SelectedStepCaption
+    {
+        get
+        {
+            if (state.SelectedFrames is not null || !TrySelected(out _, out var image, out var index))
+            {
+                return null;
+            }
+
+            var item = ItemFor(StepAnswer(image.Steps[index]));
+            var input = index > 0 ? ItemFor(StepAnswer(image.Steps[index - 1])).Title : null;
+            return (item.Title, item.Changed, input);
+        }
+    }
 
     /// <summary>The last run and where it is, for the status strip: its words, the fraction where the operation reports one, and the outcome.</summary>
     public (string Words, double? Fraction, bool Failed) LastRun()

@@ -143,7 +143,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     public override OperationDescription Description { get; } = new(
         Id, Version: 1, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
-        Summary = "Aligns and stacks a night's light frames with their calibration frames into one master for each group.",
+        Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,
         TakesFrameSet = true,
     };

@@ -19,7 +19,6 @@ public sealed partial class WorkbenchScreen<TSurface>
     private const float FooterHeight = 64f;
     private const float GroupsWidth = 300f;
     private const float PreviewWidth = 460f;
-    private const float RefusalHeight = 28f;
     private const float TreeRowHeight = 26f;
     private const float TreeIndent = 18f;
 
@@ -40,24 +39,35 @@ public sealed partial class WorkbenchScreen<TSurface>
         ("file", new("File", Layout.Sizing.Star(2f), TextAlign.Near), 190f),
         ("kind", new("Is", Layout.Sizing.Fixed(124f), TextAlign.Near), 124f),
         ("why", new("Because", Layout.Sizing.Star(3f), TextAlign.Near), 170f),
-        ("grade", new("Grade", Layout.Sizing.Fixed(110f), TextAlign.Near), 110f),
         ("exposure", new("Exposure", Layout.Sizing.Fixed(104f), TextAlign.Far), 104f),
-        ("filter", new("Filter", Layout.Sizing.Fixed(84f), TextAlign.Near), 84f),
+        ("filter", new("Filter", Layout.Sizing.Fixed(132f), TextAlign.Near), 132f),
         ("sensor", new("Sensor", Layout.Sizing.Fixed(88f), TextAlign.Far), 88f),
+        ("grade", new("Grade", Layout.Sizing.Fixed(130f), TextAlign.Near), 130f),
     ];
+
+    // The order the columns are given up in when the window is narrow (the mockup's order has Grade last, so this is not the table's).
+    private static readonly string[] FileColumnDropOrder = ["sensor", "filter", "exposure", "grade"];
 
     // The width of the window in design units, from the last Render: the columns that fit are shown, the rest are left to the hover of
     // the row's Because column, so a narrow window never cuts a title to an ellipsis.
     private float _designWidth = float.PositiveInfinity;
+
+    // The space between the file table's columns: wide enough that a right-aligned Exposure never touches the Filter title beside it.
+    private const float FileTableGap = Gap * 2f;
 
     private ImmutableArray<(string Key, Layout.TableColumn Column)> FileColumnsFor()
     {
         // The files' own area: the window less the groups column, the page's padding and the scroll bar.
         var room = _designWidth - GroupsWidth - (Gap * 5) - 16f;
         var keep = FileColumnSet.ToList();
-        while (keep.Count > 3 && keep.Sum(static c => c.Min) + ((keep.Count - 1) * Gap) > room)
+        foreach (var drop in FileColumnDropOrder)
         {
-            keep.RemoveAt(keep.Count - 1);
+            if (keep.Count <= 3 || keep.Sum(static c => c.Min) + ((keep.Count - 1) * FileTableGap) <= room)
+            {
+                break;
+            }
+
+            keep.RemoveAll(c => c.Key == drop);
         }
 
         return [.. keep.Select(static c => (c.Key, c.Column))];
@@ -69,18 +79,12 @@ public sealed partial class WorkbenchScreen<TSurface>
         var palette = GuiTheme.Palette;
         var import = state.Import;
         var onWorkflow = state.Stage == WorkbenchStage.Workflow;
-        var refusal = import?.Refusal;
-        var refusalText = Layout.Builder.Text(refusal ?? string.Empty, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar();
         return Layout.Builder.VStack(
                 Layout.Builder.HStack(
                         Layout.Builder.Text("TianWen Edit", BaseFontSize, palette.BodyText).WAuto(),
                         Layout.Builder.Text("New project", BaseFontSize * 0.9f, palette.DimText).WAuto())
                     .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(TopBarHeight),
-                Layout.Builder.VStack(
-                        Strip(import, onWorkflow).WStar().HFixed(StripHeight),
-                        Layout.Builder.HStack(refusal is not null ? refusalText.WithTooltip(refusal) : refusalText)
-                            .CrossCenter().Pad(Gap * 3, 0f).WStar().HFixed(RefusalHeight))
-                    .Bg(palette.PanelBg).WStar().HFixed(StripHeight + RefusalHeight),
+                Strip(import, onWorkflow).WStar().HFixed(StripHeight),
                 (onWorkflow ? WorkflowPage(import, actions) : ImportPage(import, actions)).WStar().HStar(),
                 (onWorkflow ? WorkflowFooter(import, actions) : ImportFooter(import, actions)).WStar().HFixed(FooterHeight))
             .Stretch().Bg(palette.ContentBg);
@@ -105,13 +109,17 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         var at = onWorkflow ? 2 : 1;
         var folder = import?.Folder ?? string.Empty;
+        // Page 1 repeats the folder at the right; page 2 has nothing there (the mockup), so the strip ends with the last step.
+        Layout.Node end = onWorkflow
+            ? Layout.Builder.Spacer().WStar().HStar()
+            : Layout.Builder.Text(folder, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar().HStar().WithTooltip(folder);
         return Layout.Builder.HStack(
                 Item(1, "What is in the folder", at),
                 Layout.Builder.Text("›", BaseFontSize, palette.DimText).WAuto(),
                 Item(2, "Choose a workflow", at),
                 Layout.Builder.Text("›", BaseFontSize, palette.DimText).WAuto(),
                 Item(3, "Workbench", at),
-                Layout.Builder.Text(folder, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar().HStar().WithTooltip(folder))
+                end)
             .WithGap(Gap * 3).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
 
@@ -139,14 +147,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         _ => "✓",
     };
 
-    private static RGBAColor32 MarkInk(DetectedGroupKind kind, bool selected)
+    // The mark keeps its colour on the selected row too: the row is tinted, never filled with a colour of its own (SelectableRow).
+    private static RGBAColor32 MarkInk(DetectedGroupKind kind)
     {
         var palette = GuiTheme.Palette;
-        if (selected)
-        {
-            return palette.SelectionText;
-        }
-
         return kind switch
         {
             DetectedGroupKind.NeedsALook => palette.Warn,
@@ -165,6 +169,50 @@ public sealed partial class WorkbenchScreen<TSurface>
         _ => string.Empty,
     };
 
+    // One sentence a file that needs a look is named in, from the detection's own facts: the kind it could be, and the dark it lacks.
+    internal static string NeedsALookReason(DetectedFile file)
+    {
+        var name = System.IO.Path.GetFileName(file.Place);
+        var parts = new List<string>();
+        if (file.Unsure)
+        {
+            parts.Add($"{name} has no IMAGETYP card and could be {Article(WorkbenchActions.KindLabel(file.Kind))}.");
+        }
+
+        if (file.Note is { } note)
+        {
+            parts.Add($"{name} is a light with {note}.");
+        }
+
+        return string.Join(' ', parts);
+    }
+
+    // The callout's text: files grouped by the reason they need a look, with a count, and a file named only where it is alone with its reason
+    // (the mockup's "One has no IMAGETYP card ..."), so 40 lights without a dark are one sentence and not forty. The per-file sentences are the hover.
+    internal static string NeedsALookSummary(IEnumerable<DetectedFile> files)
+    {
+        var sentences = new List<string>();
+        foreach (var byKind in files.Where(static f => f.Unsure).GroupBy(static f => WorkbenchActions.KindLabel(f.Kind)))
+        {
+            var count = byKind.Count();
+            sentences.Add(count == 1
+                ? $"{System.IO.Path.GetFileName(byKind.First().Place)} has no IMAGETYP card and could be {Article(byKind.Key)}."
+                : $"{count} files have no IMAGETYP card and could be {Article(byKind.Key)}.");
+        }
+
+        foreach (var byNote in files.Where(static f => f.Note is not null).GroupBy(static f => f.Note!))
+        {
+            var count = byNote.Count();
+            sentences.Add(count == 1
+                ? $"{System.IO.Path.GetFileName(byNote.First().Place)} is a light with {byNote.Key}."
+                : $"{count} lights have {byNote.Key}.");
+        }
+
+        return string.Join(' ', sentences);
+    }
+
+    private static string Article(string kind) => kind.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(kind[0])) ? "an " + kind.ToLowerInvariant() : "a " + kind.ToLowerInvariant();
+
     // The groups found, one row each (mark, name, detail, count), and what needs a look said once under them.
     private Layout.Node Groups(WorkbenchImport import, WorkbenchActions actions)
     {
@@ -178,15 +226,14 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             var group = capture.Groups[i];
             var selected = i == import.SelectedGroup;
-            var ink = selected ? palette.SelectionText : palette.BodyText;
-            var dim = selected ? palette.SelectionText : palette.DimText;
-            var fill = selected ? palette.Selection : palette.PanelBg;
+            var ink = palette.BodyText;
+            var dim = palette.DimText;
             var at = i;
             // Mark, name and count share one row (one middle); the detail is a line of its own under the name, always there.
             var detail = group.Detail.Length > 0 ? group.Detail : DetailOf(group);
-            rows.Add(Layout.Builder.VStack(
+            rows.Add(SelectableRow(Layout.Builder.VStack(
                     Layout.Builder.HStack(
-                            Layout.Builder.Text(MarkOf(group.Kind), BaseFontSize, MarkInk(group.Kind, selected), TextAlign.Center).WFixed(18f),
+                            Layout.Builder.Text(MarkOf(group.Kind), BaseFontSize, MarkInk(group.Kind), TextAlign.Center).WFixed(18f),
                             Layout.Builder.Text(group.Title, BaseFontSize, ink, trim: TextTrim.End).WStar(),
                             Layout.Builder.Text(group.Files.Length.ToString(CultureInfo.InvariantCulture), BaseFontSize, dim, TextAlign.Far).WAuto())
                         .WithGap(Gap).CrossCenter().WStar(),
@@ -194,8 +241,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                             Layout.Builder.Spacer().WFixed(18f),
                             Layout.Builder.Text(detail, BaseFontSize * 0.85f, dim, trim: TextTrim.End).WStar().WithTooltip(detail))
                         .WithGap(Gap).WStar())
-                .Pad(Gap, Gap / 2).Bg(fill).BgHover(GuiTheme.Hover(fill)).Radius(4f)
-                .WStar()
+                .Pad(Gap, Gap / 2).WStar(), selected, palette.PanelBg)
                 .WithTooltip(group.Heading)
                 .Clickable(new HitResult.ButtonHit($"Group:{i}"), _ => actions.SelectGroup(at), CursorKind.Pointer));
         }
@@ -208,23 +254,14 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (import.NeedsALook > 0)
         {
             var files = capture.Groups.First(static g => g.Kind == DetectedGroupKind.NeedsALook).Files;
-            var guessed = files.Count(static f => f.Unsure);
-            var noDark = files.Count(static f => f.Note is not null);
-            var parts = new List<string>();
-            if (guessed > 0)
-            {
-                parts.Add($"{guessed} {(guessed == 1 ? "has a kind" : "have a kind")} guessed from the pixels (marked ?).");
-            }
-
-            if (noDark > 0)
-            {
-                parts.Add($"{noDark} {(noDark == 1 ? "light matches" : "lights match")} no dark.");
-            }
+            var reasons = NeedsALookSummary(files);
+            var perFile = files.Select(NeedsALookReason).Where(static r => r.Length > 0).ToList();
+            var everyFile = string.Join('\n', perFile.Take(15)) + (perFile.Count > 15 ? $"\nand {perFile.Count - 15} more" : string.Empty);
 
             rows.Add(Layout.Builder.VStack(
                     Layout.Builder.Text($"⚠ {import.NeedsALook} {(import.NeedsALook == 1 ? "file needs" : "files need")} a look", BaseFontSize, palette.Warn).WStar(),
-                    Words(string.Join(' ', parts), palette.DimText, FlowRoom.Groups))
-                .WithGap(4f).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar());
+                    Words(reasons, palette.DimText, FlowRoom.Groups))
+                .WithGap(4f).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar().WithTooltip(everyFile.Length > 0 ? everyFile : reasons));
         }
 
         foreach (var note in capture.Notes)
@@ -245,15 +282,15 @@ public sealed partial class WorkbenchScreen<TSurface>
             return Layout.Builder.Text("This folder holds no frames.", BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center).WStar().HStar();
         }
 
+        // The mockup's heading row: the group's name, what sets it apart, and at the right the hint about how the kinds were found.
+        const string hint = "Detected from the FITS cards first, then the folder names, then the pixels";
         var heading = Layout.Builder.HStack(
                 Layout.Builder.Text(group.Title, BaseFontSize * 1.15f, palette.BodyText).WAuto(),
-                Layout.Builder.Text(group.Detail, BaseFontSize, palette.DimText, trim: TextTrim.End).WStar().WithTooltip(group.Detail))
+                Layout.Builder.Text(group.Detail, BaseFontSize, palette.DimText, trim: TextTrim.End).WStar(2f).WithTooltip(group.Detail),
+                Layout.Builder.Text(hint, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(hint))
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 2.5f, 0f).WStar().HFixed(TopBarHeight);
-        const string hint = "Detected from the FITS cards first, then the folder names, then the pixels";
-        var hintRow = Layout.Builder.HStack(Layout.Builder.Text(hint, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WStar().HStar().WithTooltip(hint))
-            .Pad(Gap * 2.5f, 0f).WStar().HFixed(BaseFontSize * 1.6f);
 
-        var style = new Layout.TableStyle(palette.PanelBg, palette.DimText, GuiTheme.Hover(palette.PanelBg), palette.Accent) { Gap = Gap };
+        var style = new Layout.TableStyle(palette.PanelBg, palette.DimText, GuiTheme.Hover(palette.PanelBg), palette.Accent) { Gap = FileTableGap };
         var rowHeight = GuiTheme.Metrics.ButtonHeight + Gap;
         var columns = FileColumnsFor();
         var span = columns.Select(static c => c.Column).ToArray();
@@ -265,9 +302,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         foreach (var file in group.Files)
         {
             seen.Add(file.Place);
-            var cells = FileCells(file, actions);
+            var cells = FileCells(file, group.Kind == DetectedGroupKind.NeedsALook, actions);
             rows.Add(Layout.Builder.TableRow(span, [.. columns.Select(c => cells[c.Key])], in style)
-                .WStar().HFixed(rowHeight).Bg(file.NeedsALook ? GuiTheme.Mix(palette.ContentBg, palette.Warn, 0.08f) : palette.ContentBg));
+                .WStar().HFixed(rowHeight).Bg(palette.ContentBg));
         }
 
         // A menu of a file this page no longer shows is forgotten, so the dictionary is as long as the table, not as the session.
@@ -278,13 +315,12 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         return Layout.Builder.VStack(
                 heading,
-                hintRow,
                 Layout.Builder.VStack([.. rows]).WithGap(1f).WStar().WithScroll(_fileScroll).HStar())
             .WStar().HStar().Bg(palette.ContentBg);
     }
 
     private static string Seconds(double seconds)
-        => seconds > 0 ? $"{seconds.ToString("0.###", CultureInfo.InvariantCulture)} s" : "—";
+        => seconds > 0 ? CaptureWords.Seconds(seconds) : "—";
 
     // The grade is the Lib's verdict in a word, never a share: good, or the cause that holds it down (LightGrading.Verdict). A frame
     // the Lib could not grade is said not to be graded.
@@ -298,30 +334,48 @@ public sealed partial class WorkbenchScreen<TSurface>
             }.OfType<string>())
             : grade.Share > 0f ? "good" : "not graded";
 
-    private Dictionary<string, Layout.Node> FileCells(DetectedFile file, WorkbenchActions actions)
+    // The Grade cell: a light no dark matches says so ("no dark at −2 °C" in its own group, "no dark" under Needs a look, where the Because
+    // cell carries the temperature), in the warn colour; else the Lib's verdict in a word.
+    internal static (string Words, bool Warn, bool Good) GradeCell(DetectedFile file, bool inNeedsALook)
+    {
+        if (file.Note is { } note)
+        {
+            return (inNeedsALook ? "no dark" : note, true, false);
+        }
+
+        var words = file.Grade is { } g ? GradeWords(g) : "—";
+        return (words, file.Grade is { Causes: not GradeCause.None }, file.Grade is { Causes: GradeCause.None, Share: > 0f });
+    }
+
+    // The Because cell: the Lib's reason; under Needs a look a light with no dark reads "IMAGETYP = Light, but no dark at −2 °C".
+    internal static string BecauseWords(DetectedFile file, bool inNeedsALook)
+        => inNeedsALook && file.Note is { } note ? $"{file.Why}, but {note}" : file.Why;
+
+    private Dictionary<string, Layout.Node> FileCells(DetectedFile file, bool inNeedsALook, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
         Layout.Node Cell(string text, RGBAColor32 ink, TextAlign align = TextAlign.Near, string? tooltip = null)
             => Layout.Builder.Text(text, BaseFontSize, ink, align, trim: align == TextAlign.Near ? TextTrim.End : TextTrim.Start).WithTooltip(tooltip ?? text);
 
-        var why = file.Note is { } note ? $"{file.Why} · {note}" : file.Why;
-        var grade = file.Grade is { } g ? GradeWords(g) : "—";
-        var gradeInk = file.Grade is { Causes: GradeCause.None, Share: > 0f } ? palette.Success : file.Grade is { Causes: not GradeCause.None } ? palette.Warn : palette.DimText;
+        var why = BecauseWords(file, inNeedsALook);
+        var (grade, gradeWarn, gradeGood) = GradeCell(file, inNeedsALook);
+        var gradeInk = gradeGood ? palette.Success : gradeWarn ? palette.Warn : palette.DimText;
         return new Dictionary<string, Layout.Node>
         {
-            ["file"] = Layout.Builder.Text(file.Place, BaseFontSize, palette.BodyText, trim: TextTrim.Start).WithTooltip(file.FullPath),
+            // The bare file name; the place (its folder inside the capture) is in the hover.
+            ["file"] = Layout.Builder.Text(System.IO.Path.GetFileName(file.Place), BaseFontSize, palette.BodyText, trim: TextTrim.Middle).WithTooltip(file.Place),
             ["kind"] = KindCell(file, actions.Reassign),
             ["why"] = Cell(why, palette.DimText),
             ["exposure"] = Cell(Seconds(file.ExposureSeconds), palette.BodyText, TextAlign.Far),
             ["filter"] = Cell(file.Filter.Length > 0 ? file.Filter : "—", palette.BodyText),
-            ["sensor"] = Cell(float.IsFinite(file.SensorTemperatureC) ? $"{file.SensorTemperatureC.ToString("0.#", CultureInfo.InvariantCulture)} °C" : "—", palette.BodyText, TextAlign.Far),
+            ["sensor"] = Cell(float.IsFinite(file.SensorTemperatureC) ? CaptureWords.Temperature(file.SensorTemperatureC) : "—", palette.BodyText, TextAlign.Far),
             ["grade"] = Cell(grade, gradeInk),
         };
     }
 
     // What the file is taken for, as a dropdown of the kinds a stack takes. The label is the Lib's answer (the kind the detection
     // now gives it, after any reassignment), and a guess carries a question mark, so colour is not the only mark of an unsure kind.
-    private Layout.Node KindCell(DetectedFile file, Action<string, TianWen.Lib.Imaging.FrameType?> reassign)
+    private Layout.Node KindCell(DetectedFile file, Action<string, TianWen.Lib.Imaging.FrameType?> reassign, bool compact = false)
     {
         var palette = GuiTheme.Palette;
         if (file.IsCometTrack)
@@ -346,7 +400,16 @@ public sealed partial class WorkbenchScreen<TSurface>
         var tooltip = file.Reassigned ? $"{file.Why}. Press to change it, or to take your answer back." : $"{file.Why}. Press to change it.";
         // The box is as tall as a control with the row's breathing room above and below, and ends in the small chevron at the text's
         // size (the engine's own box ends in a filled caret); a press toggles the menu as the engine's box does.
-        var box = MenuBox(label, file.NeedsALook ? palette.Warn : palette.BodyText, menu, KindHitPrefix + place, tooltip);
+        // The text stays the ink; only the box's border says look here (a guess or a light with no dark), and the label's "?" says it too.
+        if (compact)
+        {
+            // The workbench's file list: the kind as dim text, as the mockup draws it; a press opens the same menu.
+            return Layout.Builder.Text(label, BaseFontSize * 0.9f, file.NeedsALook ? palette.Warn : palette.DimText, trim: TextTrim.End)
+                .WithTooltip(tooltip).WStar().HStar()
+                .Clickable(new HitResult.ButtonHit(KindHitPrefix + place), _ => menu.Popover.Toggle(), CursorKind.Pointer);
+        }
+
+        var box = MenuBox(label, palette.BodyText, menu, KindHitPrefix + place, tooltip, border: file.NeedsALook ? palette.Warn : null);
         return Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), box, Layout.Builder.Spacer().HStar()).WStar().HStar();
     }
 
@@ -381,6 +444,11 @@ public sealed partial class WorkbenchScreen<TSurface>
             new RectF32(0, 0, width, height));
     }
 
+    // A refusal shows in the footer beside the buttons, in the room of the sentence it replaces, wrapped and never cut: it takes no
+    // band of its own, so the page does not move when one comes or goes (the mockup's strip has nothing under it).
+    private Layout.Node FooterNote(string? refusal, Layout.Node usual)
+        => refusal is null ? usual : Words(refusal, GuiTheme.Palette.Error, FlowRoom.Footer, BaseFontSize * 0.9f).WithTooltip(refusal);
+
     private Layout.Node ImportFooter(WorkbenchImport? import, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
@@ -399,7 +467,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var cancel = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
             tooltip: "Leave New project; the project this made is taken back").WAuto();
         return Layout.Builder.HStack(
-                Layout.Builder.Text(words, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Middle).WStar().HStar().WithTooltip(words),
+                FooterNote(import?.Refusal, Layout.Builder.Text(words, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Middle).WStar().HStar().WithTooltip(words)),
                 import is { Applying: true } ? cancel.Disabled("The workflow is being written") : cancel,
                 waits is not null ? next.Disabled(waits) : next)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
@@ -436,18 +504,31 @@ public sealed partial class WorkbenchScreen<TSurface>
             cards.Add(Layout.Builder.Text("DOES NOT FIT", BaseFontSize * 0.8f, palette.DimText).WStar().Pad(0f, Gap));
             foreach (var choice in rest)
             {
+                // The mockup draws these at opacity .55; a blended ink would fall under 4.5:1, so the card is dimmed by role instead:
+                // the title in the dim ink too, no hover and no pointer (the card cannot be chosen).
                 cards.Add(Layout.Builder.VStack(
-                        Layout.Builder.Text(choice.Answer.Template.Title, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar()
+                        Layout.Builder.Text(choice.Answer.Template.Title, BaseFontSize, palette.DimText, trim: TextTrim.End).WStar()
                             .WithTooltip(choice.Answer.Template.Title),
                         Words(choice.Answer.Fit.Why, palette.DimText, FlowRoom.Cards))
                     .WithGap(4f).Pad(Gap * 1.5f).Bg(palette.PanelBg).Radius(6f).WStar());
             }
         }
 
+        cards.Add(EmptyWorkflowButton(import, actions));
+
         return Layout.Builder.HStack(
                 Layout.Builder.VStack([.. cards]).WithGap(Gap * 1.25f).Pad(Gap * 3, Gap * 2.5f).WithScroll(_workflowScroll).WStar().HStar(),
                 Preview(import).WFixed(PreviewWidth).HStar())
             .WStar().HStar();
+    }
+
+    // "Start from an empty workflow": a standard button under the Does-not-fit list, left-aligned (the mockup's align-self:flex-start).
+    private Layout.Node EmptyWorkflowButton(WorkbenchImport import, WorkbenchActions actions)
+    {
+        var empty = Layout.Builder.Button("Start from an empty workflow", Layout.ButtonKind.Standard, () => actions.UseWorkflow(BuiltInWorkflows.Empty),
+            GuiTheme.Theme, tooltip: "Make the project with no steps; add them in the workbench").WAuto();
+        return Layout.Builder.HStack(import.Applying ? empty.Disabled("The workflow is being written") : empty, Layout.Builder.Spacer().WStar())
+            .WStar().Pad(0f, Gap);
     }
 
     // A workflow that fits: its name, how many steps, and why in one line. A press selects it, a double-click uses it.
@@ -486,38 +567,19 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             var title = chosen.Answer.Template.Title;
             rows.Add(Layout.Builder.Text(title, BaseFontSize * 1.15f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(title));
-            rows.Add(Words(chosen.Answer.Template.Summary, palette.DimText, FlowRoom.Preview));
             var steps = chosen.Tree.Where(static row => row.Kind is not (WorkflowRowKind.Source or WorkflowRowKind.Image)).ToList();
             if (steps.Count == 0)
             {
                 rows.Add(Words("No steps: add them in the workbench.", palette.DimText, FlowRoom.Preview));
             }
 
-            string? previousImage = null;
             foreach (var row in steps)
             {
-                // A branch of a split starts under a caption saying which it is ("on stars"), so two branches that both run a Gradient are told
-                // apart. The caption is drawn here from the row's image; the Lib's rows are the steps alone.
-                if (row.Depth > 0 && row.EditIndex == 0 && row.Image != previousImage)
-                {
-                    var branch = "on " + row.Image[(row.Image.LastIndexOf('-') + 1)..];
-                    rows.Add(Layout.Builder.HStack(
-                            Layout.Builder.Spacer().WFixed(row.Depth * TreeIndent).HStar(),
-                            Layout.Builder.Text(branch, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WStar())
-                        .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(row.Image));
-                }
-
-                previousImage = row.Image;
-                var note = row.Kind switch
-                {
-                    WorkflowRowKind.Split => row.Detail.Length > 0 ? row.Detail + " · splits" : "splits",
-                    WorkflowRowKind.Join => row.Detail.Length > 0 ? row.Detail + " · joins" : "joins",
-                    _ => row.Detail,
-                };
+                var note = row.Note;
                 var full = note.Length > 0 ? $"{row.Label}: {note}" : row.Label;
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Spacer().WFixed(row.Depth * TreeIndent).HStar(),
-                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Split ? "◆" : row.Kind == WorkflowRowKind.Join ? "◇" : "•", BaseFontSize, palette.DimText).WFixed(14f),
+                        Layout.Builder.Text(row.Kind == WorkflowRowKind.Branch ? WorkflowMarks.Branch : row.Kind == WorkflowRowKind.Split ? WorkflowMarks.Split : row.Kind == WorkflowRowKind.Join ? WorkflowMarks.Join : WorkflowMarks.Step, BaseFontSize, palette.DimText).WFixed(14f),
                         Layout.Builder.Text(row.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar(2f),
                         Layout.Builder.Text(note, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar())
                     .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(full));
@@ -541,13 +603,23 @@ public sealed partial class WorkbenchScreen<TSurface>
         var use = Layout.Builder.Button("Use selected workflow ›", Layout.ButtonKind.Accent, () => actions.UseWorkflow(), GuiTheme.Theme,
             tooltip: waits ?? "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
         const string hint = "Or double-click a workflow, or press Enter";
-        var empty = Layout.Builder.Button("Start from an empty workflow", Layout.ButtonKind.Standard, () => actions.UseWorkflow(BuiltInWorkflows.Empty),
-            GuiTheme.Theme, tooltip: "Make the project with no steps; add them in the workbench").WAuto();
         return Layout.Builder.HStack(
                 applying ? back.Disabled(waits!) : back,
-                Layout.Builder.Text(hint, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().HStar().WithTooltip(hint),
-                applying ? empty.Disabled("The workflow is being written") : empty,
+                FooterNote(import?.Refusal, Layout.Builder.Text(hint, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().HStar().WithTooltip(hint)),
                 waits is not null ? use.Disabled(waits) : use)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
+}
+
+/// <summary>
+/// The workflow preview marks. The mockup draws a fork U+2442 for a split and U+2443 for a join, but DejaVu Sans (the bundled face) lacks
+/// the Optical Character Recognition block and would draw them blank, so the nearest forks it has stand in: curly logical and U+22CF (one
+/// stem branching in two) and curly logical or U+22CE (two joining into one). A bullet marks a step.
+/// </summary>
+internal static class WorkflowMarks
+{
+    public const string Branch = "\u21b3";
+    public const string Split = "\u22cf";
+    public const string Join = "\u22ce";
+    public const string Step = "\u2022";
 }

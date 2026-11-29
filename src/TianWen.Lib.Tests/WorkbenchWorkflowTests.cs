@@ -4,12 +4,14 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using DIR.Lib;
 using NSubstitute;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.BackgroundExtraction;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Workbench;
+using TianWen.UI.Abstractions;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -27,13 +29,15 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     public void Dispose() => _folders.Dispose();
 
     private static WorkflowFacts Facts(string folder = "night", int lights = 40, bool? colour = true, string[]? filters = null, string? track = null)
-        => new(folder, lights, colour, [.. filters ?? ["IDAS LPS-D3"]], track, "10P_60s", "10P/Tempel 2");
+        => new(folder, lights, colour, [.. filters ?? ["IDAS LPS-D3"]], track, "10P_60s", "10P/Tempel 2", "RGGB");
 
     private static OperationCatalog Catalog() => new(
     [
         new StackOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
+        new CropOperation(),
+        new DeblurOperation(),
         new GradientOperation(Substitute.For<IBackgroundExtractor>(), Substitute.For<IGradientCorrector>()),
         new RemoveStarsOperation(),
         new DenoiseOperation(),
@@ -57,9 +61,58 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var answer = Of(Facts(track: "c/track.json"), BuiltInWorkflows.CometColour);
 
         answer.Fit.Fits.ShouldBeTrue();
-        answer.Fit.Why.ShouldContain("colour camera");
-        answer.Fit.Why.ShouldContain("one filter (IDAS LPS-D3)");
-        answer.Fit.Why.ShouldContain("track.json");
+        answer.Fit.Why.ShouldStartWith("Fits: a one-shot colour camera (RGGB), one filter (IDAS LPS-D3), and a comet named in the headers (OBJECT = 10P/Tempel 2) with its track (track.json).");
+        answer.Fit.Why.ShouldContain("Stacks on the comet");
+    }
+
+    [Fact]
+    public void TheCfaIsLeftOutOfTheSentenceWhereTheFilesGiveNone()
+    {
+        var facts = Facts(track: "c/track.json") with { Cfa = "" };
+
+        Of(facts, BuiltInWorkflows.CometColour).Fit.Why.ShouldStartWith("Fits: a one-shot colour camera, one filter (IDAS LPS-D3), and a comet");
+        Of(facts, BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldBe("Fits: a one-shot colour camera, one filter (IDAS LPS-D3). Treats the comet as any object, so it smears.");
+    }
+
+    [Fact]
+    public void TheDeepSkyAndQuickLookCardsSayWhatTheyFitInTheMockupsWords()
+    {
+        Of(Facts(), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldBe("Fits: a one-shot colour camera (RGGB), one filter (IDAS LPS-D3).", "no comet, so nothing about smearing");
+        Of(Facts(track: "t.json"), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");
+        Of(Facts(lights: 40), BuiltInWorkflows.QuickLook).Fit.Why.ShouldBe("Fits anything: stack and crop 40 lights into a preview. No AI steps.");
+        Of(Facts(lights: 1), BuiltInWorkflows.QuickLook).Fit.Why.ShouldContain("1 light into");
+    }
+
+    [Fact]
+    public void TheMonoCardsSayWhatTheyNeedAndWhatTheFramesAre()
+    {
+        var colour = Facts();
+
+        Of(colour, BuiltInWorkflows.MonoLrgb).Fit.Why.ShouldBe("Needs a mono camera and L, R, G, B filters; these frames are colour.");
+        Of(colour, BuiltInWorkflows.Narrowband).Fit.Why.ShouldBe("Needs a mono camera and Ha, OIII, SII filters; these frames are colour.");
+        Of(Facts(colour: false), BuiltInWorkflows.Narrowband).Fit.Why.ShouldBe("Needs Ha, OIII, SII frames; these are through one filter (IDAS LPS-D3).");
+        Of(Facts(colour: false, filters: []), BuiltInWorkflows.MonoLrgb).Fit.Why.ShouldBe("Needs L, R, G, B frames; no filter is named in these frames.");
+    }
+
+    [Fact]
+    public void EveryCardThatFitsLeadsWithFitsAsTheMockupsCardsDo()
+    {
+        Of(Facts(colour: false, filters: ["L", "R", "G", "B"]), BuiltInWorkflows.MonoLrgb).Fit.Why
+            .ShouldBe("Fits: a mono camera, 4 filters (L, R, G, B).");
+        Of(Facts(colour: false, filters: ["Ha", "OIII"]), BuiltInWorkflows.Narrowband).Fit.Why
+            .ShouldBe("Fits: a mono camera, 2 filters (Ha, OIII).");
+        Of(Facts(), BuiltInWorkflows.Empty).Fit.Why.ShouldBe("Fits any folder: no steps, to add them one by one.");
+        BuiltInWorkflows.Answer(Facts()).Where(static each => each.Fit.Fits)
+            .ShouldAllBe(each => each.Fit.Why.StartsWith("Fits", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FromACaptureTheFactsCarryTheCfaOfTheLights()
+    {
+        var light = new DetectedFile("a.fits", "a.fits", FrameType.Light, FrameType.Light, "", false, false, 60, "IDAS", -10f, 100, "cam", Colour: true, Cfa: "GBRG");
+        var capture = new DetectedCapture("f", [new DetectedGroup(DetectedGroupKind.Lights, "Lights", "10P · 60 s", [light], "10P_60s")], []);
+
+        WorkflowFacts.From(capture).Cfa.ShouldBe("GBRG");
     }
 
     [Fact]
@@ -68,7 +121,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var fit = Of(Facts(track: null), BuiltInWorkflows.CometColour).Fit;
 
         fit.Fits.ShouldBeFalse();
-        fit.Why.ShouldContain("no comet track");
+        fit.Why.ShouldBe("Needs a comet track in the folder; tianwen comet track writes one.");
     }
 
     [Fact]
@@ -196,7 +249,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         project.Images.Select(static image => image.Name).ShouldBe(["night-stack", "night-starless", "night-stars", "night"]);
         project.Images[0].Edits.Select(static edit => edit.Operation).ShouldBe([StackOperation.Id]);
         project.Images[1].Edits.Select(static edit => edit.Operation).ShouldBe(
-            [WhiteBalanceOperation.Id, GradientOperation.Id, RemoveStarsOperation.Id, DenoiseOperation.Id]);
+            [CropOperation.Id, GradientOperation.Id, WhiteBalanceOperation.Id, DeblurOperation.Id, RemoveStarsOperation.Id, DenoiseOperation.Id]);
         project.Images[1].Result.ShouldBe("10P_60s");
         project.WorkflowOrigin.Length.ShouldBe(project.Images.Sum(static image => image.Edits.Length));
         File.ReadAllText(kept).ShouldBe("made");
@@ -231,12 +284,12 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             Edits =
             [
                 starless.Edits[0] with { Settings = new JsonObject { ["whiteBalance"] = new JsonArray(1, 1, 1) } },
-                .. starless.Edits.Skip(1).Take(2),
+                .. starless.Edits.Skip(1).Take(4),
             ],
         };
         var edited = project with { Images = [project.Images[0], changed, .. project.Images.Skip(2)] };
         await WorkbenchProjectFile.WriteAsync(workdir, edited, ct);
-        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night-stars", 0, ScnrOperation.Id, cancellationToken: ct);
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night-stars", -1, ScnrOperation.Id, cancellationToken: ct);
         added.Refusal.ShouldBeNull();
 
         (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(3);
@@ -325,17 +378,17 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var workdir = WorkbenchProjects.WorkdirOf(frames);
         await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
 
-        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night-look", 0, GradientOperation.Id, cancellationToken: ct);
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", 0, GradientOperation.Id, cancellationToken: ct);
 
-        added.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night-look").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([WhiteBalanceOperation.Id, GradientOperation.Id]);
-        var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night-look", -1, DenoiseOperation.Id, cancellationToken: ct);
-        first.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night-look").Edits[0].Operation.ShouldBe(DenoiseOperation.Id);
+        added.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
+            .ShouldBe([StackOperation.Id, GradientOperation.Id, CropOperation.Id]);
+        var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", -1, DenoiseOperation.Id, cancellationToken: ct);
+        first.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits[0].Operation.ShouldBe(DenoiseOperation.Id);
 
-        var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night-look", 0, ct);
+        var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night", 0, ct);
 
-        removed.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night-look").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([WhiteBalanceOperation.Id, GradientOperation.Id]);
+        removed.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
+            .ShouldBe([StackOperation.Id, GradientOperation.Id, CropOperation.Id]);
     }
 
     [Fact]
@@ -355,7 +408,84 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, "night", 4, ct)).Refusal.ShouldNotBeNull().ShouldContain("no step 4");
 
         // The star removal's result is the start of the stars image: it is removed after that image is.
-        (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, "night-starless", 2, ct)).Refusal.ShouldNotBeNull().ShouldContain("remove night-stars first");
+        (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, "night-starless", 4, ct)).Refusal.ShouldNotBeNull().ShouldContain("remove night-stars first");
+    }
+
+    private static string[] StepTitlesOf(string id, WorkflowFacts facts)
+    {
+        var project = new WorkbenchProject { Images = BuiltInWorkflows.Find(id)!.Build(facts) };
+        return [.. WorkbenchWorkflows.Tree(project, Catalog()).Where(static row => row.Kind is not (WorkflowRowKind.Source or WorkflowRowKind.Image or WorkflowRowKind.Branch)).Select(static row => row.Label)];
+    }
+
+    [Fact]
+    public void TheDeepSkyTemplateIsTheMockupsOrderLessTheCalibrationThatWaitsOnTheCalibrateOperation()
+    {
+        StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).ShouldBe(
+            ["Stack", "Crop", "Gradient", "White balance (SPCC)", "Deblur", "Remove stars", "Denoise", "Add stars"]);
+    }
+
+    [Fact]
+    public void TheQuickLookTemplateIsStackThenCropWithNoAiStepAndNoSecondImage()
+    {
+        var images = BuiltInWorkflows.Find(BuiltInWorkflows.QuickLook)!.Build(Facts("night"));
+
+        images.Length.ShouldBe(1);
+        images[0].Edits.Select(static edit => edit.Operation).ShouldBe([StackOperation.Id, CropOperation.Id]);
+        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).ShouldBe(["Stack", "Crop"]);
+    }
+
+    [Fact]
+    public void TheCometTemplateCropsDeblursAndSplitsTheStarPlateAndCropsAndRemovesStarsOnTheComet()
+    {
+        var images = BuiltInWorkflows.Find(BuiltInWorkflows.CometColour)!.Build(Facts("night", track: "c/track.json"));
+
+        images.Single(static image => image.Name == "night-stars").Edits.Select(static edit => edit.Operation).ShouldBe(
+            [CropOperation.Id, GradientOperation.Id, DeblurOperation.Id, RemoveStarsOperation.Id, DenoiseOperation.Id]);
+        images.Single(static image => image.Name == "night-comet").Edits.Select(static edit => edit.Operation).ShouldBe(
+            [CropOperation.Id, RemoveStarsOperation.Id]);
+        images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation).ShouldBe(
+            [AddStarsOperation.Id], "the Blend of the comet onto the stars waits on #2568");
+        images.SelectMany(static image => image.Edits).Select(static edit => edit.Operation).ShouldNotContain(ScnrOperation.Id);
+    }
+
+    [Fact]
+    public void TheStepCountsFollowFromTheTemplates()
+    {
+        StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).Length.ShouldBe(8);
+        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(2);
+        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(9);
+    }
+
+    [Fact]
+    public void TheRowsNoteWhatAStepMakes()
+    {
+        var deep = new WorkbenchProject { Images = BuiltInWorkflows.Find(BuiltInWorkflows.DeepSkyColour)!.Build(Facts("night")) };
+        var notes = WorkbenchWorkflows.Tree(deep, Catalog()).Where(static row => row.EditIndex >= 0).Select(static row => (row.Label, row.Note)).ToArray();
+
+        notes.ShouldBe(
+        [
+            ("Stack", "master \"night\""), ("Crop", ""), ("Gradient", ""), ("White balance (SPCC)", ""), ("Deblur", ""),
+            ("Remove stars", "splits"), ("Denoise", "starless"), ("Add stars", "joins"),
+        ]);
+
+        var comet = new WorkbenchProject { Images = BuiltInWorkflows.Find(BuiltInWorkflows.CometColour)!.Build(Facts("night", track: "c/track.json")) };
+        var cometNotes = WorkbenchWorkflows.Tree(comet, Catalog()).Where(static row => row.EditIndex >= 0).Select(static row => (row.Image, row.Label, row.Note)).ToArray();
+        cometNotes.ShouldContain(("night-comet-stack", "Comet stack", "comet master"));
+        cometNotes.ShouldContain(("night-comet", "Remove stars", "starless comet"));
+        cometNotes.ShouldContain(("night-stars", "Remove stars", "splits"));
+        cometNotes.ShouldContain(("night-stars", "Denoise", "starless"));
+        cometNotes.Count(static row => row.Note == "joins").ShouldBe(1);
+    }
+
+    [Fact]
+    public void ThePreviewMarksAreInTheBundledFace()
+    {
+        var face = new FontFallbackResolver(AppFace.Text, []);
+
+        foreach (var mark in new[] { WorkflowMarks.Split, WorkflowMarks.Join, WorkflowMarks.Step, "\u2018", "\u2019", "\u201C", "\u201D" })
+        {
+            face.TryResolveFont(new System.Text.Rune(mark[0])).ShouldNotBeNull($"U+{(int)mark[0]:X4} would draw blank");
+        }
     }
 
     [Fact]
@@ -369,17 +499,48 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         [
             (WorkflowRowKind.Source, 0, "comet-track", -1),
             (WorkflowRowKind.Split, 0, "night-comet-stack", 0),
-            (WorkflowRowKind.Step, 1, "night-comet", 0),
-            (WorkflowRowKind.Step, 1, "night-comet", 1),
             (WorkflowRowKind.Step, 1, "night-stars", 0),
             (WorkflowRowKind.Step, 1, "night-stars", 1),
             (WorkflowRowKind.Step, 1, "night-stars", 2),
-            (WorkflowRowKind.Join, 0, "night", 0),
+            (WorkflowRowKind.Split, 1, "night-stars", 3),
+            (WorkflowRowKind.Image, 2, "night-stars-stars", -1),
+            (WorkflowRowKind.Step, 2, "night-stars", 4),
+            (WorkflowRowKind.Join, 1, "night", 0),
+            (WorkflowRowKind.Step, 1, "night-comet", 0),
+            (WorkflowRowKind.Step, 1, "night-comet", 1),
         ]);
     }
 
     [Fact]
-    public void TheDeepSkyTreeSplitsAtRemoveStarsAndJoinsAtAddStars()
+    public void ThePreviewsCometTreeNamesEachBranchOfTheStackSoNoStepHangsWithoutAParent()
+    {
+        var project = new WorkbenchProject { Images = BuiltInWorkflows.Find(BuiltInWorkflows.CometColour)!.Build(Facts("night", track: "c/track.json")) };
+
+        var rows = WorkbenchWorkflows.Tree(project, Catalog(), branchHeadings: true).Select(static row => (row.Kind, row.Depth, row.Image, row.EditIndex)).ToArray();
+
+        rows.ShouldBe(
+        [
+            (WorkflowRowKind.Source, 0, "comet-track", -1),
+            (WorkflowRowKind.Split, 0, "night-comet-stack", 0),
+            (WorkflowRowKind.Branch, 1, "night-stars", -1),
+            (WorkflowRowKind.Step, 2, "night-stars", 0),
+            (WorkflowRowKind.Step, 2, "night-stars", 1),
+            (WorkflowRowKind.Step, 2, "night-stars", 2),
+            (WorkflowRowKind.Split, 2, "night-stars", 3),
+            (WorkflowRowKind.Image, 3, "night-stars-stars", -1),
+            (WorkflowRowKind.Step, 3, "night-stars", 4),
+            (WorkflowRowKind.Join, 2, "night", 0),
+            (WorkflowRowKind.Branch, 1, "night-comet", -1),
+            (WorkflowRowKind.Step, 2, "night-comet", 0),
+            (WorkflowRowKind.Step, 2, "night-comet", 1),
+        ]);
+
+        WorkbenchWorkflows.Tree(project, Catalog(), branchHeadings: true).Where(static row => row.Kind is WorkflowRowKind.Branch).Select(static row => row.Label)
+            .ShouldBe(["Stars", "Comet"], "each branch heading is titled by BranchTitle");
+    }
+
+    [Fact]
+    public void TheDeepSkyTreeNestsAsTheMockupsDoTheMastersStepsInAndDenoiseUnderTheSplit()
     {
         var project = new WorkbenchProject { Images = BuiltInWorkflows.Find(BuiltInWorkflows.DeepSkyColour)!.Build(Facts("night")) };
 
@@ -387,13 +548,16 @@ public sealed class WorkbenchWorkflowTests : IDisposable
 
         rows.ShouldBe(
         [
+            // Main.dc.html and Workflow.dc.html: Stack 0; Crop, Gradient, White balance, Deblur, Remove stars 1; Denoise 2; Add stars 1.
             (WorkflowRowKind.Step, 0, "night-stack", 0),
-            (WorkflowRowKind.Step, 0, "night-starless", 0),
-            (WorkflowRowKind.Step, 0, "night-starless", 1),
-            (WorkflowRowKind.Split, 0, "night-starless", 2),
-            (WorkflowRowKind.Step, 1, "night-stars", 0),
-            (WorkflowRowKind.Step, 0, "night-starless", 3),
-            (WorkflowRowKind.Join, 0, "night", 0),
+            (WorkflowRowKind.Step, 1, "night-starless", 0),
+            (WorkflowRowKind.Step, 1, "night-starless", 1),
+            (WorkflowRowKind.Step, 1, "night-starless", 2),
+            (WorkflowRowKind.Step, 1, "night-starless", 3),
+            (WorkflowRowKind.Split, 1, "night-starless", 4),
+            (WorkflowRowKind.Image, 2, "night-stars", -1),
+            (WorkflowRowKind.Step, 2, "night-starless", 5),
+            (WorkflowRowKind.Join, 1, "night", 0),
         ]);
     }
 }

@@ -174,9 +174,49 @@ public sealed class CaptureDetectionTests : IDisposable
 
         var look = detected.Groups.Single(group => group.Kind == DetectedGroupKind.NeedsALook);
         look.Files.Length.ShouldBe(3);
-        look.Files.ShouldAllBe(file => file.Note != null && file.Note.Contains("no dark matches 60 s") && !file.Unsure);
+        look.Files.ShouldAllBe(file => file.Note == "no dark at −10 °C" && !file.Unsure, "the missing dark is worded from its temperature, with a true minus");
+        look.Detail.ShouldBe("not sure what these are");
         // They stay in their own group too, with the same note.
         detected.Groups.Single(group => group.Kind == DetectedGroupKind.Lights).Files.ShouldAllBe(file => file.Note != null);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task EachGroupSaysWhatSetsItApartAsTheMockupWordsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        for (var i = 0; i < 3; i++)
+        {
+            Write(folder, $"light_{i}", FrameType.Light, 60, 300, target: "M31", stars: true, gain: 1600, temperature: -5f);
+            Write(folder, $"dark_{i}", FrameType.Dark, 60, 100, gain: 1600, temperature: -5f);
+            Write(Path.Combine(folder, "flats"), $"flat_{i}", FrameType.Flat, 2, 2000, gain: 1600);
+            Write(folder, $"bias_{i}", FrameType.Bias, 0, 100, gain: 1600);
+        }
+
+        var detected = await CaptureDetection.DetectAsync(folder, NoGrade, ct);
+        string DetailOf(DetectedGroupKind kind) => detected.Groups.Single(group => group.Kind == kind).Detail;
+
+        // No camera in any of them; the darks say their temperature and that the lights use them, the flats how many runs.
+        DetailOf(DetectedGroupKind.Lights).ShouldBe("M31 · 60 s · gain 1600");
+        DetailOf(DetectedGroupKind.Darks).ShouldBe("60 s · −5 °C · matched to the lights");
+        DetailOf(DetectedGroupKind.Flats).ShouldBe("one run");
+        detected.Groups.Single(group => group.Kind == DetectedGroupKind.Flats).Title.ShouldBe("Flats");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ADarkNoLightUsesIsNotSaidToBeMatched()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        for (var i = 0; i < 3; i++)
+        {
+            Write(folder, $"light_{i}", FrameType.Light, 60, 300, target: "M31", stars: true);
+            Write(folder, $"dark_{i}", FrameType.Dark, 10, 100, gain: 300);
+        }
+
+        var detected = await CaptureDetection.DetectAsync(folder, NoGrade, ct);
+
+        detected.Groups.Single(group => group.Kind == DetectedGroupKind.Darks).Detail.ShouldBe("10 s · −10 °C");
     }
 
     [Fact(Timeout = 60_000)]

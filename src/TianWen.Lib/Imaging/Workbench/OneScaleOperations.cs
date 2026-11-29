@@ -114,7 +114,7 @@ public sealed class DeblurOperation(IImageDeblurrer? deblurrer = null) : JointOp
                 "BlurX lifted LDN 1622's brightest star to 3.4 times its input peak; at 4 no pixel came back clipped, and the result agreed "
                 + "with 8's to 0.7 percent on star pixels (NarrowbandCombination.DefaultDeblurHeadroom)."),
         ])
-    { Summary = "Sharpens the image by taking out the blur of the telescope and the seeing.",
+    { Summary = "Sharpens stars and detail, keeping their brightness: it takes out the blur of the telescope and the seeing.",
         Joint = true,
     };
 
@@ -211,7 +211,7 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
         [
             new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise)."),
         ])
-    { Summary = "Lowers the noise of the image while it keeps the detail.",
+    { Summary = "Smooths the noise in the image while it keeps the detail.",
         Joint = true,
     };
 
@@ -463,7 +463,7 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             new OperationSetting("keepOvershoot", "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars are "
                 + "never negative and plate plus stars is the input (#2433)."),
         ])
-    { Summary = "Takes the stars out of the image and keeps them as an image of their own.",
+    { Summary = "Splits the image into a starless plate and a star layer.",
         Joint = true,
         ExtraResults = [new OperationResultRole(Stars, "The stars it took out: the input less its starless plate.")],
     };

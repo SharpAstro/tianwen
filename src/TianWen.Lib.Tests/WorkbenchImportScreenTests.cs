@@ -42,6 +42,8 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         new StackOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
+        new CropOperation(),
+        new DeblurOperation(),
         new GradientOperation(Substitute.For<IBackgroundExtractor>(), Substitute.For<IGradientCorrector>()),
         new RemoveStarsOperation(),
         new DenoiseOperation(),
@@ -207,7 +209,134 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         Shows(e2e, "10PTempel2_light_120s_-5C_0006.fits").ShouldBeTrue("the light no dark matches");
         e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.StartsWith("no IMAGETYP", StringComparison.Ordinal), "the guess says why");
         e2e.Texts().Select(static t => t.Text).ShouldContain("Flat?", "an unsure kind carries a question mark, colour is not the only mark");
-        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("no dark matches", StringComparison.Ordinal));
+        e2e.Texts().Select(static t => t.Text).ShouldContain("IMAGETYP = Light, but no dark at −5 °C", "the Because cell words the missing dark as the mockup does");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheTableEndsInGradeAndALightWithNoDarkGradesNoDarkInTheWarnColour()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+        var lights = e2e.State.Import!.Capture!.Groups.ToList().FindIndex(g => g.Kind == DetectedGroupKind.Lights && g.Files.Any(f => f.Note is not null));
+        e2e.Click(e2e.Region($"Group:{lights}"));
+
+        // The header: File, Is, Because, Exposure, Filter, Sensor, Grade, left to right.
+        var headers = new[] { "File", "Is", "Because", "Exposure", "Filter", "Sensor", "Grade" }
+            .Select(title => e2e.Texts().Where(t => string.Equals(t.Text, title, StringComparison.OrdinalIgnoreCase) && t.Bounds.X > 300f).OrderBy(t => t.Bounds.Y).First())
+            .ToArray();
+        headers.Select(static h => h.Bounds.X).ShouldBe(headers.Select(static h => h.Bounds.X).Order().ToArray(), "Grade is the last column");
+
+        // The light with no dark: its grade names the temperature, drawn in the warn colour.
+        var grade = e2e.TextInks().Single(t => t.Text == "no dark at −5 °C");
+        grade.Ink.ShouldBe(GuiTheme.Palette.Warn);
+        grade.Bounds.X.ShouldBeGreaterThan(headers[5].Bounds.X, "under the Grade column, right of Sensor");
+        e2e.Texts().Select(static t => t.Text).ShouldNotContain(static t => t.Contains("no dark matches", StringComparison.Ordinal));
+
+        e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
+        e2e.TextInks().Single(t => t.Text == "no dark").Ink.ShouldBe(GuiTheme.Palette.Warn, "the Needs a look group says it shorter, in the same colour");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheHintIsOnTheHeadingRowAtTheRightAndNoBandIsReservedForARefusal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+
+        var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Detected from the FITS cards first", StringComparison.Ordinal));
+        var title = e2e.Texts().Where(static t => t.Text == "Lights" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
+        (hint.Bounds.Y + (hint.Bounds.Height / 2f)).ShouldBe(title.Bounds.Y + (title.Bounds.Height / 2f), 2f, "one row, one middle");
+        hint.Bounds.X.ShouldBeGreaterThan(title.Bounds.X);
+        (hint.Bounds.X + hint.Bounds.Width).ShouldBeGreaterThan(1500f, "right-aligned at the page's edge");
+
+        // The strip is 56 units under the 40-unit title bar and nothing sits under it: the groups' first label starts right below.
+        e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y.ShouldBeLessThan(40f + 56f + 24f);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheGroupDetailsAreTheMockupsAndACalloutNamesEachFilesReason()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+        var texts = e2e.Texts().Select(static t => t.Text).ToArray();
+
+        texts.ShouldContain("not sure what these are");
+        texts.ShouldContain("10P.track.json · for a comet stack");
+        texts.ShouldContain("⚠ 2 files need a look");
+        // The callout's sentences are flows of words, so they are read back in order from the groups column.
+        var callout = string.Concat(e2e.Texts().Where(static t => t.Bounds.X < 300f).OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
+        callout.ShouldContain("IMG_0412.fits has no IMAGETYP card and could be a flat.");
+        callout.ShouldContain("10PTempel2_light_120s_-5C_0006.fits is a light with no dark at −5 °C.");
+    }
+
+    [Fact]
+    public void TheNeedsALookCalloutGroupsFilesByReasonAndNamesAFileOnlyWhereItIsAlone()
+    {
+        static DetectedFile File(int i, FrameType kind, bool unsure, string? note) =>
+            new($"light_{i:0000}.fits", $"light_{i:0000}.fits", kind, kind, "test", unsure, false, 60, string.Empty, -5f, 100, "cam", Note: note);
+
+        // 40 lights with no dark and one file of unknown type: two sentences, not forty-one.
+        var many = Enumerable.Range(1, 40).Select(i => File(i, FrameType.Light, false, "no dark at −5 °C"))
+            .Append(File(41, FrameType.Flat, true, null)).ToArray();
+        var words = WorkbenchScreen<RgbaImage>.NeedsALookSummary(many);
+        words.ShouldBe("light_0041.fits has no IMAGETYP card and could be a flat. 40 lights have no dark at −5 °C.");
+
+        WorkbenchScreen<RgbaImage>.NeedsALookSummary(many.Take(2).Append(many[40]).Append(File(42, FrameType.Flat, true, null)))
+            .ShouldBe("2 files have no IMAGETYP card and could be a flat. 2 lights have no dark at −5 °C.");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AFooterRefusalIsSaidInPlaceAndReservesNoBand()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, capture, ct);
+        var found = e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y;
+
+        e2e.State.Import = e2e.State.Import! with { Refusal = "The folder could not be read: access denied" };
+        e2e.Frame();
+
+        // The refusal is a flow of words, so it is read back joined.
+        var said = string.Join(' ', string.Join(' ', e2e.Texts().OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        said.Contains("The folder could not be read: access denied", StringComparison.Ordinal).ShouldBeTrue("the refusal is said; the page says: " + said);
+        e2e.Texts().Single(static t => t.Text == "FOUND").Bounds.Y.ShouldBe(found, 0.5f, "no band was reserved for it: nothing moved");
+    }
+
+    [Theory]
+    [InlineData(UiThemeState.Light)]
+    [InlineData(UiThemeState.Dark)]
+    [InlineData(UiThemeState.Night)]
+    public void ASelectedRowsTextMeetsContrastOnItsTint(UiThemeState theme)
+    {
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            var palette = GuiTheme.Palette;
+            var fill = WorkbenchScreen<RgbaImage>.SelectedRowFill(palette.PanelBg);
+            Contrast(palette.BodyText, fill).ShouldBeGreaterThanOrEqualTo(4.5, "body text on the tinted row");
+            // The palette's own dim text is below 4.5 on a plain panel in Night (a palette matter, not the tint's): the tint must not cost it more than a tenth.
+            Contrast(palette.DimText, fill).ShouldBeGreaterThanOrEqualTo(Math.Min(4.5, Contrast(palette.DimText, palette.PanelBg) * 0.9), "dim text on the tinted row");
+            Contrast(palette.Accent, fill).ShouldBeGreaterThanOrEqualTo(3.0, "the accent bar against the tint");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static double Contrast(RGBAColor32 a, RGBAColor32 b)
+    {
+        static double Luminance(RGBAColor32 c)
+        {
+            static double Channel(byte v) { var s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return (0.2126 * Channel(c.Red)) + (0.7152 * Channel(c.Green)) + (0.0722 * Channel(c.Blue));
+        }
+
+        var (la, lb) = (Luminance(a), Luminance(b));
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
 
     [Theory(Timeout = 120_000)]
@@ -255,7 +384,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = await CaptureAsync(ct);
-        await using var e2e = await StartAtImportAsync(dpi, capture, ct);
+        await using var e2e = await StartAtImportAsync(dpi, capture, ct, height: 1700);
         await GoToWorkflowAsync(e2e, ct);
 
         var import = e2e.State.Import!;
@@ -284,6 +413,46 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
         e2e.ClickText("‹ Back");
         e2e.State.Stage.ShouldBe(WorkbenchStage.Import);
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheWorkflowPageDimsTheDoesNotFitCardsPutsTheEmptyButtonUnderThemAndPreviewsWithTheMockupsMarksAndNotes(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(dpi, capture, ct, height: 1700);
+        await GoToWorkflowAsync(e2e, ct);
+        var palette = GuiTheme.Palette;
+        var inks = e2e.TextInks();
+
+        // The Does-not-fit titles are in the dim ink (the mockup's opacity .55), which keeps AA contrast on the card's own ground.
+        foreach (var choice in e2e.State.Import!.Workflows.Where(static w => !w.Answer.Fit.Fits))
+        {
+            inks.Single(t => t.Text == choice.Answer.Template.Title).Ink.ShouldBe(palette.DimText, $"{choice.Id} is dimmed");
+        }
+
+        Contrast(palette.DimText, palette.PanelBg).ShouldBeGreaterThanOrEqualTo(4.5, "the dimmed card's text on its ground");
+
+        // The empty-workflow button is under the Does-not-fit list, at the left, and not in the footer.
+        var texts = e2e.Texts();
+        var empty = texts.Single(t => t.Text == "Start from an empty workflow").Bounds;
+        var lastReason = texts.Where(t => t.Text.StartsWith("Needs ", StringComparison.Ordinal)).Max(t => t.Bounds.Y);
+        empty.Y.ShouldBeGreaterThan(lastReason, "under the Does-not-fit list");
+        empty.X.ShouldBeLessThan(texts.Single(t => t.Text == "Does not fit".ToUpperInvariant()).Bounds.X + (200f * dpi), "left-aligned with the cards");
+        empty.Y.ShouldBeLessThan(texts.Single(t => t.Text == "Use selected workflow ›").Bounds.Y, "above the footer");
+
+        // Page 2 has no folder at the right of the strip, and the preview has no summary and no 'on <image>' captions.
+        texts.Any(t => t.Text.Contains(capture, StringComparison.OrdinalIgnoreCase)).ShouldBeFalse("no folder on page 2");
+        texts.Any(t => t.Text is "on stars" or "on comet" or "on night-stars" or "on night-comet").ShouldBeFalse("no branch captions");
+        texts.Any(t => t.Text.StartsWith("Stacks the night on the comet", StringComparison.Ordinal)).ShouldBeFalse("no summary paragraph");
+        texts.Select(static t => t.Text).ShouldContain(WorkflowMarks.Split);
+        texts.Select(static t => t.Text).ShouldContain(WorkflowMarks.Join);
+        texts.Select(static t => t.Text).ShouldContain("comet master");
+        texts.Select(static t => t.Text).ShouldContain("starless comet");
+        texts.Select(static t => t.Text).ShouldContain("splits");
+        texts.Select(static t => t.Text).ShouldContain("joins");
     }
 
     [Theory(Timeout = 120_000)]
@@ -378,7 +547,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             e2e.State.Import.ShouldBeNull();
         }
 
-        await using var again = await StartAtImportAsync(dpi, capture, ct);
+        await using var again = await StartAtImportAsync(dpi, capture, ct, height: 1700);
         await GoToWorkflowAsync(again, ct);
         again.ClickText("Start from an empty workflow");
         await again.PumpUntilAsync(() => again.State.Stage == WorkbenchStage.Workbench && again.State.View is not null && !again.State.IsReading, "the workbench", ct);

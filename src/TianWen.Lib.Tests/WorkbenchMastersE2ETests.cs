@@ -223,7 +223,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         e2e.Actions.ChoiceWaits.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.Frame();
         // Open project, New project and the image box are dimmed with the chain's reason on hover, not the run's.
-        e2e.RegionOfLabel("Open project").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
+        e2e.RegionOfLabel("Open… ›").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.RegionOfLabel("New project").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.Regions().ShouldContain(r => r.Tooltip == $"{shown}. {WorkbenchActions.ChoiceWaitsForTheChain}", "the image box says why, its whole name first");
         var pendingBefore = e2e.Tracker.PendingCount;

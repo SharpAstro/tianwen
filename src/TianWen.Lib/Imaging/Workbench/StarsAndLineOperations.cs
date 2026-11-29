@@ -29,7 +29,7 @@ public sealed class AddStarsOperation : Operation<NoSettings>
         Verb: "image add-stars",
         OperationOutputKind.Stored,
         ExtraInputs: [new OperationInputRole("stars", "The stars image remove-stars wrote beside the starless plate.")],
-        Settings: []) { Summary = "Puts a star layer back onto a starless image." };
+        Settings: []) { Summary = "Puts the star layer back onto the starless plate." };
 
     /// <inheritdoc/>
     protected override JsonTypeInfo<NoSettings> SettingsInfo => OperationSettingsJsonContext.Default.NoSettings;
