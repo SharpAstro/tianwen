@@ -746,7 +746,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             e2e.State.Grading = (3, 8);
             e2e.State.NeedsRedraw = true;
             e2e.Frame();
-            e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("3 of 8 lights", StringComparison.Ordinal));
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Grading in the background: 3 of 8 lights");
             Keep(e2e, $"workbench-frames-grading-{width}x{height}-{theme}");
         }
         finally
