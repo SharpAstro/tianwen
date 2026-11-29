@@ -49,7 +49,7 @@ var projectArg = new Argument<string?>("project")
     Arity = ArgumentArity.ZeroOrOne,
 };
 var imageOption = new Option<string?>("--image") { Description = "The image of the project to show (default: the first)" };
-var rootCommand = new RootCommand($"Tianwen Edit, the processing application {BuildInfo.Describe()} at {BuildInfo.InstallFolder}")
+var rootCommand = new RootCommand($"{DesktopAppIdentity.WorkbenchName}, the processing application {BuildInfo.Describe()} at {BuildInfo.InstallFolder}")
 {
     projectArg,
     imageOption,
@@ -99,7 +99,7 @@ if (startMenuShortcut is StartMenuShortcut.Foreign or StartMenuShortcut.Failed)
 
 NativeLoaderDiagnostics.Install(logger);
 using var sdlWindow = NativeLoaderDiagnostics.InitNative(logger, "SDL3 + Vulkan window",
-    () => SdlVulkanWindow.Create("Tianwen Edit", 1536, 1000, appMetadata: appIdentity.SdlMetadataFor(startMenuShortcut == StartMenuShortcut.Packaged)));
+    () => SdlVulkanWindow.Create(DesktopAppIdentity.WorkbenchName, 1536, 1000, appMetadata: appIdentity.SdlMetadataFor(startMenuShortcut == StartMenuShortcut.Packaged)));
 sp.GetRequiredService<HostFileDialogs>().Bind(new SdlFileDialogs(sdlWindow));
 sdlWindow.GetSizeInPixels(out var pixW, out var pixH);
 
@@ -187,9 +187,19 @@ bus.Subscribe<OpenUrlSignal>(sig =>
 });
 
 var frameDamage = new List<RectF32>();
+var lastWindowTitle = DesktopAppIdentity.WorkbenchName;
 loop.OnBeforeFrame = () =>
 {
     host.BeforeFrame();
+    // The window title is the app's name and, once a project is open, its target (else its folder's name).
+    var projectName = actions.Target is { Length: > 0 } t ? t
+        : workbenchState.View is { } v ? Path.GetFileName(v.Folder.TrimEnd('\\', '/')) : null;
+    var windowTitle = DesktopAppIdentity.WorkbenchWindowTitle(projectName);
+    if (windowTitle != lastWindowTitle)
+    {
+        lastWindowTitle = windowTitle;
+        SetWindowTitle(sdlWindow.Handle, windowTitle);
+    }
     frameDamage.Clear();
     if (imageRenderer.TryTakeFrameDamage(frameDamage))
     {
@@ -211,7 +221,7 @@ loop.OnKeyUp = host.HandleKeyUp;
 using var debugInspector = DebugInspector.Attach(loop, new DebugInspectorOptions
 {
     AppName = "Edit",
-    WindowTitle = () => "Tianwen Edit",
+    WindowTitle = () => DesktopAppIdentity.WorkbenchName,
     GetRegions = () => host.Screen.PaintedRegions(),
     GetLayout = () => host.Screen.GetCapturedLayout(),
     AppState = w =>

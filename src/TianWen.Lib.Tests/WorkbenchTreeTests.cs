@@ -352,13 +352,13 @@ public sealed class WorkbenchTreeTests : IDisposable
         var palette = GuiTheme.Palette;
         RectF32 Text(string text) => e2e.Texts().Where(t => t.Text == text).OrderBy(static t => t.Bounds.Y).First().Bounds;
 
-        // Top bar: the program's name, the folder, and two subtle buttons (no fill at rest, so the bar's own fill shows).
+        // Top bar: the folder and two subtle buttons (no fill at rest, so the bar's own fill shows); the app's name is the window title's.
         var texts = e2e.Texts();
-        texts.ShouldContain(t => t.Text == "TianWen Edit");
+        texts.ShouldNotContain(t => t.Text.Contains("Edit", StringComparison.Ordinal) || t.Text == DesktopAppIdentity.WorkbenchName);
         var (fresh, open) = (Text("New project"), Text("Open… ›"));
         Same(FillBesideLabel(e2e, fresh), palette.HeaderBg).ShouldBeTrue("New project is subtle");
         Same(FillBesideLabel(e2e, open), palette.HeaderBg).ShouldBeTrue("Open… › is subtle");
-        Text("TianWen Edit").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
+        Text("New project").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
 
         // Toolbar: Run to the step in curly quotes (the accent: it can go), the plan sentence beside the buttons, three views always.
         var run = texts.Where(t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).First().Bounds;

@@ -262,7 +262,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         var topBar = new RectF32(0, 0, e2e.Renderer.Width, e2e.Region("View:Result").Y);
         var words = string.Join(' ', e2e.TextsIn(topBar));
         words.ShouldContain(Path.GetFileName(folder), Case.Sensitive, "the project folder");
-        words.ShouldContain("TianWen Edit");
+        words.ShouldNotContain(DesktopAppIdentity.WorkbenchName, Case.Sensitive, "the app's name is the window title's, not drawn in the bar");
         words.ShouldContain("Open… ›");
         words.ShouldContain("New project");
         foreach (var absent in new[] { "Guided", "Stack", "Process", "Workflow" })

@@ -81,8 +81,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var onWorkflow = state.Stage == WorkbenchStage.Workflow;
         return Layout.Builder.VStack(
                 Layout.Builder.HStack(
-                        Layout.Builder.Text("TianWen Edit", BaseFontSize, palette.BodyText).WAuto(),
-                        Layout.Builder.Text("New project", BaseFontSize * 0.9f, palette.DimText).WAuto())
+                        Layout.Builder.Text("New project", BaseFontSize, palette.BodyText).WAuto())
                     .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(TopBarHeight),
                 Strip(import, onWorkflow).WStar().HFixed(StripHeight),
                 (onWorkflow ? WorkflowPage(import, actions) : ImportPage(import, actions)).WStar().HStar(),

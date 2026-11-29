@@ -287,8 +287,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var parts = new List<Layout.Node>();
         var folder = view?.Folder ?? "No project open";
         var waits = actions.ChoiceWaits;
-        // The program's name, then the target and the folder dim beside it: "10P/Tempel 2 · C:\temp\tempel\workdir".
-        parts.Add(Layout.Builder.Text("TianWen Edit", BaseFontSize * 1.1f, palette.BodyText).WAuto());
+        // The app's name is the window title's, so the bar starts with the target and the folder, dim: "10P/Tempel 2 · C:\temp\tempel\workdir".
         // A refused New project is said in words in this row, in the place of the folder, whole text on hover: no band of its own, so
         // nothing is reserved for it and nothing moves when it comes.
         if (state.NewProjectRefusal is { } refusal)

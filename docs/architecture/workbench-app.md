@@ -33,7 +33,7 @@ The pieces it holds:
 ## The screen and the layout
 
 One `Layout` tree, built each frame from the state, as `docs/designs/workbench/Main.dc.html` draws it (#2553, section 3): the
-top bar ("TianWen Edit", then the target and the folder dim beside it as "<target> · <workdir>", the image choice where the project has several, and the subtle New project and Open… ›), the toolbar,
+top bar (it does not draw the app's name: the window title says "Workbench", or "Workbench - <target>" once a project is open, from `DesktopAppIdentity.WorkbenchName`, the one constant; the bar starts with the target and the folder dim as "<target> · <workdir>", the image choice where the project has several, and the subtle New project and Open… ›), the toolbar,
 then left to right the **project tree** (300 wide), the **panel slot** (340 wide: the selected step's panel, or a frame
 group's files) and the canvas column (the viewer's own renderer in a keyed fill over a 44 px run bar with the log behind a disclosure), and under all three the full-width **pixel strip** (the pixel readout at the left, where the results are kept at the right). The
 viewer is drawn as the picture alone (`HideChrome`, no info panel, no file list): its own toolbar and info panel are not
