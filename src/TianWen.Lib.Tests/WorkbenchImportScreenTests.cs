@@ -498,12 +498,15 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         await using var e2e = await StartAtImportAsync(dpi, capture, ct);
         await GoToWorkflowAsync(e2e, ct);
 
+        // A comet folder with no track still fits the comet workflow (the project's making fetches it); a mono workflow does not fit these colour frames.
         var comet = e2e.State.Import!.Workflows.Single(static w => w.Id == BuiltInWorkflows.CometColour);
-        comet.Answer.Fit.Fits.ShouldBeFalse("no comet track in the folder");
+        comet.Answer.Fit.Fits.ShouldBeTrue("a comet needs no track in the folder: it is fetched when the project is made");
+        var mono = e2e.State.Import.Workflows.Single(static w => w.Id == BuiltInWorkflows.MonoLrgb);
+        mono.Answer.Fit.Fits.ShouldBeFalse("these frames are colour");
         Shows(e2e, "DOES NOT FIT").ShouldBeTrue();
-        Shows(e2e, comet.Answer.Template.Title).ShouldBeTrue("the workflow that does not fit is listed");
-        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("track", StringComparison.OrdinalIgnoreCase), "its reason is on the page");
-        e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.DeepSkyColour, "the best of those that fit is preselected");
+        Shows(e2e, mono.Answer.Template.Title).ShouldBeTrue("the workflow that does not fit is listed");
+        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("mono camera", StringComparison.OrdinalIgnoreCase), "its reason is on the page");
+        e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.CometColour, "the comet workflow is the best fit of a comet folder and is preselected");
     }
 
     [Theory(Timeout = 120_000)]
