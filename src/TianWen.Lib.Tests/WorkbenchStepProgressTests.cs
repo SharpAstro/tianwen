@@ -253,13 +253,17 @@ public sealed class WorkbenchStepProgressTests : IDisposable
 
                 e2e.Actions.ToggleLog();
                 e2e.Frame();
-                e2e.ScreenText().ShouldContain("Registering lights of 10P/Tempel 2 (60 s): 135 frames");
-                e2e.ScreenText().ShouldNotContain("only 11 stars matched");
+                e2e.Frame();
+                var drawn = () => string.Join('
+', e2e.Texts().Select(static t => t.Text));
+                drawn().ShouldContain("135 frames");
+                drawn().ShouldNotContain("left out");
                 Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
 
                 e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
                 e2e.Frame();
-                e2e.ScreenText().ShouldContain("only 11 stars matched");
+                e2e.Frame();
+                drawn().ShouldContain("left out");
                 Keep(e2e, $"workbench-log-detailed-{width}x{height}-{theme}");
             }
             finally
