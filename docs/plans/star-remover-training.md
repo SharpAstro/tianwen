@@ -1,7 +1,8 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
 **Status, 2026-11-30: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
-the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), and NO model ships.**
+the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), and NO model ships. Read the
+corrections of 2026-11-30 (at the end of this status and in section 6) with every mono figure of the review.**
 `image remove-stars --model` runs weights a caller names, none are in `src/TianWen.AI.Imaging/models/`, and
 RC-Astro stays the registered `IStarRemover`. What did reach the product is the chain round our models:
 catalogue-aware core protection and the dig fill (floor5). The baseline every arm is now held against is R4h,
@@ -105,9 +106,10 @@ most 2.67). The crowded flat's bar is met (94.25, two thirds of the teacher's ga
 the planted stars stand near the parent's (65.6 % left). **A review of why (2026-11-29, "Why R5a fell short" in
 section 6)** found two causes in the data; the net's size is not measured there (R5b's read is the comparison). **The Lagoon's master is the
 scorecard's one mono frame, and every training cache holds one-shot-colour sessions only.** On colour masters of the
-Lagoon the same net run as mono takes 1.3 to 2.1 times the broad light, which StarXTerminator does not, and leaves 6
-to 13 points more of the planted stars; on the two mono masters read our nets stand 17 to 30 points behind the judge
-on the planted row, and on the two colour ones the wider net's seed 1 stands 2 points ahead of it and 4 behind.
+Lagoon the same net run as mono takes 1.3 to 2.1 times the broad light, which StarXTerminator does not; on the two
+mono masters read our nets stand 17 to 30 points behind the judge on the planted row, and on the two colour ones
+the wider net's seed 1 stands 2 points ahead of it and 4 behind (what this said of the planted stars as mono, "6
+to 13 points more", is corrected below).
 **And the training
 cells hold almost no bright core:** 40 cells at random cover a fifth of a frame and none of the 33 thousand pixels
 of nebula at 500 sky sigma or more, and two seeds of one recipe stand 3.6 to 22 times apart on a bright core. So
@@ -119,12 +121,24 @@ seeds over it), with the Tarantula's standing peaks, read on its bright nebula, 
 (StarXTerminator 96.1) and BP 17-19 96.1 and 96.2 (96.6), with Sagittarius's crowded flat, the Tarantula's dark
 flat, the field light and purity held. So one net, the wider one, holds on crowded fields what the ten hold
 together. What it does not hold is the Lagoon: the broad light, and the planted stars (57.35 % left against at
-most 45.0). **The review, continued (same day):** giving each channel of a mono frame noise of its own returns a
-quarter to a half of the faint stars a mono frame loses, by the noise's strength, and none of the nebula's light;
-on cells with an exact truth, away from the drawn stars, a mono frame's cost sits in a few cells where a bright
-compact thing is dug out; and on the guard's row a mono frame is not what parts R5 from R4h; mostly the scorecard
-master's own two brightest levels are (1.09 of the 1.55, the two faint levels carry 0.46). The emission cores are taken more than the teacher takes them by all four
-R5 seeds. What is put to the owner is at the end of R5b's read; nothing is started.
+most 45.0). **The review, continued (same day):** on cells with an exact truth, away from the drawn stars, a mono
+frame's cost sits in a few cells where a bright compact thing is dug out; and on the guard's row a mono frame is
+not what parts R5 from R4h; mostly the scorecard master's own two brightest levels are (1.09 of the 1.55, the
+two faint levels carry 0.46). The emission cores are taken more than the teacher takes them by all four R5 seeds.
+**Corrections (2026-11-30, "Corrections: a fault in the review's altered test frames" in section 6).** The
+product stretches a frame from its darkest present pixel, and the test frames the review altered (noise added,
+channels averaged with the empty ring filled, one planted frame) were stretched otherwise than the frames they were
+read against. Withdrawn: that noise of its own in each channel returns a quarter to a half of the faint stars a
+mono frame loses; that a mono run leaves 6 to 13 points more of the planted stars on both colour masters (on one
+it costs nothing); and every "psf stamp" row, which held one void frame of three. No registered row is touched:
+the scoring plates are of the masters as they are, and the registered planted masters were read file by file.
+Measured in their place, on the trainer's own forward pass where the product's stretch plays no part: **what a
+net takes from bright ground on a frame without colour it takes because the colour is gone** (on held-out
+cells 1.6 to 3.5 noise sigma a pixel with the colour and 6 to 36 without, the same whether the noise is its own
+in each channel, one in all three, or a root of three lower), the four R5 seeds more than R4h's two. **The
+planted stars' gap to the judge is not a mono frame's:** at equal faintness it shows on a colour frame the nets
+never saw, and smoothing a mono camera's frame to a colour frame's grain does not close it. What is put to the
+owner is at the end of that entry; nothing is started.
 The status of 2026-11-11 and the one of 2026-10-03 below are kept as the record.
 
 **Status, 2026-11-11: rounds 1 to 3 run (R2a to R3s, section 6), and NO model ships.** R2p was chosen on
@@ -9955,7 +9969,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     | 50 to 150 (94) | 13.8 % / 45.7 % | 0.0 % / 0.0 % |
 
     The other two stamps read the same on bright nebula: at 20 to 50, `psf` 64.0 / 83.7 and `donor` 63.6 / 83.0; at
-    50 to 150, 10.6 / 48.9 and 12.8 / 45.7.
+    50 to 150, 10.6 / 48.9 and 12.8 / 45.7. (Corrected 2026-11-30: the `psf` stamp's planted master 2 is void for
+    every net of ours, "Corrections: a fault in the review's altered test frames" below. On its masters 1 and 3
+    the `psf` figures are 66.1 / 80.6 and 8.9 / 42.9, and the sentence holds.)
   - **It is the nebula, and more than its noise.** The nebula's pixel noise at the spots is 2.8 to 2.9 times the
     sky's (the median spot of each seed), so a star of one light stands that much lower there. Binned by the light in
     the spot's OWN noise the two backgrounds should then read alike, and for ours they do not:
@@ -10203,7 +10219,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       65.0 %. `donor`, of 182: 37.4 / 63.7 / 63.2 / 68.7 / 58.8 %. Dark plants: `psf` 0.6 / 6.1 / 11.7 / 17.2 /
       12.8 %, `donor` 0.5 / 10.4 / 11.0 / 10.4 / 11.0 %. Seed 0 is behind R4h on both stamps as on the layer one;
       seed 1 is ahead on one and behind on the other. The dark guard is registered on the layer stamp; on `psf`
-      seed 0's dark plants read 17.2 %.
+      seed 0's dark plants read 17.2 %. (Corrected 2026-11-30: the `psf` stamp's planted master 2 is void for
+      every net of ours, "Corrections: a fault in the review's altered test frames" below. On its masters 1 and
+      3, of 118: bright 39.0 / 62.7 / 62.7 / 66.9 / 56.8 %, dark 0.8 / 3.4 / 2.5 / 2.5 / 2.5 %. Seed 0 stays
+      behind R4h on both stamps, seed 1 is ahead on both, and the 17.2 % was the void master's doing.)
     - **The corrected row on the three masters** (`nebula_stars_row.py`, real stars of 20 to 150 sky sigma on
       bright nebula, left): the Lagoon's 84, StarXTerminator 15.5 %, R4h 34.5 %, seed 0 38.1 %, seed 1 25.0 %;
       Andromeda's 1,786, R4h 4.4 %, 5.1 and 3.0 %; the Tarantula's 15, none, none and one star. On dark sky: Sagittarius
@@ -10438,6 +10457,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **Planted stars of 20 to 150 sky sigma left.** The layer stamp: on the Lagoon's bright nebula 67.8 / 70.7 %
       (42.4), on dark sky 6.8 / 7.3 % (0.5). `psf`: 60.0 / 64.4 % bright (36.1), 11.7 / 7.2 % dark. `donor`: 63.2 /
       63.7 % bright (37.4), 11.0 / 12.1 % dark. The pair stands 2.9, 4.4 and 0.5 points apart on bright nebula.
+      (Corrected 2026-11-30: the `psf` stamp's planted master 2 is void for every net of ours, "Corrections: a
+      fault in the review's altered test frames" below. On its masters 1 and 3, of 118: 62.7 / 65.3 % bright
+      (39.0), 2.5 / 2.5 % dark (0.8), the pair 2.6 points apart.)
       R4j's seeds read 72.2 and 64.4 % on the layer stamp, one over both parent seeds and one under both.
     - **The corrected row on the masters' real stars** (`nebula_stars_row.py`, the magnitude check on): the
       Lagoon's 84, 34.5 / 33.3 % left (15.5); Andromeda's 1,786, 4.4 / 4.3 %; the Tarantula's 15, none on either.
@@ -10729,6 +10751,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **The `psf` and `donor` stamps**, bright plants left: `psf`, of 180, 60.0 / 64.4 / 66.7 / 54.4 % (36.1);
       `donor`, of 182, 63.2 / 63.7 / 61.5 / 50.5 % (37.4). Dark plants: `psf` 11.7 / 7.2 / 16.1 / 8.3 %, `donor`
       11.0 / 12.1 / 13.2 / 9.9 %. Seed 1 is ahead of both parent seeds on all three stamps; seed 0 is not.
+      (Corrected 2026-11-30: the `psf` stamp's planted master 2 is void for every net of ours, "Corrections: a
+      fault in the review's altered test frames" below. On its masters 1 and 3, of 118: bright 62.7 / 65.3 /
+      61.0 / 52.5 % (39.0), dark 2.5 / 2.5 / 3.4 / 3.4 %. Seed 0 then stands ahead of both parent seeds on all
+      three stamps too, by one plant on the layer stamp (67.3 against 67.8) and 1.7 points on each of the other
+      two; where it stood behind was the void master's doing.)
     - **The corrected row on the masters' real stars** (`nebula_stars_row.py`, the magnitude check on): the
       Lagoon's 84, 34.5 / 33.3 / 36.9 / 20.2 % left (15.5); Andromeda's 1,786, 4.4 / 4.3 / 11.4 / 4.5 %; the
       Tarantula's 15, none on any. On dark sky: Sagittarius 4.4 / 4.6 / 3.6 / 3.3 %, Andromeda 6.0 / 7.1 / 7.8 /
@@ -11129,6 +11156,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       and 23). As trained 0.11 and 0.10 (R4h 0.15 and 0.14).
     - **The bright plants on the Lagoon's nebula, left as trained:** 57.1 and 54.6 % on the layer stamp (R4h 67.8
       and 70.7, StarXTerminator 42.4); on the psf stamp 46.1 and 55.6, on the donor stamp 49.5 and 48.4.
+      (Corrected 2026-11-30: the psf stamp's planted master 2 is void for every net of ours, "Corrections: a
+      fault in the review's altered test frames" below; on its masters 1 and 3, of 118, 50.0 and 48.3.)
     - **The Lagoon's 84 real faint stars on bright nebula, left as trained** (the repo's `nebula_stars_row.py`):
       **25.0 and 21.4 %** (R4h 34.5 and 33.3, StarXTerminator 15.5), 9.5 and 11.9 points under the parent.
     - **Route A's four scenes** (`cluster_models_band.py`, R4l's and R4m's seeds together; each model as trained on
@@ -11344,6 +11373,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       (R4h 0.15 and 0.14).
     - **The bright plants on the Lagoon's nebula, left as trained** (the layer stamp): 63.9 and 69.3 % (R4h 67.8
       and 70.7, StarXTerminator 42.4); on the psf stamp 64.4 and 70.0, on the donor stamp 58.8 and 64.3.
+      (Corrected 2026-11-30: the psf stamp's planted master 2 is void for every net of ours, "Corrections: a
+      fault in the review's altered test frames" below; on its masters 1 and 3, of 118, 60.2 and 66.1.)
     - **The Lagoon's 84 real faint stars on bright nebula, left as trained** (the repo's `nebula_stars_row.py`, its
       magnitude check keeping 84 of 180; re-read the same day on R4h's and StarXTerminator's plates, which give
       34.5, 33.3 and 15.5 % as before): **27.4 and 28.6 %**, a gain on the parent's 34.5 and 33.3 (7.1 and 4.7 points fewer of the stars left).
@@ -11899,7 +11930,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     The brightest peaks standing 7 and 16 of 77; every other guard holds on the mean, as at the last step.
   - **Reported, no bar:**
     - **The bright plants on the other stamps, left as trained:** on the psf stamp 57.8 and 62.2 % of 180, on the
-      donor stamp 51.1 and 63.7 % of 182.
+      donor stamp 51.1 and 63.7 % of 182. (Corrected 2026-11-30: the psf stamp's planted master 2 is void for
+      every net of ours, "Corrections: a fault in the review's altered test frames" below; on its masters 1 and
+      3, of 118, 55.1 and 65.3 %.)
     - **The Lagoon's 84 real faint stars on bright nebula, left as trained** (the repo's `nebula_stars_row.py`):
       27.4 and 41.7 % (R4h 34.5 and 33.3, the teacher 13.1, StarXTerminator 15.5).
     - **Gaia BP 17-19's most crowded cell** (`gaia_bp_by_level.py`, the 4,066 stars at 10 to 20 sky sigma of level
@@ -11962,9 +11995,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **Mono.** Every row read on the Lagoon is read on a one-plane master, put in all three channels for a net
       that has only ever seen one-shot-colour frames. Taking colour masters of the Lagoon from the archive and
       running one net on them twice, in colour and as mono, the mono run takes 1.3 to 2.1 times the broad light,
-      which StarXTerminator does not, and leaves more of the faint stars: 6 to 13 points more of the scorecard's
-      own planted stars on bright nebula. That holds for every net tried, the older line and the baseline
-      included. It is a part of the Lagoon's rows and not the whole of them.
+      which StarXTerminator does not. That holds for every net tried, the older line and the baseline included.
+      It is a part of the Lagoon's rows and not the whole of them. (Corrected 2026-11-30: this also said the mono
+      run leaves 6 to 13 points more of the scorecard's planted stars on bright nebula. That held on one colour
+      master of two and was an instrument's fault on the other, where a mono run costs nothing: "Corrections"
+      below.)
     - **Cores.** The teacher's lesson reaches the net through 40 cells of 256 px a master, drawn at random, which
       cover a fifth of each frame. That is plenty for crowded fields, which fill a frame, and those rows moved. A
       bright core is a few thousand pixels of nine million, and few masters hold one: of the pixels as bright as
@@ -12060,15 +12095,22 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       | **the dual-band master, 210 plants each:** StarXTerminator | 43.8 % | 60.5 % | 7.1 % | 7.6 % |
       | R4h seed 0 | 51.9 % | 57.6 % | 8.1 % | 26.7 % |
       | R5a seed 1 | 47.1 % | 60.0 % | 5.7 % | 15.7 % |
+      | R5b seed 0 (read 2026-11-30) | 40.5 % | 37.1 % | 2.4 % | 17.6 % |
       | R5b seed 1 | 41.9 % | 47.6 % | 3.3 % | 20.0 % |
-      | **the one-shot-colour master, 182 each:** StarXTerminator | 3.8 % | 4.4 % | 0.0 % | 0.0 % |
-      | R4h seed 0 | 17.0 % | 26.9 % | 0.5 % | 2.7 % |
-      | R5a seed 1 | 12.6 % | 25.8 % | 0.5 % | 2.2 % |
-      | R5b seed 1 | 7.7 % | 20.3 % | 0.0 % | 3.3 % |
+      | **the one-shot-colour master, 182 each:** StarXTerminator | 3.8 % | 3.8 % | 0.0 % | 0.0 % |
+      | R4h seed 0 | 17.0 % | 11.0 % | 0.5 % | 0.5 % |
+      | R5a seed 1 | 12.6 % | 14.8 % | 0.5 % | 0.0 % |
+      | R5b seed 0 (read 2026-11-30) | 9.9 % | 9.3 % | 0.0 % | 0.0 % |
+      | R5b seed 1 | 7.7 % | 8.2 % | 0.0 % | 0.0 % |
 
-      As mono our nets leave 6 to 13 points more of the plants on bright nebula on both masters, and 2 to 19 points
-      more on dark sky. The judge is unmoved on the one-shot-colour master and loses 17 points on the dual-band one,
-      on bright nebula only, so part of what mono costs there is the frame's and not the net's. The judge's broad
+      **Corrected 2026-11-30** ("Corrections" below). The one-shot-colour master's as-mono columns read 4.4, 26.9,
+      25.8 and 20.3 % on bright nebula and up to 3.3 % on dark sky: its planted mono frames had been stretched by
+      another black point than the unplanted mono frame they were read against. Rebuilt and run again, a mono run
+      costs nothing there: our nets leave from 6 points fewer to 2 more of the plants on bright nebula than in
+      colour. On the dual-band master, whose frames were sound, they leave from 3 fewer to 13 more on bright
+      nebula and 10 to 19 more on dark sky. The judge is unmoved on the one-shot-colour master and loses 17 points
+      on the dual-band one, on bright nebula only, so what mono costs on the dual-band master is in part the
+      frame's (a plain mean of three unequal channels) and not the net's. The judge's broad
       light on the dual-band master is the same in colour and as mono (0.39 and 0.39), where our nets' doubles. In
       colour our nets stand in one order on both masters, R5b's seed 1 ahead of R5a's seed 1 ahead of R4h, and
       on the dual-band master R5b's seed reads the row at the judge's level; on the one-shot-colour master the
@@ -12082,7 +12124,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **What it explains, and what it does not show.** On the two mono masters read, the scorecard's and this
       one, our nets stand 17 to 30 points behind the judge on the planted row; on the two colour masters R5b's
       seed 1 stands 2 points ahead of it and 4 behind (R5a's seed 1 3 and 9 behind, R4h's seed 0 8 and 13), and
-      the same nets as mono 6 to 13 points worse than in colour. On the guard's row a mono frame costs our nets a
+      the same nets as mono from 6 points better to 13 worse than in colour (corrected 2026-11-30: it read "6 to
+      13 points worse", which held on the dual-band master alone). On the guard's row a mono frame costs our nets a
       factor of 1.3 to 2.1 that the judge does not pay, and R5a's mean stands a factor of 1.4 over the bar (3.80
       against 2.67). So on four masters of one nebula the planted row reads 17 to 30 points behind the judge on
       the mono frames, and from 2 ahead to 13 behind on the colour ones. For the guard's row the factor is all
@@ -12093,7 +12136,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       colour form, and a one-shot-colour frame's mean is not a mono camera's frame; nor is it shown what a net
       taught mono frames would do. Why mono does this was not measured when this was written: a grey nebula has
       lost the colour that sets it apart from starlight, and a mono frame's noise is the same in all three channels
-      where a colour frame's is not, and either could be the cue ("The review, continued" separates the two).
+      where a colour frame's is not, and either could be the cue. **Read "Corrections" below with this paragraph
+      (2026-11-30):** the first attempt to part the two was void, the colour is the cue by a test that does not
+      pass through the product's stretch, and the planted row's gap to the judge is not a mono frame's: the points
+      compared here stand on base rates of 4 and 42 %, and at equal faintness the gap is on the colour frame too.
   - **What the cells showed the net there.**
     - **By brightness** (`core_cover_all.py`, every one of the 105 training masters against its own cells): the
       cells' interiors cover a median of 20.0 % of a frame (14.5 to 22.7), and of the nebula at 20 to 500 sky sigma
@@ -12199,8 +12245,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       disc, and by the count's own measure of height the row's 205 plants stand at a median of 4.6 sky sigma, 54 %
       of them under its threshold of 5 and none at 20 or over. So the plants are the faint end, where the count's
       fainter class already shows R5a leaving 28 and 30 % of what its teacher takes, and the teacher itself leaves
-      39.5 % of the plants. And the plants stand on the scorecard's one mono master: as mono a net leaves 6 to 13
-      points more of such plants than in colour (the mono entry above).
+      39.5 % of the plants. (Corrected 2026-11-30: this closed with "the plants stand on the scorecard's one mono
+      master: as mono a net leaves 6 to 13 points more of such plants than in colour". On the dual-band master
+      it is from 3 fewer to 13 more, and on the one-shot-colour master nothing: "Corrections" below.)
   - **The crowded rows are what worked:** 68 % of the teacher's gain on the crowded flat and 46 % on BP 17-19,
     whose miss of 0.35 is inside the scatter of a two-seed mean (0.9, counted on the crowded flat).
   - **The plateau reads the drawn stars' objective alone.** The teacher's held-out objective was logged and not
@@ -12293,24 +12340,31 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       any of it: its second seed was still training when this was written.
   - **Nothing is adopted;** adoption is the owner's.
 - **The review, continued: what a mono frame costs our nets, and where (2026-11-29 late and 2026-11-30, before
-  R5b's second seed was read; weights, plates and caches that exist: no training, no arm). A quarter to a half of
-  the faint stars a mono frame loses come back when each channel is given noise of its own, by how strong that
-  noise is, and none of the nebula's light; on cells with an exact truth, away from the drawn stars, the cost is
-  not spread over the sky but sits in a few cells where a bright compact thing is dug out; and on the guard's row
-  a mono frame is not what sets R5 apart from R4h.**
+  R5b's second seed was read; weights, plates and caches that exist: no training, no arm). On cells with an exact
+  truth, away from the drawn stars, the cost is not spread over the sky but sits in a few cells where a bright
+  compact thing is dug out; and on the guard's row a mono frame is not what sets R5 apart from R4h. Its first
+  finding, that noise of its own in each channel returns a quarter to a half of the faint stars a mono frame
+  loses, is WITHDRAWN (2026-11-30, "Corrections" below): that test ran under another stretch than the run it was
+  read against.**
   - **In plain words.** A colour frame gives a net two things a mono frame does not: noise that differs from
-    channel to channel while a star is the same in all three, and the nebula's colour. Handing a net the mono
-    frame with fresh noise drawn into each channel gives back a quarter to a half of the faint stars it otherwise
-    leaves on bright nebula, more with the weaker noise of the two tried, so a part of that loss is the noise. The
-    light it takes from the nebula does not come back, which leaves the colour as the likely cue there, by
-    elimination and not by test. Where the truth is known exactly, the drawn stars themselves come out a little
-    worse as mono in most tiles. Away from them most tiles come out better, since a mono tile is the quieter one,
-    and the whole of the loss there is a handful of tiles where the net digs out a globular's core or a nebula's
-    bright edge. That is the review's second cause again, the bright compact thing, made worse by a mono frame.
+    channel to channel while a star is the same in all three, and the nebula's colour. (Withdrawn 2026-11-30:
+    this said that fresh noise drawn into each channel gives back a quarter to a half of the faint stars a mono
+    frame loses on bright nebula and none of the nebula's light, so that the stars' part was the noise and the
+    nebula's the colour by elimination. The test was void. "Corrections" below measures the cue soundly: it is
+    the colour, and the noise's sameness plays no part.) Where the truth is known exactly, the drawn stars
+    themselves come out a little worse as mono in most tiles. Away from them most tiles come out better, since a
+    mono tile is the quieter one, and the whole of the loss there is a handful of tiles where the net digs out a
+    globular's core or a nebula's bright edge. That is the review's second cause again, the bright compact thing,
+    made worse by a mono frame.
   - **The instruments** are scratch on the development machine, as the review's: `mono_dither.py`,
     `master_noise.py` and `sky_noise_kept.py` in `C:/temp/e2/h4/review`, `heldout_mono.py`, `heldout_mono_look.py`
     and `grey_plane_check.py` in `C:/temp/e2/r6`, each with its output beside it.
-  - **The two cues, parted at inference** (`mono_dither.py`: the dual-band Lagoon master's channel mean in three
+  - **WITHDRAWN 2026-11-30, kept as the record of what was claimed.** The noise-added frames filled the master's
+    empty ring, so their darkest pixel was a negative noise pixel, and the product, which takes its black point
+    from a frame's darkest present pixel, stretched them with a balance of 0.0196 and 0.0208 where the mono run
+    they are read against had 0.0095. The runs differ by their stretch, and nothing below can be read as a cue.
+    "Corrections" below has the cue from a test that does not pass through the product's stretch.
+    **The two cues, parted at inference** (`mono_dither.py`: the dual-band Lagoon master's channel mean in three
     channels, each channel given its own drawn noise of k times the local noise, run as a colour frame; the drawn
     noise is taken off each output channel again and the three are averaged. The reference is the net's own plate
     of the colour master: of the stars it takes there, the share each run leaves, by the nebula under the star):
@@ -12348,9 +12402,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
     On three of the four masters the two R5 seeds read within 17 % of R4h's seed 0, in colour and as mono alike;
     on the scorecard's they read 54 to 82 % over R4h's two. A mono frame's factor is paid by R4h too, which holds
-    the guard, so it is not what parts R5 from R4h there: that is mostly the scorecard master's own two brightest levels
-    (1.09 of the 1.55; R5b's read below has its seeds by level), one core on one master. The masters differ in scale and depth, so
-    the rows are not on one footing from master to master; within a master they are.
+    the guard, so it is not what parts R5 from R4h there: that is mostly the scorecard master's own two brightest
+    levels (1.09 of the 1.55; R5b's read below has its seeds by level), one core on one master. The masters differ
+    in scale and depth, so the rows are not on one footing from master to master; within a master they are.
+    (Qualified 2026-11-30, "Corrections" below: this holds for a row taken whole. On bright ground itself the
+    missing colour costs the R5 seeds more than R4h, measured on the trainer's forward pass.)
   - **A mono camera's frame differs from a training frame in four ways at once** (`master_noise.py`: the sky
     noise's correlation at one pixel's lag is 0.18 on the Sagittarius master, the whitest of those read, 0.29 on
     the mono camera's Lagoon, and 0.40 to 0.45 on the one-shot-colour masters, the Tarantula's 0.40 and
@@ -12406,7 +12462,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     masters above show it); the wording of how each failed reading splits between the Hourglass and the levels
     under it, with R5a's seed 1 added (2.34 of its 2.94 under the Hourglass); and "R5b's first seed", which meant
     its seed 1.
-  - **Limits.** The dither is one master and two nets, and tests the noise alone. The exact-truth cells are 240
+  - **Limits.** The dither is withdrawn (above). The exact-truth cells are 240
     of eight held-out sessions, one of them with a bright core, and two cells decide the figure; a colour tile's
     mean is not a mono camera's frame. The smoothing check cannot see a star-sized take on plain sky, which its
     own mask sets aside.
@@ -12508,7 +12564,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     last step.
   - **Reported, no bar:**
     - **The bright plants on the other stamps, left as trained:** on the psf stamp 47.8 and 54.4 % of
-      180, on the donor stamp 46.2 and 53.8 % of 182.
+      180, on the donor stamp 46.2 and 53.8 % of 182. (Corrected 2026-11-30: the psf stamp's planted master 2 is
+      void for every net of ours, "Corrections: a fault in the review's altered test frames" below; on its
+      masters 1 and 3, of 118, 46.6 and 57.6 %.)
     - **The Lagoon's 84 real faint stars on bright nebula, left as trained** (the repo's `nebula_stars_row.py`):
       23.8 and 32.1 % (R5a 27.4 and 41.7, R4h 34.5 and 33.3, the teacher 13.1, StarXTerminator 15.5).
     - **Gaia BP 17-19's most crowded cell** (`gaia_bp_by_level.py`, the 4,066 stars at 10 to 20 sky sigma of level
@@ -12595,7 +12653,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
         costs came off the row (1.3 to 2.1), 3.36 would fall to between 1.6 and 2.6. But R4h pays that factor too
         and holds the guard at 1.81, and of the 1.55 that parts R5b's mean from R4h's, 1.09 sits in the scorecard
         master's two brightest levels (1.12 of seed 1's 1.29 and 1.07 of seed 0's 1.81, each gap taken over R4h's
-        two-seed mean of 1.81; the table above has R5b's levels and R4h's are the row at line 11994). On another master, the dual-band one, R5b's seed 1 stands over R4h at the brightest level in
+        two-seed mean of 1.81; the table above has R5b's levels, and R4h's are in the review's table "Where the
+        kill sits"). On another master, the dual-band one, R5b's seed 1 stands over R4h at the brightest level in
         colour too, 13.5 against 1.1 a pixel, so that part of the gap is not all a mono frame's. If the factor
         comes off only the part of the row R5b shares with R4h, the row lands at 2.4 to 2.9, astride the bar of
         2.67.
@@ -12605,11 +12664,18 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
         judge on one master and 4 behind on the other).
       - **The crowded rows hold,** since two thirds of the rows stay as they are.
       - Not shown by anything here: that a colour frame's mean teaches what a mono camera's frame needs.
+      - **Corrected 2026-11-30** ("Corrections" below, which has what the session expects now). The planted
+        stars' expectation rested on the "6 to 13 points", which is withdrawn: on the frames measured soundly a
+        mono run costs R5b's seeds 3 points fewer to 6 more, and the gap to the judge is there on a colour frame
+        too. The mono arm is not expected to move that row. The broad light's expectation rested on the factor a
+        whole row pays; measured on the bright ground alone the cost of the missing colour is larger, and it is
+        the R5 seeds that pay more of it than R4h.
     - **The bright cores drawn more often,** as a second change. The drawn-star cache holds bright cores with the
       answer that keeps them, drawn as rarely as any other cell. Counted (`core_sessions.py` in `C:/temp/e2/r6`,
       scratch): of its 4,520 training cells' 8 px blocks, 8,579 stand at a stretched level of 0.5 or over and 937
       at 0.7 or over, and ten sessions hold 97 and 99 % of them, six of eta Carinae and four of the Lagoon, in 46
-      of their 400 cells. The trainer can already draw a listed set of sessions more often
+      of their 400 cells (ten of the cache's session keys, which are seven nights: one night of eta Carinae has
+      three keys and one of the Lagoon two). The trainer can already draw a listed set of sessions more often
       (`--oversample-sessions`, #1947): those ten at four times the rate become 28 % of the draw where they are
       8.8 %, and a drawn cell holds three times the bright blocks. A list of cells in place of sessions would
       reach the same without taking a fifth of the draw from the other sessions; that is a small change to the
@@ -12632,6 +12698,231 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       again as not, and one round then says what each change is worth. The mono arm alone is half the cost and is
       ready now; the cores' arm needs its list and factor registered with it. Beside them: the two Lagoon masters
       as reported rows, and R4n closed.
+  - **Nothing is adopted;** adoption is the owner's.
+- **Corrections: a fault in the review's altered test frames (2026-11-30, after R5b's read; weights, plates and
+  caches that exist: no training, no arm). Three findings above are withdrawn or corrected and no registered row
+  is touched. The cue is measured again where the product's stretch plays no part: what a net takes from bright
+  ground on a frame without colour it takes because the colour is gone, the teacher-taught nets more than their
+  parent; and the planted stars' gap to the judge is not a mono frame's.**
+  - **In plain words.** The product stretches a frame before a net sees it and sets that stretch by the frame's
+    one darkest pixel. Test frames the review built (a master with noise added, a master smoothed, a colour
+    master's planted copies averaged to mono after their empty border had been filled with zeros, and one planted
+    master whose stamp reached the border) had another darkest pixel than the frame they were read against, so
+    the net saw them 2 to 22 times softer. Those runs showed the stretch and not the thing tested. The weakness
+    was known: #2309 is this plan's own issue on it, of 2026-11-20, and the review's frames were not checked
+    against it. Three published findings fall. Nothing registered is touched: the scoring plates are of the
+    masters as they are, and the registered planted masters were read file by file. Asked again on the trainer's
+    own forward pass, where no stretch is taken, the question has a plain answer. A net keeps a bright nebula or
+    a bright core because of its colour: shown the same tile without colour it takes several times more, and
+    whether the noise is the same in the three channels makes no difference. The nets taught by the ten nets'
+    plates lean on the colour more than their parent does. The planted stars are another matter: our nets stand
+    behind StarXTerminator there on a colour frame they never saw as well, so a mono frame is not that row's
+    cause.
+  - **The fault.** `ChunkedNafnetRunner.InputStretchParameters` takes each channel's black point from the
+    channel's minimum over its present pixels (the canvas's empty border, exact zeros or NaN, is left out) and
+    balances the sky above it to 0.25, so one pixel decides how hard a frame is stretched (#2309). Every run
+    prints both numbers in its log (`StarRemoverRunner: stretched with the black point at each channel's
+    minimum`); they scale with the frame's peak, so a few percent between a frame and its copy is one stretch.
+    It showed as a result too good to be true: R5b's Lagoon row under its bar on the scorecard's master with
+    noise added, while the same nets left 24 to 46 % of the planted stars on dark sky where they leave 5 to 8.
+    Read back from the logs of the review's runs:
+
+    | frame | black point | balance | |
+    |---|---|---|---|
+    | the scorecard's Sagittarius master, and the six planted masters of the layer and donor stamps | 0.0631865 | 0.00789 | sound: they hold the master's darkest present pixel |
+    | the psf stamp's planted master 2 | -1.0e-10 | 0.1745 | **void** for every net, since the stamp's first use on 2026-11-23 |
+    | the Sagittarius master with noise drawn into each channel (`sag_dither_plant.py`, not published) | -0.0005 and -0.0010 | 0.175 and 0.176 | **void**, 22 times softer |
+    | the Sagittarius master smoothed, the border blended in (`mono_blur_plant.py`, not published) | 0.00097 | 0.175 | **void** |
+    | the dual-band Lagoon in colour | 0.00024, 0.00049, 0.00015 | 0.0135, 0.0189, 0.0107 | the master's own |
+    | its channels' mean, and that mean's planted masters | 0.0029972 | 0.00953 | sound against each other |
+    | that mean with noise drawn into each channel (`mono_dither.py`, "The review, continued") | -0.0004 and -0.0008 | 0.0196 and 0.0208 | **another stretch than the mono run it was read against** |
+    | the one-shot-colour Lagoon in colour | 0.0556, 0.0841, 0.0505 | 0.0200, 0.0316, 0.0202 | the master's own |
+    | its channels' mean | 0.0660829 | 0.01687 | sound |
+    | that mean's planted masters as first built | 0.0182454 | 0.145 | **void**: 33 pixels absent in one or two channels were averaged with zeros and became the darkest |
+    | the same rebuilt, absent where the unplanted mean is | 0.0660829 | 0.01687 | sound |
+    | the mono camera's Lagoon and its planted masters | 0.0187219 | 0.03527 | sound |
+    | the same smoothed, the border blended in (`mono_blur_plant.py`, not published) | 0.00028 | 0.0925 | **void** |
+    | the scorecard's master and the mono camera's, smoothed over present pixels only (`mono_blur_plant2.py`) | 0.0644064 and 0.0201698 | 0.00805 and 0.03797 | sound: the frames' own, both numbers scaled by the peak, which the smoothing lowers 2 and 7 % |
+
+    The registered planted masters were also read as files. The layer stamp's three and the donor stamp's three
+    hold the master's 9,382,616 present pixels and its darkest (0.0631802). The psf stamp's second holds 20
+    more: one row of a stamp's box that reached the empty border, 3e-10 or under in size and nine of them
+    negative; the stamp's first build, of the same day, has such a row too. Every stretch the product has
+    logged since the line exists was read as well (2,803 lines from 2026-11-21): of the 26 distinct ones with a
+    balance of 0.08 or over, 19 are colour masters as they are (the teacher's runs of 2026-11-28) and 7 belong
+    to frames of the table. Route A's four scenes, the other built frames a read reports, show an ordinary
+    stretch in R5b's logs (black points of 0.13 to 0.21 under balances of 0.011 to 0.021).
+  - **Withdrawn or corrected,** each marked where it stands:
+    - **"Noise of its own in each channel returns a quarter to a half of the faint stars a mono frame loses"**
+      ("The review, continued", its first finding and its table): withdrawn. The noise-added runs were stretched
+      about twice as soft as the mono run they were read against, and nothing in that table is a cue.
+    - **"As mono a net leaves 6 to 13 points more of the planted stars than in colour"** (the review, the
+      head's summary, and R5b's expectation for the mono arm): read on two colour masters, it holds on neither as
+      written. On the one-shot-colour master the as-mono columns were void. Rebuilt, a mono run costs nothing
+      there: R4h's seed 0 leaves 17.0 % in colour and 11.0 as mono, R5a's seed 1 12.6 and 14.8, R5b's seeds 9.9
+      and 9.3, 7.7 and 8.2, the judge 3.8 and 3.8 (published as mono: 26.9, 25.8 and 20.3, and 4.4 for the
+      judge). On the dual-band master the frames are sound. As mono R4h's seed 0 leaves 5.7 points more on bright
+      nebula, R5a's seed 1 12.9 more, R5b's seed 0 3.4 fewer and its seed 1 5.7 more, and the judge itself 16.7
+      more (43.8 to 60.5 %); on dark sky ours leave 10 to 19 points more and the judge 0.5. An unweighted mean of
+      that master's unequal channels is a poorer frame for every remover, and its planted row says little of mono
+      frames.
+    - **Every "psf stamp" row,** from R4d's to R5b's: one planted master of its three is void. Bright plants and
+      dark plants left, seed 0 and seed 1:
+
+      | | as published, of 180: bright / dark | masters 1 and 3, of 118: bright / dark | master 2 alone, of 62: dark |
+      |---|---|---|---|
+      | StarXTerminator | 36.1 / 0.6 % | 39.0 / 0.8 % | 0.0 % |
+      | R4d | 65.6 / 6.1 | 62.7 / 3.4 | 11.3 |
+      | R4h | 60.0, 64.4 / 11.7, 7.2 | 62.7, 65.3 / 2.5, 2.5 | 29.0, 16.1 |
+      | R4j | 67.2, 65.0 / 17.2, 12.8 | 66.9, 56.8 / 2.5, 2.5 | 45.2, 32.3 |
+      | R4k | 66.7, 54.4 / 16.1, 8.3 | 61.0, 52.5 / 3.4, 3.4 | 40.3, 17.7 |
+      | R4l | 46.1, 55.6 / 2.2, 15.0 | 50.0, 48.3 / 2.5, 2.5 | 1.6, 38.7 |
+      | R4m | 64.4, 70.0 / 12.8, 14.4 | 60.2, 66.1 / 2.5, 2.5 | 32.3, 37.1 |
+      | R5a | 57.8, 62.2 / 18.9, 11.7 | 55.1, 65.3 / 2.5, 2.5 | 50.0, 29.0 |
+      | R5b | 47.8, 54.4 / 10.6, 14.4 | 46.6, 57.6 / 1.7, 2.5 | 27.4, 37.1 |
+
+      On the void master our nets leave 11 to 50 % of the dark-sky plants (one run of the fifteen 1.6 %) where
+      they leave 1.7 to 3.4 % on the sound ones, and the judge, with its own stretch, none: #2309's subject seen
+      on the scorecard's own master. The psf stamp is a reported row in every read and no verdict rests on it.
+      Two sentences turn, both marked: on the sound masters R4j's seed 1 is ahead of R4h on the psf stamp too,
+      and R4k's seed 0 is ahead of both parent seeds on all three stamps.
+    - **Not published, named so that nothing rests on them:** the Sagittarius master with noise drawn into each
+      channel, on which R5b's Lagoon row had seemed to fall under its bar, and two smoothing tests. All three ran
+      under a void stretch.
+  - **The cue, where the stretch plays no part** (`heldout_cues.py` in `C:/temp/e2/r6`, scratch: the frozen
+    trainer copy's forward pass on R4h's cache's stored tiles and planes, which are stretched once at export, so
+    every presentation of a tile shares one stretch. Four presentations. C: the tile as it is. Gi: its channels'
+    mean in all three channels with fresh noise drawn for each channel, so that each channel is as noisy as a
+    colour tile's; the luminance is then 1.3 times as noisy. Gc: the same with one noise field in all three, the
+    luminance 1.7 times as noisy. G: the mean alone, with the plane a mono frame gets. C to Gi takes the colour
+    away, Gi to Gc makes the noise the same in the three channels, Gc to G lowers it. Read on the luminance
+    against the exact truth in the tile's own noise sigma: the light taken a pixel from bright ground, a
+    stretched level of 0.45 or over, away from the drawn stars):
+
+    | | C | Gi | Gc | G |
+    |---|---|---|---|---|
+    | **held-out cells** (11,854 pixels: two cells of the held-out M42, one of a globular's core) | | | | |
+    | R4h seed 0 / 1 | 1.64 / 2.61 | 5.97 / 14.29 | 5.99 / 14.22 | 6.08 / 14.27 |
+    | R5a seed 0 / 1 | 3.03 / 3.50 | 35.77 / 23.05 | 35.65 / 23.02 | 36.45 / 23.34 |
+    | R5b seed 0 / 1 | 2.12 / 1.82 | 30.93 / 27.87 | 30.75 / 27.82 | 30.51 / 28.60 |
+    | **the 55 training cells that hold a core** (601,876 pixels, seen in colour) | | | | |
+    | R4h seed 0 / 1 | 0.07 / 0.11 | 0.64 / 0.47 | 0.59 / 0.46 | 0.61 / 0.48 |
+    | R5a seed 0 / 1 | 0.10 / 0.10 | 0.77 / 0.62 | 0.75 / 0.60 | 0.77 / 0.60 |
+    | R5b seed 0 / 1 | 0.15 / 0.08 | 1.73 / 0.93 | 1.59 / 0.88 | 1.63 / 0.94 |
+
+    The three presentations without colour read alike, within 3 % on the held-out cells and 10 % on the
+    training ones: neither the noise's sameness nor its level moves the take. All of it is the step from C to
+    Gi. Without colour a net takes 3.6 to 15 times as much of bright ground it has not seen and 4 to 12 times as
+    much of cores it was trained on, and all four R5 seeds take more of the unseen ground than either of R4h's
+    (23 to 36 a pixel against 6 and 14), where with the colour they do not (1.8 to 3.5 against 1.6 and 2.6). On
+    ground of 0.3 to 0.45 the same shows smaller: 0.14 to 0.28 with colour on the held-out cells, and without it
+    0.15 and 0.26 for R4h, 0.39 and 0.44 for R5a, 0.58 and 0.65 for R5b.
+    - **The drawn stars, one by one** (`heldout_cues_stars.py`: the 8,491 drawn stars of those 55 cells, a star
+      left when under half of its light is taken, by the ground under it and by its height in the tile's noise;
+      R4h's seed 0, then R5b's seeds 0 and 1):
+
+      | stars of 3 to 6 sigma, left | C | Gi | Gc | G |
+      |---|---|---|---|---|
+      | on dark ground (867 stars) | 7.2, 7.8 / 7.8 % | 20.5, 22.1 / 24.6 | 45.1, 47.2 / 50.6 | 11.5, 13.5 / 17.1 |
+      | on ground of 0.3 to 0.45 (1,356) | 24.3, 24.6 / 24.7 | 42.2, 41.7 / 44.2 | 60.0, 66.2 / 66.4 | 33.8, 35.7 / 38.3 |
+      | on ground of 0.45 or over (728) | 53.0, 46.3 / 50.5 | 62.9, 42.0 / 54.4 | 68.4, 48.9 / 62.0 | 56.5, 40.0 / 48.1 |
+
+      Here the noise does count, as it must for a faint star, and Gi and Gc carry more of it. At the tile's own
+      noise (G against C) a frame without colour leaves 4 to 14 points more of the faintest stars on dark and
+      middling ground and nothing systematic on bright ground (3.5 more, 6.3 and 2.4 fewer); stars of 12 sigma
+      and over are left alike in all four on dark ground (1.1 % or under). What part of those 4 to 14 points is
+      the colour, the noise being the same in the channels or the plane's rule, this test does not part. And
+      with the colour in place it shows what the planted row reads: on cells it was trained on, a net leaves
+      half of the faintest stars on bright ground and a quarter on middling ground, where it leaves 7 to 8 % on
+      dark.
+  - **R5b's seed 0 on the other Lagoon frames, and ours against the judge at equal faintness** (`mono_plant.py`,
+    `true_mono_plant.py`, read by the scorecard's own `plant_read.py`; planted stars of 20 to 150 sky sigma left
+    on bright nebula):
+
+    | frame | StarXTerminator | R5b seed 0 | seed 1 |
+    |---|---|---|---|
+    | the scorecard's (Sagittarius, one plane) | 42.4 % | 53.2 | 61.5 |
+    | a mono camera's Lagoon, 2022-06-28 | 13.7 | 31.8 | 31.4 |
+    | one-shot colour, 2023-08-03, in colour | 3.8 | 9.9 | 7.7 |
+    | the same as mono | 3.8 | 9.3 | 8.2 |
+    | dual-band, 2023-08-09, in colour | 43.8 | 40.5 | 41.9 |
+    | the same as mono | 60.5 | 37.1 | 47.6 |
+
+    The frames differ in how faint their plants stand (the judge's own share runs from 4 to 60 %), so points do
+    not compare from frame to frame. Binned by the plant's light in the spot's own noise, the judge beside
+    R5b's two-seed mean: on the scorecard's master 60.0 and 83.7 % left at 7 to 20 local sigma, 7.7 and 22.4 at
+    20 to 50; on the mono camera's 33.3 and 56.0, 16.1 and 42.5; on the one-shot-colour master in colour 13.9
+    and 18.1, 0.0 and 12.9; on the dual-band master in colour 67.0 and 35.5, 49.5 and 45.3. Our nets stand behind
+    the judge at equal faintness on three frames of the four, the colour one they never saw among them, and
+    ahead on the dual-band one, which is among their training sessions. The review's "level with the judge in
+    colour, 17 to 30 points behind on mono masters" compared points across frames whose base rates differ
+    tenfold.
+  - **The grain, tested soundly** (`mono_blur_plant2.py`: a mono master and its planted copies smoothed by one
+    small kernel over present pixels only, the border and the darkest pixel kept, so that the sky noise's
+    correlation at one pixel's lag comes to a one-shot-colour master's 0.40; each run's stretch read back from
+    its log). The scorecard's master, from 0.17 to 0.40 with the pixel noise at 0.58 of its own: the judge 42.4
+    to 35.1 % left, R4h's seed 0 67.8 to 59.0, R5b's seeds 53.2 to 42.4 and 61.5 to 49.8. The mono camera's,
+    from 0.29 to 0.41 at 0.73: the judge 13.7 to 16.9, R4h's seed 0 33.7 to 35.3, R5b's 31.8 to 31.8 and 31.4
+    to 29.0. On one frame everything gains together with the lower noise (R5b's mean stands 15.0 points behind
+    the judge before and 11.0 after), on the other nothing moves. A mono camera's whiter grain is not what
+    parts ours from the judge.
+  - **The scorecard's Lagoon rows are not read at an odd stretch** (`stretch_depths.py`'s measure, the median
+    less the minimum over the noise, #2309): the Sagittarius master's darkest pixel sits 26 sigma under its sky,
+    inside the store's colour masters' 19 to 94 (10th to 90th percentile). The mono camera's Lagoon stands at
+    56, the one-shot-colour one's channels at 16 to 30, the dual-band one's at 12 to 17: the four are not read
+    at one strength, one more reason their rows are not on one footing.
+  - **What this changes in the reading of the two failed rows.**
+    - **The broad light on the Lagoon.** The review named two candidates, no mono frame in training and too few
+      bright cores in the cells. The cue test puts them at one place. On bright ground the missing colour is
+      what a net pays, and the R5 seeds pay more of it than R4h; the scorecard's Hourglass reads the same way
+      round, 21.6 to 62.0 a pixel for the four R5 seeds against R4h's 13.7 and 18.7. The continued review's
+      sentence that a mono frame is not what parts R5 from R4h on this row holds for a row taken whole, where
+      every net pays a like factor; on the brightest ground, where the kill sits, it does not hold as written.
+      What is not a mono frame's stays as it was: 30 Doradus's core is taken on a colour master, and so is the
+      dual-band Lagoon's brightest level.
+    - **The planted stars.** Not a mono frame's cost in the main. Of the two colour masters, a mono run costs
+      nothing on the broadband one and, on the dual-band one, costs the judge more than it costs our nets on
+      bright nebula; the gap to the judge at equal faintness is there on a colour frame; and the grain does not
+      explain it. The review's tables of real faint stars left as mono are of that dual-band master and of
+      narrowband eta Carinae, whose channels are unequal, and on the one-shot-colour Lagoon its two runs agree:
+      read with the planted test, they show what a plain mean of unequal channels costs and not what a mono
+      camera's frame does. What our nets lack is how much of a faint star they take on bright ground, on any
+      frame; the review traced that to the lessons (the teacher's cells hold almost none), and the cue test's
+      last line shows it on the drawn-star cache's own cells. The row is not out of one net's reach by itself.
+      Single nets have read it at or near its bar, each with another row lost: R4l's seed 0 at its best step
+      36.6 %, with the Hourglass taken nearly whole (its broad light 17.79), and seed 1 of R3s and of R3v 46.8
+      and 47.8 %, R3v's crowded flat standing at 88.7.
+  - **What it puts to the owner** (nothing is started; the choices are those of R5b's read, with what the
+    session expects of them corrected).
+    - **The mono arm** (prepared and held): aimed at the broad light, whose cost on bright ground is now
+      measured and is larger than the whole row's factor said. If rows shown without colour teach a net to keep
+      such ground as rows with colour do, what R5b's mean stands over R4h's in the two brightest levels goes
+      (1.09 of the 1.55) and the row reads about 2.3 against the bar of 2.67; if half of it goes, 2.8. So more
+      likely held than missed, and not by much: two seeds of one arm have stood 0.5 and 1.7 apart on this row.
+      It is not expected to move the planted stars. Not shown: that what a net learns from the mean of colour
+      tiles carries to a core it has not seen, or to a mono camera's frame.
+    - **The bright cells drawn more often:** the one of the two that adds lessons of faint stars on bright
+      ground, and of bright ground itself in colour. By how much it moves either row is not shown by anything
+      here.
+    - **The planted stars are the row this round is least likely to clear.** If the broad light comes to hold
+      and that row stays short, what is left for it is a remover of several nets, as R5b's read put it with its
+      cost.
+    - **The session's recommendation stands:** both arms in one round, two seeds each; the two Lagoon masters
+      beside the scorecard as reported rows; R4n closed.
+  - **How such a fault is kept out from here on.** An altered frame is built from the present pixels only, the
+    absent ones written back as the master has them and the master's darkest present pixel left in its place;
+    the stretch of its first run is read back from the log and set beside the row (`mono_blur_plant2.py` does
+    both). A colour frame and its channels' mean never share a stretch, each channel having a darkest pixel of
+    its own, so a question about a cue is asked on the trainer's forward pass and stored tiles.
+    `mono_plant.py`'s mono planted masters are now the unplanted mean plus the planted light, absent where that
+    mean is. What would remove the trap is #2309's black point that does not hang on one pixel; it needs the
+    export and a retrained model with it and is the owner's to decide.
+  - **Limits.** The held-out bright ground is three cells of two sessions, and the training cells' cores are ten
+    session keys of seven nights; two seeds a recipe. The cue test takes the colour from a colour tile: it does
+    not make a mono camera's frame, and its tiles are R4h's cache's, which every net here trained on or beside.
+    The planted comparisons are four frames of the Lagoon, one of them a training session; the grain test is
+    two frames. The reading of the logs covers runs since 2026-11-21 and finds a soft stretch, not every
+    stretch that differs from its reference: the frames of earlier rounds were not gone through one by one.
   - **Nothing is adopted;** adoption is the owner's.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
