@@ -772,7 +772,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         {
             await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
             e2e.State.Import!.Capture!.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).ShouldAllBe(static g => g.IsComet);
-            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("a comet", customMessage: "the object's group says it is a comet");
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Lights · a comet · ", customMessage: "the object's group says it is a comet, without a stray comma where the object's name was");
             Keep(e2e, $"workbench-import-comet-{width}x{height}-{theme}");
             AssertNothingCutSilently(e2e);
 

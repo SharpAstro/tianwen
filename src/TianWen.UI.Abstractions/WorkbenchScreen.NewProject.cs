@@ -157,7 +157,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
 
         var rest = group.ObjectName.Length > 0 && group.Detail.StartsWith(group.ObjectName, StringComparison.Ordinal)
-            ? group.Detail[group.ObjectName.Length..].TrimStart(' ', '·')
+            ? group.Detail[group.ObjectName.Length..].TrimStart(' ', '·', ',')
             : group.Detail;
         return rest.Length > 0 ? $"{group.Title} · {rest}" : group.Title;
     }
