@@ -122,8 +122,8 @@ together. What it does not hold is the Lagoon: the broad light, and the planted 
 most 45.0). **The review, continued (same day):** giving each channel of a mono frame noise of its own returns a
 quarter to a half of the faint stars a mono frame loses, by the noise's strength, and none of the nebula's light;
 on cells with an exact truth, away from the drawn stars, a mono frame's cost sits in a few cells where a bright
-compact thing is dug out; and on the guard's row a mono frame is not what parts R5 from R4h, the scorecard
-master's own two brightest levels are. The emission cores are taken more than the teacher takes them by all four
+compact thing is dug out; and on the guard's row a mono frame is not what parts R5 from R4h; mostly the scorecard
+master's own two brightest levels are (1.09 of the 1.55, the two faint levels carry 0.46). The emission cores are taken more than the teacher takes them by all four
 R5 seeds. What is put to the owner is at the end of R5b's read; nothing is started.
 The status of 2026-11-11 and the one of 2026-10-03 below are kept as the record.
 
@@ -12348,8 +12348,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
     On three of the four masters the two R5 seeds read within 17 % of R4h's seed 0, in colour and as mono alike;
     on the scorecard's they read 54 to 82 % over R4h's two. A mono frame's factor is paid by R4h too, which holds
-    the guard, so it is not what parts R5 from R4h there: that is the scorecard master's own two brightest levels
-    (R5b's read below has its seeds by level), one core on one master. The masters differ in scale and depth, so
+    the guard, so it is not what parts R5 from R4h there: that is mostly the scorecard master's own two brightest levels
+    (1.09 of the 1.55; R5b's read below has its seeds by level), one core on one master. The masters differ in scale and depth, so
     the rows are not on one footing from master to master; within a master they are.
   - **A mono camera's frame differs from a training frame in four ways at once** (`master_noise.py`: the sky
     noise's correlation at one pixel's lag is 0.18 on the Sagittarius master, the whitest of those read, 0.29 on
@@ -12594,8 +12594,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       - **The Lagoon's broad light: about as likely missed as held.** If the whole of the factor a mono frame
         costs came off the row (1.3 to 2.1), 3.36 would fall to between 1.6 and 2.6. But R4h pays that factor too
         and holds the guard at 1.81, and of the 1.55 that parts R5b's mean from R4h's, 1.09 sits in the scorecard
-        master's two brightest levels (1.12 of seed 1's 1.29 and 1.07 of seed 0's 1.81; the table above has the
-        levels). On another master, the dual-band one, R5b's seed 1 stands over R4h at the brightest level in
+        master's two brightest levels (1.12 of seed 1's 1.29 and 1.07 of seed 0's 1.81, each gap taken over R4h's
+        two-seed mean of 1.81; the table above has R5b's levels and R4h's are the row at line 11994). On another master, the dual-band one, R5b's seed 1 stands over R4h at the brightest level in
         colour too, 13.5 against 1.1 a pixel, so that part of the gap is not all a mono frame's. If the factor
         comes off only the part of the row R5b shares with R4h, the row lands at 2.4 to 2.9, astride the bar of
         2.67.
