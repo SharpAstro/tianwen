@@ -340,7 +340,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         answer[0].State.ShouldBe(StepState.Kept);
         answer[1].State.ShouldBe(StepState.Kept);
         answer[2].State.ShouldBe(StepState.WillRun);
-        Normalise(e2e.PanelText()).ShouldContain("The run finished.", Case.Sensitive, "the job panel says how it ended");
+        Normalise(e2e.ScreenText()).ShouldContain("The run finished.", Case.Sensitive, "the job panel says how it ended");
     }
 
     [Theory(Timeout = 120_000)]
@@ -361,7 +361,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         _add.Runs.ShouldBe(2, "the adds before the refused step ran, and the one behind it did not");
         var reason = Image(await Runner().StatusAsync(folder, "m", ct)).Steps[3].Message!;
         e2e.State.SelectedStep.ShouldBe(3, "the step that stopped the run is selected");
-        var panel = Normalise(e2e.PanelText());
+        var panel = Normalise(e2e.ScreenText());
         panel.ShouldContain("Stopped at step 4", Case.Sensitive);
         panel.ShouldContain(Normalise(reason), Case.Insensitive, "and why");
     }
@@ -409,7 +409,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.ClickRun();
         await e2e.PumpFramesUntilAsync(() => _gate.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the step at its gate", ct);
 
-        var panel = Normalise(e2e.PanelText());
+        var panel = Normalise(e2e.ScreenText());
         panel.ShouldContain("Step 2, Gate: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
         e2e.ClickText("Log ⌄");
         Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the log behind the disclosure");
@@ -421,7 +421,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await SettleAsync(e2e, ct);
 
         e2e.Actions.Jobs.State.Outcome.ShouldBe(WorkbenchJobOutcome.Cancelled);
-        Normalise(e2e.PanelText()).ShouldContain("The run was cancelled.", Case.Sensitive);
+        Normalise(e2e.ScreenText()).ShouldContain("The run was cancelled.", Case.Sensitive);
         var answer = Image(await Runner().StatusAsync(folder, "m", ct)).Steps;
         answer[0].State.ShouldBe(StepState.Kept, "step 1 finished before the gate");
         var cells = e2e.StepCells();
