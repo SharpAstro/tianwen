@@ -108,12 +108,12 @@ class Component extends DCLogic {
   constructor(props) { super(props); this.state = { g: 'lights' }; }
   renderVals() {
     const groups = [
-      { id: 'lights', name: '10P/Tempel 2', detail: 'Lights · 60 s · IDAS LPS-D3 · gain 1600 · −5 °C · 3 nights', count: '[n]', mark: '✓', c: '#4cc38a' },
+      { id: 'lights', name: '10P/Tempel 2', detail: 'a comet · Lights · 60 s · IDAS LPS-D3 · gain 1600 · −5 °C · 3 nights', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'lights2', name: 'M 31', detail: 'Lights · 120 s · IDAS LPS-D3 · gain 1600 · −5 °C · 1 night', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'darks', name: 'Darks', detail: '60 s · −5 °C · matched to the 10P lights', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'flats', name: 'Flats', detail: 'IDAS LPS-D3 · one run', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'bias', name: 'Bias', detail: 'from the dark library', count: '[n]', mark: '✓', c: '#4cc38a' },
-      { id: 'track', name: 'Comet track', detail: '10P.track.json · for a comet stack', count: '1', mark: '◆', c: '#7cc4ff' },
+      { id: 'track', name: 'Comet track', detail: '10P.track.json · used for the comet stack', count: '1', mark: '◆', c: '#7cc4ff' },
       { id: 'check', name: 'Needs a look', detail: 'kind unknown, or no dark matches', count: '2', mark: '⚠', c: '#ccac18' }
     ];
     const files = {
