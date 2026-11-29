@@ -13040,10 +13040,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       Lagoon's row is -0.25 (p about 0.3; the planted rows are in the scratch tsvs, not in the table above),
       and with each of the test's readings on the drawn stars' own pixels between -0.26 and 0.13. Inside the R4
       and R5 lines alone (fourteen models, a subset chosen after the eighteen gave -0.25, so read it as a
-      pointer, not a test; p about 0.04 on its own, which a subset chosen after the fact does not carry) it is
-      -0.56 with the Lagoon's row: there a
-      model that takes more nebula leaves fewer of the plants, weakly, and the two seeds of the older lines
-      that leave the fewest (46.8 and 47.8 %) do not take more nebula for it (2.44 and 0.76).
+      pointer, not a test; p about 0.04 on its own, which a subset chosen after the fact does not carry) it
+      is -0.56 with the Lagoon's row: there a model that takes more nebula leaves fewer of the plants, weakly,
+      and the two seeds of the older lines that leave the fewest (46.8 and 47.8 %) do not take more nebula
+      for it (2.44 and 0.76).
   - **The two failed rows against the stretch's depth** (`depth_sweep.py` in `C:/temp/e2/h4/review`, scratch,
     built by the rule of the entry above: the Sagittarius master and its three registered planted copies with
     only the black point moved, to a half, twice and four times the master's own depth under its sky. Deeper,
