@@ -433,6 +433,8 @@ public sealed class WorkbenchTreeTests : IDisposable
         caption.Y.ShouldBeLessThan(before.Y, "the caption is on the top row, the split tags lower");
         before.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the split tags sit at the foot of the canvas, as the mockup's do");
         (before.Y + before.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
+        after.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the output tag sits at the foot too");
+        (after.Y + after.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
         Same(PixelAt(e2e, before.X - 3f, before.Y + (before.Height / 2f)), GuiTheme.Palette.ContentBg).ShouldBeFalse("each tag has a backing of its own");
 
         // The zoom is the words the viewer's zoom gives.
