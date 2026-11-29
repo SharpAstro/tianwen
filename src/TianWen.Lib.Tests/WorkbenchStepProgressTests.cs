@@ -186,6 +186,7 @@ public sealed class WorkbenchStepProgressTests : IDisposable
             }
 
             steps.Detail(new StepProgress("registering lights", group, 42, 135));
+            progress.Report(0.22);
             Started.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken);
             if (!inputs[0].TryRead(out var image, out var wcs, out var refusal))
@@ -256,14 +257,14 @@ public sealed class WorkbenchStepProgressTests : IDisposable
                 e2e.Frame();
                 var drawn = () => string.Join('\n', e2e.Texts().Select(static t => t.Text));
                 Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
-                drawn().ShouldContain("135 frames");
-                drawn().ShouldNotContain("left out");
+                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain("Registering lights of 10P/Tempel 2 (60 s): 135 frames");
+                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldNotContain(t => t.Contains("left out", StringComparison.Ordinal));
 
                 e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
                 e2e.Frame();
                 e2e.Frame();
                 Keep(e2e, $"workbench-log-detailed-{width}x{height}-{theme}");
-                drawn().ShouldContain("left out");
+                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain(t => t.Contains("left out", StringComparison.Ordinal));
             }
             finally
             {

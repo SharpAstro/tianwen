@@ -19,7 +19,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     private const float ToolbarHeight = 44f;
     private const float RunBarHeight = 44f;
     private const float PixelStripHeight = 24f;
-    private const float ProgressWidth = 120f;
+    private const float ProgressWidth = 100f;
     private const float PlaySize = 22f;
     private const float MarkWidth = 16f;
     private const float KindColumnWidth = 72f;
@@ -632,7 +632,8 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: state.LogOpen ? "Hide the log" : "Show every line the last run said").WAuto();
         var timing = actions.RunTiming();
         var strip = Layout.Builder.HStack(
-                Layout.Builder.Text("Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
+                // While a run goes the words are the run's own, and the label gives its room to them.
+                Layout.Builder.Text(actions.Jobs.IsRunning ? string.Empty : "Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
                 Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(words),
                 Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
