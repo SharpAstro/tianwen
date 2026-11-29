@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>New project: what is in the folder</title>
+<title>New project: what is in the folder (an inventory from the headers)</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -45,7 +45,9 @@ td{padding:6px 10px;border-bottom:1px solid #1e232c;font-size:13px;white-space:n
   <div style="display: grid; grid-template-columns: 300px 1fr; min-height: 0">
     <!-- Groups found -->
     <div style="background: #171b22; border-right: 1px solid #2a3039; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; overflow: auto">
-      <div class="label" style="padding: 0 8px 8px">Found</div>
+      <div class="label" style="padding: 0 8px 4px">Found</div>
+      <!-- The inventory reads headers only: one line says how far it is. While it runs the groups so far are listed and "Choose a workflow" is disabled. -->
+      <div class="dim" style="padding: 0 8px 8px; font-size: 11px">Read 540 of 540 file headers · 2 objects · no pixels read</div>
       <sc-for list="{{groups}}" as="g" hint-placeholder-count="6">
         <button class="{{g.cls}}" onClick="{{g.pick}}">
           <span style="{{g.markStyle}}">{{g.mark}}</span>
@@ -58,7 +60,8 @@ td{padding:6px 10px;border-bottom:1px solid #1e232c;font-size:13px;white-space:n
       </sc-for>
       <div style="margin-top: 16px; padding: 10px; border-radius: 6px; background: #1e232c; font-size: 12px; line-height: 1.5">
         <div style="color: #ccac18">⚠ 2 files need a look</div>
-        <div class="dim">One has no IMAGETYP card and could be a flat or a light. One light matches no dark by temperature.</div>
+        <div class="dim">One has no IMAGETYP card and no folder name: kind unknown. One light matches no dark by temperature.</div>
+        <button class="btn" style="margin-top: 8px; height: 26px; font-size: 12px">Read the pixels of the 1 unknown file</button>
       </div>
     </div>
 
@@ -68,11 +71,11 @@ td{padding:6px 10px;border-bottom:1px solid #1e232c;font-size:13px;white-space:n
         <div style="font-size: 16px; font-weight: 600">{{group.name}}</div>
         <span class="dim">{{group.detail}}</span>
         <div style="flex: 1"></div>
-        <span class="dim" style="font-size: 12px">Detected from the FITS cards first, then the folder names, then the pixels</span>
+        <span class="dim" style="font-size: 12px">Read from the FITS cards and the folder names; lights are graded later, in the workbench</span>
       </div>
       <div style="overflow: auto; flex: 1">
         <table style="border-collapse: collapse; width: 100%">
-          <thead><tr><th>File</th><th>Is</th><th>Because</th><th>Exposure</th><th>Filter</th><th>Sensor</th><th>Grade</th></tr></thead>
+          <thead><tr><th>File</th><th>Is</th><th>Because</th><th>Exposure</th><th>Filter</th><th>Sensor</th><th>Night</th></tr></thead>
           <tbody>
             <sc-for list="{{files}}" as="f" hint-placeholder-count="10">
               <tr>
@@ -82,7 +85,7 @@ td{padding:6px 10px;border-bottom:1px solid #1e232c;font-size:13px;white-space:n
                 <td>{{f.exp}}</td>
                 <td>{{f.filter}}</td>
                 <td>{{f.temp}}</td>
-                <td style="{{f.gradeStyle}}">{{f.grade}}</td>
+                <td>{{f.night}}</td>
               </tr>
             </sc-for>
           </tbody>
@@ -95,7 +98,8 @@ td{padding:6px 10px;border-bottom:1px solid #1e232c;font-size:13px;white-space:n
     <span class="dim" style="font-size: 12px">The project and every result are kept in <b style="color: #e2e6ec">C:\temp\10p_tempel\workdir\</b>; your frames are read, never written.</span>
     <div style="flex: 1"></div>
     <button class="btn">Cancel</button>
-    <a href="Workflow.dc.html" class="btn btn-accent" style="text-decoration: none">Choose a workflow ›</a>
+    <!-- Disabled (dim, no pointer) until the inventory is in; Cancel stops the reading at once. -->
+    <a href="Workflow.dc.html" class="btn btn-accent" style="text-decoration: none" title="Enabled once every header is read">Choose a workflow ›</a>
   </div>
 </div>
 </x-dc>
@@ -104,31 +108,34 @@ class Component extends DCLogic {
   constructor(props) { super(props); this.state = { g: 'lights' }; }
   renderVals() {
     const groups = [
-      { id: 'lights', name: 'Lights', detail: '10P/Tempel 2 · 60 s · IDAS LPS-D3 · gain 1600', count: '[n]', mark: '✓', c: '#4cc38a' },
-      { id: 'darks', name: 'Darks', detail: '60 s · −5 °C · matched to the lights', count: '[n]', mark: '✓', c: '#4cc38a' },
+      { id: 'lights', name: '10P/Tempel 2', detail: 'Lights · 60 s · IDAS LPS-D3 · gain 1600 · −5 °C · 3 nights', count: '[n]', mark: '✓', c: '#4cc38a' },
+      { id: 'lights2', name: 'M 31', detail: 'Lights · 120 s · IDAS LPS-D3 · gain 1600 · −5 °C · 1 night', count: '[n]', mark: '✓', c: '#4cc38a' },
+      { id: 'darks', name: 'Darks', detail: '60 s · −5 °C · matched to the 10P lights', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'flats', name: 'Flats', detail: 'IDAS LPS-D3 · one run', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'bias', name: 'Bias', detail: 'from the dark library', count: '[n]', mark: '✓', c: '#4cc38a' },
       { id: 'track', name: 'Comet track', detail: '10P.track.json · for a comet stack', count: '1', mark: '◆', c: '#7cc4ff' },
-      { id: 'check', name: 'Needs a look', detail: 'not sure what these are', count: '2', mark: '⚠', c: '#ccac18' }
+      { id: 'check', name: 'Needs a look', detail: 'kind unknown, or no dark matches', count: '2', mark: '⚠', c: '#ccac18' }
     ];
     const files = {
       lights: [
-        ['10PTempel2_light_60s_-5C_0001.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', 'good'],
-        ['10PTempel2_light_60s_-5C_0002.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', 'good'],
-        ['10PTempel2_light_60s_-5C_0003.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', 'maybe cloud'],
-        ['10PTempel2_light_60s_-5C_0004.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', 'good'],
-        ['10PTempel2_light_60s_-2C_0005.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−2 °C', 'no dark at −2 °C']
+        ['10PTempel2_light_60s_-5C_0001.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', '2026-11-02'],
+        ['10PTempel2_light_60s_-5C_0002.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', '2026-11-02'],
+        ['10PTempel2_light_60s_-5C_0003.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', '2026-11-03'],
+        ['10PTempel2_light_60s_-5C_0004.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−5 °C', '2026-11-04'],
+        ['10PTempel2_light_60s_-2C_0005.fits', 'Light', 'IMAGETYP = Light', '60 s', 'LPS-D3', '−2 °C', '2026-11-04']
+      ],
+      lights2: [
+        ['M31_light_120s_-5C_0001.fits', 'Light', 'IMAGETYP = Light', '120 s', 'LPS-D3', '−5 °C', '2026-11-06']
       ],
       check: [
-        ['IMG_0412.fits', 'Flat?', 'no IMAGETYP; even field at 48 % of full scale', '2 s', 'LPS-D3', '—', '—'],
-        ['10PTempel2_light_60s_-2C_0005.fits', 'Light', 'IMAGETYP = Light, but no dark at −2 °C', '60 s', 'LPS-D3', '−2 °C', 'no dark']
+        ['IMG_0412.fits', 'Unknown', 'no IMAGETYP and no folder name: kind unknown', '2 s', 'LPS-D3', '—', '2026-11-05'],
+        ['10PTempel2_light_60s_-2C_0005.fits', 'Light', 'IMAGETYP = Light, but no dark at −2 °C', '60 s', 'LPS-D3', '−2 °C', '2026-11-04']
       ]
     };
     const sel = groups.find((x) => x.id === this.state.g);
     const rows = (files[this.state.g] || files.lights).map((r) => ({
-      name: r[0], kind: r[1], why: r[2], exp: r[3], filter: r[4], temp: r[5], grade: r[6],
-      ddCls: r[1].endsWith('?') || r[6] === 'no dark' ? 'dd warn' : 'dd',
-      gradeStyle: r[6] === 'good' ? 'color:#4cc38a' : (r[6] === '—' ? 'color:#8b939f' : 'color:#ccac18')
+      name: r[0], kind: r[1], why: r[2], exp: r[3], filter: r[4], temp: r[5], night: r[6],
+      ddCls: r[1] === 'Unknown' || r[2].includes('no dark') ? 'dd warn' : 'dd'
     }));
     return {
       groups: groups.map((x) => ({ ...x, cls: x.id === this.state.g ? 'grp sel' : 'grp', markStyle: 'color:' + x.c + ';width:14px;text-align:center', pick: () => this.setState({ g: x.id }) })),
