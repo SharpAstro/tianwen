@@ -107,7 +107,8 @@ public sealed record DetectedFile(
 /// <param name="ObjectName">For a lights group: the object (the OBJECT card) its lights are of; empty for another group and for lights that name none.</param>
 /// <param name="Nights">For a lights group: on how many nights its lights were taken.</param>
 /// <param name="Slug">For a lights group: the name the stack gives that group's results (<see cref="LightGroupKey.Slug"/>), which an image that starts from one of them names; empty for another group.</param>
-public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string Detail, ImmutableArray<DetectedFile> Files, string Slug = "", string ObjectName = "", int Nights = 0)
+/// <param name="IsComet">For a lights group: its object's OBJECT card is a comet designation (<see cref="CometDesignation.TryParse"/>, the rule <see cref="CometTrackRequest.TryBuild"/> reads it by), so the group says <c>10P/Tempel 2, a comet</c>.</param>
+public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string Detail, ImmutableArray<DetectedFile> Files, string Slug = "", string ObjectName = "", int Nights = 0, bool IsComet = false)
 {
     /// <summary>The group as one line: <c>Lights · 10P/Tempel 2 · 60 s · IDAS LPS-D3 · gain 1600</c>.</summary>
     public string Heading => Detail.Length == 0 ? Title : Title + " · " + Detail;
@@ -305,10 +306,11 @@ public static class CaptureDetection
 
             var first = setFrames[0].Meta;
             var nights = members.Select(static member => member.Night).Where(static night => night is not null).Distinct().Count();
+            var isComet = IsCometObject(first.ObjectName);
             groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", Join(
-                first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
+                isComet ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
                 nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty), members,
-                Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug(), first.ObjectName.Trim(), nights));
+                Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug(), first.ObjectName.Trim(), nights, isComet));
         }
 
         AddCalibration(groups, files, FrameType.Dark, DetectedGroupKind.Darks, "Darks", matchedDarks);
@@ -453,14 +455,27 @@ public static class CaptureDetection
     }
 
     // The files that are comet tracks: any .json under the folder (never under workdir) that reads as one.
+    /// <summary>The OBJECT card names a comet, by the designation rule the track request reads it by.</summary>
+    internal static bool IsCometObject(string? objectName)
+        => !string.IsNullOrWhiteSpace(objectName) && CometDesignation.TryParse(objectName, out _);
+
     private static ImmutableArray<DetectedFile> TracksIn(string root)
     {
         var tracks = ImmutableArray.CreateBuilder<DetectedFile>();
-        var workdir = Path.Combine(root, StackingPipeline.WorkdirName) + Path.DirectorySeparatorChar;
-        foreach (var stamp in FileEnumeration.EnumerateFileStamps(root, [".json"], recursive: true).OrderBy(static stamp => stamp.Path, StringComparer.OrdinalIgnoreCase))
+        var workdirFolder = Path.Combine(root, StackingPipeline.WorkdirName);
+        var workdir = workdirFolder + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        // The capture's own files, then the track the project holds beside project.json (the one a comet workflow fetched): only the
+        // workdir's top level is looked at, never its step store.
+        var candidates = FileEnumeration.EnumerateFileStamps(root, [".json"], recursive: true)
+            .Where(stamp => !stamp.Path.StartsWith(workdir, comparison))
+            .Concat(Directory.Exists(workdirFolder)
+                ? FileEnumeration.EnumerateFileStamps(workdirFolder, [".json"], recursive: false)
+                : [])
+            .OrderBy(static stamp => stamp.Path, StringComparer.OrdinalIgnoreCase);
+        foreach (var stamp in candidates)
         {
-            if (stamp.Path.StartsWith(workdir, OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-                || !CometTrack.TryRead(stamp.Path, out var track, out _))
+            if (!CometTrack.TryRead(stamp.Path, out var track, out _))
             {
                 continue;
             }
