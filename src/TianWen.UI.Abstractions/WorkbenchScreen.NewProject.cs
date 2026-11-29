@@ -618,6 +618,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 /// </summary>
 internal static class WorkflowMarks
 {
+    public const string Branch = "\u21b3";
     public const string Split = "\u22cf";
     public const string Join = "\u22ce";
     public const string Step = "\u2022";
