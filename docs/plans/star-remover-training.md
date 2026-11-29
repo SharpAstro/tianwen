@@ -12593,10 +12593,12 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       of it, from the differences measured between one net's colour run and its mono run and from no training:
       - **The Lagoon's broad light: about as likely missed as held.** If the whole of the factor a mono frame
         costs came off the row (1.3 to 2.1), 3.36 would fall to between 1.6 and 2.6. But R4h pays that factor too
-        and holds the guard at 1.81, and what parts R5b from R4h is the two brightest levels, where R5b's take
-        stands over R4h's in colour as well (13.5 against 1.1 a pixel at the dual-band master's brightest level).
-        If the factor comes off only the part of the row R5b shares with R4h, the row lands at 2.4 to 2.9, astride
-        the bar of 2.67.
+        and holds the guard at 1.81, and of the 1.55 that parts R5b's mean from R4h's, 1.09 sits in the scorecard
+        master's two brightest levels (1.12 of seed 1's 1.29 and 1.07 of seed 0's 1.81; the table above has the
+        levels). On another master, the dual-band one, R5b's seed 1 stands over R4h at the brightest level in
+        colour too, 13.5 against 1.1 a pixel, so that part of the gap is not all a mono frame's. If the factor
+        comes off only the part of the row R5b shares with R4h, the row lands at 2.4 to 2.9, astride the bar of
+        2.67.
       - **The planted stars: more likely missed than met, by a few points.** From 57.35 % they fall to between 44
         and 51 % if the 6 to 13 points measured on colour masters come off, and nearer the judge's 42.4 if a net
         does on a mono frame what it does on a colour one (in colour R5b's seed 1 stands 2 points ahead of the
