@@ -689,7 +689,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         }
     }
 
-    public static TheoryData<uint, uint, UiThemeState> CaptureCases => new()
+    public static TheoryData<uint, uint, UiThemeState> InventoryCases => new()
     {
         { 1280, 800, UiThemeState.Light },
         { 1280, 800, UiThemeState.Dark },
@@ -703,7 +703,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
     // and the frame group panel grading the lights in the background. Rendered at both sizes in every palette and kept (to
     // PILOT_TEST_CAPTURE when set, else beside the test binary, under TIANWEN_KEEP_TEST_OUTPUT=1) to be looked at.
     [Theory(Timeout = 180_000)]
-    [MemberData(nameof(CaptureCases))]
+    [MemberData(nameof(InventoryCases))]
     public async Task TheInventoryAndTheGradingPanelRenderAtBothSizesInEveryPalette(uint width, uint height, UiThemeState theme)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -729,8 +729,10 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
             e2e.State.Import!.Capture!.Groups.Count(static g => g.Kind == DetectedGroupKind.Lights).ShouldBe(3, "two objects, the first at two exposures");
             Keep(e2e, $"workbench-import-done-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
             e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
             Keep(e2e, $"workbench-import-needs-a-look-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
 
             e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
             await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "the project", ct);
