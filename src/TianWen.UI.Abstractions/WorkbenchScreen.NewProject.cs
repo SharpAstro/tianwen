@@ -661,7 +661,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: waits ?? "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
         const string hint = "Or double-click a workflow, or press Enter";
         var note = applying && import is { ApplyNote.Length: > 0 } ? import.ApplyNote + " ..." : applying ? "Making the project ..." : hint;
-        var noteNode = Layout.Builder.Text(note, BaseFontSize * 0.9f, applying ? palette.Text : palette.DimText, applying ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End)
+        var noteNode = Layout.Builder.Text(note, BaseFontSize * 0.9f, applying ? palette.BodyText : palette.DimText, applying ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End)
             .WStar().HStar().WithTooltip(note);
         return Layout.Builder.HStack(
                 applying ? stop : back,
