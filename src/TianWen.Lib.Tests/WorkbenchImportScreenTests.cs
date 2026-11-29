@@ -53,7 +53,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
     private static WorkbenchRunner Runner() => new(Catalog());
 
-    private void Write(string folder, string name, FrameType type, double exposure, double level, float temperature = -5f, bool stars = false, short gain = 1600)
+    private void Write(string folder, string name, FrameType type, double exposure, double level, float temperature = -5f, bool stars = false, short gain = 1600, string? target = null)
     {
         Directory.CreateDirectory(folder);
         var pixels = new float[Size, Size];
@@ -92,7 +92,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             BinY = 1,
             CCDTemperature = temperature,
             SensorType = SensorType.RGGB,
-            ObjectName = type == FrameType.Light ? "10P/Tempel 2" : string.Empty,
+            ObjectName = target ?? (type == FrameType.Light ? "10P/Tempel 2" : string.Empty),
             Gain = gain,
             Offset = 25,
             Latitude = 48f,
@@ -687,5 +687,83 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         {
             GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         }
+    }
+
+    public static TheoryData<uint, uint, UiThemeState> CaptureCases => new()
+    {
+        { 1280, 800, UiThemeState.Light },
+        { 1280, 800, UiThemeState.Dark },
+        { 1280, 800, UiThemeState.Night },
+        { 2000, 1100, UiThemeState.Light },
+        { 2000, 1100, UiThemeState.Dark },
+        { 2000, 1100, UiThemeState.Night },
+    };
+
+    // The inventory while it reads (progress line, button disabled), the inventory of a two-object folder with a file of unknown kind,
+    // and the frame group panel grading the lights in the background. Rendered at both sizes in every palette and kept (to
+    // PILOT_TEST_CAPTURE when set, else beside the test binary, under TIANWEN_KEEP_TEST_OUTPUT=1) to be looked at.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task TheInventoryAndTheGradingPanelRenderAtBothSizesInEveryPalette(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        var folder = capture;
+        for (var i = 1; i <= 3; i++)
+        {
+            Write(folder, $"M31_Andromeda_Galaxy_light_120s_-5C_{i:0000}.fits", FrameType.Light, 120, 300, stars: true, target: "M 31 Andromeda Galaxy");
+        }
+
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using (var reading = WorkbenchE2E.Start(1f, Runner(), Catalog(), width, height))
+            {
+                reading.State.Import = new WorkbenchImport(folder) { Detecting = true, HeaderProgress = (312, 540) };
+                reading.State.Stage = WorkbenchStage.Import;
+                reading.State.NeedsRedraw = true;
+                reading.Frame();
+                Keep(reading, $"workbench-import-reading-{width}x{height}-{theme}");
+            }
+
+            await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
+            e2e.State.Import!.Capture!.Groups.Count(static g => g.Kind == DetectedGroupKind.Lights).ShouldBe(3, "two objects, the first at two exposures");
+            Keep(e2e, $"workbench-import-done-{width}x{height}-{theme}");
+            e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
+            Keep(e2e, $"workbench-import-needs-a-look-{width}x{height}-{theme}");
+
+            e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+            await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "the project", ct);
+            await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "the frames", ct);
+            e2e.Actions.SelectFrames("Lights");
+            await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "the grading", ct);
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            Keep(e2e, $"workbench-frames-graded-{width}x{height}-{theme}");
+            // Mid-run, as the panel shows it while it works.
+            e2e.State.Grading = (3, 8);
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("3 of 8 lights", StringComparison.Ordinal));
+            Keep(e2e, $"workbench-frames-grading-{width}x{height}-{theme}");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static void Keep(WorkbenchE2E e2e, string name)
+    {
+        var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
+        if (string.IsNullOrEmpty(to) && Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") != "1")
+        {
+            return;
+        }
+
+        var surface = e2e.Renderer.Surface;
+        Directory.CreateDirectory(string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to);
+        File.WriteAllBytes(Path.Combine(string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to, name + ".png"),
+            Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
     }
 }
