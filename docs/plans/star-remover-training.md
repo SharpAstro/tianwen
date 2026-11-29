@@ -13037,11 +13037,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       alone that makes a net lean on the colour; the entry above said "the teacher-taught nets more than their
       parent", which is so of those six and is not the cause.
     - **The planted stars have no such order.** Over the eighteen the planted row's rank correlation with the
-      Lagoon's row is -0.25 (p about 0.04; the planted rows are in the scratch
-    tsvs, not in the table above), and with each of the
-    test's readings on the drawn stars' own pixels between -0.26
-      and 0.13. Inside the R4 and R5 lines alone (fourteen models, a subset chosen after the eighteen gave -0.25, so
-    read it as a pointer, not a test) it is -0.56 with the Lagoon's row: there a
+      Lagoon's row is -0.25 (p about 0.3; the planted rows are in the scratch tsvs, not in the table above),
+      and with each of the test's readings on the drawn stars' own pixels between -0.26 and 0.13. Inside the R4
+      and R5 lines alone (fourteen models, a subset chosen after the eighteen gave -0.25, so read it as a
+      pointer, not a test; p about 0.04 on its own, which a subset chosen after the fact does not carry) it is
+      -0.56 with the Lagoon's row: there a
       model that takes more nebula leaves fewer of the plants, weakly, and the two seeds of the older lines
       that leave the fewest (46.8 and 47.8 %) do not take more nebula for it (2.44 and 0.76).
   - **The two failed rows against the stretch's depth** (`depth_sweep.py` in `C:/temp/e2/h4/review`, scratch,
