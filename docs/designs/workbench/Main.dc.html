@@ -49,7 +49,7 @@ button{font:inherit}
 
   <div style="display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #1e232c; border-bottom: 1px solid #2a3039">
     
-    <span class="dim" style="font-size: 12px">10P/Tempel 2 · C:\temp\10p_tempel\workdir</span>
+    <span class="dim" style="font-size: 12px">{{top}}</span>
     <div style="flex: 1"></div>
     <a href="Import.dc.html" class="btn btn-subtle" style="text-decoration: none">New project</a>
     <button class="btn btn-subtle">Open… <span class="dim">›</span></button>
@@ -57,9 +57,9 @@ button{font:inherit}
 
   <!-- Toolbar -->
   <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #171b22; border-bottom: 1px solid #2a3039">
-    <button class="btn btn-accent">▶ Run to “{{sel.title}}”</button>
+    <button class="btn btn-accent" disabled="{{opening}}" style="{{runStyle}}" title="{{runReason}}">▶ Run to “{{sel.title}}”</button>
     <button class="btn btn-subtle" disabled style="opacity: .5">■ Stop</button>
-    <span class="dim" style="font-size: 12px; margin-left: 6px">{{sel.runs}}</span>
+    <span class="dim" style="font-size: 12px; margin-left: 6px">{{runsText}}</span>
     <div style="flex: 1"></div>
     <div class="seg" role="group" aria-label="What the canvas shows">
       <sc-for list="{{views}}" as="v" hint-placeholder-count="3">
@@ -84,6 +84,10 @@ button{font:inherit}
       </div>
       <div style="padding: 6px; overflow: auto; flex: 1">
         <div class="label" style="padding: 8px 8px 4px">Frames</div>
+        <!-- OPENING: the frames are listed when the project is open; its name is already known. Open this page with #opening to see the state. -->
+        <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+          <div class="dim" style="padding: 4px 8px 8px; font-size: 12px; line-height: 1.45">The frames of {{openName}} are listed when the project is open.</div>
+        </sc-if>
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
           <div class="{{g.cls}}" style="padding-left: 6px">
             <button class="pick" onClick="{{g.pick}}">
@@ -94,6 +98,13 @@ button{font:inherit}
           </div>
         </sc-for>
         <div class="label" style="padding: 14px 8px 4px">Workflow</div>
+        <!-- OPENING: the progress line stands where the answer will be; the steps below come from project.json at once and wear a "·", never "not made". -->
+        <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 6px">
+            <div style="font-size: 12px; line-height: 1.45">{{openWords}}</div>
+            <div style="height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="{{openBar}}"></div></div>
+          </div>
+        </sc-if>
         <sc-for list="{{tree}}" as="n" hint-placeholder-count="14">
           <div class="{{n.cls}}" style="{{n.indent}}">
             <button class="pick" onClick="{{n.pick}}">
@@ -198,6 +209,9 @@ button{font:inherit}
         <span>{{caption}}</span>
         <span>{{zoomText}}</span>
       </div>
+      <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+        <div class="dim" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 40px">{{openWords}}</div>
+      </sc-if>
       <sc-if value="{{hasImage}}" hint-placeholder-val="{{ true }}">
         <div style="position: absolute; inset: 48px 40px 64px; border: 1px dashed #2a3039; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #5a626c">[{{shownLabel}}]</div>
         <sc-if value="{{isSplit}}" hint-placeholder-val="{{ false }}">
@@ -235,6 +249,8 @@ class Component extends DCLogic {
   constructor(props) {
     super(props);
     this.state = { sel: 'remove-stars', mode: 'step', grp: 'lights', file: 2, view: 'Output', off: {}, sw: { cores: true, digs: true, over: false } };
+    // #opening shows the state while a project is being opened: its name, its steps unmarked, the fingerprint read's progress.
+    this.opening = typeof location !== 'undefined' && location.hash === '#opening';
   }
   renderVals() {
     const S = (kind, title, does, state, input, out, runs, gives, served) => ({ kind, title, does, state, input, out, runs, gives, served });
@@ -256,9 +272,11 @@ class Component extends DCLogic {
     const marks = { made: ['✓', 'color:#4cc38a'], stale: ['↻', 'color:#ccac18'], todo: ['○', 'color:#8b939f'], refused: ['⚠', 'color:#ff7a70'] };
     const words = { made: 'Made, still valid', stale: 'Stale: Deblur was made again, so this runs again', todo: 'Not made yet', refused: 'Refused: nothing to solve on' };
     const pick = (id) => () => this.setState({ sel: id, mode: 'step' });
+    const opening = this.opening;
     const isStep = this.state.mode === 'step';
     const node = (id, depth, note, mark) => {
       const s = steps[id]; const m = marks[s.state]; const off = this.state.off[id];
+      if (opening) return { title: s.title, note: '', mark: '·', markStyle: 'color:#8b939f;width:14px;text-align:center', cls: 'node', indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: () => {}, playLabel: 'Can run when the project is open' };
       return { title: s.title, note: note || '', mark: mark || m[0], markStyle: (mark ? 'color:#8b939f' : m[1]) + ';width:14px;text-align:center', cls: 'node' + (isStep && this.state.sel === id ? ' sel' : '') + (off ? ' off' : ''), indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: pick(id), playLabel: 'Run every step up to ' + s.title };
     };
     const F = (name, kind, grade, exp, temp) => ({ name, kind, grade, exp, temp });
@@ -286,19 +304,28 @@ class Component extends DCLogic {
     const hasOut = s.state === 'made' || s.state === 'stale';
     const view = this.state.view;
     const flip = (k) => () => this.setState({ sw: { ...this.state.sw, [k]: !this.state.sw[k] } });
+    const done = 212, total = 540;
     const step = {
+      opening,
+      top: opening ? '10p_tempel · C:\\temp\\10p_tempel' : '10P/Tempel 2 · C:\\temp\\10p_tempel\\workdir',
+      openName: '10p_tempel',
+      openWords: 'Opening 10p_tempel: reading the frames\' fingerprints, ' + done + ' of ' + total,
+      openBar: 'width:' + Math.round(100 * done / total) + '%;height:100%;background:#4cc38a',
+      runStyle: opening ? 'opacity:.5' : '',
+      runReason: opening ? 'Cannot run yet: the project is being opened. A step can run when the answer is in' : '',
+      runsText: opening ? 'Cannot run yet: the project is being opened' : s.runs,
       tree,
       isStep,
       isGroup: !isStep,
-      groups: groupList.map((g) => ({ ...g, cls: 'node' + (!isStep && this.state.grp === g.id ? ' sel' : ''), markStyle: 'color:' + g.c + ';width:14px;text-align:center', pick: () => this.setState({ mode: 'group', grp: g.id, file: 0 }) })),
+      groups: opening ? [] : groupList.map((g) => ({ ...g, cls: 'node' + (!isStep && this.state.grp === g.id ? ' sel' : ''), markStyle: 'color:' + g.c + ';width:14px;text-align:center', pick: () => this.setState({ mode: 'group', grp: g.id, file: 0 }) })),
       group: grp,
       files: grp.files.map((f, i) => ({ ...f, short: f.name.replace('10PTempel2_light_', ''), cls: 'node' + (this.state.file === i ? ' sel' : ''), gradeStyle: gradeColor(f.grade) + ';width:78px;text-align:right;font-size:12px', pick: () => this.setState({ file: i }) })),
       sel: { ...s, stateMark: m[0], stateText: words[s.state], stateStyle: m[1] + ';margin-top:10px;font-size:12px', isRemove: this.state.sel === 'remove-stars', isDenoise: this.state.sel === 'denoise', plain: this.state.sel !== 'remove-stars' && this.state.sel !== 'denoise', onCls: this.state.off[this.state.sel] ? 'sw' : 'sw on' },
       flipOn: () => this.setState({ off: { ...this.state.off, [this.state.sel]: !this.state.off[this.state.sel] } }),
       views: ['Output', 'Input', 'Before / after'].map((v) => ({ label: v, cls: view === v ? 'on' : '', pick: () => this.setState({ view: v }) })),
-      hasImage: hasOut || view === 'Input',
-      noImage: !hasOut && view !== 'Input',
-      isSplit: view === 'Before / after' && hasOut,
+      hasImage: !opening && (hasOut || view === 'Input'),
+      noImage: !opening && !hasOut && view !== 'Input',
+      isSplit: !opening && view === 'Before / after' && hasOut,
       shownLabel: view === 'Input' ? 'input: ' + s.input : 'output: ' + s.out,
       caption: view === 'Input' ? 'Input of ' + s.title + ': ' + s.input : (view === 'Output' ? 'Output of ' + s.title + (s.state === 'stale' ? ' (stale)' : '') : s.title + ': input and output'),
       zoomText: hasOut || view === 'Input' ? 'Fit · 22 %' : '',
@@ -308,7 +335,7 @@ class Component extends DCLogic {
         { label: 'Keep overshoot', hint: 'Keeps values above 1 in the star layer', cls: this.state.sw.over ? 'sw on' : 'sw', flip: flip('over') }
       ]
     };
-    if (!isStep) {
+    if (!isStep && !opening) {
       // A frame is shown as it is on disk: the canvas previews the file, debayered and auto-stretched.
       step.hasImage = true; step.noImage = false; step.isSplit = false;
       step.shownLabel = file.name;
