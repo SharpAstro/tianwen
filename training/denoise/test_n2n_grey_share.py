@@ -20,9 +20,12 @@ import n2n_smoke as S
 
 try:
     import torch
-    from test_n2n_save_best import ENV, HERE, build_cache, command, same, weights
 except ImportError:  # pragma: no cover - a machine with no torch wheel
     torch = None
+
+if torch is not None:
+    # Outside the try above: with torch present, a missing or broken helper module is a failure, never a skip.
+    from test_n2n_save_best import ENV, HERE, build_cache, command, same, weights
 
 SIZE = 24
 
