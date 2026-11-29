@@ -464,7 +464,10 @@ def grey_rows(x, y, plane, grey):
     is the noise of the channels' mean, the root of the channels' summed squares over their count (StretchedNoise.Plane);
     a mono frame's channels are one and the same and each carries that noise, so the same formula reads a root of the
     channel count lower. Rows `grey` does not mark come back as they were. Returns (x, y, plane); the plane is a numpy
-    array when a row was marked."""
+    array when a row was marked. That plane is the one the net is CONDITIONED on (with_plane) and nothing else: what
+    reads a draw's star layer in its noise (star_layer_sigmas, for --bright-weight, --crowd-weight, --speckle-weight
+    and --flux-loss) keeps the stored plane, since a marked row's star layer is the colour row's channels' mean and
+    its noise the stored one. Against the lowered plane it would stand a root of the channel count too high."""
     import torch
     mark = np.asarray(grey, dtype=bool)
     if not mark.any():
@@ -2116,11 +2119,12 @@ def train(args):
                 for shift in (0, draws_ // 2):
                     slots = 1 + (np.arange(j0, j0 + len(vi)) + shift) % draws_
                     x = torch.from_numpy(np.ascontiguousarray(mm_[vi, slots])).to(dev).float()
-                    y, plane_v = y0, (sigma_[vi, slots] if sigma_ is not None else None)
+                    # cond_v is the plane the net is conditioned on. The star-layer helpers below keep the stored one.
+                    y, cond_v = y0, (sigma_[vi, slots] if sigma_ is not None else None)
                     if grey:
-                        x, y, plane_v = grey_rows(x, y0, plane_v, np.ones(len(vi), dtype=bool))
+                        x, y, cond_v = grey_rows(x, y0, cond_v, np.ones(len(vi), dtype=bool))
                     yc = y[:, :, BORDER:-BORDER, BORDER:-BORDER]
-                    pred = model(with_plane(x, plane_v) if sigma_ is not None
+                    pred = model(with_plane(x, cond_v) if sigma_ is not None
                                  else with_sigma(x, planes=cond_planes) if cond_planes else x)
                     pc = pred[:, :, BORDER:-BORDER, BORDER:-BORDER]
                     mc = None
@@ -2128,7 +2132,7 @@ def train(args):
                         mc = torch.from_numpy(np.ascontiguousarray(keep_[vi, slots - 1])).to(dev).float() \
                             .unsqueeze(1)[:, :, BORDER:-BORDER, BORDER:-BORDER]
                     if args.bright_weight:
-                        bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(plane_v)).to(dev),
+                        bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(sigma_[vi, slots])).to(dev),
                                             args.bright_sigma, args.bright_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
                         mc = bw if mc is None else mc * bw
                     pw, yw = pc, yc
@@ -2148,7 +2152,7 @@ def train(args):
                             band = band + (masked_mean((dp - dy) ** 2, mc) if mc is not None
                                            else nn.functional.mse_loss(dp, dy))
                         obj = obj + args.band_loss * band / len(band_scales)
-                    obj, _ = add_speckle(obj, args, pred, x, y, plane_v)
+                    obj, _ = add_speckle(obj, args, pred, x, y, sigma_[vi, slots] if sigma_ is not None else None)
                     total += float(obj.item()) * len(vi)
             return total / (2 * len(cells))
 
@@ -2375,10 +2379,13 @@ def train(args):
             x, y = apply_views(x, views), apply_views(y, views)
             plane_now = apply_views(np.asarray(plane_now), views) if plane_now is not None else None
             keep_now = apply_views(np.asarray(keep_now), views) if keep_now is not None else None
+        # cond_now is the plane the net is conditioned on. plane_now stays the draw's stored noise, which the star-layer
+        # helpers below read (bright_weights, crowd_weights, add_speckle, flux_footprints).
+        cond_now = plane_now
         if args.grey_share and k == SYNTH:
-            # --grey-share: a share of the batch's rows shown as a mono frame is run, tile, target and plane (grey_rows).
-            # Drawn only when on, so earlier runs keep their generator stream.
-            x, y, plane_now = grey_rows(x, y, plane_now, rng.random(args.batch) < args.grey_share)
+            # --grey-share: a share of the batch's rows shown as a mono frame is run, tile, target and conditioning plane
+            # (grey_rows). Drawn only when on, so earlier runs keep their generator stream.
+            x, y, cond_now = grey_rows(x, y, plane_now, rng.random(args.batch) < args.grey_share)
 
         if psf01_labels is not None:
             # Each sample's label follows the SLOT it was drawn from, since that is the tile the
@@ -2414,7 +2421,7 @@ def train(args):
             pred = model(DG.with_psf01(x, lab))
         elif sigma_planes is not None:
             # Each sample's plane follows the SLOT it was drawn from: the draw's own noise, per pixel.
-            pred = model(with_plane(x, plane_now))
+            pred = model(with_plane(x, cond_now))
         else:
             pred = model(with_sigma(x, planes=cond_planes) if cond_planes else x)
         # Mask the rim: at inference no output pixel comes from a chunk edge, so a loss over
@@ -3053,7 +3060,8 @@ if __name__ == "__main__":
     p.add_argument("--grey-share", type=float, default=0.0,
                    help="show this share of each synthetic batch's rows as a mono frame is run (a one-plane master put in all "
                         "three channels, --mono-as-rgb): the tile and its target as their channels' mean in every channel, the "
-                        "plane a root of the channel count lower (grey_rows). Under --schedule plateau the main cache's "
+                        "plane the net is conditioned on a root of the channel count lower (grey_rows); the options that read "
+                        "the star layer in the draw's noise keep the stored plane. Under --schedule plateau the main cache's "
                         "held-out cells shown so are logged beside the objective the schedule reads. 0 (default) shows none")
     p.add_argument("--ema", type=float, default=0.0,
                    help="R2o: keep a running average of the weights with this decay (0.999 is about 1,000 steps) and save it "

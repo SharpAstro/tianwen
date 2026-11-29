@@ -13156,7 +13156,14 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     probability of 0.33, after the views, from the training generator and only when the switch is on, so a run
     without it keeps its stream. They fall on the drawn stars' rows and on the teacher's rows alike. Under the
     plateau schedule the main cache's held-out cells shown the same way are scored at each check and logged;
-    the schedule does not read that figure. On the cache the plane's rule holds to about 1 %
+    the schedule does not read that figure. **The lowered plane is the one the net is conditioned on and nothing
+    else** (the review of this registration's pull request found the first form handing it on): the options
+    that read a draw's star layer in its noise (`--bright-weight`, `--crowd-weight`, `--speckle-weight`,
+    `--flux-loss`) keep the stored plane, since a marked row's star layer is the colour row's channels' mean and
+    its noise the stored one; against the lowered plane it would stand a root of three too high. R6 turns none
+    of the four on. A test trains every row marked with two bright weights at a floor no marked pixel reaches
+    against its stored plane and asks for the same weights to the bit; it fails on the first form. On the cache
+    the plane's rule holds to about 1 %
     (`grey_plane_check.py`, scratch, 600 dark tiles of the main cache at three scales: the truth's own noise
     in the channels' mean stands at a median of 1.004 to 1.008 of what independent channels give, and at 1.18
     to 1.19 on the 32 tiles of one camera, the ASI294MC).
@@ -13165,12 +13172,15 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     counted apart; none of the 28 is in a training list), and a third leaves two rows in three as R5b had
     them.
   - **The trainer copy** (`C:/temp/e2/r6-run` on the development machine): R5's frozen copy (`r4hi-run`) with
-    only the switch's hunks applied to `n2n_smoke.py`, 59 added and 7 removed lines, none of which runs with
-    the switch off; every other file is the frozen copy's, byte for byte. Checked on 2026-11-30 on the two
-    caches with R5b's command line, sixty steps (`r6-check.sh`, scratch): with the switch off the copy ends on
-    `r4hi-run`'s weights to the bit, the last step's and the best step's, and prints the same validation
-    lines; with it on it trains to other weights and logs the mono reading at each check; the contract it
-    exports is the same but for the model's name and hash. The switch's eight tests pass against the copy.
+    only the switch's hunks applied to `n2n_smoke.py`, 66 added and 6 removed lines, which are the pull
+    request's changed lines of that file line for line; every other file is the frozen copy's, byte for byte.
+    Checked on 2026-11-30 on the two caches with R5b's command line, sixty steps (`r6-check.sh`, scratch): with
+    the switch off the copy ends on `r4hi-run`'s weights to the bit, the last step's and the best step's, and
+    prints the same validation lines; with it on it trains to other weights and logs the mono reading at each
+    check; the contract it exports is the same but for the model's name and hash. The check was run on the
+    switch as first written and again after the review's correction: with the switch on, the two end on the
+    same weights to the bit and print the same validation lines, so the correction changes nothing R6's line
+    computes. The switch's twelve tests pass against the copy.
   - **The data.** R5's two caches as they have been on the blob since 2026-11-28 (`r2-synth32` and the
     teacher's `r2-teach1`). There is no export and no new cell, so nothing is owed before the launch that
     R5's "Before the launch" did not show.
