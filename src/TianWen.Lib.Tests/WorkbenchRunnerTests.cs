@@ -134,7 +134,7 @@ internal sealed partial class WorkbenchTestJsonContext : JsonSerializerContext
 
 /// <summary>A stored operation that adds a number to every pixel, plus a second image's pixels when it takes one, and
 /// counts how often it ran. What it writes is beside the point; that it ran is what the tests read.</summary>
-internal sealed class AddOperation(string id, bool takesAnother = false) : Operation<AddSettings>
+internal sealed class AddOperation(string id, bool takesAnother = false, string? title = null) : Operation<AddSettings>
 {
     public int Runs { get; private set; }
 
@@ -142,7 +142,7 @@ internal sealed class AddOperation(string id, bool takesAnother = false) : Opera
     public Action? DuringRun { get; set; }
 
     public override OperationDescription Description { get; } = new(
-        id, Version: 1, Title: takesAnother ? "Add image" : "Add pedestal", Verb: "none", OperationOutputKind.Stored,
+        id, Version: 1, Title: title ?? (takesAnother ? "Add image" : "Add pedestal"), Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
         Settings: [new OperationSetting("amount", takesAnother ? "How much of the second image is added to every pixel." : "Pedestal: what is added to every pixel.")])
     {

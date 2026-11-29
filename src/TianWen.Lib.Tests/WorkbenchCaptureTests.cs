@@ -31,6 +31,9 @@ public sealed class WorkbenchCaptureTests : IDisposable
 {
     private readonly TempFolders _folders = new();
     private readonly AddOperation _add = new("add");
+    // The same arithmetic under other names, so the capture's tree reads as a workflow and not one step repeated.
+    private readonly AddOperation _addBlack = new("add-black", title: "Raise the black level");
+    private readonly AddOperation _addSky = new("add-sky", title: "Add a sky offset");
     private readonly ServedOperation _served = new();
     private readonly LongOperation _gradient = new("gradient",
         "Estimate and remove the background gradient and the vignetting from every channel of the frame", gated: true);
@@ -39,7 +42,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    private OperationCatalog Catalog() => new([_add, _served, _gradient, _fit, _deconvolve]);
+    private OperationCatalog Catalog() => new([_add, _addBlack, _addSky, _served, _gradient, _fit, _deconvolve]);
 
     private WorkbenchRunner Runner() => new(Catalog());
 
@@ -53,11 +56,11 @@ public sealed class WorkbenchCaptureTests : IDisposable
         var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
         ProjectEdit[] edits =
         [
-            WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add", Amount(2)), WorkbenchFixtures.Edit("gradient"),
-            WorkbenchFixtures.Edit("fit"), WorkbenchFixtures.Edit("served"), WorkbenchFixtures.Edit("add", Amount(3)),
+            WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add-black", Amount(2)), WorkbenchFixtures.Edit("gradient"),
+            WorkbenchFixtures.Edit("fit"), WorkbenchFixtures.Edit("served"), WorkbenchFixtures.Edit("add-sky", Amount(3)),
             WorkbenchFixtures.Edit("deconvolve"), WorkbenchFixtures.Edit("add", Amount(4)),
             WorkbenchFixtures.Edit("narrowband-combination-from-a-newer-version"),
-            WorkbenchFixtures.Edit("add", Amount(5)), WorkbenchFixtures.Edit("add", Amount(6)), WorkbenchFixtures.Edit("fit"),
+            WorkbenchFixtures.Edit("add-black", Amount(5)), WorkbenchFixtures.Edit("add-sky", Amount(6)), WorkbenchFixtures.Edit("fit"),
             WorkbenchFixtures.Edit("add", Amount(7)), WorkbenchFixtures.Edit("deconvolve"),
         ];
         await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, edits)), ct);
