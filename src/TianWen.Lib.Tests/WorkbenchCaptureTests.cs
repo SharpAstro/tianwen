@@ -320,9 +320,27 @@ public sealed class WorkbenchCaptureTests : IDisposable
     }
 
     [Theory(Timeout = 180_000)]
-    [InlineData(1280u, 800u, 1f)]
-    [InlineData(1280u, 800u, 1.5f)]
-    public async Task SixImagesWithLongNamesKeepEveryTopBarControlInsideTheWindow(uint width, uint height, float dpi)
+    [InlineData(1280u, 800u, 1f, UiThemeState.Dark)]
+    [InlineData(1280u, 800u, 1.5f, UiThemeState.Dark)]
+    [InlineData(1280u, 800u, 1f, UiThemeState.Light)]
+    [InlineData(2000u, 1100u, 1f, UiThemeState.Light)]
+    [InlineData(2000u, 1100u, 1f, UiThemeState.Dark)]
+    [InlineData(2000u, 1100u, 1f, UiThemeState.Night)]
+    [InlineData(1280u, 800u, 1f, UiThemeState.Night)]
+    public async Task SixImagesWithLongNamesKeepEveryTopBarControlInsideTheWindow(uint width, uint height, float dpi, UiThemeState theme)
+    {
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await SixImagesAsync(width, height, dpi, theme);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private async Task SixImagesAsync(uint width, uint height, float dpi, UiThemeState theme)
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("workbench-six-images-").FullName;
@@ -345,6 +363,10 @@ public sealed class WorkbenchCaptureTests : IDisposable
             (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, "a top bar control lies inside the window");
         }
 
+        // Closed, the box draws the small chevron (MenuBox), as every other dropdown does.
+        e2e.TextsIn(e2e.Region(WorkbenchScreen<RgbaImage>.ImageChoiceHit)).ShouldContain("⌄", "the closed box's chevron");
+        Keep(e2e, $"workbench-image-closed-{width}x{height}-{theme}-dpi{dpi:0.0}");
+
         // The image choice's menu: every image a row, inside the window, over the canvas, each name whole or on hover.
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.ImageChoiceHit));
         var rows = e2e.MenuRows();
@@ -356,7 +378,9 @@ public sealed class WorkbenchCaptureTests : IDisposable
             (row.Y + row.Height).ShouldBeLessThanOrEqualTo(height + 0.5f, "a menu row lies inside the window");
         }
 
-        Keep(e2e, $"workbench-image-menu-{width}x{height}-Dark-dpi{dpi:0.0}");
+        // Open, the box keeps the same small chevron every other dropdown draws.
+        e2e.TextsIn(e2e.Region(WorkbenchScreen<RgbaImage>.ImageChoiceHit)).ShouldContain("⌄", "the open box's chevron");
+        Keep(e2e, $"workbench-image-menu-{width}x{height}-{theme}-dpi{dpi:0.0}");
     }
 
     public static TheoryData<uint, uint, float, UiThemeState, string> NewProjectCases => new()
