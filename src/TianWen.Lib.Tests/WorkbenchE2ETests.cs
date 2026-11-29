@@ -9,6 +9,7 @@ using NSubstitute;
 using Shouldly;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
+using TianWen.UI.Shared;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
