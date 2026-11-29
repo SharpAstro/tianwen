@@ -255,9 +255,9 @@ public sealed class WorkbenchStepProgressTests : IDisposable
                 e2e.Frame();
                 e2e.Frame();
                 var drawn = () => string.Join('\n', e2e.Texts().Select(static t => t.Text));
+                Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
                 drawn().ShouldContain("135 frames");
                 drawn().ShouldNotContain("left out");
-                Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
 
                 e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
                 e2e.Frame();
