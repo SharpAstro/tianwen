@@ -174,7 +174,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.State.Stage.ShouldBe(WorkbenchStage.Import);
         var groups = e2e.State.Import!.Capture!.Groups;
         groups.Select(static g => g.Kind).ShouldBe(
-            [DetectedGroupKind.Lights, DetectedGroupKind.Lights, DetectedGroupKind.Darks, DetectedGroupKind.Flats, DetectedGroupKind.Bias, DetectedGroupKind.CometTrack, DetectedGroupKind.NeedsALook],
+            [DetectedGroupKind.Lights, DetectedGroupKind.Lights, DetectedGroupKind.Darks, DetectedGroupKind.Flats, DetectedGroupKind.Bias, DetectedGroupKind.CometTrack, DetectedGroupKind.NeedsALook, DetectedGroupKind.NotStacked],
             "lights first, then the calibration, the track and what needs a look");
         foreach (var title in new[] { "FOUND", "Lights", "Darks", "Flats", "Bias", "Comet track", "Choose a workflow ›", "Cancel" })
         {
@@ -276,7 +276,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var capture = await CaptureAsync(ct);
         await using var e2e = await StartAtImportAsync(1f, capture, ct);
 
-        var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Detected from the FITS cards first", StringComparison.Ordinal));
+        var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Read from the FITS cards and the folder names", StringComparison.Ordinal));
         var title = e2e.Texts().Where(static t => t.Text == "Lights" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
         (hint.Bounds.Y + (hint.Bounds.Height / 2f)).ShouldBe(title.Bounds.Y + (title.Bounds.Height / 2f), 2f, "one row, one middle");
         hint.Bounds.X.ShouldBeGreaterThan(title.Bounds.X);

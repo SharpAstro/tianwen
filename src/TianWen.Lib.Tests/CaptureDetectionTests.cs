@@ -144,7 +144,7 @@ public sealed class CaptureDetectionTests : IDisposable
         Write(folder, "even", FrameType.None, 2, 2000);
         Write(folder, "stars", FrameType.None, 60, 300, stars: true);
 
-        var detected = await CaptureDetection.DetectAsync(folder, NoGrade, ct);
+        var detected = await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions { GuessKindFromPixels = true }, ct);
 
         var even = detected.Files.Single(file => file.Place == "even.fits");
         even.Kind.ShouldBe(FrameType.Flat);
@@ -197,7 +197,7 @@ public sealed class CaptureDetectionTests : IDisposable
         string DetailOf(DetectedGroupKind kind) => detected.Groups.Single(group => group.Kind == kind).Detail;
 
         // No camera in any of them; the darks say their temperature and that the lights use them, the flats how many runs.
-        DetailOf(DetectedGroupKind.Lights).ShouldBe("M31 · 60 s · gain 1600");
+        DetailOf(DetectedGroupKind.Lights).ShouldBe("M31 · 60 s · gain 1600 · 1 night");
         DetailOf(DetectedGroupKind.Darks).ShouldBe("60 s · −5 °C · matched to the lights");
         DetailOf(DetectedGroupKind.Flats).ShouldBe("one run");
         detected.Groups.Single(group => group.Kind == DetectedGroupKind.Flats).Title.ShouldBe("Flats");
@@ -256,7 +256,7 @@ public sealed class CaptureDetectionTests : IDisposable
         var after = (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps[0].Key;
         after.ShouldNotBe(before, "the stack step's key holds the reassignment");
 
-        var reassigned = await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions { GradeLights = false, Reassigned = done.Reassigned }, ct);
+        var reassigned = await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions { GuessKindFromPixels = true, Reassigned = done.Reassigned }, ct);
         var odd = reassigned.Files.Single(file => file.Place == "odd.fits");
         (odd.Kind, odd.Reassigned, odd.Unsure).ShouldBe((FrameType.Bias, true, false));
         odd.Why.ShouldStartWith("set by you (detected: Flat");

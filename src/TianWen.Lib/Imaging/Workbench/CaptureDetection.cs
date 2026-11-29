@@ -324,8 +324,10 @@ public static class CaptureDetection
 
         var notStacked = files.Where(static each => each.File.Kind is not (FrameType.Light or FrameType.Dark or FrameType.Flat or FrameType.Bias or FrameType.DarkFlat))
             .Select(static each => each.File).ToImmutableArray();
+        // A file of unknown kind is taken for none, so it sits among the files not stacked and is still one to look at.
         var look = groups.Where(static group => group.Kind is not (DetectedGroupKind.CometTrack))
             .SelectMany(static group => group.Files)
+            .Concat(notStacked)
             .Where(static file => file.NeedsALook)
             .GroupBy(static file => file.Place, StringComparer.OrdinalIgnoreCase)
             .Select(static each => each.First())
