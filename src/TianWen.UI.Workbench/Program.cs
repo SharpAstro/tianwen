@@ -131,7 +131,8 @@ var external = sp.GetRequiredService<IExternal>();
 workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
 actions.LogLevelChosen = level => tracker.RunGuarded(
     async ct => await WorkbenchLogLevelSettings.SaveAsync(external, level, ct),
-    cts.Token, logger, "Keep the Workbench log level");
+    cts.Token, logger, "Keep the Workbench log level",
+    onError: ex => logger.LogWarning(ex, "The Workbench log level was not kept"));
 var host = new WorkbenchHost<VulkanContext>(renderer, imageRenderer, state, controller, workbenchState, actions, tracker, bus,
     logger, cts.Token);
 host.Resize((uint)pixW, (uint)pixH);
