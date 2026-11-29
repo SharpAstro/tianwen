@@ -12141,11 +12141,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     Two seeds of one recipe stand a factor of 3.6 to 22 apart on at least one of the three, for all four recipes;
     the baseline's own two stand 22 times apart on M31's nucleus. The coin is worth about 1.7 of the Lagoon's guard
     for each of R4l's seed 0 (61.9 on the Hourglass, 1.72 of its 4.52) and R5a's seed 0 (62.0, 1.72 of its 4.66); at
-    the teacher's 14.2 they would still read 3.20 and 3.33, over the 2.67 bar. The failures of all four of those
-    seeds sit mostly on lower levels (2.80 and 2.94 there for the two seeds above, against 1.53 and 1.18 for R4h's
-    two): R4l's seed 1 (3.89) takes
+    the teacher's 14.2 they would still read 3.20 and 3.33, over the 2.67 bar. The failures of those three
+    seeds sit mostly on the three levels under the Hourglass (2.80 for R4l's seed 0 and 2.94 for R5a's seed 0, against
+    1.53 and 1.18 for R4h's two): R4l's seed 1 (3.89) takes
     23.2 on the Hourglass, just above R4h's 13.7 to 18.7, which at the Hourglass's weight (2,176 of 78,464 pixels) is 0.64
-    of the 3.89, so about 3.25 comes from the three lower levels (against 1.18 for R4h's seed 1); R4k's seed 0 (6.61)
+    of the 3.89, so about 3.25 comes from the three levels under the Hourglass (against 1.18 for R4h's seed 1); R4k's seed 0 (6.61)
     has no per-level split here at all. The teacher is steady because a median
     of ten plates drops the member that takes a core.
   - **The planted stars: next to nothing to learn in the cells** (`fit_stars.py`: the stars the teacher takes on
