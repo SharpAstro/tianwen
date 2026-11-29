@@ -674,6 +674,18 @@ then each step's own view: the quality curve and the zeroed frames, the alignmen
 
 Tracked as #1644. The scan's groups, the subs' metrics table with the gate's limits, the blink, reject and restore, the masters and what each light takes.
 
+**Import is an inventory, grading is the frame group panel's (#2576, 2026-11-29).** The owner opened a 540-file, 7.7 GB folder and the
+page read every light's pixels before it showed anything ("it is grading etc in one go"); what was wanted is "lets see what files
+there are". The Import page therefore reads the FITS headers and the folder names and nothing else: one header read a file, never
+the image data, with a progress line ("Read 312 of 540 file headers"), "Choose a workflow" disabled until the inventory is in and
+Cancel stopping the read at once. It lists the lights by object first (the OBJECT card; several objects in one folder are several
+groups), then exposure, filter and gain, with the nights each group spans, and the calibration with how it matches (the darks
+"matched to the lights"). A file whose kind the cards and the folder leave open is listed as "kind unknown" under Needs a look, with
+the existing kind dropdown to set it; its pixels are read only if the person presses "Read the pixels of the N unknown files". The
+Grade column is gone from Import; the grade (and a later "trailed" grade, #2569) is the frame group panel's: it grades the lights in the
+background when the Lights group is first shown, a few at a time, each image released once graded, `LightGrading.Verdict` the one judge.
+Mockups: `Import.dc.html` and `Main.dc.html` changed first.
+
 ### W5 Deep sky: register and integrate
 
 Tracked as #1645. The manifest's transforms and residuals, the frames that failed, the integration and its maps; a rejected frame restored re-integrates

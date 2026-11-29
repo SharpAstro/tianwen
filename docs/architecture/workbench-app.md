@@ -54,7 +54,7 @@ input where it has a picture, else the image's original; Before / after needs a 
 ### The project tree
 
 - **Frames**: Lights, Darks, Flats and Bias, each selectable with its count, read once for a project from its capture
-  folder (`CaptureDetection` with no grading, off the render thread; a project not in a `workdir` has none). Selecting one
+  folder (`CaptureDetection`, an inventory with no grading, off the render thread; a project not in a `workdir` has none). Selecting one
   lists its files in the panel slot. Each group row is a coloured mark (✓ with files, ⚠ for Needs a look, – for Not stacked,
   ○ empty), its name and its count, on the shared selected-row look (`SelectableRow`).
 - **Workflow**: the Lib's tree (`WorkbenchWorkflows.Tree`) of every image of the project, nested as the mockups draw it: a
@@ -170,7 +170,7 @@ answer; what was typed and not saved is dropped when the field loses focus.
 `WorkbenchActions.Wanted` handing the viewer the file and `WorkbenchViewDriver` asking for it between frames, off the render
 thread), the same kind dropdown as the Import page (`WorkbenchActions.ReassignFrame`, `WorkbenchProjects.ReassignAsync`, then the
 frames and the project are read again, so the stack step reads stale), and its grade as a short word on the row, dim when not graded (grading reads the
-pixels, so it is asked once, at the first look at the Lights). Under the list the selected file's details stand as a few dim
+pixels, so it runs in the background, asked once at the first look at the Lights: `WorkbenchActions.StartGrading`, with a "Grading in the background: N of M lights" line while it runs). Under the list the selected file's details stand as a few dim
 lines (exposure, filter, temperature, gain, camera, and why it is taken for its kind). A step has no picture of its own: that is said once, on the canvas,
 not again in the panel (only a comparison the viewer could not keep is said in the panel). A project made from no built-in workflow is titled "Custom workflow" in the tree's header.
 
@@ -232,14 +232,19 @@ their answers, never a click. While a page is on show the screen lists no viewer
 existing project (`Open project`, a project argument) is always the workbench and clears nothing of a page.
 
 - **Import (1 of 2)**: New project picks the folder, makes the project in its workdir (`WorkbenchProjects.NewAsync`, which is
-  what a reassignment is saved into), and detects the folder off the render thread (`CaptureDetection.DetectAsync`). The page
-  shows the groups found on the left (mark, name, detail, count, and what needs a look said once) and the chosen group's
+  what a reassignment is saved into), and takes the folder's inventory off the render thread (`CaptureDetection.DetectAsync`: the FITS headers and the folder
+  names only, never a grade and no pixel; `WorkbenchImport.HeaderProgress` feeds the "Read N of M file headers" line, and the
+  read runs under a token `CancelImport` cancels at once). "Choose a workflow ›" is disabled until the inventory is in. The page
+  shows the groups found on the left (mark, name, detail, count, and what needs a look said once; a lights group is named by its
+  object, `GroupName`) and the chosen group's
   files as a table: file, "Is" (a dropdown of the kinds a stack takes, `FrameReassignment.Kinds`, and "Detected" to take an
-  answer back), why, exposure, filter, sensor temperature, and Grade last. The "needs a look" callout groups the files by
+  answer back), why, exposure, filter, sensor temperature, and the night last. There is no Grade column: grading is the frame
+  group panel's. A file of kind unknown (`DetectedFile.KindUnknown`) is read from its pixels only through "Read the pixels of the
+  N unknown files" (`WorkbenchActions.ReadPixelsOfUnknown`). The "needs a look" callout groups the files by
   reason with counts and names a file only where it is alone with its reason (`NeedsALookSummary`); each file's own sentence is
   on hover, capped at fifteen lines. A guessed kind carries a question mark, never colour alone.
   Columns that do not fit the window are given up from the right (sensor first), never cut. A choice calls
-  `WorkbenchProjects.ReassignAsync` and then detects again (keeping the grades already read), so the table shows the saved
+  `WorkbenchProjects.ReassignAsync` and then detects again, so the table shows the saved
   answer. Cancel takes back the project this New project made. "Choose a workflow ›" is the one accent action.
 - **Workflow (2 of 2)**: `BuiltInWorkflows.Answer` for the detected facts; those that fit are cards with their one-line why
   (a press selects, a double-click uses it), those that do not fit say why not and cannot be chosen, the best fit is
@@ -301,11 +306,13 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
   gain 1600`), Darks, Flats, Bias, Flat darks, Comet track (a `.json` that reads as a `CometTrack`), Needs a look and Not
   stacked (focus, scout, processed, left out by the person).
 - **Per file:** place, kind, **why** (`IMAGETYP = Light`; `no IMAGETYP; folder named Darks`; `no IMAGETYP; even field at 48 % of
-  full scale`; `set by you (detected: ...)`), exposure, filter, sensor temperature, gain, camera, grade
-  (`LightGrading.Verdict`, read against the graded lights of the file's own light group, each group graded evenly through its
-  run up to `MaxGradedLights`, so a group of another exposure or gain never sets its baselines) and an unsure flag.
-- **Order of evidence:** the cards, then the folder's names (the deepest folder holding a whole word such as `darks`), then the
-  pixels for a file both leave open. A guess from the pixels (an even field mid-scale is a flat, no exposure and near black a
+  full scale`; `set by you (detected: ...)`), exposure, filter, sensor temperature, gain, camera, the object (OBJECT) and the
+  night, and an unsure flag. A detection is an inventory and grades nothing (`GradeLights` is off); the grade is
+  `CaptureDetection.GradeAsync(capture)`, which the frame group panel asks for in the background (bounded-parallel, each image
+  released once graded, `LightGrading.Verdict` read against the graded lights of the file's own light group so a group of another
+  exposure or gain never sets its baselines).
+- **Order of evidence:** the cards, then the folder's names (the deepest folder holding a whole word such as `darks`), then,
+  only if asked (`GuessKindFromPixels`), the pixels for a file both leave open; otherwise that file is `KindUnknown`. A guess from the pixels (an even field mid-scale is a flat, no exposure and near black a
   bias, stars a light, near black a dark) is always unsure; its numbers are constants on `CaptureDetection`.
 - **Needs a look** gathers the unsure files and the lights no dark matches (the file's `Note`); each also stays in the group of
   the kind it was taken for.
