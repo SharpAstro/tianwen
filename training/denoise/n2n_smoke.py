@@ -396,6 +396,8 @@ def resume_fingerprint(args, meta):
         fp.update(extra_cache=os.path.basename(os.path.normpath(args.extra_cache)))
     if getattr(args, "schedule_on", "combined") != "combined":
         fp.update(schedule_on=args.schedule_on)
+    if getattr(args, "grey_share", 0.0):
+        fp.update(grey_share=args.grey_share)
     if getattr(args, "extra_loss_mask", False):
         fp.update(extra_loss_mask=True)
     fp.update(cells=meta["cells"], train_cells=meta["train_cells"])
@@ -452,6 +454,31 @@ def with_plane(x, plane, strength=1.0):
     import torch
     p = plane if torch.is_tensor(plane) else torch.from_numpy(np.ascontiguousarray(plane, dtype=np.float32))
     return torch.cat([x, p.to(x.device, dtype=x.dtype).unsqueeze(1) * strength], dim=1)
+
+
+def grey_rows(x, y, plane, grey):
+    """--grey-share (docs/plans/star-remover-training.md, "R6, pre-registered"): the rows of a batch that `grey` marks,
+    shown as a mono frame is run. The runner puts a one-plane master in all three channels (`--mono-as-rgb`), and no
+    cache holds such a frame, so a marked row's tile x and its target y [B, C, H, W] become their channels' mean in
+    every channel. Its plane [B, H, W] (PLANE_SCALE units) becomes the one the runner gives such a frame: a stored plane
+    is the noise of the channels' mean, the root of the channels' summed squares over their count (StretchedNoise.Plane);
+    a mono frame's channels are one and the same and each carries that noise, so the same formula reads a root of the
+    channel count lower. Rows `grey` does not mark come back as they were. Returns (x, y, plane); the plane is a numpy
+    array when a row was marked. That plane is the one the net is CONDITIONED on (with_plane) and nothing else: what
+    reads a draw's star layer in its noise (star_layer_sigmas, for --bright-weight, --crowd-weight, --speckle-weight
+    and --flux-loss) keeps the stored plane, since a marked row's star layer is the colour row's channels' mean and
+    its noise the stored one. Against the lowered plane it would stand a root of the channel count too high."""
+    import torch
+    mark = np.asarray(grey, dtype=bool)
+    if not mark.any():
+        return x, y, plane
+    sel = torch.from_numpy(mark).to(x.device)[:, None, None, None]
+    x = torch.where(sel, x.mean(dim=1, keepdim=True).expand_as(x), x)
+    y = torch.where(sel, y.mean(dim=1, keepdim=True).expand_as(y), y)
+    if plane is not None:
+        plane = plane.detach().cpu().numpy() if torch.is_tensor(plane) else np.asarray(plane)
+        plane = np.where(mark[:, None, None], plane.astype(np.float32) / np.sqrt(x.shape[1]), plane.astype(np.float32))
+    return x, y, plane
 
 
 # --------------------------------------------------------------------------- a second cache (R2q, the synthetic clusters)
@@ -1764,6 +1791,14 @@ def train(args):
               f"{args.crowd_from:g} star-layer peaks of {args.crowd_sigma:g} sigma or more stand in the "
               f"{2 * args.crowd_radius + 1} px square about them up to {args.crowd_weight:g} times at {args.crowd_full:g} "
               f"or more (--crowd-weight)")
+    if args.grey_share:
+        if not 0.0 < args.grey_share <= 1.0:
+            raise SystemExit("--grey-share takes a share over 0 and at most 1")
+        if not args.synthetic or CH != 3:
+            raise SystemExit("--grey-share shows a three-channel synthetic row as a mono frame is run: it needs --synthetic "
+                             "and a three-channel cache")
+        print(f"training draw: {100 * args.grey_share:.1f} % of each batch's rows shown as a mono frame is run, their "
+              f"channels' mean in every channel and the plane a root of three lower (--grey-share)")
     if args.speckle_weight:
         # The sites are where the star layer peaks (the draw less its truth, in the draw's own noise sigma), the same
         # planes --bright-weight reads, so the option needs them too: no plane, no way to say what a significant star is.
@@ -2071,19 +2106,25 @@ def train(args):
                      if args.schedule_on == "combined" else "the main cache's objective alone, the other two logged")
             print(f"  and {len(evsel)} of the extra cache's held-out cells, each against its truth; the schedule stops on {reads}")
         held_parts = {}
+        mono_parts = {}
 
-        def score(mm_, sigma_, keep_, cells, draws_, target_slot):
+        def score(mm_, sigma_, keep_, cells, draws_, target_slot, grey=False):
             """The training objective (pixel plus band terms, rim masked) over `cells`, two fixed draws each, every tile
-            against slot `target_slot` (the clean truth): the main cache as it always was, or the extra cache's."""
+            against slot `target_slot` (the clean truth): the main cache as it always was, or the extra cache's. With
+            `grey`, every tile is shown as a mono frame is run (grey_rows): --grey-share's logged objective."""
             total = 0.0
             for j0 in range(0, len(cells), 16):
                 vi = cells[j0:j0 + 16]
-                y = torch.from_numpy(np.ascontiguousarray(mm_[vi, target_slot])).to(dev).float()
-                yc = y[:, :, BORDER:-BORDER, BORDER:-BORDER]
+                y0 = torch.from_numpy(np.ascontiguousarray(mm_[vi, target_slot])).to(dev).float()
                 for shift in (0, draws_ // 2):
                     slots = 1 + (np.arange(j0, j0 + len(vi)) + shift) % draws_
                     x = torch.from_numpy(np.ascontiguousarray(mm_[vi, slots])).to(dev).float()
-                    pred = model(with_plane(x, sigma_[vi, slots]) if sigma_ is not None
+                    # cond_v is the plane the net is conditioned on. The star-layer helpers below keep the stored one.
+                    y, cond_v = y0, (sigma_[vi, slots] if sigma_ is not None else None)
+                    if grey:
+                        x, y, cond_v = grey_rows(x, y0, cond_v, np.ones(len(vi), dtype=bool))
+                    yc = y[:, :, BORDER:-BORDER, BORDER:-BORDER]
+                    pred = model(with_plane(x, cond_v) if sigma_ is not None
                                  else with_sigma(x, planes=cond_planes) if cond_planes else x)
                     pc = pred[:, :, BORDER:-BORDER, BORDER:-BORDER]
                     mc = None
@@ -2120,6 +2161,9 @@ def train(args):
             model.eval()
             with torch.no_grad():
                 main = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target)
+                if args.grey_share:
+                    # Logged, never scheduled on: the main cache's held-out cells shown as a mono frame is run.
+                    mono_parts["mono"] = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, grey=True)
                 if extra is not None:
                     other = score(extra.mm, extra.sigma, extra.keep, evsel, extra.draws, SLOT_MASTER)
                     main, parts = scheduled_objective(main, other, share, args.schedule_on)
@@ -2335,6 +2379,13 @@ def train(args):
             x, y = apply_views(x, views), apply_views(y, views)
             plane_now = apply_views(np.asarray(plane_now), views) if plane_now is not None else None
             keep_now = apply_views(np.asarray(keep_now), views) if keep_now is not None else None
+        # cond_now is the plane the net is conditioned on. plane_now stays the draw's stored noise, which the star-layer
+        # helpers below read (bright_weights, crowd_weights, add_speckle, flux_footprints).
+        cond_now = plane_now
+        if args.grey_share and k == SYNTH:
+            # --grey-share: a share of the batch's rows shown as a mono frame is run, tile, target and conditioning plane
+            # (grey_rows). Drawn only when on, so earlier runs keep their generator stream.
+            x, y, cond_now = grey_rows(x, y, plane_now, rng.random(args.batch) < args.grey_share)
 
         if psf01_labels is not None:
             # Each sample's label follows the SLOT it was drawn from, since that is the tile the
@@ -2370,7 +2421,7 @@ def train(args):
             pred = model(DG.with_psf01(x, lab))
         elif sigma_planes is not None:
             # Each sample's plane follows the SLOT it was drawn from: the draw's own noise, per pixel.
-            pred = model(with_plane(x, plane_now))
+            pred = model(with_plane(x, cond_now))
         else:
             pred = model(with_sigma(x, planes=cond_planes) if cond_planes else x)
         # Mask the rim: at inference no output pixel comes from a chunk edge, so a loss over
@@ -2538,6 +2589,9 @@ def train(args):
                 print(f"  val  {step:6d}   held-out main {held_parts['main']:.6e}   extra {held_parts['extra']:.6e}   "
                       f"combined {held_parts['combined']:.6e} ({1 - share:.3f} / {share:.3f}), the schedule reads "
                       f"{args.schedule_on}", flush=True)
+            if mono_parts:
+                print(f"  val  {step:6d}   held-out as mono {mono_parts['mono']:.6e}   (the main cache's held-out cells shown "
+                      f"as a mono frame is run; logged, the schedule does not read it)", flush=True)
             if args.clip_grad:
                 print(f"  clip {step:6d}   clipped {clipped} of the last {args.val_every} steps, median gradient norm "
                       f"{float(np.median(grad_hist)):.3e}, largest {grad_max:.3e}", flush=True)
@@ -3003,6 +3057,12 @@ if __name__ == "__main__":
                         "(none before 50 steps); 0 (default) clips nothing")
     p.add_argument("--dihedral", action="store_true",
                    help="R2o: train each sample in a random one of its 8 flips and quarter turns, planes turned with it")
+    p.add_argument("--grey-share", type=float, default=0.0,
+                   help="show this share of each synthetic batch's rows as a mono frame is run (a one-plane master put in all "
+                        "three channels, --mono-as-rgb): the tile and its target as their channels' mean in every channel, the "
+                        "plane the net is conditioned on a root of the channel count lower (grey_rows); the options that read "
+                        "the star layer in the draw's noise keep the stored plane. Under --schedule plateau the main cache's "
+                        "held-out cells shown so are logged beside the objective the schedule reads. 0 (default) shows none")
     p.add_argument("--ema", type=float, default=0.0,
                    help="R2o: keep a running average of the weights with this decay (0.999 is about 1,000 steps) and save it "
                         "as the output, the live weights beside it as _raw; 0 (default) keeps none")
