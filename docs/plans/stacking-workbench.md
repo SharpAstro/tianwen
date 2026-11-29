@@ -686,6 +686,19 @@ Grade column is gone from Import; the grade (and a later "trailed" grade, #2569)
 background when the Lights group is first shown, a few at a time, each image released once graded, `LightGrading.Verdict` the one judge.
 Mockups: `Import.dc.html` and `Main.dc.html` changed first.
 
+**A comet folder just works (#2576, 2026-11-29).** The owner opened `10P_tempel` (OBJECT = `10P/Tempel 2`) and the page listed Comet under
+"Does not fit: needs a comet track in the folder". The inventory now reads the comet off the OBJECT card, through
+`CometDesignation.TryParse` (the rule `CometTrackRequest.TryBuild` reads it by), and the object's group says "10P/Tempel 2, a comet"; a
+track the folder or the project's `workdir` holds is listed and used. The workflow page puts "Comet, colour camera" first as the one to
+choose for such a folder; Deep sky and Quick look still fit and say they treat the comet as any object, so it smears. **A missing track no
+longer rules Comet out**: the workflow fits, and its line says the track is fetched from JPL Horizons when the project is made. Making the
+project (`WorkbenchWorkflows.ApplyAsync`) then fetches it with `CometTrackFetch`, the routine of `tianwen comet track`, and writes the file
+into the project's `workdir`, never the capture folder. The track is an original of the `comet-stack` step, read by its bytes, so the step
+itself still never asks the network (the owner's call of 2026-11-25, #2489). The footer shows what the fetch is doing, Cancel stops it, and a
+failure (offline, Horizons refuses, a site the frames do not give) is said in the top bar with the `tianwen comet track` command line for this
+folder; the project still opens, with the comet stack refused in place ("its file is not there") until a track is at the named path.
+Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
+
 ### W5 Deep sky: register and integrate
 
 Tracked as #1645. The manifest's transforms and residuals, the frames that failed, the integration and its maps; a rejected frame restored re-integrates
