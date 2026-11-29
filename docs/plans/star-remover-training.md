@@ -141,7 +141,8 @@ never saw, and smoothing a mono camera's frame to a colour frame's grain does no
 owner is at the end of that entry; nothing is started.
 **The guard across eighteen models (2026-11-30, "The Lagoon's guard across eighteen models" in section 6).** Read
 on both seeds of nine recipes, R3s to R5b, how much a model takes from bright ground shown without colour
-orders its row on the Lagoon's guard (rank correlation 0.90; with the colour 0.59) and parts the eighteen without
+orders its row on the Lagoon's guard (rank correlation 0.90 with noise of its own drawn into each channel, 0.91 on
+the table's channel-mean column; with the colour 0.59) and parts the eighteen without
 a miss: the eleven under 15 noise sigma a pixel hold the guard, the seven at 15 or over fail it (and on
 fourteen best-step sets of weights of the same runs that split is right on thirteen).
 Seeds of one recipe stand up to four times apart on it, which nothing in training sets. The planted stars have
@@ -12742,7 +12743,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
     | frame | black point | balance | |
     |---|---|---|---|
-    | the scorecard's Sagittarius master, and eight of its nine planted masters (the layer and donor stamps' three each, the psf stamp's first and third) | 0.0631865 | 0.00789 | sound: they hold the master's darkest present pixel |
+    | the scorecard's Sagittarius master, and eight of its nine planted masters (the layer and donor stamps' three each, the psf stamp's first and third, see below) | 0.0631865 | 0.00789 | sound: they hold the master's darkest present pixel |
     | the psf stamp's planted master 2 | -1.0e-10 | 0.1745 | **void** for every net, since the stamp's first use on 2026-11-23 |
     | the Sagittarius master with noise drawn into each channel (`sag_dither_plant.py`, not published) | -0.0005 and -0.0010 | 0.175 and 0.176 | **void**, 22 times softer |
     | the Sagittarius master smoothed, the border blended in (`mono_blur_plant.py`, not published) | 0.00097 | 0.175 | **void** |
@@ -12756,6 +12757,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     | the mono camera's Lagoon and its planted masters | 0.0187219 | 0.03527 | sound |
     | the same smoothed, the border blended in (`mono_blur_plant.py`, not published) | 0.00028 | 0.0925 | **void** |
     | the scorecard's master and the mono camera's, smoothed over present pixels only (`mono_blur_plant2.py`) | 0.0644064 and 0.0201698 | 0.00805 and 0.03797 | sound: the frames' own, both numbers scaled by the peak, which the smoothing lowers 2 and 7 % |
+
+    In the first row, the layer and donor stamps' numbers were read from the logs of their runs. For the psf
+    stamp's first and third no log of a psf run was read: they were read as files (the present pixels and darkest
+    pixel are the master's), so the two numbers in that row are inferred from the master's.
 
     The nine planted masters were also read as files. Eight, the registered layer stamp's three among them,
     hold the master's 9,382,616 present pixels and its darkest (0.0631802). The psf stamp's second holds 20
@@ -12949,10 +12954,12 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   - **Nothing is adopted;** adoption is the owner's.
 - **The Lagoon's guard across eighteen models: it is ordered by the colour cue (2026-11-30, the same day; weights,
   plates and caches that exist: no training, no arm). How much a model takes from bright ground shown without
-  colour, on tiles and with no stretch taken, orders its row on the guard (rank correlation 0.90) and parts the
+  colour, on tiles and with no stretch taken, orders its row on the guard (rank correlation 0.90 with noise of its
+  own drawn into each channel, 0.91 on the table's channel-mean column) and parts the
   eighteen without a miss: the eleven under 15 noise sigma a pixel hold the guard, the seven at 15 or over fail
   it. On fourteen more sets of weights, the same runs' best steps, that split is right on thirteen. With the
-  colour the same tiles do not order it. Seeds of one recipe stand up to four times apart on it. The planted
+  colour the same tiles order it much less (0.59 against 0.91). The take without colour of two seeds of one recipe
+  stands up to four times apart. The planted
   stars have no such order. And the two failed rows move with the scorecard master's one darkest
   pixel, as the reads of 2026-11-21 found for R4d: at twice its depth the baseline R4h fails the guard too.**
   - **In plain words.** The entry above showed, on six models, that a net takes bright nebula from a frame
@@ -12964,7 +12971,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     one that hardly leans on the colour at all, and the models that fail the guard are the ones that lean on it
     most. How much
     a net leans on the colour is not set by anything in training, so two seeds of one recipe can differ by a
-    factor of four, which is the guard's scatter from seed to seed. Rows shown without colour in training would
+    factor of four (R4m's 14.6 and 3.4); that scatter carries into the guard, whose rows for two seeds stand at
+    most 2.9 times apart (R4k 6.62 and 2.25) and R4m's 1.4 times (2.30 and 1.61). Rows shown without colour in
+    training would
     put a lesson exactly there. Nothing of the kind orders the planted stars.
   - **What was run** (`heldout_cues.py` of the entry above, on twelve more checkpoints, both seeds of R3s, R3v,
     R4j, R4k, R4l and R4m, as `C:/temp/e2/r6/cues-more.sh` runs it; and `neb_curve.py` on each model's existing
@@ -13028,8 +13037,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       alone that makes a net lean on the colour; the entry above said "the teacher-taught nets more than their
       parent", which is so of those six and is not the cause.
     - **The planted stars have no such order.** Over the eighteen the planted row's rank correlation with the
-      Lagoon's row is -0.25, and with each of the test's readings on the drawn stars' own pixels between -0.26
-      and 0.13. Inside the R4 and R5 lines alone (fourteen models) it is -0.56 with the Lagoon's row: there a
+      Lagoon's row is -0.25 (p about 0.04; the planted rows are in the scratch tsvs, not in the table above), and with each of the
+    test's readings on the drawn stars' own pixels between -0.26
+      and 0.13. Inside the R4 and R5 lines alone (fourteen models, a subset chosen after the eighteen gave -0.25, so
+    read it as a pointer, not a test) it is -0.56 with the Lagoon's row: there a
       model that takes more nebula leaves fewer of the plants, weakly, and the two seeds of the older lines
       that leave the fewest (46.8 and 47.8 %) do not take more nebula for it (2.44 and 0.76).
   - **The two failed rows against the stretch's depth** (`depth_sweep.py` in `C:/temp/e2/h4/review`, scratch,
@@ -13037,7 +13048,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     only the black point moved, to a half, twice and four times the master's own depth under its sky. Deeper,
     the master's darkest pixel is set lower, one pixel in each frame; shallower, the 97 present pixels under the
     target are raised to it. Each run's stretch was read back from its log: the balance is 0.00396, 0.00789,
-    0.0157 and 0.0311, in step with the depth, and the four frames of a depth agree to five parts in a million.
+    0.0157 and 0.0311, in step with the depth. The four frames of a depth agree in black point to five parts in a
+    million at half depth and to one or less at the others; the balance at half depth does not agree as tightly
+    (0.0039567, 0.00395681 and 0.0039577, 2.5 in ten thousand, and the script's own check printed NO there). The
+    rows are kept: that spread is far too small to move a stretch.
     At the master's own depth the script gives the registered rows, the broad light within 0.01. The depths are
     16, 32, 64 and 128 sky-noise sigma by the measure of the 2026-11-21 reads):
 
@@ -13063,7 +13077,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     to sit:** R4h's mean is 1.51 and 1.81 at a half and at the master's own depth and 3.15 and 3.51 at twice and
     four times, over the bar. **R5b's kill does not hang on it:** its mean is 3.57, 3.36, 4.08 and 6.02, over
     the bar at every depth. **Its planted row does move:** 49.8 % at a half against 57.35 at the master's own,
-    and 66.8 and 69.5 softer, while R4h's stays between 69 and 71. No depth clears either row for R5b.
+    and 66.8 and 69.5 softer, while R4h's stays between 69 and 71. Two seeds on one master carry that, and at half
+    depth it is mostly seed 0 (53.2 to 41.0 %, under the 45.0 bar by itself; seed 1 61.5 to 58.5), the two seeds
+    17.5 points apart there. On the mean of the seeds, no depth clears either row for R5b.
     The store's colour masters sit at 19 to 94 sigma by the measure of #2309 (10th to 90th percentile), on which
     this master is at 26: most of them are stretched softer than it is, which is the side where a core is taken.
   - **What it changes in what is put to the owner** (nothing is started).
