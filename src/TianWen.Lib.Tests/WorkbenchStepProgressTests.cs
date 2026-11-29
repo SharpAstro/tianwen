@@ -255,7 +255,8 @@ public sealed class WorkbenchStepProgressTests : IDisposable
                 e2e.Actions.ToggleLog();
                 e2e.Frame();
                 e2e.Frame();
-                var drawn = () => string.Join('\n', e2e.Texts().Select(static t => t.Text));
+                // The log's lines are wrapped text, which the plain-text reader does not list: the picture is the look, the state the check.
+                var job = e2e.Actions.Jobs.State;
                 Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
                 job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain("Registering lights of 10P/Tempel 2 (60 s): 135 frames");
                 job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldNotContain(t => t.Contains("left out", StringComparison.Ordinal));
