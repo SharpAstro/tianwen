@@ -217,7 +217,7 @@ public sealed class WorkbenchStepProgressTests : IDisposable
 
         var state = jobs.State;
         state.Running.ShouldBeFalse();
-        state.Shown(StepLogLevel.Normal).ShouldNotContain(l => l.Level is StepLogLevel.Detailed);
+        state.Shown(StepLogLevel.Normal).Count(l => l.Level == StepLogLevel.Detailed).ShouldBe(0);
         state.Shown(StepLogLevel.Normal).Select(l => l.Text).ShouldContain("Registering lights of g: 135 frames");
         state.Shown(StepLogLevel.Detailed).Count(l => l.Level is StepLogLevel.Detailed).ShouldBe(3, "the per-frame lines of a run that already ended");
     }
