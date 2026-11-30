@@ -17,13 +17,16 @@ public class DeviceInfoIsNeverAssignedTests
 {
     // The target is _deviceInfo, bare or as this._deviceInfo, optionally followed by a field path (_deviceInfo.A.B), which
     // writes through the ref into the cell. Flagged: an assignment or compound assignment (including ??=, <<= and >>=);
-    // a deconstruction target in any position of the tuple; ++ or -- on it; and it handed on as out anywhere, or as a ref argument after ( or ,. Not a
-    // comparison, a lambda, a plain read, or a ref local or ref return (= ref _deviceInfo).
+    // a deconstruction target in any position of the tuple; ++ or -- on it; and it handed on as out anywhere, or as a
+    // ref argument after ( or ,. Not a comparison, a lambda, a plain read, or a ref local or ref return
+    // (= ref _deviceInfo). Known limit: a tuple element that holds parentheses or an = is followed only when
+    // _deviceInfo is the last element, so (_deviceInfo, M(x)) = t; is missed.
     private const string Target = @"(this\s*\.\s*)?_deviceInfo\b(\s*\.\s*\w+)*";
 
     private static readonly Regex Assignment = new(
         @"(?<![\w.])" + Target + @"\s*([-+*/%&|^]|\?\?|<<|>>|>>>)?=(?![=>])"
         + @"|\((?:[^()=;]*,)?\s*" + Target + @"\s*(?:,[^()=;]*)?\)\s*=(?![=>])"
+        + @"|,\s*" + Target + @"\s*\)\s*=(?![=>])"
         + @"|(?<![\w.])" + Target + @"\s*(\+\+|--)"
         + @"|(\+\+|--)\s*" + Target
         + @"|\bout\s+" + Target
@@ -85,6 +88,10 @@ public class DeviceInfoIsNeverAssignedTests
     [InlineData("(a, _deviceInfo, b) = t;", true)]
     [InlineData("(_deviceInfo.Open, a) = t;", true)]
     [InlineData("(a, _deviceInfo.Open, b) = t;", true)]
+    [InlineData("((a, b), _deviceInfo) = t;", true)]
+    [InlineData("(M(x), _deviceInfo) = t;", true)]
+    [InlineData("(a[i == 1 ? 0 : 1], _deviceInfo) = t;", true)]
+    [InlineData("(_deviceInfo, M(x)) = t;", false)] // known limit: an element with parentheses after the target
     [InlineData("if ((a, _deviceInfo) == t) { }", false)]
     [InlineData("Foo(a, _deviceInfo) => x;", false)]
     [InlineData("return ref _deviceInfo;", false)]
