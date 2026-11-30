@@ -22,8 +22,42 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     const int IMAGE_STATE_READY_TO_DOWNLOAD = 1;
     const int IMAGE_STATE_DOWNLOADED = 2;
 
-    private CameraSettings _cameraSettings;
-    private CameraSettings _exposureSettings;
+    /// <summary>
+    /// The camera's settings as one immutable holder, replaced by reference (#1598): a reader on any thread sees one whole
+    /// set, never fields torn between two, and a reopen or a reset never publishes the power-on defaults on the way.
+    /// </summary>
+    private sealed class SettingsHolder(CameraSettings value)
+    {
+        public CameraSettings Value { get; } = value;
+    }
+
+    private SettingsHolder _settingsHolder = new(default);
+
+    /// <summary>One whole snapshot of the settings; a method that reads more than one field takes it once.</summary>
+    private CameraSettings Settings => Volatile.Read(ref _settingsHolder).Value;
+
+    /// <summary>
+    /// Changes the settings by compare-and-swap: the new holder is built into a local outside the exchange and a lost race
+    /// builds again from the winner's settings, so a setter that lands during a recovery is kept.
+    /// </summary>
+    private void UpdateSettings(Func<CameraSettings, CameraSettings> change)
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _settingsHolder);
+            var next = new SettingsHolder(change(current.Value));
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _settingsHolder, next, current), current))
+            {
+                return;
+            }
+        }
+    }
+
+    private void PublishSettings(CameraSettings settings) => Volatile.Write(ref _settingsHolder, new SettingsHolder(settings));
+
+    /// <summary>The settings the running exposure was started with, one whole holder swapped by reference like <see cref="_settingsHolder"/> (#1598).</summary>
+    private SettingsHolder _exposureHolder = new(default);
+    private CameraSettings ExposureSettings => Volatile.Read(ref _exposureHolder).Value;
     private ExposureData? _exposureData;
 
     /// <summary>
@@ -128,13 +162,13 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     public int CameraYSize { get; private set; } = int.MinValue;
 
     public ValueTask<BitDepth?> GetBitDepthAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected ? (BitDepth?)_cameraSettings.BitDepth : null);
+        => ValueTask.FromResult(Connected ? (BitDepth?)Settings.BitDepth : null);
 
     public ValueTask SetBitDepthAsync(BitDepth? value, CancellationToken cancellationToken = default)
     {
         if (Connected && value is { } bitDepth && _supportedBitDepth.Contains(bitDepth))
         {
-            _cameraSettings = _cameraSettings with { BitDepth = bitDepth };
+            UpdateSettings(s => s with { BitDepth = bitDepth });
         }
         return ValueTask.CompletedTask;
     }
@@ -153,14 +187,14 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             {
                 throw NotConnectedException();
             }
-            return _cameraSettings.BinX;
+            return Settings.BinX;
         }
 
         set
         {
             if (Connected && value >= 1 && value <= MaxBinX && value <= MaxBinY && value <= byte.MaxValue)
             {
-                _cameraSettings = RebinnedToFullFrame(_cameraSettings with { BinX = (byte)value }, value);
+                UpdateSettings(s => RebinnedToFullFrame(s with { BinX = (byte)value }, value));
             }
         }
     }
@@ -200,14 +234,14 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             {
                 throw NotConnectedException();
             }
-            return _cameraSettings.BinY;
+            return Settings.BinY;
         }
 
         set
         {
             if (Connected && value >= 1 && value <= MaxBinX && value <= MaxBinY && value <= byte.MaxValue)
             {
-                _cameraSettings = RebinnedToFullFrame(_cameraSettings with { BinY = (byte)value }, value);
+                UpdateSettings(s => RebinnedToFullFrame(s with { BinY = (byte)value }, value));
             }
         }
     }
@@ -220,7 +254,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             {
                 throw NotConnectedException();
             }
-            return _cameraSettings.StartX;
+            return Settings.StartX;
         }
 
         set
@@ -231,7 +265,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             }
             else if (value >= 0 && value * BinX < CameraXSize)
             {
-                _cameraSettings = _cameraSettings with { StartX = value };
+                UpdateSettings(s => s with { StartX = value });
             }
             else
             {
@@ -249,7 +283,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 throw NotConnectedException();
             }
 
-            return _cameraSettings.StartY;
+            return Settings.StartY;
         }
 
         set
@@ -260,7 +294,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             }
             else if (value >= 0 && value * BinY < CameraYSize)
             {
-                _cameraSettings = _cameraSettings with { StartY = value };
+                UpdateSettings(s => s with { StartY = value });
             }
             else
             {
@@ -280,7 +314,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
             // Width, not Height. Both accessors returned Height, so NumX reported the frame's height
             // on every non-square sensor and a caller reading it back got a square ROI.
-            return _cameraSettings.Width;
+            return Settings.Width;
         }
 
         set
@@ -295,7 +329,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             // for the full binned frame at all.
             else if (value >= 1 && value * BinX <= CameraXSize)
             {
-                _cameraSettings = _cameraSettings with { Width = value };
+                UpdateSettings(s => s with { Width = value });
             }
             else
             {
@@ -312,7 +346,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             {
                 throw NotConnectedException();
             }
-            return _cameraSettings.Height;
+            return Settings.Height;
         }
 
         set
@@ -324,7 +358,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             // <=, not <; see NumX for why the strict bound made a full binned frame unreachable.
             else if (value >= 1 && value * BinY <= CameraYSize)
             {
-                _cameraSettings = _cameraSettings with { Height = value };
+                UpdateSettings(s => s with { Height = value });
             }
             else
             {
@@ -412,7 +446,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             throw OperationalException(CMOSErrorCode.GeneralError, $"The camera refused readout mode {value}");
         }
 
-        ReadSensorGeometry(_cameraSettings.BitDepth, _cameraSettings.FastReadout);
+        // By compare-and-swap, so a bit depth or fast readout set while the geometry is read is kept (#1598).
+        UpdateSettings(s => ReadSensorGeometry(s.BitDepth, s.FastReadout));
         return ValueTask.CompletedTask;
     }
 
@@ -429,18 +464,18 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     }
 
     public ValueTask<bool> GetFastReadoutAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && CanFastReadout && _cameraSettings.FastReadout);
+        => ValueTask.FromResult(Connected && CanFastReadout && Settings.FastReadout);
 
     public ValueTask SetFastReadoutAsync(bool value, CancellationToken cancellationToken = default)
     {
         if (Connected && CanFastReadout)
         {
-            _cameraSettings = _cameraSettings with { FastReadout = value };
+            UpdateSettings(s => s with { FastReadout = value });
         }
         return ValueTask.CompletedTask;
     }
 
-    public int MaxADU => Connected ? MaxAduFor(_cameraSettings.BitDepth) : int.MinValue;
+    public int MaxADU => Connected ? MaxAduFor(Settings.BitDepth) : int.MinValue;
 
     /// <summary>
     /// The full scale a frame read out in <paramref name="bitDepth"/> declares: ONE rule for a single exposure, whose depth
@@ -498,7 +533,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 case IMAGE_STATE_READY_TO_DOWNLOAD:
                     _camState = CameraState.Download;
 
-                    return DownloadImage(_exposureSettings);
+                    return DownloadImage(ExposureSettings);
             }
 
             return _camImageArray;
@@ -604,7 +639,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     /// </summary>
     protected virtual ValueTask<bool> InitSdkAsync(CancellationToken cancellationToken) => ValueTask.FromResult(true);
 
-    private void InitCamera()
+    private void InitCamera(bool publishSettings = true)
     {
         // The URI's readout mode is set FIRST, since a mode decides the geometry read below. A name the body does not have
         // is logged and the body's own mode kept, so a profile from another camera never fails a connect.
@@ -643,7 +678,13 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             throw new InvalidOperationException(
                 $"{_device.DisplayName} answers no integral pixel format, so its SDK handle is not usable; unplug and reconnect the camera");
         }
-        ReadSensorGeometry(highestPossibleBitDepth, fastReadout: false);
+        var fullFrame = ReadSensorGeometry(highestPossibleBitDepth, fastReadout: false);
+        if (publishSettings)
+        {
+            // A connect starts from the whole sensor at bin 1. A recovery leaves the published settings alone, so no reader
+            // sees the power-on default in the middle of it (#1598).
+            PublishSettings(fullFrame);
+        }
 
         var isCoolerCam = _deviceInfo.HasCooler;
         CanSetCCDTemperature = isCoolerCam;
@@ -699,7 +740,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             [CMOSControlType.Flip] = 0,
             [CMOSControlType.Gamma] = 50,
-            [CMOSControlType.HighSpeedMode] = Convert.ToInt32(_cameraSettings.FastReadout),
+            [CMOSControlType.HighSpeedMode] = Convert.ToInt32(Settings.FastReadout),
             [CMOSControlType.MonoBin] = 0,
             [CMOSControlType.HardwareBin] = 0,
             [CMOSControlType.PatternAdjust] = 0,
@@ -725,7 +766,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     /// filter's phase and the lit and shielded areas. The frame goes back to the whole sensor at bin 1. Asked on connect
     /// and after a readout mode changes, never per frame.
     /// </summary>
-    private void ReadSensorGeometry(BitDepth bitDepth, bool fastReadout)
+    private CameraSettings ReadSensorGeometry(BitDepth bitDepth, bool fastReadout)
     {
         short maxBin = 0;
         foreach (var supportedBin in _deviceInfo.SupportedBins)
@@ -754,7 +795,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             SensorType = SensorType.RGGB;
         }
 
-        _cameraSettings = new CameraSettings(0, 0, CameraXSize = _deviceInfo.MaxWidth, CameraYSize = _deviceInfo.MaxHeight, 1, 1, bitDepth, fastReadout);
+        var fullFrame = new CameraSettings(0, 0, CameraXSize = _deviceInfo.MaxWidth, CameraYSize = _deviceInfo.MaxHeight, 1, 1, bitDepth, fastReadout);
         PixelSizeX = PixelSizeY = _deviceInfo.PixelSize;
         _readoutModeName = _deviceInfo.ReadoutModes is { Count: > 1 } modes && _deviceInfo.ReadoutMode is var mode && mode >= 0 && mode < modes.Count
             ? modes[mode]
@@ -769,6 +810,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         _sensorOverscanArea = _deviceInfo.TryGetOverscanArea(out var osX, out var osY, out var osW, out var osH)
             ? new Geometry.PixelRect(osX, osY, osW, osH)
             : null;
+        return fullFrame;
     }
 
     /// <summary>
@@ -1173,7 +1215,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     /// </remarks>
     private Geometry.PixelRect? SectionForStoredFrame(Geometry.PixelRect? sensorArea)
     {
-        var settings = _exposureSettings;
+        var settings = ExposureSettings;
         return sensorArea is { } area
             && BinX is 1 && BinY is 1
             && settings.StartX is 0 && settings.StartY is 0
@@ -1198,7 +1240,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
     private DateTimeOffset StartExposureCore(TimeSpan duration, FrameType frameType)
     {
-        var settingsSnapshot = _cameraSettings;
+        var settingsSnapshot = Settings;
 
         // One stay inside the SDK for the whole start: the window, the exposure and the start itself.
         using var sdk = EnterSdk();
@@ -1263,7 +1305,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         }
 
         // reallocate buffer if required
-        int bufferSize = CalculateBufferSize(_cameraSettings);
+        int bufferSize = CalculateBufferSize(settingsSnapshot);
         var existingBuffer = Interlocked.CompareExchange(ref _nativeBuffer, null, null);
 
         if (bitDepthChanged || existingBuffer is null || existingBuffer.Pointer == IntPtr.Zero || existingBuffer.Size < bufferSize)
@@ -1304,7 +1346,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             _deviceInfo.GetControlValue(CMOSControlType.BlackLevel, out var currentOffset, out _);
             _exposureData = new ExposureData(startTime, duration, null, frameType, currentGain, currentOffset);
             // ensure that on image readout we use the settings that the image was exposed with
-            _exposureSettings = settingsSnapshot;
+            Volatile.Write(ref _exposureHolder, new SettingsHolder(settingsSnapshot));
             Interlocked.Exchange(ref _camImageReady, IMAGE_STATE_NO_IMG);
 
             return startTime;
