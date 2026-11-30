@@ -13419,7 +13419,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
     | planted stars left on bright nebula | StarXTerminator | the ten combined | R5b seed 0 / 1 | R4h seed 0 |
     |---|---|---|---|---|
-    | the scorecard's master (fitted on) | 42.4 % | 39.5 | 53.2 / 61.5 | 67.8 |
+    | the scorecard's master (where the members and rule were chosen) | 42.4 % | 39.5 | 53.2 / 61.5 | 67.8 |
     | a mono camera's Lagoon, 2022-06-28 | 13.7 | 25.9 | 31.8 / 31.4 | 33.7 |
     | one-shot colour, 2023-08-03, in colour | 3.8 | 9.9 | 9.9 / 7.7 | 17.0 |
 
@@ -13436,9 +13436,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     that the lead over the judge did not hold. On dark sky the ten combined stand at 15.3, among their
     members.
   - **What it changes.**
-    - **The planted row's bar is a bar on how faint a star a net takes on nebula.** No arm so far was aimed
-      at that. R4j and R4k put more faint stars on bright ground in front of a net, and the cores drawn more
-      often would; what the row asks for is the half point on nebula lower. That it must also be lower on dark
+    - **The planted row's bar is a bar on how faint a star a net takes on nebula.** R4j and R4k were aimed at
+      it (more faint stars on bright ground in front of a net; R4j with a loss on the stars drawn there) and
+      did not lower it (nebula half points 28.4 and 22.6, 29.4 and 19.3). The cores drawn more often would
+      be another such arm; what the row asks for is the half point on nebula lower. That it must also be lower on dark
       sky is not shown ("The dark-sky point does not decide the nebula row" above).
     - **R6 is not expected to move it,** as its registration says.
     - **The arm that draws the bright cores more often** was put to the owner as the one aimed at the planted
@@ -13454,6 +13455,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       for the planted row, and it is the owner's.
   - **Limits.** One master and one planted set of three copies; the half point is a fit over 280 plants, and
     the judge's on dark sky rests on four plants under 10. "The bar asks for 14.4" is read between two rows.
+    The 0.98 is between two summaries of the same nebula plants (the row counts the 205 left, the half point is
+    a logistic fit over the 280 that include them), so it shows the half point describes the row, not that it
+    explains it.
     The 27 are last-step weights of 17 recipes, most of one line; best-step weights are not among them, and
     the corrections' entry names the single nets that have read the row at or near its bar, each with another
     row lost. The trainer's tiles and the scorecard's plants are measured in like units and not the same ones
