@@ -86,6 +86,11 @@ namespace TianWen.UI.Abstractions
             var children = ImmutableArray.CreateBuilder<Layout.Node>();
             var globalIdx = 0;
 
+            if (running)
+            {
+                children.Add(Banner(style));
+            }
+
             for (var gi = 0; gi < groups.Length; gi++)
             {
                 var group = groups[gi];
@@ -124,7 +129,22 @@ namespace TianWen.UI.Abstractions
         private static Layout.Node Pad(float width) =>
             Layout.Builder.Spacer().ColW(width);
 
-        // One field row: [ pad | label ]  [ control ]  over a full-width row background.
+        /// <summary>The sentence the page shows, and every locked switch gives as its tooltip, while a session runs.</summary>
+        public const string LockedBanner = "The session is running: its settings are locked until it stops.";
+
+        // Space above and below a row's two lines, in design units: the row's height is the engine's measure of
+        // name + description + this, never a constant.
+        private const float RowPadY = 6f;
+        private const float DescriptionScale = 0.8f;
+
+        // The warning banner: Warn ink on a faint Warn wash over the row colour.
+        private static Layout.Node Banner(in SessionConfigStyle style) =>
+            Layout.Builder.HStack(
+                Layout.Builder.Text(LockedBanner, style.FontSize, style.WarnText, TextAlign.Near, TextAlign.Center).Stretch())
+            .Pad(style.Padding, RowPadY).WStar()
+            .Bg(RGBAColor32.Mix(style.RowBg, style.WarnText, 0.18f));
+
+        // One field row: [ name over description ]  [ caveat ]  [ control at the right edge ].
         private static Layout.Node FieldRow(
             ConfigFieldDescriptor field, int idx, RGBAColor32 rowBg,
             SessionConfiguration config, float valueWidth, float btnW, bool running, in SessionConfigStyle style,
@@ -133,24 +153,28 @@ namespace TianWen.UI.Abstractions
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onIncrement,
             ProfileData? profile)
         {
-            // pad + label = the select-clickable region. Height = Star so the whole-row-height hit matches
-            // the old RegisterClickable(rect.X, cursor, labelW + padding, itemH) exactly -- the control
-            // buttons register later (children win), so dec/inc still get their own clicks.
-            var selectCell = Layout.Builder.HStack(
-                Pad(style.Padding),
-                Layout.Builder.Text(field.Label, style.FontSize, style.BodyText).WFixed(style.LabelWidth).HStar())
-            .HStar()
-            .Clickable(new HitResult.ListItemHit(FieldListId, idx), onSelectField?.Invoke(idx));
+            // Name over description is the select-clickable region and takes the row's remaining width; the control
+            // registers later (children win), so a stepper button or a switch still gets its own press and a press on
+            // the row or its words only moves the keyboard selection.
+            var lines = field.Description.Length > 0
+                ? Layout.Builder.VStack(
+                    Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End),
+                    Layout.Builder.Text(field.Description, style.FontSize * DescriptionScale, style.DimText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End))
+                : Layout.Builder.VStack(
+                    Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End));
+            var selectCell = lines.WStar()
+                .Clickable(new HitResult.ListItemHit(FieldListId, idx), onSelectField?.Invoke(idx));
 
             var control = Control(field, config, valueWidth, btnW, running, style, onDecrement, onIncrement);
 
             // A caveat is a fact about the rig overriding this preference (see ConfigFieldDescriptor.Caveat);
-            // it sits beside the value in the warning colour and takes the row's remaining width.
+            // it sits beside the control in the warning colour.
             var row = field.Caveat?.Invoke(config, profile) is { } caveat
-                ? Layout.Builder.HStack(selectCell, control,
-                    Layout.Builder.Text($"  \u26A0 {caveat}", style.FontSize * 0.85f, style.WarnText).Stretch())
+                ? Layout.Builder.HStack(selectCell,
+                    Layout.Builder.Text($"\u26A0 {caveat}", style.FontSize * 0.85f, style.WarnText, TextAlign.Far, TextAlign.Center).WAuto(),
+                    control)
                 : Layout.Builder.HStack(selectCell, control);
-            return row.RowH(style.ItemHeight).Bg(rowBg);
+            return row.WithGap(style.Padding).CrossCenter().Pad(style.Padding, RowPadY).WStar().Bg(rowBg);
         }
 
         private static Layout.Node Control(
@@ -163,14 +187,14 @@ namespace TianWen.UI.Abstractions
             {
                 case ConfigFieldKind.BoolToggle:
                 {
-                    var valueStr = field.FormatValue(config);
-                    var isOn = valueStr == "ON";
-                    var toggleFill = running ? style.DisabledBg : (isOn ? style.ToggleOnBg : style.ToggleOffBg);
-                    var toggleNode = Layout.Builder.Text(valueStr, style.FontSize, running ? style.DimText : style.BodyText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(style.ToggleButtonWidth).HStar()
-                        .Bg(toggleFill)
-                        .Clickable(new HitResult.ButtonHit($"Toggle:{field.Label}"), running ? null : onIncrement?.Invoke(field));
-                    return running ? toggleNode : toggleNode.BgHover(GuiTheme.Hover(toggleFill));
+                    // Only the switch flips the preference. While a session runs it is locked: dimmed, its side kept,
+                    // the reason its tooltip, no press.
+                    var isOn = field.FormatValue(config) == "ON";
+                    var flip = onIncrement?.Invoke(field);
+                    return Layout.Builder.Switch(isOn, flip is null ? null : _ => flip(InputModifier.None),
+                        GuiTheme.Theme, Layout.SwitchSize.Regular,
+                        lockedReason: running ? LockedBanner : null,
+                        hit: new HitResult.ButtonHit($"Toggle:{field.Label}"));
                 }
 
                 case ConfigFieldKind.EnumCycle:
@@ -194,7 +218,7 @@ namespace TianWen.UI.Abstractions
                         "+", $"Inc:{field.Label}", onIncrement?.Invoke(field) ?? NoOp,
                         display, style.FontSize, running ? style.DimText : style.BodyText, enabled: !running);
 
-                    return ctrl with { Width = Layout.Sizing.Fixed(btnW * 2f + valueWidth), Height = Layout.Sizing.Star() };
+                    return ctrl with { Width = Layout.Sizing.Fixed(btnW * 2f + valueWidth), Height = Layout.Sizing.Fixed(style.ItemHeight) };
                 }
             }
         }

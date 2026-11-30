@@ -337,7 +337,11 @@ namespace TianWen.UI.Abstractions
         // Computed, never a static readonly field: a field initialised FROM the palette keeps the palette of the moment
         // the class loaded, so F12 turned the window red and left this tab's whole form in Dark (found 2026-11-14).
         private static FormRowLayout.StepperStyle SessionStepperStyle => new(
-            StepperBg, BodyText, DisabledBtnBg, DimText, BaseFontSize, BaseStepperBtnW);
+            StepperBg, BodyText, DisabledBtnBg, DimText, BaseFontSize, BaseStepperBtnW,
+            ButtonEdge: GuiTheme.Palette.SeparatorStrong, ButtonRadius: StepperRadius);
+
+        // DSN-1 v4's rounded, edged stepper buttons (design units).
+        private const float StepperRadius = 6f;
 
         // Design-unit toggle / cycle button widths (the config form's two non-stepper control kinds).
         private const float BaseToggleBtnW = 60f;
