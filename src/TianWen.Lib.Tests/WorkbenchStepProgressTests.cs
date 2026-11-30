@@ -140,7 +140,7 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     }
 
     /// <summary>A step that tells the strip and the log what a stack would, then waits at a gate.</summary>
-    private sealed class ReportingOperation(int items, string group = "g", bool realistic = false) : Operation<AddSettings>
+    internal sealed class ReportingOperation(int items, string group = "g", bool realistic = false) : Operation<AddSettings>
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -213,85 +213,6 @@ public sealed class WorkbenchStepProgressTests : IDisposable
         return (jobs, step, folder);
     }
 
-    public static TheoryData<uint, uint, UiThemeState> CaptureCases => new()
-    {
-        { 1280, 800, UiThemeState.Light },
-        { 1280, 800, UiThemeState.Dark },
-        { 1280, 800, UiThemeState.Night },
-        { 2000, 1100, UiThemeState.Light },
-        { 2000, 1100, UiThemeState.Dark },
-        { 2000, 1100, UiThemeState.Night },
-    };
-
-    // The strip mid-stack and the log at both levels, kept for a look when PILOT_TEST_CAPTURE names a folder outside the repo (or
-    // TIANWEN_KEEP_TEST_OUTPUT=1); the checks are that the words reach the screen and that Detailed shows what Normal does not.
-    [Theory(Timeout = 180_000)]
-    [MemberData(nameof(CaptureCases))]
-    public async Task TheStripMidStackAndTheLogAtBothLevelsAreOnTheScreen(uint width, uint height, UiThemeState theme)
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var step = new ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true);
-        var catalog = new OperationCatalog([step]);
-        var folder = _folders.Create("workbench-step-progress-capture-").FullName;
-        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
-        await WorkbenchProjectFile.WriteAsync(folder,
-            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("report"))), ct);
-        GuiTheme.Apply(theme, desktopIsDark: true);
-        try
-        {
-            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
-            await e2e.OpenProjectAsync(folder, ct);
-            e2e.Click(e2e.StepCells()[0]);
-            await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
-            e2e.ClickRun();
-            try
-            {
-                await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Detail is not null, "the step reporting where it stands", ct);
-                e2e.Frame();
-                e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135");
-                e2e.ScreenText().ShouldNotContain("percent", Case.Insensitive);
-                Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
-
-                e2e.Actions.ToggleLog();
-                e2e.Frame();
-                e2e.Frame();
-                // The log's lines are wrapped text, which the plain-text reader does not list: the picture is the look, the state the check.
-                var job = e2e.Actions.Jobs.State;
-                Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
-                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain("Registering lights of 10P/Tempel 2 (60 s): 135 frames");
-                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldNotContain(t => t.Contains("left out", StringComparison.Ordinal));
-
-                e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
-                e2e.Frame();
-                e2e.Frame();
-                Keep(e2e, $"workbench-log-detailed-{width}x{height}-{theme}");
-                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain(t => t.Contains("left out", StringComparison.Ordinal));
-            }
-            finally
-            {
-                step.Release.TrySetResult();
-            }
-        }
-        finally
-        {
-            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
-        }
-    }
-
-    private static void Keep(WorkbenchE2E e2e, string name)
-    {
-        var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
-        if (string.IsNullOrEmpty(to) && Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") != "1")
-        {
-            return;
-        }
-
-        var surface = e2e.Renderer.Surface;
-        var folder = string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to;
-        Directory.CreateDirectory(folder);
-        File.WriteAllBytes(Path.Combine(folder, name + ".png"), Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
-    }
-
     [Fact(Timeout = 120_000)]
     public async Task TheStripNamesTheStepGroupAndCountNeverABarePercent()
     {
@@ -354,4 +275,92 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     [InlineData(7500, "2 h 5 min")]
     public void ADurationReadsTheWayAPersonSaysIt(int seconds, string words)
         => WorkbenchActions.Duration(TimeSpan.FromSeconds(seconds)).ShouldBe(words);
+}
+
+/// <summary>The captures of the strip mid-stack and the log at both levels. Apart from the step tests because it changes the theme (#2169).</summary>
+[Collection(ThemeCollection.Name)]
+public sealed class WorkbenchStepProgressCaptureTests : IDisposable
+{
+    private readonly TempFolders _folders = new();
+
+    public void Dispose() => _folders.Dispose();
+
+    public static TheoryData<uint, uint, UiThemeState> CaptureCases => new()
+    {
+        { 1280, 800, UiThemeState.Light },
+        { 1280, 800, UiThemeState.Dark },
+        { 1280, 800, UiThemeState.Night },
+        { 2000, 1100, UiThemeState.Light },
+        { 2000, 1100, UiThemeState.Dark },
+        { 2000, 1100, UiThemeState.Night },
+    };
+
+    // The strip mid-stack and the log at both levels, kept for a look when PILOT_TEST_CAPTURE names a folder outside the repo (or
+    // TIANWEN_KEEP_TEST_OUTPUT=1); the checks are that the words reach the screen and that Detailed shows what Normal does not.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task TheStripMidStackAndTheLogAtBothLevelsAreOnTheScreen(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var step = new WorkbenchStepProgressTests.ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true);
+        var catalog = new OperationCatalog([step]);
+        var folder = _folders.Create("workbench-step-progress-capture-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("report"))), ct);
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
+            await e2e.OpenProjectAsync(folder, ct);
+            e2e.Click(e2e.StepCells()[0]);
+            await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
+            e2e.ClickRun();
+            try
+            {
+                await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Detail is not null, "the step reporting where it stands", ct);
+                e2e.Frame();
+                e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135");
+                e2e.ScreenText().ShouldNotContain("percent", Case.Insensitive);
+                Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
+
+                e2e.Actions.ToggleLog();
+                e2e.Frame();
+                e2e.Frame();
+                // The log's lines are wrapped text, which the plain-text reader does not list: the picture is the look, the state the check.
+                var job = e2e.Actions.Jobs.State;
+                Keep(e2e, $"workbench-log-normal-{width}x{height}-{theme}");
+                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain("Registering lights of 10P/Tempel 2 (60 s): 135 frames");
+                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldNotContain(t => t.Contains("left out", StringComparison.Ordinal));
+
+                e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
+                e2e.Frame();
+                e2e.Frame();
+                Keep(e2e, $"workbench-log-detailed-{width}x{height}-{theme}");
+                job.Shown(e2e.State.LogLevel).Select(static l => l.Text).ShouldContain(t => t.Contains("left out", StringComparison.Ordinal));
+            }
+            finally
+            {
+                step.Release.TrySetResult();
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static void Keep(WorkbenchE2E e2e, string name)
+    {
+        var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
+        if (string.IsNullOrEmpty(to) && Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") != "1")
+        {
+            return;
+        }
+
+        var surface = e2e.Renderer.Surface;
+        var folder = string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to;
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, name + ".png"), Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
+    }
 }

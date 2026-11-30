@@ -162,10 +162,10 @@ public static class MasterFrameBuilder
     /// on bias frames are rare enough that sigma-clip rejection isn't worth
     /// the v1 complexity.</summary>
     public static async Task<Image> BuildBiasMasterAsync(
-        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default)
+        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default, IProgress<int>? loaded = null)
     {
         ValidateInput(frames);
-        return await CombinePooledAsync(frames, BuildBiasMaster, cancellationToken);
+        return await CombinePooledAsync(frames, BuildBiasMaster, cancellationToken, loaded);
     }
 
     /// <summary>Combines dark frames via per-pixel median. Frames must share
@@ -174,10 +174,10 @@ public static class MasterFrameBuilder
     /// at short exposures and the noise model is more accurate when masters
     /// match their lights exactly.</summary>
     public static async Task<Image> BuildDarkMasterAsync(
-        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default)
+        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default, IProgress<int>? loaded = null)
     {
         ValidateInput(frames);
-        return await CombinePooledAsync(frames, BuildDarkMaster, cancellationToken);
+        return await CombinePooledAsync(frames, BuildDarkMaster, cancellationToken, loaded);
     }
 
     /// <summary>Combines flat frames: subtract the <paramref name="pedestal"/> (master bias or
@@ -211,11 +211,12 @@ public static class MasterFrameBuilder
     /// <param name="logger">Told what <see cref="FlatDefects"/> repaired, a warning past
     /// <see cref="FlatRepairWarningPhotosites"/> photosites.</param>
     /// <param name="cancellationToken">Cancellation.</param>
+    /// <param name="loaded">Told how many frames are read so far, after each one: the read is where a master of a hundred frames spends its time.</param>
     public static async Task<Image> BuildFlatMasterAsync(
-        IReadOnlyList<FrameInfo> frames, Image? pedestal = null, ILogger? logger = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<FrameInfo> frames, Image? pedestal = null, ILogger? logger = null, CancellationToken cancellationToken = default, IProgress<int>? loaded = null)
     {
         ValidateInput(frames);
-        return await CombinePooledAsync(frames, images => BuildFlatMaster(images, pedestal, logger), cancellationToken);
+        return await CombinePooledAsync(frames, images => BuildFlatMaster(images, pedestal, logger), cancellationToken, loaded);
     }
 
     /// <summary>Repaired photosites past which the build warns: a few are a stray defect, this many is something
@@ -329,7 +330,7 @@ public static class MasterFrameBuilder
     /// pooled frame there would be a real leak rather than a tidy-up the GC eventually performs.</para>
     /// </remarks>
     private static async Task<Image> CombinePooledAsync(
-        IReadOnlyList<FrameInfo> frames, Func<IReadOnlyList<Image>, Image> combine, CancellationToken ct)
+        IReadOnlyList<FrameInfo> frames, Func<IReadOnlyList<Image>, Image> combine, CancellationToken ct, IProgress<int>? progress = null)
     {
         var images = new Image[frames.Count];
         var loaded = 0;
@@ -339,6 +340,7 @@ public static class MasterFrameBuilder
             {
                 images[i] = await frames[i].LoadFullAsync(pooled: true, ct);
                 loaded++;
+                progress?.Report(loaded);
             }
 
             return combine(images);

@@ -258,6 +258,34 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.Import is null, "the workbench again", ct);
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task CancelStopsARealInventoryReadThatIsUnderWay()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1600, 1000);
+        // The walk is held after its first header until its token is cancelled (an event wait, with a deadline), so the read is under way when Cancel comes.
+        var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledInTime = true;
+        e2e.Actions.HeaderReadSeen = (_, token) =>
+        {
+            firstRead.TrySetResult();
+            cancelledInTime &= token.WaitHandle.WaitOne(TimeSpan.FromSeconds(60));
+        };
+        e2e.FakeFolderPicks(capture);
+        e2e.Click(e2e.RegionOfLabel("New project"));
+        await e2e.PumpUntilAsync(() => firstRead.Task.IsCompleted, "the first header read", ct);
+        e2e.Actions.ReadsInventory.ShouldBeTrue("the inventory is being read");
+        e2e.State.Import.ShouldNotBeNull().Capture.ShouldBeNull("nothing is known yet");
+
+        e2e.ClickText("Cancel");
+
+        await e2e.PumpUntilAsync(() => !e2e.Actions.ReadsInventory, "the read let go of its token", ct);
+        cancelledInTime.ShouldBeTrue("the held walk saw its token cancelled");
+        e2e.State.Import.ShouldBeNull();
+        e2e.State.Stage.ShouldBe(WorkbenchStage.Workbench);
+    }
+
     [Fact]
     public void AGroupIsNamedByItsObjectAndItsDetailStartsWithWhatItIs()
     {

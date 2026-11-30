@@ -28,8 +28,8 @@ public sealed class WorkbenchWorkflowTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    private static WorkflowFacts Facts(string folder = "night", int lights = 40, bool? colour = true, string[]? filters = null, string? track = null)
-        => new(folder, lights, colour, [.. filters ?? ["IDAS LPS-D3"]], track, "10P_60s", "10P/Tempel 2", "RGGB");
+    private static WorkflowFacts Facts(string folder = "night", int lights = 40, bool? colour = true, string[]? filters = null, string? track = null, string target = "10P/Tempel 2")
+        => new(folder, lights, colour, [.. filters ?? ["IDAS LPS-D3"]], track, "10P_60s", target, "RGGB");
 
     private static OperationCatalog Catalog() => new(
     [
@@ -118,10 +118,11 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     [Fact]
     public void ACometWorkflowDoesNotFitLightsThatNameNoCometAndHoldNoTrackAndSaysSo()
     {
-        var fit = Of(Facts(track: null), BuiltInWorkflows.CometColour).Fit;
+        // Lights of a galaxy: a real detection never says Comet = false for lights that name a comet.
+        var fit = Of(Facts(track: null, target: "M 31"), BuiltInWorkflows.CometColour).Fit;
 
         fit.Fits.ShouldBeFalse();
-        fit.Why.ShouldBe("Needs a comet: the lights name none (OBJECT = 10P/Tempel 2) and the folder holds no comet track; tianwen comet track writes one.");
+        fit.Why.ShouldBe("Needs a comet: the lights name none (OBJECT = M 31) and the folder holds no comet track; tianwen comet track writes one.");
     }
 
     [Fact]

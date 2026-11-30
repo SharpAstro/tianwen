@@ -201,7 +201,7 @@ loop.OnBeforeFrame = () =>
     host.BeforeFrame();
     // The window title is the app's name and, once a project is open, its target (else its folder's name).
     var projectName = actions.Target is { Length: > 0 } t ? t
-        : workbenchState.View is { } v ? Path.GetFileName(v.Folder.TrimEnd('\\', '/')) : null;
+        : workbenchState.View is { } v ? WorkbenchOpening.NameOf(v.Folder) : null;
     var windowTitle = DesktopAppIdentity.WorkbenchWindowTitle(projectName);
     if (windowTitle != lastWindowTitle)
     {

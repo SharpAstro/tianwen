@@ -85,6 +85,23 @@ public sealed class CaptureDetectionTests : IDisposable
 
     private static CaptureDetectionOptions NoGrade => new() { GradeLights = false };
 
+    [Theory]
+    [InlineData(151.2f, -33.9f)]
+    [InlineData(-122.4f, 37.8f)]
+    public void OneNightsFramesEitherSideOfLocalMidnightAreOneNightWhereverTheSiteIs(float longitude, float latitude)
+    {
+        // The site's own mean solar time, not a fixed UTC cut: 22:00 and 02:00 local are one night in Sydney and in San Francisco alike.
+        var offset = TimeSpan.FromHours(longitude / 15.0);
+        static ImageMeta At(DateTimeOffset t, float lat, float lon) => new("ASI533", t, TimeSpan.FromSeconds(30), FrameType.Light, "", 3.76f, 3.76f, 135,
+            FocuserPositions.None, Filter.None, 1, 1, -5f, SensorType.Monochrome, 0, 0, RowOrder.TopDown, lat, lon);
+        var evening = new DateTimeOffset(2026, 7, 6, 22, 0, 0, TimeSpan.Zero) - offset;
+        var small = new DateTimeOffset(2026, 7, 7, 2, 0, 0, TimeSpan.Zero) - offset;
+
+        var first = CaptureDetection.NightOf(At(evening, latitude, longitude));
+        first.ShouldBe(new DateOnly(2026, 7, 6));
+        CaptureDetection.NightOf(At(small, latitude, longitude)).ShouldBe(first);
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task FramesThatStateTheirTypeAreTakenForIt()
     {

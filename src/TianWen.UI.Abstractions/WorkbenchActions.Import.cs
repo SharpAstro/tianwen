@@ -101,8 +101,24 @@ public sealed partial class WorkbenchActions
                 Reassigned = reassigned,
                 GradeLights = false,
                 GuessKindFromPixels = pixels,
-                Progress = new InlineProgress<CaptureReadProgress>(each => Update(folder, import =>
-                    import.HeaderProgress.Read > each.Read && import.HeaderProgress.Total == each.Total ? import : import with { HeaderProgress = (each.Read, each.Total) })),
+                // Told from the scan's own thread: the newest count waits in an atomic field and one hand-over to the frame at a time
+                // applies it, so the page's value is only ever written on the frame's thread (a Cancel there cannot be undone).
+                Progress = new InlineProgress<CaptureReadProgress>(each =>
+                {
+                    HeaderReadSeen?.Invoke(each, ct);
+                    Volatile.Write(ref _headerCount, ((long)each.Read << 32) | (uint)each.Total);
+                    if (Interlocked.Exchange(ref _headerHandedOver, 1) == 0)
+                    {
+                        HandToFrame(() =>
+                        {
+                            Volatile.Write(ref _headerHandedOver, 0);
+                            var count = Volatile.Read(ref _headerCount);
+                            var (read, total) = ((int)(count >> 32), (int)(count & 0xFFFFFFFF));
+                            Update(folder, import =>
+                                import.HeaderProgress.Read > read && import.HeaderProgress.Total == total ? import : import with { HeaderProgress = (read, total) });
+                        });
+                    }
+                }),
             }, ct);
 
             var facts = WorkflowFacts.From(capture);
@@ -134,6 +150,15 @@ public sealed partial class WorkbenchActions
             Update(folder, import => import with { Detecting = false, Reassigning = false, Refusal = $"The folder could not be read: {ex.Message}" });
         }
     }
+
+    private long _headerCount;
+    private int _headerHandedOver;
+
+    /// <summary>Told on the walk's own thread after each header read, with the read's token: a test holds the walk here to see Cancel end it.</summary>
+    internal Action<CaptureReadProgress, CancellationToken>? HeaderReadSeen { get; set; }
+
+    /// <summary>An inventory read is under way: its token has not been let go.</summary>
+    internal bool ReadsInventory => Volatile.Read(ref _reading) is not null;
 
     // Progress told on the thread that reports it, in order: Progress<T> posts to the pool and may reorder.
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>

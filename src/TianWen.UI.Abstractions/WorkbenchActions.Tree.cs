@@ -44,7 +44,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The workflow's name: the built-in workflow the project was made from, or Steps for one with none.</summary>
     public string WorkflowTitle
-        => state.View?.Project?.Workflow is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
+        => (Opening?.Project.Workflow ?? state.View?.Project?.Workflow) is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
 
     /// <summary>
     /// The project being opened, while the screen has no answer for it: set from the moment it is chosen (a project of another folder than
@@ -215,14 +215,25 @@ public sealed partial class WorkbenchActions
         state.LightsGraded = true;
         state.Grading = (0, total);
         state.NeedsRedraw = true;
-        var progress = new InlineGradeProgress(each => HandToFrame(() => ApplyGrades(each.Done, each.Total, each.Grades)));
+        // The grading belongs to the capture folder it was started for: another folder's frames cancel it (ForgetGradesOfAnotherCapture)
+        // and a progress that arrives for a folder no longer on show is dropped.
+        var folder = state.Frames.Folder;
+        var own = new CancellationTokenSource();
+        _gradeCts = own;
+        var progress = new InlineGradeProgress(each => HandToFrame(() => ApplyGrades(folder, each.Done, each.Total, each.Grades)));
         tracker.RunGuarded(async ct =>
         {
-            var grades = await CaptureDetection.GradeAsync(capture, new CaptureGradingOptions { Progress = progress }, ct);
-            HandToFrame(() => ApplyGrades(total, total, grades));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, own.Token);
+            var grades = await CaptureDetection.GradeAsync(capture, new CaptureGradingOptions { Progress = progress }, linked.Token);
+            HandToFrame(() => ApplyGrades(folder, total, total, grades));
         }, appToken, logger, "Grade the lights of the capture in the background",
             onError: ex => HandToFrame(() =>
             {
+                if (own.IsCancellationRequested || !string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
                 state.Grading = (0, 0);
                 state.LightsGraded = false;
                 state.TreeRefusal = $"The lights were not graded: {ex.Message}";
@@ -236,9 +247,9 @@ public sealed partial class WorkbenchActions
     }
 
     // Takes a grading answer between frames: never an older one over a newer one, and the files of the panel carry the verdicts.
-    private void ApplyGrades(int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
+    private void ApplyGrades(string folder, int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
     {
-        if (done < state.Grading.Done)
+        if (!string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal) || done < state.Grading.Done)
         {
             return;
         }
@@ -252,6 +263,27 @@ public sealed partial class WorkbenchActions
 
         state.NeedsRedraw = true;
     }
+
+    // Grades are one capture's: when the frames that come in are another folder's, the running grade is cancelled and what it
+    // found is forgotten, so the new capture's lights are graded and show none of the old one's verdicts.
+    private void ForgetGradesOfAnotherCapture(string folder)
+    {
+        if (state.Frames is { } shown && !string.Equals(shown.Folder, folder, StringComparison.Ordinal))
+        {
+            ForgetGrades();
+        }
+    }
+
+    private void ForgetGrades()
+    {
+        _gradeCts?.Cancel();
+        _gradeCts = null;
+        state.LightsGraded = false;
+        state.LightGrades = ImmutableDictionary<string, DetectedGrade>.Empty;
+        state.Grading = (0, 0);
+    }
+
+    private CancellationTokenSource? _gradeCts;
 
     private static WorkbenchFrames WithGrades(WorkbenchFrames frames, IReadOnlyDictionary<string, DetectedGrade> grades)
         => grades.Count == 0
@@ -345,6 +377,7 @@ public sealed partial class WorkbenchActions
     {
         if (tracker.TryCollect<WorkbenchFrames>(FramesSlot, out var frames) && frames is not null)
         {
+            ForgetGradesOfAnotherCapture(frames.Folder);
             state.Frames = WithGrades(frames, state.LightGrades);
             state.NeedsRedraw = true;
             // The Lights were on show before the inventory came in (or came in again after a reassignment): grading starts now.

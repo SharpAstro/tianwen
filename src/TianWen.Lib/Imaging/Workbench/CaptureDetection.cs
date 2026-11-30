@@ -260,7 +260,7 @@ public static class CaptureDetection
                 meta.ExposureDuration.TotalSeconds,
                 meta.Filter.IdentityKey.Length > 0 ? meta.Filter.RawName ?? meta.Filter.DisplayName : string.Empty,
                 meta.CCDTemperature, meta.Gain, meta.Instrument ?? string.Empty,
-                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta.ExposureStartTime), KindUnknown: unknown && !reassigned,
+                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned,
                 Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true },
                 Cfa: meta.SensorType == SensorType.RGGB ? (meta.BayerOffsetX & 1, meta.BayerOffsetY & 1) switch { (0, 0) => "RGGB", (1, 0) => "GRBG", (0, 1) => "GBRG", _ => "BGGR" } : string.Empty)));
         }
@@ -375,9 +375,9 @@ public static class CaptureDetection
         }
     }
 
-    /// <summary>The night an exposure began in, as its evening date: UTC less twelve hours, so an evening anywhere on Earth and the small hours after it are one night.</summary>
-    internal static DateOnly? NightOf(DateTimeOffset start)
-        => start.Year < 1990 ? null : DateOnly.FromDateTime(start.UtcDateTime.AddHours(-12));
+    /// <summary>The night a frame belongs to: <see cref="LightGrading.NightOf"/>, the one rule (the site's mean solar time, the timestamp's offset where the site is unknown); none for a frame that says no sensible time.</summary>
+    internal static DateOnly? NightOf(in ImageMeta meta)
+        => meta.ExposureStartTime.Year < 1990 ? null : LightGrading.NightOf(meta);
 
     private static string NameOf(FrameType kind) => kind == FrameType.None ? "none" : kind.ToString();
 

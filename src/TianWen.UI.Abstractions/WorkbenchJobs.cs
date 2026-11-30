@@ -92,11 +92,17 @@ public sealed record WorkbenchJobState(
     /// <summary>How many of the oldest lines were dropped to keep the log bounded; the log says so at its head.</summary>
     public int Dropped { get; init; }
 
+    /// <summary>
+    /// The Normal lines of <see cref="Log"/>, kept beside it and appended in the same swap, so the log's frame reads a list that is
+    /// already there instead of filtering every kept line every frame.
+    /// </summary>
+    public ImmutableList<JobLogLine> NormalLog { get; init; } = [];
+
     /// <summary>The lines at <see cref="StepLogLevel.Normal"/>: what the log shows at its default level.</summary>
-    public ImmutableArray<string> Lines => [.. Log.Where(static l => l.Level is StepLogLevel.Normal).Select(static l => l.Text)];
+    public ImmutableArray<string> Lines => [.. NormalLog.Select(static l => l.Text)];
 
     /// <summary>The lines the level shows: Normal's, or all of them at Detailed, oldest first.</summary>
-    public ImmutableList<JobLogLine> Shown(StepLogLevel level) => level is StepLogLevel.Detailed ? Log : [.. Log.Where(static l => l.Level is StepLogLevel.Normal)];
+    public ImmutableList<JobLogLine> Shown(StepLogLevel level) => level is StepLogLevel.Detailed ? Log : NormalLog;
 
     /// <summary>
     /// The cancel source of the run this state belongs to, published in the same swap as <see cref="Running"/>, so a cancel can
@@ -315,9 +321,18 @@ public sealed class WorkbenchJobs(
     // One line added to the log, the oldest dropped (and counted) when the run has said more than it keeps.
     private static WorkbenchJobState Append(WorkbenchJobState state, StepLogLevel level, string text)
     {
-        var log = state.Log.Add(new JobLogLine(level, text));
+        var line = new JobLogLine(level, text);
+        var log = state.Log.Add(line);
+        var normal = level is StepLogLevel.Normal ? state.NormalLog.Add(line) : state.NormalLog;
         var drop = log.Count - MostLines;
-        return drop > 0 ? state with { Log = log.RemoveRange(0, drop), Dropped = state.Dropped + drop } : state with { Log = log };
+        if (drop <= 0)
+        {
+            return state with { Log = log, NormalLog = normal };
+        }
+
+        // Past the bound (rare): the oldest lines go, and the Normal list is made again from what is left.
+        var kept = log.RemoveRange(0, drop);
+        return state with { Log = kept, NormalLog = [.. kept.Where(static l => l.Level is StepLogLevel.Normal)], Dropped = state.Dropped + drop };
     }
 
     // Replaces the state with a change of it, by compare-and-swap, so the worker's writes and a reader never see half of one.

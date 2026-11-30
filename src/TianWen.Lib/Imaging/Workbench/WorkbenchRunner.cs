@@ -246,7 +246,7 @@ public sealed record WorkbenchRunOptions
 /// applied, so it needs what is before it whenever it is needed itself.</para>
 /// <para>Call it off a render thread: it digests the original files and reads and writes images.</para>
 /// </remarks>
-public sealed class WorkbenchRunner(OperationCatalog operations)
+public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Extensions.Logging.ILogger<WorkbenchRunner>? logger = null)
 {
     /// <summary>What a run would do, with nothing run and no result written. It writes one file, the digest index of a set
     /// of frames (store/frames.json, creating store/), so that what it read is not read again.</summary>
@@ -304,8 +304,13 @@ public sealed class WorkbenchRunner(OperationCatalog operations)
             return new WorkbenchReport([], "an export needs the image to write named");
         }
 
+        // Where a read's time goes, said in the log (the first open of a night reads every frame once): store, index, planning, save.
+        var phases = System.Diagnostics.Stopwatch.StartNew();
         var store = await StepStore.OpenAsync(Path.Combine(folder, StepStore.FolderName), cancellationToken);
+        var storeOpened = phases.Elapsed;
         var frames = await FrameDigestIndex.OpenAsync(store.Folder, cancellationToken);
+        var indexOpened = phases.Elapsed - storeOpened;
+        phases.Restart();
         frames.KeepOnly(images.Where(static image => !string.IsNullOrWhiteSpace(image.Path)).Select(image => Path.GetFullPath(image.Path, folder)));
         var planner = new Planner(folder, byName, operations, store, frames, options.VerifyFrames, run ? options.Progress : null, options.DigestProgress, cancellationToken);
         try
@@ -320,7 +325,16 @@ public sealed class WorkbenchRunner(OperationCatalog operations)
             // What a set of frames was digested as is kept, by a status too: reading a night again to say the same thing
             // is the cost the index is there to save. A cancelled walk keeps what it learned (an unfinished walk
             // prunes nothing), so the next run does not start the night from zero.
+            var planned = phases.Elapsed;
+            phases.Restart();
             await frames.SaveAsync(CancellationToken.None);
+            logger?.LogInformation(
+                "{Mode} of {Folder}: store opened in {StoreMs} ms, frame index opened in {IndexMs} ms, planned in {PlanMs} ms{Digest}, index saved in {SaveMs} ms",
+                run ? "Run" : "Status read", folder, (long)storeOpened.TotalMilliseconds, (long)indexOpened.TotalMilliseconds, (long)planned.TotalMilliseconds,
+                frames.LastTimings is { } t
+                    ? $" (frames: listed {t.Listing.TotalMilliseconds:0} ms, digested {t.Digesting.TotalMilliseconds:0} ms, keyed {t.Keying.TotalMilliseconds:0} ms; {t.Frames} frames, {t.FromIndex} from the index, {t.Digested} digested)"
+                    : string.Empty,
+                (long)phases.Elapsed.TotalMilliseconds);
         }
 
         if (options.Through is { } through)

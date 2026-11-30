@@ -694,15 +694,17 @@ internal sealed class StackSubCommand(
                     case StackingPhase.Scanning:
                         consoleHost.WriteScrollable("[stack] scanning...");
                         break;
-                    case StackingPhase.BuildingMasters:
-                        consoleHost.WriteScrollable("[stack] building calibration masters...");
+                    case StackingPhase.BuildingMasters when p.TotalItems == 0:
+                        consoleHost.WriteScrollable($"[stack] {StackProgressWords.StartLine(p.Phase, p.GroupSlug, 0)}...");
                         break;
-                    case StackingPhase.Measuring when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
-                        // A stage line: where the pass starts and where it ends (every frame with --verbose).
-                        consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: measure {p.CompletedItems}/{p.TotalItems}");
-                        break;
-                    case StackingPhase.Registering when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
-                        consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: register {p.CompletedItems}/{p.TotalItems}");
+                    case StackingPhase.BuildingMasters or StackingPhase.Measuring or StackingPhase.Registering
+                        when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
+                        // A stage line: where the pass starts and where it ends (every frame with --verbose), in the words the
+                        // processing app's strip uses, worded once by StackProgressWords.
+                        if (StackProgressWords.Of(p) is { } words)
+                        {
+                            consoleHost.WriteScrollable($"[stack] {(p.GroupSlug.Length > 0 ? p.GroupSlug + ": " : string.Empty)}{words.Words}");
+                        }
                         break;
                     case StackingPhase.Integrating when p.Integration is { } integ && integ.TotalItems > 0:
                         var pct = (int)(100.0 * integ.CompletedItems / integ.TotalItems);
