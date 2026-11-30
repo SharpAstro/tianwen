@@ -578,6 +578,49 @@ opened the atlas and the trap happens only on the AOT build the deploy makes.
   site at all, and the native runtime of the deploy before #2591 is byte-identical to the one after it
   apart from twelve assembly ids; that earlier deploy traps the same way.
 
+## A browser without its WebAssembly compiler is told so (2026-12-01)
+
+**The owner's Edge on the development machine took 46 s to draw a sky link**: the catalog in 20 s and
+tonight's best in 26 s, where the same machine in a fresh Edge profile took 1.3 s and 1.8 s. The site was
+fine. Edge's "Enhance your security on the web" was on in that profile, and with it Edge runs WebAssembly
+on an interpreter (on its Balanced level it applies to sites you rarely visit, which is why the owner's
+Surface was quick). Reproduced headless, `--js-flags=--wasm-jitless` on a fresh profile: catalog 12.6 s,
+tonight's best 24.7 s, autocomplete 4.0 s, Milky Way 4.5 s, against 1.3, 1.8, 0.24 and 0.9 s with the
+compiler. Plain `--jitless` removes WebAssembly altogether, so it does not reproduce this. A warm cache
+cannot explain the difference: the planner's costs are computed, never fetched (`PlannerRecomputeCostProbe`).
+No page can switch the compiler back on, so two things changed.
+
+- **A sky link draws the sky before tonight's best is worked out.** The boot used to await the catalog
+  and the plan together before its first paint, so a sky link showed a blank canvas for both. It now reads
+  the catalog (`ReadCatalogForSiteAsync`, which also puts the site into the state: the sky's interactions
+  read it), paints the sky, and then works out the list (`ComputePlanAsync`). The loading hint beside the
+  chips stays up until the list has landed (its text says which step), so its going away still means the
+  page is loaded, which the E2E suite waits on; `_busy` holds Recompute, Locate and a date change until
+  then. The planner view still waits for the list, which is its first picture. The deploy's smoke test
+  checks the order on the published build: the sky's geometry is built before tonight's best.
+- **Edge is told when its load was three times what the computer should take.** No browser says whether
+  its compiler is on. A check of its own was written first and dropped at the owner's word (no busy loop on
+  a visitor's machine): a WebAssembly loop timed against a built-in sort for 20 ms separated the two cleanly
+  (ratio 118 to 142 compiled, 3.2 to 3.5 interpreted) but spun on every load. The owner's terms instead:
+  judge the work the page does anyway, and spend under a millisecond on anything else. So the AOT build
+  (`JudgeTheCatalogLoadAsync`, once) sets its catalog load against what this computer should take: one sort
+  of 4096 numbers (`index.html`'s `tianwenReferenceSortMs`), a builtin that runs at the same speed with the
+  compiler on or off (0.3 to 0.5 ms in Edge and Chromium on the development machine, both ways, six loads
+  each). `CatalogLoadPerReferenceSort` is the compiled load in such sorts, measured on the published build;
+  three times it or more is slow, where an interpreting Edge reads about ten to fifteen. Every browser
+  judges and logs it (`[tianwen-web] catalog load ... as expected`); only Edge is shown the notice, whose
+  setting it names (`tianwenShowSlowBrowserNotice(seconds, times)`): a fixed surface over the foot of the
+  page with the measured time, the multiple and where the exception goes, dismissed for good in that
+  browser by its ✕. Only the AOT build judges (`WASM_AOT`, defined by `RunAOTCompilation`): the
+  interpreted dev build takes about 23 s in any browser.
+- **A browser with no WebAssembly at all is told the site cannot run**, by `index.html` asking whether
+  `WebAssembly` exists: .NET cannot start there to say it.
+- Tests: `SlowBrowserNoticeTests` (no WebAssembly; the notice's text, Edge only and its dismissal, with
+  Chromium saying it is Edge; Edge interpreting the published AOT build, which runs where Edge is and needs
+  a published folder), and the deploy's `DeployedAtlasSmokeTests`, which also checks that the runner's
+  browser judges its load "as expected" and shows no notice: a false alarm there would greet every visitor.
+  `SlowBrowserNoticeCaptureProbe` captures the notice at three widths.
+
 ## Related research plans
 
 - [web-tycho2.md](web-tycho2.md): the concrete implementation plan for full Tycho-2 in the atlas

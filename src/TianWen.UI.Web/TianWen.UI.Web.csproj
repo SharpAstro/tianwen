@@ -87,6 +87,11 @@
        the app AOTs. Item identity must be the .dll name so MSBuild's %(Filename) batching matches
        the aot-in file names. Why the trimmer keeps them in the bundle at all is a tracked
        follow-up - once they trim away, this list can go. -->
+  <!-- WASM_AOT: the build the deploy serves. Only there is a slow catalog load a sign of the browser (one that runs
+       WebAssembly without its compiler); an interpreted dev build is slow in every browser. Planner.razor. -->
+  <PropertyGroup Condition="'$(RunAOTCompilation)' == 'true'">
+    <DefineConstants>$(DefineConstants);WASM_AOT</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <_AOT_InternalForceInterpretAssemblies Include="ZWOptical.SDK.dll" />
     <_AOT_InternalForceInterpretAssemblies Include="QHYCCD.SDK.dll" />

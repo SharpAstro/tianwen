@@ -68,6 +68,73 @@
         })();
     </script>
 
+    <!-- The notice for a browser that runs the site slowly, or cannot run it. A browser's security setting can switch its
+         WebAssembly compiler off (Edge's "Enhance your security on the web", whose Balanced level applies to sites you
+         rarely visit), and then everything here takes ten to twenty times longer: on the development machine the catalog
+         took 20 s where it takes 1.3 s. No page can switch the compiler back on, so the page says so, with what to change.
+
+         No browser says whether its compiler is on, so Planner.razor judges by the catalog load it does anyway, on the AOT
+         build the deploy serves: against what this computer should take, which tianwenReferenceSortMs measures once, after
+         the load, as one sort of 4096 numbers. The sort is a builtin the browser was itself compiled with, so it runs at the
+         same speed with the WebAssembly compiler on or off (0.3 to 0.5 ms in Edge and Chromium on the development machine,
+         both ways); nothing else runs to find out, and nothing loops. Three times the expected load or more is slow, and
+         then tianwenShowSlowBrowserNotice(seconds, times) shows the notice in Edge, whose setting it names; another browser
+         is not told something it cannot act on. A browser with no WebAssembly at all cannot start .NET, so that case is
+         told from here, by asking whether WebAssembly exists. A dismissed notice stays dismissed in that browser. It is a
+         fixed surface over the page, so nothing moves when it appears or goes. -->
+    <div id="slow-browser-notice" data-slow-browser-notice role="status" hidden>
+        <span class="notice-mark" aria-hidden="true">&#x26A0;</span>
+        <span class="notice-text" data-notice-text></span>
+        <button type="button" class="notice-dismiss" data-notice-dismiss title="Dismiss" aria-label="Dismiss">&#x2715;</button>
+    </div>
+    <script>
+        (function () {
+            var KEY = "tianwen.slowBrowserNotice";
+            var notice = document.getElementById("slow-browser-notice");
+            var site = location.host || "this site";
+            var edge = / Edg\//.test(navigator.userAgent);
+            var edgeException = "add " + site + " under Settings, Privacy, search, and services, Security, Exceptions, then reload.";
+
+            function say(what) {
+                notice.querySelector("[data-notice-text]").textContent = what;
+                notice.hidden = false;
+            }
+
+            notice.querySelector("[data-notice-dismiss]").addEventListener("click", function () {
+                notice.hidden = true;
+                try { localStorage.setItem(KEY, "dismissed"); } catch (e) { /* storage blocked: it comes back next visit */ }
+            });
+
+            // This computer's own speed, for Planner.razor to set the catalog load against (see above). Once, under 1 ms.
+            window.tianwenReferenceSortMs = function () {
+                var source = new Float64Array(crypto.getRandomValues(new Uint32Array(4096)));
+                var work = new Float64Array(source.length);
+                var t0 = performance.now();
+                work.set(source);
+                work.sort();
+                return performance.now() - t0;
+            };
+
+            // Planner.razor's call after a slow load: how long the catalog took, and how many times what this computer
+            // should take. Answers whether the notice is shown (Edge only, and not once dismissed).
+            window.tianwenShowSlowBrowserNotice = function (seconds, times) {
+                if (!edge) return false;
+                var dismissed = false;
+                try { dismissed = localStorage.getItem(KEY) === "dismissed"; } catch (e) { /* storage blocked: show it */ }
+                if (dismissed) return false;
+                say("The star catalog took " + Math.round(seconds) + " s to load, " + Math.round(times) + " times what this "
+                    + "computer takes, so Edge is running the site with its WebAssembly compiler switched off. It does that while "
+                    + "\"Enhance your security on the web\" applies to a site: " + edgeException);
+                return true;
+            };
+
+            if (typeof WebAssembly !== "object") {
+                say("This browser has WebAssembly switched off, so the site cannot run. A browser security setting usually does "
+                    + "that: " + (edge ? "in Edge, \"Enhance your security on the web\"; " + edgeException : "allow " + site + " in it and reload."));
+            }
+        })();
+    </script>
+
     <!-- The WebGl.Renderer JS module (_content/WebGl.Renderer/webgl-renderer.js) is imported by the
          library itself via JSHost.ImportAsync - no script tag needed here. -->
 

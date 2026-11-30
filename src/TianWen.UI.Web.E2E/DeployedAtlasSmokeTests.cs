@@ -18,6 +18,9 @@ namespace TianWen.UI.Web.E2E;
 /// which a dev server does not have, so it does not run in a plain local run of this suite.</para>
 /// <para>Both links open the atlas. The first has an object selected, which draws the object panel on the first
 /// frame: that panel's key is what trapped in #2598.</para>
+/// <para>Each also checks two things only the published build can show: the slow-browser notice stays down in a browser
+/// that compiles WebAssembly (only the AOT build judges its catalog load), and the sky is drawn before tonight's best is
+/// worked out.</para>
 /// </remarks>
 [Collection(TianWenWebCollection.Name)]
 public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutputHelper output)
@@ -115,6 +118,22 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
 
             // The overlay comes down once the stars are in.
             await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
+
+            // The deploy's browser compiles WebAssembly, so the page judges its catalog load against this computer's
+            // reference sort "as expected" (the judgement runs in every browser; only the notice is Edge's), and no notice
+            // shows: a false alarm on this build would greet every visitor.
+            var judged = lines.FirstOrDefault(static l => l.Contains("[tianwen-web] catalog load", StringComparison.Ordinal));
+            Assert.True(judged is not null && judged.Contains(", as expected (", StringComparison.Ordinal),
+                $"{query}: the catalog load was not judged as expected: {judged ?? "(no judgement logged)"}");
+            await Expect(page.Locator("[data-slow-browser-notice]")).ToBeHiddenAsync();
+
+            // A sky link draws the sky before tonight's best is worked out: the boot paints between the catalog and the
+            // planner's list, which in a browser that interprets WebAssembly takes about 25 s.
+            var said = lines.ToList();
+            var geometryAt = said.FindIndex(static l => l.Contains("sky geometry built", StringComparison.Ordinal));
+            var planAt = said.FindIndex(static l => l.Contains("tonight's best (", StringComparison.Ordinal));
+            Assert.True(geometryAt >= 0 && (planAt < 0 || geometryAt < planAt),
+                $"{query}: the sky's geometry was not built before tonight's best\n{string.Join('\n', said)}");
 
             // An error that arrived after the star buffer was built counts too.
             Assert.True(errors.IsEmpty, $"{query}: an error after the star buffer was built\n{string.Join('\n', errors)}");
