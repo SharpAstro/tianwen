@@ -557,25 +557,25 @@ public class PlanetaryControlPanelTests
         inks["Both"].ShouldBe(palette.DimText);
     }
 
-    // Left and Right on the control step the choice to the next mode, as a press on it would.
-    [Fact]
-    public void LeftAndRightStepTheRecenterChoice()
+    // Each segment keeps its RecenterXxx name, so a press on it (and not an arrow: DIR.Lib walks only ListItemHit rows)
+    // chooses that mode, whichever mode was chosen before.
+    [Theory]
+    [InlineData("RecenterOff", false, false, false)]
+    [InlineData("RecenterRoi", true, true, false)]
+    [InlineData("RecenterMount", true, false, true)]
+    [InlineData("RecenterBoth", true, true, true)]
+    public void APressOnASegmentChoosesItsRecenterMode(string action, bool auto, bool roi, bool mount)
     {
         using var rig = new Rigged(1f, capturing: true);
-        rig.Press("RecenterRoi");
+        rig.Press("RecenterMount");
         rig.Capture.TakeChanges();
-        var router = new InputRouter(rig.Host.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [rig.Host] };
 
-        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeTrue();
-        rig.Paint();
-        var stepped = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
-        (stepped.Auto, stepped.Roi, stepped.MountJog).ShouldBe((true, false, true), "Mount is next after ROI");
+        if (action == "RecenterMount") rig.Press("RecenterOff");   // a segment already chosen takes no press
+        rig.Capture.TakeChanges();
+        rig.Press(action);
 
-        router.Handle(new InputEvent.KeyDown(InputKey.Left)).ShouldBeTrue();
-        router.Handle(new InputEvent.KeyDown(InputKey.Left)).ShouldBeTrue();
-        rig.Paint();
-        var back = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
-        back.Auto.ShouldBeFalse("two steps left of Mount is Off");
+        var recenter = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        (recenter.Auto, recenter.Roi, recenter.MountJog).ShouldBe((auto, roi, mount));
     }
 
     [Fact]

@@ -334,8 +334,8 @@ public sealed class PlanetaryControlPanel
         rows.Add(Layout.Builder.Box(0f, 1f, Divider).RowH(1f));
         rows.Add(SectionHeader("RECENTER"));
         // DSN-1 v4's segmented pill: the chosen mode is the raised neutral segment. Tianwen keeps its own four modes (the screen
-        // draws Off, Auto, Manual). Each keeps its ButtonHit name, so a segment is found by name and is not on the arrow walk;
-        // Left and Right step the choice through the list the cursor owns.
+        // draws Off, Auto, Manual). Each keeps its ButtonHit name, so a segment is found by name and is not on the arrow walk
+        // (Left and Right do not step it).
         ReadOnlySpan<Layout.ButtonGroupOption<PlanetaryRecenterMode>> recenterModes =
         [
             new(PlanetaryRecenterMode.Off, "Off") { Hit = new HitResult.ButtonHit("RecenterOff") },
@@ -343,8 +343,9 @@ public sealed class PlanetaryControlPanel
             new(PlanetaryRecenterMode.Mount, "Mount") { Hit = new HitResult.ButtonHit("RecenterMount") },
             new(PlanetaryRecenterMode.Both, "Both") { Hit = new HitResult.ButtonHit("RecenterBoth") },
         ];
-        // The options state their own hit, which keeps them off Segmented's own sync of the cursor, so the cursor is put on
-        // the chosen mode here: the first arrow steps off what the reader sees.
+        // The options state their own hit (the names the tests and the inspector find them by), and DIR.Lib 11.108 walks only
+        // ListItemHit rows with Left/Right, so these segments are pressed, not stepped: the cursor is here for the control's
+        // declared list, and the arrows are the first thing to wire once a segment can keep its name and join the walk.
         _recenterCursor.Open("planetary-recenter", (int)_recenter);
         rows.Add(Layout.Builder.Segmented(recenterModes, _recenter, chosen => _recenter = chosen, GuiTheme.Theme,
                 _recenterCursor, "planetary-recenter", lockedReason: null, fillTrack: true, PanelFontSize * 0.9f)
