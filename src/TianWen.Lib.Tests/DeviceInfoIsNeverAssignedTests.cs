@@ -15,14 +15,19 @@ namespace TianWen.Lib.Tests;
 /// </summary>
 public class DeviceInfoIsNeverAssignedTests
 {
-    // An assignment, compound assignment (including ??=, <<= and >>=) or deconstruction target, spelled bare or as
-    // this._deviceInfo; a field written through the ref (_deviceInfo.Field = x); or _deviceInfo handed on as out or ref
-    // to a callee that may write it. Not a comparison, a lambda or a plain read.
+    // The target is _deviceInfo, bare or as this._deviceInfo, optionally followed by a field path (_deviceInfo.A.B), which
+    // writes through the ref into the cell. Flagged: an assignment or compound assignment (including ??=, <<= and >>=);
+    // a deconstruction target; ++ or -- on it; and it handed on as out anywhere, or as a ref argument after ( or ,. Not a
+    // comparison, a lambda, a plain read, or a ref local or ref return (= ref _deviceInfo).
+    private const string Target = @"(this\s*\.\s*)?_deviceInfo(\s*\.\s*\w+)*";
+
     private static readonly Regex Assignment = new(
-        @"(?<![\w.])(this\s*\.\s*)?_deviceInfo\s*([-+*/%&|^]|\?\?|<<|>>|>>>)?=(?![=>])"
-        + @"|[(,]\s*(this\s*\.\s*)?_deviceInfo\s*[,)]\s*=(?![=>])"
-        + @"|(?<![\w.])(this\s*\.\s*)?_deviceInfo\s*\.\s*\w+\s*([-+*/%&|^]|\?\?|<<|>>|>>>)?=(?![=>])"
-        + @"|\bout\s+(this\s*\.\s*)?_deviceInfo\b(?!\s*\.)",
+        @"(?<![\w.])" + Target + @"\s*([-+*/%&|^]|\?\?|<<|>>|>>>)?=(?![=>])"
+        + @"|[(,]\s*" + Target + @"\s*[,)]\s*=(?![=>])"
+        + @"|(?<![\w.])" + Target + @"\s*(\+\+|--)"
+        + @"|(\+\+|--)\s*" + Target
+        + @"|\bout\s+" + Target
+        + @"|[(,]\s*ref\s+" + Target,
         RegexOptions.None);
 
     private static readonly Regex CommentLine = new(@"^[ \t]*//[^\r\n]*", RegexOptions.Multiline);
@@ -69,6 +74,14 @@ public class DeviceInfoIsNeverAssignedTests
     [InlineData("this._deviceInfo = x;", true)]
     [InlineData("_deviceInfo.Open = 3;", true)]
     [InlineData("Foo(out _deviceInfo);", true)]
+    [InlineData("_deviceInfo.A.B = 3;", true)]
+    [InlineData("_deviceInfo.Open++;", true)]
+    [InlineData("--_deviceInfo.Open;", true)]
+    [InlineData("(a, _deviceInfo.Open) = t;", true)]
+    [InlineData("Foo(ref _deviceInfo);", true)]
+    [InlineData("Foo(x, ref this._deviceInfo.Open);", true)]
+    [InlineData("Foo(out _deviceInfo.Open);", true)]
+    [InlineData("return ref _deviceInfo;", false)]
     [InlineData("if (_deviceInfo.Open == 3) { }", false)]
     [InlineData("if (_deviceInfo == x) { }", false)]
     [InlineData("var v = _deviceInfo.Close();", false)]
