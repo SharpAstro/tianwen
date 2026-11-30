@@ -63,6 +63,13 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
   let go and Home reads the list afresh. The viewer's last picture stays in its renderer until the next project replaces it.
 - **No preview** of a project's last result is drawn on a card: the viewer draws through the GPU, and a card has no CPU path to a
   picture, so no slot is reserved for one.
+- **Tests**: `WorkbenchHomeTests` drives the behaviour (the empty list, a card opening on a click, Forget, a missing folder, a
+  recorded open, Close project, no reorder). `WorkbenchCaptureTests.HomeCutsNothingSilentlyMeetsContrastAndKeepsOneHeightAndOneMiddle`
+  renders Home with an empty list and with five projects (unfinished, failed, missing, a 120-character path, a long target name) at
+  1280x800 and 2000x1100 (DPI 1), 1280x800 at DPI 1.5 and a narrow 700, in Light, Dark and Night, and asserts that every cut text
+  carries its whole text on hover, that words and marks meet 4.5:1 (Night 3.0) on the fill they are drawn on, a hovered card
+  included (its fill moves toward the page fill, away from the words' ink), and that a card's controls share one height and middle.
+  `TIANWEN_KEEP_TEST_OUTPUT=1` keeps the PNGs for a look.
 
 ### The toolbar
 
