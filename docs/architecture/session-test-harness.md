@@ -289,6 +289,29 @@ declined the load), together with the question the measure leg left open: whethe
 the one-frame 26" RA excursion. Until it runs, the fix rests on the re-park timing above and the unloaded repeat, not on a
 loaded result.
 
+## The fake camera is busy until its picture is in place (#2525)
+
+**A fake camera that reads `Idle` has its picture, and a picture is stored only for the exposure it was
+rendered for.** `FakeCameraDriver` renders its picture as an exposure ends, which takes milliseconds
+(the failed run's log has 9 ms from a render's log line to its frame being read), and it used to read
+`Idle` through all of them and store the picture afterwards with no look at whether the exposure was
+still the camera's. On 2026-11-25
+`NodeGuidingTests.NodeGuidingRefusesInWordsWhatItCannotRunAndAClaimedMountLeavesTheLoopGoing` timed out
+on that: the live view was stopped inside the render (a guide start, then refused), its abort found
+nothing to abort, the loop started in its place found the camera idle and exposed, and the old exposure's
+picture landed in the new one. The loop read it as its first frame, 7 ms into a 100 ms exposure with no
+render logged for it, went to start the next exposure, met its own first one still under way ("camera
+state being Exposing") and ended for good. The log read as a second consumer exposing the guide camera;
+there was none, and the "exposure nobody is reading" was the restarted loop's own.
+
+The camera now reads `Download` until the picture is stored, the picture and the state change together
+under the lock an exposure starts under, a picture is stored only while the count of exposures still says
+it is the camera's, and an abort during the render gives the camera back idle and drops the picture.
+`FakeCameraExposureTests` stands inside the render by holding the line it logs half way ("FakeCamera
+synth"), which needs no seam in the fake. A real camera was checked for the same fault and does not have
+it (`ToupTekHandBackProbe`: no early picture in 142 hand-backs on a G3M678M); what it has instead is in
+`docs/architecture/driver-resilience.md`, "A stop asks the camera first".
+
 ## Moved from CLAUDE.md, 2026-11-15
 
 The text `CLAUDE.md` carried until 2026-11-15, where this document did not already hold it; `CLAUDE.md` keeps one line
