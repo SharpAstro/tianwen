@@ -126,6 +126,29 @@ var workbenchState = new WorkbenchState();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
     text => SetClipboardText(text), logger, cts.Token);
+// A row of the Files view is shown in the file manager.
+actions.RevealFile = path =>
+{
+    try
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", path } })?.Dispose();
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("open") { ArgumentList = { "-R", path } })?.Dispose();
+        }
+        else
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { System.IO.Path.GetDirectoryName(path) ?? path } })?.Dispose();
+        }
+    }
+    catch (System.ComponentModel.Win32Exception ex)
+    {
+        logger.LogWarning(ex, "The file manager could not be started for {Path}", path);
+    }
+};
 // The log's level is the person's own, kept between starts.
 var external = sp.GetRequiredService<IExternal>();
 workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
