@@ -82,6 +82,9 @@ namespace TianWen.UI.Abstractions
         /// <summary>Lightweight live-frame source feeding <see cref="PreviewView"/> (subsampled stats, no per-frame document).</summary>
         private readonly LiveFramePreviewSource _previewSource = new();
 
+        // The question of the Abort button (and of Escape in a running session); the tree is rebuilt every frame, so the tab holds it.
+        private readonly Layout.ConfirmState _abortAsk = new() { ListId = "live-session-abort-confirm" };
+
         /// <summary>Per-instance viewer state for the embedded preview: the viewer's toolbar and status line, no info
         /// panel or file list, and the histogram off until H.</summary>
         private readonly ViewerState _previewState = new()
@@ -151,7 +154,6 @@ namespace TianWen.UI.Abstractions
         private static readonly RGBAColor32 DecColor         = new RGBAColor32(0xff, 0x88, 0x44, 0xff); // orange
         private static RGBAColor32 AbortBg          => GuiTheme.Palette.Error;
         private static RGBAColor32 AbortText        => GuiTheme.InkOn(GuiTheme.Palette.Error);
-        private static RGBAColor32 ConfirmStripBg   => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Error, 0.55f);
         private static RGBAColor32 RowAltBg         => GuiTheme.AltRowBg;
         private static RGBAColor32 ProgressBg       => GuiTheme.Palette.Separator;
         private static RGBAColor32 ProgressFill     => GuiTheme.Palette.Success;
@@ -454,12 +456,6 @@ namespace TianWen.UI.Abstractions
             if (viewerW > 100 && PreviewView is not null && state.OtaCount > 1)
             {
                 RenderOtaPicker(_previewState, new RectF32(viewerX, mainY, viewerW, BaseRowHeight * dpiScale), fs);
-            }
-
-            // Abort confirmation overlay
-            if (state.ShowAbortConfirm)
-            {
-                RenderAbortConfirm(contentRect, fs * 1.1f);
             }
 
             // Mode dropdown overlay -- rendered LAST so its hit regions win paint-order

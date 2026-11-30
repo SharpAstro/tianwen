@@ -1,4 +1,5 @@
 using System;
+using DIR.Lib;
 using Shouldly;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -155,6 +156,48 @@ public class GuiFrameReasonsTests
     [InlineData(GuiTab.Guider, false)]
     public void TheClockRepaintsAloneOnlyWhereANarrowedFrameIsKnownSound(GuiTab tab, bool alone)
         => GuiTimeCadence.ClockMayRepaintAlone(tab).ShouldBe(alone);
+
+    // A spinner or a sliding knob is painted: IsMoving is up, and a frame is owed for as long as it is, in full (it can be
+    // anywhere in the window). Once the last paint raised nothing, no frame is owed, so an idle window costs none.
+    [Fact]
+    public void AFrameIsOwedWhileAControlMovesAndNoneOnceItStops()
+    {
+        var frames = new GuiFrameScheduler(now: 0, 1000);
+        GuiFrameInputs Inputs(bool moving) => new(
+            GuiTab.Home, RunGoingOn: false, PreviewCapturing: false, SlewInFlight: false,
+            Changed: false, RedrawPending: false, PendingForPointerMoveAlone: false, PointerMoveChanged: null,
+            Moving: moving);
+
+        frames.Check(0, Inputs(false) with { RedrawPending = true }).ShouldBeTrue("the first frame");
+        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, new RectF32(900f, 0f, 180f, 30f)).ShouldBeEmpty();
+
+        for (var now = 10L; now <= 90; now += 10)
+        {
+            frames.Check(now, Inputs(true)).ShouldBeTrue("a moving control owes a frame at every check");
+            frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, new RectF32(900f, 0f, 180f, 30f))
+                .ShouldBeEmpty("whole, since the control can be anywhere");
+        }
+
+        frames.Causes.Moving.ShouldBe(9);
+        frames.Check(100, Inputs(false)).ShouldBeFalse("the knob arrived: nothing moves, nothing is owed");
+        frames.Check(200, Inputs(false)).ShouldBeFalse();
+    }
+
+    // The window's motion time is the clock's reading in milliseconds, so a test that turns the clock turns the spinner.
+    [Fact]
+    public void MotionMillisecondsFollowTheClock()
+    {
+        var clock = new FakeTimeProviderWrapper();
+        var start = MotionClock.MillisecondsAt(clock.GetTimestamp(), clock.TimestampFrequency);
+
+        clock.Advance(TimeSpan.FromMilliseconds(150));
+        MotionClock.MillisecondsAt(clock.GetTimestamp(), clock.TimestampFrequency).ShouldBe(start + MotionClock.KnobSlideMilliseconds);
+
+        clock.Advance(TimeSpan.FromMilliseconds(850));
+        var turned = MotionClock.MillisecondsAt(clock.GetTimestamp(), clock.TimestampFrequency);
+        turned.ShouldBe(start + MotionClock.SpinnerTurnMilliseconds);
+        MotionClock.SpinnerTurn(turned, reducedMotion: false).ShouldBe(MotionClock.SpinnerTurn(start, reducedMotion: false), 0.001f);
+    }
 
     /// <summary>A window that has drawn its first frame.</summary>
     private static GuiFrameReasons Drawn()

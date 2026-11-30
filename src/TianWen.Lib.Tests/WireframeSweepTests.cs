@@ -13,6 +13,7 @@ using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Devices.Weather;
 using TianWen.Lib.Devices.Guider;
 using TianWen.Lib.Sequencing;
@@ -35,7 +36,10 @@ namespace TianWen.Lib.Tests;
 /// top bar (#2139). The Sky Map is swept with its search window open, its layer palette up and an object selected
 /// (the info panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig
 /// of vendor-length device names (Live Session shows them connected; Equipment has no local node here, so it shows the
-/// profile's names, not the discovered or connected device rows). The map's own text is judged only where the overlay engine placed it with collision
+/// profile's names, not the discovered or connected device rows). DSN-1 v4's stateful controls are swept in the states that
+/// open them: the Session tab running (the Warn banner, locked switches), the polar setup, and each question asked in place
+/// after the press a host routes (a cooled camera's switch turned off, with its device rows shown through the tab's
+/// reachability seam; an OTA's Remove; the Sun's Goto; a running session's Abort). The map's own text is judged only where the overlay engine placed it with collision
 /// avoidance (<c>SkyMapTab.PlacedMapLabels</c>); the best-effort placer the CPU map uses overlaps by design and stays
 /// out, see <c>SkyChromeOnly</c>. What the sweep cannot see: anything a GPU pipeline draws (the GPU atlas's labels
 /// included), and any state the scenarios below do not put on screen. The sweep is written up in
@@ -179,19 +183,97 @@ public class WireframeSweepTests
             tab.Render(new GuiAppState(), content);
             return Task.CompletedTask;
         },
-        ["session"] = (renderer, content, scale) =>
+        ["session"] = Session(running: false),
+        // DSN-1 v4's locked page: the Warn banner over the form and every switch locked with its value kept.
+        ["session, running"] = Session(running: true),
+        // The polar setup panel: steppers, the On done cycle and the Save frames and Incremental switches.
+        ["live session, polar setup"] = (renderer, content, scale) =>
         {
-            var tab = new SessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
-            var planner = PlannerTabLayoutTests.BuildState();
-            planner.Proposals =
-            [
-                new ProposedObservation(new Target(18.06, -24.38, "M8, the Lagoon Nebula in Sagittarius", null)),
-                new ProposedObservation(new Target(5.58, -5.39, "M42", null), SubExposure: TimeSpan.FromSeconds(120)),
-            ];
-            tab.Render(new GuiAppState(), planner, content, new FakeTimeProviderWrapper(Now));
+            var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            tab.Render(new LiveSessionState { Mode = LiveSessionMode.PolarAlign }, content, new FakeTimeProviderWrapper(Now));
             return Task.CompletedTask;
         },
+        // Abort pressed on a running session: the question in Abort's place.
+        ["live session, abort asks"] = (renderer, content, scale) =>
+        {
+            var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var state = RunningSession();
+            var clock = new FakeTimeProviderWrapper(Now);
+            PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "AbortSession" }, () => tab.Render(state, content, clock));
+            return Task.CompletedTask;
+        },
+        // A connected, cooled camera's switch turned off: the switch rings and the choices open under its row.
+        ["equipment, an unsafe off asks"] = (renderer, content, scale) =>
+        {
+            var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var app = CooledCameraRig(tab);
+            PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "Disconnect" }, () => tab.Render(app, content));
+            return Task.CompletedTask;
+        },
+        // An OTA's Remove pressed: the question in its place, naming the OTA.
+        ["equipment, remove asks"] = (renderer, content, scale) =>
+        {
+            var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var app = LongNamedRig();
+            PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "RemoveOta0" }, () => tab.Render(app, content));
+            return Task.CompletedTask;
+        },
+        // The Sun's Goto pressed: the question in the Goto row's place.
+        ["sky map, the Sun's goto asks"] = SkyMap(
+            (tab, _, _) => tab.State.Search.InfoPanel = SkyMapInfoPanelData.FromPosition("Sun", 6.0, 23.0, 45.0, -75.0, Now, default) with { Index = CatalogIndex.Sol },
+            press: r => r is HitResult.ButtonHit { Action: "ObjectInfoGoto" }),
     };
+
+    private static Draw Session(bool running) => (renderer, content, scale) =>
+    {
+        var tab = new SessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        tab.State.IsSessionRunning = running;
+        var planner = PlannerTabLayoutTests.BuildState();
+        planner.Proposals =
+        [
+            new ProposedObservation(new Target(18.06, -24.38, "M8, the Lagoon Nebula in Sagittarius", null)),
+            new ProposedObservation(new Target(5.58, -5.39, "M42", null), SubExposure: TimeSpan.FromSeconds(120)),
+        ];
+        tab.Render(new GuiAppState(), planner, content, new FakeTimeProviderWrapper(Now));
+        return Task.CompletedTask;
+    };
+
+    /// <summary>
+    /// Draws a tab, presses the region <paramref name="target"/> names as a host does (down and up through the router), and
+    /// draws it again on a fresh frame, so the frame judged (and painted) is the one the press opened.
+    /// </summary>
+    private static void PressThenRedraw(WireframeRenderer renderer, PixelWidgetBase<RgbaImage> tab, Func<HitResult, bool> target, Action render)
+    {
+        render();
+        var region = tab.GetRegisteredRegions().First(r => target(r.Result));
+        var (x, y) = (region.X + region.Width / 2f, region.Y + region.Height / 2f);
+        UiRouting.Route(tab, new InputEvent.MouseDown(x, y), new InputEvent.MouseUp(x, y));
+        renderer.Begin();
+        render();
+    }
+
+    // A camera the node holds connected and cooled (through the tab's reachability seam, as no node is reachable here), in
+    // the profile and among the discovered devices beside a focuser that is not connected.
+    private static GuiAppState CooledCameraRig(EquipmentTab<RgbaImage> tab)
+    {
+        var camera = new Uri($"Camera://FakeDevice/FakeCamera1#{LongCamera}");
+        var focuser = new Uri("Focuser://FakeDevice/FakeFocuser1#Pegasus Astro Focus Cube 3 (serial FC3-2024-000417) on COM14");
+        tab.State.DiscoveredDevices = [new FakeDevice(camera), new FakeDevice(focuser)];
+        tab.ReachabilityOverride = uri => DeviceBase.SameDevice(uri, camera)
+            ? EquipmentActions.DeviceReachability.Connected
+            : EquipmentActions.DeviceReachability.Disconnected;
+        var buffer = new CameraTelemetryBuffer();
+        buffer.Add(new CameraTelemetrySample(Now, -10.2, null, -10, 62, CoolerOn: true, Busy: false));
+        tab.State.CameraTelemetry[camera.DeviceKey] = buffer;
+        return new GuiAppState
+        {
+            LocalProfileKnown = true,
+            ActiveProfile = new Profile(Guid.NewGuid(), "Observatory east pier",
+                new ProfileData(Mount: NoneDevice.Instance.DeviceUri, Guider: NoneDevice.Instance.DeviceUri,
+                    OTAs: [new OTAData("Main imaging train", 530, Camera: camera, Cover: null,
+                        Focuser: focuser, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)])),
+        };
+    }
 
     private const string LongMount = "Sky-Watcher EQ6-R Pro (serial EQ6R-20230417-00981) via EQMOD on COM12";
     private const string LongCamera = "ZWO ASI2600MM Pro (serial 0123456789ABCDEF0123456789ABCDEF) on USB 3.0 hub port 4";
@@ -234,7 +316,7 @@ public class WireframeSweepTests
     // tests run one after another.
     private static SkyMapTab<RgbaImage>? _sky;
 
-    private static Draw SkyMap(Action<SkyMapTab<RgbaImage>, PlannerState, ICelestialObjectDB> setup) => async (renderer, content, scale) =>
+    private static Draw SkyMap(Action<SkyMapTab<RgbaImage>, PlannerState, ICelestialObjectDB> setup, Func<HitResult, bool>? press = null) => async (renderer, content, scale) =>
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, RecordPlacedLabels = true };
@@ -247,7 +329,15 @@ public class WireframeSweepTests
             PlanningDate = Now,
         };
         setup(tab, planner, db);
-        tab.Render(planner, content, new FakeTimeProviderWrapper(Now));
+        var clock = new FakeTimeProviderWrapper(Now);
+        if (press is null)
+        {
+            tab.Render(planner, content, clock);
+        }
+        else
+        {
+            PressThenRedraw(renderer, tab, press, () => tab.Render(planner, content, clock));
+        }
         _sky = tab;
     };
 
@@ -257,6 +347,7 @@ public class WireframeSweepTests
     private static readonly Dictionary<string, string[]> MustShow = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         ["session"] = ["M8", "M42", "Start Session"],
+        ["sky map, the Sun's goto asks"] = ["Unfiltered Sun?"],
     };
 
     /// <summary>
@@ -341,7 +432,8 @@ public class WireframeSweepTests
     private static WireframeOptions SkyChromeOnly(WireframeFrame frame)
         => SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? []);
 
-    private static WireframeOptions SkyChromeOnly(WireframeFrame frame, IReadOnlyList<SkyMapTab<RgbaImage>.PlacedMapLabel> placed)
+    private static WireframeOptions SkyChromeOnly(WireframeFrame frame, IReadOnlyList<SkyMapTab<RgbaImage>.PlacedMapLabel> placed,
+        bool panelMayCoverTheBar = false)
     {
         static bool OfTheMap(WireframeRegion r)
             => r.Result is HitResult.ButtonHit { Action: var action }
@@ -359,7 +451,11 @@ public class WireframeSweepTests
         }
 
         var chromeFrom = frame.Regions.Where(r => !OfTheMap(r)).Select(r => r.Order).DefaultIfEmpty(int.MaxValue).Min();
-        return new WireframeOptions { IgnoreText = t => t.Order < chromeFrom && !InCollisionLabel(t), IgnoreRegion = OfTheMap };
+        return new WireframeOptions
+        {
+            IgnoreText = t => t.Order < chromeFrom && !InCollisionLabel(t),
+            IgnoreRegion = r => OfTheMap(r) || (panelMayCoverTheBar && r.Result is HitResult.ButtonHit { Action: "InfoPanelBackground" }),
+        };
     }
 
     [Theory(Timeout = 120_000)]
@@ -367,16 +463,36 @@ public class WireframeSweepTests
     public async Task NothingOverlapsAtAnyWindowSize(string tab)
     {
         var report = await Sweep(tab, (width, height, _) => (width, height), Scenarios[tab],
-            frame => tab.StartsWith("sky map", StringComparison.Ordinal) ? SkyChromeOnly(frame) : null,
-            MustShow.TryGetValue(tab, out var shown) ? shown : null);
+            frame => tab.StartsWith("sky map", StringComparison.Ordinal)
+                ? SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? [], panelMayCoverTheBar: PanelTallerThanTheShortestMap.Contains(tab))
+                : null,
+            MustShow.TryGetValue(tab, out var shown) ? shown : null,
+            NarrowestHeld.TryGetValue(tab, out var floor) ? floor : 0f);
         report.ShouldBeEmpty();
     }
+
+    // The tab width, in design units, from which a scenario is swept, where narrower is a known limit and not this layout.
+    // DIR.Lib's ConfirmChoices and ConfirmStrip give their question only what their buttons leave, and have no form for a room
+    // narrower than the buttons themselves: the cooled camera's three choices (about 300 units) in the device list at its
+    // 220-unit floor, and Remove's question in the profile panel at its 200-unit floor. Tracked as SharpAstro/DIR.Lib#345
+    // (a narrow form for both strips); remove an entry when the package that carries it is pinned.
+    private static readonly Dictionary<string, float> NarrowestHeld = new(StringComparer.Ordinal)
+    {
+        ["equipment, an unsafe off asks"] = 850f,
+        ["equipment, remove asks"] = 450f,
+    };
+
+    // A solar-system body's info panel (the Sun's) is a couple of units taller than the map's content at the shortest
+    // window and 1.5 (325 against 323). There SkyMapTab's documented clamp keeps the object's name and gives up the panel's
+    // bottom, so the panel's backdrop region lies over the map's bottom bar; the scenario sweeps the question in the
+    // button row, which the clamp does not touch, so only that backdrop is let through.
+    private static readonly HashSet<string> PanelTallerThanTheShortestMap = new(StringComparer.Ordinal) { "sky map, the Sun's goto asks" };
 
     // One sweep of a scenario over every scale, height and width. The surface is the size the scenario asks for from the
     // swept content size (a tab's is the content; the window chrome's is the content plus the sidebar and the top bar).
     private static async Task<string> Sweep(string name,
         Func<uint, uint, float, (uint Width, uint Height)> surface, Draw draw,
-        Func<WireframeFrame, WireframeOptions?> options, string[]? shown)
+        Func<WireframeFrame, WireframeOptions?> options, string[]? shown, float narrowestDesignWidth = 0f)
     {
         var ct = TestContext.Current.CancellationToken;
         // Set to a folder, every frame is also painted and saved there, to look at what a finding names.
@@ -391,6 +507,11 @@ public class WireframeSweepTests
             {
                 foreach (var width in Widths)
                 {
+                    if (width / scale < narrowestDesignWidth)
+                    {
+                        continue;
+                    }
+
                     var (surfaceW, surfaceH) = surface(width, height, scale);
                     using var renderer = new WireframeRenderer(surfaceW, surfaceH, paint: pictures is not null);
                     renderer.Begin();

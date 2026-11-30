@@ -137,6 +137,8 @@ namespace TianWen.UI.Abstractions
             {
                 case InputEvent.MouseDown down:
                     _appState.MouseScreenPosition = (down.X, down.Y);
+                    // A control that takes only an Action (a busy button's start) reads the press's modifiers from here.
+                    _appState.LastClickModifiers = down.Modifiers;
                     break;
 
                 case InputEvent.MouseMove move:

@@ -15,6 +15,11 @@ namespace TianWen.UI.Abstractions;
 /// (<c>SdlWindowView.RedrawPending</c>): input a handler took, an expose, a resize, a frame held back.</param>
 /// <param name="PendingForPointerMoveAlone">That frame is owed to pointer moves alone
 /// (<c>SdlWindowView.RedrawPendingForPointerMoveAlone</c>).</param>
+/// <param name="Moving">The last paint raised <c>WindowUiSettings.IsMoving</c>: a spinner or a sliding switch knob is on
+/// screen. A frame is owed for as long as it holds and none once it falls, so an idle window costs no frames.</param>
+/// <param name="BusyDoneHeld">A busy button's Done or Failed outcome is held on the tab on show (three seconds, then the
+/// button rests): nothing moves while it is held, so the frame that ends it is owed on a cadence of its own
+/// (<see cref="GuiTimeCadence.Progress"/>).</param>
 /// <param name="PointerMoveChanged">What the pointer moves taken since the last check changed, when the widget that took
 /// them said, and what the tab's settle changed at this check (<see cref="IPointerMoveChange.SettlePointer"/>); null when
 /// nothing said. Given whether or not the loop armed a frame for it: a change the settle states has no move to arm one,
@@ -44,7 +49,9 @@ public readonly record struct GuiFrameInputs(
     TimeSpan? SkyDrift = null,
     TimeSpan ProcessCpu = default,
     bool PendingForCheckAndMovesAlone = false,
-    bool RaiseDropped = false);
+    bool RaiseDropped = false,
+    bool Moving = false,
+    bool BusyDoneHeld = false);
 
 /// <summary>
 /// WHETHER the GUI owes its window a frame, and WHAT that frame repaints (#2130): the whole of the decision that used to
@@ -176,7 +183,7 @@ public sealed class GuiFrameScheduler
         }
 
         var cadence = PacedForCost(GuiTimeCadence.Interval(
-            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift));
+            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift, inputs.BusyDoneHeld));
         // An interval of a second or more is drawn on the clock's tick, the nearest one to when it falls due: the tick
         // is a frame anyway, and a full frame beside it rather than in it is a frame for nothing.
         var timeDriven = cadence >= GuiTimeCadence.Second
@@ -212,7 +219,7 @@ public sealed class GuiFrameScheduler
         // two clocks beat against each other (the atlas's hover, 2026-11-25).
         var statedUnarmed = _statedMove && !inputs.RedrawPending;
 
-        var caused = timeDriven || inputs.Changed || loopsOwn;
+        var caused = timeDriven || inputs.Changed || loopsOwn || inputs.Moving;
 
         // The settling frame: armed by a dropped raise and by nothing else, never by the settling frame's own.
         if (inputs.RaiseDropped && !_lastFrameWasSettling)
@@ -233,6 +240,10 @@ public sealed class GuiFrameScheduler
             _settledSinceTimeDriven = true;
         }
 
+        if (inputs.Moving)
+        {
+            _reasons.Moving();
+        }
         if (caused || settling)
         {
             _reasons.Full();
@@ -255,6 +266,7 @@ public sealed class GuiFrameScheduler
         var narrowedMove = (ownFrame || statedUnarmed) && _statedMove && !_unstatedMove;
         if (timeDriven) { Causes.Time++; }
         if (inputs.Changed) { Causes.Changed++; }
+        if (inputs.Moving) { Causes.Moving++; }
         if (loopsOwn) { Causes.Loop++; }
         if (narrowedMove) { Causes.PointerMove++; }
         if (settling) { Causes.Settling++; }
@@ -280,7 +292,7 @@ public sealed class GuiFrameScheduler
 
         // A time-driven frame of a second or slower is drawn on the clock's tick, so the tick covers it.
         var cadence = PacedForCost(GuiTimeCadence.Interval(
-            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift));
+            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift, inputs.BusyDoneHeld));
         if (cadence < GuiTimeCadence.Second)
         {
             next = Math.Min(next, _lastTimeDrivenFrame + (long)(cadence.TotalSeconds * _ticksPerSecond));
@@ -409,6 +421,9 @@ public struct FrameCauseCounts
 
     /// <summary>A redraw flag or one of the host's standing reasons.</summary>
     public int Changed;
+
+    /// <summary>A painted control moves with the motion clock (a spinner, a sliding switch knob).</summary>
+    public int Moving;
 
     /// <summary>The loop owed a frame for a cause of its own.</summary>
     public int Loop;

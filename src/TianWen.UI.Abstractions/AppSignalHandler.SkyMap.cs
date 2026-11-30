@@ -195,17 +195,10 @@ namespace TianWen.UI.Abstractions
                     return;
                 }
 
-                // Two-click confirmation for Sun slew. First click arms, second click
-                // within the window proceeds. The arm/confirm state machine lives on
-                // GuiAppState; this routes.
-                if (sig.Index == CatalogIndex.Sol
-                    && appState.GateSunSlew(CatalogIndex.Sol, _timeProvider.GetUtcNow(), TimeSpan.FromSeconds(5))
-                        == GuiAppState.SunSlewGate.Armed)
+                // The Sun is slewn to only when the user confirmed it in the panel's strip; the rule lives on GuiAppState.
+                if (GuiAppState.IsSunSlewRefused(sig.Index, sig.Confirmed))
                 {
-                    appState.StatusMessage =
-                        "\u26A0 SUN \u2014 click Goto again within 5s to confirm. Verify a solar filter is installed.";
-                    skyMapState.NeedsRedraw = true;
-                    appState.NeedsRedraw = true;
+                    Notify(NotificationSeverity.Warning, "The Sun is not slewn to until you confirm it. Verify a solar filter is installed.");
                     return;
                 }
 
@@ -229,13 +222,19 @@ namespace TianWen.UI.Abstractions
                     // coords, matching the overlay frame.
                     skyMapState.ActiveSlewTarget = new SlewTargetInfo(capturedSig.Name, capturedSig.RA, capturedSig.Dec);
                     skyMapState.SlewEtaSeconds = double.NaN;
+                    skyMapState.GotoOutcome = null;
+                    skyMapState.GotoOutcomeTarget = capturedSig.Name;
                     skyMapState.NeedsRedraw = true;
                     appState.NeedsRedraw = true;
                     var starting = node.Client.GotoAsync(request, ct);
                     Notify(NotificationSeverity.Info, $"Slewing to {capturedSig.Name}");
-                    if (await RunNodeJobAsync(node, starting, $"Slew to {capturedSig.Name}", ct) is { } landed)
+                    // The busy button's end, stamped here on the clock: Done holds three seconds, Failed says why.
+                    var landed = await RunNodeJobAsync(node, starting, $"Slew to {capturedSig.Name}", ct,
+                        why => skyMapState.GotoOutcome = BusyOutcome.Failed(_timeProvider, why));
+                    if (landed is not null)
                     {
                         Notify(NotificationSeverity.Info, landed.Step ?? $"Reached {capturedSig.Name}");
+                        skyMapState.GotoOutcome = BusyOutcome.Done(_timeProvider, "Arrived");
                     }
                 }, onFinally: () =>
                 {
@@ -342,7 +341,8 @@ namespace TianWen.UI.Abstractions
                     view.PreviewExposureDuration[sig.OtaIndex] = TimeSpan.FromSeconds(sig.ExposureSeconds);
                 }
                 appState.StatusMessage = "Solve & sync\u2026";
-                skyMapState.SolveSyncInProgress = true; // drives the "Solving ..." button label
+                skyMapState.SolveSyncInProgress = true; // drives the busy Solve & Sync button
+                skyMapState.SolveOutcome = null;
                 appState.NeedsRedraw = true;
 
                 // The node exposes, solves and syncs (solve and sync rewrites the mount's pointing, which a run holding
@@ -351,9 +351,12 @@ namespace TianWen.UI.Abstractions
                 var capturedSig = sig;
                 RunTracked("SolveAndSync", "Solve & sync failed", async ct =>
                 {
-                    if (await RunNodeJobAsync(node, node.Client.StartSolveSyncAsync(capturedSig.OtaIndex, request, ct), "Solve & sync", ct) is { } synced)
+                    var synced = await RunNodeJobAsync(node, node.Client.StartSolveSyncAsync(capturedSig.OtaIndex, request, ct), "Solve & sync", ct,
+                        why => skyMapState.SolveOutcome = BusyOutcome.Failed(_timeProvider, why));
+                    if (synced is not null)
                     {
                         Notify(NotificationSeverity.Info, synced.Step ?? "Synced");
+                        skyMapState.SolveOutcome = BusyOutcome.Done(_timeProvider, synced.Step ?? "Synced");
                     }
                     await ShowSolutionAsync(node, view, capturedSig.OtaIndex, ct);
                 }, onFinally: () =>
