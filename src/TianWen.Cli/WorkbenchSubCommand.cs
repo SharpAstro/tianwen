@@ -55,7 +55,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         cmd.SetAction(async (parseResult, ct) =>
         {
             var path = parseResult.Required(requestArg);
-            var output = stepOutput ?? Console.Out;
+            var output = stepOutput ?? System.Console.Out;
             string text;
             try
             {
