@@ -542,6 +542,41 @@ the FOV bucketing right beside it bought nothing. Take the step from the **bucke
   The paced variant (`burst: false`) is the opposite tool: it is what lets per-repaint work like this
   gather be measured at all, since a burst collapses it to a single repaint and hides it.
 
+## A kept layout's key is not nested in a generic widget (2026-11-30, #2598)
+
+**The deployed site trapped in the WebAssembly runtime ("function signature mismatch") the first time
+the object panel was drawn**, so the Sky Atlas stayed on "Loading star catalog..." for good: the
+runtime was dead, and no `catch` or `finally` in the app could run to take the overlay down. An atlas
+opened with nothing selected loaded its stars; a link with an object in it, or the first object
+selected, killed the app. It was served from at least the deploy of 2026-11-29 (the oldest whose files
+could still be downloaded) to the fix, and every deploy went green, because nothing in the deploy
+opened the atlas and the trap happens only on the AOT build the deploy makes.
+
+- **The cause, named on a publish built like the deploy's with the function names kept**
+  (`-p:WasmNativeStrip=false -p:WasmEmitSymbolMap=true`): the trapping frame was
+  `SkyMapTab<TSurface>.ObjectPanelKey.Equals`, called from the interpreter through a
+  `gsharedvt_out` wrapper. A struct nested in a generic class is itself generic over that class's
+  parameters, so the panel's `KeptLayout<ObjectPanelKey>` was a generic instantiation over a struct
+  shared over every reference-type surface; Mono's AOT left it to the interpreter, and the wrapper the
+  interpreter called the compiled `Equals` through had another signature than the method. The key
+  (a large struct of structs, strings and floats, added by #2526 and kept by #2535) uses nothing of
+  `TSurface`.
+- **The fix: the key and its button states are top-level types** (`ObjectPanelKey.cs`), so the kept
+  layout is a closed instantiation the AOT compiler compiles directly. The same publish, with the
+  object selected, then built the star buffer in 7.9 s with no error. The other kept-layout keys nested in a generic widget
+  (`SkyMapTab.LayerPaletteKey`, `SkyMapTab.InfoStripKey`) did not trap and were left where they are;
+  a new one goes at the top level.
+- **The deploy now opens the atlas before it serves the site** (`DeployedAtlasSmokeTests`, run by
+  `pages.yml` on the published folder): the star buffer must be built and the console must hold no
+  error, with an object selected and without. A failure prints the browser's console, and on a build
+  that keeps the names, the trap's stack names the call.
+- **The page says when the runtime dies** (`index.html`, outside the runtime): a
+  `WebAssembly.RuntimeError` replaces the loading overlay's text with what happened and shows the error
+  banner with it (`RuntimeDeathIsSaidTests`).
+- **Whether the Node.Lib 1.3 bump of #2591 was to blame, measured: it was not.** Node.Lib is not in the
+  site at all, and the native runtime of the deploy before #2591 is byte-identical to the one after it
+  apart from twelve assembly ids; that earlier deploy traps the same way.
+
 ## Related research plans
 
 - [web-tycho2.md](web-tycho2.md): the concrete implementation plan for full Tycho-2 in the atlas
