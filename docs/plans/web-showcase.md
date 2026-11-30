@@ -567,8 +567,9 @@ opened the atlas and the trap happens only on the AOT build the deploy makes.
   (`SkyMapTab.LayerPaletteKey`, `SkyMapTab.InfoStripKey`) did not trap and were left where they are;
   a new one goes at the top level.
 - **The deploy now opens the atlas before it serves the site** (`DeployedAtlasSmokeTests`, run by
-  `pages.yml` on the published folder): the star buffer must be built and the console must hold no
-  error, with an object selected and without. A failure prints the browser's console, and on a build
+  `pages.yml` on the published folder): the star buffer must be built and the page must show no runtime
+  death (a console error naming a trap, a page error, or a failed or 4xx/5xx same-origin request; other console
+  errors are printed, not counted), with an object selected and without. A failure prints the browser's console, and on a build
   that keeps the names, the trap's stack names the call.
 - **The page says when the runtime dies** (`index.html`, outside the runtime): a
   `WebAssembly.RuntimeError` replaces the loading overlay's text with what happened and shows the error

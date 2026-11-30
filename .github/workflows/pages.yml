@@ -235,7 +235,8 @@ jobs:
           # --minimum-expected-tests counts a SKIPPED test as run (measured: 4 passed it with both smoke cases skipped), so it
           # guards against a filter that matches nothing, not against TIANWEN_WEB_SMOKE failing to reach the test host. A
           # skipped smoke case checked nothing, and the gate is only green when none was skipped.
-          grep -q -E '^\s*skipped: 0\s*$' smoke-tests.log || { echo "::error title=smoke::a smoke test was skipped, so the site was not checked"; exit 1; }
+          # MTP colours its summary in a CI log and the colour reset lands in front of the skipped line, so the escapes go first.
+          sed -E 's/\x1b\[[0-9;]*m//g' smoke-tests.log | grep -q -E '^\s*skipped: 0\s*$' || { echo "::error title=smoke::a smoke test was skipped, so the site was not checked"; exit 1; }
 
       # The public roadmap (/tianwen/roadmap.html): a view of the plans and milestones, regenerated on every deploy,
       # so it is never edited by hand and never drifts. A failure here warns and ships the app without a fresh page:

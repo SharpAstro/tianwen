@@ -115,6 +115,9 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
 
             // The overlay comes down once the stars are in.
             await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
+
+            // An error that arrived after the star buffer was built counts too.
+            Assert.True(errors.IsEmpty, $"{query}: an error after the star buffer was built\n{string.Join('\n', errors)}");
         }
         finally
         {

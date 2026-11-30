@@ -21,48 +21,61 @@ public sealed class RuntimeDeathIsSaidTests(TianWenWebFixture fixture)
     public async Task ARuntimeTrapReplacesTheLoadingTextAndShowsTheBannerAsync()
     {
         var page = await fixture.NewPageAsync();
-        await page.GotoAsync(fixture.BaseUrl + "?view=sky", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl + "?view=sky", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
 
-        await page.EvaluateAsync("""
-            () => {
-              const el = document.createElement('div');
-              el.className = 'atlas-loading';
-              el.setAttribute('data-atlas-loading', '');
-              el.textContent = 'Loading star catalog...';
-              document.body.appendChild(el);
-              setTimeout(() => { throw new WebAssembly.RuntimeError('function signature mismatch'); }, 0);
-            }
-            """);
+            await page.EvaluateAsync("""
+                () => {
+                  const el = document.createElement('div');
+                  el.className = 'atlas-loading';
+                  el.setAttribute('data-atlas-loading', '');
+                  el.textContent = 'Loading star catalog...';
+                  document.body.appendChild(el);
+                  setTimeout(() => { throw new WebAssembly.RuntimeError('function signature mismatch'); }, 0);
+                }
+                """);
 
-        var overlay = page.Locator("[data-atlas-loading][data-app-stopped]");
-        await Expect(overlay).ToHaveCountAsync(1, new() { Timeout = 10_000 });
-        await Expect(overlay).ToContainTextAsync("The app stopped: function signature mismatch");
-        await Expect(page.Locator("#blazor-error-ui")).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui [data-error-detail]")).ToContainTextAsync("function signature mismatch");
-        await page.Context.CloseAsync();
+            var overlay = page.Locator("[data-atlas-loading][data-app-stopped]");
+            await Expect(overlay).ToHaveCountAsync(1, new() { Timeout = 10_000 });
+            await Expect(overlay).ToContainTextAsync("The app stopped: function signature mismatch");
+            await Expect(page.Locator("#blazor-error-ui")).ToBeVisibleAsync();
+            await Expect(page.Locator("#blazor-error-ui [data-error-detail]")).ToContainTextAsync("function signature mismatch");
+        }
+        finally
+        {
+            // Closed on every path: a page left booting would starve the next case.
+            await page.Context.CloseAsync();
+        }
     }
 
     [Fact]
     public async Task AnOrdinaryScriptErrorLeavesThePageAloneAsync()
     {
         var page = await fixture.NewPageAsync();
-        await page.GotoAsync(fixture.BaseUrl + "?view=sky", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl + "?view=sky", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
 
-        await page.EvaluateAsync("""
-            () => {
-              const el = document.createElement('div');
-              el.setAttribute('data-atlas-loading', '');
-              el.id = 'ordinary-error-overlay';
-              el.textContent = 'Loading star catalog...';
-              document.body.appendChild(el);
-              setTimeout(() => { throw new TypeError('something else'); }, 0);
-            }
-            """);
+            await page.EvaluateAsync("""
+                () => {
+                  const el = document.createElement('div');
+                  el.setAttribute('data-atlas-loading', '');
+                  el.id = 'ordinary-error-overlay';
+                  el.textContent = 'Loading star catalog...';
+                  document.body.appendChild(el);
+                  setTimeout(() => { throw new TypeError('something else'); }, 0);
+                }
+                """);
 
-        // Give the listener the same chance it had above.
-        await page.WaitForTimeoutAsync(500);
-        await Expect(page.Locator("#ordinary-error-overlay")).ToHaveTextAsync("Loading star catalog...");
-        await Expect(page.Locator("#ordinary-error-overlay[data-app-stopped]")).ToHaveCountAsync(0);
-        await page.Context.CloseAsync();
+            // Give the listener the same chance it had above.
+            await page.WaitForTimeoutAsync(500);
+            await Expect(page.Locator("#ordinary-error-overlay")).ToHaveTextAsync("Loading star catalog...");
+            await Expect(page.Locator("#ordinary-error-overlay[data-app-stopped]")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await page.Context.CloseAsync();
+        }
     }
 }
