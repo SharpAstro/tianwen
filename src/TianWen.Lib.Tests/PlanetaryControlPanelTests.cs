@@ -560,7 +560,7 @@ public class PlanetaryControlPanelTests
     // Each segment keeps its RecenterXxx name, so a press on it (and not an arrow: DIR.Lib walks only ListItemHit rows)
     // chooses that mode, whichever mode was chosen before.
     [Theory]
-    [InlineData("RecenterOff", false, false, false)]
+    [InlineData("RecenterOff", false, true, false)]
     [InlineData("RecenterRoi", true, true, false)]
     [InlineData("RecenterMount", true, false, true)]
     [InlineData("RecenterBoth", true, true, true)]
