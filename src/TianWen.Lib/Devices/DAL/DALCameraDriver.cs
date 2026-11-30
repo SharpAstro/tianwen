@@ -1183,9 +1183,18 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     }
 
     public ValueTask<DateTimeOffset> StartExposureAsync(TimeSpan duration, FrameType frameType = FrameType.Light, CancellationToken cancellationToken = default)
-        => ShouldResetBeforeNextExposure
+    {
+        // A start that will be refused must never reset the camera first: the reset would close the handle under a live view
+        // (#2574). StartExposureCore keeps the same check for a stream that begins after this one.
+        if (Volatile.Read(ref _videoActive) == 1)
+        {
+            throw new InvalidOperationException($"{Name} is streaming video, and a camera streams or exposes, never both");
+        }
+
+        return ShouldResetBeforeNextExposure
             ? ResetThenStartExposureAsync(duration, frameType, cancellationToken)
             : ValueTask.FromResult(StartExposureCore(duration, frameType));
+    }
 
     private DateTimeOffset StartExposureCore(TimeSpan duration, FrameType frameType)
     {

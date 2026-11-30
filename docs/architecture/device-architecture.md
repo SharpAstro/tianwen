@@ -531,8 +531,12 @@ the reopen are closers too, holding the SDK themselves while the gate is shut (`
 meanwhile waits for them, and the gate opens again only when the last closer ends (`EndSdkClose`).
 
 Exempt, deliberately: calls made inside the connect transition (`InitDeviceAsync`, `InitCamera`), which no close can run
-beside; a video stream's own calls, which its disconnect waits out before closing; and values a binding caches at open
-(size, Bayer pattern, name). An `InitDeviceAsync` that fails does not close the device itself: the connect closes what it
+beside; and values a binding caches at open (size, Bayer pattern, name). A video stream is not exempt (#2574): each
+segment is counted in the gate for its whole life, and ends itself within one frame wait once a closer has shut it,
+stopping the body's stream inside its own count, so a disconnect, a reset or any other close waits for it and closes under
+nothing. A segment closed from outside ends the stream with a plain reason and climbs no recovery rung; the stream's own
+rungs (reopen, reset and reopen) run between segments, outside any count. The planetary capture loop reaches the DAL only
+through `IVideoCameraDriver.CaptureVideoAsync`, so the same count covers it. An `InitDeviceAsync` that fails does not close the device itself: the connect closes what it
 opened (`ReleaseFailedConnectionAsync`), through the gate, and closing in both places closed it twice. The ZWO wheel and
 focuser call ZWO's functions by id rather than through `_deviceInfo`, and ZWO answers a closed id with an error, not a
 fault. Each binding owes the same guarantee inside itself (#1759, #1760). Pinned by `DALCameraSdkGateTests`.

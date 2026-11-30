@@ -126,4 +126,50 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
 
         (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(20.0);
     }
+
+    /// <summary>A running stream is counted in the gate, so a close or reset waits for it (#2574).</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AVideoStreamIsCountedInTheGateWhileItRuns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, _, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+
+        await using (var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct))
+        {
+            (await frames.MoveNextAsync()).ShouldBeTrue("the stream serves a first frame");
+            camera.SdkCallsInFlight.ShouldBeGreaterThanOrEqualTo(1, "the segment holds its count for its whole life");
+            frames.Current.Release();
+        }
+
+        camera.SdkCallsInFlight.ShouldBe(0, "the reader let the stream go, and the segment left the SDK");
+    }
+
+    /// <summary>
+    /// Two lost exposures make a reset due, and a live view then runs. The start is refused as a running stream refuses it,
+    /// and refused BEFORE the reset, which would have closed the handle under the stream's frame read (#2574).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AStartRefusedForARunningStreamNeverResetsTheCameraUnderIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canReset: true, canStream: true);
+        var exposure = TimeSpan.FromSeconds(10);
+        state.LoseNext = 2;
+        for (var lost = 0; lost < 2; lost++)
+        {
+            await camera.StartExposureAsync(exposure, cancellationToken: ct);
+            time.Advance(exposure + TestDalCameraDriver.Grace(exposure) + TimeSpan.FromSeconds(1));
+            (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle);
+        }
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await frames.MoveNextAsync()).ShouldBeTrue("the stream serves a frame");
+        frames.Current.Release();
+
+        await Should.ThrowAsync<InvalidOperationException>(async () => await camera.StartExposureAsync(exposure, cancellationToken: ct));
+
+        state.ResetCount.ShouldBe(0, "a start that is refused never resets the camera under a live view");
+        (await frames.MoveNextAsync()).ShouldBeTrue("the stream still serves frames afterwards");
+        frames.Current.Release();
+    }
 }
