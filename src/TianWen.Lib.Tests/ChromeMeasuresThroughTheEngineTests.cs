@@ -35,7 +35,7 @@ public class ChromeMeasuresThroughTheEngineTests
         // that would start inside its row's previous label is dropped, an overlap budget the engine has no node for.
         // The hours along the axis are thinned on the same measure (one helper, InkWidth) where the chart is narrow.
         ["AltitudeChartRenderer.cs"] = 1,
-        ["EquipmentTab.DeviceList.cs"] = 3,
+        ["EquipmentTab.DeviceList.cs"] = 2,
         ["EquipmentTab.ProfilePanel.cs"] = 2,
         ["ImageRendererBase.FileList.cs"] = 2,
         ["ImageRendererBase.Overlays.cs"] = 5,

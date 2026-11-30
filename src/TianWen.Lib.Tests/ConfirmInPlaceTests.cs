@@ -90,12 +90,12 @@ public class ConfirmInPlaceTests
         var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
         void Paint() => tab.Render(app, new RectF32(0, 0, Width, Height));
         var subject = new Subject(tab, Paint,
-            r => r is HitResult.ButtonHit { Action: "Remove" }, "equipment-remove-ota-0", bus, () => posts) { Owner = renderer };
+            r => r is HitResult.ButtonHit { Action: "RemoveOta0" }, "equipment-remove-ota-0", bus, () => posts) { Owner = renderer };
         Paint();
         return subject;
     }
 
-    private static async Task<(Subject Subject, List<SkyMapSlewToObjectSignal> Slews)> SunGotoAsync()
+    private static async Task<(Subject Subject, List<SkyMapSlewToObjectSignal> Slews)> SunGotoAsync(bool failedBefore = false)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         var renderer = new RgbaImageRenderer(Width, Height);
@@ -107,6 +107,10 @@ public class ConfirmInPlaceTests
         tab.State.Search.InfoPanel = SkyMapInfoPanelData.FromPosition("Sun", 6.0, 23.0, 45.0, -75.0, now, default) with { Index = CatalogIndex.Sol };
         var planner = new PlannerState { ObjectDb = db, SiteLatitude = 45.0, SiteLongitude = -75.0, SiteTimeZone = TimeSpan.Zero, PlanningDate = now };
         var clock = new FakeTimeProviderWrapper(now);
+        if (failedBefore)
+        {
+            tab.State.GotoOutcome = BusyOutcome.Failed(clock, "mount refused");
+        }
         void Paint() => tab.Render(planner, new RectF32(0, 0, Width, Height), clock);
         var subject = new Subject(tab, Paint,
             r => r is HitResult.ButtonHit { Action: "ObjectInfoGoto" }, "skymap-sun-goto-confirm", bus, () => slews.Count) { Owner = renderer };
@@ -215,12 +219,44 @@ public class ConfirmInPlaceTests
         s.Press(rest, clicks: 2);
         s.Posts.ShouldBe(0, "a clumsy double-click lands nothing");
 
-        // Nor does a double-click on the confirming button itself.
-        if (s.IsAsking)
-        {
-            s.Press(s.Item(0), clicks: 2);
-            s.Posts.ShouldBe(0);
-        }
+        // Nor does a double-click on the confirming button itself: the question stays open.
+        s.IsAsking.ShouldBeTrue();
+        s.Press(s.Item(0), clicks: 2);
+        s.Posts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task AFailedSunSlewAsksAgainAndPostsNothingOnTheRetry()
+    {
+        var (s, slews) = await SunGotoAsync(failedBefore: true);
+        using var _ = s;
+
+        s.Press(s.Rest());
+
+        s.IsAsking.ShouldBeTrue("the retry of a failed Sun slew asks first");
+        slews.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AnAbortQuestionLeftOpenWhenTheRunEndsIsGoneForTheNextRun()
+    {
+        var renderer = new RgbaImageRenderer(Width, Height);
+        using var _ = renderer;
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        var state = new LiveSessionState { IsRunning = true };
+        void Paint() => tab.Render(state, new RectF32(0, 0, Width, Height), SystemTimeProvider.Instance);
+        bool Asking() => tab.GetRegisteredRegions().Any(r => r.Result is HitResult.ListItemHit { ListId: "live-session-abort-confirm" });
+        Paint();
+        UiRouting.RouteKey(tab, InputKey.Escape);
+        Paint();
+        Asking().ShouldBeTrue();
+
+        state.IsRunning = false;
+        Paint();
+        state.IsRunning = true;
+        Paint();
+
+        Asking().ShouldBeFalse("a new run does not open already asking");
     }
 
     [Theory]

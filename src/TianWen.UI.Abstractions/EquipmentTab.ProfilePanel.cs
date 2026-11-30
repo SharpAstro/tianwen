@@ -573,7 +573,8 @@ namespace TianWen.UI.Abstractions
             else
             {
                 removeLeaf = Layout.Builder.ConfirmStrip(RemoveAskFor(index), GuiTheme.Theme,
-                    open => Layout.Builder.Button("Remove", Layout.ButtonKind.Destructive, open, GuiTheme.Theme),
+                    open => Layout.Builder.Button("Remove", Layout.ButtonKind.Destructive, open, GuiTheme.Theme,
+                        hit: new HitResult.ButtonHit($"RemoveOta{index}")),
                     $"Remove {ota.Name}?", "Remove",
                     () =>
                     {

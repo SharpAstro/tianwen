@@ -25,6 +25,14 @@ namespace TianWen.UI.Abstractions
         private Layout.Node? BuildCameraTelemetry(
             GuiAppState appState, Uri? cameraUri, float innerW)
         {
+            // The shared question belongs to the camera that asked, never to another connected camera's section: it ends only
+            // when nothing is pending any more or the asking camera is no longer connected.
+            if (_coolerOffAsk.IsAsking
+                && (State.PendingCoolerOffConfirm is not { } asking || appState.LocalNode?.IsConnected(asking) is not true))
+            {
+                _coolerOffAsk.Cancel();
+            }
+
             if (cameraUri is null || cameraUri == NoneDevice.Instance.DeviceUri) return null;
             if (appState.LocalNode?.IsConnected(cameraUri) is not true) return null;
 
@@ -132,10 +140,6 @@ namespace TianWen.UI.Abstractions
             if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
             {
                 rows.Add(BuildCoolerOffChoices(cameraUri).RowH(rowH * ChoicesStripRatio));
-            }
-            else if (_coolerOffAsk.IsAsking)
-            {
-                _coolerOffAsk.Cancel();
             }
 
             // ---- Sparkline graph (keyed Fill leaf; raster painter draws the graph or the sampling hint) ----

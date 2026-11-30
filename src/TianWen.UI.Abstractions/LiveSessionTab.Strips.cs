@@ -266,6 +266,12 @@ namespace TianWen.UI.Abstractions
                     () => { PostSignal(new ConfirmAbortSessionSignal()); state.NeedsRedraw = true; },
                     Layout.Consequence.Destroys));
             }
+            else if (_abortAsk.IsAsking)
+            {
+                // A run that ended with the question open must not leave it asking for the next one, whose first Enter
+                // would abort it.
+                _abortAsk.Cancel();
+            }
 
             var root = Layout.Builder.VStack(
                     Layout.Builder.Box(0f, 1f, SeparatorColor).RowH(1f),

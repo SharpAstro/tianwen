@@ -843,8 +843,10 @@ namespace TianWen.UI.Abstractions
                 Layout.Builder.Spacer().WStar(),
             };
 
-            // A busy button is its own row that takes the free width (its estimate or result sits left of it), so Goto, which
-            // is always first, takes the place of the leading spacer.
+            // A busy button is its own row that takes the free width (its estimate or result sits left of it). Alone it takes the
+            // place of the leading spacer; beside View, Pin or the orrery it is held to the width of its rest place (the button
+            // and the row's gap) so the others never move, and its result or reason, which has no room there, is its tooltip.
+            var others = actions.ViewInPlanner is not null || actions.TogglePin is not null || actions.Orrery is not null || actions.Centre is not null;
             var leadingTaken = false;
             void Add(Layout.Node node)
             {
@@ -853,6 +855,18 @@ namespace TianWen.UI.Abstractions
                     parts.Add(Layout.Builder.Spacer().WFixed(8f).HStar());
                 }
                 parts.Add(node);
+            }
+
+            Layout.Node InPlace(Layout.Node busy, Layout.BusyState busyState)
+            {
+                if (!others)
+                {
+                    leadingTaken = true;
+                    parts.Clear();
+                    return busy;
+                }
+                var held = busy.WFixed(90f + 10f);
+                return busyState.Text is { Length: > 0 } text ? held.WithTooltip(text) : held;
             }
 
             if (actions.Goto is { } go)
@@ -869,22 +883,20 @@ namespace TianWen.UI.Abstractions
                         .Text("Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
                         .Bg(palette.DisabledBg));
                 }
-                else if (state.Phase == Layout.BusyPhase.Rest && actions.GotoAsk is { } ask)
+                else if (actions.GotoAsk is { } ask && state.Phase is Layout.BusyPhase.Rest or Layout.BusyPhase.Failed or Layout.BusyPhase.Done)
                 {
-                    // The Sun asks first, in its own place; confirming runs into the busy button.
-                    leadingTaken = true;
-                    parts.Clear();
-                    Add(Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
-                        open => Layout.Builder.BusyButton("Goto", "Slewing\u2026", Layout.BusyState.Rest, null, null, open, GuiTheme.Theme,
-                            width: 90f, hit: gotoHit),
-                        "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard));
+                    // The Sun asks first, in its own place, from rest and from a failed or finished slew alike (the retry of a
+                    // failed Sun slew must not run it unasked); confirming runs into the busy button. The opener keeps the
+                    // Done and Failed looks, so the result or reason still reads.
+                    Add(InPlace(Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
+                        open => Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, null, null, open, GuiTheme.Theme,
+                            doneLabel: "Arrived", width: 90f, hit: gotoHit),
+                        "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard), state));
                 }
                 else
                 {
-                    leadingTaken = true;
-                    parts.Clear();
-                    Add(Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, actions.GotoEstimate, null, go, GuiTheme.Theme,
-                        doneLabel: "Arrived", width: 90f, hit: gotoHit));
+                    Add(InPlace(Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, actions.GotoEstimate, null, go, GuiTheme.Theme,
+                        doneLabel: "Arrived", width: 90f, hit: gotoHit), state));
                 }
             }
 
