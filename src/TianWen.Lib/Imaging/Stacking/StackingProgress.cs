@@ -124,6 +124,12 @@ public sealed record StackingProgress(
     /// on a tick that only counts. An init property and not a positional parameter, which would be a binary break.
     /// </summary>
     public string Item { get; init; } = string.Empty;
+
+    /// <summary>
+    /// What the counted items are when they are not the phase's own ("strip" while a calibration master's frames are combined,
+    /// after its frames, the phase's own items, were read); empty for the phase's own.
+    /// </summary>
+    public string Unit { get; init; } = string.Empty;
 }
 
 /// <summary>

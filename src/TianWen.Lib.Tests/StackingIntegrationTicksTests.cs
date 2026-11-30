@@ -163,6 +163,14 @@ public class StackingIntegrationTicksTests(ITestOutputHelper output)
         loads.Select(static x => x.t.CompletedItems).ShouldBe(Enumerable.Range(1, matched), "a tick per frame integrated, counting up, in order");
         loads.ShouldAllBe(x => x.t.TotalItems == matched);
 
+        // The dark master's combine ticks a strip at a time once its frames are read: the median of 200 bias frames of 2048 px
+        // stood 5.2 s on its last read's line on DE1 (StackPhaseTimingProbe).
+        var masterStrips = all.Select((t, at) => (t, at)).Where(static x => x.t is { Phase: StackingPhase.BuildingMasters, Unit: "strip" }).ToList();
+        masterStrips.ShouldNotBeEmpty();
+        masterStrips.Select(static x => x.t.CompletedItems).ShouldBe(Enumerable.Range(1, masterStrips[0].t.TotalItems), "a tick per strip of the dark master combined");
+        var lastRead = all.FindLastIndex(static t => t.Phase == StackingPhase.BuildingMasters && t.Unit.Length == 0 && t.TotalItems > 0);
+        masterStrips[0].at.ShouldBeGreaterThan(lastRead, "the combine follows the reads");
+
         // The combine said nothing between its first and last tick: 14.8 s of a 132 light stack on DE1 (StackPhaseTimingProbe).
         all.Where(static t => t.Integration is { Phase: IntegrationPhase.Normalizing }).Select(static t => t.CompletedItems)
             .ShouldBe(Enumerable.Range(1, matched), "then a tick per frame measured for the combine");

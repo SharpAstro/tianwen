@@ -213,7 +213,8 @@ registration line: its ticks went through `Progress<T>`, which posts each to the
 they came after it; `StackingPipeline.IntegrationTicks` now passes them on inline. And the combine itself said nothing
 (14.8 s of a 132-light stack on DE1): `Integrator` and `StreamingIntegrator` now tick a frame measured (normalisation and
 drift, "integrating, measuring frame levels") and a strip of 64 rows of a channel combined ("integrating, strip 7 of 24"),
-on the combine's own thread and in order. `StackPhaseTimingProbe` (Heavy, `TIANWEN_STACK_PROBE_OUT`) measures each phase's
+on the combine's own thread and in order. A calibration master's median combine, after its frames are read, ticks the same
+strips ("building the calibration masters, strip 7 of 32"; 5.2 s with no tick for 200 bias frames before). `StackPhaseTimingProbe` (Heavy, `TIANWEN_STACK_PROBE_OUT`) measures each phase's
 time and its longest stretch with no tick on a synthetic 135-light night and fails at 10 s. The bar's shares are masters
 0-10 %, measuring 10-30 %, registering 30-50 %, integrating 50-90 % (loading the frames 50-70 %, measuring them 70-75 %,
 combining the strips 75-90 %).

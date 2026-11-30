@@ -57,6 +57,8 @@ public sealed class WorkbenchStepProgressTests : IDisposable
         var told = new Told();
         var reports = new StackOperation.FractionReports(null, null, told);
 
+        reports.Report(Tick(StackingPhase.BuildingMasters, "bias_g100", 200, 200));
+        reports.Report(new StackingProgress(StackingPhase.BuildingMasters, "bias_g100", 7, 32) { Unit = "strip" });
         reports.Report(Tick(StackingPhase.Measuring, "10P (60 s)", 0, 135));
         reports.Report(Tick(StackingPhase.Registering, "10P (60 s)", 42, 135));
         reports.Report(Integrating(IntegrationPhase.Normalizing, 3, 132, "10P (60 s)"));
@@ -64,12 +66,15 @@ public sealed class WorkbenchStepProgressTests : IDisposable
 
         told.Details.Select(d => d.Words).ShouldBe(
         [
+            "building the calibration masters, frame 200 of 200",
+            "building the calibration masters, strip 7 of 32",
             "calibrating lights and finding stars, 0 of 135",
             "registering lights, 42 of 135",
             "integrating, measuring frame levels, 3 of 132",
             "integrating, strip 7 of 24",
         ]);
-        told.Details.ShouldAllBe(d => d.Group == "10P (60 s)");
+        told.Details.Take(2).ShouldAllBe(d => d.Group == "bias_g100");
+        told.Details.Skip(2).ShouldAllBe(d => d.Group == "10P (60 s)");
     }
 
     [Fact]

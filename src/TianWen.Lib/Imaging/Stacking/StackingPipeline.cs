@@ -399,13 +399,13 @@ public sealed class StackingPipeline(
         // -----------------------------------------------------------------
         progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, "", 0, 0));
         sw.Restart();
-        var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, loaded, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token, loaded), mastersDir, ct);
-        var darkMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Dark), (_, list, loaded, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded), mastersDir, ct);
+        var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token, loaded, combined), mastersDir, ct);
+        var darkMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Dark), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir, ct);
         // A dark-flat master is built exactly like a dark (median, pedestal retained); its job is
         // to be the flat's pedestal below. It deliberately keeps its bias in, so subtracting it
         // whole removes offset + the thermal signal the flat accumulated in one step (the DSS
         // model reaches the same flat algebraically via bias-subtracted stages).
-        var darkFlatMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.DarkFlat), (_, list, loaded, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded), mastersDir, ct);
+        var darkFlatMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.DarkFlat), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir, ct);
 
         // Flats are built AFTER bias + dark-flats so each can have its own pedestal removed before
         // it is normalised (a raw flat is offset + signal, and normalising that divides the offset
@@ -429,7 +429,7 @@ public sealed class StackingPipeline(
             .ToList();
         var flatMasters = await BuildMastersAsync(
             flatFrames,
-            async (flatKey, list, loaded, token) =>
+            async (flatKey, list, loaded, combined, token) =>
             {
                 // Matched against the FLAT's own key, not a light's: the offset being removed is
                 // the one this flat was recorded with. One candidate pool of biases, dark-flats
@@ -448,7 +448,7 @@ public sealed class StackingPipeline(
                 var (pedestal, pedestalKey) = MatchMaster(
                     candidates, flatKey, MasterMatchKind.FlatPedestal, list[0].Meta.ExposureStartTime);
                 logger.LogInformation("  flat pedestal: {Pedestal}", pedestalKey?.Slug() ?? "NONE");
-                return await MasterFrameBuilder.BuildFlatMasterAsync(list, pedestal, logger, token, loaded);
+                return await MasterFrameBuilder.BuildFlatMasterAsync(list, pedestal, logger, token, loaded, combined);
             },
             mastersDir, ct, pathSuffix: (biasMasters.Count > 0, darkFlatMasters.Count > 0 || pedestalDarkMasters.Count > 0) switch
             {
@@ -2929,7 +2929,7 @@ public sealed class StackingPipeline(
     /// </summary>
     internal async Task<List<(MasterGroupKey Key, Image Master)>> BuildMastersAsync(
         List<FrameInfo>? frames,
-        Func<MasterGroupKey, IReadOnlyList<FrameInfo>, IProgress<int>, CancellationToken, Task<Image>> builder,
+        Func<MasterGroupKey, IReadOnlyList<FrameInfo>, IProgress<int>, IProgress<(int Done, int Total)>, CancellationToken, Task<Image>> builder,
         string mastersDir,
         CancellationToken ct,
         string pathSuffix = "")
@@ -2997,7 +2997,14 @@ public sealed class StackingPipeline(
             {
                 Item = $"{readFile}: read frame {done} of {list.Count}",
             }));
-            var master = await builder(key, list, reads, ct);
+            // And so is each strip of the combine that follows the reads: the median of 200 bias frames of 2048 px stood 5.2 s
+            // on the last read's line on DE1 (StackPhaseTimingProbe).
+            var combines = new SynchronousProgress<(int Done, int Total)>(strip => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, strip.Done, strip.Total)
+            {
+                Unit = "strip",
+                Item = $"{readFile}: combined strip {strip.Done} of {strip.Total}",
+            }));
+            var master = await builder(key, list, reads, combines, ct);
             masters.Add((key, master));
             // Shared provenance cards (SWCREATE + DATE-BEG/DATE-END): this write had the same
             // defect the dataset cache had -- the master inherited its subs' SWCREATE and

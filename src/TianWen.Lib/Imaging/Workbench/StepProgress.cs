@@ -55,7 +55,8 @@ public static class StackProgressWords
         return tick.Phase switch
         {
             StackingPhase.Scanning => new StepProgress("scanning the folder", string.Empty, 0, 0),
-            StackingPhase.BuildingMasters => new StepProgress("building the calibration masters", tick.GroupSlug, tick.CompletedItems, tick.TotalItems, tick.TotalItems > 0 ? "frame" : string.Empty),
+            StackingPhase.BuildingMasters => new StepProgress("building the calibration masters", tick.GroupSlug, tick.CompletedItems, tick.TotalItems,
+                tick.TotalItems <= 0 ? string.Empty : tick.Unit.Length > 0 ? tick.Unit : "frame"),
             StackingPhase.Measuring => new StepProgress("calibrating lights and finding stars", tick.GroupSlug, tick.CompletedItems, tick.TotalItems),
             StackingPhase.Registering => new StepProgress("registering lights", tick.GroupSlug, tick.CompletedItems, tick.TotalItems),
             StackingPhase.Integrating when tick.Integration is { } integration => IntegrationOf(tick.GroupSlug, integration),
