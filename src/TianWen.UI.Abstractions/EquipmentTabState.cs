@@ -50,6 +50,9 @@ public class EquipmentTabState
     public IReadOnlyList<DeviceBase> DiscoveredDevices { get; set; } = [];
     public bool IsDiscovering { get; set; }
 
+    /// <summary>How the last discovery ended (the count it found, or why it failed), held three seconds beside the Discover button.</summary>
+    public BusyOutcome? DiscoverOutcome { get; set; }
+
     /// <summary>
     /// Device URIs whose connect/disconnect transition is currently in flight.
     /// Both segments of the On|Off button are disabled while a URI is in this set

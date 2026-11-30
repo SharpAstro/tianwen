@@ -163,9 +163,12 @@ public static class GuiTimeCadence
     /// <param name="slewInFlight">The mount is on its way to a target whose ETA the top bar counts down.</param>
     /// <param name="skyDrift">The atlas's interval for the view it shows (<see cref="SkyDrift"/>); a second when the
     /// host cannot say.</param>
-    public static TimeSpan Interval(GuiTab tab, bool runGoingOn, bool previewCapturing, bool slewInFlight, TimeSpan? skyDrift = null)
+    /// <param name="busyDoneHeld">A busy button's Done or Failed outcome is held on show: it rests after three seconds, and
+    /// nothing else repaints the tab then, so the frame that ends it is owed within half a second of the time.</param>
+    public static TimeSpan Interval(GuiTab tab, bool runGoingOn, bool previewCapturing, bool slewInFlight, TimeSpan? skyDrift = null,
+        bool busyDoneHeld = false)
     {
-        if (runGoingOn)
+        if (runGoingOn || busyDoneHeld)
         {
             return Progress;
         }

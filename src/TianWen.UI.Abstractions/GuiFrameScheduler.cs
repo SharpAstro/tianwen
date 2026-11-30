@@ -17,6 +17,9 @@ namespace TianWen.UI.Abstractions;
 /// (<c>SdlWindowView.RedrawPendingForPointerMoveAlone</c>).</param>
 /// <param name="Moving">The last paint raised <c>WindowUiSettings.IsMoving</c>: a spinner or a sliding switch knob is on
 /// screen. A frame is owed for as long as it holds and none once it falls, so an idle window costs no frames.</param>
+/// <param name="BusyDoneHeld">A busy button's Done or Failed outcome is held on the tab on show (three seconds, then the
+/// button rests): nothing moves while it is held, so the frame that ends it is owed on a cadence of its own
+/// (<see cref="GuiTimeCadence.Progress"/>).</param>
 /// <param name="PointerMoveChanged">What the pointer moves taken since the last check changed, when the widget that took
 /// them said, and what the tab's settle changed at this check (<see cref="IPointerMoveChange.SettlePointer"/>); null when
 /// nothing said. Given whether or not the loop armed a frame for it: a change the settle states has no move to arm one,
@@ -47,7 +50,8 @@ public readonly record struct GuiFrameInputs(
     TimeSpan ProcessCpu = default,
     bool PendingForCheckAndMovesAlone = false,
     bool RaiseDropped = false,
-    bool Moving = false);
+    bool Moving = false,
+    bool BusyDoneHeld = false);
 
 /// <summary>
 /// WHETHER the GUI owes its window a frame, and WHAT that frame repaints (#2130): the whole of the decision that used to
@@ -179,7 +183,7 @@ public sealed class GuiFrameScheduler
         }
 
         var cadence = PacedForCost(GuiTimeCadence.Interval(
-            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift));
+            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift, inputs.BusyDoneHeld));
         // An interval of a second or more is drawn on the clock's tick, the nearest one to when it falls due: the tick
         // is a frame anyway, and a full frame beside it rather than in it is a frame for nothing.
         var timeDriven = cadence >= GuiTimeCadence.Second
@@ -288,7 +292,7 @@ public sealed class GuiFrameScheduler
 
         // A time-driven frame of a second or slower is drawn on the clock's tick, so the tick covers it.
         var cadence = PacedForCost(GuiTimeCadence.Interval(
-            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift));
+            inputs.Tab, inputs.RunGoingOn, inputs.PreviewCapturing, inputs.SlewInFlight, inputs.SkyDrift, inputs.BusyDoneHeld));
         if (cadence < GuiTimeCadence.Second)
         {
             next = Math.Min(next, _lastTimeDrivenFrame + (long)(cadence.TotalSeconds * _ticksPerSecond));

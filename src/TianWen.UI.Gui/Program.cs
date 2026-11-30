@@ -693,7 +693,16 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             PendingForCheckAndMovesAlone: eventLoop is { RedrawPendingForCheckAndPointerMovesAlone: true },
             RaiseDropped: dropped,
             // A spinner turns and a knob slides only while frames come: asked for while the last paint raised IsMoving.
-            Moving: guiRenderer.IsMoving);
+            Moving: guiRenderer.IsMoving,
+            // A Done or Failed busy button on the tab on show rests after three seconds: nothing moves while it is held, so
+            // the frame that ends it is owed (GuiTimeCadence.Progress) on the same clock the outcome was stamped on.
+            BusyDoneHeld: appState.ActiveTab switch
+            {
+                GuiTab.SkyMap => BusyOutcome.IsHolding(guiRenderer.SkyMapState.GotoOutcome, BusyOutcome.Now(timeProvider))
+                    || BusyOutcome.IsHolding(guiRenderer.SkyMapState.SolveOutcome, BusyOutcome.Now(timeProvider)),
+                GuiTab.Equipment => BusyOutcome.IsHolding(guiRenderer.EquipmentState.DiscoverOutcome, BusyOutcome.Now(timeProvider)),
+                _ => false,
+            });
         var owed = frames.Check(now, inputs);
 
         // With nothing owed, the loop need not ask again until something could be: the next thing the clock brings

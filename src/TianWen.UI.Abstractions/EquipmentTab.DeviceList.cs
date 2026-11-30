@@ -218,24 +218,29 @@ namespace TianWen.UI.Abstractions
 
             // [Discover] button at the bottom of the list area
             var discoverBtnY = y + h - buttonH - padding;
-            var discoverLabel = State.IsDiscovering ? "Discovering..." : "Discover";
-            var discoverBtnW = Renderer.MeasureText("Discovering...".AsSpan(), fontPath, fontSize).Width + padding * 4f;
-            var discoverBtnX = x + padding;
-
-            RenderButton(discoverLabel, discoverBtnX, discoverBtnY, discoverBtnW, buttonH, fontPath, fontSize, CreateButton, BodyText, "Discover",
-                mods => PostSignal(new DiscoverDevicesSignal(IncludeFake: (mods & InputModifier.Shift) != 0)));
-
             // When a Cover slot is being assigned, offer the Manual Light Panel (a hand-switched dumb
-            // panel -- not discoverable) as an explicit add next to [Discover]. Once assigned it flows
+            // panel -- not discoverable) as an explicit add beside [Discover]. Once assigned it flows
             // through the ordinary Calibrator flat path, so the user can shoot manual flats with no rig.
+            var manualTaken = 0f;
             if (State.ActiveAssignment?.ExpectedDeviceType == DeviceType.CoverCalibrator)
             {
                 const string manualLabel = "+ Manual Light Panel";
                 var manualBtnW = Renderer.MeasureText(manualLabel.AsSpan(), fontPath, fontSize).Width + padding * 4f;
-                var manualBtnX = discoverBtnX + discoverBtnW + padding;
+                var manualBtnX = x + w - padding - manualBtnW;
                 RenderButton(manualLabel, manualBtnX, discoverBtnY, manualBtnW, buttonH, fontPath, fontSize, CreateButton, BodyText, "AddManualCover",
                     _ => PostSignal(new AssignManualCoverSignal()));
+                manualTaken = manualBtnW + padding;
             }
+
+            // Discover is a busy button (DSN-1 v4, busy): running it shows the spinner and Discovering… in the button's own place
+            // and takes no press, then the count it found stands beside it for three seconds, or the reason it failed. No Stop:
+            // the node's discovery has no cancel the GUI reaches. The press's Shift (the fake devices too) is read from the
+            // press the event handler saw, since a busy button's start is an Action.
+            var discoverState = BusyOutcome.StateFor(State.IsDiscovering, State.DiscoverOutcome, Ui.MotionMilliseconds);
+            var discover = Layout.Builder.BusyButton("Discover", "Discovering\u2026", discoverState, null, null,
+                () => PostSignal(new DiscoverDevicesSignal(IncludeFake: (appState.LastClickModifiers & InputModifier.Shift) != 0)),
+                GuiTheme.Theme, doneLabel: "Done", width: 120f, hit: new HitResult.ButtonHit("Discover"));
+            RenderLayout(discover, new RectF32(x + padding, discoverBtnY, w - padding * 2f - manualTaken, buttonH));
         }
 
         /// <summary>

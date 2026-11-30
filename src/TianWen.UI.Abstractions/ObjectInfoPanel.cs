@@ -54,7 +54,7 @@ namespace TianWen.UI.Abstractions
         public const float DesignSparklineHeight = 30f;
 
         /// <summary>Design height of an action button.</summary>
-        public const float DesignButtonHeight = 24f;
+        public const float DesignButtonHeight = 28f;
 
         /// <summary>Design size of the square close affordance at the top right.</summary>
         public const float DesignCloseSize = 20f;
@@ -264,7 +264,16 @@ namespace TianWen.UI.Abstractions
         /// REPLACES the other three: a goto to where the mount already reports being is a no-op and
         /// pinning it makes no sense.
         /// </param>
-        /// <param name="SolveInProgress">Draws Solve &amp; Sync busy and unclickable.</param>
+        /// <param name="SolveState">
+        /// The Solve &amp; Sync busy button's state (DSN-1 v4, busy): busy shows the spinner and Solving…, takes no press, and
+        /// Done or Failed hold their result beside it. Null draws the button at rest.
+        /// </param>
+        /// <param name="GotoState">
+        /// The Goto button's state: busy while the slew is in flight (Slewing…), then Done with Arrived or Failed with its reason.
+        /// Null draws Goto at rest.
+        /// </param>
+        /// <param name="GotoEstimate">The slew's estimate in words ("about 12 seconds"), to the left of the busy Goto; null where
+        /// none is known.</param>
         /// <param name="ArticleUrl">
         /// The object's verified Wikipedia article (<see cref="ArticleUrlFor"/>), offered as a link. Null for an
         /// object the bake did not verify: no link rather than a guessed one.
@@ -278,12 +287,13 @@ namespace TianWen.UI.Abstractions
             Action? Close = null,
             Action? Goto = null,
             bool GotoEnabled = true,
-            string? GotoBusy = null,
+            Layout.BusyState? GotoState = null,
+            string? GotoEstimate = null,
             Action? ViewInPlanner = null,
             Action? TogglePin = null,
             bool IsPinned = false,
             Action? SolveSync = null,
-            bool SolveInProgress = false,
+            Layout.BusyState? SolveState = null,
             string? ArticleUrl = null,
             string? AtlasUrl = null,
             Action? AtlasOpened = null,
@@ -813,22 +823,12 @@ namespace TianWen.UI.Abstractions
             // The mount entry: Solve & Sync replaces the ordinary three (see PanelActions.SolveSync).
             if (actions.SolveSync is { } solveSync)
             {
-                var solving = actions.SolveInProgress;
-                var node = Layout.Builder
-                    .Text(solving ? "Solving ..." : "Solve & Sync", dFont, palette.ButtonText,
-                        TextAlign.Center, TextAlign.Center)
-                    .WFixed(110f).HStar()
-                    .Bg(solving ? palette.DisabledBg : palette.GotoBg);
-
-                if (!solving)
-                {
-                    node = node.Clickable(new HitResult.ButtonHit("ObjectInfoSolveSync"), _ => solveSync())
-                        .BgHover(ButtonHover(palette.GotoBg, in palette));
-                }
-
+                // A busy button: the rest button keeps its place and hit, busy shows the spinner and Solving… and takes no
+                // press, Done holds Synced beside it and Failed its reason. No Stop: the solve has no cancel the GUI can reach.
                 return Layout.Builder.HStack(
-                    Layout.Builder.Spacer().WStar(),
-                    node,
+                    Layout.Builder.BusyButton("Solve & Sync", "Solving\u2026", actions.SolveState ?? Layout.BusyState.Rest, null, null,
+                        solveSync, GuiTheme.Theme, doneLabel: "Synced", width: 120f,
+                        hit: new HitResult.ButtonHit("ObjectInfoSolveSync")),
                     Layout.Builder.Spacer().WFixed(10f).HStar());
             }
 
@@ -843,9 +843,12 @@ namespace TianWen.UI.Abstractions
                 Layout.Builder.Spacer().WStar(),
             };
 
+            // A busy button is its own row that takes the free width (its estimate or result sits left of it), so Goto, which
+            // is always first, takes the place of the leading spacer.
+            var leadingTaken = false;
             void Add(Layout.Node node)
             {
-                if (parts.Count > 1)
+                if (parts.Count > 1 || leadingTaken)
                 {
                     parts.Add(Layout.Builder.Spacer().WFixed(8f).HStar());
                 }
@@ -854,28 +857,34 @@ namespace TianWen.UI.Abstractions
 
             if (actions.Goto is { } go)
             {
-                // While a goto runs the button says so and takes no press: a second one was refused by the node as busy.
-                var canGo = actions.GotoEnabled && actions.GotoBusy is null;
-                var node = Sized(Layout.Builder
-                    .Text(actions.GotoBusy ?? "Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
-                    .Bg(canGo ? palette.GotoBg : palette.DisabledBg);
-                if (canGo && actions.GotoAsk is { } ask)
+                // Goto is a busy button (DSN-1 v4, busy): while the slew runs it shows the spinner and Slewing… and takes no
+                // press (a second goto was refused by the node as busy), then Arrived or the reason beside it. A disabled Goto
+                // (an object that never rises) keeps its greyed label, which is what says why. No Stop: the GUI reaches no
+                // slew abort from here, so none is drawn.
+                var state = actions.GotoState ?? Layout.BusyState.Rest;
+                var gotoHit = new HitResult.ButtonHit("ObjectInfoGoto");
+                if (state.Phase == Layout.BusyPhase.Rest && !actions.GotoEnabled)
                 {
-                    var rest = node;
-                    var restHover = ButtonHover(palette.GotoBg, in palette);
+                    Add(Sized(Layout.Builder
+                        .Text("Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
+                        .Bg(palette.DisabledBg));
+                }
+                else if (state.Phase == Layout.BusyPhase.Rest && actions.GotoAsk is { } ask)
+                {
+                    // The Sun asks first, in its own place; confirming runs into the busy button.
+                    leadingTaken = true;
+                    parts.Clear();
                     Add(Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
-                        open => rest.Clickable(new HitResult.ButtonHit("ObjectInfoGoto"), _ => open())
-                            .BgHover(restHover),
+                        open => Layout.Builder.BusyButton("Goto", "Slewing\u2026", Layout.BusyState.Rest, null, null, open, GuiTheme.Theme,
+                            width: 90f, hit: gotoHit),
                         "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard));
                 }
                 else
                 {
-                    if (canGo)
-                    {
-                        node = node.Clickable(new HitResult.ButtonHit("ObjectInfoGoto"), _ => go())
-                            .BgHover(ButtonHover(palette.GotoBg, in palette));
-                    }
-                    Add(node);
+                    leadingTaken = true;
+                    parts.Clear();
+                    Add(Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, actions.GotoEstimate, null, go, GuiTheme.Theme,
+                        doneLabel: "Arrived", width: 90f, hit: gotoHit));
                 }
             }
 

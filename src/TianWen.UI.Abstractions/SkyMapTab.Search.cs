@@ -456,6 +456,12 @@ namespace TianWen.UI.Abstractions
             var pinType = info.ObjType;
             var isPinned = pinIndex is { } catIdx && IsPinned(plannerState, catIdx);
             var isSun = pinIndex == CatalogIndex.Sol;
+            // The busy buttons' states, from what the sky map holds: a slew in flight or a solve in progress is busy; after it,
+            // the handler's outcome stands for three seconds on the motion clock, then the button rests.
+            var motionNow = Ui.MotionMilliseconds;
+            var gotoState = BusyOutcome.StateFor(State.ActiveSlewTarget is not null, State.GotoOutcome, motionNow);
+            var solveState = BusyOutcome.StateFor(State.SolveSyncInProgress, State.SolveOutcome, motionNow);
+            var slewEta = State.SlewEtaSeconds;
 
             // The mount entry gets Solve & Sync INSTEAD of the other three; the handler remains the
             // source of truth for the session / camera / CanSync gates, as it is for Goto's.
@@ -463,7 +469,7 @@ namespace TianWen.UI.Abstractions
                 ? new ObjectInfoPanel.PanelActions(
                     Close: CloseInfoPanel,
                     SolveSync: () => PostSignal(new SkyMapSolveSyncSignal()),
-                    SolveInProgress: State.SolveSyncInProgress)
+                    SolveState: solveState)
                 : new ObjectInfoPanel.PanelActions(
                     Close: CloseInfoPanel,
                     // The Sun's Goto asks first (a hazard); the strip's confirm is the only thing that says it was confirmed.
@@ -471,7 +477,10 @@ namespace TianWen.UI.Abstractions
                         new SkyMapSlewToObjectSignal(pinName, pinRA, pinDec, pinIndex, pinType, Confirmed: isSun)),
                     GotoAsk: isSun ? _sunGotoAsk : null,
                     GotoEnabled: !info.NeverRises,
-                    GotoBusy: State.ActiveSlewTarget is not null ? "Slewing…" : null,
+                    GotoState: gotoState,
+                    GotoEstimate: gotoState.Phase == Layout.BusyPhase.Busy && double.IsFinite(slewEta) && slewEta > 0.0
+                        ? $"about {System.Math.Max(1, (int)System.Math.Round(slewEta))} seconds"
+                        : null,
                     ViewInPlanner: () => PostSignal(
                         new ViewInPlannerSignal(pinName, pinRA, pinDec, pinIndex, pinType)),
                     TogglePin: () => PostSignal(
@@ -640,14 +649,14 @@ namespace TianWen.UI.Abstractions
         // The panel's actions as what they show: whether each button is there and in what state. Their handlers are made
         // again every frame, so they are not compared; the kept tree's act on the same object.
         private readonly record struct ObjectPanelShownActions(
-            bool Close, bool Goto, bool GotoEnabled, string? GotoBusy, bool ViewInPlanner, bool TogglePin, bool IsPinned,
-            bool SolveSync, bool SolveInProgress, string? ArticleUrl, string? AtlasUrl, bool AtlasOpened, bool Orrery,
+            bool Close, bool Goto, bool GotoEnabled, Layout.BusyState? GotoState, string? GotoEstimate, bool ViewInPlanner, bool TogglePin, bool IsPinned,
+            bool SolveSync, Layout.BusyState? SolveState, string? ArticleUrl, string? AtlasUrl, bool AtlasOpened, bool Orrery,
             bool Centre, bool GotoAsking)
         {
             public ObjectPanelShownActions(in ObjectInfoPanel.PanelActions actions)
-                : this(actions.Close is not null, actions.Goto is not null, actions.GotoEnabled, actions.GotoBusy,
+                : this(actions.Close is not null, actions.Goto is not null, actions.GotoEnabled, actions.GotoState, actions.GotoEstimate,
                     actions.ViewInPlanner is not null, actions.TogglePin is not null, actions.IsPinned,
-                    actions.SolveSync is not null, actions.SolveInProgress, actions.ArticleUrl, actions.AtlasUrl,
+                    actions.SolveSync is not null, actions.SolveState, actions.ArticleUrl, actions.AtlasUrl,
                     actions.AtlasOpened is not null, actions.Orrery is not null, actions.Centre is not null,
                     // Whether Goto is asking is what the kept tree draws (the question or the button), so it is in the key.
                     actions.GotoAsk is { IsAsking: true })
