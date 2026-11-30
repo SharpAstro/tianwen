@@ -567,7 +567,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         e2e.State.PendingSwitch.ShouldNotBeNull().Changes.ShouldBe(1);
         e2e.Frame();
         Joined(e2e).ShouldContain(WorkbenchActions.SwitchWords(1));
-        Joined(e2e).ShouldContain("results already made are kept");
+        Joined(e2e).ShouldContain("results that are up to date are kept");
 
         e2e.ClickText("Keep my steps");
         e2e.State.PendingSwitch.ShouldBeNull();
