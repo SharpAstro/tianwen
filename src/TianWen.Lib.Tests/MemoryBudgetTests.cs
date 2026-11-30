@@ -130,6 +130,16 @@ public sealed class MemoryBudgetTests : IDisposable
         // Both runs state the staged strategy: the one the stack picks alone (every frame in RAM) is refused under a small
         // budget. The budget is the smallest the staged plan fits (its output buffer and a tile), so the stacker plans its
         // tiles and cache to it and a stated figure must still leave every pixel as it was.
+        // The budget bites: against the set's own probe it allows less RAM than this computer does, and the staged plan still fits it.
+        var unbudgetedAllowed = new ResourceBudget().AllowedRam(ProbeOfTheStackTestSet());
+        using (MemoryBudget.Scope(new MemoryBudget(BitingBudget)))
+        {
+            var budgetProbe = ProbeOfTheStackTestSet();
+            var allowed = new ResourceBudget().AllowedRam(budgetProbe);
+            allowed.ShouldBeLessThan(unbudgetedAllowed, "the stated budget must change what the stacker may plan");
+            new Float16StagedStrategy().Evaluate(budgetProbe, new ResourceBudget()).EstimatedRamBytes.ShouldBeLessThanOrEqualTo(allowed);
+        }
+
         var without = await StackAsync(null);
         var with = await StackAsync(BitingBudget);
 
@@ -179,6 +189,9 @@ public sealed class MemoryBudgetTests : IDisposable
         // A one-mebibyte budget cannot hold what the stack chose: the stacker's own check of this computer reads the stated RAM
         // (through the pipeline's scope), so the plan differs from the run with none, which succeeds.
         told.Exit.ShouldNotBe(StepWorker.ExitResult, "the budget the worker was told is the RAM the stacker plans against");
+        // The refusal says something, and not what the run that succeeded said: it is the plan's refusal, not a silent crash.
+        told.Closing.ShouldNotBeNullOrWhiteSpace();
+        told.Closing.ShouldNotBe(untold.Closing);
     }
 
     [Fact]
@@ -198,6 +211,11 @@ public sealed class MemoryBudgetTests : IDisposable
         unbudgeted.ShouldBe(frameCount);
         budgeted.ShouldBeLessThan(frameCount, "the plan differs under the budget");
     }
+
+    // The 512 px set the stack tests write (StackingCloudEmptiedGroupTest.WriteFrames).
+    private static IntegrationProbe ProbeOfTheStackTestSet() => IntegrationProbe.Snapshot(
+        frameCount: CloudRejection.MinGradedForCloud, frameWidth: 512, frameHeight: 512, channelCount: 1, canvasWidth: 512, canvasHeight: 512,
+        stagingDir: Path.GetTempPath(), sensorType: SensorType.Monochrome, stagingDiskKind: DiskKind.Ssd);
 
     private static IntegrationProbe Probe(int frameCount) => IntegrationProbe.Snapshot(
         frameCount: frameCount, frameWidth: 1000, frameHeight: 1000, channelCount: 1, canvasWidth: 1000, canvasHeight: 1000,
