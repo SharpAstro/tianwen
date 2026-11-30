@@ -1,5 +1,9 @@
 using Shouldly;
 using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using Node.Lib.Processes;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using TianWen.Lib.Devices.Ascom.ComInterop;
@@ -92,6 +96,25 @@ public class AscomHostProcessTests
         {
             r.RootElement.GetProperty("result").ValueKind.ShouldBe(JsonValueKind.Null);
         }
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task GivenTheBuiltHelperWhenTheHostIsDisposedThenTheHelperEndsAndDiesWithParentWasApplied()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The ASCOM COM host is Windows-only.");
+        Assert.SkipUnless(DispatchTransportFactory.TryLocateHelper(out var exe), "Skipped unless tianwen-ascomhost.exe has been built.");
+
+        var ct = TestContext.Current.CancellationToken;
+        var host = AscomHostProcess.Spawn(exe, TimeSpan.FromSeconds(10));
+        using var helper = Process.GetProcessById(host.ProcessId);
+        host.ContainmentReport.Of(ContainedLimit.DiesWithParent)!.Status.ShouldBe(LimitStatus.Applied);
+
+        host.Dispose();
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        await helper.WaitForExitAsync(deadline.Token);
+        helper.HasExited.ShouldBeTrue();
     }
 
     private static void WriteHandleName(Utf8JsonWriter w, int handle, string name)
