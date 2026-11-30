@@ -18,6 +18,9 @@ using TianWen.Lib.Logging;
 // passes its GUID pipe name as argv[0]; we connect as the pipe client and serve. When the parent exits,
 // the pipe breaks and our serve loop ends -- we exit on our own (the job object is the hard backstop).
 
+// Stderr is UTF-8 without a BOM: the parent (AscomHostProcess) decodes it as UTF-8, whatever the console code page is.
+Console.SetError(new System.IO.StreamWriter(Console.OpenStandardError(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
+
 if (args.Length < 1 || string.IsNullOrWhiteSpace(args[0]))
 {
     await Console.Error.WriteLineAsync("usage: tianwen-ascomhost <pipe-name>");
