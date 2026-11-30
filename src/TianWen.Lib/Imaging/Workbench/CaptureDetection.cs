@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Dataset;
@@ -68,6 +69,10 @@ public readonly record struct DetectedGrade(float Share, GradeCause Causes);
 /// <param name="Note">A thing to look at that is not the kind: no dark matches this light. Null otherwise.</param>
 /// <param name="IsCometTrack">The file is a comet track, not a frame.</param>
 /// <param name="Colour">The camera is colour (a Bayer or colour sensor); false for a mono one; null where the file says none.</param>
+/// <param name="ObjectName">The object the file is of (the OBJECT card); empty where the file says none.</param>
+/// <param name="Night">The night the file was taken, as its evening date; null where the file says no start time.</param>
+/// <param name="KindUnknown">The cards and the folder's name leave the kind open and the pixels were not read: <see cref="Kind"/> is
+/// <see cref="FrameType.None"/> until the person sets it (or asks for the pixels, <see cref="CaptureDetectionOptions.GuessKindFromPixels"/>).</param>
 /// <param name="Cfa">The Bayer pattern as the sensor type and offsets give it (<c>RGGB</c>, <c>GRBG</c>, <c>GBRG</c>, <c>BGGR</c>); empty for a mono, direct-colour or unknown sensor.</param>
 public sealed record DetectedFile(
     string Place,
@@ -86,7 +91,10 @@ public sealed record DetectedFile(
     string? Note = null,
     bool IsCometTrack = false,
     bool? Colour = null,
-    string Cfa = "")
+    string Cfa = "",
+    string ObjectName = "",
+    DateOnly? Night = null,
+    bool KindUnknown = false)
 {
     /// <summary>A person should look at this file: its kind is a guess, or it has a note.</summary>
     public bool NeedsALook => Unsure || Note is not null;
@@ -97,8 +105,11 @@ public sealed record DetectedFile(
 /// <param name="Title">The group's name: <c>Lights</c>, <c>Darks</c>, <c>Needs a look</c>.</param>
 /// <param name="Detail">What sets the group apart: <c>10P/Tempel 2 · 60 s · IDAS LPS-D3 · gain 1600</c>; empty for a group of one kind.</param>
 /// <param name="Files">The group's files, in the order of their places.</param>
+/// <param name="ObjectName">For a lights group: the object (the OBJECT card) its lights are of; empty for another group and for lights that name none.</param>
+/// <param name="Nights">For a lights group: on how many nights its lights were taken.</param>
 /// <param name="Slug">For a lights group: the name the stack gives that group's results (<see cref="LightGroupKey.Slug"/>), which an image that starts from one of them names; empty for another group.</param>
-public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string Detail, ImmutableArray<DetectedFile> Files, string Slug = "")
+/// <param name="IsComet">For a lights group: its object's OBJECT card is a comet designation (<see cref="CometDesignation.TryParse"/>, the rule <see cref="CometTrackRequest.TryBuild"/> reads it by), so the group says <c>10P/Tempel 2, a comet</c>.</param>
+public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string Detail, ImmutableArray<DetectedFile> Files, string Slug = "", string ObjectName = "", int Nights = 0, bool IsComet = false)
 {
     /// <summary>The group as one line: <c>Lights · 10P/Tempel 2 · 60 s · IDAS LPS-D3 · gain 1600</c>.</summary>
     public string Heading => Detail.Length == 0 ? Title : Title + " · " + Detail;
@@ -117,14 +128,51 @@ public sealed record DetectedCapture(string Folder, ImmutableArray<DetectedGroup
         .OrderBy(static file => file.Place, StringComparer.OrdinalIgnoreCase)];
 }
 
+/// <summary>How far the header walk of a capture folder is (<see cref="CaptureDetectionOptions.Progress"/>).</summary>
+/// <param name="Read">Files looked at so far.</param>
+/// <param name="Total">Files the walk will look at.</param>
+public readonly record struct CaptureReadProgress(int Read, int Total);
+
+/// <summary>The grading run so far (<see cref="CaptureGradingOptions.Progress"/>).</summary>
+/// <param name="Done">Lights looked at so far.</param>
+/// <param name="Total">Lights the run will look at.</param>
+/// <param name="Grades">The verdict of each light graded so far, by place, read against the lights graded so far of its group.</param>
+public readonly record struct CaptureGradeProgress(int Done, int Total, IReadOnlyDictionary<string, DetectedGrade> Grades);
+
+/// <summary>How <see cref="CaptureDetection.GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/> runs.</summary>
+public sealed record CaptureGradingOptions
+{
+    /// <summary>The most lights read at once: a frame is a dozen megabytes or more, and the run is in the background.</summary>
+    public int MaxParallel { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+
+    /// <summary>Told each few frames and at the end.</summary>
+    public IProgress<CaptureGradeProgress>? Progress { get; set; }
+
+    /// <summary>How a light's pixels are read; tests count the reads through it. Null reads the FITS file.</summary>
+    internal Func<string, Image?>? PixelReader { get; set; }
+}
+
 /// <summary>How <see cref="CaptureDetection.DetectAsync"/> runs.</summary>
 public sealed record CaptureDetectionOptions
 {
     /// <summary>The kinds the person set (the stack step's <see cref="StackSettings.Reassign"/>); they stand over the detection.</summary>
     public ImmutableArray<FrameReassignment> Reassigned { get; set; } = [];
 
-    /// <summary>Grade each light (<see cref="LightGrading"/>): reads the pixels of every light up to <see cref="MaxGradedLights"/>.</summary>
-    public bool GradeLights { get; set; } = true;
+    /// <summary>
+    /// Grade each light (<see cref="LightGrading"/>): reads the pixels of every light up to <see cref="MaxGradedLights"/>. Off: a detection is
+    /// an inventory of the folder, answered from the FITS headers and the folder names, and grading is the workbench's
+    /// (<see cref="CaptureDetection.GradeAsync"/>).
+    /// </summary>
+    public bool GradeLights { get; set; }
+
+    /// <summary>Guess the kind of a file the cards and the folder leave open from its pixels. Off, such a file is listed as <see cref="DetectedFile.KindUnknown"/> and no pixel is read.</summary>
+    public bool GuessKindFromPixels { get; set; }
+
+    /// <summary>Told after each file the folder walk has looked at, with how many it will look at in all: the inventory's progress line.</summary>
+    public IProgress<CaptureReadProgress>? Progress { get; set; }
+
+    /// <summary>How a file's pixels are read, for the pixel guess and the grade; tests count the reads through it. Null reads the FITS file.</summary>
+    internal Func<string, Image?>? PixelReader { get; set; }
 
     /// <summary>The most lights graded of each light group, taken evenly through that group's run; the rest show no grade. A grade finds stars in a frame, which costs a second or so.</summary>
     public int MaxGradedLights { get; set; } = 48;
@@ -188,14 +236,14 @@ public static class CaptureDetection
 
         // The stack's own scan, with no reassignment: the detection is what the cards and the folder say, and the person's
         // word is laid over it below, so both can be shown.
-        var scan = await StackingPipeline.ScanFramesAsync(root, outputDir: null, includeIntegrations: false, includeSuspectedCloud: false, reassigned: default, cancellationToken);
+        var scan = await StackingPipeline.ScanFramesAsync(root, outputDir: null, includeIntegrations: false, includeSuspectedCloud: false, reassigned: default, cancellationToken, options.Progress);
         var kinds = FrameReassignment.LookupOf(options.Reassigned);
         var files = new List<(FrameInfo Frame, DetectedFile File)>();
         foreach (var frame in scan.Frames.OrderBy(static frame => frame.Path, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var place = FrameReassignment.PlaceOf(root, frame.Path) ?? Path.GetFileName(frame.Path);
-            var (detected, why, unsure) = await KindOfAsync(frame, place, cancellationToken);
+            var (detected, why, unsure) = await KindOfAsync(frame, place, options, cancellationToken);
             var kind = detected;
             var reassigned = kinds.TryGetValue(place, out var set);
             if (reassigned)
@@ -206,11 +254,13 @@ public static class CaptureDetection
             }
 
             var meta = frame.Meta;
+            var unknown = unsure && detected == FrameType.None;
             files.Add((frame with { Meta = meta with { FrameType = kind } }, new DetectedFile(
                 place, frame.Path, kind, detected, why, unsure, reassigned,
                 meta.ExposureDuration.TotalSeconds,
                 meta.Filter.IdentityKey.Length > 0 ? meta.Filter.RawName ?? meta.Filter.DisplayName : string.Empty,
                 meta.CCDTemperature, meta.Gain, meta.Instrument ?? string.Empty,
+                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned,
                 Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true },
                 Cfa: meta.SensorType == SensorType.RGGB ? (meta.BayerOffsetX & 1, meta.BayerOffsetY & 1) switch { (0, 0) => "RGGB", (1, 0) => "GRBG", (0, 1) => "GBRG", _ => "BGGR" } : string.Empty)));
         }
@@ -219,7 +269,7 @@ public static class CaptureDetection
         var groups = new List<DetectedGroup>();
         var lights = files.Where(static each => each.File.Kind == FrameType.Light).ToList();
         var calibration = CalibrationResolver.GroupCalibration(files.Select(static each => each.Frame));
-        var gradeOf = options.GradeLights ? await GradeAsync(lights, options.MaxGradedLights, cancellationToken) : [];
+        var gradeOf = options.GradeLights ? await GradeAsync(lights, options.MaxGradedLights, options.PixelReader, cancellationToken) : [];
         var withNotes = new Dictionary<string, DetectedFile>(StringComparer.OrdinalIgnoreCase);
         var matchedDarks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -256,9 +306,12 @@ public static class CaptureDetection
             }
 
             var first = setFrames[0].Meta;
+            var nights = members.Select(static member => member.Night).Where(static night => night is not null).Distinct().Count();
+            var isComet = IsCometObject(first.ObjectName);
             groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", Join(
-                first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain)), members,
-                Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug()));
+                isComet ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
+                nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty), members,
+                Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug(), first.ObjectName.Trim(), nights, isComet));
         }
 
         AddCalibration(groups, files, FrameType.Dark, DetectedGroupKind.Darks, "Darks", matchedDarks);
@@ -274,8 +327,10 @@ public static class CaptureDetection
 
         var notStacked = files.Where(static each => each.File.Kind is not (FrameType.Light or FrameType.Dark or FrameType.Flat or FrameType.Bias or FrameType.DarkFlat))
             .Select(static each => each.File).ToImmutableArray();
+        // A file of unknown kind is taken for none, so it sits among the files not stacked and is still one to look at.
         var look = groups.Where(static group => group.Kind is not (DetectedGroupKind.CometTrack))
             .SelectMany(static group => group.Files)
+            .Concat(notStacked)
             .Where(static file => file.NeedsALook)
             .GroupBy(static file => file.Place, StringComparer.OrdinalIgnoreCase)
             .Select(static each => each.First())
@@ -319,6 +374,10 @@ public static class CaptureDetection
             yield return "note: " + note;
         }
     }
+
+    /// <summary>The night a frame belongs to: <see cref="LightGrading.NightOf"/>, the one rule (the site's mean solar time, the timestamp's offset where the site is unknown); none for a frame that says no sensible time.</summary>
+    internal static DateOnly? NightOf(in ImageMeta meta)
+        => meta.ExposureStartTime.Year < 1990 ? null : LightGrading.NightOf(meta);
 
     private static string NameOf(FrameType kind) => kind == FrameType.None ? "none" : kind.ToString();
 
@@ -397,14 +456,27 @@ public static class CaptureDetection
     }
 
     // The files that are comet tracks: any .json under the folder (never under workdir) that reads as one.
+    /// <summary>The OBJECT card names a comet, by the designation rule the track request reads it by.</summary>
+    internal static bool IsCometObject(string? objectName)
+        => !string.IsNullOrWhiteSpace(objectName) && CometDesignation.TryParse(objectName, out _);
+
     private static ImmutableArray<DetectedFile> TracksIn(string root)
     {
         var tracks = ImmutableArray.CreateBuilder<DetectedFile>();
-        var workdir = Path.Combine(root, StackingPipeline.WorkdirName) + Path.DirectorySeparatorChar;
-        foreach (var stamp in FileEnumeration.EnumerateFileStamps(root, [".json"], recursive: true).OrderBy(static stamp => stamp.Path, StringComparer.OrdinalIgnoreCase))
+        var workdirFolder = Path.Combine(root, StackingPipeline.WorkdirName);
+        var workdir = workdirFolder + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        // The capture's own files, then the track the project holds beside project.json (the one a comet workflow fetched): only the
+        // workdir's top level is looked at, never its step store.
+        var candidates = FileEnumeration.EnumerateFileStamps(root, [".json"], recursive: true)
+            .Where(stamp => !stamp.Path.StartsWith(workdir, comparison))
+            .Concat(Directory.Exists(workdirFolder)
+                ? FileEnumeration.EnumerateFileStamps(workdirFolder, [".json"], recursive: false)
+                : [])
+            .OrderBy(static stamp => stamp.Path, StringComparer.OrdinalIgnoreCase);
+        foreach (var stamp in candidates)
         {
-            if (stamp.Path.StartsWith(workdir, OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-                || !CometTrack.TryRead(stamp.Path, out var track, out _))
+            if (!CometTrack.TryRead(stamp.Path, out var track, out _))
             {
                 continue;
             }
@@ -419,7 +491,7 @@ public static class CaptureDetection
     }
 
     // The kind a file is taken for, and why: the cards, then the folder's names, then the pixels.
-    private static async Task<(FrameType Kind, string Why, bool Unsure)> KindOfAsync(FrameInfo frame, string place, CancellationToken cancellationToken)
+    private static async Task<(FrameType Kind, string Why, bool Unsure)> KindOfAsync(FrameInfo frame, string place, CaptureDetectionOptions options, CancellationToken cancellationToken)
     {
         if (frame.Meta.FrameType != FrameType.None)
         {
@@ -432,7 +504,12 @@ public static class CaptureDetection
             return (named.Kind, $"no IMAGETYP; folder named {named.Folder}", false);
         }
 
-        var (kind, why) = await Task.Run(() => KindOfPixels(frame), cancellationToken);
+        if (!options.GuessKindFromPixels)
+        {
+            return (FrameType.None, "no IMAGETYP and no folder name: kind unknown (set it, or ask for its pixels to be read)", true);
+        }
+
+        var (kind, why) = await Task.Run(() => KindOfPixels(frame, options.PixelReader), cancellationToken);
         return (kind, why, true);
     }
 
@@ -464,10 +541,11 @@ public static class CaptureDetection
     }
 
     // The pixels of a file the cards and the folder leave open: the rule is in the class's remarks.
-    private static (FrameType Kind, string Why) KindOfPixels(FrameInfo frame)
+    private static (FrameType Kind, string Why) KindOfPixels(FrameInfo frame, Func<string, Image?>? reader)
     {
         const string No = "no IMAGETYP";
-        if (!Image.TryReadFitsFile(frame.ReadPath, out var image))
+        var image = ReadPixels(frame.ReadPath, reader);
+        if (image is null)
         {
             return (FrameType.Light, $"{No}, no folder name, and the pixels could not be read; taken for a light");
         }
@@ -476,6 +554,7 @@ public static class CaptureDetection
         var bins = histogram.Histogram;
         if (bins.IsDefaultOrEmpty || histogram.Total == 0)
         {
+            image.Release();
             return (FrameType.Light, $"{No}, no folder name, and no pixels; taken for a light");
         }
 
@@ -483,6 +562,7 @@ public static class CaptureDetection
             ?? (frame.Meta.SensorFullScaleAdu is > 0f ? frame.Meta.SensorFullScaleAdu.Value
                 : frame.BitDepth switch { BitDepth.Int8 => 255f, BitDepth.Int16 => 65535f, _ => Math.Max(1f, image.MaxValue) });
         fullScale = Math.Max(fullScale, 1f);
+        image.Release();
         double Level(int bin) => Math.Clamp(bin / (double)fullScale, 0, 1);
         int Percentile(double share)
         {
@@ -533,11 +613,14 @@ public static class CaptureDetection
             : (FrameType.Light, $"{No}; an uneven field with no stars found ({percent} of full scale)");
     }
 
+    private static Image? ReadPixels(string path, Func<string, Image?>? reader)
+        => reader is not null ? reader(path) : Image.TryReadFitsFile(path, out var image, out _, pooled: true) ? image : null;
+
     // Grades the lights of each light group (LightGroupKey, the groups DetectAsync builds) evenly through that group's run, at most
     // maxGraded of each: a grade is read against the graded lights of its own group (LightGrading.Verdict), so a group of another
     // exposure or gain never sets its baselines, and a small group is sampled as well as a large one. Returned by place; a light that
     // could not be graded is left out.
-    private static async Task<Dictionary<string, DetectedGrade>> GradeAsync(List<(FrameInfo Frame, DetectedFile File)> lights, int maxGraded, CancellationToken cancellationToken)
+    private static async Task<Dictionary<string, DetectedGrade>> GradeAsync(List<(FrameInfo Frame, DetectedFile File)> lights, int maxGraded, Func<string, Image?>? reader, CancellationToken cancellationToken)
     {
         var graded = new List<(string Group, string Place, LightGrade Grade)>();
         if (maxGraded <= 0 || lights.Count == 0)
@@ -552,13 +635,7 @@ public static class CaptureDetection
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var (frame, file) = members[i];
-                if (!Image.TryReadFitsFile(frame.ReadPath, out var image))
-                {
-                    continue;
-                }
-
-                var stars = await image.FindStarsAsync(0, snrMin: 10f, cancellationToken: cancellationToken);
-                if (LightGrading.Grade(image, stars) is { } grade)
+                if (await GradeOneAsync(frame.ReadPath, reader, cancellationToken) is { } grade)
                 {
                     graded.Add((group.Key, file.Place, grade));
                 }
@@ -566,6 +643,60 @@ public static class CaptureDetection
         }
 
         return VerdictsByGroup(graded);
+    }
+
+    // One light: its pixels are read, its stars found and its grade taken, and the image is handed back at once, so a run holds as many
+    // frames as it has workers and no more. Null where the file cannot be read or holds too little to grade.
+    private static async Task<LightGrade?> GradeOneAsync(string path, Func<string, Image?>? reader, CancellationToken cancellationToken)
+    {
+        var image = ReadPixels(path, reader);
+        if (image is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var stars = await image.FindStarsAsync(0, snrMin: 10f, cancellationToken: cancellationToken);
+            return LightGrading.Grade(image, stars);
+        }
+        finally
+        {
+            image.Release();
+        }
+    }
+
+    /// <summary>
+    /// Grades every light of <paramref name="capture"/> (the workbench's frame group panel does this in the background, once its group is
+    /// shown): bounded-parallel, each frame read, graded and released in turn, and each judged by <see cref="LightGrading.Verdict"/>
+    /// against the graded lights of its own group, the one judge. <see cref="CaptureGradingOptions.Progress"/> hears each few frames
+    /// and at the end, with the verdicts so far by place.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, DetectedGrade>> GradeAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(capture);
+        options ??= new CaptureGradingOptions();
+        var work = capture.Groups
+            .Where(static group => group.Kind == DetectedGroupKind.Lights)
+            .SelectMany((group, index) => group.Files.Select(file => (Group: $"{index}|{group.Slug}", file.Place, file.FullPath)))
+            .ToList();
+        var graded = new System.Collections.Concurrent.ConcurrentBag<(string Group, string Place, LightGrade Grade)>();
+        var done = 0;
+        var step = Math.Max(1, work.Count / 20);
+        await Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, options.MaxParallel), CancellationToken = cancellationToken }, async (item, ct) =>
+        {
+            if (await GradeOneAsync(item.FullPath, options.PixelReader, ct) is { } grade)
+            {
+                graded.Add((item.Group, item.Place, grade));
+            }
+
+            var now = Interlocked.Increment(ref done);
+            if (options.Progress is { } progress && (now % step == 0 || now == work.Count))
+            {
+                progress.Report(new CaptureGradeProgress(now, work.Count, VerdictsByGroup(graded.ToArray())));
+            }
+        });
+        return VerdictsByGroup(graded.ToArray());
     }
 
     /// <summary>The indices of at most <paramref name="max"/> of <paramref name="count"/> items, evenly through them, the first always among them.</summary>

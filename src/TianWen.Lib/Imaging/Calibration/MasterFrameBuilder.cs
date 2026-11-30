@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging.Calibration;
 
@@ -162,10 +163,11 @@ public static class MasterFrameBuilder
     /// on bias frames are rare enough that sigma-clip rejection isn't worth
     /// the v1 complexity.</summary>
     public static async Task<Image> BuildBiasMasterAsync(
-        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default)
+        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default, IProgress<int>? loaded = null,
+        IProgress<(int Done, int Total)>? combined = null)
     {
         ValidateInput(frames);
-        return await CombinePooledAsync(frames, BuildBiasMaster, cancellationToken);
+        return await CombinePooledAsync(frames, static (images, strip) => BuildBiasMaster(images, strip), cancellationToken, loaded, combined);
     }
 
     /// <summary>Combines dark frames via per-pixel median. Frames must share
@@ -174,10 +176,11 @@ public static class MasterFrameBuilder
     /// at short exposures and the noise model is more accurate when masters
     /// match their lights exactly.</summary>
     public static async Task<Image> BuildDarkMasterAsync(
-        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default)
+        IReadOnlyList<FrameInfo> frames, CancellationToken cancellationToken = default, IProgress<int>? loaded = null,
+        IProgress<(int Done, int Total)>? combined = null)
     {
         ValidateInput(frames);
-        return await CombinePooledAsync(frames, BuildDarkMaster, cancellationToken);
+        return await CombinePooledAsync(frames, static (images, strip) => BuildDarkMaster(images, strip), cancellationToken, loaded, combined);
     }
 
     /// <summary>Combines flat frames: subtract the <paramref name="pedestal"/> (master bias or
@@ -211,11 +214,15 @@ public static class MasterFrameBuilder
     /// <param name="logger">Told what <see cref="FlatDefects"/> repaired, a warning past
     /// <see cref="FlatRepairWarningPhotosites"/> photosites.</param>
     /// <param name="cancellationToken">Cancellation.</param>
+    /// <param name="loaded">Told how many frames are read so far, after each one: the read is where a master of a hundred frames spends its time.</param>
+    /// <param name="combined">Told each strip of the median combine as it is done (done, of total), on the combine's thread
+    /// and in order: the combine of 200 bias frames of 2048 px stood 5.2 s with no word on DE1 (StackPhaseTimingProbe).</param>
     public static async Task<Image> BuildFlatMasterAsync(
-        IReadOnlyList<FrameInfo> frames, Image? pedestal = null, ILogger? logger = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<FrameInfo> frames, Image? pedestal = null, ILogger? logger = null, CancellationToken cancellationToken = default, IProgress<int>? loaded = null,
+        IProgress<(int Done, int Total)>? combined = null)
     {
         ValidateInput(frames);
-        return await CombinePooledAsync(frames, images => BuildFlatMaster(images, pedestal, logger), cancellationToken);
+        return await CombinePooledAsync(frames, (images, strip) => BuildFlatMaster(images, pedestal, logger, strip), cancellationToken, loaded, combined);
     }
 
     /// <summary>Repaired photosites past which the build warns: a few are a stray defect, this many is something
@@ -230,19 +237,19 @@ public static class MasterFrameBuilder
 
     // ---------- Pure-math overloads (testable without FITS I/O) ----------
 
-    internal static Image BuildBiasMaster(IReadOnlyList<Image> images)
+    internal static Image BuildBiasMaster(IReadOnlyList<Image> images, Action<int, int>? strip = null)
     {
         ValidateShapes(images);
-        return CombineMedian(images, FrameType.Bias);
+        return CombineMedian(images, FrameType.Bias, strip);
     }
 
-    internal static Image BuildDarkMaster(IReadOnlyList<Image> images)
+    internal static Image BuildDarkMaster(IReadOnlyList<Image> images, Action<int, int>? strip = null)
     {
         ValidateShapes(images);
-        return CombineMedian(images, FrameType.Dark);
+        return CombineMedian(images, FrameType.Dark, strip);
     }
 
-    internal static Image BuildFlatMaster(IReadOnlyList<Image> images, Image? pedestal = null, ILogger? logger = null)
+    internal static Image BuildFlatMaster(IReadOnlyList<Image> images, Image? pedestal = null, ILogger? logger = null, Action<int, int>? strip = null)
     {
         ValidateShapes(images);
         // Normalize each input to mean=1 in place. Inputs are throwaway; 
@@ -258,7 +265,7 @@ public static class MasterFrameBuilder
             }
             NormalizeFlatInPlace(image);
         }
-        var master = CombineMedian(images, FrameType.Flat);
+        var master = CombineMedian(images, FrameType.Flat, strip);
         // While the frames are still in hand: what was on the sensor during the run but is not the light path
         // (condensation as it cooled) is repaired from its neighbours, judged by whether it changed across the frames or
         // moves light like a lens.
@@ -329,7 +336,8 @@ public static class MasterFrameBuilder
     /// pooled frame there would be a real leak rather than a tidy-up the GC eventually performs.</para>
     /// </remarks>
     private static async Task<Image> CombinePooledAsync(
-        IReadOnlyList<FrameInfo> frames, Func<IReadOnlyList<Image>, Image> combine, CancellationToken ct)
+        IReadOnlyList<FrameInfo> frames, Func<IReadOnlyList<Image>, Action<int, int>?, Image> combine, CancellationToken ct,
+        IProgress<int>? progress = null, IProgress<(int Done, int Total)>? combined = null)
     {
         var images = new Image[frames.Count];
         var loaded = 0;
@@ -339,9 +347,10 @@ public static class MasterFrameBuilder
             {
                 images[i] = await frames[i].LoadFullAsync(pooled: true, ct);
                 loaded++;
+                progress?.Report(loaded);
             }
 
-            return combine(images);
+            return combine(images, combined is null ? null : (done, total) => combined.Report((done, total)));
         }
         finally
         {
@@ -375,8 +384,11 @@ public static class MasterFrameBuilder
     /// Per-pixel median across the stack. Parallelized over output rows;
     /// each worker thread rents one scratch buffer of length N (frame count)
     /// from <see cref="ArrayPool{T}"/> and reuses it across that row's pixels.
+    /// The rows go a strip of <see cref="Integrator.StripRows"/> of a channel at a time, and
+    /// <paramref name="strip"/> (done, of total) is told after each, on this thread and in order;
+    /// rows are independent, so the strips change no pixel.
     /// </summary>
-    private static Image CombineMedian(IReadOnlyList<Image> images, FrameType resultType)
+    private static Image CombineMedian(IReadOnlyList<Image> images, FrameType resultType, Action<int, int>? strip = null)
     {
         var (channelCount, width, height) = images[0].Shape;
         var n = images.Count;
@@ -394,12 +406,17 @@ public static class MasterFrameBuilder
             }
         }
 
-        for (var c = 0; c < channelCount; c++)
+        var stripRows = Integrator.StripRows;
+        var stripsPerChannel = (height + stripRows - 1) / stripRows;
+        var strips = channelCount * stripsPerChannel;
+        for (var s = 0; s < strips; s++)
         {
+            var c = s / stripsPerChannel;
+            var firstRow = (s % stripsPerChannel) * stripRows;
             var channelInputs = inputChannels[c];
             var outChannel = output[c];
 
-            System.Threading.Tasks.Parallel.For(0, height, () => ArrayPool<float>.Shared.Rent(n),
+            System.Threading.Tasks.Parallel.For(firstRow, Math.Min(height, firstRow + stripRows), () => ArrayPool<float>.Shared.Rent(n),
                 (row, _, buffer) =>
                 {
                     for (var col = 0; col < width; col++)
@@ -417,6 +434,7 @@ public static class MasterFrameBuilder
                     return buffer;
                 },
                 buffer => ArrayPool<float>.Shared.Return(buffer));
+            strip?.Invoke(s + 1, strips);
         }
 
         // Take metadata from the first input; the master inherits sensor /

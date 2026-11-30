@@ -8,6 +8,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.IO;
 
 namespace TianWen.Lib.Imaging.Workbench;
@@ -21,6 +24,7 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// <param name="LightSlug">The name the stack gives the results of the main light group: what an image that starts from one of them names.</param>
 /// <param name="TargetName">The target of the main light group, as the files name it; empty where they name none.</param>
 /// <param name="Cfa">The Bayer pattern of the lights (<c>RGGB</c>); empty where the sensor is not a Bayer one or the files say none.</param>
+/// <param name="Comet">The main light group's OBJECT card is a comet designation (<see cref="DetectedGroup.IsComet"/>), whether or not the folder holds a track.</param>
 public sealed record WorkflowFacts(
     string FramesFolder,
     int LightCount,
@@ -29,7 +33,8 @@ public sealed record WorkflowFacts(
     string? CometTrack,
     string LightSlug,
     string TargetName = "",
-    string Cfa = "")
+    string Cfa = "",
+    bool Comet = false)
 {
     /// <summary>The facts of <paramref name="capture"/>: the lights are those taken for lights after any reassignment, the main group is the one with most files.</summary>
     public static WorkflowFacts From(DetectedCapture capture)
@@ -48,9 +53,13 @@ public sealed record WorkflowFacts(
             [.. lights.Select(static file => file.Filter).Where(static filter => filter.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)],
             track?.FullPath,
             main?.Slug ?? string.Empty,
-            main is null ? string.Empty : ObjectOf(main),
-            lights.Select(static file => file.Cfa).FirstOrDefault(static pattern => pattern.Length > 0) ?? string.Empty);
+            main is null ? string.Empty : main.ObjectName.Length > 0 ? main.ObjectName : ObjectOf(main),
+            lights.Select(static file => file.Cfa).FirstOrDefault(static pattern => pattern.Length > 0) ?? string.Empty,
+            main?.IsComet ?? false);
     }
+
+    /// <summary>The folder is of a comet: the lights' OBJECT is a comet designation, or the folder or the project holds a comet track.</summary>
+    public bool IsCometFolder => Comet || CometTrack is not null;
 
     // The target is the first word group of the heading: "Lights · 10P/Tempel 2 · 60 s ...".
     private static string ObjectOf(DetectedGroup group)
@@ -149,7 +158,8 @@ public static class BuiltInWorkflows
             Title = "Quick look",
             Summary = "Stacks and crops, nothing more: to see what the night gave.",
             Fit = static facts => facts.LightCount > 0
-                ? new(true, $"Fits anything: stack and crop {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps.")
+                ? new(true, $"Fits anything: stack and crop {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps."
+                    + (facts.IsCometFolder ? SmearsText : string.Empty))
                 : NoLights,
             Build = BuildQuickLook,
         },
@@ -233,16 +243,36 @@ public static class BuiltInWorkflows
     private static string CameraText(WorkflowFacts facts)
         => facts.Cfa.Length > 0 ? $"a one-shot colour camera ({facts.Cfa})" : "a one-shot colour camera";
 
+    private const string SmearsText = " Treats the comet as any object, so it smears.";
+
+    // A comet is a comet by the OBJECT card (the designation rule the track request reads) or by a track the folder or the project holds.
+    // With no track the workflow still fits: the project's making fetches it (WorkbenchWorkflows.ApplyAsync).
     private static WorkflowFit CometFit(WorkflowFacts facts)
-        => ColourRefusal(facts) ?? (facts.CometTrack is null
-            ? new WorkflowFit(false, "Needs a comet track in the folder; tianwen comet track writes one.")
-            : new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet"
-                + (facts.TargetName.Length > 0 ? $" named in the headers (OBJECT = {facts.TargetName})" : string.Empty)
-                + $" with its track ({Path.GetFileName(facts.CometTrack)}). Stacks on the comet; the stars come from the same run, trailed, and are finished on their own."));
+    {
+        if (ColourRefusal(facts) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (!facts.IsCometFolder)
+        {
+            return new WorkflowFit(false, "Needs a comet: the lights name none"
+                + (facts.TargetName.Length > 0 ? $" (OBJECT = {facts.TargetName})" : string.Empty)
+                + " and the folder holds no comet track; tianwen comet track writes one.");
+        }
+
+        var named = facts.TargetName.Length > 0 ? $" named in the headers (OBJECT = {facts.TargetName})" : string.Empty;
+        var tail = " Stacks on the comet; the stars come from the same run, trailed, and are finished on their own.";
+        return facts.CometTrack is null
+            ? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet{named}. The one to choose for this folder. "
+                + "No track in the folder: it will be fetched from JPL Horizons when the project is created." + tail)
+            : new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet{named} with its track ({Path.GetFileName(facts.CometTrack)})."
+                + (facts.Comet ? " The one to choose for this folder." : string.Empty) + tail);
+    }
 
     private static WorkflowFit DeepSkyFit(WorkflowFacts facts)
         => ColourRefusal(facts) ?? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}."
-            + (facts.CometTrack is null ? string.Empty : " Treats the comet as any object, so it smears."));
+            + (facts.IsCometFolder ? SmearsText : string.Empty));
 
     private static string BaseName(WorkflowFacts facts)
     {
@@ -328,7 +358,22 @@ public static class BuiltInWorkflows
 /// <param name="Project">The project written, null when refused.</param>
 /// <param name="Replaced">How many hand changes to the previous workflow's steps were replaced (<see cref="WorkbenchWorkflows.HandChangesAsync"/>).</param>
 /// <param name="Refusal">Why not, in words; null when applied.</param>
-public readonly record struct ApplyWorkflowResult(WorkbenchProject? Project, int Replaced, string? Refusal);
+/// <param name="Notice">Something the person should read that did not stop the workflow: the comet's track could not be fetched, so the project is made with the comet stack refused until a track is at <see cref="ApplyWorkflowResult.TrackFile"/>. Null otherwise.</param>
+/// <param name="TrackFile">The comet track the project's comet stack reads, where the workflow is the comet's; null otherwise.</param>
+public readonly record struct ApplyWorkflowResult(WorkbenchProject? Project, int Replaced, string? Refusal, string? Notice = null, string? TrackFile = null);
+
+/// <summary>What a comet workflow's making may ask the outside (#2576): where the track comes from, and where it says what it is doing.</summary>
+public sealed record WorkflowApplyOptions
+{
+    /// <summary>Asks for the track of a request; null asks JPL Horizons (<see cref="CometTrackFetch.FetchAsync(CometTrackRequest, ILogger, CancellationToken)"/>). A test hands a fake.</summary>
+    public Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>>? FetchTrack { get; init; }
+
+    /// <summary>Takes a line of progress as the making goes (<c>Asking JPL Horizons for the track of 10P ...</c>).</summary>
+    public IProgress<string>? Progress { get; init; }
+
+    /// <summary>Takes the lines of the fetch when no <see cref="FetchTrack"/> is given.</summary>
+    public ILogger? Logger { get; init; }
+}
 
 /// <summary>A step added or removed, or why not.</summary>
 /// <param name="Project">The project written, null when refused.</param>
@@ -476,7 +521,19 @@ public static class WorkbenchWorkflows
     /// settings and inputs are the same finds its result by its key. A workflow that does not fit is applied all the same: the screen shows
     /// the reason and the person chooses.
     /// </summary>
-    public static async Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, CancellationToken cancellationToken = default)
+    public static Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, CancellationToken cancellationToken = default)
+        => ApplyAsync(framesFolder, workflowId, facts, options: null, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="ApplyAsync(string, string, WorkflowFacts, CancellationToken)"/>, and where the workflow is the comet's with no track in the
+    /// folder or the project, the track is fetched first (<see cref="CometTrackFetch"/>, the routine of <c>tianwen comet track</c>) and written
+    /// into the project's folder, never the capture's: the frames are read, never written. The track is then an original of the stack step, read by
+    /// its bytes, so the step itself never asks the network (#2489). A track that cannot be fetched (offline, Horizons refuses, a site the frames
+    /// do not give) does not stop the project: it is made with the comet stack's track at the place the file will be, which refuses in place until a
+    /// track is there, and <see cref="ApplyWorkflowResult.Notice"/> says what happened and what to do.
+    /// </summary>
+    public static async Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, WorkflowApplyOptions? options,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(facts);
         var frames = Path.GetFullPath(framesFolder);
@@ -492,7 +549,16 @@ public static class WorkbenchWorkflows
 
         var workdir = WorkbenchProjects.WorkdirOf(frames);
         var reassigned = await WorkbenchProjects.ReassignmentsAsync(frames, cancellationToken);
-        var images = template.Build(facts with { FramesFolder = frames });
+        string? notice = null;
+        string? trackFile = null;
+        facts = facts with { FramesFolder = frames };
+        if (template.Id == BuiltInWorkflows.CometColour)
+        {
+            (facts, notice) = await EnsureCometTrackAsync(frames, workdir, facts, options, cancellationToken);
+            trackFile = facts.CometTrack;
+        }
+
+        var images = template.Build(facts);
         if (!reassigned.IsDefaultOrEmpty)
         {
             images = [.. images.Select(image => image with
@@ -529,12 +595,71 @@ public static class WorkbenchWorkflows
                 written = current with { Images = images, Workflow = template.Id, WorkflowOrigin = origin };
                 return written;
             }, cancellationToken: cancellationToken);
-            return ok && written is not null ? new(written, replaced, null) : new(null, 0, $"{path} cannot be read");
+            return ok && written is not null ? new(written, replaced, null, notice, trackFile) : new(null, 0, $"{path} cannot be read");
         }
 
         written = new WorkbenchProject { Images = images, Workflow = template.Id, WorkflowOrigin = origin };
         await WorkbenchProjectFile.WriteAsync(workdir, written, cancellationToken);
-        return new(written, 0, null);
+        return new(written, 0, null, notice, trackFile);
+    }
+
+    /// <summary>The comet track's file name in the project's folder: <c>10P_Tempel_2.track.json</c>.</summary>
+    internal static string TrackFileNameFor(string objectName)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var name = new string([.. objectName.Trim().Select(c => invalid.Contains(c) || char.IsWhiteSpace(c) || c == '/' ? '_' : c)]).Trim('_');
+        return (name.Length > 0 ? name : "comet") + ".track.json";
+    }
+
+    // The comet workflow's track: the one the folder or the project holds, else one fetched into the project's folder. Never throws for what a
+    // fetch can meet (offline, refused): the notice says it and the track path points at where the file will be, so the comet stack refuses in place.
+    private static async Task<(WorkflowFacts Facts, string? Notice)> EnsureCometTrackAsync(string frames, string workdir, WorkflowFacts facts,
+        WorkflowApplyOptions? options, CancellationToken cancellationToken)
+    {
+        if (facts.CometTrack is not null)
+        {
+            return (facts, null);
+        }
+
+        var target = Path.Combine(workdir, TrackFileNameFor(facts.TargetName));
+        if (File.Exists(target) && CometTrack.TryRead(target, out _, out _))
+        {
+            return (facts with { CometTrack = target }, null);
+        }
+
+        var progress = options?.Progress;
+        var command = $"tianwen comet track \"{frames}\" --output \"{target}\"";
+        string Missing(string why) => $"The comet's track was not fetched: {why}. The project is created, and the comet stack is refused until a track is at {target}: "
+            + $"make the project again to retry, or run {command}.";
+        try
+        {
+            progress?.Report("Reading the lights' times and site from their headers");
+            var (request, _, refusal) = await CometTrackFetch.RequestForAsync(frames, facts.Comet ? facts.TargetName : null, cancellationToken);
+            if (refusal is not null)
+            {
+                return (facts with { CometTrack = target }, Missing(refusal));
+            }
+
+            progress?.Report($"Asking JPL Horizons for the track of {request.Designation}");
+            var (track, unanswered) = options?.FetchTrack is { } fetch
+                ? await fetch(request, cancellationToken)
+                : await CometTrackFetch.FetchAsync(request, options?.Logger ?? NullLogger.Instance, cancellationToken);
+            if (track is null)
+            {
+                return (facts with { CometTrack = target }, Missing(unanswered ?? $"Horizons gave no track of {request.Designation}"));
+            }
+
+            Directory.CreateDirectory(workdir);
+            progress?.Report($"Writing the track of {request.Designation} ({track.Samples.Length} positions)");
+            await track.WriteAsync(target, cancellationToken);
+            return (facts with { CometTrack = target }, null);
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException or TimeoutException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            // A request timeout is not a cancellation: only the caller's own token ends the making.
+            return (facts with { CometTrack = target }, Missing(ex.Message));
+        }
     }
 
     /// <summary>

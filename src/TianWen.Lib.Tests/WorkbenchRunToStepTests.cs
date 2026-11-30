@@ -108,7 +108,7 @@ public sealed class WorkbenchRunToStepTests(ITestOutputHelper output) : IDisposa
         run.Succeeded.ShouldBeFalse();
         States(run).ShouldBe([StepState.Ran, StepState.Refused, StepState.Blocked]);
         run.Images[0].Steps[1].Message.ShouldNotBeNull().ShouldContain("no-such-operation");
-        run.Images[0].Steps[2].Message.ShouldNotBeNull().ShouldContain("cannot be made");
+        run.Images[0].Steps[2].Message.ShouldNotBeNull().ShouldContain("has no result");
         _add.Runs.ShouldBe(1, "what is before the refused step was made");
     }
 

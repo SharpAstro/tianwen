@@ -7,6 +7,7 @@ using DIR.Lib;
 using Shouldly;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
+using TianWen.UI.Shared;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -165,7 +166,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 1, ct);
 
-        var run = e2e.Texts().Where(static t => t.Text == "▶ Run to “Add”").OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var run = e2e.Texts().Where(static t => t.Text == "▶ Run to “Add pedestal”").OrderBy(static t => t.Bounds.Y).First().Bounds;
         run.Y.ShouldBeLessThan(e2e.Host.Screen.CanvasRect.Y, "the toolbar's button is above the canvas");
         e2e.Click(run);
         await SettleAsync(e2e, ct);
@@ -178,7 +179,7 @@ public sealed class WorkbenchTreeTests : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task AStepWithNoOutputSaysWhatRunningItWillDoAndOffersItsPlay(float dpi)
+    public async Task AStepWithNoOutputShowsItsLogAndOnlyTheToolbarOffersItsPlay(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = await ProjectAsync("empty");
@@ -188,24 +189,47 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         await SelectAsync(e2e, 2, ct);
         var words = e2e.Actions.EmptyStateWords();
-        words.ShouldBe("Runs Add, then Served. Step 1 is kept.", "what running it does, with the kept step numbers");
-        e2e.Actions.ShowsEmptyState.ShouldBeTrue();
-        Joined(e2e).ShouldContain("Served has no output yet");
-        Joined(e2e).ShouldContain(words);
+        words.ShouldBe("Runs Add pedestal, then Deblur stars. Step 1 is kept.", "what running it does, with the kept step numbers");
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Log, "a step with no image shows its Log until the image arrives");
+        Joined(e2e).ShouldNotContain("has no output yet", Case.Insensitive);
+        Joined(e2e).ShouldContain(words, Case.Sensitive);
 
-        // Its own play is on the canvas, beside the toolbar's: pressing it runs the same run.
-        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).ToArray();
-        plays.Length.ShouldBe(2, "the toolbar's button and the canvas's");
-        // Both Run buttons come from one builder and follow one offer (RunToHereOffer().CanRun): idle, both are the accent, the same fill.
-        e2e.Actions.RunToHereOffer().CanRun.ShouldBeTrue("idle with a runnable step");
-        var toolbarFill = FillBesideLabel(e2e, plays[0].Bounds);
-        var cardFill = FillBesideLabel(e2e, plays[1].Bounds);
-        toolbarFill.ShouldBe(cardFill, "the toolbar's Run and the card's Run are drawn alike");
-        Same(toolbarFill, GuiTheme.GoButtonBg).ShouldBeTrue("idle, both are the accent");
-        e2e.Click(plays[1].Bounds);
+        // The toolbar's Run is the only one: the empty canvas card and its second button are gone.
+        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Deblur stars”").ToArray();
+        plays.Length.ShouldBe(1, "only the toolbar's button");
+        Same(FillBesideLabel(e2e, plays[0].Bounds), GuiTheme.GoButtonBg).ShouldBeTrue("idle, it is the accent");
+        e2e.Click(plays[0].Bounds);
         await SettleAsync(e2e, ct);
         _add.Runs.ShouldBe(2, "the second add ran; the first was kept");
         (await Runner().StatusAsync(folder, "m", ct)).Images.Single().Steps[2].State.ShouldBe(StepState.Kept);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Result, "the view switches to Output when the image arrives, the person having chosen none");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    public async Task AViewTheStepCannotOfferIsDimmedWithItsReasonAndAChosenViewIsKept(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("chosen");
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 0 }, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 2, ct);
+
+        foreach (var view in new[] { "Output", "Input", "Before / after", "Log", "Files" })
+        {
+            e2e.Texts().ShouldContain(t => t.Text == view, $"{view} is always on the switch");
+        }
+
+        e2e.RegionOfLabel("Output").Tooltip.ShouldNotBeNullOrEmpty("Output waits for the image and says so on hover");
+        e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("so does Before / after");
+
+        // A view the person chose stays when the image arrives.
+        e2e.Actions.ChooseView(WorkbenchViewKind.Files);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Files);
+        e2e.Click(e2e.Texts().Single(static t => t.Text == "▶ Run to “Deblur stars”").Bounds);
+        await SettleAsync(e2e, ct);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Files, "a chosen view is kept");
     }
 
     private static RGBAColor32 PixelAt(WorkbenchE2E e2e, float x, float y) => e2e.PixelAt(x, y);
@@ -305,13 +329,13 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         await SelectAsync(e2e, 0, ct);
         var made = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        made.ShouldContain("Made, still valid");
+        made.ShouldContain("Up to date");
         made.ShouldContain("✓");
         e2e.Actions.Panel()!.Step.Mark.ShouldBe(e2e.Actions.Tree().First(static r => r.Row.EditIndex == 0).Mark, "the tree and the panel share one mark");
 
         await SelectAsync(e2e, 1, ct);
         var todo = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        todo.ShouldContain("Not made yet");
+        todo.ShouldContain("Not run yet");
         todo.ShouldContain("○");
         e2e.Actions.Panel()!.Step.Mark.ShouldBe(e2e.Actions.Tree().First(static r => r.Row.EditIndex == 1).Mark);
     }
@@ -331,7 +355,7 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         var panel = e2e.Host.Screen.PanelRect;
         var on = e2e.Region(WorkbenchScreen<RgbaImage>.StepSwitchHit);
-        var title = e2e.Texts().Where(t => t.Text == "Add" && t.Bounds.X >= panel.X && t.Bounds.Y >= panel.Y).OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var title = e2e.Texts().Where(t => t.Text == "Add pedestal" && t.Bounds.X >= panel.X && t.Bounds.Y >= panel.Y).OrderBy(static t => t.Bounds.Y).First().Bounds;
         (on.Y + (on.Height / 2f)).ShouldBe(title.Y + (title.Height / 2f), 3f, "the checkbox is on the title's row");
         on.X.ShouldBeGreaterThanOrEqualTo(title.X + title.Width, "beside the title, after it");
         (on.X + on.Width).ShouldBeLessThanOrEqualTo(panel.X + panel.Width + 0.5f, "never cut by the panel's edge");
@@ -352,21 +376,21 @@ public sealed class WorkbenchTreeTests : IDisposable
         var palette = GuiTheme.Palette;
         RectF32 Text(string text) => e2e.Texts().Where(t => t.Text == text).OrderBy(static t => t.Bounds.Y).First().Bounds;
 
-        // Top bar: the program's name, the folder, and two subtle buttons (no fill at rest, so the bar's own fill shows).
+        // Top bar: the folder and two subtle buttons (no fill at rest, so the bar's own fill shows); the app's name is the window title's.
         var texts = e2e.Texts();
-        texts.ShouldContain(t => t.Text == "TianWen Edit");
+        texts.ShouldNotContain(t => t.Text.Contains("Edit", StringComparison.Ordinal) || t.Text == DesktopAppIdentity.WorkbenchName);
         var (fresh, open) = (Text("New project"), Text("Open… ›"));
         Same(FillBesideLabel(e2e, fresh), palette.HeaderBg).ShouldBeTrue("New project is subtle");
         Same(FillBesideLabel(e2e, open), palette.HeaderBg).ShouldBeTrue("Open… › is subtle");
-        Text("TianWen Edit").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
+        Text("New project").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
 
         // Toolbar: Run to the step in curly quotes (the accent: it can go), the plan sentence beside the buttons, three views always.
-        var run = texts.Where(t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).First().Bounds;
+        var run = texts.Where(t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).First().Bounds;
         run.Y.ShouldBeLessThan(canvas.Y);
         Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
         var plan = e2e.Actions.EmptyStateWords();
         texts.ShouldContain(t => t.Text == plan && t.Bounds.Y < canvas.Y && t.Bounds.X > run.X + run.Width, "the plan sentence is beside the buttons");
-        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Stretch: Auto ⌄" })
+        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Auto ⌄" })
         {
             Same(FillBesideLabel(e2e, Text(subtle)), palette.HeaderBg).ShouldBeTrue($"{subtle} is subtle");
         }
@@ -378,14 +402,12 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("a segment with nothing to show says why on hover");
 
-        // Canvas: the caption top-left, and the empty state's Run is the accent too.
-        texts.ShouldContain(t => t.Text == "Output of Served" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
-        var play = texts.Where(t => t.Text == "▶ Run to “Served”").OrderBy(static t => t.Bounds.Y).Last().Bounds;
-        play.Y.ShouldBeGreaterThan(canvas.Y);
-        Same(FillBesideLabel(e2e, play), palette.ContentBg).ShouldBeFalse("the empty state's Run is the accent button");
+        // Canvas: a step with no image shows its Log, headed top-left; there is no second Run in it.
+        texts.ShouldContain(t => t.Text == "Log of the last run" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
+        texts.Count(t => t.Text == "▶ Run to “Deblur stars”").ShouldBe(1, "only the toolbar offers the run");
 
         // Bottom: the run bar inside the canvas column, then the full-width strip with the pixel readout and where the results are kept.
-        var log = Text("Log ⌄");
+        var log = Text("Log of the last run");
         log.X.ShouldBeGreaterThanOrEqualTo(canvas.X, "the run bar is inside the canvas column");
         var kept = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal)).Bounds;
         kept.Y.ShouldBeGreaterThan(log.Y, "the strip is under the run bar");
@@ -429,10 +451,12 @@ public sealed class WorkbenchTreeTests : IDisposable
         var after = texts.Single(static t => t.Text.StartsWith("Output · ", StringComparison.Ordinal)).Bounds;
         before.X.ShouldBeLessThan(after.X, "the input tag is at the left, the output tag at the right");
         (after.X + after.Width).ShouldBeLessThanOrEqualTo(canvas.X + canvas.Width + 0.5f);
-        var caption = texts.Single(static t => t.Text == "Add: input and output").Bounds;
+        var caption = texts.Single(static t => t.Text == "Add pedestal: input and output").Bounds;
         caption.Y.ShouldBeLessThan(before.Y, "the caption is on the top row, the split tags lower");
         before.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the split tags sit at the foot of the canvas, as the mockup's do");
         (before.Y + before.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
+        after.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the output tag sits at the foot too");
+        (after.Y + after.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
         Same(PixelAt(e2e, before.X - 3f, before.Y + (before.Height / 2f)), GuiTheme.Palette.ContentBg).ShouldBeFalse("each tag has a backing of its own");
 
         // The zoom is the words the viewer's zoom gives.
@@ -459,7 +483,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 2, ct);
 
-        Joined(e2e).ShouldContain("Stale: Add will be made again, so this runs again");
+        Joined(e2e).ShouldContain("Stale: Add pedestal will run again, so this runs again");
     }
 
     [Theory(Timeout = 120_000)]
@@ -475,7 +499,7 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.AddStepHit));
         var titles = e2e.MenuRows().Select(row => string.Join(' ', e2e.TextsIn(row))).ToArray();
-        var served = titles.ToList().FindIndex(static t => t.StartsWith("Served", StringComparison.Ordinal));
+        var served = titles.ToList().FindIndex(static t => t.StartsWith("Deblur stars", StringComparison.Ordinal));
         served.ShouldBeGreaterThanOrEqualTo(0, "the operations of the catalogue are offered");
         e2e.Click(e2e.MenuRows()[served]);
         await e2e.PumpUntilAsync(() => e2e.State.View?.Image?.Steps.Length == 4 && !e2e.State.IsReading, "the new step in the answer", ct);
@@ -564,7 +588,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         e2e.State.PendingSwitch.ShouldNotBeNull().Changes.ShouldBe(1);
         e2e.Frame();
         Joined(e2e).ShouldContain(WorkbenchActions.SwitchWords(1));
-        Joined(e2e).ShouldContain("results already made are kept");
+        Joined(e2e).ShouldContain("results that are up to date are kept");
 
         e2e.ClickText("Keep my steps");
         e2e.State.PendingSwitch.ShouldBeNull();

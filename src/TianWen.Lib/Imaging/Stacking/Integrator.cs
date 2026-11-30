@@ -141,6 +141,11 @@ public sealed record IntegrationResult(
 /// </remarks>
 public static class Integrator
 {
+    /// <summary>The rows of a channel combined between two ticks (<see cref="IntegrationPhase.Integrating"/>):
+    /// <see cref="StreamingIntegrator.DefaultStripeHeight"/>, the streaming combine's stripe, so a strip means one
+    /// thing on the strip whichever strategy ran.</summary>
+    public const int StripRows = StreamingIntegrator.DefaultStripeHeight;
+
     /// <summary>
     /// Integrates <paramref name="alignedFrames"/> into a master image.
     /// Parallelized over output rows; each worker rents per-row scratch
@@ -158,6 +163,12 @@ public static class Integrator
     /// rejection-fraction map. Null (default) allocates an
     /// <see cref="ArraySink"/>. Caller-supplied sinks must be 1-channel and
     /// match the master shape.</param>
+    /// <param name="intermediates">Optional sink for <c>--save-normalized</c>; null writes nothing.</param>
+    /// <param name="tick">Optional ticks (phase, done, of total), on the calling thread and in order:
+    /// <see cref="IntegrationPhase.Normalizing"/> once a frame is measured, then
+    /// <see cref="IntegrationPhase.Integrating"/> once a strip of <see cref="StripRows"/> rows of a channel is
+    /// combined. Without them the combine said nothing for 14.8 s of a 132 light stack of 2048 px on DE1
+    /// (StackPhaseTimingProbe). Null counts nothing.</param>
     /// <exception cref="ArgumentException">Empty frame list or shape mismatch
     /// across frames / sinks.</exception>
     public static IntegrationResult Integrate(
@@ -165,7 +176,8 @@ public static class Integrator
         IntegrationOptions? options = null,
         IIntegrationSink? masterSink = null,
         IIntegrationSink? rejectSink = null,
-        IntermediateFrameWriter? intermediates = null)
+        IntermediateFrameWriter? intermediates = null,
+        Action<IntegrationPhase, int, int>? tick = null)
     {
         options ??= new IntegrationOptions();
         var combiner = options.Combiner ?? new MeanCombiner();
@@ -181,10 +193,9 @@ public static class Integrator
         var inputChannels = SnapshotChannelArrays(alignedFrames, channelCount, n);
 
         // Per-frame normalization scalars per channel: out = (in - min) * scale.
-        // Computed once per frame; reused for all output pixels.
-        var (frameMin, frameScale) = options.ApplyNormalization
-            ? ComputeNormalizationScalars(alignedFrames, options.NormalizationTarget, n, channelCount)
-            : (null, null);
+        // Computed once per frame; reused for all output pixels. Each frame's drift
+        // blocks are measured in the same pass, a tick a frame (Normalizing).
+        var (frameMin, frameScale, driftBlocks) = MeasureFrames(alignedFrames, options, channelCount, tick);
 
         // --save-normalized. Dumped HERE rather than in a strategy because this is where the
         // scalars exist: the combine applies them inline per output pixel and never materialises
@@ -232,25 +243,25 @@ public static class Integrator
         // The standard error of each combined value, from the same column and mask, per channel, its scatter taken about
         // each frame's drift (FrameDrift), in the units the column is combined in.
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
-        var driftBlocks = new List<float[][]?>(n);
-        foreach (var frame in alignedFrames)
-        {
-            driftBlocks.Add(FrameDrift.MeasureBlocks(frame));
-        }
         var drift = FrameDrift.From(driftBlocks, width, height,
             frameMin is { } mins && frameScale is { } scales ? (f, c, v) => (v - mins[c][f]) * scales[c][f] : null);
 
         long totalRejections = 0;
 
-        // One channel at a time. Parallel.For over rows of the current channel.
-        for (var ch = 0; ch < channelCount; ch++)
+        // One channel at a time, a strip of StripRows rows at a time, Parallel.For over the strip's rows; a
+        // tick once each strip is combined, from this thread, so they come in order. Rows are independent, so
+        // the strips change no pixel.
+        var stripsPerChannel = (height + StripRows - 1) / StripRows;
+        var strips = channelCount * stripsPerChannel;
+        for (var strip = 0; strip < strips; strip++)
         {
-            var channelIdx = ch;
+            var channelIdx = strip / stripsPerChannel;
+            var firstRow = (strip % stripsPerChannel) * StripRows;
             var channelInputs = inputChannels[channelIdx];
             var minForCh = frameMin?[channelIdx];
             var scaleForCh = frameScale?[channelIdx];
 
-            Parallel.For(0, height,
+            Parallel.For(firstRow, Math.Min(height, firstRow + StripRows),
                 localInit: () => new RowState
                 {
                     Column = ArrayPool<float>.Shared.Rent(n),
@@ -339,6 +350,7 @@ public static class Integrator
                     }
                     Interlocked.Add(ref totalRejections, state.Rejections);
                 });
+            tick?.Invoke(IntegrationPhase.Integrating, strip + 1, strips);
         }
 
         // Average across channels. The rejection fraction only needs it when a rejector ran; the
@@ -445,28 +457,44 @@ public static class Integrator
         return snapshot;
     }
 
-    private static (float[][] Min, float[][] Scale) ComputeNormalizationScalars(
-        IReadOnlyList<Image> frames, float target, int frameCount, int channelCount)
+    // Each frame's normalization scalars (when the options ask for them; null otherwise) and its drift blocks, both
+    // reading the whole frame, in one pass that ticks a frame at a time (Normalizing).
+    private static (float[][]? Min, float[][]? Scale, List<float[][]?> DriftBlocks) MeasureFrames(
+        IReadOnlyList<Image> frames, IntegrationOptions options, int channelCount, Action<IntegrationPhase, int, int>? tick)
     {
+        var frameCount = frames.Count;
         // Shape: [channel][frame] -> scalar.
-        var min = new float[channelCount][];
-        var scale = new float[channelCount][];
-        for (var ch = 0; ch < channelCount; ch++)
+        float[][]? min = null;
+        float[][]? scale = null;
+        if (options.ApplyNormalization)
         {
-            min[ch] = new float[frameCount];
-            scale[ch] = new float[frameCount];
-        }
-
-        for (var f = 0; f < frameCount; f++)
-        {
-            var stats = Normalizer.ComputeStats(frames[f]);
+            min = new float[channelCount][];
+            scale = new float[channelCount][];
             for (var ch = 0; ch < channelCount; ch++)
             {
-                var floor = stats.PerChannelFloor[ch];
-                min[ch][f] = floor;
-                scale[ch][f] = Normalizer.ComputeScale(stats.PerChannelMedian[ch], floor, target);
+                min[ch] = new float[frameCount];
+                scale[ch] = new float[frameCount];
             }
         }
-        return (min, scale);
+
+        var driftBlocks = new List<float[][]?>(frameCount);
+        for (var f = 0; f < frameCount; f++)
+        {
+            if (min is not null && scale is not null)
+            {
+                var stats = Normalizer.ComputeStats(frames[f]);
+                for (var ch = 0; ch < channelCount; ch++)
+                {
+                    var floor = stats.PerChannelFloor[ch];
+                    min[ch][f] = floor;
+                    scale[ch][f] = Normalizer.ComputeScale(stats.PerChannelMedian[ch], floor, options.NormalizationTarget);
+                }
+            }
+
+            driftBlocks.Add(FrameDrift.MeasureBlocks(frames[f]));
+            tick?.Invoke(IntegrationPhase.Normalizing, f + 1, frameCount);
+        }
+
+        return (min, scale, driftBlocks);
     }
 }

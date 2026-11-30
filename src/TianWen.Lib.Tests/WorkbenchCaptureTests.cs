@@ -31,6 +31,9 @@ public sealed class WorkbenchCaptureTests : IDisposable
 {
     private readonly TempFolders _folders = new();
     private readonly AddOperation _add = new("add");
+    // The same arithmetic under other names, so the capture's tree reads as a workflow and not one step repeated.
+    private readonly AddOperation _addBlack = new("add-black", title: "Raise the black level");
+    private readonly AddOperation _addSky = new("add-sky", title: "Add a sky offset");
     private readonly ServedOperation _served = new();
     private readonly LongOperation _gradient = new("gradient",
         "Estimate and remove the background gradient and the vignetting from every channel of the frame", gated: true);
@@ -39,7 +42,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    private OperationCatalog Catalog() => new([_add, _served, _gradient, _fit, _deconvolve]);
+    private OperationCatalog Catalog() => new([_add, _addBlack, _addSky, _served, _gradient, _fit, _deconvolve]);
 
     private WorkbenchRunner Runner() => new(Catalog());
 
@@ -53,11 +56,11 @@ public sealed class WorkbenchCaptureTests : IDisposable
         var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
         ProjectEdit[] edits =
         [
-            WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add", Amount(2)), WorkbenchFixtures.Edit("gradient"),
-            WorkbenchFixtures.Edit("fit"), WorkbenchFixtures.Edit("served"), WorkbenchFixtures.Edit("add", Amount(3)),
+            WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add-black", Amount(2)), WorkbenchFixtures.Edit("gradient"),
+            WorkbenchFixtures.Edit("fit"), WorkbenchFixtures.Edit("served"), WorkbenchFixtures.Edit("add-sky", Amount(3)),
             WorkbenchFixtures.Edit("deconvolve"), WorkbenchFixtures.Edit("add", Amount(4)),
             WorkbenchFixtures.Edit("narrowband-combination-from-a-newer-version"),
-            WorkbenchFixtures.Edit("add", Amount(5)), WorkbenchFixtures.Edit("add", Amount(6)), WorkbenchFixtures.Edit("fit"),
+            WorkbenchFixtures.Edit("add-black", Amount(5)), WorkbenchFixtures.Edit("add-sky", Amount(6)), WorkbenchFixtures.Edit("fit"),
             WorkbenchFixtures.Edit("add", Amount(7)), WorkbenchFixtures.Edit("deconvolve"),
         ];
         await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, edits)), ct);
@@ -140,18 +143,16 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 e2e.ClickRun();
                 await e2e.PumpFramesUntilAsync(
                     () => _gradient.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the gradient at its gate", ct);
-                // During a run neither painted Run button is the accent, and both say why on hover; once the run has ended (below, after
-                // the capture) both are the accent again.
+                // During a run the painted Run button is not the accent, and says why on hover; once the run has ended (below, after
+                // the capture) it is the accent again. There is one Run: the empty canvas no longer carries a second.
                 e2e.Frame();
                 var runs = RunButtons(e2e);
-                runs.Length.ShouldBe(2, "the toolbar's Run and the empty-canvas card's Run");
+                runs.Length.ShouldBe(1, "the toolbar's Run is the only Run");
                 foreach (var run in runs)
                 {
                     Same(e2e.FillBesideLabel(run), GuiTheme.GoButtonBg).ShouldBeFalse($"'{run}': a run is going, so no Run is the accent");
                     e2e.TooltipAt(run).ShouldBe("A run is going: the next one can start when it ends");
                 }
-
-                Same(e2e.FillBesideLabel(runs[0]), e2e.FillBesideLabel(runs[1])).ShouldBeTrue("the toolbar's Run and the card's Run are drawn alike");
             }
 
             Keep(e2e, $"workbench-{scenario}-{width}x{height}-{theme}-dpi{dpi:0.0}");
@@ -163,12 +164,12 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 NothingIsCutAtThePanelsEdge(e2e);
                 if (scenario == "running")
                 {
-                    // The run ends; a step that will still run (step 4, after the kept step 3) offers both Run buttons as the accent again.
+                    // The run ends; a step that will still run (step 4, after the kept step 3) offers its one Run as the accent again.
                     _gradient.Release.TrySetResult();
                     await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Jobs.IsRunning, "the run ended", ct);
                     e2e.Click(e2e.StepCells()[3]);
-                    await e2e.PumpFramesUntilAsync(() => e2e.Actions.RunToHereOffer().CanRun && RunButtons(e2e).Length == 2,
-                        "step 4's run offered on the toolbar and the card", ct);
+                    await e2e.PumpFramesUntilAsync(() => e2e.Actions.RunToHereOffer().CanRun && RunButtons(e2e).Length == 1,
+                        "step 4's run offered on the toolbar", ct);
                     foreach (var run in RunButtons(e2e))
                     {
                         Same(e2e.FillBesideLabel(run), GuiTheme.GoButtonBg).ShouldBeTrue($"'{run}': no run is going, so the Run is the accent");
@@ -360,7 +361,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
         foreach (var r in top)
         {
             r.X.ShouldBeGreaterThanOrEqualTo(0f);
-            (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, "a top bar control lies inside the window");
+            (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"a top bar control lies inside the window: {r}");
         }
 
         // Closed, the box draws the small chevron (MenuBox), as every other dropdown does.
@@ -449,7 +450,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
             foreach (var r in new[] { fresh, open })
             {
                 r.X.ShouldBeGreaterThanOrEqualTo(0f);
-                (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, "a top bar control lies inside the window");
+                (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"a top bar control lies inside the window: {r}");
             }
 
             // Every text the screen drew shorter than it is carries its whole text on hover (the viewer's own strips are its own).

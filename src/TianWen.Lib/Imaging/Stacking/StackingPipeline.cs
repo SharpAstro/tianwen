@@ -243,6 +243,18 @@ public sealed class StackingPipeline(
     }
 
     /// <summary>
+    /// A strategy's ticks as the run's <see cref="StackingPhase.Integrating"/> ticks, passed on INLINE, on the strategy's thread, as it
+    /// reports them. Not <see cref="Progress{T}"/>: that posts each tick to the thread pool, which the integration's own parallel
+    /// loops hold, so the ticks ran late or after the run, and the strip stood on the last registration line through the whole
+    /// integration (31.2 s for 135 lights of 2048 px on DE1, StackPhaseTimingProbe). Null when nobody listens.
+    /// </summary>
+    internal static IProgress<IntegrationProgress>? IntegrationTicks(IProgress<StackingProgress>? progress, string slug)
+        => progress is null
+            ? null
+            : new SynchronousProgress<IntegrationProgress>(p => progress.Report(
+                new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
+
+    /// <summary>
     /// <paramref name="slug"/>, or when an earlier group already took it, the slug with the first free <c>_2</c>, <c>_3</c>...
     /// suffix: every group of a run writes under a name of its own.
     /// </summary>
@@ -387,13 +399,13 @@ public sealed class StackingPipeline(
         // -----------------------------------------------------------------
         progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, "", 0, 0));
         sw.Restart();
-        var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token), mastersDir, ct);
-        var darkMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Dark), (_, list, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token), mastersDir, ct);
+        var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token, loaded, combined), mastersDir, ct);
+        var darkMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Dark), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir, ct);
         // A dark-flat master is built exactly like a dark (median, pedestal retained); its job is
         // to be the flat's pedestal below. It deliberately keeps its bias in, so subtracting it
         // whole removes offset + the thermal signal the flat accumulated in one step (the DSS
         // model reaches the same flat algebraically via bias-subtracted stages).
-        var darkFlatMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.DarkFlat), (_, list, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token), mastersDir, ct);
+        var darkFlatMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.DarkFlat), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir, ct);
 
         // Flats are built AFTER bias + dark-flats so each can have its own pedestal removed before
         // it is normalised (a raw flat is offset + signal, and normalising that divides the offset
@@ -417,7 +429,7 @@ public sealed class StackingPipeline(
             .ToList();
         var flatMasters = await BuildMastersAsync(
             flatFrames,
-            async (flatKey, list, token) =>
+            async (flatKey, list, loaded, combined, token) =>
             {
                 // Matched against the FLAT's own key, not a light's: the offset being removed is
                 // the one this flat was recorded with. One candidate pool of biases, dark-flats
@@ -436,7 +448,7 @@ public sealed class StackingPipeline(
                 var (pedestal, pedestalKey) = MatchMaster(
                     candidates, flatKey, MasterMatchKind.FlatPedestal, list[0].Meta.ExposureStartTime);
                 logger.LogInformation("  flat pedestal: {Pedestal}", pedestalKey?.Slug() ?? "NONE");
-                return await MasterFrameBuilder.BuildFlatMasterAsync(list, pedestal, logger, token);
+                return await MasterFrameBuilder.BuildFlatMasterAsync(list, pedestal, logger, token, loaded, combined);
             },
             mastersDir, ct, pathSuffix: (biasMasters.Count > 0, darkFlatMasters.Count > 0 || pedestalDarkMasters.Count > 0) switch
             {
@@ -851,6 +863,9 @@ public sealed class StackingPipeline(
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
         var colourFromManifest = 0;
+        // The measure pass is the long one (load, calibrate, find the stars, one light after another) and used to say nothing until
+        // it ended, which left a status at the share of the phase before it for minutes.
+        progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count));
         foreach (var lf in lightList)
         {
             ct.ThrowIfCancellationRequested();
@@ -968,6 +983,10 @@ public sealed class StackingPipeline(
             // re-calibrating and re-detecting every frame this loop just measured. Centroids only,
             // tens of KB per frame -- the registrar retains them for whole 300-sub sessions.
             frameCandidates.Add((lf, metrics, FrameRegistration.ReferenceScore(metrics), stars));
+            progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, frameCandidates.Count, lightList.Count)
+            {
+                Item = $"{Path.GetFileName(lf.Path)}: calibrated, {stars.Count} stars, HFD {metrics.MedianHfd:0.0}",
+            });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
         if (colourFromManifest > 0)
@@ -1317,10 +1336,22 @@ public sealed class StackingPipeline(
                     starSolution, cometDrift, CometCompose.DriftHours(candidate.Frame.Meta, reference.Meta));
             }
 
-            if (transform is null) { skipCount++; continue; }
+            if (transform is null)
+            {
+                skipCount++;
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count)
+                {
+                    Item = $"{name}: left out, {candidate.Stars.Count} stars did not match the reference",
+                });
+                continue;
+            }
 
             matched.Add((candidate.Frame, null, transform.Value, starOnly ?? transform.Value, frameMetrics));
-            progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count));
+            progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count)
+            {
+                Item = $"{name}: registered, {candidate.Stars.Count} stars, shift {transform.Value.M31:+0.0;-0.0} {transform.Value.M32:+0.0;-0.0} px, "
+                    + $"rotation {MathF.Atan2(transform.Value.M12, transform.Value.M11) * 180f / MathF.PI:0.00} deg",
+            });
         }
         // One census, reused by the summary line here and the collapse warning below -- two
         // renderings of the same numbers is how one of them ends up stale (the registrar learned
@@ -1399,6 +1430,10 @@ public sealed class StackingPipeline(
                         logger.LogInformation(
                             "  [quality] reject {Name} reason={Reason} hfd={Hfd:F2} ecc={Ecc:F3} stars={Stars}",
                             rejName, reason, m.MedianHfd, m.MedianEllipticity, m.StarCount);
+                        progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+                        {
+                            Item = $"{rejName}: left out for quality ({reason}), HFD {m.MedianHfd:0.00} px, ellipticity {m.MedianEllipticity:0.000}, {m.StarCount} stars",
+                        });
                         // The manifest must say REJECTED rather than matched, or the other layer
                         // silently includes a frame this one threw away and the two differ in depth.
                         for (var f = 0; f < manifestFates.Count; f++)
@@ -1441,6 +1476,10 @@ public sealed class StackingPipeline(
                     continue;
                 }
                 logger.LogInformation("  [cloud] reject {Name}: {Why}", Path.GetFileNameWithoutExtension(m.Light.Path), CloudRejection.InWords(verdict));
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+                {
+                    Item = $"{Path.GetFileNameWithoutExtension(m.Light.Path)}: left out for cloud or twilight, {CloudRejection.InWords(verdict)}",
+                });
                 for (var f = 0; f < manifestFates.Count; f++)
                 {
                     if (ReferenceEquals(manifestFates[f].Frame, m.Light))
@@ -1453,6 +1492,16 @@ public sealed class StackingPipeline(
             logger.LogInformation("  [cloud] {Rejected} of {Total} matched frames left out for cloud or twilight", matched.Count - kept.Count, matched.Count);
             leftOutForCloud = matched.Count - kept.Count;
             matched = kept;
+        }
+
+        // What goes into the stack, one line each: the integration weighs every kept frame alike (its rejection is per pixel, and says
+        // so in its own strip lines), so a kept frame is "stacked" at weight 1 and a frame left out was said above, with its cause.
+        foreach (var kept in matched)
+        {
+            progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+            {
+                Item = $"{Path.GetFileNameWithoutExtension(kept.Light.Path)}: stacked, weight 1, HFD {kept.Metrics.MedianHfd:0.00} px, {kept.Metrics.StarCount} stars",
+            });
         }
 
         if (matched.Count < 2 && CloudRejection.EmptiedGroupReason(matched.Count + leftOutForCloud, leftOutForCloud) is { } cloudReason)
@@ -2001,10 +2050,7 @@ public sealed class StackingPipeline(
             }
 
             // Forward strategy progress into the StackingProgress channel.
-            var integrationProgress = progress is null
-                ? null
-                : new Progress<IntegrationProgress>(p => progress.Report(
-                    new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
+            var integrationProgress = IntegrationTicks(progress, slug);
 
             // Drizzle dispatch: BayerDrizzle (streaming, full-canvas accumulator)
             // and TilePipelinedDrizzle (strip-pipelined accumulator) both run
@@ -2774,13 +2820,15 @@ public sealed class StackingPipeline(
     /// stack registers (#2489).
     /// </summary>
     internal static async Task<FrameScan> ScanFramesAsync(string dataRoot, string? outputDir, bool includeIntegrations,
-        bool includeSuspectedCloud, ImmutableArray<FrameReassignment> reassigned, CancellationToken ct)
+        bool includeSuspectedCloud, ImmutableArray<FrameReassignment> reassigned, CancellationToken ct,
+        IProgress<Workbench.CaptureReadProgress>? progress = null)
     {
         // The project's own folder is never a frame of the capture it belongs to, whatever the output folder is (#2553).
         var source = new FitsFolderFrameSource(dataRoot, recursive: true)
         {
             IncludeSuspectedCloud = includeSuspectedCloud,
             ExcludedFolder = Path.Combine(dataRoot, WorkdirName),
+            Progress = progress is null ? null : (read, total) => progress.Report(new Workbench.CaptureReadProgress(read, total)),
         };
         var kinds = FrameReassignment.LookupOf(reassigned);
         var allFrames = new List<FrameInfo>();
@@ -2881,7 +2929,7 @@ public sealed class StackingPipeline(
     /// </summary>
     internal async Task<List<(MasterGroupKey Key, Image Master)>> BuildMastersAsync(
         List<FrameInfo>? frames,
-        Func<MasterGroupKey, IReadOnlyList<FrameInfo>, CancellationToken, Task<Image>> builder,
+        Func<MasterGroupKey, IReadOnlyList<FrameInfo>, IProgress<int>, IProgress<(int Done, int Total)>, CancellationToken, Task<Image>> builder,
         string mastersDir,
         CancellationToken ct,
         string pathSuffix = "")
@@ -2930,13 +2978,33 @@ public sealed class StackingPipeline(
                 {
                     masters.Add((key, cached));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
+                    progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+                    {
+                        Item = $"kept {Path.GetFileName(masterPath)} ({list.Count} frames, already built)",
+                    });
                     continue;
                 }
                 logger.LogInformation("  {File} was built from other frames than this set's {Count}, rebuilding",
                     Path.GetFileName(masterPath), list.Count);
             }
 
-            var master = await builder(key, list, ct);
+            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
+            var buildStart = Stopwatch.GetTimestamp();
+            // Each frame read is a tick of its own (done of the set's total), so a master of a hundred frames never stands still.
+            var slug = key.Slug();
+            var readFile = Path.GetFileName(masterPath);
+            var reads = new SynchronousProgress<int>(done => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, done, list.Count)
+            {
+                Item = $"{readFile}: read frame {done} of {list.Count}",
+            }));
+            // And so is each strip of the combine that follows the reads: the median of 200 bias frames of 2048 px stood 5.2 s
+            // on the last read's line on DE1 (StackPhaseTimingProbe).
+            var combines = new SynchronousProgress<(int Done, int Total)>(strip => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, strip.Done, strip.Total)
+            {
+                Unit = "strip",
+                Item = $"{readFile}: combined strip {strip.Done} of {strip.Total}",
+            }));
+            var master = await builder(key, list, reads, combines, ct);
             masters.Add((key, master));
             // Shared provenance cards (SWCREATE + DATE-BEG/DATE-END): this write had the same
             // defect the dataset cache had -- the master inherited its subs' SWCREATE and
@@ -2947,6 +3015,10 @@ public sealed class StackingPipeline(
             master.WriteToFitsFile(masterPath, null, headers);
             logger.LogInformation("  built {File} ({Count} input frames, {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}, {Range})",
                 Path.GetFileName(masterPath), list.Count, set.Start, set.End, TemperatureClusters.DescribeRange(list));
+            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+            {
+                Item = $"built {Path.GetFileName(masterPath)} from {list.Count} frames in {Stopwatch.GetElapsedTime(buildStart).TotalSeconds:0.#} s",
+            });
         }
         return masters;
     }

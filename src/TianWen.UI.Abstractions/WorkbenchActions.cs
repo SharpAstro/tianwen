@@ -18,7 +18,7 @@ namespace TianWen.UI.Abstractions;
 /// <param name="State">The runner's state for the step.</param>
 /// <param name="Words">The state in words (<see cref="StepStates.Words"/>).</param>
 /// <param name="Mark">The state's mark: a tick for a step that is kept.</param>
-/// <param name="Changed">True when the project recorded another key for the step since a run last made it.</param>
+/// <param name="Changed">True when the project recorded another key for the step since a run last ran it.</param>
 /// <param name="Message">Why the step was refused or blocked; null otherwise.</param>
 public sealed record WorkbenchStepItem(int Index, string Title, StepState State, string Words, string Mark, bool Changed, string? Message)
 {
@@ -30,10 +30,13 @@ public sealed record WorkbenchStepItem(int Index, string Title, StepState State,
         + (Changed ? ". Changed since the last run." : string.Empty);
 
     /// <summary>
-    /// The state as the mockup words it, one line the panel shows beside the mark: <c>Made, still valid</c>, <c>Stale: Deblur was made again,
-    /// so this runs again</c>, <c>Not made yet</c>, <c>Refused: why</c>. The runner's message is folded in, so it is said once.
+    /// The state as the mockup words it, one line the panel shows beside the mark: <c>Up to date</c>, <c>Stale: Deblur ran again,
+    /// so this runs again</c>, <c>Not run yet</c>, <c>Running</c>, <c>Refused: why</c>. The runner's message is folded in, so it is said once.
     /// </summary>
     public string StateLine { get; init; } = string.Empty;
+
+    /// <summary>True while a run is working on this step: the tree row and the panel show it running, whatever the last answer said.</summary>
+    public bool Running { get; init; }
 }
 
 /// <summary>One setting shown in a step's panel.</summary>
@@ -140,7 +143,10 @@ public sealed partial class WorkbenchActions(
         state.IsReading = true;
         state.NeedsRedraw = true;
         var mine = Interlocked.Increment(ref state.ReadNumber);
-        tracker.RunExclusive<WorkbenchView>(StatusSlot, ct => ReadViewAsync(runner, ProjectFolder(folder), image, ct),
+        var projectFolder = ProjectFolder(folder);
+        // From now until the answer the screen names the project and says what it does; it never falls back to "no project is open".
+        state.BeginOpening(new WorkbenchOpening(mine, projectFolder, WorkbenchOpening.NameOf(projectFolder), null, null));
+        tracker.RunExclusive<WorkbenchView>(StatusSlot, ct => ReadViewAsync(runner, projectFolder, image, state, mine, ct),
             appToken, logger, description,
             // A failed read yields no result for TryCollect, so the refused view is handed to the frame, which adopts it and ends
             // IsReading, unless a newer read has begun by then (its number is newer; its answer, or its own failure, then speaks).
@@ -148,7 +154,10 @@ public sealed partial class WorkbenchActions(
             {
                 if (Volatile.Read(ref state.ReadNumber) == mine)
                 {
-                    state.View = new WorkbenchView(folder, null, [], null, null, $"The project could not be read: {ex.Message}");
+                    // The refusal names the project, so a failed open is never an empty screen with a bare message.
+                    state.View = new WorkbenchView(folder, null, [], null, null,
+                        $"{WorkbenchOpening.NameOf(projectFolder)} could not be opened: {ex.Message}");
+                    state.EndOpening(mine);
                     state.IsReading = false;
                     state.NeedsRedraw = true;
                 }
@@ -183,7 +192,7 @@ public sealed partial class WorkbenchActions(
     /// </summary>
     public bool OpenProject(string folder, string? image = null)
     {
-        // A press of Process this master is laying out its chain: a choice made meanwhile would be landed on by the chain's own open.
+        // A press of Process this master is laying out its chain: a choice taken meanwhile would be landed on by the chain's own open.
         if (ChoiceWaits is not null)
         {
             state.NeedsRedraw = true;
@@ -362,7 +371,7 @@ public sealed partial class WorkbenchActions(
         }, appToken, logger, "Make a workbench project from a capture folder",
             onError: ex =>
             {
-                state.NewProjectRefusal = $"No project was made: {ex.Message}";
+                state.NewProjectRefusal = $"No project was created: {ex.Message}";
                 state.NeedsRedraw = true;
             });
     }
@@ -488,6 +497,12 @@ public sealed partial class WorkbenchActions(
         // The steps and the index come from one read of the view and the selection (TrySelected), so they agree.
         var hasStep = TrySelected(out _, out var image, out var selected);
         // A read in flight is another answer on its way (the view on show is the old one): a run then would start on the wrong image.
+        if (Opening is { } opening)
+        {
+            // Say why, in the button's own hover: nothing runs on a step whose state is still being worked out.
+            return new WorkbenchRunOffer($"Cannot run yet: {opening.Words}. A step can run when the answer is in", false, selected);
+        }
+
         if (_jobs.IsRunning || state.IsReading || !hasStep)
         {
             return new WorkbenchRunOffer("Run to here", false, selected);
@@ -516,7 +531,7 @@ public sealed partial class WorkbenchActions(
         if (first.Length == 0 && !ownRun)
         {
             return new WorkbenchRunOffer(step.State is StepState.Derived
-                ? "Nothing to run: a derived step is made from its input when the step after it asks"
+                ? "Nothing to run: a derived step is computed from its input when the step after it asks"
                 : "Nothing to run: this step is kept", false, selected);
         }
 
@@ -528,6 +543,11 @@ public sealed partial class WorkbenchActions(
     public WorkbenchRunOffer RunOnOffer()
     {
         var steps = Steps();
+        if (Opening is not null)
+        {
+            return new WorkbenchRunOffer("Cannot run yet: the project is being opened", false, -1);
+        }
+
         if (_jobs.IsRunning || state.IsReading || steps.IsEmpty)
         {
             return new WorkbenchRunOffer(state.RunOn ? "Run on" : "Run next step", false, -1);
@@ -614,6 +634,7 @@ public sealed partial class WorkbenchActions(
 
         var previous = state.View;
         state.View = view;
+        state.EndOpening(Volatile.Read(ref state.ReadNumber));
         state.IsReading = false;
         state.NeedsRedraw = true;
         state.Plan = null;
@@ -702,7 +723,7 @@ public sealed partial class WorkbenchActions(
     /// <summary>
     /// Which pictures the selected step can show beside the original, and in words why not where it cannot. A picture is a file of
     /// the step's own that the viewer can draw: a derived step, a step that writes no pixels (its stored output is a header-only
-    /// finding), one whose results are named by its run, and one not made yet have none.
+    /// finding), one whose results are named by its run, and one not run yet have none.
     /// </summary>
     public WorkbenchViewOffer ViewOffer()
     {
@@ -759,7 +780,7 @@ public sealed partial class WorkbenchActions(
         }
         else if (step.State is StepState.Derived)
         {
-            why = $"Step {number} is derived: it is made from its input when the step after it asks, and has no file of its own.";
+            why = $"Step {number} is derived: it is computed from its input when the step after it asks, and has no file of its own.";
         }
         else if (catalog.TryGet(step.Operation, out var operation) && operation is IFindingOperation)
         {
@@ -772,8 +793,8 @@ public sealed partial class WorkbenchActions(
         else if (step.Output is not { Length: > 0 } output || !IsThere(output))
         {
             why = step.State is StepState.Refused or StepState.Blocked
-                ? $"Step {number} made nothing: it is {step.Words}."
-                : $"Step {number} has not been made yet.";
+                ? $"Step {number} wrote nothing: it is {step.Words}."
+                : $"Step {number} has not run yet.";
         }
         else
         {
@@ -787,15 +808,23 @@ public sealed partial class WorkbenchActions(
     private bool IsThere(string output)
         => state.View?.Existing.Contains(output) == true || state.Plan?.Existing.Contains(output) == true;
 
-    /// <summary>The picture shown: the one chosen, or the original where the selected step cannot offer it.</summary>
+    /// <summary>
+    /// What the canvas shows: the view the person chose where the selected step can offer it, else the step's Output once it has an image
+    /// and its Log until then (so the view switches to Output when the image arrives, unless the person chose one). With no step selected
+    /// the image's original, as before.
+    /// </summary>
     public WorkbenchViewKind EffectiveView()
     {
         var offer = ViewOffer();
+        var hasStep = state.SelectedFrames is null && SelectedStepTitle is not null;
         return state.ChosenView switch
         {
-            WorkbenchViewKind.Result when offer.ResultFile is not null => WorkbenchViewKind.Result,
+            WorkbenchViewKind.Log => WorkbenchViewKind.Log,
+            WorkbenchViewKind.Files when hasStep => WorkbenchViewKind.Files,
+            WorkbenchViewKind.Original => WorkbenchViewKind.Original,
             WorkbenchViewKind.Comparison when offer.ResultFile is not null && offer.InputFile is not null => WorkbenchViewKind.Comparison,
-            _ => WorkbenchViewKind.Original,
+            _ when offer.ResultFile is not null => WorkbenchViewKind.Result,
+            _ => hasStep ? WorkbenchViewKind.Log : WorkbenchViewKind.Original,
         };
     }
 
@@ -818,6 +847,8 @@ public sealed partial class WorkbenchActions(
         {
             WorkbenchViewKind.Result => new WorkbenchShown(WorkbenchViewKind.Result, null, offer.ResultFile),
             WorkbenchViewKind.Comparison => new WorkbenchShown(WorkbenchViewKind.Comparison, offer.InputFile, offer.ResultFile),
+            // The log and the files are lists drawn by the screen: the viewer is asked for nothing.
+            WorkbenchViewKind.Log or WorkbenchViewKind.Files => new WorkbenchShown(WorkbenchViewKind.Result, null, null),
             // Input: the step's own input where it has a picture, else the image's original.
             _ => new WorkbenchShown(WorkbenchViewKind.Original, null, offer.InputFile ?? state.OriginalFile),
         };
@@ -843,11 +874,20 @@ public sealed partial class WorkbenchActions(
                 var before = StepAnswer(image.Steps[i]);
                 if (before.ChangedSinceLastRun || before.State is StepState.WillRun)
                 {
-                    // "was made again" only for a step that has run; one still waiting to run "will be made again".
-                    madeAgain = before.State is StepState.WillRun ? $"{TitleOf(before)} will be made again" : $"{TitleOf(before)} was made again";
+                    // "ran again" only for a step that has run; one still waiting to run "will run again".
+                    madeAgain = before.State is StepState.WillRun ? $"{TitleOf(before)} will run again" : $"{TitleOf(before)} ran again";
                     break;
                 }
             }
+        }
+
+        if (image is not null && IsRunningStep(image.Name, step.Index))
+        {
+            return new WorkbenchStepItem(step.Index, title, step.State, StepWording.Running, StepWording.RunningMark, step.ChangedSinceLastRun, null)
+            {
+                StateLine = Jobs.State.Detail is { } detail ? $"{StepWording.RunningLine}: {detail.Words}" : StepWording.RunningLine,
+                Running = true,
+            };
         }
 
         return new WorkbenchStepItem(step.Index, title, step.State, step.Words, TreeMarkFor(step.State, step.ChangedSinceLastRun), step.ChangedSinceLastRun, step.Message)
@@ -864,16 +904,16 @@ public sealed partial class WorkbenchActions(
         var said = step.Message is { Length: > 0 } message ? message.TrimEnd('.') : null;
         return step.State switch
         {
-            StepState.Kept or StepState.Ran => "Made, still valid",
+            StepState.Kept or StepState.Ran => StepWording.UpToDateLine,
             StepState.WillRun when step.ChangedSinceLastRun => madeAgain is null
-                ? "Stale: its settings changed since it was made, so this runs again"
+                ? "Stale: its settings changed since it last ran, so this runs again"
                 : $"Stale: {madeAgain}, so this runs again",
-            StepState.WillRun => "Not made yet",
+            StepState.WillRun => StepWording.NotRunYetLine,
             StepState.Refused => said is null ? "Refused" : $"Refused: {said}",
             StepState.Blocked => said is null ? "Blocked by a step before it" : $"Blocked: {said}",
             StepState.Off => "Switched off; the steps after it take its input. Switch it on to use it",
-            StepState.Derived => "Derived: made from its input when the step after it asks",
-            StepState.NotNeeded => "Not made, and not needed",
+            StepState.Derived => "Derived: computed from its input when the step after it asks",
+            StepState.NotNeeded => "Not run, and not needed",
             _ => step.Words,
         };
     }
@@ -901,13 +941,17 @@ public sealed partial class WorkbenchActions(
         return items.MoveToImmutable();
     }
 
-    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string folder, string? image, CancellationToken ct)
+    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string folder, string? image, WorkbenchState state, int number,
+        CancellationToken ct)
     {
         var read = await WorkbenchProjectFile.ReadAsync(folder, ct);
         if (read.Project is not { } project)
         {
-            return new WorkbenchView(folder, null, [], null, null, read.Refusal ?? "The project could not be read.");
+            return new WorkbenchView(folder, null, [], null, null, $"{WorkbenchOpening.NameOf(folder)} could not be opened: {read.Refusal ?? "the project could not be read."}");
         }
+
+        // The steps are known without the runner: the screen lists them at once, marked as being worked out.
+        state.UpdateOpening(number, opening => opening with { Project = project });
 
         var names = project.Images.Select(static i => i.Name).ToImmutableArray();
         var name = image is not null && names.Contains(image) ? image : names.FirstOrDefault();
@@ -917,7 +961,11 @@ public sealed partial class WorkbenchActions(
         }
 
         // Every image is asked at once (the runner plans them all anyway), so the tree marks the steps of the images not on show too.
-        var report = await runner.StatusAsync(folder, (string?)null, ct);
+        // The runner owns the count of the fingerprint read; the screen only draws what it is told (a superseded read's word is dropped).
+        var report = await runner.StatusAsync(folder, new WorkbenchRunOptions
+        {
+            DigestProgress = new TianWen.Lib.SynchronousProgress<FrameDigestProgress>(p => state.UpdateOpening(number, opening => opening with { Digest = p })),
+        }, ct);
         var imageReport = report.Images.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.Ordinal));
         return new WorkbenchView(folder, project, names, name, imageReport, report.Refusal ?? imageReport?.Refusal)
         {

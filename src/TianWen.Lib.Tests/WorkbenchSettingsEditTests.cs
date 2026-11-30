@@ -394,7 +394,7 @@ internal sealed class KnobOperation : Operation<KnobSettings>
     public const string Id = "knob";
 
     public override OperationDescription Description { get; } = new(
-        Id, Version: 1, Title: "Knob", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 1, Title: "Adjust levels", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [],
         Settings: [new OperationSetting("flag", "Does the flag thing.")])
     {
         Summary = "Copies the image, with every kind of setting to try.",

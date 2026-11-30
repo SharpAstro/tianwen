@@ -281,6 +281,10 @@ internal sealed class StackSubCommand(
         {
             Description = "Do not place red and blue on green per frame. By default each frame's red and blue centroid offsets from green are measured on its stars and taken out before integration (the debayered paths warp each colour plane by its own shift, the Bayer drizzle deposits each photosite colour by its own), so dispersion that changes with altitude does not fringe the stars. A frame with too few stars aligns with zero offsets and is counted in the log.",
         };
+        var verboseOpt = new Option<bool>("--verbose")
+        {
+            Description = "Say one line for each frame as well as one for each stage: a calibration master built, a light calibrated, a light registered (its stars, shift and rotation, or why it was left out), a strip integrated. By default the run says one line a stage, with its counts and its time. The same two levels the processing app's log offers as Normal and Detailed.",
+        };
         var includeMaybeCloudOpt = new Option<bool>("--include-maybe-cloud")
         {
             Description = "Keep frames named MAYBE_CLOUD_ (the session suspects cloud, #1977) as inputs. Default behaviour is to leave them out, and to say how many. Confirm one as cloud in the viewer to rename it BAD_CLOUD_, or keep it to take the prefix off.",
@@ -369,7 +373,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -666,9 +670,22 @@ internal sealed class StackSubCommand(
             // limit Integrating ticks to one line per ~5% strategy progress
             // to avoid flooding the terminal on tile-pipelined strategies
             // that report per-strip.
-            var lastIntegrationPct = -1;
-            var progress = new Progress<StackingProgress>(p =>
+            // Told INLINE, on the pipeline's own threads, never through Progress<T>: that posts each tick to the thread pool,
+            // which the integration's parallel loops hold, so the integrate lines came late, after the integration they
+            // describe (the cause StackingPipeline.IntegrationTicks names). Ticks can therefore come from several threads at
+            // once, so the 5% step is taken by compare-and-swap. The integration has stages of its own (loading the frames,
+            // measuring them, combining the strips), each counted from its start, so the step is kept per stage: the
+            // stage times 1000 plus its percent, -1 before the first.
+            var lastIntegration = -1;
+            var verbose = parseResult.GetValue(verboseOpt);
+            var progress = new TianWen.Lib.SynchronousProgress<StackingProgress>(p =>
             {
+                // --verbose: what each item did, worded once (the processing app's Detailed log level).
+                if (verbose && StackProgressWords.ItemLine(p) is { Length: > 0 } item)
+                {
+                    consoleHost.WriteScrollable($"[stack]   {item}");
+                }
+
                 switch (p.Phase)
                 {
                     case StackingPhase.Scanning when p.Scan is { } s:
@@ -683,23 +700,33 @@ internal sealed class StackSubCommand(
                     case StackingPhase.Scanning:
                         consoleHost.WriteScrollable("[stack] scanning...");
                         break;
-                    case StackingPhase.BuildingMasters:
-                        consoleHost.WriteScrollable("[stack] building calibration masters...");
+                    case StackingPhase.BuildingMasters when p.TotalItems == 0:
+                        consoleHost.WriteScrollable($"[stack] {StackProgressWords.StartLine(p.Phase, p.GroupSlug, 0)}...");
                         break;
-                    case StackingPhase.Registering when p.TotalItems > 0:
-                        consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: register {p.CompletedItems}/{p.TotalItems}");
+                    case StackingPhase.BuildingMasters or StackingPhase.Measuring or StackingPhase.Registering
+                        when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
+                        // A stage line: where the pass starts and where it ends (every frame with --verbose), in the words the
+                        // processing app's strip uses, worded once by StackProgressWords.
+                        if (StackProgressWords.Of(p) is { } words)
+                        {
+                            consoleHost.WriteScrollable($"[stack] {(p.GroupSlug.Length > 0 ? p.GroupSlug + ": " : string.Empty)}{words.Words}");
+                        }
                         break;
                     case StackingPhase.Integrating when p.Integration is { } integ && integ.TotalItems > 0:
                         var pct = (int)(100.0 * integ.CompletedItems / integ.TotalItems);
-                        if (pct >= lastIntegrationPct + 5 || pct == 100)
+                        var stage = (int)integ.Phase;
+                        var said = Volatile.Read(ref lastIntegration);
+                        var saidPct = said >= 0 && said / 1000 == stage ? said % 1000 : -1;
+                        if ((saidPct < 0 || pct >= saidPct + 5 || (pct == 100 && saidPct != 100))
+                            && Interlocked.CompareExchange(ref lastIntegration, (stage * 1000) + pct, said) == said
+                            && StackProgressWords.Of(p) is { } integrating)
                         {
-                            lastIntegrationPct = pct;
-                            consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: integrate {integ.CompletedItems}/{integ.TotalItems} ({pct}%)");
+                            consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: {integrating.Words} ({pct}%)");
                         }
                         break;
                     case StackingPhase.PostProcessing:
                         consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: plate-solve + write");
-                        lastIntegrationPct = -1; // reset for the next group
+                        Interlocked.Exchange(ref lastIntegration, -1); // reset for the next group
                         break;
                 }
             });
