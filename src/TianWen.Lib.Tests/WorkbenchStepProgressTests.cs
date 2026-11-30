@@ -363,7 +363,9 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
                 row.Words.ShouldBe(StepWording.Running);
                 row.Runs.ShouldBeFalse("a running step offers no play button");
                 e2e.Actions.Panel()!.Step.StateLine.ShouldStartWith(StepWording.RunningLine);
-                e2e.ScreenText().ShouldNotContain(StepWording.NotRunYetLine);
+                // The legend names "not run yet" on every screen, so the step's own words are the check: its row and its state line.
+                row.Words.ShouldNotBe(StepWording.NotRunYet);
+                e2e.Actions.Panel()!.Step.StateLine.ShouldNotBe(StepWording.NotRunYetLine);
                 e2e.ScreenText().ShouldContain("up to date");
                 e2e.ScreenText().ShouldNotContain("made", Case.Insensitive);
                 Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
