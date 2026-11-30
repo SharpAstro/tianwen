@@ -19,7 +19,7 @@ using TianWen.Lib.Logging;
 // the pipe breaks and our serve loop ends -- we exit on our own (the job object is the hard backstop).
 
 // Stderr is UTF-8 without a BOM: the parent (AscomHostProcess) decodes it as UTF-8, whatever the console code page is.
-Console.ErrorEncoding = new System.Text.UTF8Encoding(false);
+Console.SetError(new System.IO.StreamWriter(Console.OpenStandardError(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
 
 if (args.Length < 1 || string.IsNullOrWhiteSpace(args[0]))
 {
