@@ -201,6 +201,17 @@ of its own, so nothing is reserved for it and nothing moves when it comes.
   default) takes the run to the end of the list and stops at a step that is refused or blocked, selecting it; off, a run
   makes only the next step that is not kept and stops with it selected. Neither has a button now (see the panel above).
 
+## Where the app's steps run
+
+`tianwen-edit` lists `TianWen.Cli` as `ExeBesideThis` (`src/ExeBeside.targets`), so `tianwen` lands beside it in a checkout and in a
+publish, and at start `Program.cs` asks `WorkbenchExecutionChoice.Choose` once: the contained worker where `tianwen` is beside the
+app, with a budget of half the RAM measured then, else in this process (the reason goes to the log). The result is set on
+`WorkbenchActions.Jobs.Execution`, which every run passes to the runner, so the UI thread never waits on a step and the app stays
+responsive while a stack uses the machine. How the worker is held, NDJSON, Stop, refusals and the GPU are in
+[workbench-operations.md](workbench-operations.md#where-a-step-runs); the web host never starts processes and stays in process.
+The measurement of frame times and input latency in-process against worker on a real 100+ light folder is the controller's, off
+SE1; none is recorded yet.
+
 ## Jobs and cancel
 
 ### Progress in words and the two log levels (#2576)
