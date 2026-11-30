@@ -1,8 +1,9 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
 **Status, 2026-11-30: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
-the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), R6 is registered and not yet
-trained (R5b's recipe with a third of the rows shown as a mono frame is run), and NO model ships. Read the
+the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), R6 is registered and its two
+seeds were launched that day (R5b's recipe with a third of the rows shown as a mono frame is run), and NO model
+ships. Read the
 corrections of 2026-11-30 (at the end of this status and in section 6) with every mono figure of the review.**
 `image remove-stars --model` runs weights a caller names, none are in `src/TianWen.AI.Imaging/models/`, and
 RC-Astro stays the registered `IStarRemover`. What did reach the product is the chain round our models:
@@ -156,6 +157,15 @@ alone:** R5b's recipe with one change, a third of each batch's rows shown as a m
 aimed at the Lagoon's guard, and a seed's take without colour is read from its weights before any plate. It is not
 expected to clear the planted stars. The arm that draws the bright cores more often is not registered, and R4n
 stays prepared and held.
+**The planted stars, one star at a time (2026-11-30, "The planted stars, read one star at a time" in section
+6).** A remover takes most planted stars nearly whole or leaves them, and the light at which it takes half of
+them orders the planted row (rank correlation 0.98 over 27 of our models). On dark sky all 27, of 17 recipes,
+take half only from 15.2 to 20.5 times the spot's own noise, where StarXTerminator takes three quarters at 10 to
+14; the row's bar of 45 % asks for about 14.4 on nebula, under every one of them. The ten nets' teaching did
+not move that point, the wider net did on nebula only, and eight views gain about two points. The ten nets
+combined, on two masters of the Lagoon they were not fitted to, leave 25.9 and 9.9 % of the planted stars where
+the judge leaves 13.7 and 3.8, so their lead on the scorecard was a fit to it. The draft of the arm that draws
+the bright cores more often is withdrawn as it stood.
 The status of 2026-11-11 and the one of 2026-10-03 below are kept as the record.
 
 **Status, 2026-11-11: rounds 1 to 3 run (R2a to R3s, section 6), and NO model ships.** R2p was chosen on
@@ -13276,6 +13286,142 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       55 of the main cache's 4,520 training cells, a third of whose draws are marked; and every R5 seed
       takes 30 Doradus's core more than its teacher on a colour master, which a mono lesson does not touch.
   - **What follows it is the owner's. Nothing is adopted;** adoption is the owner's.
+- **The planted stars, read one star at a time: each remover has a light at which it takes half of them, the row
+  follows that light, and the bar asks for one under where any of 27 models of ours stands, on dark sky as well
+  (2026-11-30, the two reads R6's registration names under "The owner's go"; weights, plates and caches that
+  exist: no training, no arm). On dark sky the 27 take half of the stars only from 15.2 to 20.5 times the spot's
+  own noise, whatever the recipe, where StarXTerminator takes three quarters of them at 10 to 14. On the Lagoon's
+  nebula the row's bar of 45 % asks for about 14.4. The ten nets' teaching did not move a net's half point; the
+  wider net did, on nebula only. Eight views gain about two points. And the ten nets combined, on two masters of
+  the Lagoon they were not fitted to, stand behind the judge (25.9 against 13.7 % left, 9.9 against 3.8).**
+  - **In plain words.** The planted test adds faint stars of known light to the Lagoon's master, on bright
+    nebula and on dark sky, and counts how many a remover leaves. This entry looks at each planted star by
+    itself. A remover takes most of them nearly whole or leaves them, so what a remover does can be said in one
+    number: how bright a star has to be, against the noise at its own spot, for the remover to take it half of
+    the time. That number orders the planted row. For every net read here it sits at about the same place on
+    dark sky, and the row's bar lies under that place. So the row is not held back by the nebula alone: our
+    nets stop at a brighter star than StarXTerminator does, everywhere, and on nebula the gap shows.
+  - **What was run** (`plant_cause.py` in `C:/temp/e2/h4/review`, scratch; it runs no model). The scorecard's
+    planted test as registered: three planted copies of the Sagittarius master, 280 plants on bright nebula and
+    280 on dark sky; the row is the 205 of each whose planted light is 20 to 150 sky sigma. Per plant,
+    `plant_read.py`'s own measure: the light a remover takes in a 2 px disc less its ring's median, over the
+    planted light's own, a plant counting as left when under half is taken. A plant's faintness here is its
+    planted disc light over the pixel noise at its own spot ("local sigma": 15 of it is a signal to noise of
+    about 4 in the 13-pixel disc). The light at which half are taken is a logistic fit in log light over all
+    280 plants of a kind. Read for the judge, for the ten-net combination (rebuilt from its members' plates on
+    file by `teacher_combine.py --off med`; it gives the registered 39.5 and 5.9), and for every model of ours
+    with plates of the planted masters on file: 27 sets of last-step weights of 17 recipes, R3s to R5b. Each
+    reproduces its registered row.
+
+    | remover | planted row, left on bright nebula | half taken at, on bright nebula | on dark sky |
+    |---|---|---|---|
+    | the ten nets combined | 39.5 % | 12.7 | 15.3 |
+    | StarXTerminator | 42.4 | 13.3 | 7.3 |
+    | R3s seed 1 | 46.8 | 15.2 | 17.9 |
+    | R3v seed 1 | 47.8 | 16.0 | 19.2 |
+    | R5b seed 0 | 53.2 | 17.8 | 15.4 |
+    | R4l seed 1 | 54.6 | 18.8 | 16.4 |
+    | R4l seed 0 | 57.1 | 20.6 | 17.1 |
+    | R5a seed 0 | 59.0 | 21.6 | 16.3 |
+    | R5b seed 1 | 61.5 | 22.1 | 18.5 |
+    | R4h seed 0 | 67.8 | 24.9 | 17.5 |
+    | R4h seed 1 | 70.7 | 27.1 | 18.6 |
+    | R5a seed 1 | 72.2 | 30.8 | 15.7 |
+    | all 27 of ours | 46.8 to 74.6 | 15.2 to 31.0 | 15.2 to 20.5 (median 17.5) |
+
+  - **What it shows.**
+    - **A plant is taken or left, seldom halved.** Of the row's 205 bright plants every remover of the table
+      takes 69 to 84 % either under a fifth or over four fifths (the judge 33 and 51 % in those two bins, R5b's
+      seed 0 41 and 39, R4h's seed 0 58 and 24).
+    - **The row follows the half point.** The table is sorted by the row, and the half point on nebula rises
+      down it without an exchange, from 12.7 at 39.5 % to 30.8 at 72.2 %; over the 27 the rank correlation of
+      the two is 0.98. Between the judge (13.3, 42.4 %) and R3s's seed 1 (15.2, 46.8 %) the bar of 45.0 % asks
+      for about 14.4.
+    - **On dark sky our nets stand at one place and the judge well under it.** The 27 take half of the dark-sky
+      plants from 15.2 to 20.5. The judge's fit gives 7.3, on four plants under 10, so the bins say it better:
+      at 10 to 14 the judge takes 74 % and ours 11 to 32 % (the ten single nets of the table and their
+      combination); at 14 to 20, 80 % against 31 to 57 %.
+    - **So the bar on nebula lies under the dark-sky half point of every one of the 27** (14.4 against 15.2 at
+      best). On nebula three stand a little under their own dark-sky point (the ten combined 12.7 against 15.3,
+      R3s's seed 1 15.2 against 17.9, R3v's seed 1 16.0 against 19.2); every other stands over its own, up to
+      twice (R5a's seed 1, 30.8 against 15.7).
+    - **What moved it and what did not.** The ten nets' teaching did not: R5a's seeds read 21.6 and 30.8 on
+      nebula against their parent R4h's 24.9 and 27.1 (means 26.2 and 26.0), R5b's 17.8 and 22.1 against R4l's
+      20.6 and 18.8 (19.95 and 19.7). The wider net did, on nebula: 26 to 20 on those means, with the dark-sky
+      point where it was. The faint-star extension did a little on dark sky: the eight models whose data draws
+      no star under the catalogue's 5 sigma (R3s, R3v, R3z, R4a, R4b) stand at 17.9 to 20.5 there, median 18.45,
+      and the nineteen whose data draws them from 3 sigma (R4c on) at 15.2 to 19.2, median 17.1. The two ranges
+      overlap. Seeds of one recipe stand far apart on nebula (R3s 24.2 and 15.2, R3v 21.6 and 16.0, R4k 29.4
+      and 19.3, R5a 21.6 and 30.8) and closer on dark sky (at most 3.1 apart, R5b's).
+    - **A third of the row is taken by neither the judge nor the ten.** Of the 205, both take 50 %, only the
+      judge 8, only the ten 11, neither 32. R5b's two seeds: both 36, only seed 0 11, only seed 1 3, neither
+      50. Of the 109 plants R5b's seed 0 leaves the judge takes 34 % and the ten 28.
+    - **At equal faintness the plants left sit on the fainter nebula.** Of the 101 bright plants at 10 to 28
+      local sigma, every remover takes more on the brighter half of the nebula (over 42.5 sky sigma) than on
+      the fainter: the judge 53 and 64 %, the ten 41 and 64, R4l's seeds 8 and 44, 14 and 44, R5b's 14 and 46,
+      12 and 27, R4h's 12 and 15, 8 and 10. The nebula's small structure splits them the same way.
+    - **Against the stretch's depth** (the plates of the entry "The Lagoon's guard across eighteen models"):
+      the dark-sky point does not move (15.4 to 20.5 at every depth for the four models read). On nebula R4h's
+      does not either (24.7 to 28.5); R5b's does, seed 0 from 11.6 at half depth through 17.8 and 24.0 to 26.4
+      at four times, seed 1 from 20.2 through 22.1 and 28.5 to 29.4. A softer stretch puts R5b back at its
+      parent line's level.
+  - **On the trainer's own tiles** (`C:/temp/e2/r6/train_threshold.py`, scratch; the drawn stars found in the
+    draw less its truth, the same disc measure, in the stored plane's noise; the take from the trainer's
+    forward pass). On the main cache's 240 held-out cells, dark ground, the drawn stars thin out under the
+    same place: 188 at 10 to 14, 1,515 at 14 to 20, 4,409 at 20 to 28 (a cell holds 27.5 under 15 and 212
+    over). The nets take 41, 57 and 82 % of them in those three bins (R4h's seed 0; R5b's seed 0 37, 55 and 81;
+    R3v's seed 1 32, 43 and 72). So on dark ground a net takes half of the stars about where the drawn stars
+    of its training data end, and that is where the scorecard's dark plants are half taken too. On the 55
+    training cells that hold a core, cells the nets were trained on: on ground of 0.3 to 0.45 the four sets of
+    weights read (R4h's seed 0, R5b's two, R3v's seed 1) take 31 to 37 % at 14 to 20, 52 to 55 at 20 to 28 and
+    71 to 72 at 28 to 40; on ground of 0.45 and over 12 to 16, 23 to 30, 39 to 45, and 56 to 62 at 40 to 60.
+    How well the stored plane states a draw's noise on that brightest ground is not checked here.
+  - **Eight views** (`heldout_teacher.py` in the same scratch folder, part A; the product's default is a
+    tile's eight flips and quarter turns averaged, the scorecard reads one). R5b's seeds on the scorecard's
+    master and its planted copies, each run's stretch read back from its log (the registered black point and
+    balance): planted stars left 49.8 and 60.0 % against 53.2 and 61.5 at one view (the mean 54.9 against
+    57.35), on dark sky 5.4 and 9.3 against 5.4 and 8.3, the Lagoon's broad light 3.59 and 3.05 against 3.62
+    and 3.09. A master takes 99 s at eight views. Views clear neither row.
+  - **The ten nets on masters they were not fitted to** (`heldout_teacher.py`, part B). The combination's
+    members and its rule were chosen on the three scoring masters. Its ten members were run as trained on two
+    other masters of the Lagoon, neither in a training list, and on their planted copies, and combined by the
+    registered rule; each run's stretch was read back from its log.
+
+    | planted stars left on bright nebula | StarXTerminator | the ten combined | R5b seed 0 / 1 | R4h seed 0 |
+    |---|---|---|---|---|
+    | the scorecard's master (fitted on) | 42.4 % | 39.5 | 53.2 / 61.5 | 67.8 |
+    | a mono camera's Lagoon, 2022-06-28 | 13.7 | 25.9 | 31.8 / 31.4 | 33.7 |
+    | one-shot colour, 2023-08-03, in colour | 3.8 | 9.9 | 9.9 / 7.7 | 17.0 |
+
+    On the mono camera's master the ten leave nearly twice the judge's share and stand 6 points ahead of R5b;
+    on the colour one they read as R5b's seed 0. Their broad light there is 6.58 and 6.21 (R4h's seed 0 6.74
+    and 6.09, R5b's seeds 7.20 and 7.33, 6.39 and 5.42; the judge 5.07 on the first, not run on the second).
+    So the scorecard's 39.5 %, ahead of the judge, was a fit to that master, and a remover of several nets is
+    no sure way to the judge's level on this row. That agrees with the half points: the ten combined stand at
+    15.3 on dark sky, among their members.
+  - **What it changes.**
+    - **The planted row's bar is a bar on how faint a star a net takes at all.** No arm so far was aimed at
+      that. R4j and R4k put more faint stars on bright ground in front of a net, and the cores drawn more
+      often would; what the row asks for is the half point itself lower, on dark sky as on nebula.
+    - **R6 is not expected to move it,** as its registration says.
+    - **The arm that draws the bright cores more often** was put to the owner as the one aimed at the planted
+      stars. On the cells that hold a core a net already leaves most of the faint drawn stars it trains on, so
+      drawing those cells more often shows more of a lesson it is not learning. That draft is withdrawn as it
+      stood; nothing replaces it here.
+    - **The small set of nets** loses its case on this row: fitted to the scoring master it led the judge, and
+      on two other masters it does not.
+    - **Where the drawn stars end is where the nets stop, on dark ground.** Whether more stars drawn under
+      that place would lower the half point is not shown: the faint-star extension (the floor from 5 to 3
+      sigma) bought about one and a half at the median, with the ranges overlapping. It is the one lever this
+      entry points at, and it is the owner's.
+  - **Limits.** One master and one planted set of three copies; the half point is a fit over 280 plants, and
+    the judge's on dark sky rests on four plants under 10. "The bar asks for 14.4" is read between two rows.
+    The 27 are last-step weights of 17 recipes, most of one line; best-step weights are not among them, and
+    the corrections' entry names the single nets that have read the row at or near its bar, each with another
+    row lost. The trainer's tiles and the scorecard's plants are measured in like units and not the same ones
+    (the plane's noise against the master's local noise). The two masters the ten were run on are both the
+    Lagoon.
+  - **Nothing is adopted;** adoption is the owner's.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
