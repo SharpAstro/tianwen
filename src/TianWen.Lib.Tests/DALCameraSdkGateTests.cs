@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.DAL;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Imaging;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -125,5 +127,238 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         await camera.ConnectAsync(ct);
 
         (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(20.0);
+    }
+
+    /// <summary>A running stream is counted in the gate, so a close or reset waits for it (#2574).</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AVideoStreamIsCountedInTheGateWhileItRuns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, _, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+
+        await using (var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct))
+        {
+            (await frames.MoveNextAsync()).ShouldBeTrue("the stream serves a first frame");
+            camera.SdkCallsInFlight.ShouldBeGreaterThanOrEqualTo(1, "the segment holds its count for its whole life");
+            frames.Current.Release();
+        }
+
+        camera.SdkCallsInFlight.ShouldBe(0, "the reader let the stream go, and the segment left the SDK");
+    }
+
+    /// <summary>
+    /// Two lost exposures make a reset due, and a live view then runs. The start is refused as a running stream refuses it,
+    /// and refused BEFORE the reset, which would have closed the handle under the stream's frame read (#2574).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AStartRefusedForARunningStreamNeverResetsTheCameraUnderIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canReset: true, canStream: true);
+        var exposure = TimeSpan.FromSeconds(10);
+        state.LoseNext = 2;
+        for (var lost = 0; lost < 2; lost++)
+        {
+            await camera.StartExposureAsync(exposure, cancellationToken: ct);
+            time.Advance(exposure + TestDalCameraDriver.Grace(exposure) + TimeSpan.FromSeconds(1));
+            (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle);
+        }
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await frames.MoveNextAsync()).ShouldBeTrue("the stream serves a frame");
+        frames.Current.Release();
+
+        await Should.ThrowAsync<InvalidOperationException>(async () => await camera.StartExposureAsync(exposure, cancellationToken: ct));
+
+        state.ResetCount.ShouldBe(0, "a start that is refused never resets the camera under a live view");
+        (await frames.MoveNextAsync()).ShouldBeTrue("the stream still serves frames afterwards");
+        frames.Current.Release();
+    }
+
+    /// <summary>
+    /// A reset from another flow than the stream's own (what the ToupTek probe does) runs against a stream that is serving frames:
+    /// it waits for the segment, which stops the body's stream first, so the reset runs under no call and nothing reaches the
+    /// handle afterwards (#2574). The clock is pumped, since the drain's 30 s bound runs out in microseconds on the auto-advancing
+    /// one, before the segment's thread has left, and the test would only see a refused reset.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AResetFromOutsideWaitsForARunningStreamAndRunsAfterItStopped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canReset: true, canStream: true);
+        time.ExternalTimePump = true;
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await frames.MoveNextAsync()).ShouldBeTrue("the stream serves a frame before the reset starts");
+        frames.Current.Release();
+        state.Streaming.ShouldBeTrue();
+        state.VideoStops.ShouldBe(0);
+
+        var reset = camera.ResetAndReopenAsync(ct).AsTask();
+        await time.PumpUntilCompletedAsync(reset, TimeSpan.FromSeconds(10), cancellationToken: ct);
+
+        (await reset).ShouldBeTrue("the drain did not give up: the reset ran");
+        state.ResetCount.ShouldBe(1);
+        state.VideoStops.ShouldBe(1, "the body's stream was stopped, by the segment, before the reset");
+        state.Streaming.ShouldBeFalse();
+        state.ResetWhileStreaming.ShouldBeFalse("the reset ran after the body's stream stopped");
+        state.ClosedOrResetUnderACall.ShouldBe(0, "no call was inside the fake as it reset");
+        state.CallsOnAStaleHandle.ShouldBe(0, "no call reached the handle the reset ended");
+        state.CallsWhileClosed.ShouldBe(0);
+        state.ClosedWhileStreaming.ShouldBeFalse();
+        state.CallsInside.ShouldBe(0);
+
+        (await ReaderEndsAsync(frames)).Message.ShouldContain("closed or reset by something other than its video stream");
+
+        // The reset camera takes a single exposure again.
+        var exposure = TimeSpan.FromSeconds(10);
+        await camera.StartExposureAsync(exposure, cancellationToken: ct);
+        time.Advance(exposure);
+        (await camera.GetImageReadyAsync(ct)).ShouldBeTrue("the exposure after the reset is a normal one");
+        state.CallsOnAStaleHandle.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The same for a close: another flow shuts the gate on a running stream and closes the handle once the segment has left. It
+    /// closed (a drain that gave up would leave <c>Closes</c> at 0), after the body's stream stopped and under no call, and the
+    /// reader's stream ended with its reason (#2574). The test ends there: the seam is not a close path, so no disconnect follows.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACloseFromOutsideWaitsForARunningStreamAndRunsAfterItStopped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        time.ExternalTimePump = true;
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await frames.MoveNextAsync()).ShouldBeTrue("the stream serves a frame before the close starts");
+        frames.Current.Release();
+        state.Streaming.ShouldBeTrue();
+
+        var close = camera.CloseFromAnotherFlowAsync().AsTask();
+        await time.PumpUntilCompletedAsync(close, TimeSpan.FromSeconds(10), cancellationToken: ct);
+
+        (await close).ShouldBeTrue("the drain did not give up: the camera closed");
+        state.Closes.ShouldBe(1);
+        state.VideoStops.ShouldBe(1, "the body's stream was stopped, by the segment, before the close");
+        state.Streaming.ShouldBeFalse();
+        state.ClosedWhileStreaming.ShouldBeFalse("the close ran after the body's stream stopped");
+        state.ClosedOrResetUnderACall.ShouldBe(0, "no call was inside the fake as it closed");
+        state.CallsOnAStaleHandle.ShouldBe(0, "no call reached the closed handle");
+        state.CallsWhileClosed.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+
+        (await ReaderEndsAsync(frames)).Message.ShouldContain("closed or reset by something other than its video stream");
+    }
+
+    /// <summary>
+    /// The window's constraints are polled from outside the stream (a live reframe, the hub's readings), so their SDK call
+    /// goes through the gate like any other (#2574): with the gate shut by a close from another flow, the getter answers
+    /// the sensor's own bounds and the call never reaches the closed handle.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheWindowConstraintsAreNeverAskedOfAClosedHandle()
+    {
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        camera.RoiConstraints.WidthStep.ShouldBe(8, "with the gate open the steps are the SDK's own");
+
+        (await camera.CloseFromAnotherFlowAsync()).ShouldBeTrue();
+        state.Closes.ShouldBe(1);
+        camera.Connected.ShouldBeTrue("the driver still reads as connected, so only the gate stands between the getter and the closed handle");
+
+        camera.RoiConstraints.ShouldBe(RoiConstraints.ForSensor(camera.CameraXSize, camera.CameraYSize));
+        state.CallsOnAStaleHandle.ShouldBe(0, "no call reached the closed handle");
+        state.CallsWhileClosed.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A close from another flow that shuts the gate while the segment is still setting its controls: the window getter then
+    /// answers the sensor's fallback bounds, and the segment must end there, never setting a window from them or starting
+    /// the body's stream (#2574, review note R4.1).
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACloseDuringSetupEndsTheSegmentBeforeAnyWindowIsSet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        time.ExternalTimePump = true;
+
+        Task<bool>? close = null;
+        state.OnSetControl = control =>
+        {
+            if (control is CMOSControlType.Exposure && close is null)
+            {
+                // On the segment's thread, inside its count: the closer shuts the gate and then waits for this segment.
+                close = camera.CloseFromAnotherFlowAsync().AsTask();
+            }
+        };
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        var first = frames.MoveNextAsync().AsTask();
+        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        close.ShouldNotBeNull("the hook ran during the segment's setup");
+        await time.PumpUntilCompletedAsync(close, TimeSpan.FromSeconds(10), cancellationToken: ct);
+
+        (await close).ShouldBeTrue("the segment left, so the drain did not give up");
+        state.Closes.ShouldBe(1);
+        state.VideoStarts.ShouldBe(0, "no window was set from the fallback bounds and no body stream started");
+        state.ClosedOrResetUnderACall.ShouldBe(0);
+        state.CallsOnAStaleHandle.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A disconnect that starts while the segment is still setting its controls marks the driver not connected before it
+    /// closes anything, so the gate is still open when the segment checks: the <c>!Connected</c> half of the setup check
+    /// must end the segment before any window is set or the body's stream starts (#2574, review note R5.1).
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ADisconnectDuringSetupEndsTheSegmentBeforeAnyWindowIsSet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        time.ExternalTimePump = true;
+
+        Task? disconnect = null;
+        state.OnSetControl = control =>
+        {
+            if (control is CMOSControlType.Exposure && disconnect is null)
+            {
+                // On the segment's thread, inside its count: the disconnect marks the driver first, then waits for the stream.
+                disconnect = camera.DisconnectAsync(ct).AsTask();
+            }
+        };
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        var first = frames.MoveNextAsync().AsTask();
+        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        disconnect.ShouldNotBeNull("the hook ran during the segment's setup");
+        await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), cancellationToken: ct);
+
+        camera.Connected.ShouldBeFalse();
+        state.Closes.ShouldBe(1);
+        state.VideoStarts.ShouldBe(0, "no window was set and no body stream started once the driver stopped reading as connected");
+        state.ClosedOrResetUnderACall.ShouldBe(0);
+        state.CallsOnAStaleHandle.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
+    /// <summary>Reads a stream to its end, taking the frames still buffered, and returns what ended it: a stream that ends with no reason fails the test.</summary>
+    private static async Task<Exception> ReaderEndsAsync(IAsyncEnumerator<Image> frames)
+    {
+        try
+        {
+            while (await frames.MoveNextAsync())
+            {
+                frames.Current.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+
+        throw new Xunit.Sdk.XunitException("the stream ended with no reason after a close or reset from outside");
     }
 }

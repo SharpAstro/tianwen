@@ -54,6 +54,12 @@ internal abstract class DALDeviceDriverBase<TDevice, TDeviceInfo>(TDevice device
     /// <para>Every call into the SDK through <c>_deviceInfo</c> goes inside a scope: <c>using var sdk = EnterSdk();</c>,
     /// then <c>sdk.Entered</c> says whether it may. A refusal is answered as a closed device is. Values the binding
     /// caches at open (its size, Bayer pattern, name) need no scope.</para>
+    /// <para><b>A video stream is covered the same way (#2574).</b> (1) Each stream segment is counted in the gate for its
+    /// whole life, from its first SDK call to the one that stops the body's stream, so a close or reset waits for it.
+    /// (2) A segment that sees the gate shut (<see cref="SdkGateShut"/>) ends itself within one frame wait, stopping the
+    /// body's stream inside its own count, so the drain waits it out and closes under nothing. (3) The stream's own recovery
+    /// rungs (reopen, reset and reopen) run between segments, outside any segment's count, so they never wait for
+    /// themselves.</para>
     /// </remarks>
     protected SdkScope EnterSdk()
     {
@@ -66,6 +72,12 @@ internal abstract class DALDeviceDriverBase<TDevice, TDeviceInfo>(TDevice device
         Interlocked.Decrement(ref _sdkInFlight);
         return new SdkScope(this, false);
     }
+
+    /// <summary>
+    /// Whether a closer has shut the gate: a caller that entered it earlier reads this to learn that a close or reset
+    /// began since, and ends its long stay inside the SDK so the closer's drain does not wait for the whole timeout.
+    /// </summary>
+    protected bool SdkGateShut => Volatile.Read(ref _sdkGate) != SdkOpen;
 
     private void ExitSdk() => Interlocked.Decrement(ref _sdkInFlight);
 
@@ -104,7 +116,9 @@ internal abstract class DALDeviceDriverBase<TDevice, TDeviceInfo>(TDevice device
     /// </summary>
     /// <remarks>
     /// <see cref="OnSdkClosing"/> runs between the two, while calls may still be inside: a camera aborts an exposure there,
-    /// which is what an SDK's abort from another thread is for, so a download blocked on it comes back.
+    /// which is what an SDK's abort from another thread is for, so a download blocked on it comes back. A video stream
+    /// segment is one of the calls the drain waits for: it sees the gate shut (<see cref="SdkGateShut"/>), ends within one
+    /// frame wait and stops the body's stream inside its own count (see <see cref="EnterSdk"/>, #2574).
     /// </remarks>
     protected async ValueTask<bool> CloseSdkGateAsync(string why)
     {
