@@ -208,8 +208,15 @@ prints the stage lines by default and the per-frame lines with `--verbose`.
 
 The stack's **measure pass** (load, calibrate and find the stars of each light) reported nothing until it ended, so on a
 135-light folder the strip stood at the share of the phase before it ("10 percent"). It now ticks per light, as master
-building ticks per set and registration per frame (a skipped frame too). The bar's shares are masters 0-10 %, measuring
-10-30 %, registering 30-50 %, integrating 50-90 %.
+building ticks per set and registration per frame (a skipped frame too). The integration then stood on the last
+registration line: its ticks went through `Progress<T>`, which posts each to the thread pool its own parallel loops hold, so
+they came after it; `StackingPipeline.IntegrationTicks` now passes them on inline. And the combine itself said nothing
+(14.8 s of a 132-light stack on DE1): `Integrator` and `StreamingIntegrator` now tick a frame measured (normalisation and
+drift, "integrating, measuring frame levels") and a strip of 64 rows of a channel combined ("integrating, strip 7 of 24"),
+on the combine's own thread and in order. `StackPhaseTimingProbe` (Heavy, `TIANWEN_STACK_PROBE_OUT`) measures each phase's
+time and its longest stretch with no tick on a synthetic 135-light night and fails at 10 s. The bar's shares are masters
+0-10 %, measuring 10-30 %, registering 30-50 %, integrating 50-90 % (loading the frames 50-70 %, measuring them 70-75 %,
+combining the strips 75-90 %).
 
 `WorkbenchJobs` starts `WorkbenchRunner.RunAsync` on the background tracker with a token linked to the app's, takes the
 engine's `IProgress` and log lines into one immutable `WorkbenchJobState` (running, step, title, fraction where the

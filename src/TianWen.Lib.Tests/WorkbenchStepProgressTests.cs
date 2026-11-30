@@ -59,13 +59,14 @@ public sealed class WorkbenchStepProgressTests : IDisposable
 
         reports.Report(Tick(StackingPhase.Measuring, "10P (60 s)", 0, 135));
         reports.Report(Tick(StackingPhase.Registering, "10P (60 s)", 42, 135));
-        reports.Report(new StackingProgress(StackingPhase.Integrating, "10P (60 s)", 7, 24,
-            new IntegrationProgress(IntegrationPhase.Integrating, 7, 24, TimeSpan.Zero)));
+        reports.Report(Integrating(IntegrationPhase.Normalizing, 3, 132, "10P (60 s)"));
+        reports.Report(Integrating(IntegrationPhase.Integrating, 7, 24, "10P (60 s)"));
 
         told.Details.Select(d => d.Words).ShouldBe(
         [
             "calibrating lights and finding stars, 0 of 135",
             "registering lights, 42 of 135",
+            "integrating, measuring frame levels, 3 of 132",
             "integrating, strip 7 of 24",
         ]);
         told.Details.ShouldAllBe(d => d.Group == "10P (60 s)");
@@ -131,6 +132,31 @@ public sealed class WorkbenchStepProgressTests : IDisposable
         again.Report(Tick(StackingPhase.Measuring, "g", 100, 100));
         direct.Values.ShouldBe([0.1, 0.2, 0.3], tolerance: 1e-6, "the pass moves the bar through its own fifth of the run");
     }
+
+    [Fact]
+    public void EachStageOfTheIntegrationMovesTheBarThroughItsOwnPartOfTheIntegrationsShare()
+    {
+        // The load filled the whole share, so the bar stood at its end while the frames were measured and the strips combined.
+        var direct = new Direct();
+        var reports = new StackOperation.FractionReports(null, direct, null);
+        reports.Report(Integrating(IntegrationPhase.LoadingFrames, 132, 132));
+        reports.Report(Integrating(IntegrationPhase.Normalizing, 66, 132));
+        reports.Report(Integrating(IntegrationPhase.Normalizing, 132, 132));
+        reports.Report(Integrating(IntegrationPhase.Integrating, 12, 24));
+        reports.Report(Integrating(IntegrationPhase.Integrating, 24, 24));
+        direct.Values.ShouldBe([0.7, 0.725, 0.75, 0.825, 0.9], tolerance: 1e-5, "loading, measuring and combining each move the bar");
+    }
+
+    [Fact]
+    public void AStripCombinedIsAnItemLineForTheLogAndTheVerb()
+    {
+        StackProgressWords.ItemLine(Integrating(IntegrationPhase.Integrating, 7, 24)).ShouldBe("Strip 7 of 24 integrated");
+        StackProgressWords.ItemLine(Tick(StackingPhase.Registering, "g", 1, 3, "Light_1.fits: registered")).ShouldBe("Light_1.fits: registered");
+        StackProgressWords.ItemLine(Integrating(IntegrationPhase.Normalizing, 3, 132)).ShouldBeEmpty("a frame measured is a count, not a line");
+    }
+
+    private static StackingProgress Integrating(IntegrationPhase phase, int done, int total, string group = "g")
+        => new(StackingPhase.Integrating, group, done, total, new IntegrationProgress(phase, done, total, TimeSpan.Zero));
 
     private sealed class Direct : IProgress<double>
     {

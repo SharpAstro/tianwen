@@ -153,8 +153,8 @@ public enum IntegrationPhase
     /// TotalItems = total to warp.</summary>
     Warping,
 
-    /// <summary>Per-frame intensity normalization to the reference.
-    /// CompletedItems = frames normalized; TotalItems = frame count.</summary>
+    /// <summary>Per-frame measures taken before the combine: the intensity normalization to the reference and each
+    /// frame's drift blocks. CompletedItems = frames measured; TotalItems = frame count.</summary>
     Normalizing,
 
     /// <summary>Per-pixel rejection + combine into the master (potentially
@@ -177,4 +177,13 @@ public sealed record IntegrationProgress(
     IntegrationPhase Phase,
     int CompletedItems,
     int TotalItems,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed)
+{
+    /// <summary>
+    /// The combine's ticks (<see cref="Integrator.Integrate"/>, <see cref="StreamingIntegrator.Integrate"/>: phase, done, of
+    /// total) as <paramref name="progress"/>'s, timed from the strategy's start <paramref name="since"/>; null when nobody
+    /// listens, so the combine counts nothing for no one.
+    /// </summary>
+    internal static Action<IntegrationPhase, int, int>? Ticks(IProgress<IntegrationProgress>? progress, System.Diagnostics.Stopwatch since)
+        => progress is null ? null : (phase, done, total) => progress.Report(new IntegrationProgress(phase, done, total, since.Elapsed));
+}

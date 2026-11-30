@@ -673,15 +673,17 @@ internal sealed class StackSubCommand(
             // Told INLINE, on the pipeline's own threads, never through Progress<T>: that posts each tick to the thread pool,
             // which the integration's parallel loops hold, so the integrate lines came late, after the integration they
             // describe (the cause StackingPipeline.IntegrationTicks names). Ticks can therefore come from several threads at
-            // once, so the 5% step is taken by compare-and-swap.
-            var lastIntegrationPct = -1;
+            // once, so the 5% step is taken by compare-and-swap. The integration has stages of its own (loading the frames,
+            // measuring them, combining the strips), each counted from its start, so the step is kept per stage: the
+            // stage times 1000 plus its percent, -1 before the first.
+            var lastIntegration = -1;
             var verbose = parseResult.GetValue(verboseOpt);
             var progress = new TianWen.Lib.SynchronousProgress<StackingProgress>(p =>
             {
-                // --verbose: what each item did, worded once by the pipeline (the processing app's Detailed log level).
-                if (verbose && p.Item.Length > 0)
+                // --verbose: what each item did, worded once (the processing app's Detailed log level).
+                if (verbose && StackProgressWords.ItemLine(p) is { Length: > 0 } item)
                 {
-                    consoleHost.WriteScrollable($"[stack]   {p.Item}");
+                    consoleHost.WriteScrollable($"[stack]   {item}");
                 }
 
                 switch (p.Phase)
@@ -712,16 +714,19 @@ internal sealed class StackSubCommand(
                         break;
                     case StackingPhase.Integrating when p.Integration is { } integ && integ.TotalItems > 0:
                         var pct = (int)(100.0 * integ.CompletedItems / integ.TotalItems);
-                        var said = Volatile.Read(ref lastIntegrationPct);
-                        if ((pct >= said + 5 || (pct == 100 && said != 100))
-                            && Interlocked.CompareExchange(ref lastIntegrationPct, pct, said) == said)
+                        var stage = (int)integ.Phase;
+                        var said = Volatile.Read(ref lastIntegration);
+                        var saidPct = said >= 0 && said / 1000 == stage ? said % 1000 : -1;
+                        if ((saidPct < 0 || pct >= saidPct + 5 || (pct == 100 && saidPct != 100))
+                            && Interlocked.CompareExchange(ref lastIntegration, (stage * 1000) + pct, said) == said
+                            && StackProgressWords.Of(p) is { } integrating)
                         {
-                            consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: integrate {integ.CompletedItems}/{integ.TotalItems} ({pct}%)");
+                            consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: {integrating.Words} ({pct}%)");
                         }
                         break;
                     case StackingPhase.PostProcessing:
                         consoleHost.WriteScrollable($"[stack] {p.GroupSlug}: plate-solve + write");
-                        Interlocked.Exchange(ref lastIntegrationPct, -1); // reset for the next group
+                        Interlocked.Exchange(ref lastIntegration, -1); // reset for the next group
                         break;
                 }
             });

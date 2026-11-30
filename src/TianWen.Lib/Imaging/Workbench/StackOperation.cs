@@ -661,13 +661,9 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
                 reports.Detail(words);
             }
 
-            if (value.Item.Length > 0)
+            if (StackProgressWords.ItemLine(value) is { Length: > 0 } item)
             {
-                reports.Line(StepLogLevel.Detailed, value.Item);
-            }
-            else if (value is { Phase: StackingPhase.Integrating, Integration: { Phase: IntegrationPhase.Integrating, TotalItems: > 0 } strip })
-            {
-                reports.Line(StepLogLevel.Detailed, $"Strip {strip.CompletedItems} of {strip.TotalItems} integrated");
+                reports.Line(StepLogLevel.Detailed, item);
             }
         }
 
@@ -695,13 +691,19 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
                 return;
             }
 
-            var (from, span) = value.Phase switch
+            // The integration's share is split by its own stages, so the bar moves through the combine as the words do
+            // and does not stand at the end of the load while the frames are measured and the strips combined.
+            var (from, span) = value switch
             {
-                StackingPhase.Scanning => (0.0, 0.0),
-                StackingPhase.BuildingMasters => (0.0, 0.1),
-                StackingPhase.Measuring => (0.1, 0.2),
-                StackingPhase.Registering => (0.3, 0.2),
-                StackingPhase.Integrating => (0.5, 0.4),
+                { Phase: StackingPhase.Scanning } => (0.0, 0.0),
+                { Phase: StackingPhase.BuildingMasters } => (0.0, 0.1),
+                { Phase: StackingPhase.Measuring } => (0.1, 0.2),
+                { Phase: StackingPhase.Registering } => (0.3, 0.2),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.LoadingFrames or IntegrationPhase.Warping } => (0.5, 0.2),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Normalizing } => (0.7, 0.05),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Integrating } => (0.75, 0.15),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Finalizing } => (0.9, 0.0),
+                { Phase: StackingPhase.Integrating } => (0.5, 0.4),
                 _ => (0.95, 0.0),
             };
             var within = value.TotalItems > 0 ? Math.Clamp(value.CompletedItems / (double)value.TotalItems, 0, 1) : 0.0;

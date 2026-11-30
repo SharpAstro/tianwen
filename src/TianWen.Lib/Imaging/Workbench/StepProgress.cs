@@ -70,7 +70,7 @@ public static class StackProgressWords
         {
             IntegrationPhase.LoadingFrames => new StepProgress("integrating, loading frames", group, integration.CompletedItems, integration.TotalItems),
             IntegrationPhase.Warping => new StepProgress("integrating, warping", group, integration.CompletedItems, integration.TotalItems),
-            IntegrationPhase.Normalizing => new StepProgress("integrating, normalising", group, integration.CompletedItems, integration.TotalItems),
+            IntegrationPhase.Normalizing => new StepProgress("integrating, measuring frame levels", group, integration.CompletedItems, integration.TotalItems),
             IntegrationPhase.Finalizing => new StepProgress("finishing the master", group, 0, 0),
             _ => new StepProgress("integrating", group, integration.CompletedItems, integration.TotalItems, "strip"),
         };
@@ -105,6 +105,22 @@ public static class StackProgressWords
             StackingPhase.Integrating => $"Integrated{of} in {took}",
             StackingPhase.PostProcessing => $"Wrote the master{of} in {took}",
             _ => $"{phase} ended in {took}",
+        };
+    }
+
+    /// <summary>
+    /// The item line of a tick (Detailed level, the verb's <c>--verbose</c>): what the item did, as the pipeline worded it, or
+    /// for a strip of the combine "Strip 7 of 24 integrated"; empty for a tick that is no item.
+    /// </summary>
+    public static string ItemLine(StackingProgress tick)
+    {
+        ArgumentNullException.ThrowIfNull(tick);
+        return tick switch
+        {
+            { Item.Length: > 0 } => tick.Item,
+            { Phase: StackingPhase.Integrating, Integration: { Phase: IntegrationPhase.Integrating, TotalItems: > 0 } strip }
+                => $"Strip {strip.CompletedItems} of {strip.TotalItems} integrated",
+            _ => string.Empty,
         };
     }
 }

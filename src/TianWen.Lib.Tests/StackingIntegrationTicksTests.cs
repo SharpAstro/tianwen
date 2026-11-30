@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 
@@ -45,8 +46,82 @@ public class StackingIntegrationTicksTests(ITestOutputHelper output)
     public void NobodyListeningGivesTheStrategyNoListener()
         => StackingPipeline.IntegrationTicks(null, "M_31").ShouldBeNull();
 
+    // A frame whose every pixel differs, so the normalisation has a median to find.
+    private static Image Frame(int frame, int channels, int width, int height)
+    {
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            var plane = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    plane[y, x] = 0.1f + (0.001f * (((x * 7) + (y * 13) + (frame * 5) + (c * 3)) % 100));
+                }
+            }
+
+            planes[c] = plane;
+        }
+
+        return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, default);
+    }
+
     [Fact]
-    public async Task AStackTicksOncePerFrameItIntegratesBetweenRegisteringAndPostProcessing()
+    public void TheInRamCombineTicksAFrameMeasuredThenAStripCombinedInOrderOnItsOwnThread()
+    {
+        // 150 rows are three strips of a channel (64, 64 and 22 rows), so three channels are nine.
+        var frames = Enumerable.Range(0, 5).Select(f => Frame(f, 3, 8, 150)).ToList();
+        var me = Environment.CurrentManagedThreadId;
+        var heard = new List<(IntegrationPhase Phase, int Done, int Total)>();
+        var threads = new List<int>();
+
+        Integrator.Integrate(frames, new IntegrationOptions(), tick: (phase, done, total) =>
+        {
+            heard.Add((phase, done, total));
+            threads.Add(Environment.CurrentManagedThreadId);
+        });
+
+        threads.ShouldAllBe(t => t == me, "told on the combine's own thread, so the ticks come in order");
+        heard.ShouldBe(
+            Enumerable.Range(1, 5).Select(d => (IntegrationPhase.Normalizing, d, 5))
+                .Concat(Enumerable.Range(1, 9).Select(d => (IntegrationPhase.Integrating, d, 9))),
+            "a tick a frame measured, then a tick a strip combined, every frame measured before the first strip");
+    }
+
+    [Fact]
+    public void TheStreamingCombineTicksAStripeCombinedInOrderOnItsOwnThread()
+    {
+        var staged = Enumerable.Range(0, 5).Select(f => Frame(f, 3, 8, 150))
+            .Select(static i => new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(i), i.ImageMeta, i.MaxValue, i.Pedestal, null, null))
+            .ToList();
+        try
+        {
+            var me = Environment.CurrentManagedThreadId;
+            var heard = new List<(IntegrationPhase Phase, int Done, int Total)>();
+            var threads = new List<int>();
+
+            StreamingIntegrator.Integrate(staged, new IntegrationOptions(ApplyNormalization: false), tick: (phase, done, total) =>
+            {
+                heard.Add((phase, done, total));
+                threads.Add(Environment.CurrentManagedThreadId);
+            });
+
+            threads.ShouldAllBe(t => t == me, "told on the combine's own thread");
+            heard.ShouldBe(Enumerable.Range(1, 9).Select(d => (IntegrationPhase.Integrating, d, 9)),
+                "a tick a stripe of 64 rows combined: three a channel of 150 rows, three channels");
+        }
+        finally
+        {
+            foreach (var s in staged)
+            {
+                s.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AStackTicksPerFrameItLoadsAndMeasuresAndPerStripItCombinesBetweenRegisteringAndPostProcessing()
     {
         var ct = TestContext.Current.CancellationToken;
         using var workspace = new TempStackingWorkspace();
@@ -88,12 +163,19 @@ public class StackingIntegrationTicksTests(ITestOutputHelper output)
         loads.Select(static x => x.t.CompletedItems).ShouldBe(Enumerable.Range(1, matched), "a tick per frame integrated, counting up, in order");
         loads.ShouldAllBe(x => x.t.TotalItems == matched);
 
+        // The combine said nothing between its first and last tick: 14.8 s of a 132 light stack on DE1 (StackPhaseTimingProbe).
+        all.Where(static t => t.Integration is { Phase: IntegrationPhase.Normalizing }).Select(static t => t.CompletedItems)
+            .ShouldBe(Enumerable.Range(1, matched), "then a tick per frame measured for the combine");
+        var strips = all.Select((t, at) => (t, at)).Where(static x => x.t.Integration is { Phase: IntegrationPhase.Integrating }).ToList();
+        strips.ShouldNotBeEmpty();
+        strips.Select(static x => x.t.CompletedItems).ShouldBe(Enumerable.Range(1, strips[0].t.TotalItems), "then a tick per strip combined, up to the last");
+
         var lastRegistering = all.FindLastIndex(static t => t.Phase == StackingPhase.Registering);
         var firstPostProcessing = all.FindIndex(static t => t.Phase == StackingPhase.PostProcessing);
         loads[0].at.ShouldBeGreaterThan(lastRegistering, "integration ticks come after registration's");
         if (firstPostProcessing >= 0)
         {
-            loads[^1].at.ShouldBeLessThan(firstPostProcessing, "and all before post-processing starts");
+            strips[^1].at.ShouldBeLessThan(firstPostProcessing, "and all before post-processing starts");
         }
     }
 }
