@@ -4,6 +4,7 @@ using DIR.Lib;
 using SdlVulkan.Renderer;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
+using TianWen.UI.Abstractions;
 using Vortice.Vulkan;
 
 namespace TianWen.UI.Shared;
