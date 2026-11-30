@@ -598,8 +598,9 @@ No page can switch the compiler back on, so two things changed.
   page is loaded, which the E2E suite waits on; `_busy` holds Recompute, Locate and a date change until
   then. The planner view still waits for the list, which is its first picture. The site's time zone needs
   only the site and the date, so the same first half resolves it (`ResolveSiteTimeZone`) and the first sky
-  frame shows local time, with Dusk and Dawn usable; the plan resolves it again once the night window has
-  moved the date. The boot logs `sky first frame presented` after that frame, and the deploy's smoke test
+  frame shows local time; the plan resolves it again once the night window has moved the date. Dusk and Dawn
+  in the time menu stay disabled on that first frame ("The night is not computed yet"): they need the night
+  window, which only the plan computes. The boot logs `sky first frame presented` after that frame, and the deploy's smoke test
   checks that line comes before tonight's best on the published build (the geometry line would not do: any
   queued repaint builds the geometry).
 - **Edge is told when its load was three times what the computer should take.** No browser says whether
@@ -615,7 +616,9 @@ No page can switch the compiler back on, so two things changed.
   loads each). **The span timed carries no download.** The published build fetches `data/` (2.32 MB, 22
   requests), so the load is timed only once `HttpDataFiles.WhenFetchedAsync` says every file is in: it is
   decoding and building the catalog, and a slow link is not read as a slow browser. The numbers below were
-  taken on localhost, where the download was nothing; the sort reading in an Edge with enhanced security is
+  taken on localhost, where the download was nothing, and with the earlier single-sort reading (the batched median now
+  shipped has not been re-read, nor has the cost of `ResolveSiteTimeZone` before the first frame; the console line
+  prints both, and the first post-merge deploy gate exercises the smoke assertions); the sort reading in an Edge with enhanced security is
   still to be taken from the console line in the owner's own browser. `CatalogLoadPerReferenceSort` is the compiled load in such sorts: on a local AOT publish six
   compiled loads in Edge and Chromium read 1950 to 3475 (median about 2400), and it is set at 3000, leaning
   toward not alarming, so they judge 0.6 to 1.2 times; three times or more is slow, and Edge interpreting

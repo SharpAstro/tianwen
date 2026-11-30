@@ -37,32 +37,50 @@ public class HttpDataFilesTests
 
         public ConcurrentQueue<string> Requests { get; } = new();
 
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> holds = new(StringComparer.Ordinal);
+
+        /// <summary>Holds the answer to a file's request until <see cref="Release"/> is called for it.</summary>
+        public void Hold(string name) => holds[name] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release(string name) => holds[name].SetResult();
+
         public void TimeOut(string name, int times) => timeOuts[name] = times;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri.ShouldNotBeNull();
             uri.AbsoluteUri.ShouldStartWith(Folder.AbsoluteUri, Case.Sensitive, "a request left the folder");
             var name = uri.AbsoluteUri[Folder.AbsoluteUri.Length..];
             Requests.Enqueue(name);
+            if (holds.TryGetValue(name, out var hold))
+            {
+                await hold.Task.WaitAsync(cancellationToken);
+            }
+
             if (timeOuts.AddOrUpdate(name, -1, (_, left) => left - 1) >= 0)
             {
                 // What HttpClient throws for its own Timeout: a cancellation no caller asked for.
-                return Task.FromException<HttpResponseMessage>(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException()));
+                throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
             }
 
             var response = !files.TryGetValue(name, out var bytes) ? new HttpResponseMessage(HttpStatusCode.NotFound)
                 : bytes is null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
-            return Task.FromResult(response);
+            return response;
         }
 
         public void Put(string name, byte[] bytes) => files[name] = bytes;
     }
 
-    private static (HttpDataFiles Source, FolderHandler Handler, HttpClient Http) Serve(Dictionary<string, byte[]?> files, string? timesOutTwice = null)
+    private static (HttpDataFiles Source, FolderHandler Handler, HttpClient Http) Serve(Dictionary<string, byte[]?> files, string? timesOutTwice = null, string? held = null)
     {
         var handler = new FolderHandler(files);
+        if (held is not null)
+        {
+            // Before the source exists: its constructor starts the index fetch, which can run through to the files at once.
+            handler.Hold(held);
+        }
+
         if (timesOutTwice is not null)
         {
             handler.TimeOut(timesOutTwice, 2);
@@ -127,6 +145,29 @@ public class HttpDataFilesTests
         source.OpenIfAtHand("a.bin").ShouldNotBeNull().Dispose();
         source.OpenIfAtHand("b.bin").ShouldBeNull();
         handler.Requests.OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["a.bin", "b.bin", HttpDataFiles.IndexFileName]);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task WhenFetchedWaitsForAFileThatHasNotArrivedYet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (source, handler, http) = Serve(new()
+        {
+            [HttpDataFiles.IndexFileName] = Index("a.bin"),
+            ["a.bin"] = [1],
+        }, held: "a.bin");
+        using var owned = http;
+
+        // Asking for an unlisted name reads the index, which starts the fetch of a.bin; that request is then held.
+        (await source.OpenAsync("not-listed.bin", ct)).ShouldBeNull();
+        var waiting = source.WhenFetchedAsync(ct);
+        await Task.Delay(100, ct);
+        waiting.IsCompleted.ShouldBeFalse("the wait ended with a.bin still in flight");
+        source.OpenIfAtHand("a.bin").ShouldBeNull();
+
+        handler.Release("a.bin");
+        await waiting;
+        source.OpenIfAtHand("a.bin").ShouldNotBeNull().Dispose();
     }
 
     [Fact(Timeout = 30_000)]
