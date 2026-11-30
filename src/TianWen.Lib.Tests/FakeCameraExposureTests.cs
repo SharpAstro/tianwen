@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using System;
 using System.Threading;
@@ -47,6 +48,142 @@ public class FakeCameraExposureTests(ITestOutputHelper output)
         camera.LastExposureDuration.ShouldBe(duration);
         var image = (await ((ICameraDriver)camera).GetImageAsync(ct)).ShouldNotBeNull();
         image.Release();
+    }
+
+    /// <summary>
+    /// A picture belongs to the exposure that took it. The fake renders its picture as an exposure ends, which takes
+    /// milliseconds, and it read idle through all of them: a live view stopped in that time aborted (nothing to abort, the
+    /// camera said), the loop started in its place found the camera idle and exposed, and the old exposure's picture landed
+    /// in the new one. The loop read it as its first frame, 7 ms into a 100 ms exposure, went to start the next and met its
+    /// own exposure still under way, which ended the live view for good (<c>NodeGuidingTests</c>, #2525).
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AnAbortWhileThePictureIsRenderedGivesTheCameraBackIdleAndThePictureLandsNowhere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 1, 1, 14, 0, 0, TimeSpan.Zero));
+        var render = new RenderHeldAtItsLogLine();
+        var camera = new FakeCameraDriver(new FakeDevice(DeviceType.Camera, 1),
+            new FakeExternal(output, clock).BuildServiceProvider(render, LogLevel.Debug));
+        await camera.ConnectAsync(ct);
+
+        var first = TimeSpan.FromMilliseconds(100);
+        var second = TimeSpan.FromSeconds(10);
+        await camera.StartExposureAsync(first, cancellationToken: ct);
+
+        // The first exposure ends on another thread, as its timer's callback does, and its render stops half way.
+        var ending = Task.Run(() => clock.Advance(first), ct);
+        try
+        {
+            await render.Reached.WaitAsync(ct);
+
+            // The consumer that had the camera aborts as it goes (RapidExposureFramesAsync), and the one that takes it over
+            // asks whether the camera is busy before its first exposure (WaitForCameraIdleAsync).
+            await camera.AbortExposureAsync(ct);
+            (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle, "an abort gives the camera back idle");
+            await camera.StartExposureAsync(second, cancellationToken: ct);
+        }
+        finally
+        {
+            render.Release();
+            await ending;
+        }
+
+        (await camera.GetImageReadyAsync(ct)).ShouldBeFalse("the aborted exposure's picture landed in the one started after it");
+        (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Exposing);
+
+        clock.Advance(second);
+
+        (await camera.GetImageReadyAsync(ct)).ShouldBeTrue("the second exposure ends with a picture of its own");
+        camera.LastExposureDuration.ShouldBe(second);
+        var image = (await ((ICameraDriver)camera).GetImageAsync(ct)).ShouldNotBeNull();
+        image.Release();
+    }
+
+    /// <summary>
+    /// The same time seen by a consumer that only asks: the camera is busy (downloading) until its picture is in place, so
+    /// an idle camera has its picture, and an exposure asked for meanwhile is refused as a busy camera refuses it.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACameraIsBusyUntilItsPictureIsInPlace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 1, 1, 14, 0, 0, TimeSpan.Zero));
+        var render = new RenderHeldAtItsLogLine();
+        var camera = new FakeCameraDriver(new FakeDevice(DeviceType.Camera, 1),
+            new FakeExternal(output, clock).BuildServiceProvider(render, LogLevel.Debug));
+        await camera.ConnectAsync(ct);
+
+        var duration = TimeSpan.FromMilliseconds(100);
+        await camera.StartExposureAsync(duration, cancellationToken: ct);
+
+        var ending = Task.Run(() => clock.Advance(duration), ct);
+        try
+        {
+            await render.Reached.WaitAsync(ct);
+
+            (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Download, "the camera read idle before its picture was in place");
+            (await camera.GetImageReadyAsync(ct)).ShouldBeFalse();
+            await Should.ThrowAsync<InvalidOperationException>(async () => await camera.StartExposureAsync(duration, cancellationToken: ct));
+        }
+        finally
+        {
+            render.Release();
+            await ending;
+        }
+
+        (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle);
+        (await camera.GetImageReadyAsync(ct)).ShouldBeTrue("the exposure's own picture is in place once the camera reads idle");
+        camera.LastExposureDuration.ShouldBe(duration);
+        var image = (await ((ICameraDriver)camera).GetImageAsync(ct)).ShouldNotBeNull();
+        image.Release();
+    }
+
+    /// <summary>
+    /// A logger that stops the camera's first render at the line it logs half way through ("FakeCamera synth", written once
+    /// the exposure has ended and before its picture is stored), so a test stands inside the time a render takes. Later
+    /// renders are not held.
+    /// </summary>
+    private sealed class RenderHeldAtItsLogLine : ILoggerProvider
+    {
+        private readonly TaskCompletionSource _reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _released = new ManualResetEventSlim();
+        private int _held;
+
+        /// <summary>Completes once a render stands at its line.</summary>
+        public Task Reached => _reached.Task;
+
+        /// <summary>Lets the held render go on.</summary>
+        public void Release() => _released.Set();
+
+        public ILogger CreateLogger(string categoryName) => new HoldingLogger(this);
+
+        // The event is left to the collector: a render may still be on its way out of the wait when a test ends.
+        public void Dispose() => _released.Set();
+
+        private void HoldTheFirst()
+        {
+            if (Interlocked.Exchange(ref _held, 1) == 0)
+            {
+                _reached.TrySetResult();
+                _released.Wait();
+            }
+        }
+
+        private sealed class HoldingLogger(RenderHeldAtItsLogLine owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (formatter(state, exception).StartsWith("FakeCamera synth", StringComparison.Ordinal))
+                {
+                    owner.HoldTheFirst();
+                }
+            }
+        }
     }
 
     /// <summary>

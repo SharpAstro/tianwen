@@ -1091,7 +1091,11 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
     private void StopExposureInternal()
     {
-        if (_camState == CameraState.Idle)
+        // Asked of the camera, not remembered: an exposure that has ended since the last poll has nothing left to stop, and
+        // its picture stays to be read. A cancel sent with nothing under way is not harmless: a ToupTek G3M678M that got
+        // one after each of six finished, unread exposures stopped answering its trigger until it was reconnected, and
+        // with the state asked first it took 150 such aborts and lost no picture (ToupTekHandBackProbe, 2026-11-30).
+        if (GetCameraStateInternal() is CameraState.Idle)
         {
             return;
         }
