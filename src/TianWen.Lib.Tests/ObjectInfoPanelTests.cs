@@ -251,8 +251,8 @@ namespace TianWen.Lib.Tests
 
             var row = ObjectInfoPanel.BuildButtonRow(in actions, in Palette).ShouldNotBeNull();
 
-            // One button between the two spacers, whatever else was passed.
-            CountLeaves(row).ShouldBe(3);
+            // One busy button (its own row, which takes the free width) and the trailing margin, whatever else was passed.
+            CountLeaves(row).ShouldBe(2);
         }
 
         [Fact]

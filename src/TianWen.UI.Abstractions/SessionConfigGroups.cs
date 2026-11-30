@@ -34,9 +34,21 @@ namespace TianWen.UI.Abstractions
         Func<SessionConfiguration, string> formatValue,
         Func<SessionConfiguration, SessionConfiguration> increment,
         Func<SessionConfiguration, SessionConfiguration> decrement,
-        Func<SessionConfiguration, ProfileData?, string?>? caveat = null)
+        Func<SessionConfiguration, ProfileData?, string?>? caveat = null,
+        string? name = null,
+        string? description = null)
     {
+        /// <summary>The short label: the terminal UI's, and the key of every hit name (<c>Toggle:&lt;Label&gt;</c>).</summary>
         public string Label { get; } = label;
+
+        /// <summary>
+        /// The full name the graphical Session page shows (<c>Unpark mount</c> where <see cref="Label"/> is the cut
+        /// <c>Unpark Mount</c>); the label when none was given.
+        /// </summary>
+        public string Name { get; } = name ?? label;
+
+        /// <summary>One line saying what the preference does, shown under <see cref="Name"/>; empty when none was given.</summary>
+        public string Description { get; } = description ?? "";
         public ConfigFieldKind Kind { get; } = kind;
         public string Unit { get; } = unit;
         public Func<SessionConfiguration, string> FormatValue { get; } = formatValue;
@@ -139,12 +151,16 @@ namespace TianWen.UI.Abstractions
                         "Cooldown Rate", ConfigFieldKind.FloatStepper, "°C/min",
                         c => $"{c.CooldownMaxRate:0.0}",
                         c => c with { CooldownMaxRate = Math.Clamp(c.CooldownMaxRate + 0.5, 0.5, CameraCoolingRamp.FastestMaxRateCPerMinute) },
-                        c => c with { CooldownMaxRate = Math.Clamp(c.CooldownMaxRate - 0.5, 0.5, CameraCoolingRamp.FastestMaxRateCPerMinute) }),
+                        c => c with { CooldownMaxRate = Math.Clamp(c.CooldownMaxRate - 0.5, 0.5, CameraCoolingRamp.FastestMaxRateCPerMinute) },
+                        name: "Cooldown rate",
+                        description: "Fastest rate the camera cools at when a session starts"),
                     new ConfigFieldDescriptor(
                         "Warmup Rate", ConfigFieldKind.FloatStepper, "°C/min",
                         c => $"{c.WarmupMaxRate:0.0}",
                         c => c with { WarmupMaxRate = Math.Clamp(c.WarmupMaxRate + 0.5, 0.5, CameraCoolingRamp.FastestMaxRateCPerMinute) },
-                        c => c with { WarmupMaxRate = Math.Clamp(c.WarmupMaxRate - 0.5, 0.5, CameraCoolingRamp.FastestMaxRateCPerMinute) }),
+                        c => c with { WarmupMaxRate = Math.Clamp(c.WarmupMaxRate - 0.5, 0.5, CameraCoolingRamp.FastestMaxRateCPerMinute) },
+                        name: "Warmup rate",
+                        description: "Fastest rate the camera warms at when a session ends"),
                 ]),
 
                 new ConfigGroup("Guiding",
@@ -153,34 +169,46 @@ namespace TianWen.UI.Abstractions
                         "Dither Pixels", ConfigFieldKind.FloatStepper, "px",
                         c => $"{c.DitherPixel:0.0}",
                         c => c with { DitherPixel = Math.Min(c.DitherPixel + 0.5, 50.0) },
-                        c => c with { DitherPixel = Math.Max(c.DitherPixel - 0.5, 0.0) }),
+                        c => c with { DitherPixel = Math.Max(c.DitherPixel - 0.5, 0.0) },
+                        name: "Dither distance",
+                        description: "How far the guider moves the frame between dithers"),
                     new ConfigFieldDescriptor(
                         "Settle Pixels", ConfigFieldKind.FloatStepper, "px",
                         c => $"{c.SettlePixel:0.0}",
                         c => c with { SettlePixel = Math.Min(c.SettlePixel + 0.1, 10.0) },
-                        c => c with { SettlePixel = Math.Max(c.SettlePixel - 0.1, 0.1) }),
+                        c => c with { SettlePixel = Math.Max(c.SettlePixel - 0.1, 0.1) },
+                        name: "Settle tolerance",
+                        description: "How close guiding must be to the target before exposing again"),
                     new ConfigFieldDescriptor(
                         "Dither Every Nth", ConfigFieldKind.IntStepper, "",
                         c => $"{c.DitherEveryNthFrame}",
                         c => c with { DitherEveryNthFrame = Math.Min(c.DitherEveryNthFrame + 1, 20) },
-                        c => c with { DitherEveryNthFrame = Math.Max(c.DitherEveryNthFrame - 1, 1) }),
+                        c => c with { DitherEveryNthFrame = Math.Max(c.DitherEveryNthFrame - 1, 1) },
+                        name: "Dither every Nth frame",
+                        description: "Frames taken between two dithers"),
                     new ConfigFieldDescriptor(
                         "Settle Time", ConfigFieldKind.TimeSpanStepper, "",
                         c => FormatTimeSpan(c.SettleTime),
                         c => c with { SettleTime = StepTimeSpan(c.SettleTime, TimeSpan.FromSeconds(5), true) },
-                        c => c with { SettleTime = StepTimeSpan(c.SettleTime, TimeSpan.FromSeconds(5), false) }),
+                        c => c with { SettleTime = StepTimeSpan(c.SettleTime, TimeSpan.FromSeconds(5), false) },
+                        name: "Settle time",
+                        description: "How long guiding must stay within tolerance before exposing"),
                     new ConfigFieldDescriptor(
                         "Guiding Tries", ConfigFieldKind.IntStepper, "",
                         c => $"{c.GuidingTries}",
                         c => c with { GuidingTries = Math.Min(c.GuidingTries + 1, 10) },
-                        c => c with { GuidingTries = Math.Max(c.GuidingTries - 1, 1) }),
+                        c => c with { GuidingTries = Math.Max(c.GuidingTries - 1, 1) },
+                        name: "Guiding attempts",
+                        description: "How many times starting the guider is tried before giving up"),
                     new ConfigFieldDescriptor(
                         "Recovery Grace", ConfigFieldKind.NullableTimeSpanStepper, "",
                         c => c.GuiderRecoveryGrace is { } grace
                             ? FormatTimeSpan(grace)
                             : $"Auto ({FormatTimeSpan(SessionConfiguration.DefaultGuiderRecoveryGrace)})",
                         c => c with { GuiderRecoveryGrace = StepNullableTimeSpan(c.GuiderRecoveryGrace, TimeSpan.FromMinutes(1), SessionConfiguration.DefaultGuiderRecoveryGrace, true) },
-                        c => c with { GuiderRecoveryGrace = StepNullableTimeSpan(c.GuiderRecoveryGrace, TimeSpan.FromMinutes(1), SessionConfiguration.DefaultGuiderRecoveryGrace, false) }),
+                        c => c with { GuiderRecoveryGrace = StepNullableTimeSpan(c.GuiderRecoveryGrace, TimeSpan.FromMinutes(1), SessionConfiguration.DefaultGuiderRecoveryGrace, false) },
+                        name: "Guider recovery grace",
+                        description: "Longest a lost guide star is waited for before the run moves on"),
                 ]),
 
                 new ConfigGroup("Horizon",
@@ -189,19 +217,25 @@ namespace TianWen.UI.Abstractions
                         "Min Altitude", ConfigFieldKind.IntStepper, "°",
                         c => $"{c.MinHeightAboveHorizon}",
                         c => c with { MinHeightAboveHorizon = (byte)Math.Min(c.MinHeightAboveHorizon + 5, 60) },
-                        c => c with { MinHeightAboveHorizon = (byte)Math.Max(c.MinHeightAboveHorizon - 5, 5) }),
+                        c => c with { MinHeightAboveHorizon = (byte)Math.Max(c.MinHeightAboveHorizon - 5, 5) },
+                        name: "Minimum altitude",
+                        description: "Targets below this are not started"),
                     new ConfigFieldDescriptor(
                         "Max Wait Rising", ConfigFieldKind.NullableTimeSpanStepper, "",
                         c => FormatNullableTimeSpan(c.MaxWaitForRisingTarget),
                         c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15), true) },
-                        c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15), false) }),
+                        c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15), false) },
+                        name: "Wait for a rising target",
+                        description: "Longest wait before moving on"),
                     // ON: the run unparks a parked mount once the wait for dark is over (N.I.N.A.'s sequence start); OFF: a
                     // parked mount ends the run at its start. A goto or Home never unparks either way.
                     new ConfigFieldDescriptor(
                         "Unpark Mount", ConfigFieldKind.BoolToggle, "",
                         c => c.UnparkMount ? "ON" : "OFF",
                         c => c with { UnparkMount = !c.UnparkMount },
-                        c => c with { UnparkMount = !c.UnparkMount }),
+                        c => c with { UnparkMount = !c.UnparkMount },
+                        name: "Unpark mount",
+                        description: "Unpark a parked mount once the wait for dark is over"),
                 ]),
 
                 // The flip settings' first UI. All three in MINUTES of hour angle, the unit the mount safety
@@ -214,18 +248,24 @@ namespace TianWen.UI.Abstractions
                         "Pause Before", ConfigFieldKind.IntStepper, "min",
                         c => $"{c.MeridianFlipObstructionZoneMinutesBefore:F0}",
                         c => c with { MeridianFlipObstructionZoneMinutesBefore = Math.Min(c.MeridianFlipObstructionZoneMinutesBefore + 5, 60) },
-                        c => c with { MeridianFlipObstructionZoneMinutesBefore = Math.Max(c.MeridianFlipObstructionZoneMinutesBefore - 5, 0) }),
+                        c => c with { MeridianFlipObstructionZoneMinutesBefore = Math.Max(c.MeridianFlipObstructionZoneMinutesBefore - 5, 0) },
+                        name: "Pause before the meridian",
+                        description: "Minutes before the meridian that imaging pauses"),
                     new ConfigFieldDescriptor(
                         "Flip Earliest", ConfigFieldKind.IntStepper, "min",
                         c => $"{c.MeridianFlipEarliestMinutesAfter:F0}",
                         c => c with { MeridianFlipEarliestMinutesAfter = Math.Min(c.MeridianFlipEarliestMinutesAfter + 5, c.MeridianFlipLatestMinutesAfter) },
-                        c => c with { MeridianFlipEarliestMinutesAfter = Math.Max(c.MeridianFlipEarliestMinutesAfter - 5, 0) }),
+                        c => c with { MeridianFlipEarliestMinutesAfter = Math.Max(c.MeridianFlipEarliestMinutesAfter - 5, 0) },
+                        name: "Earliest flip",
+                        description: "Minutes after the meridian before a flip may start"),
                     new ConfigFieldDescriptor(
                         "Flip Latest", ConfigFieldKind.IntStepper, "min",
                         c => $"{c.MeridianFlipLatestMinutesAfter:F0}",
                         c => c with { MeridianFlipLatestMinutesAfter = Math.Min(c.MeridianFlipLatestMinutesAfter + 5, 180) },
                         c => c with { MeridianFlipLatestMinutesAfter = Math.Max(c.MeridianFlipLatestMinutesAfter - 5, c.MeridianFlipEarliestMinutesAfter) },
-                        caveat: FlipDeadlineCaveat),
+                        caveat: FlipDeadlineCaveat,
+                        name: "Latest flip",
+                        description: "Minutes after the meridian by which the flip must have happened"),
                 ]),
 
                 new ConfigGroup("Focusing",
@@ -234,37 +274,51 @@ namespace TianWen.UI.Abstractions
                         "AF Range", ConfigFieldKind.IntStepper, "steps",
                         c => $"{c.AutoFocusRange}",
                         c => c with { AutoFocusRange = Math.Min(c.AutoFocusRange + 10, 500) },
-                        c => c with { AutoFocusRange = Math.Max(c.AutoFocusRange - 10, 50) }),
+                        c => c with { AutoFocusRange = Math.Max(c.AutoFocusRange - 10, 50) },
+                        name: "Autofocus range",
+                        description: "Focuser travel covered by one autofocus run"),
                     new ConfigFieldDescriptor(
                         "AF Step Count", ConfigFieldKind.IntStepper, "",
                         c => $"{c.AutoFocusStepCount}",
                         c => c with { AutoFocusStepCount = Math.Min(c.AutoFocusStepCount + 2, 21) },
-                        c => c with { AutoFocusStepCount = Math.Max(c.AutoFocusStepCount - 2, 3) }),
+                        c => c with { AutoFocusStepCount = Math.Max(c.AutoFocusStepCount - 2, 3) },
+                        name: "Autofocus steps",
+                        description: "Positions sampled in one autofocus run"),
                     new ConfigFieldDescriptor(
                         "Focus Drift Thr.", ConfigFieldKind.FloatStepper, "",
                         c => $"{c.FocusDriftThreshold:0.00}",
                         c => c with { FocusDriftThreshold = MathF.Min(c.FocusDriftThreshold + 0.01f, 2.0f) },
-                        c => c with { FocusDriftThreshold = MathF.Max(c.FocusDriftThreshold - 0.01f, 1.01f) }),
+                        c => c with { FocusDriftThreshold = MathF.Max(c.FocusDriftThreshold - 0.01f, 1.01f) },
+                        name: "Focus drift threshold",
+                        description: "How far the stars may blur past the baseline before refocusing"),
                     new ConfigFieldDescriptor(
                         "Focus Filter", ConfigFieldKind.EnumCycle, "",
                         c => c.FocusFilterStrategy.ToString(),
                         c => c with { FocusFilterStrategy = (FocusFilterStrategy)(((int)c.FocusFilterStrategy + 1) % 3) },
-                        c => c with { FocusFilterStrategy = (FocusFilterStrategy)(((int)c.FocusFilterStrategy + 2) % 3) }),
+                        c => c with { FocusFilterStrategy = (FocusFilterStrategy)(((int)c.FocusFilterStrategy + 2) % 3) },
+                        name: "Focus filter",
+                        description: "Which filter autofocus runs through"),
                     new ConfigFieldDescriptor(
                         "Refocus on New", ConfigFieldKind.BoolToggle, "",
                         c => c.AlwaysRefocusOnNewTarget ? "ON" : "OFF",
                         c => c with { AlwaysRefocusOnNewTarget = !c.AlwaysRefocusOnNewTarget },
-                        c => c with { AlwaysRefocusOnNewTarget = !c.AlwaysRefocusOnNewTarget }),
+                        c => c with { AlwaysRefocusOnNewTarget = !c.AlwaysRefocusOnNewTarget },
+                        name: "Refocus on a new target",
+                        description: "Run autofocus before the first frame of each target"),
                     new ConfigFieldDescriptor(
                         "Baseline HFD N", ConfigFieldKind.IntStepper, "",
                         c => $"{c.BaselineHfdFrameCount}",
                         c => c with { BaselineHfdFrameCount = Math.Min(c.BaselineHfdFrameCount + 1, 10) },
-                        c => c with { BaselineHfdFrameCount = Math.Max(c.BaselineHfdFrameCount - 1, 1) }),
+                        c => c with { BaselineHfdFrameCount = Math.Max(c.BaselineHfdFrameCount - 1, 1) },
+                        name: "Baseline frames",
+                        description: "Frames averaged to set the focus baseline"),
                     new ConfigFieldDescriptor(
                         "Save Intermed.", ConfigFieldKind.BoolToggle, "",
                         c => c.SaveIntermediates ? "ON" : "OFF",
                         c => c with { SaveIntermediates = !c.SaveIntermediates },
-                        c => c with { SaveIntermediates = !c.SaveIntermediates }),
+                        c => c with { SaveIntermediates = !c.SaveIntermediates },
+                        name: "Save intermediate frames",
+                        description: "Keep every autofocus frame on disk"),
                 ]),
 
                 new ConfigGroup("Imaging",
@@ -273,7 +327,9 @@ namespace TianWen.UI.Abstractions
                         "Default Sub Exp", ConfigFieldKind.NullableTimeSpanStepper, "",
                         c => FormatNullableTimeSpan(c.DefaultSubExposure),
                         c => c with { DefaultSubExposure = StepNullableTimeSpan(c.DefaultSubExposure, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), true) },
-                        c => c with { DefaultSubExposure = StepNullableTimeSpan(c.DefaultSubExposure, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), false) }),
+                        c => c with { DefaultSubExposure = StepNullableTimeSpan(c.DefaultSubExposure, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), false) },
+                        name: "Default sub-exposure",
+                        description: "Exposure used for a target that states none"),
                 ]),
 
                 new ConfigGroup("Mosaic",
@@ -282,12 +338,16 @@ namespace TianWen.UI.Abstractions
                         "Mosaic Overlap", ConfigFieldKind.FloatStepper, "",
                         c => $"{c.MosaicOverlap:0.00}",
                         c => c with { MosaicOverlap = Math.Min(c.MosaicOverlap + 0.05, 0.5) },
-                        c => c with { MosaicOverlap = Math.Max(c.MosaicOverlap - 0.05, 0.0) }),
+                        c => c with { MosaicOverlap = Math.Max(c.MosaicOverlap - 0.05, 0.0) },
+                        name: "Mosaic overlap",
+                        description: "Share of each panel that overlaps its neighbour"),
                     new ConfigFieldDescriptor(
                         "Mosaic Margin", ConfigFieldKind.FloatStepper, "",
                         c => $"{c.MosaicMargin:0.00}",
                         c => c with { MosaicMargin = Math.Min(c.MosaicMargin + 0.05, 0.5) },
-                        c => c with { MosaicMargin = Math.Max(c.MosaicMargin - 0.05, 0.0) }),
+                        c => c with { MosaicMargin = Math.Max(c.MosaicMargin - 0.05, 0.0) },
+                        name: "Mosaic margin",
+                        description: "Extra border kept around the mosaic's outline"),
                 ]),
 
                 new ConfigGroup("Conditions",
@@ -296,12 +356,16 @@ namespace TianWen.UI.Abstractions
                         "Deterioration Thr.", ConfigFieldKind.FloatStepper, "",
                         c => $"{c.ConditionDeteriorationThreshold:0.00}",
                         c => c with { ConditionDeteriorationThreshold = MathF.Min(c.ConditionDeteriorationThreshold + 0.05f, 1.0f) },
-                        c => c with { ConditionDeteriorationThreshold = MathF.Max(c.ConditionDeteriorationThreshold - 0.05f, 0.1f) }),
+                        c => c with { ConditionDeteriorationThreshold = MathF.Max(c.ConditionDeteriorationThreshold - 0.05f, 0.1f) },
+                        name: "Deterioration threshold",
+                        description: "How far conditions may fall before imaging pauses"),
                     new ConfigFieldDescriptor(
                         "Recovery Timeout", ConfigFieldKind.NullableTimeSpanStepper, "",
                         c => FormatNullableTimeSpan(c.ConditionRecoveryTimeout),
                         c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), true) },
-                        c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), false) }),
+                        c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), false) },
+                        name: "Recovery timeout",
+                        description: "Longest wait for conditions to recover before moving on"),
                 ]),
             ];
         }

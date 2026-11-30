@@ -183,8 +183,13 @@ namespace TianWen.Lib.Tests
             toggles[0].Background.ShouldNotBeNull();
             toggles[0].OnClick.ShouldNotBeNull();
 
-            // The current value (ON / OFF) renders as the button text.
-            TextLeaves(tree).ShouldContain(Field("Refocus on New").FormatValue(Config));
+            // The value is the switch's side, not a word: no ON / OFF text is drawn on the page.
+            TextLeaves(tree).ShouldNotContain("ON");
+            TextLeaves(tree).ShouldNotContain("OFF");
+
+            // The full name stands over a description; the cut label is the terminal's.
+            TextLeaves(tree).ShouldContain("Refocus on a new target");
+            TextLeaves(tree).ShouldContain("Run autofocus before the first frame of each target");
 
             // A toggle has no [-]/[+] stepper buttons.
             Flatten(tree).Any(n => n.Hit is HitResult.ButtonHit { Action: "Dec:Refocus on New" }).ShouldBeFalse();
@@ -226,7 +231,7 @@ namespace TianWen.Lib.Tests
             dec.OnClick.ShouldBeNull();
 
             var toggle = Flatten(tree).First(n => n.Hit is HitResult.ButtonHit { Action: "Toggle:Refocus on New" });
-            toggle.OnClick.ShouldBeNull();
+            toggle.OnClick.ShouldBeNull("a locked switch takes no press");
 
             var cycle = Flatten(tree).First(n => n.Hit is HitResult.ButtonHit { Action: "Cycle:Focus Filter" });
             cycle.OnClick.ShouldBeNull();

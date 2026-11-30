@@ -283,6 +283,18 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         public SlewTargetInfo? ActiveSlewTarget { get; set; }
 
+        /// <summary>How the last goto from the info panel ended (arrived, or why not), held three seconds beside its busy button.</summary>
+        public BusyOutcome? GotoOutcome { get; set; }
+
+        /// <summary>
+        /// The display name of the object <see cref="GotoOutcome"/> is for (the name the goto carried), set when the goto starts:
+        /// only that object's panel shows the outcome, as only <see cref="ActiveSlewTarget"/>'s shows Slewing.
+        /// </summary>
+        public string? GotoOutcomeTarget { get; set; }
+
+        /// <summary>How the last Solve &amp; Sync ended (solved and synced, or why not), held three seconds beside its busy button.</summary>
+        public BusyOutcome? SolveOutcome { get; set; }
+
         /// <summary>
         /// Estimated seconds until the <see cref="ActiveSlewTarget"/> slew completes, or
         /// <see cref="double.NaN"/> when not yet estimable (too little motion observed).

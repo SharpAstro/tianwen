@@ -251,17 +251,27 @@ namespace TianWen.UI.Abstractions
             // guideW/rmsX/abortX split with a RenderButton.
             var rmsText = LiveSessionActions.FormatGuideRms(state.LastGuideStats);
 
-            var children = new List<Layout.Node>
+            var children = new List<Layout.Node> { Layout.Builder.Fill(key: "bottomGuide").Stretch() };
+            // While Abort asks, its question takes the readout's room: beside the readout it ran past a narrow window's edge.
+            if (!(state.IsRunning && _abortAsk.IsAsking))
             {
-                Layout.Builder.Fill(key: "bottomGuide").Stretch(),
-                Layout.Builder.Text(rmsText, BaseFontSize * 0.9f, BodyText, TextAlign.Near, TextAlign.Center).WFixed(220f).HStar(),
-            };
+                children.Add(Layout.Builder.Text(rmsText, BaseFontSize * 0.9f, BodyText, TextAlign.Near, TextAlign.Center).WFixed(220f).HStar());
+            }
             if (state.IsRunning)
             {
-                children.Add(Layout.Builder.Text("ABORT", BaseFontSize, AbortText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(80f).HStar().Bg(AbortBg).BgHover(GuiTheme.Hover(AbortBg))
-                    .Clickable(new HitResult.ButtonHit("AbortSession"),
-                        _ => { state.ShowAbortConfirm = true; state.NeedsRedraw = true; }));
+                children.Add(Layout.Builder.ConfirmStrip(_abortAsk, GuiTheme.Theme,
+                    open => Layout.Builder.Button("Abort", Layout.ButtonKind.Destructive,
+                        () => { open(); state.NeedsRedraw = true; }, GuiTheme.Theme,
+                        hit: new HitResult.ButtonHit("AbortSession")),
+                    "Abort the session?", "Abort",
+                    () => { PostSignal(new ConfirmAbortSessionSignal()); state.NeedsRedraw = true; },
+                    Layout.Consequence.Destroys));
+            }
+            else if (_abortAsk.IsAsking)
+            {
+                // A run that ended with the question open must not leave it asking for the next one, whose first Enter
+                // would abort it.
+                _abortAsk.Cancel();
             }
 
             var root = Layout.Builder.VStack(
@@ -270,22 +280,6 @@ namespace TianWen.UI.Abstractions
                 .Bg(HeaderBg);
             RenderLayout(root, rect,
                 drawFill: (fill, r) => { if (fill.Key == "bottomGuide") RenderCompactGuideGraph(state, r); });
-        }
-
-        private void RenderAbortConfirm(RectF32 contentRect, float fontSize)
-        {
-            var stripH = 40f * DpiScale;
-            // Dim backdrop (root .Bg) + a vertically-centred confirm strip, as one layout tree -- was two
-            // hand-placed FillRects + a DrawText. Enter/Escape are handled in .Input. Device-px tree
-            // (scale: DesignScale.One) so the already-scaled fontSize / stripH pass through unchanged.
-            var tree = Layout.Builder.VStack(
-                    Layout.Builder.Spacer().Stretch(),
-                    Layout.Builder.Text("Abort session? Press Enter to confirm, Escape to cancel",
-                            fontSize, AbortText, TextAlign.Center, TextAlign.Center)
-                        .RowH(stripH).Bg(ConfirmStripBg),
-                    Layout.Builder.Spacer().Stretch())
-                .Bg(new RGBAColor32(0x00, 0x00, 0x00, 0x88));
-            RenderLayout(tree, contentRect, scale: DesignScale.One);
         }
 
         /// <summary>

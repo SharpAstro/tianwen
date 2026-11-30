@@ -339,19 +339,22 @@ namespace TianWen.UI.Abstractions
                 if (eqState.IsDiscovering || LocalNodeOrSay() is not { } node) return;
 
                 eqState.IsDiscovering = true;
+                eqState.DiscoverOutcome = null;
                 appState.StatusMessage = sig.IncludeFake ? "Discovering devices (+ fake)..." : "Discovering devices...";
                 appState.NeedsRedraw = true;
                 try
                 {
                     // The node discovers on its own token, then reconciles every profile with what it found (a COM port
                     // moved, a new DHCP address, a site still on the mount's URI), writing each that changed and pushing it.
-                    if (await RunNodeJobAsync(node, node.Client.StartDiscoveryAsync(cts.Token), "Discovery", cts.Token) is null)
+                    if (await RunNodeJobAsync(node, node.Client.StartDiscoveryAsync(cts.Token), "Discovery", cts.Token,
+                            why => eqState.DiscoverOutcome = BusyOutcome.Failed(_timeProvider, why)) is null)
                     {
                         return;
                     }
                     if (await node.RefreshListingAsync(cts.Token) is { } failure)
                     {
                         Notify(NotificationSeverity.Error, $"Could not list the devices: {failure}");
+                        eqState.DiscoverOutcome = BusyOutcome.Failed(_timeProvider, failure);
                         return;
                     }
                     eqState.DiscoveredDevices = EquipmentActions.ForTheDeviceList(node.Listed, sig.IncludeFake);
@@ -360,6 +363,7 @@ namespace TianWen.UI.Abstractions
                     sessionState.InitializeFromProfile(appState.ActiveProfile, appState.CameraCapabilitiesOf);
                     sessionState.NeedsRedraw = true;
                     await RefreshLocalProfileNowAsync(node, cts.Token);
+                    eqState.DiscoverOutcome = BusyOutcome.Done(_timeProvider, $"Found {eqState.DiscoveredDevices.Count} devices");
                 }
                 finally
                 {

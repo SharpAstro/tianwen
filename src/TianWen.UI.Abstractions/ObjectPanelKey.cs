@@ -23,15 +23,17 @@ internal readonly record struct ObjectPanelKey(
 /// made again every frame, so they are not compared; the kept tree's act on the same object.
 /// </summary>
 internal readonly record struct ObjectPanelShownActions(
-    bool Close, bool Goto, bool GotoEnabled, string? GotoBusy, bool ViewInPlanner, bool TogglePin, bool IsPinned,
-    bool SolveSync, bool SolveInProgress, string? ArticleUrl, string? AtlasUrl, bool AtlasOpened, bool Orrery,
-    bool Centre)
+    bool Close, bool Goto, bool GotoEnabled, Layout.BusyState? GotoState, string? GotoEstimate, bool ViewInPlanner,
+    bool TogglePin, bool IsPinned, bool SolveSync, Layout.BusyState? SolveState, string? ArticleUrl, string? AtlasUrl,
+    bool AtlasOpened, bool Orrery, bool Centre, bool GotoAsking)
 {
     public ObjectPanelShownActions(in ObjectInfoPanel.PanelActions actions)
-        : this(actions.Close is not null, actions.Goto is not null, actions.GotoEnabled, actions.GotoBusy,
+        : this(actions.Close is not null, actions.Goto is not null, actions.GotoEnabled, actions.GotoState, actions.GotoEstimate,
             actions.ViewInPlanner is not null, actions.TogglePin is not null, actions.IsPinned,
-            actions.SolveSync is not null, actions.SolveInProgress, actions.ArticleUrl, actions.AtlasUrl,
-            actions.AtlasOpened is not null, actions.Orrery is not null, actions.Centre is not null)
+            actions.SolveSync is not null, actions.SolveState, actions.ArticleUrl, actions.AtlasUrl,
+            actions.AtlasOpened is not null, actions.Orrery is not null, actions.Centre is not null,
+            // Whether Goto is asking is what the kept tree draws (the question or the button), so it is in the key.
+            actions.GotoAsk is { IsAsking: true })
     {
     }
 }
