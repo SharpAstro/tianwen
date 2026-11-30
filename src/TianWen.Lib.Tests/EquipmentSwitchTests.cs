@@ -96,7 +96,7 @@ public class EquipmentSwitchTests
     private static bool KnobIsRight(Rig rig, (float X, float Y, float W, float H) sw)
     {
         // The knob is lighter or darker than its track; compare the two ends of the track at its vertical centre.
-        var track = rig.Pixel(sw.X + 3f, sw.Y + sw.H / 2f);
+        var track = rig.Pixel(sw.X + sw.W / 2f, sw.Y + 1.5f);
         var left = rig.Pixel(sw.X + sw.H / 2f, sw.Y + sw.H / 2f);
         return left == track;
     }
@@ -145,13 +145,19 @@ public class EquipmentSwitchTests
     [Fact]
     public void ARowInFlightParksTheKnobInTheMiddleAndTakesNoPress()
     {
+        float x, y, w, h;
+        using (var still = new Rig(EquipmentActions.DeviceReachability.Disconnected))
+        {
+            var geometry = still.Switch().ShouldNotBeNull();
+            (x, y, w, h) = geometry;
+        }
         using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected, pending: true);
 
-        var sw = rig.Switch().ShouldNotBeNull();
-        var track = rig.Pixel(sw.X + 3f, sw.Y + sw.H / 2f);
-        rig.Pixel(sw.X + sw.W / 2f, sw.Y + sw.H / 2f).ShouldNotBe(track, "the knob is in the middle");
+        rig.Switch().ShouldBeNull("a transition in flight registers no press");
+        var track = rig.Pixel(x + w / 2f, y + 1.5f);
+        rig.Pixel(x + w / 2f, y + h / 2f).ShouldNotBe(track, "the knob is in the middle");
 
-        rig.PressCentre(sw);
+        rig.PressCentre((x, y, w, h));
         rig.Pump().ShouldBeEmpty("a transition in flight takes no press");
     }
 
