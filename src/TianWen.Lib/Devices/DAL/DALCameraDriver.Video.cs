@@ -738,12 +738,14 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             }
             var gain = CurrentGain();
 
-            // The gated getter: a closer that shut the gate during setup makes it answer the sensor's fallback bounds, which
-            // are not the SDK's steps, so the segment ends here instead of setting a window from them.
+            // The gated getter answers the sensor's fallback bounds, which are not the SDK's steps, in two cases: a closer shut
+            // the gate during setup, or the driver stopped reading as connected (its older branch). Either way the segment ends
+            // here instead of setting a window from them. Only a shut gate is a close from outside; a disconnect is the
+            // loop's ordinary exit.
             var constraints = RoiConstraints;
-            if (SdkGateShut)
+            if (SdkGateShut || !Connected)
             {
-                segment.ClosedFromOutside = true;
+                segment.ClosedFromOutside = SdkGateShut;
                 return;
             }
             // The size is read from the settings, here and in the loop, never through NumX / NumY: those throw once
