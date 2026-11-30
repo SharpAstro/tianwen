@@ -628,12 +628,11 @@ namespace TianWen.Lib.Tests
             var arranged = Layout.Engine.Arrange(
                 tree, new Rect<int>(0, 0, 200, 56), CellMeasureContext.PixelAuthored);
 
+            // A segment is its icon beside its word, inside the node that carries the hit, so the marks are read in
+            // paint order among the selector's leaves.
             var icons = arranged
-                .Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action }
-                    && action.StartsWith("HomeView:"))
-                .Select(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon icon }
-                    ? icon.Kind
-                    : (Layout.IconKind?)null)
+                .Select(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon icon } ? icon.Kind : (Layout.IconKind?)null)
+                .Where(k => k is Layout.IconKind.Auto or Layout.IconKind.Grid or Layout.IconKind.List)
                 .ToArray();
 
             icons.ShouldBe([Layout.IconKind.Auto, Layout.IconKind.Grid, Layout.IconKind.List]);
@@ -668,9 +667,9 @@ namespace TianWen.Lib.Tests
             widths.Length.ShouldBe(3);
             foreach (var w in widths)
             {
-                // 26 design units is 3.25 cells at PixelAuthored's 8px cell; a Star segment on this board
-                // came out at ~47.
-                w.ShouldBeLessThanOrEqualTo(5, "a segment is fixed-width, not Star");
+                // A segment is as wide as its icon and word (about 9 cells at the 8px cell), not a third of the
+                // header: a Star segment on this board came out at ~47 cells.
+                w.ShouldBeLessThanOrEqualTo(12, "a segment is as wide as its content, not Star");
                 w.ShouldBeGreaterThan(1);
             }
         }
@@ -801,10 +800,16 @@ namespace TianWen.Lib.Tests
 
             controls.Length.ShouldBe(4, "three shape segments plus the theme control");
 
+            var segments = controls.Where(c => c.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("HomeView:")).ToArray();
+            foreach (var s in segments)
+            {
+                // The segments sit inside one track, so they share a top and a height.
+                s.Y.ShouldBe(segments[0].Y, 0.5f, "the segments start at the same top");
+                s.Height.ShouldBe(segments[0].Height, 0.5f, "and are the same height");
+            }
+
             foreach (var c in controls)
             {
-                c.Y.ShouldBe(controls[0].Y, 0.5f, "every control starts at the same top");
-                c.Height.ShouldBe(controls[0].Height, 0.5f, "every control is the same height");
 
                 // Centred: the gap above equals the gap below, within the bar.
                 var above = c.Y;
@@ -814,7 +819,7 @@ namespace TianWen.Lib.Tests
             }
         }
 
-        /// <summary>The three shape segments are square, which is the shape a lone pictogram button takes.</summary>
+        /// <summary>The three segments are icon and word, so wider than tall.</summary>
         [Fact]
         public void TheShapeSegmentsAreSquare()
         {
@@ -829,7 +834,8 @@ namespace TianWen.Lib.Tests
             segments.Length.ShouldBe(3);
             foreach (var seg in segments)
             {
-                seg.Width.ShouldBe(seg.Height, 0.5f);
+                // Each carries its icon AND its word, so it is wider than tall (the narrow form drops the word).
+                seg.Width.ShouldBeGreaterThan(seg.Height);
             }
         }
 

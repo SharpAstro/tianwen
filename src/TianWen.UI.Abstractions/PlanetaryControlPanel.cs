@@ -343,8 +343,11 @@ public sealed class PlanetaryControlPanel
             new(PlanetaryRecenterMode.Mount, "Mount") { Hit = new HitResult.ButtonHit("RecenterMount") },
             new(PlanetaryRecenterMode.Both, "Both") { Hit = new HitResult.ButtonHit("RecenterBoth") },
         ];
+        // The options state their own hit, which keeps them off Segmented's own sync of the cursor, so the cursor is put on
+        // the chosen mode here: the first arrow steps off what the reader sees.
+        _recenterCursor.Open("planetary-recenter", (int)_recenter);
         rows.Add(Layout.Builder.Segmented(recenterModes, _recenter, chosen => _recenter = chosen, GuiTheme.Theme,
-                _recenterCursor, "planetary-recenter", PanelFontSize * 0.9f)
+                _recenterCursor, "planetary-recenter", lockedReason: null, fillTrack: true, PanelFontSize * 0.9f)
             .RowH(BaseRowHeight));
         rows.Add(Stepper("Deadband", $"{DeadbandPresetsPx[_deadbandIdx]} px", "RecenterDeadband",
             () => _deadbandIdx = Math.Max(0, _deadbandIdx - 1),
