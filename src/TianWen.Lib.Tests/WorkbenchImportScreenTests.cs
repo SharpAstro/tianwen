@@ -274,7 +274,9 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         };
         e2e.FakeFolderPicks(capture);
         e2e.Click(e2e.RegionOfLabel("New project"));
-        await e2e.PumpUntilAsync(() => firstRead.Task.IsCompleted, "the first header read", ct);
+        // Not PumpUntilAsync: it waits for the background to be idle too, and the held read is the background.
+        await firstRead.Task.WaitAsync(ct);
+        e2e.Frame();
         e2e.Actions.ReadsInventory.ShouldBeTrue("the inventory is being read");
         e2e.State.Import.ShouldNotBeNull().Capture.ShouldBeNull("nothing is known yet");
 
@@ -800,10 +802,13 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "A's frames", ct);
         e2e.Actions.SelectFrames("Lights");
         await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "A's grading", ct);
-        // A's verdicts, marked so that one landing on a file of B by its place is seen.
+        // A verdict for each of A's lights, marked so that one landing on a file of B by its place is seen. (The synthetic lights
+        // may find too few stars for a grade of their own; what matters is that A's verdicts are A's.)
         var marked = new DetectedGrade(-42f, default);
-        e2e.State.LightGrades = e2e.State.LightGrades.ToImmutableDictionary(static p => p.Key, _ => marked);
-        e2e.State.LightGrades.ShouldNotBeEmpty("premise: A's lights were graded");
+        e2e.State.LightGrades = e2e.State.Frames.ShouldNotBeNull().Capture.ShouldNotBeNull().Groups
+            .Where(static g => g.Kind == DetectedGroupKind.Lights).SelectMany(static g => g.Files)
+            .ToImmutableDictionary(static f => f.Place, _ => marked, StringComparer.OrdinalIgnoreCase);
+        e2e.State.LightGrades.ShouldNotBeEmpty("premise: A has lights");
 
         e2e.FakeFolderPicks(b);
         e2e.Click(e2e.RegionOfLabel("New project"));
@@ -813,7 +818,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Capture: not null } f && string.Equals(Path.GetFullPath(f.Folder), bFolder, StringComparison.OrdinalIgnoreCase),
             "B's frames", ct);
         e2e.Actions.SelectFrames("Lights");
-        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total && e2e.State.LightGrades.Count > 0, "B's grading", ct);
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "B's grading", ct);
 
         e2e.State.LightGrades.Values.ShouldNotContain(marked, "B is graded on its own, never with A's verdicts");
         e2e.State.Frames.ShouldNotBeNull().Groups.SelectMany(static g => g.Details).Select(static f => f.Grade).ShouldNotContain((DetectedGrade?)marked);

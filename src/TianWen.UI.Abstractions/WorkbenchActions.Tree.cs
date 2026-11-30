@@ -44,7 +44,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The workflow's name: the built-in workflow the project was made from, or Steps for one with none.</summary>
     public string WorkflowTitle
-        => (Opening?.Project.Workflow ?? state.View?.Project?.Workflow) is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
+        => (Opening?.Project?.Workflow ?? state.View?.Project?.Workflow) is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
 
     /// <summary>
     /// The project being opened, while the screen has no answer for it: set from the moment it is chosen (a project of another folder than
