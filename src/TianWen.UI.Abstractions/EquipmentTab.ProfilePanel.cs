@@ -545,7 +545,11 @@ namespace TianWen.UI.Abstractions
                 DimText, State.GuiderFocalLengthInput, inputFontSize: BaseFontSize * 0.9f);
         }
 
-        /// <summary>OTA section header with the Remove / Edit buttons.</summary>
+        /// <summary>
+        /// OTA section header with the Remove / Edit buttons. While Remove asks, its question takes the whole row (the panel's
+        /// declared width less the panel tree's padding at each side): it names the OTA, and beside the title a vendor-length
+        /// name ran the strip past the panel's edge.
+        /// </summary>
         private Layout.Node BuildOtaHeader(GuiAppState appState, ProfileData pd, int index)
         {
             var ota = pd.OTAs[index];
@@ -572,27 +576,25 @@ namespace TianWen.UI.Abstractions
             }
             else
             {
-                var armed = State.PendingRemoveOtaIndex == index;
-                var removeFill = armed ? ConfirmDangerBg : RemoveButtonBg;
-                removeLeaf = Layout.Builder.Text(armed ? "Confirm?" : "Remove", BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(74f).HStar()
-                    .Bg(removeFill).BgHover(GuiTheme.Hover(removeFill))
-                    .Clickable(new HitResult.ButtonHit($"RemoveOta{index}"), _ =>
+                var ask = RemoveAskFor(index);
+                removeLeaf = Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
+                    open => Layout.Builder.Button("Remove", Layout.ButtonKind.Destructive, open, GuiTheme.Theme,
+                        hit: new HitResult.ButtonHit($"RemoveOta{index}")),
+                    $"Remove {ota.Name}?", "Remove",
+                    () =>
                     {
-                        if (State.PendingRemoveOtaIndex == capturedI)
+                        if (appState.ActiveProfile is { Data: { } removeData })
                         {
-                            State.PendingRemoveOtaIndex = -1;
-                            if (appState.ActiveProfile is { Data: { } removeData })
-                            {
-                                PostSignal(new UpdateProfileSignal(EquipmentActions.RemoveOTA(removeData, capturedI)));
-                            }
+                            PostSignal(new UpdateProfileSignal(EquipmentActions.RemoveOTA(removeData, capturedI)));
                         }
-                        else
-                        {
-                            State.PendingRemoveOtaIndex = capturedI;
-                            appState.NeedsRedraw = true;
-                        }
-                    });
+                    },
+                    Layout.Consequence.Destroys,
+                    width: ask.IsAsking ? _profilePanelDesignWidth - 2f * BasePadding : null);
+                if (ask.IsAsking)
+                {
+                    // A button's height, which the strip is: at the header's item height its buttons hung past it.
+                    return Layout.Builder.HStack(removeLeaf).RowH(MathF.Max(BaseItemHeight, BaseButtonHeight)).Bg(OtaHeaderBg);
+                }
             }
 
             // [Edit]/[Save] toggle button leaf

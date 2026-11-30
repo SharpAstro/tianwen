@@ -42,11 +42,11 @@ public sealed partial class WorkbenchScreen<TSurface>
         ("exposure", new("Exposure", Layout.Sizing.Fixed(104f), TextAlign.Far), 104f),
         ("filter", new("Filter", Layout.Sizing.Fixed(132f), TextAlign.Near), 132f),
         ("sensor", new("Sensor", Layout.Sizing.Fixed(88f), TextAlign.Far), 88f),
-        ("grade", new("Grade", Layout.Sizing.Fixed(130f), TextAlign.Near), 130f),
+        ("night", new("Night", Layout.Sizing.Fixed(104f), TextAlign.Near), 104f),
     ];
 
-    // The order the columns are given up in when the window is narrow (the mockup's order has Grade last, so this is not the table's).
-    private static readonly string[] FileColumnDropOrder = ["sensor", "filter", "exposure", "grade"];
+    // The order the columns are given up in when the window is narrow (the mockup's order has Night last, so this is not the table's).
+    private static readonly string[] FileColumnDropOrder = ["night", "sensor", "filter", "exposure"];
 
     // The width of the window in design units, from the last Render: the columns that fit are shown, the rest are left to the hover of
     // the row's Because column, so a narrow window never cuts a title to an ellipsis.
@@ -81,8 +81,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var onWorkflow = state.Stage == WorkbenchStage.Workflow;
         return Layout.Builder.VStack(
                 Layout.Builder.HStack(
-                        Layout.Builder.Text("TianWen Edit", BaseFontSize, palette.BodyText).WAuto(),
-                        Layout.Builder.Text("New project", BaseFontSize * 0.9f, palette.DimText).WAuto())
+                        Layout.Builder.Text("New project", BaseFontSize, palette.BodyText).WAuto())
                     .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(TopBarHeight),
                 Strip(import, onWorkflow).WStar().HFixed(StripHeight),
                 (onWorkflow ? WorkflowPage(import, actions) : ImportPage(import, actions)).WStar().HStar(),
@@ -131,12 +130,36 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (import is null || import.Capture is null)
         {
             _kindMenus.Clear();
-            var words = import is { Refusal: not null } ? string.Empty : "Reading the folder: the kinds of its frames come from their FITS cards first, then the folder names, then the pixels.";
+            var words = import is { Refusal: not null } ? string.Empty : ReadingWords(import);
             return Layout.Builder.Text(words, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center).WStar().HStar().Pad(Gap * 2);
         }
 
         return Layout.Builder.HStack(Groups(import, actions).WFixed(GroupsWidth).HStar(), Files(import, actions).WStar().HStar())
             .WStar().HStar();
+    }
+
+    // The inventory's progress line: how many file headers are read of how many, and that no pixel is read.
+    internal static string ReadingWords(WorkbenchImport? import)
+        => import is { HeaderProgress: { Total: > 0 } progress }
+            ? $"Reading the folder: {progress.Read} of {progress.Total} file headers read. Only the FITS cards and the folder names are read, no pixels."
+            : "Reading the folder: counting its FITS files. Only the FITS cards and the folder names are read, no pixels.";
+
+    // The name a group is listed by: the object for a lights group (several objects in one folder are several groups), else its title.
+    internal static string GroupName(DetectedGroup group)
+        => group.Kind == DetectedGroupKind.Lights && group.ObjectName.Length > 0 ? group.ObjectName : group.Title;
+
+    // What sets the group apart, without the object a lights group is named by; a lights group says it is lights there.
+    internal static string GroupDetail(DetectedGroup group)
+    {
+        if (group.Kind != DetectedGroupKind.Lights)
+        {
+            return group.Detail.Length > 0 ? group.Detail : DetailOf(group);
+        }
+
+        var rest = group.ObjectName.Length > 0 && group.Detail.StartsWith(group.ObjectName, StringComparison.Ordinal)
+            ? group.Detail[group.ObjectName.Length..].TrimStart(' ', '·', ',')
+            : group.Detail;
+        return rest.Length > 0 ? $"{group.Title} · {rest}" : group.Title;
     }
 
     private static string MarkOf(DetectedGroupKind kind) => kind switch
@@ -174,7 +197,11 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var name = System.IO.Path.GetFileName(file.Place);
         var parts = new List<string>();
-        if (file.Unsure)
+        if (file.KindUnknown)
+        {
+            parts.Add($"{name} has no IMAGETYP card and no folder name: kind unknown.");
+        }
+        else if (file.Unsure)
         {
             parts.Add($"{name} has no IMAGETYP card and could be {Article(WorkbenchActions.KindLabel(file.Kind))}.");
         }
@@ -192,7 +219,15 @@ public sealed partial class WorkbenchScreen<TSurface>
     internal static string NeedsALookSummary(IEnumerable<DetectedFile> files)
     {
         var sentences = new List<string>();
-        foreach (var byKind in files.Where(static f => f.Unsure).GroupBy(static f => WorkbenchActions.KindLabel(f.Kind)))
+        var unknown = files.Count(static f => f.KindUnknown);
+        if (unknown > 0)
+        {
+            sentences.Add(unknown == 1
+                ? $"{System.IO.Path.GetFileName(files.First(static f => f.KindUnknown).Place)} has no IMAGETYP card and no folder name: kind unknown."
+                : $"{unknown} files have no IMAGETYP card and no folder name: kind unknown.");
+        }
+
+        foreach (var byKind in files.Where(static f => f.Unsure && !f.KindUnknown).GroupBy(static f => WorkbenchActions.KindLabel(f.Kind)))
         {
             var count = byKind.Count();
             sentences.Add(count == 1
@@ -221,6 +256,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var rows = new List<Layout.Node>
         {
             Layout.Builder.Text("FOUND", BaseFontSize * 0.8f, palette.DimText).WStar().Pad(Gap, 0f),
+            InventoryLine(import),
         };
         for (var i = 0; i < capture.Groups.Length; i++)
         {
@@ -230,11 +266,12 @@ public sealed partial class WorkbenchScreen<TSurface>
             var dim = palette.DimText;
             var at = i;
             // Mark, name and count share one row (one middle); the detail is a line of its own under the name, always there.
-            var detail = group.Detail.Length > 0 ? group.Detail : DetailOf(group);
+            var detail = GroupDetail(group);
+            var name = GroupName(group);
             rows.Add(SelectableRow(Layout.Builder.VStack(
                     Layout.Builder.HStack(
                             Layout.Builder.Text(MarkOf(group.Kind), BaseFontSize, MarkInk(group.Kind), TextAlign.Center).WFixed(18f),
-                            Layout.Builder.Text(group.Title, BaseFontSize, ink, trim: TextTrim.End).WStar(),
+                            Layout.Builder.Text(name, BaseFontSize, ink, trim: TextTrim.End).WStar(),
                             Layout.Builder.Text(group.Files.Length.ToString(CultureInfo.InvariantCulture), BaseFontSize, dim, TextAlign.Far).WAuto())
                         .WithGap(Gap).CrossCenter().WStar(),
                     Layout.Builder.HStack(
@@ -242,7 +279,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                             Layout.Builder.Text(detail, BaseFontSize * 0.85f, dim, trim: TextTrim.End).WStar().WithTooltip(detail))
                         .WithGap(Gap).WStar())
                 .Pad(Gap, Gap / 2).WStar(), selected, palette.PanelBg)
-                .WithTooltip(group.Heading)
+                .WithTooltip($"{name} · {detail}")
                 .Clickable(new HitResult.ButtonHit($"Group:{i}"), _ => actions.SelectGroup(at), CursorKind.Pointer));
         }
 
@@ -262,6 +299,15 @@ public sealed partial class WorkbenchScreen<TSurface>
                     Layout.Builder.Text($"⚠ {import.NeedsALook} {(import.NeedsALook == 1 ? "file needs" : "files need")} a look", BaseFontSize, palette.Warn).WStar(),
                     Words(reasons, palette.DimText, FlowRoom.Groups))
                 .WithGap(4f).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar().WithTooltip(everyFile.Length > 0 ? everyFile : reasons));
+            // A file whose kind the cards and the folder leave open is read from its pixels only if the person asks.
+            if (import.KindUnknown > 0 && !import.PixelsAsked)
+            {
+                var unknown = import.KindUnknown;
+                var ask = Layout.Builder.Button(unknown == 1 ? "Read the pixels of the 1 unknown file" : $"Read the pixels of the {unknown} unknown files",
+                    Layout.ButtonKind.Standard, actions.ReadPixelsOfUnknown, GuiTheme.Theme,
+                    tooltip: "Guess their kind from the pixels (an even field is a flat, near black a dark or bias); a guess is marked with a ?, and your own answer stands over it").WStar();
+                rows.Add(import.Detecting ? ask.Disabled("The folder is being read") : ask);
+            }
         }
 
         foreach (var note in capture.Notes)
@@ -270,6 +316,26 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
 
         return Layout.Builder.VStack([.. rows]).WithGap(4f).Pad(Gap * 1.5f, Gap * 2).Bg(palette.PanelBg).WithScroll(_groupScroll);
+    }
+
+    // The inventory line over the groups: how many headers were read, of how many objects, and that no pixel was read.
+    private Layout.Node InventoryLine(WorkbenchImport import)
+    {
+        var (read, total) = import.HeaderProgress;
+        var objects = import.Objects;
+        var parts = new List<string> { $"Read {(import.Detecting ? read : total)} of {total} file headers" };
+        if (!import.Detecting)
+        {
+            parts.Add(objects == 1 ? "1 object" : $"{objects} objects");
+        }
+
+        if (!import.PixelsAsked)
+        {
+            parts.Add("no pixels read");
+        }
+
+        var line = string.Join(" · ", parts);
+        return Words(line, GuiTheme.Palette.DimText, FlowRoom.Groups).Pad(Gap, 0f);
     }
 
     // The chosen group's files as a table: the engine lays out the header and the rows from the same columns, so a title stays over its values.
@@ -283,10 +349,11 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
 
         // The mockup's heading row: the group's name, what sets it apart, and at the right the hint about how the kinds were found.
-        const string hint = "Detected from the FITS cards first, then the folder names, then the pixels";
+        const string hint = "Read from the FITS cards and the folder names; lights are graded later, in the workbench";
+        var groupDetail = GroupDetail(group);
         var heading = Layout.Builder.HStack(
-                Layout.Builder.Text(group.Title, BaseFontSize * 1.15f, palette.BodyText).WAuto(),
-                Layout.Builder.Text(group.Detail, BaseFontSize, palette.DimText, trim: TextTrim.End).WStar(2f).WithTooltip(group.Detail),
+                Layout.Builder.Text(GroupName(group), BaseFontSize * 1.15f, palette.BodyText).WAuto(),
+                Layout.Builder.Text(groupDetail, BaseFontSize, palette.DimText, trim: TextTrim.End).WStar(2f).WithTooltip(groupDetail),
                 Layout.Builder.Text(hint, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(hint))
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 2.5f, 0f).WStar().HFixed(TopBarHeight);
 
@@ -302,7 +369,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         foreach (var file in group.Files)
         {
             seen.Add(file.Place);
-            var cells = FileCells(file, group.Kind == DetectedGroupKind.NeedsALook, actions);
+            var cells = FileCells(file, actions);
             rows.Add(Layout.Builder.TableRow(span, [.. columns.Select(c => cells[c.Key])], in style)
                 .WStar().HFixed(rowHeight).Bg(palette.ContentBg));
         }
@@ -323,7 +390,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         => seconds > 0 ? CaptureWords.Seconds(seconds) : "—";
 
     // The grade is the Lib's verdict in a word, never a share: good, or the cause that holds it down (LightGrading.Verdict). A frame
-    // the Lib could not grade is said not to be graded.
+    // the Lib could not grade is said not to be graded. Shown by the frame group panel; the import does not grade.
     private static string GradeWords(DetectedGrade grade)
         => grade.Causes != GradeCause.None
             ? string.Join(", ", new[]
@@ -334,42 +401,27 @@ public sealed partial class WorkbenchScreen<TSurface>
             }.OfType<string>())
             : grade.Share > 0f ? "good" : "not graded";
 
-    // The Grade cell: a light no dark matches says so ("no dark at −2 °C" in its own group, "no dark" under Needs a look, where the Because
-    // cell carries the temperature), in the warn colour; else the Lib's verdict in a word.
-    internal static (string Words, bool Warn, bool Good) GradeCell(DetectedFile file, bool inNeedsALook)
-    {
-        if (file.Note is { } note)
-        {
-            return (inNeedsALook ? "no dark" : note, true, false);
-        }
+    // The Because cell: the Lib's reason; a light with no dark reads "IMAGETYP = Light, but no dark at −2 °C", in its own group and under Needs a look.
+    internal static string BecauseWords(DetectedFile file)
+        => file.Note is { } note ? $"{file.Why}, but {note}" : file.Why;
 
-        var words = file.Grade is { } g ? GradeWords(g) : "—";
-        return (words, file.Grade is { Causes: not GradeCause.None }, file.Grade is { Causes: GradeCause.None, Share: > 0f });
-    }
-
-    // The Because cell: the Lib's reason; under Needs a look a light with no dark reads "IMAGETYP = Light, but no dark at −2 °C".
-    internal static string BecauseWords(DetectedFile file, bool inNeedsALook)
-        => inNeedsALook && file.Note is { } note ? $"{file.Why}, but {note}" : file.Why;
-
-    private Dictionary<string, Layout.Node> FileCells(DetectedFile file, bool inNeedsALook, WorkbenchActions actions)
+    private Dictionary<string, Layout.Node> FileCells(DetectedFile file, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
         Layout.Node Cell(string text, RGBAColor32 ink, TextAlign align = TextAlign.Near, string? tooltip = null)
             => Layout.Builder.Text(text, BaseFontSize, ink, align, trim: align == TextAlign.Near ? TextTrim.End : TextTrim.Start).WithTooltip(tooltip ?? text);
 
-        var why = BecauseWords(file, inNeedsALook);
-        var (grade, gradeWarn, gradeGood) = GradeCell(file, inNeedsALook);
-        var gradeInk = gradeGood ? palette.Success : gradeWarn ? palette.Warn : palette.DimText;
+        var why = BecauseWords(file);
         return new Dictionary<string, Layout.Node>
         {
             // The bare file name; the place (its folder inside the capture) is in the hover.
             ["file"] = Layout.Builder.Text(System.IO.Path.GetFileName(file.Place), BaseFontSize, palette.BodyText, trim: TextTrim.Middle).WithTooltip(file.Place),
             ["kind"] = KindCell(file, actions.Reassign),
-            ["why"] = Cell(why, palette.DimText),
+            ["why"] = Cell(why, file.Note is not null ? palette.Warn : palette.DimText),
             ["exposure"] = Cell(Seconds(file.ExposureSeconds), palette.BodyText, TextAlign.Far),
             ["filter"] = Cell(file.Filter.Length > 0 ? file.Filter : "—", palette.BodyText),
             ["sensor"] = Cell(float.IsFinite(file.SensorTemperatureC) ? CaptureWords.Temperature(file.SensorTemperatureC) : "—", palette.BodyText, TextAlign.Far),
-            ["grade"] = Cell(grade, gradeInk),
+            ["night"] = Cell(file.Night is { } night ? night.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "—", palette.BodyText),
         };
     }
 
@@ -396,7 +448,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             var chosen = WorkbenchActions.KindChoices.FirstOrDefault(choice => choice.Label == item.Value);
             reassign(place, chosen.Kind);
         };
-        var label = WorkbenchActions.KindLabel(file.Kind) + (file.Unsure ? "?" : string.Empty) + (file.Reassigned ? " ✎" : string.Empty);
+        var label = (file.KindUnknown ? "Unknown" : WorkbenchActions.KindLabel(file.Kind) + (file.Unsure ? "?" : string.Empty)) + (file.Reassigned ? " ✎" : string.Empty);
         var tooltip = file.Reassigned ? $"{file.Why}. Press to change it, or to take your answer back." : $"{file.Why}. Press to change it.";
         // The box is as tall as a control with the row's breathing room above and below, and ends in the small chevron at the text's
         // size (the engine's own box ends in a filled caret); a press toggles the menu as the engine's box does.
@@ -457,7 +509,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         var waits = import switch
         {
             null => "There is no folder on show",
-            { Detecting: true } => "The folder is being read",
+            { Detecting: true } => import.HeaderProgress.Total > 0
+                ? $"The folder is being read: {import.HeaderProgress.Read} of {import.HeaderProgress.Total} file headers"
+                : "The folder is being read",
             { Reassigning: true } => "Your answer is being saved",
             { Workflows.IsDefaultOrEmpty: true } => "The folder has not been read yet",
             _ => null,
@@ -465,10 +519,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         var next = Layout.Builder.Button("Choose a workflow ›", Layout.ButtonKind.Accent, actions.ChooseAWorkflow, GuiTheme.Theme,
             tooltip: waits ?? "Go on to the workflows that fit these frames").WAuto().WithShortcut(InputKey.Enter);
         var cancel = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
-            tooltip: "Leave New project; the project this made is taken back").WAuto();
+            tooltip: "Leave New project; the project this created is taken back").WAuto();
         return Layout.Builder.HStack(
                 FooterNote(import?.Refusal, Layout.Builder.Text(words, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Middle).WStar().HStar().WithTooltip(words)),
-                import is { Applying: true } ? cancel.Disabled("The workflow is being written") : cancel,
+                cancel,
                 waits is not null ? next.Disabled(waits) : next)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
@@ -600,12 +654,18 @@ public sealed partial class WorkbenchScreen<TSurface>
             : null;
         var back = Layout.Builder.Button("‹ Back", Layout.ButtonKind.Standard, actions.BackToImport, GuiTheme.Theme,
             tooltip: "Back to what is in the folder").WAuto();
+        // While the project is made (a comet's track is fetched in it) Cancel stops it and the page stays; the progress line takes the hint's place.
+        var stop = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
+            tooltip: "Stop making the project: nothing is written and nothing is fetched").WAuto();
         var use = Layout.Builder.Button("Use selected workflow ›", Layout.ButtonKind.Accent, () => actions.UseWorkflow(), GuiTheme.Theme,
             tooltip: waits ?? "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
         const string hint = "Or double-click a workflow, or press Enter";
+        var note = applying && import is { ApplyNote.Length: > 0 } ? import.ApplyNote + " ..." : applying ? "Making the project ..." : hint;
+        var noteNode = Layout.Builder.Text(note, BaseFontSize * 0.9f, applying ? palette.BodyText : palette.DimText, applying ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End)
+            .WStar().HStar().WithTooltip(note);
         return Layout.Builder.HStack(
-                applying ? back.Disabled(waits!) : back,
-                FooterNote(import?.Refusal, Layout.Builder.Text(hint, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far, trim: TextTrim.End).WStar().HStar().WithTooltip(hint)),
+                applying ? stop : back,
+                FooterNote(import?.Refusal, noteNode),
                 waits is not null ? use.Disabled(waits) : use)
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }

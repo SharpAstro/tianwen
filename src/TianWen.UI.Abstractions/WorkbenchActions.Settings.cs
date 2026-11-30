@@ -118,7 +118,7 @@ public sealed partial class WorkbenchActions
             onFinally: () => state.NeedsRedraw = true);
     }
 
-    /// <summary>Switches the selected step on or off, through <see cref="WorkbenchWorkflows.SetStepEnabledAsync"/>; the runner's answer then says it is off (or not made).</summary>
+    /// <summary>Switches the selected step on or off, through <see cref="WorkbenchWorkflows.SetStepEnabledAsync"/>; the runner's answer then says it is off (or not run yet).</summary>
     public void SetStepEnabled(bool enabled)
     {
         if (_jobs.IsRunning || !TrySelected(out var view, out _, out var index) || view.ImageName is not { } image)
@@ -182,14 +182,14 @@ public sealed partial class WorkbenchActions
         return items.ToImmutable();
     }
 
-    // A result's state in the mockup's words: made, stale, not made. Every result of a step has the step's state until a state per
+    // A result's state in the mockup's words: up to date, stale, not run yet. Every result of a step has the step's state until a state per
     // result exists (#2570).
-    internal static string ResultWord(WorkbenchStepItem step) => step.State switch
+    internal static string ResultWord(WorkbenchStepItem step) => step.Running ? StepWording.Running : step.State switch
     {
-        StepState.Kept or StepState.Ran => "made",
-        StepState.WillRun when step.Changed => "stale",
-        StepState.WillRun => "not made",
-        StepState.Refused or StepState.Blocked => "refused",
+        StepState.Kept or StepState.Ran => StepWording.UpToDate,
+        StepState.WillRun when step.Changed => StepWording.Stale,
+        StepState.WillRun => StepWording.NotRunYet,
+        StepState.Refused or StepState.Blocked => StepWording.Refused,
         StepState.Off => "off",
         StepState.Derived => "derived",
         _ => step.Words,
@@ -208,7 +208,7 @@ public sealed partial class WorkbenchActions
     /// <summary>
     /// Saves that the capture's file at <paramref name="place"/> is a <paramref name="kind"/> (null takes the answer back) through
     /// <see cref="WorkbenchProjects.ReassignAsync"/>, as the Import page does, then reads the frames and the project again: the stack step
-    /// reads the reassignment, so it shows as not made.
+    /// reads the reassignment, so it shows as not run yet.
     /// </summary>
     public void ReassignFrame(string place, FrameType? kind)
     {
@@ -229,6 +229,8 @@ public sealed partial class WorkbenchActions
 
             HandToFrame(() =>
             {
+                // The lights may have changed kind: they are graded again once the inventory is in.
+                ForgetGrades();
                 RequestFrames(view, force: true);
                 OpenProjectNow(view.Folder, view.ImageName);
             });

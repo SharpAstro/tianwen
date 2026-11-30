@@ -48,6 +48,9 @@ internal sealed class TuiHomeTab(
         appState.HomeCards = HomeBoard.BuildCards(contexts, rigs, appState, timeProvider.GetUtcNow());
     }
 
+    // The keyboard's place in the board's view selector.
+    private readonly ListCursor _viewCursor = new();
+
     protected override Layout.Node BuildLayout()
     {
         // Columns come from the width in DESIGN units, not cells, since that is what the shared builder
@@ -60,7 +63,7 @@ internal sealed class TuiHomeTab(
             Content.Width * PixelAuthoredCellWidth, timeProvider.GetUtcNow(),
             Content.Height * PixelAuthoredCellHeight,
             appState.HomeBoardView, SelectAction, SelectViewAction,
-            GuiTheme.State, CycleThemeAction, bus: bus);
+            GuiTheme.State, CycleThemeAction, bus: bus, viewCursor: _viewCursor);
     }
 
     /// <summary>Design units per character cell, matching <see cref="CellMeasureContext.PixelAuthored"/>'s 8x16.</summary>

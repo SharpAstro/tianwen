@@ -53,7 +53,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
     private static WorkbenchRunner Runner() => new(Catalog());
 
-    private void Write(string folder, string name, FrameType type, double exposure, double level, float temperature = -5f, bool stars = false, short gain = 1600)
+    private void Write(string folder, string name, FrameType type, double exposure, double level, float temperature = -5f, bool stars = false, short gain = 1600, string? target = null)
     {
         Directory.CreateDirectory(folder);
         var pixels = new float[Size, Size];
@@ -92,7 +92,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             BinY = 1,
             CCDTemperature = temperature,
             SensorType = SensorType.RGGB,
-            ObjectName = type == FrameType.Light ? "10P/Tempel 2" : string.Empty,
+            ObjectName = target ?? (type == FrameType.Light ? "10P/Tempel 2" : string.Empty),
             Gain = gain,
             Offset = 25,
             Latitude = 48f,
@@ -174,9 +174,9 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.State.Stage.ShouldBe(WorkbenchStage.Import);
         var groups = e2e.State.Import!.Capture!.Groups;
         groups.Select(static g => g.Kind).ShouldBe(
-            [DetectedGroupKind.Lights, DetectedGroupKind.Lights, DetectedGroupKind.Darks, DetectedGroupKind.Flats, DetectedGroupKind.Bias, DetectedGroupKind.CometTrack, DetectedGroupKind.NeedsALook],
+            [DetectedGroupKind.Lights, DetectedGroupKind.Lights, DetectedGroupKind.Darks, DetectedGroupKind.Flats, DetectedGroupKind.Bias, DetectedGroupKind.CometTrack, DetectedGroupKind.NeedsALook, DetectedGroupKind.NotStacked],
             "lights first, then the calibration, the track and what needs a look");
-        foreach (var title in new[] { "FOUND", "Lights", "Darks", "Flats", "Bias", "Comet track", "Choose a workflow ›", "Cancel" })
+        foreach (var title in new[] { "FOUND", "10P/Tempel 2", "Darks", "Flats", "Bias", "Comet track", "Choose a workflow ›", "Cancel" })
         {
             Shows(e2e, title).ShouldBeTrue($"the page says '{title}'");
         }
@@ -208,12 +208,12 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         Shows(e2e, "IMG_0412.fits").ShouldBeTrue("the file with no IMAGETYP");
         Shows(e2e, "10PTempel2_light_120s_-5C_0006.fits").ShouldBeTrue("the light no dark matches");
         e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.StartsWith("no IMAGETYP", StringComparison.Ordinal), "the guess says why");
-        e2e.Texts().Select(static t => t.Text).ShouldContain("Flat?", "an unsure kind carries a question mark, colour is not the only mark");
+        e2e.Texts().Select(static t => t.Text).ShouldContain("Unknown", "a file the cards and the folder leave open is listed as kind unknown, and no pixel was read to guess");
         e2e.Texts().Select(static t => t.Text).ShouldContain("IMAGETYP = Light, but no dark at −5 °C", "the Because cell words the missing dark as the mockup does");
     }
 
     [Fact(Timeout = 120_000)]
-    public async Task TheTableEndsInGradeAndALightWithNoDarkGradesNoDarkInTheWarnColour()
+    public async Task TheImportIsAnInventoryWithNoGradeAndALightWithNoDarkSaysSoInItsBecauseCell()
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = await CaptureAsync(ct);
@@ -221,20 +221,82 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var lights = e2e.State.Import!.Capture!.Groups.ToList().FindIndex(g => g.Kind == DetectedGroupKind.Lights && g.Files.Any(f => f.Note is not null));
         e2e.Click(e2e.Region($"Group:{lights}"));
 
-        // The header: File, Is, Because, Exposure, Filter, Sensor, Grade, left to right.
-        var headers = new[] { "File", "Is", "Because", "Exposure", "Filter", "Sensor", "Grade" }
+        // The header: File, Is, Because, Exposure, Filter, Sensor, Night, left to right; no Grade column, the import grades nothing.
+        var headers = new[] { "File", "Is", "Because", "Exposure", "Filter", "Sensor", "Night" }
             .Select(title => e2e.Texts().Where(t => string.Equals(t.Text, title, StringComparison.OrdinalIgnoreCase) && t.Bounds.X > 300f).OrderBy(t => t.Bounds.Y).First())
             .ToArray();
-        headers.Select(static h => h.Bounds.X).ShouldBe(headers.Select(static h => h.Bounds.X).Order().ToArray(), "Grade is the last column");
+        headers.Select(static h => h.Bounds.X).ShouldBe(headers.Select(static h => h.Bounds.X).Order().ToArray(), "Night is the last column");
+        e2e.Texts().Select(static t => t.Text).ShouldNotContain(static t => string.Equals(t, "Grade", StringComparison.OrdinalIgnoreCase));
+        e2e.Texts().Select(static t => t.Text).ShouldNotContain("good");
 
-        // The light with no dark: its grade names the temperature, drawn in the warn colour.
-        var grade = e2e.TextInks().Single(t => t.Text == "no dark at −5 °C");
-        grade.Ink.ShouldBe(GuiTheme.Palette.Warn);
-        grade.Bounds.X.ShouldBeGreaterThan(headers[5].Bounds.X, "under the Grade column, right of Sensor");
-        e2e.Texts().Select(static t => t.Text).ShouldNotContain(static t => t.Contains("no dark matches", StringComparison.Ordinal));
+        // The light with no dark says so in its Because cell, in the warn colour.
+        e2e.TextInks().Single(t => t.Text == "IMAGETYP = Light, but no dark at −5 °C").Ink.ShouldBe(GuiTheme.Palette.Warn);
 
-        e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
-        e2e.TextInks().Single(t => t.Text == "no dark").Ink.ShouldBe(GuiTheme.Palette.Warn, "the Needs a look group says it shorter, in the same colour");
+        // The group is named by its object, and the inventory line says how many headers were read and that no pixel was.
+        e2e.Texts().Select(static t => t.Text).ShouldContain("10P/Tempel 2");
+        var line = string.Concat(e2e.Texts().Where(static t => t.Bounds.X < 300f).OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
+        line.ShouldContain("file headers");
+        line.ShouldContain("no pixels read");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ChooseAWorkflowWaitsForTheInventoryAndCancelEndsTheReadingAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1600, 1000);
+        // An inventory under way: 312 of 540 headers read, nothing known yet.
+        e2e.State.Import = new WorkbenchImport("C:/temp/10p_tempel") { Detecting = true, HeaderProgress = (312, 540) };
+        e2e.State.Stage = WorkbenchStage.Import;
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+
+        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("312 of 540 file headers", StringComparison.Ordinal), "the progress line");
+        e2e.ClickText("Choose a workflow ›");
+        e2e.State.Stage.ShouldBe(WorkbenchStage.Import, "the button is disabled until the inventory is in");
+
+        e2e.ClickText("Cancel");
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.Import is null, "the workbench again", ct);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task CancelStopsARealInventoryReadThatIsUnderWay()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1600, 1000);
+        // The walk is held after its first header until its token is cancelled (an event wait, with a deadline), so the read is under way when Cancel comes.
+        var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledInTime = true;
+        e2e.Actions.HeaderReadSeen = (_, token) =>
+        {
+            firstRead.TrySetResult();
+            cancelledInTime &= token.WaitHandle.WaitOne(TimeSpan.FromSeconds(60));
+        };
+        e2e.FakeFolderPicks(capture);
+        e2e.Click(e2e.RegionOfLabel("New project"));
+        // Not PumpUntilAsync: it waits for the background to be idle too, and the held read is the background.
+        await firstRead.Task.WaitAsync(ct);
+        e2e.Frame();
+        e2e.Actions.ReadsInventory.ShouldBeTrue("the inventory is being read");
+        e2e.State.Import.ShouldNotBeNull().Capture.ShouldBeNull("nothing is known yet");
+
+        e2e.ClickText("Cancel");
+
+        await e2e.PumpUntilAsync(() => !e2e.Actions.ReadsInventory, "the read let go of its token", ct);
+        cancelledInTime.ShouldBeTrue("the held walk saw its token cancelled");
+        e2e.State.Import.ShouldBeNull();
+        e2e.State.Stage.ShouldBe(WorkbenchStage.Workbench);
+    }
+
+    [Fact]
+    public void AGroupIsNamedByItsObjectAndItsDetailStartsWithWhatItIs()
+    {
+        var group = new DetectedGroup(DetectedGroupKind.Lights, "Lights", "M 31 · 60 s · L · gain 100 · 2 nights", [], "slug", "M 31", 2);
+        WorkbenchScreen<RgbaImage>.GroupName(group).ShouldBe("M 31");
+        WorkbenchScreen<RgbaImage>.GroupDetail(group).ShouldBe("Lights · 60 s · L · gain 100 · 2 nights");
+        var darks = new DetectedGroup(DetectedGroupKind.Darks, "Darks", "60 s", []);
+        WorkbenchScreen<RgbaImage>.GroupName(darks).ShouldBe("Darks");
+        WorkbenchScreen<RgbaImage>.GroupDetail(darks).ShouldBe("60 s");
     }
 
     [Fact(Timeout = 120_000)]
@@ -244,8 +306,8 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var capture = await CaptureAsync(ct);
         await using var e2e = await StartAtImportAsync(1f, capture, ct);
 
-        var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Detected from the FITS cards first", StringComparison.Ordinal));
-        var title = e2e.Texts().Where(static t => t.Text == "Lights" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
+        var hint = e2e.Texts().Single(static t => t.Text.StartsWith("Read from the FITS cards and the folder names", StringComparison.Ordinal));
+        var title = e2e.Texts().Where(static t => t.Text == "10P/Tempel 2" && t.Bounds.X > 300f).OrderBy(static t => t.Bounds.Y).First();
         (hint.Bounds.Y + (hint.Bounds.Height / 2f)).ShouldBe(title.Bounds.Y + (title.Bounds.Height / 2f), 2f, "one row, one middle");
         hint.Bounds.X.ShouldBeGreaterThan(title.Bounds.X);
         (hint.Bounds.X + hint.Bounds.Width).ShouldBeGreaterThan(1500f, "right-aligned at the page's edge");
@@ -267,7 +329,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         texts.ShouldContain("⚠ 2 files need a look");
         // The callout's sentences are flows of words, so they are read back in order from the groups column.
         var callout = string.Concat(e2e.Texts().Where(static t => t.Bounds.X < 300f).OrderBy(static t => Math.Round(t.Bounds.Y)).ThenBy(static t => t.Bounds.X).Select(static t => t.Text));
-        callout.ShouldContain("IMG_0412.fits has no IMAGETYP card and could be a flat.");
+        callout.ShouldContain("IMG_0412.fits has no IMAGETYP card and no folder name: kind unknown.");
         callout.ShouldContain("10PTempel2_light_120s_-5C_0006.fits is a light with no dark at −5 °C.");
     }
 
@@ -466,12 +528,15 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         await using var e2e = await StartAtImportAsync(dpi, capture, ct);
         await GoToWorkflowAsync(e2e, ct);
 
+        // A comet folder with no track still fits the comet workflow (the project's making fetches it); a mono workflow does not fit these colour frames.
         var comet = e2e.State.Import!.Workflows.Single(static w => w.Id == BuiltInWorkflows.CometColour);
-        comet.Answer.Fit.Fits.ShouldBeFalse("no comet track in the folder");
+        comet.Answer.Fit.Fits.ShouldBeTrue("a comet needs no track in the folder: it is fetched when the project is made");
+        var mono = e2e.State.Import.Workflows.Single(static w => w.Id == BuiltInWorkflows.MonoLrgb);
+        mono.Answer.Fit.Fits.ShouldBeFalse("these frames are colour");
         Shows(e2e, "DOES NOT FIT").ShouldBeTrue();
-        Shows(e2e, comet.Answer.Template.Title).ShouldBeTrue("the workflow that does not fit is listed");
-        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("track", StringComparison.OrdinalIgnoreCase), "its reason is on the page");
-        e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.DeepSkyColour, "the best of those that fit is preselected");
+        Shows(e2e, mono.Answer.Template.Title).ShouldBeTrue("the workflow that does not fit is listed");
+        e2e.Texts().Select(static t => t.Text).ShouldContain(static t => t.Contains("colour", StringComparison.OrdinalIgnoreCase), "its reason (these frames are colour) is on the page");
+        e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.CometColour, "the comet workflow is the best fit of a comet folder and is preselected");
     }
 
     [Theory(Timeout = 120_000)]
@@ -655,5 +720,152 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         {
             GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         }
+    }
+
+    public static TheoryData<uint, uint, UiThemeState> InventoryCases => new()
+    {
+        { 1280, 800, UiThemeState.Light },
+        { 1280, 800, UiThemeState.Dark },
+        { 1280, 800, UiThemeState.Night },
+        { 2000, 1100, UiThemeState.Light },
+        { 2000, 1100, UiThemeState.Dark },
+        { 2000, 1100, UiThemeState.Night },
+    };
+
+    // The inventory while it reads (progress line, button disabled), the inventory of a two-object folder with a file of unknown kind,
+    // and the frame group panel grading the lights in the background. Rendered at both sizes in every palette and kept (to
+    // PILOT_TEST_CAPTURE when set, else beside the test binary, under TIANWEN_KEEP_TEST_OUTPUT=1) to be looked at.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(InventoryCases))]
+    public async Task TheInventoryAndTheGradingPanelRenderAtBothSizesInEveryPalette(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = await CaptureAsync(ct);
+        var folder = capture;
+        for (var i = 1; i <= 3; i++)
+        {
+            Write(folder, $"M31_Andromeda_Galaxy_light_120s_-5C_{i:0000}.fits", FrameType.Light, 120, 300, stars: true, target: "M 31 Andromeda Galaxy");
+        }
+
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using (var reading = WorkbenchE2E.Start(1f, Runner(), Catalog(), width, height))
+            {
+                reading.State.Import = new WorkbenchImport(folder) { Detecting = true, HeaderProgress = (312, 540) };
+                reading.State.Stage = WorkbenchStage.Import;
+                reading.State.NeedsRedraw = true;
+                reading.Frame();
+                Keep(reading, $"workbench-import-reading-{width}x{height}-{theme}");
+            }
+
+            await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
+            e2e.State.Import!.Capture!.Groups.Count(static g => g.Kind == DetectedGroupKind.Lights).ShouldBe(3, "two objects, the first at two exposures");
+            Keep(e2e, $"workbench-import-done-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+            e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
+            Keep(e2e, $"workbench-import-needs-a-look-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+
+            e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+            await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "the project", ct);
+            await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "the frames", ct);
+            e2e.Actions.SelectFrames("Lights");
+            await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "the grading", ct);
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            Keep(e2e, $"workbench-frames-graded-{width}x{height}-{theme}");
+            // Mid-run, as the panel shows it while it works.
+            e2e.State.Grading = (3, 8);
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Grading in the background: 3 of 8 lights");
+            Keep(e2e, $"workbench-frames-grading-{width}x{height}-{theme}");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    // Grades are one capture's: after A's lights are graded, B (the same file names in another folder) is graded on its own and
+    // none of A's verdicts lands on B's files by place.
+    [Fact(Timeout = 180_000)]
+    public async Task AnotherCapturesLightsAreGradedAgainAndShowNoneOfTheFirstCapturesGrades()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = await CaptureAsync(ct);
+        var b = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, a, ct);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "project A", ct);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "A's frames", ct);
+        e2e.Actions.SelectFrames("Lights");
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "A's grading", ct);
+        // A verdict for each of A's lights, marked so that one landing on a file of B by its place is seen. (The synthetic lights
+        // may find too few stars for a grade of their own; what matters is that A's verdicts are A's.)
+        var marked = new DetectedGrade(-42f, default);
+        e2e.State.LightGrades = e2e.State.Frames.ShouldNotBeNull().Capture.ShouldNotBeNull().Groups
+            .Where(static g => g.Kind == DetectedGroupKind.Lights).SelectMany(static g => g.Files)
+            .ToImmutableDictionary(static f => f.Place, _ => marked, StringComparer.OrdinalIgnoreCase);
+        e2e.State.LightGrades.ShouldNotBeEmpty("premise: A has lights");
+
+        e2e.FakeFolderPicks(b);
+        e2e.Click(e2e.RegionOfLabel("New project"));
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Import && e2e.State.Import is { Capture: not null, Detecting: false }, "B's Import page", ct);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        var bFolder = Path.GetFullPath(b);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames is { Capture: not null } f && string.Equals(Path.GetFullPath(f.Folder), bFolder, StringComparison.OrdinalIgnoreCase),
+            "B's frames", ct);
+        e2e.Actions.SelectFrames("Lights");
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "B's grading", ct);
+
+        e2e.State.LightGrades.Values.ShouldNotContain(marked, "B is graded on its own, never with A's verdicts");
+        e2e.State.Frames.ShouldNotBeNull().Groups.SelectMany(static g => g.Details).Select(static f => f.Grade).ShouldNotContain((DetectedGrade?)marked);
+    }
+
+    // A comet folder with no track: the Import page says "a comet" on the object's group, and the Workflow page puts Comet first, preselected,
+    // with the line that the track is fetched when the project is made. Both sizes in every palette, kept to be looked at.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(InventoryCases))]
+    public async Task ACometFolderIsShownAsACometAndTheCometWorkflowIsFirstAtBothSizesInEveryPalette(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await CaptureAsync(ct);
+        File.Delete(Path.Combine(folder, "10P.track.json"));
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
+            e2e.State.Import!.Capture!.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).ShouldAllBe(static g => g.IsComet);
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Lights · a comet · ", customMessage: "the object's group says it is a comet, without a stray comma where the object's name was");
+            Keep(e2e, $"workbench-import-comet-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+
+            await GoToWorkflowAsync(e2e, ct);
+            e2e.State.Import.ChosenWorkflow.ShouldBe(BuiltInWorkflows.CometColour, "the comet workflow is the one to choose for this folder");
+            e2e.State.Import.Workflows.First(static w => w.Answer.Fit.Fits).Id.ShouldBe(BuiltInWorkflows.CometColour, "and it is listed first");
+            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Horizons");
+            Keep(e2e, $"workbench-workflow-comet-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static void Keep(WorkbenchE2E e2e, string name)
+    {
+        var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
+        if (string.IsNullOrEmpty(to) && Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") != "1")
+        {
+            return;
+        }
+
+        var surface = e2e.Renderer.Surface;
+        Directory.CreateDirectory(string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to);
+        File.WriteAllBytes(Path.Combine(string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to, name + ".png"),
+            Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
     }
 }

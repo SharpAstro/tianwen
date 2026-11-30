@@ -260,7 +260,7 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
         e2e.State.View.ShouldBeNull();
 
         await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the refused view on show", ct);
-        e2e.State.View!.Refusal.ShouldNotBeNull().ShouldStartWith("The project could not be read:");
+        e2e.State.View!.Refusal.ShouldNotBeNull().ShouldContain("could not be opened:");
     }
 
     [Fact(Timeout = 120_000)]

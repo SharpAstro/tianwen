@@ -95,6 +95,9 @@ namespace TianWen.UI.Abstractions
         // Ra/Dec: where the label's line meets the edge of the view, the point the ground test asks about.
         private readonly List<(float X, float Y, float W, float H, string Label, double Ra, double Dec)> _gridLabelsCache = [];
 
+        // The question of the info panel's Goto when the object is the Sun (a hazard); held here as the tree is rebuilt every frame.
+        private readonly Layout.ConfirmState _sunGotoAsk = new() { ListId = "skymap-sun-goto-confirm" };
+
         // Constellation name placement is pure f(viewMatrix, FOV, rect, fontSize).
         // ~88 projections + text-measurements per frame. Positions and widths
         // are cached; horizon dimming is reapplied per-frame at draw time.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
@@ -547,12 +548,13 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         }
 
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
+        var reports = say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
             OptionsOf(settings, frames, folder),
             pipelineLogger,
             // No plate solve: a solve is a step of its own.
             catalogDb: null,
-            progress: say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress),
+            progress: reports,
             // No data folder: a step never reads the clear nights this computer keeps.
             external: null);
 
@@ -562,6 +564,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         {
             await foreach (var group in pipeline.RunAsync(cancellationToken))
             {
+                reports?.Complete();
                 say?.Invoke(GroupLine(group));
                 if (group.MasterFitsPath is not { } master || !string.IsNullOrEmpty(group.SkipReason))
                 {
@@ -606,27 +609,101 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// <summary>
     /// The pipeline's phases as one fraction in [0, 1] that never goes down: each phase has a share, and an item-paced
     /// phase fills its share as its items finish. A night with several groups runs the phases again for each, so a
-    /// later group's early phase is held at what was reported already. Also passes the scan line on. Ticks come from
-    /// many threads; the fraction is kept with an interlocked maximum.
+    /// later group's early phase is held at what was reported already. Also passes the scan line on, tells the step's
+    /// stage and where it stands in words (<see cref="IStepReports"/>), and keeps the stage lines (Normal: a phase's start
+    /// and end with counts and time) and the item lines (Detailed: what each frame or strip did). Ticks come from many
+    /// threads: the fraction is kept with an interlocked maximum, and the stage bookkeeping, which moves once a phase,
+    /// behind one short lock that no render thread ever reaches.
     /// </summary>
-    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction) : IProgress<StackingProgress>
+    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null) : IProgress<StackingProgress>
     {
         private long _best;
+        private readonly Lock _stage = new();
+        private (StackingPhase Phase, string Group)? _current;
+        private long _currentStart;
+        private int _lastDone;
+        private int _lastTotal;
+
+        /// <summary>Closes the stage still open (the pipeline reports nothing after its last phase), so its end line is told.</summary>
+        public void Complete()
+        {
+            lock (_stage)
+            {
+                CloseStage();
+            }
+        }
+
+        private void Tell(StackingProgress value, IStepReports reports)
+        {
+            var phase = value.Phase;
+            lock (_stage)
+            {
+                // Building the masters is one stage whatever set it is on; every other phase is one stage a group.
+                var same = _current is { } open && open.Phase == phase && (phase is StackingPhase.BuildingMasters || open.Group == value.GroupSlug);
+                if (!same)
+                {
+                    CloseStage();
+                    _current = (phase, value.GroupSlug);
+                    _currentStart = Stopwatch.GetTimestamp();
+                    _lastDone = 0;
+                    _lastTotal = 0;
+                    reports.Line(StepLogLevel.Normal, StackProgressWords.StartLine(phase, value.GroupSlug, value.TotalItems));
+                }
+
+                if (value.TotalItems > 0)
+                {
+                    (_lastDone, _lastTotal) = (Math.Max(_lastDone, value.CompletedItems), value.TotalItems);
+                }
+            }
+
+            if (StackProgressWords.Of(value) is { } words)
+            {
+                reports.Detail(words);
+            }
+
+            if (StackProgressWords.ItemLine(value) is { Length: > 0 } item)
+            {
+                reports.Line(StepLogLevel.Detailed, item);
+            }
+        }
+
+        // Says how the open stage ended; held under the stage lock.
+        private void CloseStage()
+        {
+            if (_current is { } open && steps is not null)
+            {
+                steps.Line(StepLogLevel.Normal, StackProgressWords.EndLine(open.Phase, open.Group, _lastDone, _lastTotal, Stopwatch.GetElapsedTime(_currentStart)));
+            }
+
+            _current = null;
+        }
 
         public void Report(StackingProgress value)
         {
             inner?.Report(value);
+            if (steps is not null)
+            {
+                Tell(value, steps);
+            }
+
             if (fraction is null)
             {
                 return;
             }
 
-            var (from, span) = value.Phase switch
+            // The integration's share is split by its own stages, so the bar moves through the combine as the words do
+            // and does not stand at the end of the load while the frames are measured and the strips combined.
+            var (from, span) = value switch
             {
-                StackingPhase.Scanning => (0.0, 0.0),
-                StackingPhase.BuildingMasters => (0.0, 0.1),
-                StackingPhase.Registering => (0.1, 0.4),
-                StackingPhase.Integrating => (0.5, 0.4),
+                { Phase: StackingPhase.Scanning } => (0.0, 0.0),
+                { Phase: StackingPhase.BuildingMasters } => (0.0, 0.1),
+                { Phase: StackingPhase.Measuring } => (0.1, 0.2),
+                { Phase: StackingPhase.Registering } => (0.3, 0.2),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.LoadingFrames or IntegrationPhase.Warping } => (0.5, 0.2),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Normalizing } => (0.7, 0.05),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Integrating } => (0.75, 0.15),
+                { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Finalizing } => (0.9, 0.0),
+                { Phase: StackingPhase.Integrating } => (0.5, 0.4),
                 _ => (0.95, 0.0),
             };
             var within = value.TotalItems > 0 ? Math.Clamp(value.CompletedItems / (double)value.TotalItems, 0, 1) : 0.0;

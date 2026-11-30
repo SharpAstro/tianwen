@@ -33,12 +33,15 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     private readonly IReadOnlyList<PixelWidgetBase<TSurface>> _children;
     private readonly ListScrollController _panelScroll = new();
     private readonly ListCursor _viewCursor = new();
+    private readonly ListCursor _logLevelCursor = new();
     private readonly ListScrollController _jobScroll = new();
     private readonly DropdownMenuState<string> _imageMenu = new();
 
     /// <summary>The hit of the image choice's box; its menu hangs under where the frame arranged it.</summary>
     internal const string ImageChoiceHit = "Image:Choose";
     private int _jobLinesDrawn;
+    private StepLogLevel _jobLevelDrawn;
+    private int _jobScrollFrames;
 
     /// <param name="renderer">The surface the screen and the viewer draw on.</param>
     /// <param name="viewer">The viewer embedded in the canvas; it takes this widget's window context.</param>
@@ -130,9 +133,18 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         CanvasRect = ArrangedFills.RectOf(arranged, CanvasKey);
 
         var drewPicture = false;
+        var listView = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
-            if (state.View is null)
+            if (actions.Opening is { } opening)
+            {
+                // Never the no-project text while a project is on its way open: the canvas names it and says what is being done.
+                RenderLayout(Layout.Builder.VStack(
+                        Layout.Builder.Text(opening.Words, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
+                            .WStar().HStar().WithTooltip(opening.Words))
+                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
+            }
+            else if (state.View is null)
             {
                 RenderLayout(Layout.Builder.VStack(
                         Layout.Builder.Text("Open a project, or make a new one from a capture folder, to see the steps of an image.", BaseFontSize,
@@ -146,9 +158,16 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                             .WStar().HStar())
                     .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
             }
-            else if (actions.ShowsEmptyState)
+            else if (actions.EffectiveView() is WorkbenchViewKind.Log)
             {
-                RenderLayout(EmptyState(actions), CanvasRect);
+                // The list views carry their own header, so no caption or zoom tag is laid over them.
+                RenderLayout(LogView(state, actions), CanvasRect);
+                listView = true;
+            }
+            else if (actions.EffectiveView() is WorkbenchViewKind.Files)
+            {
+                RenderLayout(FilesView(actions), CanvasRect);
+                listView = true;
             }
             else if (state.SelectedFrames is null && state.OriginalNote is { } note && actions.EffectiveView() is WorkbenchViewKind.Original)
             {
@@ -167,7 +186,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
 
             // The caption and the zoom over the canvas, drawn by the workbench after the viewer so each is said once.
-            RenderLayout(CanvasOverlay(actions, viewerState, drewPicture), CanvasRect);
+            if (!listView)
+            {
+                RenderLayout(CanvasOverlay(actions, viewerState, drewPicture), CanvasRect);
+            }
         }
 
         RenderMenu(_imageMenu, ImageChoiceHit, arranged, width, height);
@@ -230,7 +252,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         if (actions.PreviewedFile is { } file)
         {
             // "Light · 60 s · −5 °C · maybe cloud": a field the file does not state is left out.
-            var grade = file.Kind == FrameType.Light && file.Grade is not null ? GradeCell(file, false).Words : null;
+            var grade = file.Kind == FrameType.Light && file.Grade is { } graded ? GradeWords(graded) : null;
             return string.Join(" · ", new[]
             {
                 file.Kind.ToString(),
@@ -245,7 +267,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             return string.Empty;
         }
 
-        return actions.ShowsEmptyState || actions.EffectiveView() is WorkbenchViewKind.Result
+        return actions.EffectiveView() is WorkbenchViewKind.Result
             ? $"Output of {step.Title}{(step.Stale ? " (stale)" : string.Empty)}"
             : actions.EffectiveView() is WorkbenchViewKind.Original
                 ? step.Input is { } input ? $"Input of {step.Title}: {input}" : $"Input of {step.Title}"
@@ -287,13 +309,19 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var parts = new List<Layout.Node>();
         var folder = view?.Folder ?? "No project open";
         var waits = actions.ChoiceWaits;
-        // The program's name, then the target and the folder dim beside it: "10P/Tempel 2 · C:\temp\tempel\workdir".
-        parts.Add(Layout.Builder.Text("TianWen Edit", BaseFontSize * 1.1f, palette.BodyText).WAuto());
+        // The app's name is the window title's, so the bar starts with the target and the folder, dim: "10P/Tempel 2 · C:\temp\tempel\workdir".
         // A refused New project is said in words in this row, in the place of the folder, whole text on hover: no band of its own, so
         // nothing is reserved for it and nothing moves when it comes.
         if (state.NewProjectRefusal is { } refusal)
         {
             parts.Add(Layout.Builder.Text(refusal, BaseFontSize, palette.Error, trim: TextTrim.End).WStar().HStar().WithTooltip(refusal));
+        }
+        else if (actions.Opening is { } opening)
+        {
+            // The project is named from the moment it is chosen, with the folder it is read from.
+            var where = $"{opening.Name} · {opening.Folder}";
+            parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
+                .WStar().HStar().WithTooltip(where));
         }
         else if (view is null)
         {
@@ -390,7 +418,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
 
         // One mark set with the tree, and the state in the mockup's words with the runner's message folded in.
-        var stateInk = step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : step.State is StepState.Kept or StepState.Ran ? palette.Success : palette.DimText;
+        var stateInk = step.Running ? palette.Accent : step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : step.State is StepState.Kept or StepState.Ran ? palette.Success : palette.DimText;
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Mark, BaseFontSize, stateInk).WAuto(),
                 Words(step.StateLine, palette.BodyText).WStar())

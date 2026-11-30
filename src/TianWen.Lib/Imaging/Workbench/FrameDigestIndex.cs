@@ -14,6 +14,15 @@ using TianWen.Lib.IO;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
+/// <summary>How far the read of a set of frames is: <paramref name="Done"/> of <paramref name="Total"/> frames have their digest (read, or taken from the index).</summary>
+/// <param name="Folder">The set's folder.</param>
+/// <param name="Done">Frames whose digest is known.</param>
+/// <param name="Total">Frames in the set; known before the first is read.</param>
+public readonly record struct FrameDigestProgress(string Folder, int Done, int Total);
+
+/// <summary>Where the last fingerprint read's time went: the listing of the folder, the frames' content digests (read from disk, or taken from the index), and the key made of them.</summary>
+public readonly record struct FrameDigestTimings(TimeSpan Listing, TimeSpan Digesting, TimeSpan Keying, int Frames, int FromIndex, int Digested);
+
 /// <summary>
 /// The digest of every frame a project's sets of frames hold, remembered beside the step store under each file's
 /// path, size and last write time, so the key of a night is not the reading of a night on every status
@@ -128,6 +137,17 @@ public sealed class FrameDigestIndex
     /// <remarks>A frame's place is its path inside the folder, so a frame renamed is another set: the scan reads a
     /// rejection and a suspicion of cloud off a frame's name.</remarks>
     public string KeyOf(string folder, bool verify, out string? refusal, CancellationToken cancellationToken = default)
+        => KeyOf(folder, verify, out refusal, null, cancellationToken);
+
+    /// <summary>Where the time of the last read that made a key went; null before one.</summary>
+    public FrameDigestTimings? LastTimings { get; private set; }
+
+    /// <summary>
+    /// As <see cref="KeyOf(string, bool, out string?, CancellationToken)"/>, telling <paramref name="progress"/> (synchronously, on the
+    /// walking thread) once when the frames are counted and after each frame, so a screen can say how far the read is. Lib owns the
+    /// count; a host only draws it.
+    /// </summary>
+    public string KeyOf(string folder, bool verify, out string? refusal, IProgress<FrameDigestProgress>? progress, CancellationToken cancellationToken = default)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         if (_keys.TryGetValue((root, true), out var known0) || (!verify && _keys.TryGetValue((root, false), out known0)))
@@ -136,19 +156,27 @@ public sealed class FrameDigestIndex
             return known0;
         }
 
+        var phase = System.Diagnostics.Stopwatch.StartNew();
+        var fromIndexBefore = FromIndex;
+        var digestedBefore = Digested;
         var seen = new HashSet<string>(PathComparer);
         var frames = new List<(string Place, string Digest)>();
         var images = 0;
         var workdir = Path.Combine(root, StackingPipeline.WorkdirName);
-        foreach (var stamp in FileEnumeration.EnumerateFileStamps(root, FrameFileEndings, recursive: true))
+        // The capture's project folder holds results, never frames (#2553): the stack's scan leaves it out too. The walk is listed
+        // first (names and sizes only, no bytes) so the read knows its total before it reads the first frame.
+        var stamps = FileEnumeration.EnumerateFileStamps(root, FrameFileEndings, recursive: true)
+            .TakeWhile(_ => !cancellationToken.IsCancellationRequested)
+            .Where(stamp => !IsUnder(stamp.Path, workdir))
+            .ToList();
+        cancellationToken.ThrowIfCancellationRequested();
+        var listing = phase.Elapsed;
+        phase.Restart();
+        var done = 0;
+        progress?.Report(new FrameDigestProgress(root, 0, stamps.Count));
+        foreach (var stamp in stamps)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // The capture's project folder holds results, never frames (#2553): the stack's scan leaves it out too.
-            if (IsUnder(stamp.Path, workdir))
-            {
-                continue;
-            }
-
             seen.Add(stamp.Path);
             var ticks = stamp.LastWriteTimeUtc.Ticks;
             string digest;
@@ -182,6 +210,7 @@ public sealed class FrameDigestIndex
             }
 
             frames.Add((Path.GetRelativePath(root, stamp.Path).Replace('\\', '/'), digest));
+            progress?.Report(new FrameDigestProgress(root, ++done, stamps.Count));
         }
 
         if (images == 0)
@@ -192,6 +221,8 @@ public sealed class FrameDigestIndex
             return string.Empty;
         }
 
+        var digesting = phase.Elapsed;
+        phase.Restart();
         _walked[root] = seen;
         frames.Sort(static (a, b) => string.CompareOrdinal(a.Place, b.Place));
         var text = new StringBuilder(Layout).Append('\n');
@@ -203,6 +234,7 @@ public sealed class FrameDigestIndex
         refusal = null;
         var key = ContentDigest.Format(XxHash128.Hash(Encoding.UTF8.GetBytes(text.ToString())));
         _keys[(root, verify)] = key;
+        LastTimings = new FrameDigestTimings(listing, digesting, phase.Elapsed, stamps.Count, FromIndex - fromIndexBefore, Digested - digestedBefore);
         return key;
     }
 

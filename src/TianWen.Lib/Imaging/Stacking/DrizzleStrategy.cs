@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Linq;
 using TianWen.Lib.Geometry;
 using System.Numerics;
@@ -295,6 +296,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
 
         var anyClip = false;
         var frameIndex = 0;
+        // A tick per frame in each pass, so the strip moves through a drizzle as it does through the staged strategies.
+        var swStrat = Stopwatch.StartNew();
+        var n = job.ExpectedFrameCount;
         // Each streamed frame's drift blocks on the canvas grid, for the standard error's scatter (FrameDrift). One
         // reference over every frame streamed serves every target: a shift all of a target's frames share moves none of
         // its scatter.
@@ -337,6 +341,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             }
 
             frameIndex++;
+            job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, frameIndex, n, swStrat.Elapsed));
         }
 
         foreach (var target in targets)
@@ -372,9 +377,11 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 }
 
                 frameIndex++;
+                job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, frameIndex, n, swStrat.Elapsed));
             }
         }
 
+        job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Finalizing, 0, 1, swStrat.Elapsed));
         var results = ImmutableArray.CreateBuilder<IntegrationResult>(targets.Length);
         foreach (var target in targets)
         {

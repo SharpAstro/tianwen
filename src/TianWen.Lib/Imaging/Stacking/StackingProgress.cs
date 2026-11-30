@@ -88,6 +88,12 @@ public enum StackingPhase
     Registering,
     Integrating,
     PostProcessing,
+
+    /// <summary>
+    /// The pass that loads, calibrates and finds the stars of each light, before any is registered. Last in the enum so the numbers
+    /// of the others stay; in the order of the run it sits between <see cref="BuildingMasters"/> and <see cref="Registering"/>.
+    /// </summary>
+    Measuring,
 }
 
 /// <summary>
@@ -111,7 +117,20 @@ public sealed record StackingProgress(
     int CompletedItems,
     int TotalItems,
     IntegrationProgress? Integration = null,
-    ScanSummary? Scan = null);
+    ScanSummary? Scan = null)
+{
+    /// <summary>
+    /// What this tick did to one item, in words ("Light_0042.fits: registered, 412 stars, shift +3.2 -1.4 px, rotation 0.02 deg"); empty
+    /// on a tick that only counts. An init property and not a positional parameter, which would be a binary break.
+    /// </summary>
+    public string Item { get; init; } = string.Empty;
+
+    /// <summary>
+    /// What the counted items are when they are not the phase's own ("strip" while a calibration master's frames are combined,
+    /// after its frames, the phase's own items, were read); empty for the phase's own.
+    /// </summary>
+    public string Unit { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// One-shot scan summary, reported once via <see cref="StackingPhase.Scanning"/>

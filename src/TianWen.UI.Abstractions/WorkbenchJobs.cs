@@ -36,7 +36,8 @@ public enum WorkbenchJobOutcome
 /// <param name="StepIndex">The running step's place in the edit list, from 0; -1 before the first step starts.</param>
 /// <param name="Title">The running step's title.</param>
 /// <param name="Fraction">How far the running step is, where its operation reports it; null otherwise.</param>
-/// <param name="Lines">Every line the run said, oldest first.</param>
+/// <param name="Log">Every line the run said, oldest first, each with the level that shows it. A persistent list, so a line from any
+/// thread is one append that costs O(log n) and a reader never sees half of one.</param>
 /// <param name="Outcome">How the last run ended.</param>
 /// <param name="Text">The last run's end in words (why it stopped); empty while running or before any run.</param>
 public sealed record WorkbenchJobState(
@@ -45,12 +46,69 @@ public sealed record WorkbenchJobState(
     int StepIndex,
     string Title,
     double? Fraction,
-    ImmutableArray<string> Lines,
+    ImmutableList<JobLogLine> Log,
     WorkbenchJobOutcome Outcome,
     string Text)
 {
     /// <summary>No run yet.</summary>
     public static WorkbenchJobState Idle { get; } = new(false, string.Empty, -1, string.Empty, null, [], WorkbenchJobOutcome.None, string.Empty);
+
+    /// <summary>Where the running step stands in words and counts, where its operation says; null otherwise.</summary>
+    public StepProgress? Detail { get; init; }
+
+    /// <summary>When the run started, on the job's clock; 0 before any run.</summary>
+    internal long StartedAt { get; init; }
+
+    /// <summary>When the phase now running began, on the job's clock.</summary>
+    internal long PhaseStartedAt { get; init; }
+
+    /// <summary>How long the run took, set when it ended; <see cref="TimeSpan.Zero"/> while it runs.</summary>
+    public TimeSpan Took { get; init; }
+
+    /// <summary>The run's elapsed time as it stood when this state was made: how long it took once it ended; zero while the strip reads the clock itself.</summary>
+    public TimeSpan Elapsed(TimeProvider time) => Running && StartedAt != 0 ? time.GetElapsedTime(StartedAt) : Took;
+
+    /// <summary>
+    /// How long the phase now running has still to go, from that phase's own rate so far; null when it is not counted, has too
+    /// little done to give a rate, or has run too short a while to be measured (never a guess).
+    /// </summary>
+    public TimeSpan? Remaining(TimeProvider time)
+    {
+        if (!Running || Detail is not { Total: > 0, Done: >= MinDoneForRate } detail || PhaseStartedAt == 0 || detail.Done >= detail.Total)
+        {
+            return null;
+        }
+
+        var spent = time.GetElapsedTime(PhaseStartedAt);
+        return spent < MinSpentForRate ? null : spent * ((detail.Total - detail.Done) / (double)detail.Done);
+    }
+
+    /// <summary>Items a phase needs done before its rate is a measure.</summary>
+    public const int MinDoneForRate = 3;
+
+    /// <summary>How long a phase must have run before its rate is a measure.</summary>
+    public static readonly TimeSpan MinSpentForRate = TimeSpan.FromSeconds(5);
+
+    /// <summary>How many of the oldest lines were dropped to keep the log bounded; the log says so at its head.</summary>
+    public int Dropped { get; init; }
+
+    /// <summary>How many of the dropped lines were Normal ones: what the log at its Normal level lost.</summary>
+    public int DroppedNormal { get; init; }
+
+    /// <summary>How many lines the level would show that were dropped: Normal's alone, or every one at Detailed.</summary>
+    public int DroppedAt(StepLogLevel level) => level is StepLogLevel.Detailed ? Dropped : DroppedNormal;
+
+    /// <summary>
+    /// The Normal lines of <see cref="Log"/>, kept beside it and appended in the same swap, so the log's frame reads a list that is
+    /// already there instead of filtering every kept line every frame.
+    /// </summary>
+    public ImmutableList<JobLogLine> NormalLog { get; init; } = [];
+
+    /// <summary>The lines at <see cref="StepLogLevel.Normal"/>: what the log shows at its default level.</summary>
+    public ImmutableArray<string> Lines => [.. NormalLog.Select(static l => l.Text)];
+
+    /// <summary>The lines the level shows: Normal's, or all of them at Detailed, oldest first.</summary>
+    public ImmutableList<JobLogLine> Shown(StepLogLevel level) => level is StepLogLevel.Detailed ? Log : NormalLog;
 
     /// <summary>
     /// The cancel source of the run this state belongs to, published in the same swap as <see cref="Running"/>, so a cancel can
@@ -61,9 +119,15 @@ public sealed record WorkbenchJobState(
     /// <summary>The running step in words: its number and title, and how far it is where that is known.</summary>
     public string Words => !Running ? Text
         : StepIndex < 0 ? "Starting"
+        : Detail is { } detail ? $"{Title}{(detail.Group.Length > 0 ? $", {detail.Group}" : string.Empty)}: {detail.Words}"
         : Fraction is { } fraction ? $"Step {StepIndex + 1}, {Title}: {Math.Round(Math.Clamp(fraction, 0d, 1d) * 100d):0} percent"
         : $"Step {StepIndex + 1}, {Title}: running";
 }
+
+/// <summary>One line of a run's log with the level that shows it.</summary>
+/// <param name="Level">Normal for a stage, Detailed for an item.</param>
+/// <param name="Text">The line.</param>
+public readonly record struct JobLogLine(StepLogLevel Level, string Text);
 
 /// <summary>What a run left behind, handed to whoever refreshes the screen.</summary>
 /// <param name="Folder">The project.</param>
@@ -90,9 +154,13 @@ public sealed class WorkbenchJobs(
     Action requestRedraw,
     Action<WorkbenchJobSettled> onSettled)
 {
-    private const int MostLines = 2000;
+    /// <summary>The most lines a run keeps, all levels together; older ones are dropped and counted (<see cref="WorkbenchJobState.Dropped"/>).</summary>
+    public const int MostLines = 20_000;
 
     private WorkbenchJobState _state = WorkbenchJobState.Idle;
+
+    /// <summary>The clock the run's elapsed time and a phase's rate are read from; a test hands in a fake.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>What the job strip shows now.</summary>
     public WorkbenchJobState State => Volatile.Read(ref _state);
@@ -113,7 +181,8 @@ public sealed class WorkbenchJobs(
         // The source is made first and published in the same swap that says a run is going, so Cancel finds it from the moment
         // Running is true; at the end a run drops only its own state.
         var cts = CancellationTokenSource.CreateLinkedTokenSource(appToken);
-        var started = new WorkbenchJobState(true, image, -1, string.Empty, null, [], WorkbenchJobOutcome.None, string.Empty) { Owner = cts };
+        var now = Time.GetTimestamp();
+        var started = new WorkbenchJobState(true, image, -1, string.Empty, null, [], WorkbenchJobOutcome.None, string.Empty) { Owner = cts, StartedAt = now, PhaseStartedAt = now };
         while (true)
         {
             var seen = State;
@@ -138,7 +207,7 @@ public sealed class WorkbenchJobs(
                 {
                     Image = image,
                     Through = through,
-                    Say = line => Update(s => s with { Lines = Append(s.Lines, line) }),
+                    Say = line => Update(s => Append(s, StepLogLevel.Normal, line)),
                     Progress = new Sink(Progressed),
                 }, ct);
                 ct.ThrowIfCancellationRequested();
@@ -148,7 +217,7 @@ public sealed class WorkbenchJobs(
             onError: ex =>
             {
                 outcome = WorkbenchJobOutcome.Failed;
-                Update(s => s with { Lines = Append(s.Lines, $"The run failed: {ex.Message}") });
+                Update(s => Append(s, StepLogLevel.Normal, $"The run failed: {ex.Message}"));
             },
             onCancel: () => outcome = WorkbenchJobOutcome.Cancelled,
             onFinally: () =>
@@ -213,15 +282,28 @@ public sealed class WorkbenchJobs(
         switch (progress.Kind)
         {
             case WorkbenchProgressKind.Started:
-                Update(s => s with { StepIndex = progress.StepIndex, Title = title, Fraction = null });
+                Update(s => s with { StepIndex = progress.StepIndex, Title = title, Fraction = null, Detail = null, PhaseStartedAt = Time.GetTimestamp() });
                 break;
             case WorkbenchProgressKind.Fraction:
                 Update(s => s with { StepIndex = progress.StepIndex, Title = title, Fraction = progress.Fraction });
                 break;
+            case WorkbenchProgressKind.Detail when progress.Step is { } step:
+                // A phase that changes starts its own clock, so the estimate is from that phase's own rate.
+                Update(s => s with
+                {
+                    StepIndex = progress.StepIndex,
+                    Title = title,
+                    Detail = step,
+                    PhaseStartedAt = s.Detail is { } before && before.Phase == step.Phase && before.Group == step.Group ? s.PhaseStartedAt : Time.GetTimestamp(),
+                });
+                break;
+            case WorkbenchProgressKind.Line when progress.Message is { } text:
+                Update(s => Append(s, progress.Level, text));
+                break;
             default:
                 var words = progress.State is { } state ? StepStates.Words(state) : "ended";
                 var line = $"Step {progress.StepIndex + 1}, {title}: {words}{(progress.Message is { Length: > 0 } m ? $". {m}" : string.Empty)}";
-                Update(s => s with { StepIndex = progress.StepIndex, Title = title, Fraction = null, Lines = Append(s.Lines, line) });
+                Update(s => Append(s with { StepIndex = progress.StepIndex, Title = title, Fraction = null, Detail = null }, StepLogLevel.Normal, line));
                 break;
         }
     }
@@ -235,13 +317,46 @@ public sealed class WorkbenchJobs(
             WorkbenchJobOutcome.Failed => "The run failed; its last line says why.",
             _ => null,
         };
-        Update(s => ReferenceEquals(s.Owner, owner) ? s with { Running = false, Fraction = null, Outcome = outcome, Text = text ?? s.Text, Owner = null } : s);
+        Update(s => ReferenceEquals(s.Owner, owner)
+            ? s with { Running = false, Fraction = null, Detail = null, Outcome = outcome, Text = text ?? s.Text, Owner = null, Took = s.StartedAt == 0 ? TimeSpan.Zero : Time.GetElapsedTime(s.StartedAt) }
+            : s);
     }
 
     private string TitleOf(string operation) => catalog.TryGet(operation, out var op) ? op.Description.Title : operation;
 
-    private static ImmutableArray<string> Append(ImmutableArray<string> lines, string line)
-        => (lines.Length >= MostLines ? lines.RemoveRange(0, lines.Length - MostLines + 1) : lines).Add(line);
+    // One line added to the log, the oldest dropped (and counted) when the run has said more than it keeps.
+    private static WorkbenchJobState Append(WorkbenchJobState state, StepLogLevel level, string text)
+    {
+        var line = new JobLogLine(level, text);
+        var log = state.Log.Add(line);
+        var normal = level is StepLogLevel.Normal ? state.NormalLog.Add(line) : state.NormalLog;
+        var drop = log.Count - MostLines;
+        if (drop <= 0)
+        {
+            return state with { Log = log, NormalLog = normal };
+        }
+
+        // Past the bound the oldest lines go, one with every line from then on, so this stays as cheap as the append: the
+        // Normal list holds the log's Normal lines in the log's order, so the lines dropped from the log's head take the
+        // same number of Normal lines from its head. Never a filter of every kept line, which a run past the bound would
+        // pay on each line, inside the compare-and-swap.
+        var droppedNormal = 0;
+        for (var i = 0; i < drop; i++)
+        {
+            if (log[i].Level is StepLogLevel.Normal)
+            {
+                droppedNormal++;
+            }
+        }
+
+        return state with
+        {
+            Log = log.RemoveRange(0, drop),
+            NormalLog = droppedNormal > 0 ? normal.RemoveRange(0, droppedNormal) : normal,
+            Dropped = state.Dropped + drop,
+            DroppedNormal = state.DroppedNormal + droppedNormal,
+        };
+    }
 
     // Replaces the state with a change of it, by compare-and-swap, so the worker's writes and a reader never see half of one.
     private void Update(Func<WorkbenchJobState, WorkbenchJobState> change)

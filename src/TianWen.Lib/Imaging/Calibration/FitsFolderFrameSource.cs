@@ -97,6 +97,9 @@ public sealed class FitsFolderFrameSource : IFrameSource
     /// </summary>
     public FitsHeaderIndex? HeaderIndex { get; init; }
 
+    /// <summary>Told after each FITS file the enumeration has looked at (read, or left out before the read), with how many it will look at in all.</summary>
+    public Action<int, int>? Progress { get; init; }
+
     /// <inheritdoc/>
     public async IAsyncEnumerable<FrameInfo> EnumerateAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -106,11 +109,14 @@ public sealed class FitsFolderFrameSource : IFrameSource
         var excludedFolder = ExcludedFolder is null ? null : Path.GetFullPath(ExcludedFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var excludedWithSeparator = excludedFolder is null ? null : excludedFolder + Path.DirectorySeparatorChar;
         var stamps = FileEnumeration.EnumerateFileStamps(_folder, FitsExtensions, _recursive)
-            .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase);
+            .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
+        var looked = 0;
         foreach (var stamp in stamps)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Progress?.Invoke(looked++, stamps.Count);
             if (excludedWithSeparator is not null && Path.GetFullPath(stamp.Path).StartsWith(excludedWithSeparator, PathComparison))
             {
                 _excludedSkipped++;
@@ -136,6 +142,8 @@ public sealed class FitsFolderFrameSource : IFrameSource
                 yield return ApplySidecar(info);
             }
         }
+
+        Progress?.Invoke(stamps.Count, stamps.Count);
     }
 
     /// <summary>

@@ -16,6 +16,15 @@ namespace TianWen.UI.Abstractions
     partial class EquipmentTab<TSurface>
     {
         /// <summary>
+        /// Whether this computer's node holds the device connected; <see cref="ReachabilityOverride"/> answers instead where a
+        /// test sets it, since a node connection cannot be built in a unit test.
+        /// </summary>
+        private bool IsConnectedOnNode(GuiAppState appState, Uri uri)
+            => ReachabilityOverride?.Invoke(uri) is { } reach
+                ? reach == EquipmentActions.DeviceReachability.Connected
+                : appState.LocalNode?.IsConnected(uri) is true;
+
+        /// <summary>
         /// Builds the camera cooler control + telemetry sparkline as one profile-panel section node,
         /// but only while this computer's node holds the camera connected (else null = no section).
         /// Layout: collapsible header -> readout row -> setpoint input + buttons -> optional confirm
@@ -25,8 +34,16 @@ namespace TianWen.UI.Abstractions
         private Layout.Node? BuildCameraTelemetry(
             GuiAppState appState, Uri? cameraUri, float innerW)
         {
+            // The shared question belongs to the camera that asked, never to another connected camera's section: it ends only
+            // when nothing is pending any more or the asking camera is no longer connected.
+            if (_coolerOffAsk.IsAsking
+                && EquipmentTabState.CoolerOffAskIsOver(State.PendingCoolerOffConfirm, uri => IsConnectedOnNode(appState, uri)))
+            {
+                _coolerOffAsk.Cancel();
+            }
+
             if (cameraUri is null || cameraUri == NoneDevice.Instance.DeviceUri) return null;
-            if (appState.LocalNode?.IsConnected(cameraUri) is not true) return null;
+            if (!IsConnectedOnNode(appState, cameraUri)) return null;
 
             var dpiScale = DpiScale;
             var fontPath = FontPath;
@@ -128,15 +145,10 @@ namespace TianWen.UI.Abstractions
                     .WithGap(4f).RowH(rowH).Bg(FilterRowAlt));
             }
 
-            // Confirmation strip -- appears under the controls row when the user clicked
-            // Cooler Off on a cooled camera. Two stages, mirror of the disconnect flow.
-            if (DeviceBase.SameDevice(State.PendingCoolerOffForceConfirm, cameraUri))
+            // Cooler-off choices under the controls row (the same ConfirmChoices form as an unsafe device Off).
+            if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
             {
-                rows.Add(BuildCoolerOffForceStrip(cameraUri).RowH(rowH));
-            }
-            else if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
-            {
-                rows.Add(BuildCoolerOffConfirmStrip(cameraUri).RowH(rowH));
+                rows.Add(BuildCoolerOffChoices(cameraUri).RowH(rowH * ChoicesStripRatio));
             }
 
             // ---- Sparkline graph (keyed Fill leaf; raster painter draws the graph or the sampling hint) ----

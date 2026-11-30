@@ -53,6 +53,58 @@ public class MasterFrameBuilderTests
         Array.ConvertAll(flats, f => MonoFrame(f));
 
     [Fact]
+    public void TheMedianCombineTicksAStripAtATimeInOrderOnItsOwnThreadAndEveryRowIsCombined()
+    {
+        // 150 rows are three strips of 64 rows (64, 64 and 22): the combine of 200 bias frames of 2048 px stood 5.2 s with no
+        // tick on DE1 (StackPhaseTimingProbe). Every pixel differs per frame, so a row left out or combined twice would show.
+        const int side = 150;
+        var frames = new List<Image>();
+        for (var f = 0; f < 5; f++)
+        {
+            var pixels = new float[side * side];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = 0.001f * ((i + (f * 37)) % 997);
+            }
+            frames.Add(MonoFrame(pixels, side: side));
+        }
+
+        var me = Environment.CurrentManagedThreadId;
+        var heard = new List<(int Done, int Total)>();
+        var threads = new List<int>();
+        var master = MasterFrameBuilder.BuildBiasMaster(frames, (done, total) =>
+        {
+            heard.Add((done, total));
+            threads.Add(Environment.CurrentManagedThreadId);
+        });
+
+        heard.ShouldBe([(1, 3), (2, 3), (3, 3)], "a tick a strip combined, counting up");
+        threads.ShouldAllBe(t => t == me, "told on the combine's own thread, so the ticks come in order");
+        var untold = MasterFrameBuilder.BuildBiasMaster(frames);
+        var expected = new float[side * side];
+        var told = new float[side * side];
+        var withoutTicks = new float[side * side];
+        var values = new float[frames.Count];
+        for (var y = 0; y < side; y++)
+        {
+            for (var x = 0; x < side; x++)
+            {
+                for (var f = 0; f < frames.Count; f++)
+                {
+                    values[f] = frames[f][0, y, x];
+                }
+                Array.Sort(values);
+                expected[(y * side) + x] = values[values.Length / 2];
+                told[(y * side) + x] = master[0, y, x];
+                withoutTicks[(y * side) + x] = untold[0, y, x];
+            }
+        }
+
+        told.ShouldBe(expected, "every pixel is the median of its column");
+        withoutTicks.ShouldBe(told, "the ticks change no pixel");
+    }
+
+    [Fact]
     public void BuildBiasMaster_MedianAcrossOddNumberOfFrames_PicksMiddleValue()
     {
         // Five 4x4 frames where pixel (0,0) cycles 0.1, 0.2, 0.3, 0.4, 0.5.

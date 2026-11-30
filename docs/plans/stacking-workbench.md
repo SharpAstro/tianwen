@@ -645,9 +645,9 @@ and the blend (no remove-stars split: the run itself gives the star layer). See
 **Match the mockups, #2572 (2026-11-29; the HTML wins, owner's rule 2026-11-28):** the Main screen's tree, frame group panel and
 step panel follow `docs/designs/workbench/Main.dc.html`. The tree header is one row (the workflow's name, + Step ›, Remove, all
 subtle); a step row is a mark, the title, a note and the ▶ slot, with no number; a frame group has a coloured check mark and the
-selected row of either list is the shared selected-row look (`SelectableRow`). One mark set serves tree and panel (✓ made, ↻
-stale, ○ not made, ⚠ refused), and the panel says the state in the mockup's words ("Made, still valid", "Stale: X was made again,
-so this runs again", "Not made yet", "Refused: why") with the runner's message folded in (`FixWords` is gone). The panel's On
+selected row of either list is the shared selected-row look (`SelectableRow`). One mark set serves tree and panel (✓ up to date, ↻
+stale, ○ not run yet, ◐ running, ⚠ refused), and the panel says the state in the mockup's words ("Up to date", "Stale: X ran again,
+so this runs again", "Not run yet", "Running", "Refused: why") with the runner's message folded in (`FixWords` is gone). The panel's On
 checkbox is beside the title and never cut; there is no Settings heading; Gives lists each result with its state; Served by and a
 subtle Command line follow. The frame group panel has the group's detail line with the sensor temperature, a File | Kind | Grade
 header, names without their common prefix (the whole name on hover) and the mockup's footer sentence. The tree nests as the
@@ -673,6 +673,31 @@ then each step's own view: the quality curve and the zeroed frames, the alignmen
 ### W4 Deep sky: import, inspect and calibrate
 
 Tracked as #1644. The scan's groups, the subs' metrics table with the gate's limits, the blink, reject and restore, the masters and what each light takes.
+
+**Import is an inventory, grading is the frame group panel's (#2576, 2026-11-29).** The owner opened a 540-file, 7.7 GB folder and the
+page read every light's pixels before it showed anything ("it is grading etc in one go"); what was wanted is "lets see what files
+there are". The Import page therefore reads the FITS headers and the folder names and nothing else: one header read a file, never
+the image data, with a progress line ("Read 312 of 540 file headers"), "Choose a workflow" disabled until the inventory is in and
+Cancel stopping the read at once. It lists the lights by object first (the OBJECT card; several objects in one folder are several
+groups), then exposure, filter and gain, with the nights each group spans, and the calibration with how it matches (the darks
+"matched to the lights"). A file whose kind the cards and the folder leave open is listed as "kind unknown" under Needs a look, with
+the existing kind dropdown to set it; its pixels are read only if the person presses "Read the pixels of the N unknown files". The
+Grade column is gone from Import; the grade (and a later "trailed" grade, #2569) is the frame group panel's: it grades the lights in the
+background when the Lights group is first shown, a few at a time, each image released once graded, `LightGrading.Verdict` the one judge.
+Mockups: `Import.dc.html` and `Main.dc.html` changed first.
+
+**A comet folder just works (#2576, 2026-11-29).** The owner opened `10P_tempel` (OBJECT = `10P/Tempel 2`) and the page listed Comet under
+"Does not fit: needs a comet track in the folder". The inventory now reads the comet off the OBJECT card, through
+`CometDesignation.TryParse` (the rule `CometTrackRequest.TryBuild` reads it by), and the object's group says "10P/Tempel 2, a comet"; a
+track the folder or the project's `workdir` holds is listed and used. The workflow page puts "Comet, colour camera" first as the one to
+choose for such a folder; Deep sky and Quick look still fit and say they treat the comet as any object, so it smears. **A missing track no
+longer rules Comet out**: the workflow fits, and its line says the track is fetched from JPL Horizons when the project is created. Making the
+project (`WorkbenchWorkflows.ApplyAsync`) then fetches it with `CometTrackFetch`, the routine of `tianwen comet track`, and writes the file
+into the project's `workdir`, never the capture folder. The track is an original of the `comet-stack` step, read by its bytes, so the step
+itself still never asks the network (the owner's call of 2026-11-25, #2489). The footer shows what the fetch is doing, Cancel stops it, and a
+failure (offline, Horizons refuses, a site the frames do not give) is said in the top bar with the `tianwen comet track` command line for this
+folder; the project still opens, with the comet stack refused in place ("its file is not there") until a track is at the named path.
+Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
 
 ### W5 Deep sky: register and integrate
 

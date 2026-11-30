@@ -29,9 +29,15 @@ public sealed record DesktopAppIdentity(string Id, string DisplayName)
     public static DesktopAppIdentity Viewer { get; } = new("com.sharpastro.tianwen.fits", "Astro Photo Viewer");
 
     /// <summary><c>tianwen-edit</c>, the processing application.</summary>
-    /// <remarks>The display name is a working name: the product name is the owner's to settle at W8 (#1648), the packaging step, and
-    /// the id stays whatever the name becomes.</remarks>
-    public static DesktopAppIdentity Workbench { get; } = new("com.sharpastro.tianwen.edit", "Tianwen Edit");
+    /// <remarks>The owner named it Workbench on 2026-11-29 (#1648): no product prefix on its screens. The id and the exe name
+    /// (<c>tianwen-edit</c>) stay as they were. <see cref="WorkbenchName"/> is the one place the name is written.</remarks>
+    public static DesktopAppIdentity Workbench { get; } = new("com.sharpastro.tianwen.edit", WorkbenchName);
+
+    /// <summary>The processing application's display name, read by its identity, its window title and its command's description.</summary>
+    public const string WorkbenchName = "Workbench";
+
+    /// <summary>The Workbench window's title: its name, then the project's name once a project is open ("Workbench - 10P Tempel").</summary>
+    public static string WorkbenchWindowTitle(string? project) => project is { Length: > 0 } ? $"{WorkbenchName} - {project}" : WorkbenchName;
 
     /// <summary>The URL scheme of the GUI's toast clicks (<c>LaunchScheme.Register</c>): lower case, and none the shell owns.</summary>
     public const string GuiLaunchScheme = "tianwen-gui";

@@ -258,6 +258,8 @@ namespace TianWen.UI.Abstractions
         /// before reaching for <see cref="ThemeControlStyle.IconOnly"/>.</param>
         /// <param name="onOpen">What a DOUBLE-click on a card or row does, beyond the single click's select:
         /// open the rig's tab. Null for none. See <see cref="WithOpenOnDoubleClick"/>.</param>
+        /// <param name="viewCursor">The keyboard's place in the view selector; the host keeps one for the window, so Left and Right
+        /// step the choice. Null makes one per build, which a test that only reads the tree can do.</param>
         /// <param name="bus">Where the board's Sharing actions post (P6b): a card's Ask to control, and the Sharing panel
         /// of the rig on show. Null draws neither control, only the card's line.</param>
         public static Layout.Node Build(
@@ -273,7 +275,8 @@ namespace TianWen.UI.Abstractions
             Action<InputModifier>? onCycleTheme = null,
             ThemeControlStyle themeControl = ThemeControlStyle.IconAndLabel,
             Func<RigCard, Action<InputModifier>?>? onOpen = null,
-            SignalBus? bus = null)
+            SignalBus? bus = null,
+            ListCursor? viewCursor = null)
         {
             var cardArea = width - BodyPadding * 2f;
             var columns = ColumnsFor(cardArea, cards.Length);
@@ -304,7 +307,7 @@ namespace TianWen.UI.Abstractions
                 }
             }
 
-            var header = Header(cards, style, view, fellBack, onSelectView, theme, onCycleTheme, themeControl);
+            var header = Header(cards, style, view, fellBack, onSelectView, theme, onCycleTheme, themeControl, viewCursor ?? new ListCursor());
             return (sharing is null
                     ? Layout.Builder.VStack(header, body)
                     : Layout.Builder.VStack(header, body, sharing.RowH(sharingHeight)))
@@ -518,7 +521,7 @@ namespace TianWen.UI.Abstractions
             ImmutableArray<RigCard> cards, HomeBoardStyle style, HomeBoardView view, bool fellBackToTable,
             Func<HomeBoardView, Action<InputModifier>?>? onSelectView,
             UiThemeState theme, Action<InputModifier>? onCycleTheme,
-            ThemeControlStyle themeControl)
+            ThemeControlStyle themeControl, ListCursor viewCursor)
         {
             var waiting = 0;
             foreach (var card in cards)
@@ -545,7 +548,7 @@ namespace TianWen.UI.Abstractions
 
             if (onSelectView is not null)
             {
-                children.Add(ViewSelector(view, style, onSelectView));
+                children.Add(ViewSelector(view, onSelectView, viewCursor));
             }
 
             if (onCycleTheme is not null)
@@ -630,8 +633,11 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>Selector order, and the single list both the buttons and the tests read.</summary>
-        private static readonly ImmutableArray<HomeBoardView> ViewOptions =
+        internal static readonly ImmutableArray<HomeBoardView> ViewOptions =
             [HomeBoardView.Auto, HomeBoardView.Cards, HomeBoardView.Table];
+
+        /// <summary>The declared list of the view selector; a segment's hit is a <c>ListItemHit</c> of it at its place in <see cref="ViewOptions"/>.</summary>
+        internal const string ViewListId = "home-view";
 
         /// <summary>
         /// Height of every control in the header bar: the bar less its padding on both edges. One constant,
@@ -677,14 +683,10 @@ namespace TianWen.UI.Abstractions
             _ => Layout.IconKind.Auto,
         };
 
-        /// <summary>Space between the selector's segments: the header's own gap, so the three squares sit
-        /// as they did when they were the header's children.</summary>
-        private const float ViewSegmentGap = 4f;
-
         /// <summary>
-        /// The segmented view selector. Segments rather than a dropdown: there are three, and the current
-        /// one has to be readable at a glance from across the room -- a dropdown would hide two of the three
-        /// behind a click and still cost the same width.
+        /// The segmented view selector (DSN-1 v4's restyled neutral pill). Segments rather than a dropdown: there are
+        /// three, and the current one has to be readable at a glance from across the room -- a dropdown would hide two of
+        /// the three behind a click and still cost the same width.
         /// <para>
         /// <b>All three stay visible, Auto included.</b> Auto is a real state and the default one, so
         /// hiding it behind "no segment lit" would make the board's most common configuration the one with
@@ -692,44 +694,28 @@ namespace TianWen.UI.Abstractions
         /// showable at icon size at all.
         /// </para>
         /// <para>
-        /// A declared <see cref="Layout.Builder.ButtonGroup{T}"/>: only the selected segment is filled and the
-        /// others are bare (a null unselected fill), so the row reads as one control with a current value
-        /// rather than three buttons, and only an unselected segment lights, since a press on the current
-        /// view changes nothing. Sized with HFixed, NOT RowH: RowH is "a full-width row of fixed height" and
-        /// sets Width = Star, which silently discards a fixed width -- the trap the card's width hit too (see
-        /// HomeTabLayoutTests' class remarks).
+        /// A <c>Layout.Builder.Segmented</c>: each segment is its icon and its word, and the control drops the words by
+        /// itself, by measurement, when the room is short (its icon-only narrow form), so no width is chosen here. The
+        /// chosen segment is the raised neutral pill, never the accent. Each segment is a <c>ListItemHit</c> of
+        /// <see cref="ViewListId"/> at its place in <c>ViewOptions</c>, so Left and Right move the choice and the
+        /// inspector and the tests find a segment by list id and index. Its height is the theme's
+        /// button height; it is sized by the control itself, NOT with RowH (which sets Width = Star and would discard a
+        /// fixed width: the trap the card's width hit too, see HomeTabLayoutTests' class remarks).
         /// </para>
         /// </summary>
         private static Layout.Node ViewSelector(
-            HomeBoardView selected, HomeBoardStyle style, Func<HomeBoardView, Action<InputModifier>?> onSelectView)
+            HomeBoardView selected, Func<HomeBoardView, Action<InputModifier>?> onSelectView, ListCursor cursor)
         {
             var options = new Layout.ButtonGroupOption<HomeBoardView>[ViewOptions.Length];
             for (var i = 0; i < ViewOptions.Length; i++)
             {
                 var option = ViewOptions[i];
-                options[i] = new Layout.ButtonGroupOption<HomeBoardView>(option, Icon: IconFor(option))
-                {
-                    Hit = new HitResult.ButtonHit($"HomeView:{option}"),
-                };
+                options[i] = new Layout.ButtonGroupOption<HomeBoardView>(option, option.ToString(), IconFor(option));
             }
 
-            var groupStyle = new Layout.ButtonGroupStyle(
-                SelectedFill: style.ViewedCardBg,
-                UnselectedFill: null,
-                SelectedContent: style.BodyText,
-                UnselectedContent: style.DimText,
-                HoverFill: GuiTheme.Hover(style.HeaderBg, style.BodyText))
-            {
-                Gap = ViewSegmentGap,
-                CornerRadius = 4f,
-                SegmentWidth = ViewButtonWidth,
-            };
-
-            return Layout.Builder
-                .ButtonGroup<HomeBoardView>(options, selected, view => onSelectView(view)?.Invoke(InputModifier.None),
-                    groupStyle, ViewIconSize)
-                .WFixed(ViewButtonWidth * ViewOptions.Length + ViewSegmentGap * (ViewOptions.Length - 1))
-                .HFixed(ControlHeight);
+            return Layout.Builder.Segmented<HomeBoardView>(
+                options, selected, view => onSelectView(view)?.Invoke(InputModifier.None),
+                GuiTheme.Theme, cursor, ViewListId, ViewIconSize);
         }
 
         /// <summary>

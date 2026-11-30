@@ -24,7 +24,7 @@ button{font:inherit}
 </helmet>
 <div style="width: 1440px; height: 900px; display: grid; grid-template-rows: 40px 56px 1fr 64px; background: #101318; color: #e2e6ec; font-family: Inter, system-ui, sans-serif; font-size: 13px">
   <div style="display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #1e232c; border-bottom: 1px solid #2a3039">
-    <span style="font-weight: 600">TianWen Edit</span><span class="dim" style="font-size: 12px">New project</span>
+    <span class="dim" style="font-size: 12px">New project</span>
   </div>
   <div style="display: flex; align-items: center; gap: 24px; padding: 0 24px; border-bottom: 1px solid #2a3039; background: #171b22">
     <span style="display: flex; align-items: center; gap: 8px; color: #4cc38a">✓ <span style="color: #e2e6ec">What is in the folder</span></span>
@@ -85,7 +85,7 @@ class Component extends DCLogic {
   renderVals() {
     const T = (title, depth, note, mark) => ({ title, note: note || '', mark: mark || '•', style: 'display:flex;align-items:center;gap:8px;height:26px;padding-left:' + (depth * 18) + 'px' });
     const flows = [
-      { id: 'comet', name: 'Comet, colour camera', steps: '12 steps', why: 'Fits: a one-shot colour camera (RGGB), one filter, and a comet named in the headers (OBJECT = 10P) with its track. Stacks twice, on the stars and on the nucleus.',
+      { id: 'comet', name: 'Comet, colour camera', steps: '12 steps', why: 'Fits: a one-shot colour camera (RGGB), one filter, and a comet named in the headers (OBJECT = 10P/Tempel 2). The one to choose for this folder. No track in the folder: it is fetched from JPL Horizons when the project is created. Stacks twice, on the stars and on the nucleus.', best: true,
         tree: [T('Calibrate', 0, 'darks, flats, bias'), T('Stack on the stars', 0, 'master “night”'), T('Crop', 1), T('Gradient', 1), T('Deblur', 1), T('Remove stars', 1, 'splits', '⑂'), T('Denoise', 2, 'starless'), T('Add stars', 1, 'joins', '⑃'), T('Stack on the comet', 0, 'comet master'), T('Crop', 1), T('Remove stars', 1, 'starless comet'), T('Blend comet onto the stars', 0, 'joins', '⑃')] },
       { id: 'deep', name: 'Deep sky, colour camera', steps: '9 steps', why: 'Fits: a one-shot colour camera, one filter. Treats the comet as any object, so it smears.',
         tree: [T('Calibrate', 0), T('Stack', 0, 'master'), T('Crop', 1), T('Gradient', 1), T('White balance (SPCC)', 1), T('Deblur', 1), T('Remove stars', 1, 'splits', '⑂'), T('Denoise', 2, 'starless'), T('Add stars', 1, 'joins', '⑃')] },

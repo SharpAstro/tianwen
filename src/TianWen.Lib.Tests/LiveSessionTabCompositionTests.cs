@@ -184,7 +184,7 @@ public class LiveSessionTabCompositionTests
         Press(Regions().Single(static r => r.Result is HitResult.ButtonHit { Action: "ModePill" }));
         Paint();
         state.ModeDropdown.IsOpen.ShouldBeTrue("the pill opens the menu");
-        var preview = Regions().Single(static r => r.Result is HitResult.ListItemHit { Index: 0 });
+        var preview = Regions().Single(static r => r.Result is HitResult.ListItemHit { ListId: DropdownMenuState<LiveSessionMode>.ListId, Index: 0 });
         preview.X.ShouldBeLessThan(PlanetaryControlPanel.BaseWidth, "the row lies over the capture panel, which is the case at stake");
         Press(preview);
 

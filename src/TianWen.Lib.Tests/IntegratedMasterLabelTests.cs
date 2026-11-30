@@ -229,6 +229,60 @@ public class IntegratedMasterLabelTests : IDisposable
         composite.MaxValue.ShouldBe(40f, "its peak is still observed, NaN skipped");
     }
 
+    /// <summary>
+    /// The in-RAM and the streaming drizzle strategies tick once per frame, as the staged ones do. Neither ticked at all, so
+    /// the stack's strip stood on its last registration line through the whole integration: 30.5 s for 135 lights of
+    /// 2048 px on DE1 (StackPhaseTimingProbe).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheInRamAndTheStreamingDrizzleStrategiesTickOncePerFrame(bool drizzle)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var dir = _folders.Create("IntegratedMasterLabelTests_");
+        const int frameCount = 4;
+        var frames = new List<Image>(frameCount);
+        for (var f = 0; f < frameCount; f++)
+        {
+            frames.Add(drizzle
+                ? BayerFrame(f)
+                : new Image([UnitPlane(0.45f + f * 0.05f)], BitDepth.Float32, maxValue: 1f, minValue: 0f,
+                    pedestal: UnitPedestal, imageMeta: new ImageMeta { Instrument = "synth-label", SensorType = SensorType.Monochrome }));
+        }
+
+        async IAsyncEnumerable<RawBayerFrame> RawFrames([EnumeratorCancellation] CancellationToken token)
+        {
+            foreach (var frame in frames)
+            {
+                token.ThrowIfCancellationRequested();
+                yield return new RawBayerFrame(frame, Matrix3x2.Identity);
+                await Task.Yield();
+            }
+        }
+
+        var ticks = new List<IntegrationProgress>();
+        var job = new IntegrationJob(
+            WarpedFrames: token => Enumerate(drizzle ? new List<Image>() : frames, token),
+            ExpectedFrameCount: frameCount,
+            Options: new IntegrationOptions(),
+            StagingDir: dir.FullName,
+            StatsRect: PixelRect.Empty,
+            CanvasWidth: Size,
+            CanvasHeight: Size,
+            Progress: new SynchronousProgress<IntegrationProgress>(ticks.Add),
+            DrizzleOptions: drizzle ? new DrizzleOptions() : null,
+            RawBayerFrames: drizzle ? RawFrames : null);
+
+        IIntegrationStrategy strategy = drizzle ? new DrizzleStrategy(minFrameCount: 1) : new InRamAllFramesStrategy();
+        await strategy.RunAsync(job, ct);
+
+        ticks.Where(static t => t.Phase == IntegrationPhase.LoadingFrames).Select(static t => t.CompletedItems)
+            .ShouldBe(Enumerable.Range(1, frameCount), "one tick per frame loaded, counting up");
+        ticks.ShouldAllBe(static t => t.TotalItems > 0, "every tick says of how many");
+        ticks[^1].Phase.ShouldNotBe(IntegrationPhase.LoadingFrames, "the combine after the last frame says so too");
+    }
+
     private static void ShouldCarryTheIntegrationsZero(Image master, float expectedPedestal, string what)
     {
         master.Pedestal.ShouldBe(expectedPedestal, 1e-6f, $"{what}: the master's pedestal");

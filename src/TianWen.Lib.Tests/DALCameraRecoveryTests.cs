@@ -574,6 +574,14 @@ internal sealed class FakeCmosState(string serial)
     /// <summary>Frames the body has handed over; each frame's pixels are this count, so a test can tell frames apart.</summary>
     public int FramesServed => Volatile.Read(ref _framesServed);
 
+    /// <summary>
+    /// Every counter the fake SDK moves, summed: the progress probe of a pump (FakeTimeProviderWrapper.PumpUntilCompletedAsync), so
+    /// its cap measures a stall and not how often the thread pool let the work see an advance. Without one,
+    /// DALCameraSdkGateTests.AResetFromOutsideWaitsForARunningStreamAndRunsAfterItStopped failed on ubuntu in tianwen#2604's run
+    /// (2026-11-30): 10.3 s of fake time over 5 advances, the stream still serving frames.
+    /// </summary>
+    public long Progress => (long)Volatile.Read(ref _frameCalls) + VideoStarts + VideoStops + FramesServed + ResetCount + StartCount + StopCount + Closes;
+
     /// <summary>Every Nth frame call answers Timeout, as a body does when no frame arrived in the wait.</summary>
     public int TimeoutEvery { get; set; }
 

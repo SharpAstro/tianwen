@@ -134,7 +134,7 @@ internal sealed partial class WorkbenchTestJsonContext : JsonSerializerContext
 
 /// <summary>A stored operation that adds a number to every pixel, plus a second image's pixels when it takes one, and
 /// counts how often it ran. What it writes is beside the point; that it ran is what the tests read.</summary>
-internal sealed class AddOperation(string id, bool takesAnother = false) : Operation<AddSettings>
+internal sealed class AddOperation(string id, bool takesAnother = false, string? title = null) : Operation<AddSettings>
 {
     public int Runs { get; private set; }
 
@@ -142,11 +142,13 @@ internal sealed class AddOperation(string id, bool takesAnother = false) : Opera
     public Action? DuringRun { get; set; }
 
     public override OperationDescription Description { get; } = new(
-        id, Version: 1, Title: "Add", Verb: "none", OperationOutputKind.Stored,
+        id, Version: 1, Title: title ?? (takesAnother ? "Add image" : "Add pedestal"), Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
-        Settings: [new OperationSetting("amount", "What is added to every pixel.")])
+        Settings: [new OperationSetting("amount", takesAnother ? "How much of the second image is added to every pixel." : "Pedestal: what is added to every pixel.")])
     {
-        Summary = "Adds a number to every pixel of the image, and a second image's pixels when it takes one.",
+        Summary = takesAnother
+            ? "Adds a second image's pixels to this one."
+            : "Adds a pedestal, a constant, to every pixel of the image.",
     };
 
     protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
@@ -834,7 +836,7 @@ public sealed class WorkbenchRunnerTests : IDisposable
         ImageReport Of(string name) => status.Images.Single(image => image.Name == name);
         Of("a").Steps[1].State.ShouldBe(StepState.Refused);
         Of("twin-of-a").Refusal.ShouldNotBeNull().ShouldContain("edit 2 of the image 'a' (together)");
-        Of("twin-of-a").Refusal.ShouldNotBeNull().ShouldContain("cannot be made");
+        Of("twin-of-a").Refusal.ShouldNotBeNull().ShouldContain("has no result");
         Of("twin-of-b").Refusal.ShouldBeNull("an edit that gives no such result does not stand between an image and the result");
         Of("twin-of-c").Refusal.ShouldNotBeNull().ShouldContain("edit 2 of the image 'c' (no-such-operation)");
     }
@@ -900,7 +902,7 @@ public sealed class WorkbenchRunnerTests : IDisposable
         Of("both").Refusal.ShouldNotBeNull().ShouldContain("one or the other");
         Of("result-alone").Refusal.ShouldNotBeNull().ShouldContain("say which it starts from");
         Of("y").Refusal.ShouldNotBeNull().ShouldContain("in a circle: x -> y -> x");
-        Of("x").Refusal.ShouldNotBeNull().ShouldContain("'y', which it starts from, cannot be made");
+        Of("x").Refusal.ShouldNotBeNull().ShouldContain("'y', which it starts from, has no result");
         Of("twice").Steps[0].State.ShouldBe(StepState.Refused);
         Of("twice").Steps[0].Message.ShouldNotBeNull().ShouldContain("handed one image twice");
     }

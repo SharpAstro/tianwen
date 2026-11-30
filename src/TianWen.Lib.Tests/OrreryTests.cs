@@ -1486,6 +1486,63 @@ public sealed class OrreryTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Goto keeps its rest place beside View in Planner, Pin and the orrery's button in every phase of its busy button -- busy, Done
+    /// and Failed -- at 1x and 1.5x: the control is the same fixed slot in each, and the result or the reason is its tooltip.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f, "busy")]
+    [InlineData(1f, "done")]
+    [InlineData(1f, "failed")]
+    [InlineData(1.5f, "busy")]
+    [InlineData(1.5f, "done")]
+    [InlineData(1.5f, "failed")]
+    public async Task GotoKeepsItsPlaceBesideTheOtherButtonsWhileBusyDoneAndFailed(float dpiScale, string phase)
+    {
+        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale);
+        Select(rig, CatalogIndex.Jupiter);
+        rig.Render();
+        var panelLeft = 12f * dpiScale;
+        var panelRight = panelLeft + (ObjectInfoPanel.DesignWidth * dpiScale);
+        var rest = PaintedButtons(rig, "ObjectInfoGoto", "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
+
+        var motionNow = rig.Tab.Ui.MotionMilliseconds;
+        // The busy state and the outcome are the slewed-to object's: name the open panel's object.
+        var name = rig.Tab.State.Search.InfoPanel.ShouldNotBeNull().Name;
+        rig.Tab.State.GotoOutcomeTarget = name;
+        switch (phase)
+        {
+            case "busy":
+                rig.Tab.State.ActiveSlewTarget = new SlewTargetInfo(name, 1.0, 1.0);
+                break;
+            case "done":
+                rig.Tab.State.GotoOutcome = new BusyOutcome(Layout.BusyPhase.Done, "Arrived", motionNow);
+                break;
+            default:
+                rig.Tab.State.GotoOutcome = new BusyOutcome(Layout.BusyPhase.Failed, "mount refused", motionNow);
+                break;
+        }
+        rig.Render();
+
+        // Busy and Done register no hit (nothing to press: a Goto has no cancel), so Goto is found by its slot: the others keep their
+        // order, their room and their rest places, which leaves exactly Goto's rest slot for it. A Failed Goto is the rest button
+        // calling Goto again, so it is found by its hit, in the same place.
+        var others = PaintedButtons(rig, "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
+        SideBySide(others, panelLeft, panelRight);
+        for (var i = 0; i < others.Length; i++)
+        {
+            others[i].X.ShouldBe(rest[i + 1].X, 0.5f, $"button {i + 1} has not moved while {phase}");
+            others[i].Width.ShouldBe(rest[i + 1].Width, 0.5f, $"nor changed width while {phase}");
+        }
+        (rest[0].X + rest[0].Width).ShouldBeLessThanOrEqualTo(others[0].X + 0.5f, "and Goto's rest slot still lies before View in Planner");
+        if (phase == "failed")
+        {
+            var goto_ = PaintedButtons(rig, "ObjectInfoGoto")[0];
+            goto_.X.ShouldBe(rest[0].X, 0.5f, "a failed Goto keeps its left edge");
+            goto_.Width.ShouldBe(rest[0].Width, 0.5f, "and its width");
+        }
+    }
+
+    /// <summary>
     /// With a planet in focus the strip offers ONE toggle naming what the camera looks at: a press where it was painted centres the
     /// camera on the planet, which then stays at the view's centre as time runs, and a second press puts the Sun back there. The
     /// camera only looks at another point, so the backdrop's stars (its rotation alone) do not move.

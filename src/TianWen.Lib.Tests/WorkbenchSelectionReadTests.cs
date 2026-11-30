@@ -46,7 +46,6 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
         {
             actions.Panel().ShouldBeNull();
             actions.SelectedStepTitle.ShouldBeNull();
-            actions.ShowsEmptyState.ShouldBeFalse();
             actions.SettingControls().ShouldBeEmpty();
             actions.ViewOffer().ResultFile.ShouldBeNull();
             actions.ViewOffer().InputFile.ShouldBeNull();
@@ -91,7 +90,6 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
         Should.NotThrow(() =>
         {
             e2e.Actions.SelectedStepTitle.ShouldBeNull();
-            e2e.Actions.ShowsEmptyState.ShouldBeFalse();
             e2e.Actions.Wanted();
             e2e.Actions.RunToHereOffer();
             e2e.Actions.EmptyStateWords();
