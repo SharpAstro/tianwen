@@ -17,13 +17,13 @@ public class DeviceInfoIsNeverAssignedTests
 {
     // The target is _deviceInfo, bare or as this._deviceInfo, optionally followed by a field path (_deviceInfo.A.B), which
     // writes through the ref into the cell. Flagged: an assignment or compound assignment (including ??=, <<= and >>=);
-    // a deconstruction target; ++ or -- on it; and it handed on as out anywhere, or as a ref argument after ( or ,. Not a
+    // a deconstruction target in any position of the tuple; ++ or -- on it; and it handed on as out anywhere, or as a ref argument after ( or ,. Not a
     // comparison, a lambda, a plain read, or a ref local or ref return (= ref _deviceInfo).
     private const string Target = @"(this\s*\.\s*)?_deviceInfo\b(\s*\.\s*\w+)*";
 
     private static readonly Regex Assignment = new(
         @"(?<![\w.])" + Target + @"\s*([-+*/%&|^]|\?\?|<<|>>|>>>)?=(?![=>])"
-        + @"|[(,]\s*" + Target + @"\s*[,)]\s*=(?![=>])"
+        + @"|\((?:[^()=;]*,)?\s*" + Target + @"\s*(?:,[^()=;]*)?\)\s*=(?![=>])"
         + @"|(?<![\w.])" + Target + @"\s*(\+\+|--)"
         + @"|(\+\+|--)\s*" + Target
         + @"|\bout\s+" + Target
@@ -81,6 +81,12 @@ public class DeviceInfoIsNeverAssignedTests
     [InlineData("Foo(ref _deviceInfo);", true)]
     [InlineData("Foo(x, ref this._deviceInfo.Open);", true)]
     [InlineData("Foo(out _deviceInfo.Open);", true)]
+    [InlineData("(_deviceInfo, a) = t;", true)]
+    [InlineData("(a, _deviceInfo, b) = t;", true)]
+    [InlineData("(_deviceInfo.Open, a) = t;", true)]
+    [InlineData("(a, _deviceInfo.Open, b) = t;", true)]
+    [InlineData("if ((a, _deviceInfo) == t) { }", false)]
+    [InlineData("Foo(a, _deviceInfo) => x;", false)]
     [InlineData("return ref _deviceInfo;", false)]
     [InlineData("Volatile.Read(ref _deviceInfoCell);", false)]
     [InlineData("Volatile.Write(ref _deviceInfoCell, x);", false)]
