@@ -447,6 +447,52 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         }
     }
 
+    // The drawn "N earlier lines are not shown" line, after a run past the log's bound: at Normal it counts the Normal lines lost, at
+    // Detailed every line lost, plus those the screen leaves out of a long list. The state counters are pinned by the step tests;
+    // this pins the words on the screen, so the line cannot go back to the one count for both levels.
+    [Fact(Timeout = 180_000)]
+    public async Task TheDrawnEarlierLinesCountIsOfTheLevelShown()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const int items = WorkbenchJobs.MostLines + 10;
+        var step = new WorkbenchStepProgressTests.ReportingOperation(items);
+        var catalog = new OperationCatalog([step]);
+        var folder = _folders.Create("workbench-earlier-lines-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("report"))), ct);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, 2000, 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.Click(e2e.StepCells()[0]);
+        await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
+        e2e.ClickRun();
+        try
+        {
+            await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted, "the step starting", ct);
+        }
+        finally
+        {
+            step.Release.TrySetResult();
+        }
+
+        await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0).Running, "the step finishing", ct);
+        var job = e2e.Actions.Jobs.State;
+        job.Dropped.ShouldBeGreaterThan(job.DroppedNormal, "the two levels lost different numbers, or the check says nothing");
+
+        e2e.Actions.ChooseView(WorkbenchViewKind.Log);
+        e2e.Actions.SetLogLevel(StepLogLevel.Normal);
+        e2e.Frame();
+        e2e.Frame();
+        e2e.ScreenText().ShouldContain($"{job.DroppedNormal} earlier lines are not shown");
+        e2e.ScreenText().ShouldNotContain($"{job.Dropped} earlier lines are not shown");
+
+        e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
+        e2e.Frame();
+        e2e.Frame();
+        var left = Math.Max(0, job.Shown(StepLogLevel.Detailed).Count - 400);
+        e2e.ScreenText().ShouldContain($"{job.Dropped + left} earlier lines are not shown");
+    }
+
     private static void Keep(WorkbenchE2E e2e, string name)
     {
         var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
