@@ -2,7 +2,7 @@
 
 Guidance for Claude Code in this repository. **This file holds the rules that bite; the reasons, measurements and
 incidents live in the doc each section names.** Every section here has its former text, in full, in that doc under
-"Moved from CLAUDE.md, <date>" unless the doc already held it. Open the doc before changing what a rule names. A
+"Moved from CLAUDE.md, `<date>`" unless the doc already held it. Open the doc before changing what a rule names. A
 comment or doc that cites a `CLAUDE.md` section by a name not found here means a former section:
 `docs/architecture/claude-md-sections.md` says where each one's text is now. **A new rule goes into its doc in full
 and here in one line.**

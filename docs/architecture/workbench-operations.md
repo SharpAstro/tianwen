@@ -707,7 +707,8 @@ version ("rc-astro 2.6.11").
    calls the existing routine and adds nothing.
 3. The verb calls it. Where the verb needs more than the file (a companion picture, a second output), the operation
    offers the work without the files, as `GradientOperation.ExtractAsync` does, and both write with the same writer.
-4. A line in `WorkbenchServiceCollectionExtensions.AddWorkbench`.
+4. A line in `WorkbenchServiceCollectionExtensions.AddWorkbench`, by its type: a factory lambda only where the container
+   cannot fill the constructor, with the reason beside it.
 5. Its `OperationDescription.Summary`: what it does, in one plain sentence a person reads in the app's step panel (no
    em-dash, no double hyphen). `tianwen workbench operations` prints it, and `WorkbenchRegistrationTests` requires it of
    every operation the catalog holds.
@@ -748,7 +749,7 @@ Each is a later phase (W2 to W9), and none is assumed by the code above.
 ## Moved from CLAUDE.md, 2026-11-30
 
 `CLAUDE.md`'s section "Operations and the workbench" as it stood before it was cut to its rules, word for word.
-The sections above say all of it at length; this is the short form a comment or a plan may still cite.
+The sections above say nearly all of it at length; this is the short form a comment or a plan may still cite.
 
 - **A verb's file-to-file work is its operation's routine** (`Operation<TSettings>`): the verb builds the settings and
   calls the operation, and `WorkbenchRunner` reaches the same method. A new operation ships its step in

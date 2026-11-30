@@ -186,8 +186,8 @@ Centralized in `Directory.Packages.props`: version numbers go there, not in indi
 
 ## Moved from CLAUDE.md, 2026-11-30
 
-Two rules of `CLAUDE.md`'s "Clock and logging" as it carried them until 2026-11-30, word for word. No document held
-them; `CLAUDE.md` keeps the short form.
+Two rules of `CLAUDE.md`'s "Clock and logging" as it carried them until 2026-11-30, word for word. Only the first was held by no
+document; the second repeats, with more detail, the paragraph on the file log above. `CLAUDE.md` keeps the short form.
 
 - **Every program hooks its unhandled exceptions once**: `UnhandledExceptionLog.HookForTheProcess` as soon as it has a
   logger, or `UnhandledExceptions.HookForTheProcess` with a stderr writer where it keeps no file log (`tianwen-mcp`,

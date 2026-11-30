@@ -10,7 +10,7 @@ the table below stands. Four texts moved, each word for word under "Moved from C
 the section "Operations and the workbench" (written after the first cut) to `docs/architecture/workbench-operations.md`;
 the two rules of "Clock and logging" on unhandled exceptions and on the file log's own thread to
 `docs/architecture/coding-rules.md`; and the embedded-data rule of "Images and files" to
-`docs/architecture/image-pipeline.md`. The last three were held by no document before.
+`docs/architecture/image-pipeline.md`. Of the last three, the unhandled-exception rule was held by no document, and the file-log rule and the embedded-data rule only in part (`coding-rules.md` and `docs/plans/web-showcase.md`).
 
 | Former section | Section of `CLAUDE.md` now | Text in full |
 |---|---|---|
