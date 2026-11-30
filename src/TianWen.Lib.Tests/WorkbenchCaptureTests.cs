@@ -614,9 +614,11 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
                 // A card's controls share one height and one middle: Open or Continue and Forget of every card.
                 foreach (var forget in buttonRegions.Where(static r => ((HitResult.ButtonHit)r.Result).Action.StartsWith(WorkbenchScreen<RgbaImage>.HomeForgetHitPrefix, StringComparison.Ordinal)))
                 {
-                    var mate = buttonRegions.Single(r => Math.Abs((r.Y + (r.Height / 2f)) - (forget.Y + (forget.Height / 2f))) < forget.Height
-                        && r != forget && ((HitResult.ButtonHit)r.Result).Action.StartsWith(WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix, StringComparison.Ordinal)
-                        && !((HitResult.ButtonHit)r.Result).Action.EndsWith(":card", StringComparison.Ordinal) && Math.Abs(r.Y - forget.Y) < forget.Height * 2f);
+                    // Its mate is the Open (or Locate) button of the same project: the cards stand side by side in two columns.
+                    var folder = ((HitResult.ButtonHit)forget.Result).Action[WorkbenchScreen<RgbaImage>.HomeForgetHitPrefix.Length..];
+                    var mate = buttonRegions.Single(r => ((HitResult.ButtonHit)r.Result).Action is { } action
+                        && (action == WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix + folder || action == WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix + folder + ":locate")
+                        && Math.Abs(r.Y - forget.Y) < forget.Height * 2f);
                     mate.Height.ShouldBe(forget.Height, 1f, "one height on a card's controls");
                     if (width >= 760)
                     {

@@ -206,7 +206,8 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
         }, ct);
 
         e2e.Actions.HomeProjects.Select(static each => each.Target).ShouldBe(["Newer", "Older"], "newest first, as kept");
-        var ys = new[] { "Newer", "Older" }.Select(name => e2e.Texts().Single(t => t.Text == name).Bounds.Y).ToArray();
-        ys[0].ShouldBeLessThan(ys[1]);
+        // On screen the newest card comes first in reading order: above the other, or at its left when the two cards share a row.
+        var places = new[] { "Newer", "Older" }.Select(name => e2e.Texts().Single(t => t.Text == name).Bounds).ToArray();
+        (places[0].Y < places[1].Y - 0.5f || (MathF.Abs(places[0].Y - places[1].Y) <= 0.5f && places[0].X < places[1].X)).ShouldBeTrue("the newer card comes first in reading order");
     }
 }
