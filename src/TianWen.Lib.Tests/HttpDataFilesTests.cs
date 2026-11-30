@@ -111,6 +111,25 @@ public class HttpDataFilesTests
     }
 
     [Fact(Timeout = 30_000)]
+    public async Task WhenFetchedCompletesOnlyOnceEveryListedFileHasArrived()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (source, handler, http) = Serve(new()
+        {
+            [HttpDataFiles.IndexFileName] = Index("a.bin", "b.bin"),
+            ["a.bin"] = [1],
+            ["b.bin"] = null,
+        });
+        using var owned = http;
+
+        // b.bin answers 503, so a failed file ends the wait as an arrived one does, and is still the reader's to be told.
+        await source.WhenFetchedAsync(ct);
+        source.OpenIfAtHand("a.bin").ShouldNotBeNull().Dispose();
+        source.OpenIfAtHand("b.bin").ShouldBeNull();
+        handler.Requests.OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["a.bin", "b.bin", HttpDataFiles.IndexFileName]);
+    }
+
+    [Fact(Timeout = 30_000)]
     public async Task AFolderWithNoIndexCarriesNothing()
     {
         var ct = TestContext.Current.CancellationToken;

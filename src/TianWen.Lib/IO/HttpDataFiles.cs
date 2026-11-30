@@ -76,6 +76,31 @@ public sealed class HttpDataFiles : IDataFileSource
         return new MemoryStream(await fetch.WaitAsync(cancellationToken), writable: false);
     }
 
+    /// <summary>
+    /// Completes once the index and every file on it have been fetched, whether each arrived or failed (a failure is
+    /// left for the reader that asks for the file). Lets a caller time work that reads the files without the download
+    /// in the span.
+    /// </summary>
+    public async Task WhenFetchedAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var names = await Volatile.Read(ref _index).WaitAsync(cancellationToken);
+            foreach (var name in names)
+            {
+                if (_fetches.TryGetValue(name, out var fetch))
+                {
+                    try { await fetch.WaitAsync(cancellationToken); }
+                    catch (IOException) { /* the reader that asks for this file is told */ }
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // The index did not arrive: the reader's OpenAsync asks again and says so.
+        }
+    }
+
     public Stream? OpenIfAtHand(string fileName)
         => _fetches.TryGetValue(fileName, out var fetch) && fetch is { IsCompletedSuccessfully: true, Result: var bytes }
             ? new MemoryStream(bytes, writable: false)

@@ -129,11 +129,21 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
 
             // A sky link draws the sky before tonight's best is worked out: the boot paints between the catalog and the
             // planner's list, which in a browser that interprets WebAssembly takes about 25 s.
+            // The boot logs "sky first frame presented" right after the frame it paints between the two, and nothing else
+            // logs it: "sky geometry built" would not do, since any queued repaint builds the geometry once the catalog is
+            // in, so it passes on a boot that paints nothing first. Both lines must be there, the frame first.
+            var planClock = Stopwatch.StartNew();
+            while (planClock.ElapsedMilliseconds < 120_000
+                && !lines.Any(static l => l.Contains("tonight's best (", StringComparison.Ordinal)))
+            {
+                await Task.Delay(200, TestContext.Current.CancellationToken);
+            }
+
             var said = lines.ToList();
-            var geometryAt = said.FindIndex(static l => l.Contains("sky geometry built", StringComparison.Ordinal));
+            var frameAt = said.FindIndex(static l => l.Contains("sky first frame presented", StringComparison.Ordinal));
             var planAt = said.FindIndex(static l => l.Contains("tonight's best (", StringComparison.Ordinal));
-            Assert.True(geometryAt >= 0 && (planAt < 0 || geometryAt < planAt),
-                $"{query}: the sky's geometry was not built before tonight's best\n{string.Join('\n', said)}");
+            Assert.True(frameAt >= 0 && planAt >= 0 && frameAt < planAt,
+                $"{query}: the sky's first frame was not presented before tonight's best was worked out\n{string.Join('\n', said)}");
 
             // An error that arrived after the star buffer was built counts too.
             Assert.True(errors.IsEmpty, $"{query}: an error after the star buffer was built\n{string.Join('\n', errors)}");

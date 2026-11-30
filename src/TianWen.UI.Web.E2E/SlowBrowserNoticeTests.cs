@@ -24,6 +24,10 @@ namespace TianWen.UI.Web.E2E;
 /// python -m http.server 8650 --directory &lt;out&gt;/wwwroot
 /// TIANWEN_WEB_SMOKE=1 TIANWEN_WEB_BASEURL=http://127.0.0.1:8650/ dotnet test TianWen.UI.Web.E2E --filter FullyQualifiedName~SlowBrowserNoticeTests
 /// </code>
+/// <para>None of this class runs in CI: pages.yml filters the deploy's smoke step to <see cref="DeployedAtlasSmokeTests"/>
+/// and <see cref="RuntimeDeathIsSaidTests"/>, because the Edge case skips on the runner and the gate fails on a skipped
+/// case. The deploy gate checks only that the notice stays down in a compiled browser. Run this class by hand when the
+/// notice, the judgement or index.html's script changes.</para>
 /// <para>That a browser which compiles judges its load "as expected" is the deploy's own check
 /// (<see cref="DeployedAtlasSmokeTests"/>), on the build and the runner a false alarm would greet every visitor from.</para>
 /// </remarks>
