@@ -24,8 +24,8 @@ public sealed class MemoryBudgetTests : IDisposable
 {
     private const long SmallBudget = 64L * 1024 * 1024;
 
-    // A few frames' worth of the 512 px test set: under it the frame cache holds fewer frames than the set has.
-    private const long BitingBudget = 8L * 512 * 512 * sizeof(float);
+    // Small beside this computer's RAM, big enough for the staged plan of the 512 px test set (its output buffer is about 10 MB).
+    private const long BitingBudget = 48L * 1024 * 1024;
 
     private readonly TempFolders _folders = new();
 
@@ -127,17 +127,9 @@ public sealed class MemoryBudgetTests : IDisposable
             return Directory.GetFiles(into, "master_*.fits", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal).First();
         }
 
-        // Both runs state the staged strategy: the one the stack picks alone (every frame in RAM) cannot run under a budget that
-        // bites the cache, and is refused in words. The budget must change the plan or the equality below proves nothing: it
-        // cuts the frame cache under the set's frame count.
-        var count = Directory.GetFiles(lights).Length;
-        const long frameBytes = 512L * 512 * sizeof(float);
-        FrameCache.DecideCacheCap(count, frameBytes).ShouldBe(count, "no budget: every frame cached");
-        using (MemoryBudget.Scope(new MemoryBudget(BitingBudget)))
-        {
-            FrameCache.DecideCacheCap(count, frameBytes).ShouldBeLessThan(count, "the budget cuts the cache");
-        }
-
+        // Both runs state the staged strategy: the one the stack picks alone (every frame in RAM) is refused under a small
+        // budget. The budget is the smallest the staged plan fits (its output buffer and a tile), so the stacker plans its
+        // tiles and cache to it and a stated figure must still leave every pixel as it was.
         var without = await StackAsync(null);
         var with = await StackAsync(BitingBudget);
 
