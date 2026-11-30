@@ -323,6 +323,15 @@
     <PackageReference Include="TianWen.DAL" />
   </ItemGroup>
 
+  <!-- Node.Lib's ContainedProcess holds a workbench step's worker process down (ContainedStepWorkerLauncher): a sibling clone
+       under UseLocalSiblings, the package otherwise, as in TianWen.Hosting.Contracts. -->
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
+    <ProjectReference Include="..\..\..\Node.Lib\src\Node.Lib\Node.Lib.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
+    <PackageReference Include="Node.Lib" />
+  </ItemGroup>
+
   <!-- Image.Import / Image.Export import SharpAstro.Tiff + .Exif directly. DIR.Lib
        4.0 dropped its phantom codec dependencies (a leftover from the Phase 1
        extraction), so tianwen declares them itself: sibling ProjectReference during

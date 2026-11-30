@@ -138,6 +138,32 @@ public sealed class StepWorkerProtocolTests
     }
 
     [Theory]
+    [InlineData(137, "", true)]
+    [InlineData(-1073741801, "", true)]
+    [InlineData(-1073741523, "", true)]
+    [InlineData(-532462766, "System.OutOfMemoryException: x", true)]
+    [InlineData(-532462766, "System.InvalidOperationException: x", false)]
+    [InlineData(1, "", false)]
+    [InlineData(134, "", false)]
+    public void AnExitIsTakenForOutOfMemoryByItsCodeAndItsStderr(int code, string stderr, bool expected)
+        => new StepWorkerExit(code, stderr.Length == 0 ? [] : [stderr], []).IsOutOfMemory.ShouldBe(expected);
+
+    [Theory]
+    [InlineData(2, 50)]
+    [InlineData(4, 50)]
+    [InlineData(8, 75)]
+    [InlineData(16, 87.5)]
+    [InlineData(64, 90)]
+    public void TheCpuCapLeavesTheUiTwoCores(int cores, double percent)
+        => ContainedStepWorkerLauncher.CpuCapPercentFor(cores).ShouldBe(percent);
+
+    [Theory]
+    [InlineData(1L << 30, 2L << 30)]
+    [InlineData(8L << 30, 10L << 30)]
+    public void TheMemoryCeilingIsAboveTheToldBudget(long budget, long ceiling)
+        => ContainedStepWorkerLauncher.CeilingFor(budget).ShouldBe(ceiling);
+
+    [Theory]
     [InlineData("not json")]
     [InlineData("null")]
     [InlineData("")]
