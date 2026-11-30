@@ -212,6 +212,32 @@ jobs:
           # for unknown paths, so a copy of index.html makes routes resolve.
           cp publish/wwwroot/index.html publish/wwwroot/404.html
 
+      # Open the published site in a browser before it is served: the Sky Atlas must build its star buffer and the
+      # WebAssembly runtime must not trap on the way. This workflow is the only place the site is AOT-compiled, and an
+      # AOT build can trap where the interpreted one dotnet.yml compiles cannot: #2598 was a "function signature mismatch"
+      # the first time the object panel was drawn, which left the atlas on "Loading star catalog..." for days while every
+      # deploy went green. The published folder is served under /tianwen/, as Pages serves it, so the rewritten base href
+      # resolves. DeployedAtlasSmokeTests says what it checks, and prints the browser's console when it fails.
+      - name: Smoke test the published site (the atlas builds its stars, no runtime error)
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-root
+          ln -s "$PWD/publish/wwwroot" smoke-root/tianwen
+          python3 -m http.server 8650 --bind 127.0.0.1 --directory smoke-root > smoke-server.log 2>&1 &
+          server=$!
+          trap 'kill $server' EXIT
+          dotnet build src/TianWen.UI.Web.E2E/TianWen.UI.Web.E2E.csproj -c Release -p:UseLocalSiblings=false --nologo
+          pwsh src/TianWen.UI.Web.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+          TIANWEN_WEB_SMOKE=1 TIANWEN_WEB_BASEURL=http://127.0.0.1:8650/tianwen/ \
+            dotnet test src/TianWen.UI.Web.E2E/TianWen.UI.Web.E2E.csproj -c Release -p:UseLocalSiblings=false --no-build \
+              --filter "FullyQualifiedName~DeployedAtlasSmokeTests|FullyQualifiedName~RuntimeDeathIsSaidTests" --output Detailed \
+              --minimum-expected-tests 4 2>&1 | tee smoke-tests.log
+          # --minimum-expected-tests counts a SKIPPED test as run (measured: 4 passed it with both smoke cases skipped), so it
+          # guards against a filter that matches nothing, not against TIANWEN_WEB_SMOKE failing to reach the test host. A
+          # skipped smoke case checked nothing, and the gate is only green when none was skipped.
+          # MTP colours its summary in a CI log and the colour reset lands in front of the skipped line, so the escapes go first.
+          sed -E 's/\x1b\[[0-9;]*m//g' smoke-tests.log | grep -q -E '^\s*skipped: 0\s*$' || { echo "::error title=smoke::a smoke test was skipped, so the site was not checked"; exit 1; }
+
       # The public roadmap (/tianwen/roadmap.html): a view of the plans and milestones, regenerated on every deploy,
       # so it is never edited by hand and never drifts. A failure here warns and ships the app without a fresh page:
       # the roadmap is not worth blocking the app's deploy over, and the warning says it was skipped.

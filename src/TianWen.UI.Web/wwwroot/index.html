@@ -29,9 +29,44 @@
 
     <div id="blazor-error-ui">
         An unhandled error has occurred.
+        <span data-error-detail></span>
         <a href="." class="reload">Reload</a>
         <span class="dismiss">&#x1F5D9;</span>
     </div>
+
+    <!-- A fault in the WebAssembly runtime itself ends .NET for good: nothing managed runs after it, so no catch
+         and no finally in the app can take a loading overlay down or say why. On 2026-11-30 the deployed site
+         trapped with "function signature mismatch" as the Sky Atlas opened, and the page said "Loading star
+         catalog..." for ever with only the console knowing (#2598). Here, outside the runtime, a
+         WebAssembly.RuntimeError (or the runtime's own abort) replaces every loading overlay's text with what
+         happened and shows the error banner with it. Only those: a script error elsewhere leaves .NET running. -->
+    <script>
+        (function () {
+            var said = false;
+            function isRuntimeDeath(error, message) {
+                return (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError)
+                    || /RuntimeError|MONO_WASM|ExitStatus|\babort\(/.test(String(message || (error && error.message) || ""));
+            }
+            function say(error, message) {
+                if (said || !isRuntimeDeath(error, message)) return;
+                said = true;
+                var what = (error && error.message) || String(message || "an error in the WebAssembly runtime");
+                var text = "The app stopped: " + what + ". Reload the page to try again.";
+                document.querySelectorAll("[data-atlas-loading], .catalog-loading").forEach(function (el) {
+                    el.textContent = text;
+                    el.setAttribute("data-app-stopped", "");
+                });
+                var banner = document.getElementById("blazor-error-ui");
+                if (banner) {
+                    var detail = banner.querySelector("[data-error-detail]");
+                    if (detail) detail.textContent = text;
+                    banner.style.display = "block";
+                }
+            }
+            window.addEventListener("error", function (e) { say(e.error, e.message); });
+            window.addEventListener("unhandledrejection", function (e) { say(e.reason, e.reason); });
+        })();
+    </script>
 
     <!-- The WebGl.Renderer JS module (_content/WebGl.Renderer/webgl-renderer.js) is imported by the
          library itself via JSHost.ImportAsync - no script tag needed here. -->
