@@ -79,7 +79,7 @@
          files are downloaded, so a slow link does not read as a slow browser. The sort is a builtin the browser was itself
          compiled with, so it runs at the same speed with the WebAssembly compiler on or off (0.2 to 0.5 ms in Edge and
          Chromium on the development machine, compiled, interpreting, and with JavaScript off its JIT too); nothing else runs
-         to find out, and nothing loops. Three times the expected load or more is slow, and
+         to find out, and nothing waits or spins (a stalled reading is taken again at most twice). Three times the expected load or more is slow, and
          then tianwenShowSlowBrowserNotice(seconds, times) shows the notice in Edge, whose setting it names; another browser
          is not told something it cannot act on. A browser with no WebAssembly at all cannot start .NET, so that case is
          told from here, by asking whether WebAssembly exists. A dismissed notice stays dismissed in that browser. It is a

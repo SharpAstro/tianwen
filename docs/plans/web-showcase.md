@@ -614,8 +614,7 @@ No page can switch the compiler back on, so two things changed.
   --wasm-jitless` (JavaScript off its JIT too, the closest headless stand-in for enhanced security), and in
   Chromium, five or six loads each. One sort keeps within the owner's word (under a millisecond); a reading
   of 1 ms or more is a stall and is taken again, up to three, the least counting, since a stall only
-  lengthens a reading and a lengthened one would make the load look as expected. (Pilot's review made it
-  the median of three batches of four, about 4 ms in all; it was put back to the owner's terms.) **The span
+  lengthens a reading and a lengthened one would make the load look as expected. **The span
   timed carries no download.** The published build fetches `data/` (2.32 MB, 22 requests), so the load is
   timed only once `HttpDataFiles.WhenFetchedAsync` says every file is in: it is decoding and building the
   catalog, and a slow link is not read as a slow browser. The numbers below were taken on localhost, where

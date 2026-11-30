@@ -40,7 +40,16 @@ public class HttpDataFilesTests
         private readonly ConcurrentDictionary<string, TaskCompletionSource> holds = new(StringComparer.Ordinal);
 
         /// <summary>Holds the answer to a file's request until <see cref="Release"/> is called for it.</summary>
-        public void Hold(string name) => holds[name] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Hold(string name)
+        {
+            holds[name] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            reached[name] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> reached = new(StringComparer.Ordinal);
+
+        /// <summary>Completes once the request for a held file has reached the hold.</summary>
+        public Task Reached(string name) => reached[name].Task;
 
         public void Release(string name) => holds[name].SetResult();
 
@@ -54,6 +63,11 @@ public class HttpDataFilesTests
             Requests.Enqueue(name);
             if (holds.TryGetValue(name, out var hold))
             {
+                if (reached.TryGetValue(name, out var arrived))
+                {
+                    arrived.TrySetResult();
+                }
+
                 await hold.Task.WaitAsync(cancellationToken);
             }
 
@@ -161,7 +175,7 @@ public class HttpDataFilesTests
         // Asking for an unlisted name reads the index, which starts the fetch of a.bin; that request is then held.
         (await source.OpenAsync("not-listed.bin", ct)).ShouldBeNull();
         var waiting = source.WhenFetchedAsync(ct);
-        await Task.Delay(100, ct);
+        await handler.Reached("a.bin").WaitAsync(ct);
         waiting.IsCompleted.ShouldBeFalse("the wait ended with a.bin still in flight");
         source.OpenIfAtHand("a.bin").ShouldBeNull();
 
