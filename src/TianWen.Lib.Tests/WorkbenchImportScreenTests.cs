@@ -786,6 +786,39 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         }
     }
 
+    // Grades are one capture's: after A's lights are graded, B (the same file names in another folder) is graded on its own and
+    // none of A's verdicts lands on B's files by place.
+    [Fact(Timeout = 180_000)]
+    public async Task AnotherCapturesLightsAreGradedAgainAndShowNoneOfTheFirstCapturesGrades()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = await CaptureAsync(ct);
+        var b = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, a, ct);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "project A", ct);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "A's frames", ct);
+        e2e.Actions.SelectFrames("Lights");
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "A's grading", ct);
+        // A's verdicts, marked so that one landing on a file of B by its place is seen.
+        var marked = new DetectedGrade(-42f, default);
+        e2e.State.LightGrades = e2e.State.LightGrades.ToImmutableDictionary(static p => p.Key, _ => marked);
+        e2e.State.LightGrades.ShouldNotBeEmpty("premise: A's lights were graded");
+
+        e2e.FakeFolderPicks(b);
+        e2e.Click(e2e.RegionOfLabel("New project"));
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Import && e2e.State.Import is { Capture: not null, Detecting: false }, "B's Import page", ct);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        var bFolder = Path.GetFullPath(b);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames is { Capture: not null } f && string.Equals(Path.GetFullPath(f.Folder), bFolder, StringComparison.OrdinalIgnoreCase),
+            "B's frames", ct);
+        e2e.Actions.SelectFrames("Lights");
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total && e2e.State.LightGrades.Count > 0, "B's grading", ct);
+
+        e2e.State.LightGrades.Values.ShouldNotContain(marked, "B is graded on its own, never with A's verdicts");
+        e2e.State.Frames.ShouldNotBeNull().Groups.SelectMany(static g => g.Details).Select(static f => f.Grade).ShouldNotContain((DetectedGrade?)marked);
+    }
+
     // A comet folder with no track: the Import page says "a comet" on the object's group, and the Workflow page puts Comet first, preselected,
     // with the line that the track is fetched when the project is made. Both sizes in every palette, kept to be looked at.
     [Theory(Timeout = 180_000)]
