@@ -13394,8 +13394,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     draw less its truth, the same disc measure, in the stored plane's noise; the take from the trainer's
     forward pass). On the main cache's 240 held-out cells, dark ground, the drawn stars thin out under the
     same place: 188 at 10 to 14, 1,515 at 14 to 20, 4,409 at 20 to 28. (The script's own "a cell holds 27.5
-    under 15 and 212 over" counts with no lower edge: about 6,300 of the 58,154 stars found lie under 2 local
-    sigma, under the lowest bin printed, and the bins from 2 to 15 hold about 3 a cell.) The finder is not what
+    under 15 and 212 over" counts with no lower edge: on dark ground about 5,900 of the 57,389 stars found lie
+    under 2 local sigma, under the lowest bin printed, and the bins from 2 to 15 hold about 3 a cell.) The finder is not what
     ends them: a star found at 10 to 14 stands a median of 53 times over the finder's threshold, and the stars
     just over that threshold lie at a median of 0.2 local sigma (`finder_limit.py` in `C:/temp/e2/h4/review`,
     scratch). The nets take 41, 57 and 82 % of them in those three bins (R4h's seed 0; R5b's seed 0 37, 55 and
@@ -13429,9 +13429,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     where the judge leaves far less: the ten fall to 0.66 and 0.25 of their scorecard share, the judge to 0.32
     and 0.09 of its own. A remover of several nets is then no sure way to the judge's level on this row. The
     ten still stand ahead of each of the four members the run printed (mono 25.9 against 29.0 to 40.8, colour
-    9.9 against 17.0 to 28.0), which a choice fitted to the scoring master would not leave; so a fit is not
-    shown, and what did not hold is the lead over the judge. On dark sky the ten combined stand at 15.3, among
-    their members.
+    9.9 against 17.0 to 28.0), as a median of ten nets would by ensembling alone: over the best of those four
+    the margin is 7.3 points on the scoring master (46.8 to 39.5), 3.1 on the mono camera's and 7.1 on the
+    colour one. These figures neither show a fit to the scoring master nor exclude one; what they show is
+    that the lead over the judge did not hold. On dark sky the ten combined stand at 15.3, among their
+    members.
   - **What it changes.**
     - **The planted row's bar is a bar on how faint a star a net takes on nebula.** No arm so far was aimed
       at that. R4j and R4k put more faint stars on bright ground in front of a net, and the cores drawn more
