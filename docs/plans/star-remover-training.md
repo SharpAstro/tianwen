@@ -1,7 +1,8 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
 **Status, 2026-11-30: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
-the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), and NO model ships. Read the
+the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), R6 is registered and not yet
+trained (R5b's recipe with a third of the rows shown as a mono frame is run), and NO model ships. Read the
 corrections of 2026-11-30 (at the end of this status and in section 6) with every mono figure of the review.**
 `image remove-stars --model` runs weights a caller names, none are in `src/TianWen.AI.Imaging/models/`, and
 RC-Astro stays the registered `IStarRemover`. What did reach the product is the chain round our models:
@@ -145,10 +146,16 @@ orders its row on the Lagoon's guard (rank correlation 0.90 with noise of its ow
 the table's channel-mean column; with the colour 0.59) and parts the eighteen without
 a miss: the eleven under 15 noise sigma a pixel hold the guard, the seven at 15 or over fail it (and on
 fourteen best-step sets of weights of the same runs that split is right on thirteen).
-Seeds of one recipe stand up to four times apart on it, which nothing in training sets. The planted stars have
-no such order. Both failed rows also move with the scorecard master's one darkest pixel, as the reads of
-2026-11-21 found for R4d: at twice its depth the baseline R4h fails the guard too (3.15 against 2.67), and R5b
-fails it at every depth read. Nothing is started.
+The take without colour of seeds of one recipe stands up to four times apart, which nothing in training sets. The
+planted stars have no such order. Both failed rows also move with the scorecard master's one darkest pixel, as the
+reads of 2026-11-21 found for R4d: at twice its depth the baseline R4h fails the guard too (3.15 against 2.67), and
+R5b fails it at every depth read.
+**R6 is registered (2026-11-30, "R6, pre-registered" in section 6), at the owner's go of that day for this arm
+alone:** R5b's recipe with one change, a third of each batch's rows shown as a mono frame is run (the trainer's
+`--grey-share 0.33`: the channels' mean in every channel, with the plane the runner gives such a frame). It is
+aimed at the Lagoon's guard, and a seed's take without colour is read from its weights before any plate. It is not
+expected to clear the planted stars. The arm that draws the bright cores more often is not registered, and R4n
+stays prepared and held.
 The status of 2026-11-11 and the one of 2026-10-03 below are kept as the record.
 
 **Status, 2026-11-11: rounds 1 to 3 run (R2a to R3s, section 6), and NO model ships.** R2p was chosen on
@@ -13118,6 +13125,157 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     weights were trained on another cache than the one whose tiles they are read on here, of the same sessions
     and the same stretch.
   - **Nothing is adopted;** adoption is the owner's.
+- **R6, pre-registered 2026-11-30 before any training of it, at the owner's go of that day for this arm alone.
+  One change from R5b: a third of each batch's rows are shown as a mono frame is run (`--grey-share 0.33`).**
+  - **In plain words.** R5b holds the crowded rows and fails on the Lagoon, which the scorecard reads on its
+    one master without colour. No net of ours has been shown a frame without colour in training, and the entry
+    above found that how much a net takes from bright ground without colour orders the Lagoon's guard across
+    eighteen models. R6 shows a third of every batch's rows the way a mono frame reaches the net: all three
+    channels holding the channels' mean, with the noise plane the runner gives such a frame. The answer asked
+    of such a row is the colour row's answer, in grey. Nothing else changes. The arm is aimed at the Lagoon's
+    guard. It is not expected to clear the planted stars, and says so here before any training.
+  - **The owner's go.** Four ways on were put to the owner on 2026-11-30: both arms in one round (the
+    session's recommendation in the entry above), this arm alone, a search for a small set of nets, or hold.
+    The owner's answer the same day: "Am I correct that the decision for me is to start the mono arm? if yes
+    lets do that". The session reads it as this arm alone. The arm that draws the bright cores more often is
+    not registered. R4n (the crowding weight) stays prepared and held; whether it is closed is still the
+    owner's. Two reads were made between the question and the answer, on weights and plates that exist, and
+    were reported to the owner before the answer; their entry follows this registration in the plan and is
+    not on it yet (scratch: `plant_cause.py` and `heldout_teacher.py` in `C:/temp/e2/h4/review`). Per planted
+    star, a remover takes most stars nearly whole or leaves them, and the light at which it takes half of
+    them orders the planted row; the bar of 45 % asks for a half point that every one of our models with
+    plates on file stands over, on dark sky as well. And the ten nets combined, run on two masters of the
+    Lagoon they were not fitted to, leave 25.9 and 9.9 % of the planted stars where StarXTerminator leaves
+    13.7 and 3.8. The first is why the planted row is expected to stay where it is; the second speaks
+    against the small set of nets.
+  - **The trainer's switch** (`--grey-share` in `training/denoise/n2n_smoke.py`, the function `grey_rows`, its
+    tests in `test_n2n_grey_share.py`; merged in the pull request that registers the arm). A marked row's tile
+    and its target each become their channels' mean in all three channels, and its plane the stored plane over
+    root three: the runner's own formula for a frame whose three channels are one (`StretchedNoise.Plane`, the
+    root of the channels' summed squares over their count). The marks are drawn a row at a time with a
+    probability of 0.33, after the views, from the training generator and only when the switch is on, so a run
+    without it keeps its stream. They fall on the drawn stars' rows and on the teacher's rows alike. Under the
+    plateau schedule the main cache's held-out cells shown the same way are scored at each check and logged;
+    the schedule does not read that figure. **The lowered plane is the one the net is conditioned on and nothing
+    else** (the review of this registration's pull request found the first form handing it on): the options
+    that read a draw's star layer in its noise (`--bright-weight`, `--crowd-weight`, `--speckle-weight`,
+    `--flux-loss`) keep the stored plane, since a marked row's star layer is the colour row's channels' mean and
+    its noise the stored one; against the lowered plane it would stand a root of three too high. R6 turns none
+    of the four on. A test trains every row marked with two bright weights at a floor no marked pixel reaches
+    against its stored plane and asks for the same weights to the bit; it fails on the first form. On the cache
+    the plane's rule holds to about 1 %
+    (`grey_plane_check.py`, scratch, 600 dark tiles of the main cache at three scales: the truth's own noise
+    in the channels' mean stands at a median of 1.004 to 1.008 of what independent channels give, and at 1.18
+    to 1.19 on the 32 tiles of one camera, the ASI294MC).
+  - **The share, 0.33,** is set here before any arm and is fitted to nothing. One of the scorecard's three
+    masters holds one plane, as do 28 of the archive's 151 session masters (a flipped night's two halves not
+    counted apart; none of the 28 is in a training list), and a third leaves two rows in three as R5b had
+    them.
+  - **The trainer copy** (`C:/temp/e2/r6-run` on the development machine): R5's frozen copy (`r4hi-run`) with
+    only the switch's hunks applied to `n2n_smoke.py`, 66 added and 6 removed lines, which are the pull
+    request's changed lines of that file line for line; every other file is the frozen copy's, byte for byte.
+    Checked on 2026-11-30 on the two caches with R5b's command line, sixty steps (`r6-check.sh`, scratch): with
+    the switch off the copy ends on `r4hi-run`'s weights to the bit, the last step's and the best step's, and
+    prints the same validation lines; with it on it trains to other weights and logs the mono reading at each
+    check; the contract it exports is the same but for the model's name and hash. The check was run on the
+    switch as first written and again after the review's correction: with the switch on, the two end on the
+    same weights to the bit and print the same validation lines, so the correction changes nothing R6's line
+    computes. The switch's twelve tests pass against the copy.
+  - **The data.** R5's two caches as they have been on the blob since 2026-11-28 (`r2-synth32` and the
+    teacher's `r2-teach1`). There is no export and no new cell, so nothing is owed before the launch that
+    R5's "Before the launch" did not show.
+  - **The training.** R5b's command line as its log printed it, with `--grey-share 0.33` added last
+    (`r6az-launch.ps1 -Width b`, scratch, over `training/azure/launch-batch.ps1`). Seeds 0 and 1 as Batch jobs
+    on low-priority T4s that remove themselves, 48 hours at most: `r6baz0` and `r6baz1`, models
+    `r6b_synth32twg_s0` and `_s1`. Twenty steps of the line on the development machine printed the switch's
+    line (33.0 % of each batch's rows), the extra cache at 18.9 % of the draw and the plateau on the main
+    cache alone; no weights were kept.
+  - **Read first, from each seed's weights and before any plate: its take from held-out bright ground
+    without colour** (`training/star-removal/heldout_cues.py` with the frozen copy and `r2-synth32`; the G
+    row's first column: the light taken a pixel, in the tile's noise sigma, where the truth's level is 0.45 or
+    over, on the cache's held-out cells). R5b's seeds read 30.51 and 28.60, and the repository's copy of the
+    script gives the same (30.508 and 28.601, run for this registration). **Predicted: under 15 on both
+    seeds;** the session's guess is 2 to 8. A set of weights at 15 or over has failed the Lagoon's guard
+    fifteen times of sixteen, and one under 15 has held it sixteen times of sixteen (the entry above), so
+    this reading says what the plates are likely to show, and it tests the mechanism and not only the row.
+    Then the 1:1 sheets as R5b's (`h4/r5-look.sh`, scratch: the teacher's column and R5b's two seeds beside
+    the arm's), the Lagoon's core first, then the Tarantula's crowded field and its knots; then the training
+    by the stall rule.
+  - **Scored** as R5b was (`explore/r4h1-step.sh` through `h4/r5-score.ps1`, scratch: the frozen copy for the
+    export, `bh-bin14`, the last step's weights, as trained and through the chain, the planted rows with
+    `--keep-overshoot`), the best step's weights reported beside.
+  - **Judged on the MEAN of its two seeds.** A seed that stalled by the stall rule, or that the cap ended, is
+    left out, and an arm with one seed left is reported and is neither cleared nor killed.
+  - **The question, on the mean:** R5's three bars, unchanged. Through the chain, the Tarantula's crowded flat
+    **at least 94.0** and Gaia BP 17-19 with the level set aside **at least 94.3**; as trained, of the 205
+    plants on the Lagoon's bright nebula **at most 45.0 % left**. R5b's means are 96.15, 96.15 and 57.35;
+    StarXTerminator reads 96.1, 96.6 and 42.4.
+  - **Guards, on the mean:** R5's, on the same terms and at the same values. Sagittarius's crowded flat at
+    least 96.3; Andromeda's dark flat at least 95 with at most 3 % dug; the Tarantula's dark flat at least 91;
+    the glow's green median within 450 on Andromeda and 500 on the Tarantula; M31's nucleus taken under 10 %
+    through the chain; purity at most 3.1 (the session's proposal in R5's registration; the value is still
+    the owner's to name); the light taken from the Tarantula field at most 98 and 106 %; light added on each
+    master's nebula at most 1.0 %; the brightest tenth of the Tarantula's peaks standing on at least 11 of 77;
+    faint stars left on the Lagoon's core at most 37 % and on 30 Doradus at most 27 %; **the Lagoon's broad
+    light taken at most 2.67**; of the 205 plants on dark sky at most 12.0 % left. The Lagoon's bar is R4d's
+    reading at this master's own darkest pixel, and the baseline R4h fails it at twice that depth (the entry
+    above): it is like for like between arms and is not what a user's master gets.
+  - **Kill:** a guard fails on the mean; or the mean of the Tarantula's crowded flat through the chain is
+    under 94.0, the question's own bar, which R5b clears by 2.15 (a mono lesson that costs the crowded rows
+    their bar is no gain). **Cleared:** the question with every guard held, on the mean. Anything else is
+    neither, and the rows go to the owner.
+  - **What a "neither" with the guard held would be worth.** The planted stars are not expected to clear
+    (the prediction below), so the arm's own gain would be the Lagoon's guard held on the mean with the
+    crowded rows kept: one net at the judge's level on crowded fields that no longer fails on the scorecard's
+    master without colour. That would make it the line a next change is put on. It would not be a model that
+    ships, and the planted row would still be open.
+  - **Reported, no bar:** each seed beside the mean on every row, with R5b's two seeds, the teacher and
+    StarXTerminator; the held-out objective as mono that the switch logs, at the best step (R5b's seeds read
+    7.95e-6 and 9.98e-6 and R4h's 6.47e-6 and 6.49e-6, recomputed from their last weights through the same
+    function); the Lagoon's broad light by the nebula's level; the take without colour on the 55 training
+    cells that hold a core (R5b: 1.62 and 0.94, with the colour 0.15 and 0.08); the planted stars and the
+    broad light on three more masters of the Lagoon, none in a training list, each run's stretch read back
+    from its log: a mono camera's of 2022-06-28 (R5b's seeds leave 31.8 and 31.4 % of the plants, the judge
+    13.7; broad light, seed 1, 7.33, the judge 5.07), the one-shot-colour one of 2023-08-03 in colour and as
+    its channels' mean (9.9 and 7.7 %, 9.3 and 8.2; the judge 3.8 and 3.8; broad light, seed 1, 5.42 and
+    8.34), and the dual-band one of 2023-08-09 likewise (40.5 and 41.9 %, 37.1 and 47.6; the judge 43.8 and
+    60.5; broad light, seed 1, 0.57 and 1.22, the judge 0.39 and 0.39); R5's reported rows otherwise.
+  - **Prediction** (from the cue test on the trainer's forward pass and the relation across eighteen models;
+    from no training).
+    - **The crowded rows** hold within a point of R5b's, 95.2 to 96.5 on the mean: two rows in three are
+      R5b's own.
+    - **The take without colour** falls under 15 on both seeds.
+    - **The Lagoon's broad light: more likely held than missed, by no wide margin.** On bright ground the
+      missing colour is what a net pays (held-out cells: R5b 2.12 and 1.82 noise sigma a pixel with the
+      colour, 30.51 and 28.60 as the channels' mean), and the marked rows show exactly that presentation with
+      the answer that keeps the ground. On the training cores every model takes 0.00 to 0.15 with the colour
+      and 0.15 to 3.3 as the mean alone; the arm trains the second toward the first on those cells. If its
+      take on ground it has not seen then stands where the colour take does (0.5 to 3.5), it lands among the
+      models that read the guard at 0.56 to 1.61. If only what R5b's mean stands over R4h's in the two
+      brightest levels goes (1.09 of the 1.55), the row reads about 2.3, and if half of that goes, 2.8, over
+      the bar. Two seeds of one arm have stood 0.5 (R5b) and 1.7 (R5a) apart on this row.
+    - **The planted stars** stay about where R5b's are, 53 to 62 % left on each seed: missed. The gap to the
+      judge there is not a mono frame's (the corrections' entry: a mono run of the one-shot-colour Lagoon
+      costs nothing, and at equal faintness the gap shows on that colour frame too), and nothing in this arm
+      is aimed at how faint a star a net takes.
+    - **The standing peaks** stay about where R5b's are, 10 to 12 of 77, read on a colour master: about even
+      to hold.
+    - **So the arm is not expected to clear.** It ends neither only if the Lagoon's guard and the standing
+      peaks both hold on the mean, and is killed if either fails. With the first a little better than even
+      and the second about even, a kill is the likelier of the two ends; R5b missed the standing peaks by
+      half a peak, and this arm does nothing for them.
+    - **What speaks for more:** the lesson is exact where the truth is exact, and the 55 training cells with
+      a core are where a net now takes 4 to 12 times more without colour than with it (R4h's, R5a's and
+      R5b's seeds), which the marked rows train directly.
+    - **What speaks against:** the held-out bright ground is three cells of two sessions; the relation
+      across eighteen models is one across nets that never saw a row without colour, and does not show what
+      a net taught such rows does on ground it has not seen; a lesson learnt on seen cores in grey may not
+      carry to an unseen one (with the colour, those six sets of weights take unseen bright ground 14 to 35
+      times more than seen: 1.6 to 3.5 against 0.07 to 0.15); a colour tile's mean is not a mono camera's
+      frame (it keeps the one-shot-colour noise's grain and the demosaic's blur); the cells with a core are
+      55 of the main cache's 4,520 training cells, a third of whose draws are marked; and every R5 seed
+      takes 30 Doradus's core more than its teacher on a colour master, which a mono lesson does not touch.
+  - **What follows it is the owner's. Nothing is adopted;** adoption is the owner's.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
