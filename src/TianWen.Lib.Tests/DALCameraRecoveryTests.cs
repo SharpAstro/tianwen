@@ -57,6 +57,40 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
         state.ResetCount.ShouldBe(0, "one lost frame is not a wedged camera");
     }
 
+    /// <summary>
+    /// A consumer that stops between a frame's arrival and its next poll aborts an exposure that has already ended. The
+    /// driver still remembered Exposing and sent the camera a cancel with nothing under way; on a ToupTek G3M678M six of
+    /// those left the camera deaf to its trigger (<c>ToupTekHandBackProbe</c>, 2026-11-30). The driver asks first.
+    /// </summary>
+    [Fact]
+    public async Task AnAbortOfAnExposureThatHasEndedSendsTheCameraNoStopAndLeavesItsPicture()
+    {
+        var (camera, state, _) = await NewConnectedCameraAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        // The scripted camera's frame is there at once, and nobody has asked since the start.
+        await camera.StartExposureAsync(Exposure, cancellationToken: ct);
+        await camera.AbortExposureAsync(ct);
+
+        state.StopCount.ShouldBe(0, "a stop was sent to a camera whose exposure had already ended");
+        (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle);
+        (await camera.GetImageReadyAsync(ct)).ShouldBeTrue("the finished exposure's picture stays to be read");
+    }
+
+    [Fact]
+    public async Task AnAbortOfAnExposureStillUnderWayStopsIt()
+    {
+        var (camera, state, _) = await NewConnectedCameraAsync();
+        var ct = TestContext.Current.CancellationToken;
+        state.LoseNext = 1;
+
+        await camera.StartExposureAsync(Exposure, cancellationToken: ct);
+        await camera.AbortExposureAsync(ct);
+
+        state.StopCount.ShouldBe(1);
+        (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle);
+    }
+
     [Fact]
     public async Task ALostFrameIsCountedOnceHoweverOftenItIsPolled()
     {
