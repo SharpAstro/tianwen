@@ -3,6 +3,7 @@ using TianWen.Lib.Imaging.Stacking;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using Microsoft.Extensions.Logging;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
