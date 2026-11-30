@@ -200,9 +200,9 @@ public class EquipmentSwitchTests
         var ring = GuiTheme.Metrics.FocusRingWidth + GuiTheme.Metrics.FocusRingGap;
         var sample = rig.Pixel(after.X - ring + GuiTheme.Metrics.FocusRingWidth / 2f, after.Y + after.H / 2f);
         var warn = GuiTheme.Palette.Warn;
-        Math.Abs(sample.R - warn.R).ShouldBeLessThan(48);
-        Math.Abs(sample.G - warn.G).ShouldBeLessThan(48);
-        Math.Abs(sample.B - warn.B).ShouldBeLessThan(48);
+        Math.Abs(sample.Red - warn.Red).ShouldBeLessThan(48);
+        Math.Abs(sample.Green - warn.Green).ShouldBeLessThan(48);
+        Math.Abs(sample.Blue - warn.Blue).ShouldBeLessThan(48);
     }
 
     [Fact]
