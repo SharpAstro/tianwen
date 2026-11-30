@@ -296,6 +296,10 @@ internal sealed class RecoveryPauses : IDisposable
         public void Dispose()
         {
             // Opens the point for good, so a recovery blocked here is never left waiting on a failed assertion.
+            // The events are deliberately not disposed: a recovery thread may still be inside Wait on _go (or the test
+            // thread on _reached) when this runs, and disposing a ManualResetEventSlim under a waiter throws
+            // ObjectDisposedException on that thread. Set() releases every waiter; the events hold no handle until a
+            // waiter blocks, and the GC reclaims them.
             _go.Set();
             _reached.Set();
         }
