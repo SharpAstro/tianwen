@@ -40,7 +40,7 @@ public sealed partial class WorkbenchActions
         var made = await WorkbenchProjects.NewAsync(captureFolder, ct);
         if (made.Refusal is { } refusal)
         {
-            state.NewProjectRefusal = $"No project was made: {refusal}";
+            state.NewProjectRefusal = $"No project was created: {refusal}";
             state.NeedsRedraw = true;
             return;
         }
@@ -49,8 +49,8 @@ public sealed partial class WorkbenchActions
         if (ChoiceWaits is { } why)
         {
             var workdir = WorkbenchProjects.WorkdirOf(captureFolder);
-            logger.LogInformation("{Folder} was made but not shown: {Why}", workdir, why);
-            state.NewProjectRefusal = $"The project was made in {workdir} but not opened: {why}. Use Open project to show it.";
+            logger.LogInformation("{Folder} was created but not shown: {Why}", workdir, why);
+            state.NewProjectRefusal = $"The project was created in {workdir} but not opened: {why}. Use Open project to show it.";
             state.NeedsRedraw = true;
             return;
         }
@@ -59,25 +59,67 @@ public sealed partial class WorkbenchActions
         state.Import = new WorkbenchImport(Path.GetFullPath(captureFolder)) { Detecting = true, MadeProject = true };
         state.Stage = WorkbenchStage.Import;
         state.NeedsRedraw = true;
-        await DetectAsync(Path.GetFullPath(captureFolder), keepGradesOf: null, selectKind: null, ct);
+        await ReadInventoryAsync(Path.GetFullPath(captureFolder), selectKind: null, ct);
     }
 
-    // Detects the folder with the reassignments the project holds and replaces the page's capture with the answer. The grades of a
-    // detection that stands (a reassignment re-detects, and reading every light's pixels again would make each press slow) are kept.
-    private async Task DetectAsync(string folder, DetectedCapture? keepGradesOf, string? selectKind, CancellationToken ct)
+    // The reading Cancel stops at once: it is the app's token linked to one of its own, which the Import page's Cancel cancels.
+    private CancellationTokenSource? _reading;
+
+    // The making of a project from a workflow (a comet's track is fetched in it): Cancel stops it, and the page stays as it was.
+    private CancellationTokenSource? _applying;
+
+    // Reads the folder's inventory under a token Cancel can end. A cancel by the person ends the read quietly; the app's own ends it loudly.
+    private async Task ReadInventoryAsync(string folder, string? selectKind, CancellationToken ct)
+    {
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _reading = reading;
+        try
+        {
+            await DetectAsync(folder, selectKind, reading.Token);
+        }
+        catch (OperationCanceledException) when (reading.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogInformation("Reading {Folder} was cancelled", folder);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _reading, null, reading);
+        }
+    }
+
+    // Detects the folder with the reassignments the project holds and replaces the page's capture with the answer. The page's detection is an
+    // inventory: the FITS headers and the folder's names, never a grade and never the pixels, unless the person asked for those of the files
+    // left open. The walk tells how far it is, so the page says so.
+    private async Task DetectAsync(string folder, string? selectKind, CancellationToken ct)
     {
         try
         {
             var reassigned = await WorkbenchProjects.ReassignmentsAsync(folder, ct);
+            var pixels = state.Import is { } current && string.Equals(current.Folder, folder, StringComparison.Ordinal) && current.PixelsAsked;
             var capture = await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions
             {
                 Reassigned = reassigned,
-                GradeLights = keepGradesOf is null,
+                GradeLights = false,
+                GuessKindFromPixels = pixels,
+                // Told from the scan's own thread: the newest count waits in an atomic field and one hand-over to the frame at a time
+                // applies it, so the page's value is only ever written on the frame's thread (a Cancel there cannot be undone).
+                Progress = new InlineProgress<CaptureReadProgress>(each =>
+                {
+                    HeaderReadSeen?.Invoke(each, ct);
+                    Volatile.Write(ref _headerCount, ((long)each.Read << 32) | (uint)each.Total);
+                    if (Interlocked.Exchange(ref _headerHandedOver, 1) == 0)
+                    {
+                        HandToFrame(() =>
+                        {
+                            Volatile.Write(ref _headerHandedOver, 0);
+                            var count = Volatile.Read(ref _headerCount);
+                            var (read, total) = ((int)(count >> 32), (int)(count & 0xFFFFFFFF));
+                            Update(folder, import =>
+                                import.HeaderProgress.Read > read && import.HeaderProgress.Total == total ? import : import with { HeaderProgress = (read, total) });
+                        });
+                    }
+                }),
             }, ct);
-            if (keepGradesOf is not null)
-            {
-                capture = WithGradesOf(capture, keepGradesOf);
-            }
 
             var facts = WorkflowFacts.From(capture);
             var workflows = ChoicesFor(facts);
@@ -109,18 +151,19 @@ public sealed partial class WorkbenchActions
         }
     }
 
-    private static DetectedCapture WithGradesOf(DetectedCapture fresh, DetectedCapture old)
+    private long _headerCount;
+    private int _headerHandedOver;
+
+    /// <summary>Told on the walk's own thread after each header read, with the read's token: a test holds the walk here to see Cancel end it.</summary>
+    internal Action<CaptureReadProgress, CancellationToken>? HeaderReadSeen { get; set; }
+
+    /// <summary>An inventory read is under way: its token has not been let go.</summary>
+    internal bool ReadsInventory => Volatile.Read(ref _reading) is not null;
+
+    // Progress told on the thread that reports it, in order: Progress<T> posts to the pool and may reorder.
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {
-        var grades = old.Files.Where(static file => file.Grade is not null).ToDictionary(static file => file.Place, static file => file.Grade, StringComparer.OrdinalIgnoreCase);
-        return fresh with
-        {
-            Groups = [.. fresh.Groups.Select(group => group with
-            {
-                Files = [.. group.Files.Select(file => file.Grade is null && file.Kind == FrameType.Light && grades.TryGetValue(file.Place, out var grade)
-                    ? file with { Grade = grade }
-                    : file)],
-            })],
-        };
+        public void Report(T value) => report(value);
     }
 
     // The workflows with their answer for the facts and the tree each becomes, worked out with the detection so no frame does it.
@@ -160,7 +203,7 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        var (folder, old, heading) = (import.Folder, import.Capture, import.Group?.Heading);
+        var (folder, heading) = (import.Folder, import.Group?.Heading);
         state.Import = import with { Reassigning = true, Refusal = null };
         state.NeedsRedraw = true;
         tracker.RunGuarded(async ct =>
@@ -172,19 +215,47 @@ public sealed partial class WorkbenchActions
                 return;
             }
 
-            await DetectAsync(folder, old, heading, ct);
+            await DetectAsync(folder, heading, ct);
         }, appToken, logger, "Reassign a frame of the capture",
             onError: ex => Update(folder, current => current with { Reassigning = false, Refusal = $"{place} was not changed: {ex.Message}" }),
             onFinally: () => state.NeedsRedraw = true);
     }
 
-    /// <summary>The Import page's Cancel: the project this New project made is taken back (a project that was there before is not touched) and the workbench shows as it was.</summary>
-    public void CancelImport()
+    /// <summary>
+    /// The person asks for the pixels of the files whose kind the cards and the folder leave open: the folder is read again with the
+    /// pixel guess on for those files alone (every other file is as the headers said), and the guesses are marked unsure.
+    /// </summary>
+    public void ReadPixelsOfUnknown()
     {
-        if (state.Import is not { } import || import.Applying)
+        if (state.Import is not { Capture: not null, Reassigning: false, Detecting: false, PixelsAsked: false } import || import.KindUnknown == 0)
         {
             return;
         }
+
+        var (folder, heading) = (import.Folder, import.Group?.Heading);
+        state.Import = import with { Detecting = true, PixelsAsked = true, Refusal = null, HeaderProgress = (0, 0) };
+        state.NeedsRedraw = true;
+        tracker.RunGuarded(ct => ReadInventoryAsync(folder, heading, ct), appToken, logger, "Read the pixels of the files of unknown kind",
+            onError: ex => Update(folder, current => current with { Detecting = false, Refusal = $"The pixels could not be read: {ex.Message}" }),
+            onFinally: () => state.NeedsRedraw = true);
+    }
+
+    /// <summary>The Import page's Cancel: the reading stops at once, the project this New project made is taken back (a project that was there before is not touched) and the workbench shows as it was.</summary>
+    public void CancelImport()
+    {
+        if (state.Import is not { } import)
+        {
+            return;
+        }
+
+        if (import.Applying)
+        {
+            // The track fetch (or the write) is stopped; the person stays on the Workflow page to choose again or go back.
+            _applying?.Cancel();
+            return;
+        }
+
+        _reading?.Cancel();
 
         state.Import = null;
         state.Stage = WorkbenchStage.Workbench;
@@ -261,14 +332,37 @@ public sealed partial class WorkbenchActions
         }
 
         var (folder, facts) = (import.Folder, WorkflowFacts.From(capture));
-        state.Import = import with { Applying = true, Refusal = null, ChosenWorkflow = chosen };
+        state.Import = import with { Applying = true, ApplyNote = string.Empty, Refusal = null, ChosenWorkflow = chosen };
         state.NeedsRedraw = true;
-        tracker.RunGuarded(async ct =>
+        var applying = CancellationTokenSource.CreateLinkedTokenSource(appToken);
+        _applying = applying;
+        tracker.RunGuarded(async _ =>
         {
-            var applied = await WorkbenchWorkflows.ApplyAsync(folder, chosen, facts, ct);
+            var ct = applying.Token;
+            ApplyWorkflowResult applied;
+            try
+            {
+                var options = new WorkflowApplyOptions
+                {
+                    Logger = logger,
+                    Progress = new Progress<string>(note =>
+                    {
+                        Update(folder, current => current with { ApplyNote = note });
+                        state.NeedsRedraw = true;
+                    }),
+                };
+                applied = await WorkbenchWorkflows.ApplyAsync(folder, chosen, facts, options, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                logger.LogInformation("Making the project of {Folder} was cancelled", folder);
+                Update(folder, current => current with { Applying = false, ApplyNote = string.Empty, Refusal = "Cancelled: nothing was fetched, and the workflow was not used." });
+                return;
+            }
+
             if (applied.Refusal is { } refusal)
             {
-                Update(folder, current => current with { Applying = false, Refusal = $"The workflow was not used: {refusal}" });
+                Update(folder, current => current with { Applying = false, ApplyNote = string.Empty, Refusal = $"The workflow was not used: {refusal}" });
                 return;
             }
 
@@ -279,13 +373,23 @@ public sealed partial class WorkbenchActions
                 state.SelectedStep = -1;
                 if (!OpenProject(WorkbenchProjects.WorkdirOf(folder)))
                 {
-                    state.NewProjectRefusal = $"The project was made in {WorkbenchProjects.WorkdirOf(folder)}. Use Open project to show it.";
+                    state.NewProjectRefusal = $"The project was created in {WorkbenchProjects.WorkdirOf(folder)}. Use Open project to show it.";
+                }
+                else if (applied.Notice is { } notice)
+                {
+                    // The project is open; the comet's track could not be fetched, so the top bar says what happened and what to do.
+                    state.NewProjectRefusal = notice;
                 }
 
                 state.NeedsRedraw = true;
             });
         }, appToken, logger, "Apply a workflow to the new project",
-            onError: ex => Update(folder, current => current with { Applying = false, Refusal = $"The workflow was not used: {ex.Message}" }),
-            onFinally: () => state.NeedsRedraw = true);
+            onError: ex => Update(folder, current => current with { Applying = false, ApplyNote = string.Empty, Refusal = $"The workflow was not used: {ex.Message}" }),
+            onFinally: () =>
+            {
+                Interlocked.CompareExchange(ref _applying, null, applying);
+                applying.Dispose();
+                state.NeedsRedraw = true;
+            });
     }
 }

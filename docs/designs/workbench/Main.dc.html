@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>TianWen Edit workbench</title>
+<title>Workbench</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -21,6 +21,7 @@ button{font:inherit}
 .seg{display:inline-flex;height:28px;border:1px solid #3c444f;border-radius:4px;overflow:hidden;background:#262c36}
 .seg button{border:0;background:transparent;color:#c9ced6;padding:0 12px;font-size:13px;cursor:pointer;border-right:1px solid #3c444f}
 .seg button:last-child{border-right:0}
+.seg button.off{opacity:.5;cursor:default}
 .seg button.on{background:#ff5e00;color:#101318;font-weight:600}
 .tab{border:0;background:transparent;color:#8b939f;font-size:12px;font-weight:500;padding:0 10px;height:32px;cursor:pointer;border-bottom:2px solid transparent}
 .tab.on{color:#e2e6ec;border-bottom-color:#ff5e00}
@@ -48,8 +49,8 @@ button{font:inherit}
 <div style="width: 1440px; height: 900px; display: grid; grid-template-rows: 40px 44px 1fr 24px; background: #101318; color: #e2e6ec; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
 
   <div style="display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #1e232c; border-bottom: 1px solid #2a3039">
-    <span style="font-weight: 600">TianWen Edit</span>
-    <span class="dim" style="font-size: 12px">10P/Tempel 2 · C:\temp\10p_tempel\workdir</span>
+    
+    <span class="dim" style="font-size: 12px">{{top}}</span>
     <div style="flex: 1"></div>
     <a href="Import.dc.html" class="btn btn-subtle" style="text-decoration: none">New project</a>
     <button class="btn btn-subtle">Open… <span class="dim">›</span></button>
@@ -57,13 +58,13 @@ button{font:inherit}
 
   <!-- Toolbar -->
   <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #171b22; border-bottom: 1px solid #2a3039">
-    <button class="btn btn-accent">▶ Run to “{{sel.title}}”</button>
+    <button class="btn btn-accent" disabled="{{opening}}" style="{{runStyle}}" title="{{runReason}}">▶ Run to “{{sel.title}}”</button>
     <button class="btn btn-subtle" disabled style="opacity: .5">■ Stop</button>
-    <span class="dim" style="font-size: 12px; margin-left: 6px">{{sel.runs}}</span>
+    <span class="dim" style="font-size: 12px; margin-left: 6px">{{runsText}}</span>
     <div style="flex: 1"></div>
     <div class="seg" role="group" aria-label="What the canvas shows">
       <sc-for list="{{views}}" as="v" hint-placeholder-count="3">
-        <button class="{{v.cls}}" onClick="{{v.pick}}">{{v.label}}</button>
+        <button class="{{v.cls}}" title="{{v.tip}}" onClick="{{v.pick}}">{{v.label}}</button>
       </sc-for>
     </div>
     <div style="width: 1px; height: 20px; background: #2a3039; margin: 0 4px"></div>
@@ -84,6 +85,10 @@ button{font:inherit}
       </div>
       <div style="padding: 6px; overflow: auto; flex: 1">
         <div class="label" style="padding: 8px 8px 4px">Frames</div>
+        <!-- OPENING: the frames are listed when the project is open; its name is already known. Open this page with #opening to see the state. -->
+        <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+          <div class="dim" style="padding: 4px 8px 8px; font-size: 12px; line-height: 1.45">The frames of {{openName}} are listed when the project is open.</div>
+        </sc-if>
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
           <div class="{{g.cls}}" style="padding-left: 6px">
             <button class="pick" onClick="{{g.pick}}">
@@ -94,6 +99,13 @@ button{font:inherit}
           </div>
         </sc-for>
         <div class="label" style="padding: 14px 8px 4px">Workflow</div>
+        <!-- OPENING: the progress line stands where the answer will be; the steps below come from project.json at once and wear a "·", never "not run yet". -->
+        <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 6px">
+            <div style="font-size: 12px; line-height: 1.45">{{openWords}}</div>
+            <div style="height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="{{openBar}}"></div></div>
+          </div>
+        </sc-if>
         <sc-for list="{{tree}}" as="n" hint-placeholder-count="14">
           <div class="{{n.cls}}" style="{{n.indent}}">
             <button class="pick" onClick="{{n.pick}}">
@@ -101,11 +113,11 @@ button{font:inherit}
               <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{n.title}}</span>
               <span class="dim" style="font-size: 11px">{{n.note}}</span>
             </button>
-            <button class="play" onClick="{{n.pick}}" aria-label="{{n.playLabel}}" title="{{n.playLabel}}">▶</button>
+            <button class="play" onClick="{{n.pick}}" aria-label="{{n.playLabel}}" title="{{n.playLabel}}" style="{{n.playStyle}}">▶</button>
           </div>
         </sc-for>
       </div>
-      <div style="padding: 8px 12px; border-top: 1px solid #2a3039; font-size: 11px" class="dim">✓ made · ↻ stale · ○ not made · ⚠ refused · ▶ runs every step up to it</div>
+      <div style="padding: 8px 12px; border-top: 1px solid #2a3039; font-size: 11px" class="dim">✓ up to date · ↻ stale · ○ not run yet · ◐ running · ⚠ refused · ▶ runs every step up to it</div>
     </div>
 
     <!-- A frame group's files, when a group is selected -->
@@ -114,6 +126,8 @@ button{font:inherit}
       <div style="padding: 14px 16px; border-bottom: 1px solid #2a3039">
         <div style="font-size: 16px; font-weight: 600">{{group.name}}</div>
         <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
+        <!-- The grade is this panel's, not Import's: lights are graded here in the background, a few at a time, and each row fills in as it is judged. -->
+        <div class="dim" style="margin-top: 4px; font-size: 11px">Grading in the background: 42 of 135 lights</div>
       </div>
       <div style="display: flex; padding: 6px 16px; font-size: 11px; font-weight: 600; color: #8b939f; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #2a3039">
         <span style="flex: 1">File</span><span style="width: 64px">Kind</span><span style="width: 78px; text-align: right">Grade</span>
@@ -196,6 +210,9 @@ button{font:inherit}
         <span>{{caption}}</span>
         <span>{{zoomText}}</span>
       </div>
+      <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+        <div class="dim" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 40px">{{openWords}}</div>
+      </sc-if>
       <sc-if value="{{hasImage}}" hint-placeholder-val="{{ true }}">
         <div style="position: absolute; inset: 48px 40px 64px; border: 1px dashed #2a3039; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #5a626c">[{{shownLabel}}]</div>
         <sc-if value="{{isSplit}}" hint-placeholder-val="{{ false }}">
@@ -204,19 +221,44 @@ button{font:inherit}
           <div style="position: absolute; bottom: 72px; right: 52px; font-size: 12px; background: rgba(23,27,34,.85); padding: 3px 8px; border-radius: 4px">Output · {{sel.title}}</div>
         </sc-if>
       </sc-if>
-      <sc-if value="{{noImage}}" hint-placeholder-val="{{ false }}">
-        <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center">
-          <div style="font-size: 15px">{{sel.title}} has no output yet</div>
-          <div class="dim" style="max-width: 420px; line-height: 1.5">{{sel.runs}}</div>
-          <button class="btn btn-accent">▶ Run to “{{sel.title}}”</button>
+      <!-- A step with no image yet shows its Log (the default until its image arrives, then Output, unless the person chose a view).
+           There is one place for the log: this view. A view with nothing to show is dimmed with the reason on hover, never hidden,
+           so the switch never moves. The empty "has no output yet" card and its second Run button are gone: the toolbar's is the one. -->
+      <sc-if value="{{isLog}}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: #131720; font-size: 12px">
+          <div style="height: 33px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #171b22"><span class="dim">Log of the last run</span>
+          <div class="seg" style="height: 24px"><button class="on" style="font-size: 12px; padding: 0 10px">Normal</button><button style="font-size: 12px; padding: 0 10px">Detailed</button></div>
+          </div>
+          <div style="position: absolute; top: 33px; bottom: 0; left: 0; right: 0; overflow: auto; padding: 8px 14px; line-height: 1.5; font-family: Consolas, monospace" class="dim">
+          <div>Registering lights: 135 frames</div>
+          <div>&nbsp;&nbsp;Light_0001.fits: 412 stars, shift +3.2 -1.4 px, rotation 0.02 deg</div>
+          <div>&nbsp;&nbsp;Light_0002.fits: 398 stars, shift +2.9 -1.1 px, rotation 0.02 deg</div>
+          <div>&nbsp;&nbsp;Light_0007.fits: left out, only 11 stars matched</div>
+          <div>Registering lights: done, 134 of 135 registered, 48 s</div>
+          <div>Integrating, 24 strips</div>
+          </div>
+        </div>
+      </sc-if>
+      <!-- Files: what the step takes and what it gave, one row each with its path (broken at separators, whole path on hover), kind,
+           size and state; a frame the stack left out says why. A row opens in the viewer or is revealed in the file manager. -->
+      <sc-if value="{{isFiles}}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: #131720; font-size: 12px">
+          <div style="height: 33px; display: flex; align-items: center; padding: 0 14px; background: #171b22"><span class="dim">Files of {{sel.title}}: 134 taken, 1 left out, 1 result</span></div>
+          <div style="position: absolute; top: 33px; bottom: 0; left: 0; right: 0; overflow: auto; padding: 8px 14px; line-height: 1.9">
+          <div class="dim" style="font-size: 11px">INPUTS</div>
+          <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Lights/10PTempel2_light_0001.fits</span><span class="dim" style="width: 60px">Light</span><span class="dim" style="width: 64px; text-align: right">12.6 MB</span><span style="width: 90px; color: #4cc38a">taken</span><span class="dim">Reveal</span></div>
+          <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Lights/10PTempel2_light_0007.fits</span><span class="dim" style="width: 60px">Light</span><span class="dim" style="width: 64px; text-align: right">12.6 MB</span><span style="width: 90px; color: #e0a64b">left out</span><span class="dim">Reveal</span></div>
+          <div class="dim" style="padding-left: 14px">Left out: only 11 stars matched</div>
+          <div class="dim" style="font-size: 11px; margin-top: 8px">RESULTS</div>
+          <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">workdir/store/stack/10PTempel2_stack.fits</span><span class="dim" style="width: 60px">Master</span><span class="dim" style="width: 64px; text-align: right">212 MB</span><span style="width: 90px; color: #4cc38a">up to date</span><span class="dim">Show · Reveal</span></div>
+          </div>
         </div>
       </sc-if>
       <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #171b22; border-top: 1px solid #2a3039; font-size: 12px">
-        <span class="dim">Last run:</span><span>Gradient made in 41 s</span>
-        <div style="flex: 1; max-width: 240px; height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="width: 69%; height: 100%; background: #4cc38a"></div></div>
-        <span class="dim">9 of 13 made</span>
-        <div style="flex: 1"></div>
-        <button class="btn btn-subtle">Log <span class="dim">⌄</span></button>
+        <span class="dim">Last run:</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135</span>
+        <span class="dim">1 min 12 s</span>
+        <div style="flex: 0 0 160px; height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="width: 22%; height: 100%; background: #4cc38a"></div></div>
+        <span class="dim">9 of 13 up to date</span>
       </div>
     </div>
   </div>
@@ -232,32 +274,39 @@ button{font:inherit}
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { sel: 'remove-stars', mode: 'step', grp: 'lights', file: 2, view: 'Output', off: {}, sw: { cores: true, digs: true, over: false } };
+    this.state = { sel: 'remove-stars', mode: 'step', grp: 'lights', file: 2, view: null, off: {}, sw: { cores: true, digs: true, over: false } };
+    // #opening shows the state while a project is being opened: its name, its steps unmarked, the fingerprint read's progress.
+    this.opening = typeof location !== 'undefined' && location.hash === '#opening';
+    // #running shows a step being worked on: its row and its panel say running, and the row offers no play button.
+    this.running = typeof location !== 'undefined' && location.hash === '#running';
   }
   renderVals() {
     const S = (kind, title, does, state, input, out, runs, gives, served) => ({ kind, title, does, state, input, out, runs, gives, served });
     const steps = {
-      'calibrate': S('', 'Calibrate', 'Subtracts the darks and bias and divides by the flats, frame by frame.', 'made', 'Lights', 'a calibrated light', 'Kept: nothing to run.', [{ name: 'Calibrated lights', state: 'made' }], 'TianWen'),
-      'stack': S('', 'Stack on the stars', 'Registers the lights on their stars and integrates them into one master.', 'made', 'Calibrated lights', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'made' }], 'TianWen stacker'),
-      'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'made', 'Master “night”', 'the cropped master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'TianWen'),
-      'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'made', 'Crop', 'the flattened master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'TianWen background extractor'),
-      'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'made', 'Gradient', 'the deblurred master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'BlurXTerminator (RC-Astro)'),
-      'remove-stars': S('', 'Remove stars', 'Splits the image into a starless plate and a star layer.', 'stale', 'Deblur', 'the starless plate (made before Deblur changed)', 'Runs Remove stars. Steps 1 to 5 are kept.', [{ name: 'Starless plate', state: 'stale' }, { name: 'Stars', state: 'stale' }], 'StarXTerminator (RC-Astro)'),
-      'denoise': S('', 'Denoise', 'Smooths the noise in the starless plate. Stars are never denoised.', 'todo', 'Remove stars: starless', '', 'Runs Remove stars, then Denoise. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not made' }], 'NoiseXTerminator (RC-Astro)'),
-      'add-stars': S('', 'Add stars', 'Puts the star layer back onto the denoised starless plate.', 'todo', 'Denoise + Stars', '', 'Runs Remove stars, Denoise, then Add stars. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not made' }], 'TianWen'),
-      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'made', 'Calibrated lights', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'made' }], 'TianWen stacker'),
-      'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'made', 'Comet master', 'the cropped comet master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'TianWen'),
-      'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'made', 'Crop', 'the starless comet', 'Kept: nothing to run.', [{ name: 'Starless comet', state: 'made' }], 'StarXTerminator (RC-Astro)'),
+      'calibrate': S('', 'Calibrate', 'Subtracts the darks and bias and divides by the flats, frame by frame.', 'uptodate', 'Lights', 'a calibrated light', 'Kept: nothing to run.', [{ name: 'Calibrated lights', state: 'up to date' }], 'TianWen'),
+      'stack': S('', 'Stack on the stars', 'Registers the lights on their stars and integrates them into one master.', 'uptodate', 'Calibrated lights', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'up to date' }], 'TianWen stacker'),
+      'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'uptodate', 'Master “night”', 'the cropped master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
+      'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'uptodate', 'Crop', 'the flattened master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen background extractor'),
+      'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'uptodate', 'Gradient', 'the deblurred master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'BlurXTerminator (RC-Astro)'),
+      'remove-stars': S('', 'Remove stars', 'Splits the image into a starless plate and a star layer.', 'stale', 'Deblur', 'the starless plate (from before Deblur changed)', 'Runs Remove stars. Steps 1 to 5 are kept.', [{ name: 'Starless plate', state: 'stale' }, { name: 'Stars', state: 'stale' }], 'StarXTerminator (RC-Astro)'),
+      'denoise': S('', 'Denoise', 'Smooths the noise in the starless plate. Stars are never denoised.', 'todo', 'Remove stars: starless', '', 'Runs Remove stars, then Denoise. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'NoiseXTerminator (RC-Astro)'),
+      'add-stars': S('', 'Add stars', 'Puts the star layer back onto the denoised starless plate.', 'todo', 'Denoise + Stars', '', 'Runs Remove stars, Denoise, then Add stars. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'TianWen'),
+      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'uptodate', 'Calibrated lights', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'up to date' }], 'TianWen stacker'),
+      'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'uptodate', 'Comet master', 'the cropped comet master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
+      'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'uptodate', 'Crop', 'the starless comet', 'Kept: nothing to run.', [{ name: 'Starless comet', state: 'up to date' }], 'StarXTerminator (RC-Astro)'),
       'solve': S('', 'Plate solve', 'Finds where the image points on the sky.', 'refused', 'Starless comet', '', 'Refused: a starless comet has no stars to solve on. Solve the star stack instead.', [{ name: 'Finding', state: 'refused' }], 'TianWen solver'),
-      'blend': S('', 'Blend comet onto the stars', 'Lays the sharp comet over the finished star image.', 'todo', 'Add stars + Starless comet', '', 'Runs Remove stars, Denoise, Add stars, then Blend.', [{ name: 'Finished image', state: 'not made' }], 'TianWen')
+      'blend': S('', 'Blend comet onto the stars', 'Lays the sharp comet over the finished star image.', 'todo', 'Add stars + Starless comet', '', 'Runs Remove stars, Denoise, Add stars, then Blend.', [{ name: 'Finished image', state: 'not run yet' }], 'TianWen')
     };
-    const marks = { made: ['✓', 'color:#4cc38a'], stale: ['↻', 'color:#ccac18'], todo: ['○', 'color:#8b939f'], refused: ['⚠', 'color:#ff7a70'] };
-    const words = { made: 'Made, still valid', stale: 'Stale: Deblur was made again, so this runs again', todo: 'Not made yet', refused: 'Refused: nothing to solve on' };
+    if (this.running) steps['stack'].state = 'running';
+    const marks = { uptodate: ['✓', 'color:#4cc38a'], running: ['◐', 'color:#ff5e00'], stale: ['↻', 'color:#ccac18'], todo: ['○', 'color:#8b939f'], refused: ['⚠', 'color:#ff7a70'] };
+    const words = { uptodate: 'Up to date', stale: 'Stale: Deblur ran again, so this runs again', running: 'Running: registering lights, 42 of 135', todo: 'Not run yet', refused: 'Refused: nothing to solve on' };
     const pick = (id) => () => this.setState({ sel: id, mode: 'step' });
+    const opening = this.opening;
     const isStep = this.state.mode === 'step';
     const node = (id, depth, note, mark) => {
       const s = steps[id]; const m = marks[s.state]; const off = this.state.off[id];
-      return { title: s.title, note: note || '', mark: mark || m[0], markStyle: (mark ? 'color:#8b939f' : m[1]) + ';width:14px;text-align:center', cls: 'node' + (isStep && this.state.sel === id ? ' sel' : '') + (off ? ' off' : ''), indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: pick(id), playLabel: 'Run every step up to ' + s.title };
+      if (opening) return { title: s.title, note: '', mark: '·', markStyle: 'color:#8b939f;width:14px;text-align:center', cls: 'node', indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: () => {}, playLabel: 'Can run when the project is open' };
+      return { title: s.title, note: note || '', mark: mark || m[0], markStyle: (mark ? 'color:#8b939f' : m[1]) + ';width:14px;text-align:center', cls: 'node' + (isStep && this.state.sel === id ? ' sel' : '') + (off ? ' off' : ''), indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: pick(id), playLabel: 'Run every step up to ' + s.title, playStyle: s.state === 'running' ? 'visibility:hidden' : '' };
     };
     const F = (name, kind, grade, exp, temp) => ({ name, kind, grade, exp, temp });
     const groupList = [
@@ -281,34 +330,45 @@ class Component extends DCLogic {
       node('blend', 0, 'joins')
     ];
     const s = steps[this.state.sel]; const m = marks[s.state];
-    const hasOut = s.state === 'made' || s.state === 'stale';
-    const view = this.state.view;
+    const hasOut = s.state === 'uptodate' || s.state === 'stale';
+    // The person's choice, else Output once the step has an image and its Log until then.
+    const view = this.state.view || (hasOut ? 'Output' : 'Log');
     const flip = (k) => () => this.setState({ sw: { ...this.state.sw, [k]: !this.state.sw[k] } });
+    const done = 212, total = 540;
     const step = {
+      opening,
+      top: opening ? '10p_tempel · C:\\temp\\10p_tempel' : '10P/Tempel 2 · C:\\temp\\10p_tempel\\workdir',
+      openName: '10p_tempel',
+      openWords: 'Opening 10p_tempel: reading the frames\' fingerprints, ' + done + ' of ' + total,
+      openBar: 'width:' + Math.round(100 * done / total) + '%;height:100%;background:#4cc38a',
+      runStyle: opening ? 'opacity:.5' : '',
+      runReason: opening ? 'Cannot run yet: the project is being opened. A step can run when the answer is in' : '',
+      runsText: opening ? 'Cannot run yet: the project is being opened' : s.runs,
       tree,
       isStep,
       isGroup: !isStep,
-      groups: groupList.map((g) => ({ ...g, cls: 'node' + (!isStep && this.state.grp === g.id ? ' sel' : ''), markStyle: 'color:' + g.c + ';width:14px;text-align:center', pick: () => this.setState({ mode: 'group', grp: g.id, file: 0 }) })),
+      groups: opening ? [] : groupList.map((g) => ({ ...g, cls: 'node' + (!isStep && this.state.grp === g.id ? ' sel' : ''), markStyle: 'color:' + g.c + ';width:14px;text-align:center', pick: () => this.setState({ mode: 'group', grp: g.id, file: 0 }) })),
       group: grp,
       files: grp.files.map((f, i) => ({ ...f, short: f.name.replace('10PTempel2_light_', ''), cls: 'node' + (this.state.file === i ? ' sel' : ''), gradeStyle: gradeColor(f.grade) + ';width:78px;text-align:right;font-size:12px', pick: () => this.setState({ file: i }) })),
       sel: { ...s, stateMark: m[0], stateText: words[s.state], stateStyle: m[1] + ';margin-top:10px;font-size:12px', isRemove: this.state.sel === 'remove-stars', isDenoise: this.state.sel === 'denoise', plain: this.state.sel !== 'remove-stars' && this.state.sel !== 'denoise', onCls: this.state.off[this.state.sel] ? 'sw' : 'sw on' },
       flipOn: () => this.setState({ off: { ...this.state.off, [this.state.sel]: !this.state.off[this.state.sel] } }),
-      views: ['Output', 'Input', 'Before / after'].map((v) => ({ label: v, cls: view === v ? 'on' : '', pick: () => this.setState({ view: v }) })),
-      hasImage: hasOut || view === 'Input',
-      noImage: !hasOut && view !== 'Input',
-      isSplit: view === 'Before / after' && hasOut,
+      views: ['Output', 'Input', 'Before / after', 'Log', 'Files'].map((v) => ({ label: v, cls: (view === v ? 'on' : '') + ((v === 'Output' || v === 'Before / after') && !hasOut ? ' off' : ''), tip: (v === 'Output' || v === 'Before / after') && !hasOut ? s.title + ' has no output yet' : '', pick: () => this.setState({ view: v }) })),
+      hasImage: !opening && view !== 'Log' && view !== 'Files' && (hasOut || view === 'Input'),
+      isLog: !opening && view === 'Log',
+      isFiles: !opening && view === 'Files',
+      isSplit: !opening && view === 'Before / after' && hasOut,
       shownLabel: view === 'Input' ? 'input: ' + s.input : 'output: ' + s.out,
       caption: view === 'Input' ? 'Input of ' + s.title + ': ' + s.input : (view === 'Output' ? 'Output of ' + s.title + (s.state === 'stale' ? ' (stale)' : '') : s.title + ': input and output'),
-      zoomText: hasOut || view === 'Input' ? 'Fit · 22 %' : '',
+      zoomText: (hasOut || view === 'Input') && view !== 'Log' && view !== 'Files' ? 'Fit · 22 %' : '',
       switches: [
         { label: 'Protect star cores', hint: 'Keeps saturated cores out of the starless plate', cls: this.state.sw.cores ? 'sw on' : 'sw', flip: flip('cores') },
         { label: 'Fill digs', hint: 'Fills the holes a removed star leaves', cls: this.state.sw.digs ? 'sw on' : 'sw', flip: flip('digs') },
         { label: 'Keep overshoot', hint: 'Keeps values above 1 in the star layer', cls: this.state.sw.over ? 'sw on' : 'sw', flip: flip('over') }
       ]
     };
-    if (!isStep) {
+    if (!isStep && !opening) {
       // A frame is shown as it is on disk: the canvas previews the file, debayered and auto-stretched.
-      step.hasImage = true; step.noImage = false; step.isSplit = false;
+      step.hasImage = true; step.isLog = false; step.isFiles = false; step.isSplit = false;
       step.shownLabel = file.name;
       step.caption = file.kind + ' · ' + file.exp + ' · ' + file.temp + ' · ' + file.grade;
       step.zoomText = 'Fit · 22 %';

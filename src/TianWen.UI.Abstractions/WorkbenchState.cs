@@ -17,6 +17,34 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Image">The runner's report of that image: each edit's state; null when the project was refused.</param>
 /// <param name="Refusal">Why the project cannot be worked on at all (no project file, one that does not read, a status the
 /// runner refused); null when it can.</param>
+/// <summary>
+/// A project on its way open: what the screen can say before the runner has answered (#2576).
+/// </summary>
+/// <param name="Number">The read that owns this opening (<see cref="WorkbenchState.ReadNumber"/>); a superseded read changes nothing.</param>
+/// <param name="Folder">The project's folder as chosen.</param>
+/// <param name="Name">What the person calls it: the capture's folder name for a project in a capture's <c>workdir</c>, else the project's own.</param>
+/// <param name="Project">The project file, once read (it is known without the runner); null until then.</param>
+/// <param name="Digest">How far the fingerprint read of the frames is; null before the first frame is counted.</param>
+public sealed record WorkbenchOpening(int Number, string Folder, string Name, WorkbenchProject? Project, FrameDigestProgress? Digest)
+{
+    /// <summary>The one line the screen says while it works: what is being read and how far.</summary>
+    public string Words => Digest is { Total: > 0 } d
+        ? $"Opening {Name}: reading the frames' fingerprints, {d.Done} of {d.Total}"
+        : Project is null ? $"Opening {Name}: reading the project" : $"Opening {Name}: working out where each step stands";
+
+    /// <summary>How far the fingerprint read is, 0 to 1; null when there is nothing to measure yet.</summary>
+    public float? Fraction => Digest is { Total: > 0 } d ? (float)d.Done / d.Total : null;
+
+    /// <summary>The name a person gives a project folder: a capture's <c>workdir</c> is named by the folder that holds it.</summary>
+    public static string NameOf(string folder)
+    {
+        var full = System.IO.Path.TrimEndingDirectorySeparator(folder);
+        var leaf = System.IO.Path.GetFileName(full);
+        return string.Equals(leaf, "workdir", StringComparison.OrdinalIgnoreCase)
+            && System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(full)) is { Length: > 0 } parent ? parent : leaf;
+    }
+}
+
 public sealed record WorkbenchView(
     string Folder,
     WorkbenchProject? Project,
@@ -80,11 +108,17 @@ public sealed class WorkbenchState
     /// <summary>The file of a frame group shown on the canvas (a click on a file of the panel's list); null for none.</summary>
     public string? PreviewFrame { get; set; }
 
-    /// <summary>True once the lights of the capture were graded for the frames panel (grading reads their pixels, so it waits for the first look at the Lights).</summary>
+    /// <summary>True once the lights of the capture were handed to the background grading run (grading reads their pixels, so it waits for the first look at the Lights).</summary>
     public bool LightsGraded { get; set; }
 
-    /// <summary>True while the log is open under the status strip.</summary>
-    public bool LogOpen { get; set; }
+    /// <summary>The verdict of each light graded so far, by place (<see cref="TianWen.Lib.Imaging.Workbench.CaptureDetection.GradeAsync(TianWen.Lib.Imaging.Workbench.DetectedCapture, TianWen.Lib.Imaging.Workbench.CaptureGradingOptions?, System.Threading.CancellationToken)"/>); the frames panel shows them.</summary>
+    public System.Collections.Generic.IReadOnlyDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade> LightGrades { get; set; } = System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade>.Empty;
+
+    /// <summary>How far the background grading is: lights looked at, and lights to look at; <c>(0, 0)</c> when none is under way or done.</summary>
+    public (int Done, int Total) Grading { get; set; }
+
+    /// <summary>How much the log shows: one line a stage (Normal) or one a frame as well (Detailed). A property of the log and not of a run, so it can change after a run ended; kept per person by <see cref="WorkbenchActions.LogLevelChosen"/>.</summary>
+    public TianWen.Lib.Imaging.Workbench.StepLogLevel LogLevel { get; set; }
 
     /// <summary>True when a row's ▶ asked for a run on an image that is not on show yet: the run starts when its status is in.</summary>
     public bool RunAfterStatus { get; set; }
@@ -167,6 +201,48 @@ public sealed class WorkbenchState
     // The number of the newest read started; a read's failure is adopted only while its own number is still this one.
     internal int ReadNumber;
 
+    private WorkbenchOpening? _opening;
+
+    /// <summary>
+    /// The project being opened, from the moment it is chosen until the runner's answer (or its refusal) is on show; null otherwise. While
+    /// it is set the screen names the project, lists the steps <c>project.json</c> holds and draws the fingerprint read's progress, and
+    /// never says no project is open. Written by the read that owns it (a number guards a superseded read), read by the frame.
+    /// </summary>
+    public WorkbenchOpening? Opening => Volatile.Read(ref _opening);
+
+    /// <summary>Starts the opening of a project: its name only, the steps and the progress follow as the read learns them.</summary>
+    internal void BeginOpening(WorkbenchOpening opening) => Volatile.Write(ref _opening, opening);
+
+    /// <summary>The opening is over, whichever way it ended; only the read that owns <paramref name="number"/> may end it.</summary>
+    internal void EndOpening(int number)
+    {
+        var now = Volatile.Read(ref _opening);
+        if (now is not null && now.Number == number)
+        {
+            Interlocked.CompareExchange(ref _opening, null, now);
+        }
+    }
+
+    /// <summary>Records what a read learned of its opening (the project's steps, a step of the fingerprint read), unless a newer read owns it now.</summary>
+    internal void UpdateOpening(int number, Func<WorkbenchOpening, WorkbenchOpening> learn)
+    {
+        while (true)
+        {
+            var now = Volatile.Read(ref _opening);
+            if (now is null || now.Number != number)
+            {
+                return;
+            }
+
+            var next = learn(now);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _opening, next, now), now))
+            {
+                NeedsRedraw = true;
+                return;
+            }
+        }
+    }
+
     /// <summary>The window needs a frame.</summary>
     public bool NeedsRedraw { get; set; } = true;
 
@@ -194,8 +270,9 @@ public sealed class WorkbenchState
 
     private WorkbenchPlan? _plan;
 
-    /// <summary>The view the person chose over the canvas; one that the selected step cannot offer is shown as the original.</summary>
-    public WorkbenchViewKind ChosenView { get; set; } = WorkbenchViewKind.Result;
+    /// <summary>The view the person chose over the canvas; null until they choose, when a step shows its Output once it has one and its
+    /// Log until then. A choice the selected step cannot offer is not shown.</summary>
+    public WorkbenchViewKind? ChosenView { get; set; }
 
     /// <summary>The step to select once the next status is in (after a run that stopped at it), or -1 for none.</summary>
     public int SelectAfterStatus { get; set; } = -1;
@@ -220,7 +297,11 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">Lights, Darks, Flats and Bias, in that order.</param>
 /// <param name="Target">The target of the main light group (the capture's OBJECT card), for the top bar; empty where the files name none.</param>
-public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "");
+/// <param name="Folder">The capture folder.</param>
+/// <param name="Groups">The frame groups the tree lists.</param>
+/// <param name="Target">The target's name.</param>
+/// <param name="Capture">The inventory the groups were made from; what the background grading is handed.</param>
+public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "", TianWen.Lib.Imaging.Workbench.DetectedCapture? Capture = null);
 
 /// <summary>A workflow switch waiting for the person's answer.</summary>
 /// <param name="Id">The workflow to switch to.</param>
@@ -238,6 +319,12 @@ public enum WorkbenchViewKind
 
     /// <summary>The selected step's input against its result, through the viewer's split.</summary>
     Comparison,
+
+    /// <summary>The log of the last run, at the level the person chose.</summary>
+    Log,
+
+    /// <summary>The files the selected step takes and gave.</summary>
+    Files,
 }
 
 /// <summary>

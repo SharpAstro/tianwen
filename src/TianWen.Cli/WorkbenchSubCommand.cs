@@ -31,14 +31,15 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
     private Command BuildDetectedCommand()
     {
         var framesArg = new Argument<string>("folder") { Description = "The capture folder." };
-        var noGradeOpt = new Option<bool>("--no-grade") { Description = "Do not grade the lights (grading finds the stars of each light, which takes a second or so a frame)." };
+        var gradeOpt = new Option<bool>("--grade") { Description = "Also grade the lights (grading finds the stars of each light, which takes a second or so a frame). Off by default: the listing is an inventory read from the FITS headers alone." };
+        var pixelsOpt = new Option<bool>("--read-pixels") { Description = "Guess the kind of a file its cards and folder leave open from its pixels. Off by default: such a file is listed as kind unknown." };
         var cmd = new Command("detected",
             "List what a capture folder holds: the groups (lights, darks, flats, bias, a comet track), and for each file the kind it is taken for, why "
-            + "(its IMAGETYP, its folder's name, or its pixels; a guess from the pixels is marked with a ?), its exposure, filter, sensor temperature, gain, camera and "
+            + "(its IMAGETYP, its folder's name, or with --read-pixels its pixels; a guess is marked with a ?, a file left open is kind unknown), its exposure, filter, sensor temperature, gain, camera and "
             + "grade. A Needs a look group gathers the guesses and the lights no dark matches. What the project's reassignments (workbench reassign) set is shown as set.")
         {
             Arguments = { framesArg },
-            Options = { noGradeOpt },
+            Options = { gradeOpt, pixelsOpt },
         };
         cmd.SetAction(async (parseResult, ct) =>
         {
@@ -49,11 +50,17 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 return 1;
             }
 
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var detected = await CaptureDetection.DetectAsync(frames, new CaptureDetectionOptions
             {
                 Reassigned = await WorkbenchProjects.ReassignmentsAsync(frames, ct),
-                GradeLights = !parseResult.GetValue(noGradeOpt),
+                GradeLights = parseResult.GetValue(gradeOpt),
+                GuessKindFromPixels = parseResult.GetValue(pixelsOpt),
             }, ct);
+            clock.Stop();
+            var read = detected.Files.Length;
+            consoleHost.WriteScrollable(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[workbench] read {read} files in {clock.Elapsed.TotalSeconds:0.00} s ({read / Math.Max(clock.Elapsed.TotalSeconds, 0.001):0.0} files/s)"));
             foreach (var line in CaptureDetection.Describe(detected))
             {
                 consoleHost.WriteScrollable(line.StartsWith("  ", StringComparison.Ordinal) || line.StartsWith("note:", StringComparison.Ordinal) ? line : $"[workbench] {line}");

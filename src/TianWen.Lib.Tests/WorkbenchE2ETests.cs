@@ -9,6 +9,7 @@ using NSubstitute;
 using Shouldly;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
+using TianWen.UI.Shared;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -75,11 +76,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         }
 
         // Named by the operation's title, with no step number (the mockup has none); an operation this computer does not know is named by its id.
-        e2e.TextsIn(cells[0]).ShouldContain("Add");
-        e2e.TextsIn(cells[1]).ShouldContain("Add");
-        e2e.TextsIn(cells[2]).ShouldContain("Served");
+        e2e.TextsIn(cells[0]).ShouldContain("Add pedestal");
+        e2e.TextsIn(cells[1]).ShouldContain("Add pedestal");
+        e2e.TextsIn(cells[2]).ShouldContain("Deblur stars");
         e2e.TextsIn(cells[3]).ShouldContain("ghost");
-        e2e.TextsIn(cells[4]).ShouldContain("Add");
+        e2e.TextsIn(cells[4]).ShouldContain("Add pedestal");
         for (var i = 0; i < cells.Length; i++)
         {
             e2e.TextsIn(cells[i]).ShouldNotContain((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), $"step {i + 1} wears no number");
@@ -158,7 +159,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Click(e2e.StepCells()[1]);
         e2e.State.SelectedStep.ShouldBe(1);
         var panel = Normalise(e2e.PanelText());
-        panel.ShouldStartWith("Add On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
+        panel.ShouldStartWith("Add pedestal On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
         panel.ShouldContain(Normalise(_add.Description.Summary), Case.Insensitive, "what the operation does");
         panel.ShouldNotContain("Settings", Case.Insensitive, "the mockup has no Settings heading");
         panel.ShouldContain("amount", Case.Insensitive, "a setting by its name");
@@ -262,7 +263,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         var topBar = new RectF32(0, 0, e2e.Renderer.Width, e2e.Region("View:Result").Y);
         var words = string.Join(' ', e2e.TextsIn(topBar));
         words.ShouldContain(Path.GetFileName(folder), Case.Sensitive, "the project folder");
-        words.ShouldContain("TianWen Edit");
+        words.ShouldNotContain(DesktopAppIdentity.WorkbenchName, Case.Sensitive, "the app's name is the window title's, not drawn in the bar");
         words.ShouldContain("Open… ›");
         words.ShouldContain("New project");
         foreach (var absent in new[] { "Guided", "Stack", "Process", "Workflow" })
@@ -410,9 +411,8 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpFramesUntilAsync(() => _gate.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the step at its gate", ct);
 
         var panel = Normalise(e2e.ScreenText());
-        panel.ShouldContain("Step 2, Gate: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
-        e2e.ClickText("Log ⌄");
-        Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the log behind the disclosure");
+        panel.ShouldContain("Step 2, Remove hot pixels: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
+        Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the Log view a step with no image shows");
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");
         e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse("no start is offered while one runs (the toolbar dims its Run)");
         e2e.Actions.Jobs.TryStart(folder, "m", through: null).ShouldBeFalse();
@@ -443,11 +443,13 @@ public sealed class WorkbenchE2ETests : IDisposable
         await SelectAsync(e2e, 1, ct);
 
         e2e.Click(e2e.Region("View:Result"));
-        e2e.State.ChosenView.ShouldBe(WorkbenchViewKind.Result, "a press on the choice chooses it");
+        // The step has a result, so Output is already what the canvas shows: a press on it chooses nothing new.
+        e2e.State.ChosenView.ShouldBeNull("no view is chosen until the person picks another than the one shown");
         await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "step 2's result to open", ct);
         e2e.Viewer.Split.IsOn.ShouldBeFalse();
 
         e2e.Click(e2e.Region("View:Comparison"));
+        e2e.State.ChosenView.ShouldBe(WorkbenchViewKind.Comparison, "a press on another view chooses it");
         await e2e.PumpUntilAsync(() => e2e.Viewer.Split.IsOn && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the comparison", ct);
         e2e.Viewer.Split.Mode.ShouldBe(SplitCompare.BeforePixels, "the input's pixels were retained, so the split compares pixels");
         e2e.Viewer.Retentions.ShouldBe(1);
@@ -500,14 +502,15 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Texts().ShouldContain(t => t.Text == "Output", "the output is always chosen, and says so on the canvas when there is none");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after", "the three views are always offered");
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("step 2 is not made yet: the segment says why on hover");
-        e2e.Texts().ShouldContain(t => t.Text == "Add has no output yet", "the canvas says so");
-        Normalise(e2e.PanelText()).ShouldNotContain("has not been made yet", Case.Sensitive, "said once, on the canvas");
+        e2e.Texts().ShouldContain(t => t.Text == "Log of the last run", "a step with no image shows its Log");
+        e2e.Texts().ShouldNotContain(t => t.Text == "Add pedestal has no output yet", "the empty card is gone");
+        e2e.RegionOfLabel("Output").Tooltip.ShouldNotBeNullOrEmpty("the Output segment says why it is dimmed");
 
         // The unknown operation is refused: nothing was made, and the words say so.
         var (refusedFolder, _) = await ProjectAsync("nofile2");
         await e2e.OpenProjectAsync(refusedFolder, ct);
         await SelectAsync(e2e, 3, ct);
-        e2e.Texts().ShouldContain(t => t.Text == "ghost has no output yet", "the canvas says so for the refused step");
+        e2e.Texts().ShouldContain(t => t.Text == "Log of the last run", "the refused step shows its Log");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after");
     }
 
@@ -709,7 +712,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.State.View.ShouldBeNull("nothing was opened");
         var refusal = e2e.State.NewProjectRefusal!;
         refusal.ShouldContain("already holds");
-        var shown = e2e.Texts().Single(static t => t.Text.StartsWith("No project was made", StringComparison.Ordinal));
+        var shown = e2e.Texts().Single(static t => t.Text.StartsWith("No project was created", StringComparison.Ordinal));
         var (cx, cy) = (shown.Bounds.X + (shown.Bounds.Width / 2f), shown.Bounds.Y + (shown.Bounds.Height / 2f));
         e2e.Regions().Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
             .ShouldContain(r => r.Tooltip == refusal, "the whole refusal is on hover where the line is cut");
@@ -765,7 +768,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.NewProjectRefusal is not null, "the refusal", ct);
 
         e2e.State.View.ShouldBeNull("nothing was opened");
-        e2e.State.NewProjectRefusal.ShouldNotBeNull().ShouldStartWith("No project was made: ");
+        e2e.State.NewProjectRefusal.ShouldNotBeNull().ShouldStartWith("No project was created: ");
     }
 
     [Theory(Timeout = 120_000)]
@@ -844,11 +847,11 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         File.Exists(WorkbenchProjectFile.PathIn(made)).ShouldBeTrue("the project was made on disk");
         var refusal = e2e.State.NewProjectRefusal.ShouldNotBeNull();
-        refusal.ShouldStartWith($"The project was made in {made}");
+        refusal.ShouldStartWith($"The project was created in {made}");
         refusal.ShouldContain(WorkbenchActions.ChoiceWaitsForTheRun, Case.Sensitive, "the one reason, read once");
         e2e.State.View!.Folder.ShouldBe(Path.GetFullPath(folder), "the project on show is still the one that was open");
         e2e.Frame();
-        e2e.Texts().ShouldContain(t => t.Text.StartsWith("The project was made in", StringComparison.Ordinal), "a painted line carries it");
+        e2e.Texts().ShouldContain(t => t.Text.StartsWith("The project was created in", StringComparison.Ordinal), "a painted line carries it");
         e2e.Regions().ShouldContain(r => r.Tooltip == refusal, "the whole text is on hover");
 
         _gate.Release.SetResult();

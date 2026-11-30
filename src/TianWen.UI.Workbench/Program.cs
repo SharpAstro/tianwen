@@ -7,6 +7,7 @@ using SharpAstro.AppShell;
 using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.RcAstro;
 using TianWen.Lib;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.Lib.Logging;
@@ -49,7 +50,7 @@ var projectArg = new Argument<string?>("project")
     Arity = ArgumentArity.ZeroOrOne,
 };
 var imageOption = new Option<string?>("--image") { Description = "The image of the project to show (default: the first)" };
-var rootCommand = new RootCommand($"Tianwen Edit, the processing application {BuildInfo.Describe()} at {BuildInfo.InstallFolder}")
+var rootCommand = new RootCommand($"{DesktopAppIdentity.WorkbenchName}, the processing application {BuildInfo.Describe()} at {BuildInfo.InstallFolder}")
 {
     projectArg,
     imageOption,
@@ -99,7 +100,7 @@ if (startMenuShortcut is StartMenuShortcut.Foreign or StartMenuShortcut.Failed)
 
 NativeLoaderDiagnostics.Install(logger);
 using var sdlWindow = NativeLoaderDiagnostics.InitNative(logger, "SDL3 + Vulkan window",
-    () => SdlVulkanWindow.Create("Tianwen Edit", 1536, 1000, appMetadata: appIdentity.SdlMetadataFor(startMenuShortcut == StartMenuShortcut.Packaged)));
+    () => SdlVulkanWindow.Create(DesktopAppIdentity.WorkbenchName, 1536, 1000, appMetadata: appIdentity.SdlMetadataFor(startMenuShortcut == StartMenuShortcut.Packaged)));
 sp.GetRequiredService<HostFileDialogs>().Bind(new SdlFileDialogs(sdlWindow));
 sdlWindow.GetSizeInPixels(out var pixW, out var pixH);
 
@@ -125,6 +126,36 @@ var workbenchState = new WorkbenchState();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
     text => SetClipboardText(text), logger, cts.Token);
+// A row of the Files view is shown in the file manager.
+actions.RevealFile = path =>
+{
+    try
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", path } })?.Dispose();
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("open") { ArgumentList = { "-R", path } })?.Dispose();
+        }
+        else
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { System.IO.Path.GetDirectoryName(path) ?? path } })?.Dispose();
+        }
+    }
+    catch (System.ComponentModel.Win32Exception ex)
+    {
+        logger.LogWarning(ex, "The file manager could not be started for {Path}", path);
+    }
+};
+// The log's level is the person's own, kept between starts.
+var external = sp.GetRequiredService<IExternal>();
+workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
+actions.LogLevelChosen = level => tracker.RunGuarded(
+    async ct => await WorkbenchLogLevelSettings.SaveAsync(external, level, ct),
+    cts.Token, logger, "Keep the Workbench log level",
+    onError: ex => logger.LogWarning(ex, "The Workbench log level was not kept"));
 var host = new WorkbenchHost<VulkanContext>(renderer, imageRenderer, state, controller, workbenchState, actions, tracker, bus,
     logger, cts.Token);
 host.Resize((uint)pixW, (uint)pixH);
@@ -187,9 +218,19 @@ bus.Subscribe<OpenUrlSignal>(sig =>
 });
 
 var frameDamage = new List<RectF32>();
+var lastWindowTitle = DesktopAppIdentity.WorkbenchName;
 loop.OnBeforeFrame = () =>
 {
     host.BeforeFrame();
+    // The window title is the app's name and, once a project is open, its target (else its folder's name).
+    var projectName = actions.Target is { Length: > 0 } t ? t
+        : workbenchState.View is { } v ? WorkbenchOpening.NameOf(v.Folder) : null;
+    var windowTitle = DesktopAppIdentity.WorkbenchWindowTitle(projectName);
+    if (windowTitle != lastWindowTitle)
+    {
+        lastWindowTitle = windowTitle;
+        SetWindowTitle(sdlWindow.Handle, windowTitle);
+    }
     frameDamage.Clear();
     if (imageRenderer.TryTakeFrameDamage(frameDamage))
     {
@@ -211,7 +252,7 @@ loop.OnKeyUp = host.HandleKeyUp;
 using var debugInspector = DebugInspector.Attach(loop, new DebugInspectorOptions
 {
     AppName = "Edit",
-    WindowTitle = () => "Tianwen Edit",
+    WindowTitle = () => DesktopAppIdentity.WorkbenchName,
     GetRegions = () => host.Screen.PaintedRegions(),
     GetLayout = () => host.Screen.GetCapturedLayout(),
     AppState = w =>

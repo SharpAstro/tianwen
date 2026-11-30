@@ -90,12 +90,17 @@ public static class StreamingIntegrator
     /// match the staged frame shape; ownership transfers, disposed on exit.</param>
     /// <param name="rejectSink">Optional canvas backing for the rejection-
     /// fraction map. Null (default) allocates an <see cref="ArraySink"/>.</param>
+    /// <param name="tick">Optional ticks (phase, done, of total), on the calling thread and in order:
+    /// <see cref="IntegrationPhase.Integrating"/> once a stripe of a channel is combined. Without them the
+    /// staged strategies told one tick before the combine and one after it, and the strip stood still between.
+    /// Null counts nothing.</param>
     public static IntegrationResult Integrate(
         IReadOnlyList<StagedAlignedFrame> alignedFrames,
         IntegrationOptions? options = null,
         int stripeHeight = DefaultStripeHeight,
         IIntegrationSink? masterSink = null,
-        IIntegrationSink? rejectSink = null)
+        IIntegrationSink? rejectSink = null,
+        Action<IntegrationPhase, int, int>? tick = null)
     {
         options ??= new IntegrationOptions();
         var combiner = options.Combiner ?? new MeanCombiner();
@@ -177,6 +182,8 @@ public static class StreamingIntegrator
                 "Lower stripeHeight or split the run.");
         }
         var stripeBuffer = new float[stripeBufferSize];
+        var stripes = channelCount * ((height + stripeHeight - 1) / stripeHeight);
+        var stripesDone = 0;
 
         for (var ch = 0; ch < channelCount; ch++)
         {
@@ -287,6 +294,7 @@ public static class StreamingIntegrator
                         }
                         Interlocked.Add(ref totalRejections, state.Rejections);
                     });
+                tick?.Invoke(IntegrationPhase.Integrating, ++stripesDone, stripes);
             }
         }
 

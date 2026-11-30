@@ -193,6 +193,12 @@ hours past the last light (149 "lights" where the stack takes 135, positions 28 
 The track file is how the workbench's `comet-stack` step takes its comet, by the owner's call: a step's key is fixed
 before it runs, and Horizons' answer is not.
 
+The workbench app fetches that file for the person (#2576, 2026-11-29): when a project is made with the comet workflow and the
+folder or the project holds no track, `WorkbenchWorkflows.ApplyAsync` asks `CometTrackFetch` (the routine of `tianwen comet track`)
+once and writes the track into the project's `workdir`, never the capture folder. The step still only reads the file, offline. A
+failed fetch leaves the project made and the comet stack refused in place until a track exists, with the `tianwen comet track` line
+for the folder in the notice.
+
 That step does the whole two-layer recipe: the comet master with its star layer and composite in one run, and the
 starless comet layer (`removeStars`) as a second step that FOLLOWS the first's master, one image whose manifest drives
 the run and whose white balance it can take (`--manifest`, `--inherit-wb`). The balance comes only from a master that

@@ -19,8 +19,11 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Number">The step's number in its image, from 1; 0 for a row that is not a step.</param>
 public sealed record WorkbenchTreeRow(WorkflowRow Row, StepState? State, string Mark, string Words, bool Selected, int Number)
 {
-    /// <summary>True where a ▶ is offered: a step that can be made.</summary>
-    public bool Runs => State is not null && State is not (StepState.Refused or StepState.Blocked or StepState.Off);
+    /// <summary>True while a run is working on this step: it reads running, whatever the last answer said, and offers no ▶.</summary>
+    public bool Running { get; init; }
+
+    /// <summary>True where a ▶ is offered: a step that can run, and is not running now.</summary>
+    public bool Runs => !Running && State is not null && State is not (StepState.Refused or StepState.Blocked or StepState.Off);
 }
 
 // The project tree (#2553 section 3): the frames, the workflow as the Lib draws it, a ▶ on each step that runs every step up to it, and
@@ -31,7 +34,7 @@ public sealed partial class WorkbenchActions
     private WorkbenchProject? _treeFor;
     private ImmutableArray<WorkflowRow> _tree = [];
 
-    /// <summary>The mark a state is drawn with in the tree: a tick made, a turn stale, a circle not made, a warning refused.</summary>
+    /// <summary>The mark a state is drawn with in the tree: a tick up to date, a turn stale, a circle not run yet, a warning refused.</summary>
     public static string TreeMarkFor(StepState state, bool changed) => state switch
     {
         StepState.Kept or StepState.Ran => "✓",
@@ -42,14 +45,32 @@ public sealed partial class WorkbenchActions
         _ => "·",
     };
 
+    /// <summary>True while a run is working on step <paramref name="index"/> of <paramref name="image"/>: the one place a step is said to be running.</summary>
+    public bool IsRunningStep(string image, int index)
+        => Jobs.State is { Running: true, StepIndex: var running } job && running == index && string.Equals(job.Image, image, StringComparison.Ordinal);
+
     /// <summary>The workflow's name: the built-in workflow the project was made from, or Steps for one with none.</summary>
     public string WorkflowTitle
-        => state.View?.Project?.Workflow is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
+        => (Opening?.Project?.Workflow ?? state.View?.Project?.Workflow) is { } id && BuiltInWorkflows.Find(id) is { } template ? template.Title : "Custom workflow";
+
+    /// <summary>
+    /// The project being opened, while the screen has no answer for it: set from the moment it is chosen (a project of another folder than
+    /// the one on show) until the runner's answer is adopted. The screen says what it is doing from this and never that no project is open;
+    /// null when a project is on show and only re-read (a run's end), so the answer on show is not hidden.
+    /// </summary>
+    public WorkbenchOpening? Opening
+        => state.Opening is { } opening && (state.View is not { } shown || !string.Equals(shown.Folder, opening.Folder, StringComparison.Ordinal))
+            ? opening
+            : null;
 
     /// <summary>The project's rows as the tree draws them, each step in the runner's state.</summary>
     public ImmutableArray<WorkbenchTreeRow> Tree()
     {
-        if (state.View is not { Project: { } project } view)
+        // A project on its way open lists the steps its file holds at once, each marked as being worked out (no runner answer yet).
+        var view = state.View;
+        var opening = Opening;
+        var project = opening is { Project: { } opened } ? opened : view?.Project;
+        if (project is null)
         {
             return [];
         }
@@ -76,9 +97,13 @@ public sealed partial class WorkbenchActions
                 continue;
             }
 
-            var current = string.Equals(row.Image, view.ImageName, StringComparison.Ordinal);
+            var current = view is not null && opening is null && string.Equals(row.Image, view.ImageName, StringComparison.Ordinal);
             StepReport? step = null;
-            if (current && view.Image is { } shown && row.EditIndex < shown.Steps.Length)
+            if (view is null || opening is not null)
+            {
+                // Opening: no step has an answer yet, so none is marked up to date or not run yet.
+            }
+            else if (current && view.Image is { } shown && row.EditIndex < shown.Steps.Length)
             {
                 step = StepAnswer(shown.Steps[row.EditIndex]);
             }
@@ -88,6 +113,12 @@ public sealed partial class WorkbenchActions
             }
 
             var selected = current && state.SelectedFrames is null && row.EditIndex == state.SelectedStep;
+            if (step is not null && IsRunningStep(row.Image, row.EditIndex))
+            {
+                rows.Add(new WorkbenchTreeRow(row, step.State, StepWording.RunningMark, StepWording.Running, selected, row.EditIndex + 1) { Running = true });
+                continue;
+            }
+
             rows.Add(step is null
                 ? new WorkbenchTreeRow(row, null, "·", string.Empty, selected, row.EditIndex + 1)
                 : new WorkbenchTreeRow(row, step.State, TreeMarkFor(step.State, step.ChangedSinceLastRun),
@@ -97,7 +128,7 @@ public sealed partial class WorkbenchActions
         return rows.ToImmutable();
     }
 
-    /// <summary>How many steps of the whole project are made, and how many there are: "9 of 13 made".</summary>
+    /// <summary>How many steps of the whole project are up to date, and how many there are: "9 of 13 up to date" (<see cref="StepWording.Count"/>).</summary>
     public (int Made, int Total) MadeCount()
     {
         var steps = state.View?.Reports.SelectMany(static r => r.Steps).ToList() ?? [];
@@ -172,13 +203,110 @@ public sealed partial class WorkbenchActions
         state.SelectedFrames = name;
         state.PreviewFrame = null;
         state.NeedsRedraw = true;
-        // Grading reads the pixels of the lights, so it is asked once, at the first look at them, off the render thread.
-        if (name == "Lights" && !state.LightsGraded && state.View is { } view)
+        // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
+        if (name == "Lights")
         {
-            state.LightsGraded = true;
-            RequestFrames(view, force: true);
+            StartGrading();
         }
     }
+
+    // The grade is the frame group panel's, not the import's: the lights of the inventory are graded in the background, a few at a time,
+    // each frame released once graded, each judged by LightGrading.Verdict against its own group; the panel fills in as verdicts come.
+    private void StartGrading()
+    {
+        if (state.LightsGraded || state.Frames?.Capture is not { } capture)
+        {
+            return;
+        }
+
+        var total = capture.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).Sum(static g => g.Files.Length);
+        if (total == 0)
+        {
+            return;
+        }
+
+        state.LightsGraded = true;
+        state.Grading = (0, total);
+        state.NeedsRedraw = true;
+        // The grading belongs to the capture folder it was started for: another folder's frames cancel it (ForgetGradesOfAnotherCapture)
+        // and a progress that arrives for a folder no longer on show is dropped.
+        var folder = state.Frames.Folder;
+        var own = new CancellationTokenSource();
+        _gradeCts = own;
+        var progress = new InlineGradeProgress(each => HandToFrame(() => ApplyGrades(folder, each.Done, each.Total, each.Grades)));
+        tracker.RunGuarded(async ct =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, own.Token);
+            var grades = await CaptureDetection.GradeAsync(capture, new CaptureGradingOptions { Progress = progress }, linked.Token);
+            HandToFrame(() => ApplyGrades(folder, total, total, grades));
+        }, appToken, logger, "Grade the lights of the capture in the background",
+            onError: ex => HandToFrame(() =>
+            {
+                if (own.IsCancellationRequested || !string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                state.Grading = (0, 0);
+                state.LightsGraded = false;
+                state.TreeRefusal = $"The lights were not graded: {ex.Message}";
+            }),
+            onFinally: () => state.NeedsRedraw = true);
+    }
+
+    private sealed class InlineGradeProgress(Action<CaptureGradeProgress> report) : IProgress<CaptureGradeProgress>
+    {
+        public void Report(CaptureGradeProgress value) => report(value);
+    }
+
+    // Takes a grading answer between frames: never an older one over a newer one, and the files of the panel carry the verdicts.
+    private void ApplyGrades(string folder, int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
+    {
+        if (!string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal) || done < state.Grading.Done)
+        {
+            return;
+        }
+
+        state.LightGrades = grades;
+        state.Grading = done >= total ? (total, total) : (done, total);
+        if (state.Frames is { } frames)
+        {
+            state.Frames = WithGrades(frames, grades);
+        }
+
+        state.NeedsRedraw = true;
+    }
+
+    // Grades are one capture's: when the frames that come in are another folder's, the running grade is cancelled and what it
+    // found is forgotten, so the new capture's lights are graded and show none of the old one's verdicts.
+    private void ForgetGradesOfAnotherCapture(string folder)
+    {
+        if (state.Frames is { } shown && !string.Equals(shown.Folder, folder, StringComparison.Ordinal))
+        {
+            ForgetGrades();
+        }
+    }
+
+    private void ForgetGrades()
+    {
+        _gradeCts?.Cancel();
+        _gradeCts = null;
+        state.LightsGraded = false;
+        state.LightGrades = ImmutableDictionary<string, DetectedGrade>.Empty;
+        state.Grading = (0, 0);
+    }
+
+    private CancellationTokenSource? _gradeCts;
+
+    private static WorkbenchFrames WithGrades(WorkbenchFrames frames, IReadOnlyDictionary<string, DetectedGrade> grades)
+        => grades.Count == 0
+            ? frames
+            : frames with
+            {
+                Groups = [.. frames.Groups.Select(group => group.Name != "Lights"
+                    ? group
+                    : group with { Details = [.. group.Details.Select(file => grades.TryGetValue(file.Place, out var grade) ? file with { Grade = grade } : file)] })],
+            };
 
     /// <summary>The selected frame group; null while a step is selected.</summary>
     public WorkbenchFrameGroup? SelectedFrameGroup
@@ -202,14 +330,12 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        var grade = state.LightsGraded;
-
         tracker.RunExclusive<WorkbenchFrames>(FramesSlot, async ct =>
             {
                 var detected = await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
                 {
                     Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
-                    GradeLights = grade,
+                    GradeLights = false,
                 }, ct);
                 ImmutableArray<DetectedFile> Of(params DetectedGroupKind[] kinds)
                     => [.. detected.Groups.Where(g => kinds.Contains(g.Kind)).SelectMany(static g => g.Files)];
@@ -238,7 +364,7 @@ public sealed partial class WorkbenchActions
                     }
                 }
 
-                return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName);
+                return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName, detected);
             }, appToken, logger, "Read what the capture folder holds",
             onError: _ => state.Frames = new WorkbenchFrames(capture, []),
             onFinally: () => state.NeedsRedraw = true);
@@ -264,8 +390,14 @@ public sealed partial class WorkbenchActions
     {
         if (tracker.TryCollect<WorkbenchFrames>(FramesSlot, out var frames) && frames is not null)
         {
-            state.Frames = frames;
+            ForgetGradesOfAnotherCapture(frames.Folder);
+            state.Frames = WithGrades(frames, state.LightGrades);
             state.NeedsRedraw = true;
+            // The Lights were on show before the inventory came in (or came in again after a reassignment): grading starts now.
+            if (state.SelectedFrames == "Lights")
+            {
+                StartGrading();
+            }
         }
     }
 
@@ -343,7 +475,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The words that ask before a workflow replaces the person's changes to the steps.</summary>
     public static string SwitchWords(int changes)
-        => $"Your {(changes == 1 ? "1 change" : $"{changes} changes")} to the steps {(changes == 1 ? "is" : "are")} replaced; results already made are kept.";
+        => $"Your {(changes == 1 ? "1 change" : $"{changes} changes")} to the steps {(changes == 1 ? "is" : "are")} replaced; results that are up to date are kept.";
 
     /// <summary>
     /// Switches the workflow of the project. Asks first (<see cref="WorkbenchState.PendingSwitch"/>) only when the steps were changed by
@@ -390,7 +522,7 @@ public sealed partial class WorkbenchActions
         var capture = CaptureFolderOf(view);
         if (capture is null)
         {
-            state.TreeRefusal = "This project was not made from a capture folder, so there are no frames to fit a workflow to.";
+            state.TreeRefusal = "This project has no capture folder, so there are no frames to fit a workflow to.";
             state.NeedsRedraw = true;
             return;
         }
@@ -421,11 +553,20 @@ public sealed partial class WorkbenchActions
             onFinally: () => state.NeedsRedraw = true);
     }
 
-    /// <summary>Opens or closes the log under the status strip.</summary>
-    public void ToggleLog()
+    /// <summary>Where the person's choice of log level is kept; the host sets it (<see cref="WorkbenchLogLevelSettings"/>), a test leaves it null.</summary>
+    public Action<TianWen.Lib.Imaging.Workbench.StepLogLevel>? LogLevelChosen { get; set; }
+
+    /// <summary>Chooses how much the log shows. It reads the lines the run kept at every level, so it works on a run that ended too.</summary>
+    public void SetLogLevel(TianWen.Lib.Imaging.Workbench.StepLogLevel level)
     {
-        state.LogOpen = !state.LogOpen;
+        if (state.LogLevel == level)
+        {
+            return;
+        }
+
+        state.LogLevel = level;
         state.NeedsRedraw = true;
+        LogLevelChosen?.Invoke(level);
     }
 
     /// <summary>The selected step's title for the toolbar's button; null where no step is selected.</summary>
@@ -433,15 +574,6 @@ public sealed partial class WorkbenchActions
         => state.SelectedFrames is null && TrySelected(out _, out var image, out var index)
             ? ItemFor(StepAnswer(image.Steps[index])).Title
             : null;
-
-    /// <summary>
-    /// True when the canvas has nothing to draw for the picture chosen: Output or Before and after for a step that has made no output. The
-    /// screen then says so in words (<see cref="EmptyStateWords"/>) and offers the step's ▶.
-    /// </summary>
-    public bool ShowsEmptyState
-        => state.SelectedFrames is null && SelectedStepTitle is not null
-            && state.ChosenView is WorkbenchViewKind.Result or WorkbenchViewKind.Comparison
-            && ViewOffer().ResultFile is null;
 
     /// <summary>What running the selected step will do and what is kept, in words: "Runs Remove stars, then Denoise. Steps 1 to 5 are kept."</summary>
     public string EmptyStateWords()
@@ -507,6 +639,34 @@ public sealed partial class WorkbenchActions
             var input = index > 0 ? ItemFor(StepAnswer(image.Steps[index - 1])).Title : null;
             return (item.Title, item.Changed, input);
         }
+    }
+
+    /// <summary>
+    /// The run's elapsed time, and while it runs a remaining time only where it is measured from the running phase's own rate:
+    /// "1 min 12 s" or "1 min 12 s, about 2 min left". Empty before any run.
+    /// </summary>
+    public string RunTiming()
+    {
+        var job = _jobs.State;
+        var elapsed = job.Elapsed(_jobs.Time);
+        if (elapsed <= TimeSpan.Zero)
+        {
+            return string.Empty;
+        }
+
+        return job.Remaining(_jobs.Time) is { } left ? $"{Duration(elapsed)}, about {Duration(left)} left" : Duration(elapsed);
+    }
+
+    /// <summary>A span as a person says it: "41 s", "1 min 12 s", "2 h 5 min"; never finer than a second.</summary>
+    public static string Duration(TimeSpan span)
+    {
+        var seconds = (long)Math.Round(Math.Max(span.TotalSeconds, 0));
+        return seconds switch
+        {
+            < 60 => $"{seconds} s",
+            < 3600 => seconds % 60 == 0 ? $"{seconds / 60} min" : $"{seconds / 60} min {seconds % 60} s",
+            _ => seconds % 3600 / 60 == 0 ? $"{seconds / 3600} h" : $"{seconds / 3600} h {seconds % 3600 / 60} min",
+        };
     }
 
     /// <summary>The last run and where it is, for the status strip: its words, the fraction where the operation reports one, and the outcome.</summary>
