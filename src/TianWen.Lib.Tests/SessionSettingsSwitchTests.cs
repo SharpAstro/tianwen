@@ -25,12 +25,12 @@ public class SessionSettingsSwitchTests
 
     private static readonly string[] SwitchLabels = ["Unpark Mount", "Refocus on New", "Save Intermed."];
 
-    private static SessionTab<RgbaImage> Render(RgbaImageRenderer renderer, SessionConfiguration config, bool running)
+    private static SessionTab<RgbaImage> Render(RgbaImageRenderer renderer, SessionConfiguration config, bool running, float dpi = 1f)
     {
         var tab = new SessionTab<RgbaImage>(renderer);
         tab.State.Configuration = config;
         tab.State.IsSessionRunning = running;
-        tab.DpiScale = 1f;
+        tab.DpiScale = dpi;
         tab.Render(new GuiAppState(), new PlannerState(), new RectF32(0, 0, Width, Height));
         return tab;
     }
@@ -75,6 +75,22 @@ public class SessionSettingsSwitchTests
 
         Value(tab.State.Configuration, label).ShouldBe(!before);
         tab.State.IsDirty.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void TheSwitchIsARegularTrackAtEveryScaleAndItsPressFlips(float dpi)
+    {
+        using var renderer = new RgbaImageRenderer(Width, Height);
+        var tab = Render(renderer, SessionTabState.DefaultConfiguration with { UnparkMount = false }, running: false, dpi);
+
+        var sw = Region(tab, "Toggle:Unpark Mount");
+        sw.Width.ShouldBe(40f * dpi, 1f, "a Regular track is 40 design units wide");
+        sw.Height.ShouldBe(22f * dpi, 1f, "and 22 high");
+        var (x, y) = Centre(sw);
+        UiRouting.RoutePress(tab, x, y);
+        tab.State.Configuration.UnparkMount.ShouldBeTrue();
     }
 
     [Theory]
