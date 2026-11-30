@@ -381,6 +381,25 @@ internal sealed class TestDalCameraDriver(FakeDevice device, IServiceProvider sp
         return base.DoDisconnectDeviceAsync(connectionId, cancellationToken);
     }
 
+    /// <summary>
+    /// Closes the camera as a caller of the protected SDK gate would, from a flow of its own and not through the stream's stop
+    /// (#2574): shuts the gate and waits for the calls inside, closes only if that drained, and ends the close shut, as a
+    /// disconnect does. Returns whether it closed. A test seam, not a close path: the driver's own disconnect would close the
+    /// handle a second time, so a test that uses this does not disconnect the camera afterwards.
+    /// </summary>
+    public async ValueTask<bool> CloseFromAnotherFlowAsync()
+    {
+        var drained = await CloseSdkGateAsync("a test's close");
+        try
+        {
+            return drained && _deviceInfo.Close();
+        }
+        finally
+        {
+            EndSdkClose(reopen: false);
+        }
+    }
+
     /// <summary>The gain range the camera had read when the vendor's SDK step ran: unread, if that step came first.</summary>
     public short? GainMaxAtSdkInit { get; private set; }
 
@@ -576,6 +595,67 @@ internal sealed class FakeCmosState(string serial)
         }
     }
 
+    private int _generation;
+    private int _inside;
+    private int _closedUnderACall;
+    private int _resetWhileStreaming;
+    private int _callsOnAStaleHandle;
+
+    /// <summary>
+    /// Which handle is current: a close and a reset each end one and begin the next. The iterator stamps the generation on every
+    /// camera it yields, so a camera copy that outlives its handle is told from one opened since.
+    /// </summary>
+    public int Generation => Volatile.Read(ref _generation);
+
+    /// <summary>
+    /// A <c>Close()</c> or <c>ResetDevice()</c> that ran while a call was inside the fake: on hardware the handle is freed under
+    /// a call that is using it, the access violation of #1758 and #2574.
+    /// </summary>
+    public int ClosedOrResetUnderACall => Volatile.Read(ref _closedUnderACall);
+
+    /// <summary>A <c>ResetDevice()</c> that ran while the body's video stream was still running: the stream was never stopped first.</summary>
+    public bool ResetWhileStreaming => Volatile.Read(ref _resetWhileStreaming) > 0;
+
+    /// <summary>
+    /// Calls made on a handle that had been closed or reset since it was opened. <see cref="CallsWhileClosed"/> only sees a
+    /// closed camera nothing has opened since; this also sees a copy of the camera that outlived its reset.
+    /// </summary>
+    public int CallsOnAStaleHandle => Volatile.Read(ref _callsOnAStaleHandle);
+
+    /// <summary>Calls inside the fake right now.</summary>
+    public int CallsInside => Volatile.Read(ref _inside);
+
+    /// <summary>One call enters the fake; the scope ends it. A call on a stale handle is counted as it enters.</summary>
+    public CallScope EnterCall(int generation)
+    {
+        if (generation != Generation)
+        {
+            Interlocked.Increment(ref _callsOnAStaleHandle);
+        }
+        Interlocked.Increment(ref _inside);
+        return new CallScope(this);
+    }
+
+    /// <summary>A close or a reset begins: it must find no call inside.</summary>
+    public void Closing(bool reset)
+    {
+        if (Volatile.Read(ref _inside) > 0)
+        {
+            Interlocked.Increment(ref _closedUnderACall);
+        }
+        if (reset && Streaming)
+        {
+            Interlocked.Increment(ref _resetWhileStreaming);
+        }
+    }
+
+    private void EndCall() => Interlocked.Decrement(ref _inside);
+
+    internal readonly struct CallScope(FakeCmosState state) : IDisposable
+    {
+        public void Dispose() => state.EndCall();
+    }
+
     /// <summary>What a stall needs before the body sends frames again.</summary>
     public enum Cure { Restart, Reopen, Reset, Never }
 
@@ -640,7 +720,11 @@ internal sealed class FakeCmosState(string serial)
         }
     }
 
-    public void Closed() => Interlocked.Increment(ref _closes);
+    public void Closed()
+    {
+        Interlocked.Increment(ref _closes);
+        Interlocked.Increment(ref _generation);
+    }
 
     /// <summary>A body that opens at its defaults, as a camera whose SDK configures it on open: a reopen forgets the stream's settings.</summary>
     public bool ForgetSettingsOnOpen { get; set; }
@@ -756,6 +840,7 @@ internal sealed class FakeCmosState(string serial)
 
     public void PowerCycle()
     {
+        Interlocked.Increment(ref _generation);
         ResetCount++;
         Present = false;
         EnumerationsLeft = EnumerationsUntilBackAfterReset;
@@ -859,14 +944,19 @@ internal sealed class FakeCmosIterator(FakeCmosState state) : INativeDeviceItera
     {
         if (state.Enumerate())
         {
-            yield return new FakeCmosCamera(state);
+            yield return new FakeCmosCamera(state, state.Generation);
         }
     }
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterface
+/// <summary>
+/// One handle on the scripted camera. <paramref name="generation"/> is the handle's life as the iterator found it: a close or a
+/// reset ends it, and any call this copy makes after that is counted (<see cref="FakeCmosState.CallsOnAStaleHandle"/>).
+/// Every call is counted in as it enters and out as it leaves, so a close or reset that runs meanwhile is seen.
+/// </summary>
+internal readonly struct FakeCmosCamera(FakeCmosState state, int generation) : ICMOSNativeInterface
 {
     private static readonly IReadOnlyList<int> Bins = [1, 2, 0];
 
@@ -890,6 +980,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public bool Close()
     {
+        state.Closing(reset: false);
         if (state.Streaming)
         {
             state.ClosedWhileStreaming = true;
@@ -908,6 +999,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
             return CMOSErrorCode.GeneralError;
         }
 
+        state.Closing(reset: true);
         state.PowerCycle();
         state.Undo(FakeCmosState.Cure.Reset);
         return CMOSErrorCode.Success;
@@ -922,6 +1014,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public bool TrySetReadoutMode(int mode)
     {
+        using var call = state.EnterCall(generation);
         if (mode < 0 || mode >= state.ReadoutModes.Count)
         {
             return false;
@@ -941,6 +1034,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public bool TryGetControlRange(CMOSControlType ctrlType, out int min, out int max)
     {
+        using var call = state.EnterCall(generation);
         (min, max) = ctrlType switch
         {
             CMOSControlType.Exposure => (1, int.MaxValue),
@@ -956,6 +1050,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode GetControlValue(CMOSControlType controlType, out int value, out bool isAuto)
     {
+        using var call = state.EnterCall(generation);
         state.NoteCall();
         state.NoteUse();
         state.OnGetControl?.Invoke(controlType);
@@ -965,6 +1060,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode SetControlValue(CMOSControlType controlType, int value, bool isAuto = false)
     {
+        using var call = state.EnterCall(generation);
         state.NoteUse();
         state.OnSetControl?.Invoke(controlType);
         state.Controls[controlType] = value;
@@ -976,6 +1072,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode StartLightExposure()
     {
+        using var call = state.EnterCall(generation);
         state.StartCount++;
         if (state.LoseNext > 0)
         {
@@ -999,6 +1096,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode StopExposure()
     {
+        using var call = state.EnterCall(generation);
         state.StopCount++;
         state.Current = FakeCmosState.Frame.None;
         return CMOSErrorCode.Success;
@@ -1006,6 +1104,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode GetExposureStatus(out ExposureStatus exposureStatus)
     {
+        using var call = state.EnterCall(generation);
         exposureStatus = state.Current switch
         {
             FakeCmosState.Frame.Lost => ExposureStatus.Working,
@@ -1018,12 +1117,14 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode GetStartPosition(out int startX, out int startY)
     {
+        using var call = state.EnterCall(generation);
         (startX, startY) = (state.StartX, state.StartY);
         return CMOSErrorCode.Success;
     }
 
     public CMOSErrorCode SetStartPosition(int startX, int startY)
     {
+        using var call = state.EnterCall(generation);
         (state.StartX, state.StartY) = (startX, startY);
         if (state.Streaming)
         {
@@ -1034,6 +1135,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode GetROIFormat(out int width, out int height, out int bin, out PixelDataFormat pixelDataFormat)
     {
+        using var call = state.EnterCall(generation);
         (width, height, bin, pixelDataFormat) = (state.Width, state.Height, state.Bin, state.Format);
         if (state.FailNextGetRoi)
         {
@@ -1045,6 +1147,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode SetROIFormat(int width, int height, int bin, PixelDataFormat pixelDataFormat)
     {
+        using var call = state.EnterCall(generation);
         state.NoteUse();
         if (state.Streaming)
         {
@@ -1067,6 +1170,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode StartVideoCapture()
     {
+        using var call = state.EnterCall(generation);
         state.Undo(FakeCmosState.Cure.Restart);
         state.StartedStreaming();
         return CMOSErrorCode.Success;
@@ -1074,6 +1178,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode StopVideoCapture()
     {
+        using var call = state.EnterCall(generation);
         state.OnStopVideo?.Invoke();
         state.StoppedStreaming();
         return CMOSErrorCode.Success;
@@ -1081,6 +1186,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode GetVideoData(IntPtr buffer, int bufferSize, int waitMs)
     {
+        using var call = state.EnterCall(generation);
         if (!state.Streaming)
         {
             return CMOSErrorCode.InvalidSequence;
@@ -1150,6 +1256,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state) : ICMOSNativeInterf
 
     public CMOSErrorCode GetDataAfterExposure(IntPtr buffer, int bufferSize)
     {
+        using var call = state.EnterCall(generation);
         if (state.Pixels is { } pixels)
         {
             Marshal.Copy(pixels, 0, buffer, Math.Min(pixels.Length, bufferSize));
