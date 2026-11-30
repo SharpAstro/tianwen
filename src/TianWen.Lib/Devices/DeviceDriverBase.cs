@@ -11,7 +11,49 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
     where TDeviceInfo : struct
 {
     protected readonly TDevice _device = device;
-    protected TDeviceInfo _deviceInfo;
+
+    /// <summary>
+    /// The device info as one open of the device: the struct a connect or a reopen found, held in a heap cell that is
+    /// replaced whole, never written in place (#1598).
+    /// </summary>
+    /// <remarks>
+    /// The value field is mutable on purpose: the vendor structs write their own state in place (QHYCCD's
+    /// <c>QHYCCD_CAMERA_INFO</c> its handle at <c>Open</c> and <c>Close</c>, Player One's <c>POACameraProperties</c> its
+    /// <c>_readDirectly</c> and <c>_exposureStartTicks</c> at an exposure start), and those writes land on the published cell.
+    /// What is never written in place is the cell's own value being REPLACED: a recovery builds a new cell and swaps it in
+    /// with one reference write (<see cref="PublishDeviceInfo"/>), so a reader holding the cell sees one whole open.
+    /// Internal rather than private so a test can hold the cell a reader had before a recovery.
+    /// </remarks>
+    internal sealed class DeviceInfoCell(TDeviceInfo value)
+    {
+        public TDeviceInfo Value = value;
+    }
+
+    private DeviceInfoCell _deviceInfoCell = new(default);
+
+    /// <summary>The cell the driver publishes now; a reader that holds it keeps one whole open whatever is published after.</summary>
+    internal DeviceInfoCell PublishedDeviceInfoCell => Volatile.Read(ref _deviceInfoCell);
+
+    /// <summary>
+    /// The device info of the open the driver publishes now, as a reference into the published cell. The name stays
+    /// <c>_deviceInfo</c> so every call site, and the rule that every SDK call through it goes inside
+    /// <c>EnterSdk()</c>, read as they did when this was a field.
+    /// </summary>
+    /// <remarks>
+    /// <para>Ref, never <c>ref readonly</c> and never a copy: the QHY and Player One structs mutate themselves, and a copy
+    /// or a readonly ref would drop those writes silently.</para>
+    /// <para>Never assigned through: <c>_deviceInfo = x</c> compiles and writes the struct into the published cell in
+    /// place, which is the torn publication this exists to prevent. Publish with <see cref="PublishDeviceInfo"/>. A method
+    /// that needs several reads to agree takes <c>ref var info = ref _deviceInfo;</c> once, so a publish between two
+    /// reads cannot hand it two opens.</para>
+    /// </remarks>
+    protected ref TDeviceInfo _deviceInfo => ref Volatile.Read(ref _deviceInfoCell).Value;
+
+    /// <summary>
+    /// Publishes <paramref name="deviceInfo"/> as a new cell by one reference write: the one way the device info found by
+    /// a connect, a reopen or a reset replaces the last open's.
+    /// </summary>
+    protected void PublishDeviceInfo(in TDeviceInfo deviceInfo) => Volatile.Write(ref _deviceInfoCell, new DeviceInfoCell(deviceInfo));
 
     public virtual string Name => _device.DisplayName;
 
@@ -79,7 +121,9 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
             int connectionId;
             try
             {
-                (connectSuccess, connectionId, _deviceInfo) = await DoConnectDeviceAsync(cancellationToken);
+                TDeviceInfo connectedInfo;
+                (connectSuccess, connectionId, connectedInfo) = await DoConnectDeviceAsync(cancellationToken);
+                PublishDeviceInfo(connectedInfo);
             }
             catch
             {

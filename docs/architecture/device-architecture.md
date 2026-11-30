@@ -550,6 +550,24 @@ handle never initialised. A refusal leaves the driver in Error with the handle o
 nothing is set on it meanwhile (the video stream's clean-up runs inside `EnterSdk()` and skips what the shut SDK gate refuses; it does not key on the public Error state, which a failed single-exposure start also leaves on an open camera). Pinned by
 `DALCameraRecoveryTests` and `DALCameraVideoTests`.
 
+The device info that handle was found with is published whole (#1598): `DeviceDriverBase` keeps it in a heap cell, and a
+connect, a reopen or a reset replaces it by one reference write of a new cell (`PublishDeviceInfo`), never by assigning the
+struct in place, so a poller on another thread reads one whole open and never a struct torn between two. `_deviceInfo` is a
+protected **ref** property into the published cell (never `ref readonly`, never a copy), because the QHY and Player One
+structs mutate themselves (`_handle` at open and close, `_readDirectly` and `_exposureStartTicks` at an exposure start) and a
+copy would drop those writes silently. For the same reason `_deviceInfo = x` compiles and writes in place, which is the bug:
+publish instead. A method that needs several reads to agree takes `ref var info = ref _deviceInfo;` once. Pinned by
+`DALCameraRecoveryPublicationTests` (a stream reopen, a stream reset and the lost-exposure reset, read from another thread at
+each point inside the recovery).
+
+The DAL camera's settings are published the same way (#1598): `_settingsHolder` is a reference to a private immutable holder of
+`CameraSettings`, read through one `Settings` accessor (`Volatile.Read`; a method that reads more than one field takes one
+snapshot first) and replaced by a compare-and-swap in the setters (`UpdateSettings`, the new holder built before the exchange,
+no lock) or by one publish on a connect or a readout-mode change. `ReadSensorGeometry` returns the full-frame bin-1 settings
+instead of publishing them, and a recovery (`InitCamera(publishSettings: false)`) never publishes them, so a reader during a
+reopen or a reset sees the settings the camera had, never the power-on defaults, and a setter that lands during the recovery is
+kept (`HighSpeedMode` is restored from the settings published at that point). Pinned by `DALCameraRecoveryPublicationTests`.
+
 ### A camera's readout mode decides its geometry
 
 Some bodies read out in more than one mode, by the vendor's own names (`ICameraDriver.ReadoutModes`; TianWen.DAL 4.1's
