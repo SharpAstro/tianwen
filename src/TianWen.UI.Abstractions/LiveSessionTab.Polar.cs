@@ -170,12 +170,12 @@ namespace TianWen.UI.Abstractions
             var (canStart, _) = EvaluatePolarPreconditions(state);
             var cfg = state.PolarSetupConfig;
             var toggleActiveBg = GuiTheme.PrimaryButtonBg;
-            var toggleInactiveBg = GuiTheme.NeutralButtonBg;
 
             Layout.Node ConfigRow(string label, string valueText, string minusAction, Action onMinus, string plusAction, Action onPlus)
             {
                 var btnBg = GuiTheme.NeutralButtonBg;
-                var style = new FormRowLayout.StepperStyle(btnBg, BodyText, btnBg, DimText, BaseFontSize * 0.78f, 34f);
+                var style = new FormRowLayout.StepperStyle(btnBg, BodyText, btnBg, DimText, BaseFontSize * 0.78f, 34f,
+                    ButtonEdge: GuiTheme.Palette.SeparatorStrong, ButtonRadius: 6f);
                 var stepper = FormRowLayout.StepperControl(style,
                     "-", minusAction, _ => onMinus(),
                     "+", plusAction, _ => onPlus(),
@@ -193,6 +193,15 @@ namespace TianWen.UI.Abstractions
                             .WStar(0.58f).HStar().Bg(bg).BgHover(GuiTheme.Hover(bg))
                             .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); }))
                     .RowH(BaseRowHeight);
+
+            // A true/false preference is a label at the left and a Regular switch at the right edge; only the switch
+            // flips it, never its row or label (DSN-1 v4).
+            Layout.Node SwitchRow(string label, bool on, string action, Action<bool> onToggle) =>
+                Layout.Builder.HStack(
+                        Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
+                        Layout.Builder.Switch(on, onToggle, GuiTheme.Theme, Layout.SwitchSize.Regular,
+                            hit: new HitResult.ButtonHit(action)))
+                    .CrossCenter();
 
             var onDoneLabel = cfg.OnDone switch
             {
@@ -233,14 +242,14 @@ namespace TianWen.UI.Abstractions
                     state.PolarSetupConfig = state.PolarSetupConfig with { OnDone = next };
                     state.NeedsRedraw = true;
                 }),
-                ChoiceRow("Save frames", cfg.SaveFrames ? "On" : "Off", cfg.SaveFrames ? toggleActiveBg : toggleInactiveBg, "PolarSetupSaveFrames", () =>
+                SwitchRow("Save frames", cfg.SaveFrames, "PolarSetupSaveFrames", on =>
                 {
-                    state.PolarSetupConfig = state.PolarSetupConfig with { SaveFrames = !state.PolarSetupConfig.SaveFrames };
+                    state.PolarSetupConfig = state.PolarSetupConfig with { SaveFrames = on };
                     state.NeedsRedraw = true;
                 }),
-                ChoiceRow("Incremental", cfg.UseIncrementalSolver ? "On" : "Off", cfg.UseIncrementalSolver ? toggleActiveBg : toggleInactiveBg, "PolarSetupUseIncremental", () =>
+                SwitchRow("Incremental", cfg.UseIncrementalSolver, "PolarSetupUseIncremental", on =>
                 {
-                    state.PolarSetupConfig = state.PolarSetupConfig with { UseIncrementalSolver = !state.PolarSetupConfig.UseIncrementalSolver };
+                    state.PolarSetupConfig = state.PolarSetupConfig with { UseIncrementalSolver = on };
                     state.NeedsRedraw = true;
                 }));
 
