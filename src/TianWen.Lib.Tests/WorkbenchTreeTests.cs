@@ -402,14 +402,12 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("a segment with nothing to show says why on hover");
 
-        // Canvas: the caption top-left, and the empty state's Run is the accent too.
-        texts.ShouldContain(t => t.Text == "Output of Deblur stars" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
-        var play = texts.Where(t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).Last().Bounds;
-        play.Y.ShouldBeGreaterThan(canvas.Y);
-        Same(FillBesideLabel(e2e, play), palette.ContentBg).ShouldBeFalse("the empty state's Run is the accent button");
+        // Canvas: a step with no image shows its Log, headed top-left; there is no second Run in it.
+        texts.ShouldContain(t => t.Text == "Log of Deblur stars" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
+        texts.Count(t => t.Text == "▶ Run to “Deblur stars”").ShouldBe(1, "only the toolbar offers the run");
 
         // Bottom: the run bar inside the canvas column, then the full-width strip with the pixel readout and where the results are kept.
-        var log = Text("Log ⌄");
+        var log = Text("Log of Deblur stars");
         log.X.ShouldBeGreaterThanOrEqualTo(canvas.X, "the run bar is inside the canvas column");
         var kept = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal)).Bounds;
         kept.Y.ShouldBeGreaterThan(log.Y, "the strip is under the run bar");

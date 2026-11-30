@@ -412,8 +412,7 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         var panel = Normalise(e2e.ScreenText());
         panel.ShouldContain("Step 2, Remove hot pixels: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
-        e2e.ClickText("Log ⌄");
-        Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the log behind the disclosure");
+        Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the Log view a step with no image shows");
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");
         e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse("no start is offered while one runs (the toolbar dims its Run)");
         e2e.Actions.Jobs.TryStart(folder, "m", through: null).ShouldBeFalse();
@@ -444,11 +443,13 @@ public sealed class WorkbenchE2ETests : IDisposable
         await SelectAsync(e2e, 1, ct);
 
         e2e.Click(e2e.Region("View:Result"));
-        e2e.State.ChosenView.ShouldBe(WorkbenchViewKind.Result, "a press on the choice chooses it");
+        // The step has a result, so Output is already what the canvas shows: a press on it chooses nothing new.
+        e2e.State.ChosenView.ShouldBeNull("no view is chosen until the person picks another than the one shown");
         await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "step 2's result to open", ct);
         e2e.Viewer.Split.IsOn.ShouldBeFalse();
 
         e2e.Click(e2e.Region("View:Comparison"));
+        e2e.State.ChosenView.ShouldBe(WorkbenchViewKind.Comparison, "a press on another view chooses it");
         await e2e.PumpUntilAsync(() => e2e.Viewer.Split.IsOn && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the comparison", ct);
         e2e.Viewer.Split.Mode.ShouldBe(SplitCompare.BeforePixels, "the input's pixels were retained, so the split compares pixels");
         e2e.Viewer.Retentions.ShouldBe(1);
@@ -501,14 +502,15 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Texts().ShouldContain(t => t.Text == "Output", "the output is always chosen, and says so on the canvas when there is none");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after", "the three views are always offered");
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("step 2 is not made yet: the segment says why on hover");
-        e2e.Texts().ShouldContain(t => t.Text == "Add pedestal has no output yet", "the canvas says so");
-        Normalise(e2e.PanelText()).ShouldNotContain("has not been made yet", Case.Sensitive, "said once, on the canvas");
+        e2e.Texts().ShouldContain(t => t.Text == "Log of Add pedestal", "a step with no image shows its Log");
+        e2e.Texts().ShouldNotContain(t => t.Text == "Add pedestal has no output yet", "the empty card is gone");
+        e2e.RegionOfLabel("Output").Tooltip.ShouldNotBeNullOrEmpty("the Output segment says why it is dimmed");
 
         // The unknown operation is refused: nothing was made, and the words say so.
         var (refusedFolder, _) = await ProjectAsync("nofile2");
         await e2e.OpenProjectAsync(refusedFolder, ct);
         await SelectAsync(e2e, 3, ct);
-        e2e.Texts().ShouldContain(t => t.Text == "ghost has no output yet", "the canvas says so for the refused step");
+        e2e.Texts().ShouldContain(t => t.Text == "Log of ghost", "the refused step shows its Log");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after");
     }
 
