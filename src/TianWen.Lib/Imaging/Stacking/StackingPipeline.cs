@@ -650,6 +650,9 @@ public sealed class StackingPipeline(
         HostSnapshotTracker hostTracker,
         CancellationToken ct)
     {
+        // The stated memory budget (never part of a step's key: the pixels are the same) is in scope for this group's
+        // planning and its strategy run, which read it through MemoryBudget.Current.
+        using var memoryBudgetScope = MemoryBudget.Scope(new MemoryBudget(options.MemoryBudgetBytes));
         // slug carries any pier-side / future sub-group suffix on top of
         // key.Slug() -- it's the canonical name for filenames + logs in this
         // method. Tied to a single group, so we capture it once up top.

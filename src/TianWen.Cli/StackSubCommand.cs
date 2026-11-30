@@ -307,6 +307,17 @@ internal sealed class StackSubCommand(
         {
             Description = "Choose an unstated integration strategy by the frames alone, against a fixed nominal computer (32 GB of memory, 1 TB of SSD), and refuse in words where this computer cannot fit the one chosen. By default the strategy is chosen against this computer's free memory and disk. With this flag the masters follow from the frames and the options alone, which is what a workbench step runs with.",
         };
+        var memoryBudgetOpt = new Option<string?>("--memory-budget")
+        {
+            Description = "RAM the stacker plans its strips and frame cache to, in bytes or with a unit (512MiB, 8GiB). A plan the stacker keeps to, not a cap on the process: it is not enforced, and the masters are the same bytes with or without it. By default the plan follows what this computer reports free.",
+        };
+        memoryBudgetOpt.Validators.Add(r =>
+        {
+            if (r.GetValueOrDefault<string?>() is { } text && !MemoryBudget.TryParse(text, out _))
+            {
+                r.AddError($"--memory-budget '{text}' is not a size: give bytes or a number with KiB, MiB, GiB or TiB, more than 0.");
+            }
+        });
         var enhanceOpt = new Option<bool>("--enhance")
         {
             Description = "Run the canonical AI sharpen pipeline (gradient correction + remove stars + sharpen stars + deconvolve + denoise + recombine) against each master after integration. Writes master_*_sharpened.fits and (when autocrop is active) master_*_sharpened_autocrop.fits alongside the raw masters; the linear masters are never overwritten. Each step needs an installed backend (RC-Astro, or model weights the resolver finds); one that has none fails naming the paths it searched.",
@@ -373,7 +384,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt, verboseOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -621,6 +632,8 @@ internal sealed class StackSubCommand(
                 ClearNightReferences = !parseResult.GetValue(noClearNightReferencesOpt),
                 // The strategy is chosen against this computer, unless the line says the nominal one (a step's line does).
                 NominalProbe = parseResult.GetValue(nominalHostOpt),
+                // The RAM the plan is made against; stated, it never changes a pixel.
+                MemoryBudgetBytes = MemoryBudget.TryParse(parseResult.GetValue(memoryBudgetOpt), out var memoryBudgetBytes) ? memoryBudgetBytes : null,
             };
 
             if (OptionsSink is { } optionsSink)

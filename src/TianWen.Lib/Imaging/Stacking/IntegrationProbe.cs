@@ -160,9 +160,9 @@ public sealed record IntegrationProbe(
         bool emitRejectionMap = true,
         bool liveStacking = false)
     {
-        var info = GC.GetGCMemoryInfo();
-        var physicalRam = info.TotalAvailableMemoryBytes;
-        var currentlyFree = Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes);
+        var budget = MemoryBudget.Current;
+        var physicalRam = budget.TotalBytes;
+        var currentlyFree = budget.FreeBytes;
         var root = Path.GetPathRoot(Path.GetFullPath(stagingDir));
         var freeDisk = string.IsNullOrEmpty(root)
             ? 0L

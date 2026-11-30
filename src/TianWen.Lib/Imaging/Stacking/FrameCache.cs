@@ -147,9 +147,9 @@ internal sealed class FrameCache
         }
         else
         {
-            var info = GC.GetGCMemoryInfo();
-            currentlyFree = Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes);
-            totalForScaling = info.TotalAvailableMemoryBytes;
+            var budget = MemoryBudget.Current;
+            currentlyFree = budget.FreeBytes;
+            totalForScaling = budget.TotalBytes;
         }
         var fraction = budgetFraction ?? ScaledBudgetFraction(totalForScaling);
         if (fraction <= 0.0 || fraction > 1.0) throw new ArgumentOutOfRangeException(nameof(budgetFraction));
