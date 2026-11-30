@@ -75,10 +75,11 @@
 
          No browser says whether its compiler is on, so Planner.razor judges by the catalog load it does anyway, on the AOT
          build the deploy serves: against what this computer should take, which tianwenReferenceSortMs measures once, after
-         the load, as a sort of 4096 numbers (the median of three batches of four). The load is timed from when the data files are
-         downloaded, so a slow link does not read as a slow browser. The sort is a builtin the browser was itself compiled with, so it runs at the
-         same speed with the WebAssembly compiler on or off (0.3 to 0.5 ms in Edge and Chromium on the development machine,
-         both ways); nothing else runs to find out, and nothing loops. Three times the expected load or more is slow, and
+         the load, as one sort of 4096 numbers (a stalled reading is taken again). The load is timed from when the data
+         files are downloaded, so a slow link does not read as a slow browser. The sort is a builtin the browser was itself
+         compiled with, so it runs at the same speed with the WebAssembly compiler on or off (0.2 to 0.5 ms in Edge and
+         Chromium on the development machine, compiled, interpreting, and with JavaScript off its JIT too); nothing else runs
+         to find out, and nothing loops. Three times the expected load or more is slow, and
          then tianwenShowSlowBrowserNotice(seconds, times) shows the notice in Edge, whose setting it names; another browser
          is not told something it cannot act on. A browser with no WebAssembly at all cannot start .NET, so that case is
          told from here, by asking whether WebAssembly exists. A dismissed notice stays dismissed in that browser. It is a
@@ -106,25 +107,22 @@
                 try { localStorage.setItem(KEY, "dismissed"); } catch (e) { /* storage blocked: it comes back next visit */ }
             });
 
-            // This computer's own speed, for Planner.razor to set the catalog load against (see above): the median of three
-            // batches of four sorts, each batch timed as a whole, so the clock's 0.1 ms step is under 10% of a batch and
-            // one stall (a garbage collection, another tab) moves one batch and not the answer. About 4 ms in all (a single
-            // sort was under 1 ms but one quantised sample). Returns milliseconds per sort.
+            // This computer's own speed, for Planner.razor to set the catalog load against (see above). One sort, 0.2 to 0.5 ms,
+            // within the owner's word for it (a reliable measure under a millisecond). A reading of 1 ms or more is taken
+            // again, up to three, and the least counts: a stall (a garbage collection, another tab) only ever lengthens a
+            // reading, and a lengthened one would make the load look as expected. The clock's 0.1 ms step is a quarter of
+            // a reading at most, well inside the threefold line. Returns milliseconds.
             window.tianwenReferenceSortMs = function () {
-                var SORTS = 4, BATCHES = 3;
                 var source = new Float64Array(crypto.getRandomValues(new Uint32Array(4096)));
                 var work = new Float64Array(source.length);
-                var perSort = [];
-                for (var b = 0; b < BATCHES; b++) {
+                var least = Infinity;
+                for (var i = 0; i < 3 && least >= 1; i++) {
                     var t0 = performance.now();
-                    for (var i = 0; i < SORTS; i++) {
-                        work.set(source);
-                        work.sort();
-                    }
-                    perSort.push((performance.now() - t0) / SORTS);
+                    work.set(source);
+                    work.sort();
+                    least = Math.min(least, performance.now() - t0);
                 }
-                perSort.sort(function (x, y) { return x - y; });
-                return perSort[BATCHES >> 1];
+                return least;
             };
 
             // Planner.razor's call after a slow load: how long the catalog took, and how many times what this computer
