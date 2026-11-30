@@ -40,6 +40,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// <summary>The hit of the image choice's box; its menu hangs under where the frame arranged it.</summary>
     internal const string ImageChoiceHit = "Image:Choose";
     private int _jobLinesDrawn;
+    private StepLogLevel _jobLevelDrawn;
+    private int _jobScrollFrames;
 
     /// <param name="renderer">The surface the screen and the viewer draw on.</param>
     /// <param name="viewer">The viewer embedded in the canvas; it takes this widget's window context.</param>

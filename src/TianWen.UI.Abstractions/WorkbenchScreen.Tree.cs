@@ -711,13 +711,20 @@ public sealed partial class WorkbenchScreen<TSurface>
         for (var i = first; i < lines.Count; i++)
         {
             // An item line sits under its stage's line, one step in, so the stages still read down the left edge.
-            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "    " + lines[i].Text : lines[i].Text, palette.DimText, FlowRoom.JobLines));
+            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, palette.DimText, FlowRoom.JobLines));
         }
 
-        if (lines.Count != _jobLinesDrawn)
+        if (lines.Count != _jobLinesDrawn || state.LogLevel != _jobLevelDrawn)
         {
-            // A new line scrolls the list to its end, so the newest is the one in view.
-            _jobLinesDrawn = lines.Count;
+            // A new line, or another level, scrolls the list to its end, so the newest is the one in view. The end is that of the list
+            // as it was measured last, so it is asked for on two frames: the second one has the new list's height.
+            (_jobLinesDrawn, _jobLevelDrawn) = (lines.Count, state.LogLevel);
+            _jobScrollFrames = 2;
+        }
+
+        if (_jobScrollFrames > 0)
+        {
+            _jobScrollFrames--;
             _jobScroll.ScrollToEnd();
         }
 

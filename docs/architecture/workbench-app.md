@@ -188,6 +188,29 @@ of its own, so nothing is reserved for it and nothing moves when it comes.
 
 ## Jobs and cancel
 
+### Progress in words and the two log levels (#2576)
+
+A step may tell more than a fraction. The runner hands an operation a progress object that also implements `IStepReports`
+(`StepProgress.cs`): `Detail` says where the step stands (phase in words, group, done of total, unit) and `Line` says one line
+of its log at a `StepLogLevel`. Lib owns the words (`StackProgressWords`); the strip only draws them: "Stack, 10P/Tempel 2
+(60 s): registering lights, 42 of 135", with the elapsed time beside it, and a remaining time only when the running phase's own
+measured rate gives one (at least 3 items done and 5 s spent; never a guess). A step that says only a fraction keeps "Step N,
+Title: P percent".
+
+The log keeps **every** line with its level in a persistent list (`WorkbenchJobState.Log`): Normal is one line a stage (a
+phase's start and end, with counts and time); Detailed adds one line an item (a calibration master built, a light calibrated,
+a light registered with its stars, shift and rotation or why it was left out, a strip integrated). The level is a property of
+the log and not of the run, so switching it after a run ended shows the per-frame lines the run kept. The selector (a
+Normal | Detailed segmented control) sits on the log's own header and is remembered per person
+(`WorkbenchLogLevelSettings`). A run keeps at most `WorkbenchJobs.MostLines` lines; the log says how many older ones were
+dropped. Lines come from many threads and are appended lock-free (a compare-and-swap of the immutable state). `tianwen stack`
+prints the stage lines by default and the per-frame lines with `--verbose`.
+
+The stack's **measure pass** (load, calibrate and find the stars of each light) reported nothing until it ended, so on a
+135-light folder the strip stood at the share of the phase before it ("10 percent"). It now ticks per light, as master
+building ticks per set and registration per frame (a skipped frame too). The bar's shares are masters 0-10 %, measuring
+10-30 %, registering 30-50 %, integrating 50-90 %.
+
 `WorkbenchJobs` starts `WorkbenchRunner.RunAsync` on the background tracker with a token linked to the app's, takes the
 engine's `IProgress` and log lines into one immutable `WorkbenchJobState` (running, step, title, fraction where the
 operation reports one, every line, how it ended) and says when it ended. A second start while one runs is refused, and no
