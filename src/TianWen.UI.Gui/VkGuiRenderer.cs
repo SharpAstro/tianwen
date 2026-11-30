@@ -362,6 +362,12 @@ namespace TianWen.UI.Gui
         /// <summary>The caret blink phase the last frame was painted in; see <see cref="CaretBlink"/>.</summary>
         public long PaintedCaretPhase { get; private set; }
 
+        /// <summary>
+        /// A control the last frame painted moves with the motion clock (a spinner, a sliding switch knob): the host owes
+        /// another frame while this holds (<see cref="GuiFrameInputs.Moving"/>) and none once it falls.
+        /// </summary>
+        public bool IsMoving => Ui.IsMoving;
+
         public void Resize(uint width, uint height)
         {
             _width = width;
@@ -390,6 +396,10 @@ namespace TianWen.UI.Gui
             // redraw check compares against, so a focused field costs a frame per blink, not every frame.
             var caretPhase = CaretBlink.PhaseAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
             PaintedCaretPhase = caretPhase;
+            // The motion clock, once per frame beside the caret's phase, read off the same ITimeProvider (a test turns it).
+            // Only this window moves anything yet: tianwen-fits, tianwen-edit and the web host paint no spinner or sliding
+            // knob, so none of them sets it (and none asks for a frame for it).
+            Ui.MotionMilliseconds = MotionClock.MillisecondsAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
             _equipmentTab.CaretPhase = caretPhase;
             _plannerTab.CaretPhase = caretPhase;
             _sessionTab.CaretPhase = caretPhase;

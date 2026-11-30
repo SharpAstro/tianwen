@@ -78,13 +78,30 @@ public class PlanetaryControlPanelTests
         /// <summary>Presses the control <paramref name="action"/> names the way a click arrives, through the router, where it was painted.</summary>
         public void Press(string action)
         {
-            var region = GetRegisteredRegions().Where(r => r.Result is HitResult.ButtonHit hit && hit.Action == action)
+            var region = GetRegisteredRegions().Where(r => IsControl(r.Result, action))
                 .Select(static r => (ClickableRegion?)r).SingleOrDefault().ShouldNotBeNull($"the panel offers {action}");
             var (x, y) = (region.X + region.Width / 2f, region.Y + region.Height / 2f);
-            var router = new InputRouter(Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [this] };
-            router.Handle(new InputEvent.MouseDown(x, y));
-            router.Handle(new InputEvent.MouseUp(x, y));
+            Router.Handle(new InputEvent.MouseDown(x, y));
+            Router.Handle(new InputEvent.MouseUp(x, y));
         }
+
+        /// <summary>The router every press and key goes through; one per host, so the keyboard's list outlives a press.</summary>
+        private InputRouter? _router;
+
+        private InputRouter Router => _router ??= new InputRouter(Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [this] };
+
+        /// <summary>A key through the router, as the window delivers it; whether it was taken.</summary>
+        public bool Key(InputKey key) => Router.Handle(new InputEvent.KeyDown(key, InputModifier.None));
+
+        /// <summary>The recenter segments' names, in the order they sit in the control (a segment is a ListItemHit of its list).</summary>
+        internal static readonly string[] RecenterSegments = ["RecenterOff", "RecenterRoi", "RecenterMount", "RecenterBoth"];
+
+        private static bool IsControl(HitResult result, string action) => result switch
+        {
+            HitResult.ButtonHit hit => hit.Action == action,
+            HitResult.ListItemHit { ListId: PlanetaryControlPanel.RecenterListId, Index: var i } => i >= 0 && i < RecenterSegments.Length && RecenterSegments[i] == action,
+            _ => false,
+        };
     }
 
     /// <summary>A panel, its capture and a bus that keeps every signal the panel posts, painted once at <paramref name="scale"/>.</summary>
@@ -152,6 +169,27 @@ public class PlanetaryControlPanelTests
             Host.Press(action);
             _bus.ProcessPending();
             Paint();
+        }
+
+        /// <summary>A key through the router, then the next frame; whether it was taken.</summary>
+        public bool Key(InputKey key)
+        {
+            var taken = Host.Key(key);
+            _bus.ProcessPending();
+            Paint();
+            return taken;
+        }
+
+        /// <summary>
+        /// Saves the last frame as a PNG in the folder <c>TIANWEN_WIREFRAME_PICTURES</c> names, beside the wireframe sweep's
+        /// pictures, to be looked at; nothing without it.
+        /// </summary>
+        public void SavePicture(string name)
+        {
+            if (Environment.GetEnvironmentVariable("TIANWEN_WIREFRAME_PICTURES") is not { Length: > 0 } folder) return;
+            var path = System.IO.Path.Combine(System.IO.Directory.CreateDirectory(folder).FullName, $"{name}_{_scale:0.0}.png");
+            System.IO.File.WriteAllBytes(path,
+                SharpAstro.Png.PngWriter.Encode(_renderer.Surface.Pixels, (int)_renderer.Surface.Width, (int)_renderer.Surface.Height));
         }
 
         public void Dispose() => _renderer.Dispose();
@@ -530,6 +568,74 @@ public class PlanetaryControlPanelTests
         rig.Capture.TakeChanges();
 
         rig.Press(mode);
+
+        var recenter = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        (recenter.Auto, recenter.Roi, recenter.MountJog).ShouldBe((auto, roi, mount));
+    }
+
+    // DSN-1 v4's segmented pill: the chosen mode reads in the body ink on the raised neutral pill, the rest in the dim ink.
+    [Fact]
+    public void TheChosenRecenterModeIsThePill()
+    {
+        using var rig = new Rigged(1f, capturing: false);
+        rig.Press("RecenterMount");
+        rig.SavePicture("planetary-recenter-segments");
+
+        var palette = GuiTheme.Theme.Palette;
+        var inks = rig.Host.GetCapturedLayout()
+            .Select(static arranged => arranged.Node)
+            .OfType<Layout.Node.Leaf>()
+            .Select(static leaf => leaf.Content)
+            .OfType<Layout.Content.Text>()
+            .Where(static text => text.Value is "Off" or "ROI" or "Mount" or "Both")
+            .ToDictionary(static text => text.Value, static text => text.Color);
+
+        inks["Mount"].ShouldBe(palette.BodyText);
+        inks["Off"].ShouldBe(palette.DimText);
+        inks["ROI"].ShouldBe(palette.DimText);
+        inks["Both"].ShouldBe(palette.DimText);
+    }
+
+    // Left and Right move the choice with the control last pressed, as a press on the next segment would: ROI to Mount to
+    // Both, then back to Mount; the end reads as an end.
+    [Fact]
+    public void LeftAndRightMoveTheRecenterChoice()
+    {
+        using var rig = new Rigged(1f, capturing: true);
+        rig.Press("RecenterRoi");
+        rig.Capture.TakeChanges();
+
+        rig.Key(InputKey.Right).ShouldBeTrue();
+        var mount = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        (mount.Auto, mount.Roi, mount.MountJog).ShouldBe((true, false, true));
+
+        rig.Key(InputKey.Right).ShouldBeTrue();
+        var both = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        (both.Auto, both.Roi, both.MountJog).ShouldBe((true, true, true));
+
+        rig.Key(InputKey.Right).ShouldBeFalse("Both is the last segment");
+
+        rig.Key(InputKey.Left).ShouldBeTrue();
+        var back = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        (back.Auto, back.Roi, back.MountJog).ShouldBe((true, false, true));
+    }
+
+    // Each segment is named by its place in the recenter list, so a press on it chooses that mode, whichever mode was
+    // chosen before.
+    [Theory]
+    [InlineData("RecenterOff", false, true, false)]
+    [InlineData("RecenterRoi", true, true, false)]
+    [InlineData("RecenterMount", true, false, true)]
+    [InlineData("RecenterBoth", true, true, true)]
+    public void APressOnASegmentChoosesItsRecenterMode(string action, bool auto, bool roi, bool mount)
+    {
+        using var rig = new Rigged(1f, capturing: true);
+        rig.Press("RecenterMount");
+        rig.Capture.TakeChanges();
+
+        if (action == "RecenterMount") rig.Press("RecenterOff");   // a segment already chosen takes no press
+        rig.Capture.TakeChanges();
+        rig.Press(action);
 
         var recenter = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
         (recenter.Auto, recenter.Roi, recenter.MountJog).ShouldBe((auto, roi, mount));

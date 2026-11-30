@@ -12,7 +12,7 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// Unit coverage for the pure helpers extracted out of <see cref="AppSignalHandler"/> during the
 /// "route, don't implement" refactor: <see cref="EquipmentActions.TryParseSite"/>,
-/// <see cref="EquipmentActions.CommitDeviceSetting"/>, and <see cref="GuiAppState.GateSunSlew"/>.
+/// <see cref="EquipmentActions.CommitDeviceSetting"/>, and <see cref="GuiAppState.IsSunSlewRefused"/>.
 /// Each was inline lambda logic before; testing them directly is the point of the extraction.
 /// </summary>
 public class RouteOnlyExtractionTests(ITestOutputHelper output)
@@ -129,36 +129,21 @@ public class RouteOnlyExtractionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void GateSunSlew_first_click_arms_second_within_window_confirms()
+    public void A_Sun_slew_that_was_not_confirmed_is_refused()
     {
-        var appState = new GuiAppState();
-        var t0 = new DateTimeOffset(2026, 7, 3, 12, 0, 0, TimeSpan.Zero);
-        var window = TimeSpan.FromSeconds(5);
-
-        // First click arms and stashes the pending index + expiry.
-        appState.GateSunSlew(CatalogIndex.Sol, t0, window).ShouldBe(GuiAppState.SunSlewGate.Armed);
-        appState.PendingSunSlewIndex.ShouldBe(CatalogIndex.Sol);
-
-        // Second click 2s later (within the 5s window) confirms and clears the pending state.
-        appState.GateSunSlew(CatalogIndex.Sol, t0 + TimeSpan.FromSeconds(2), window)
-            .ShouldBe(GuiAppState.SunSlewGate.Confirmed);
-        appState.PendingSunSlewIndex.ShouldBeNull();
-        appState.PendingSunSlewExpiresAt.ShouldBeNull();
+        GuiAppState.IsSunSlewRefused(CatalogIndex.Sol, confirmed: false).ShouldBeTrue();
     }
 
     [Fact]
-    public void GateSunSlew_second_click_after_window_re_arms()
+    public void A_confirmed_Sun_slew_routes()
     {
-        var appState = new GuiAppState();
-        var t0 = new DateTimeOffset(2026, 7, 3, 12, 0, 0, TimeSpan.Zero);
-        var window = TimeSpan.FromSeconds(5);
+        GuiAppState.IsSunSlewRefused(CatalogIndex.Sol, confirmed: true).ShouldBeFalse();
+    }
 
-        appState.GateSunSlew(CatalogIndex.Sol, t0, window).ShouldBe(GuiAppState.SunSlewGate.Armed);
-
-        // A click 6s later is past the window -> re-arms rather than confirming.
-        appState.GateSunSlew(CatalogIndex.Sol, t0 + TimeSpan.FromSeconds(6), window)
-            .ShouldBe(GuiAppState.SunSlewGate.Armed);
-        appState.PendingSunSlewIndex.ShouldBe(CatalogIndex.Sol);
-        appState.PendingSunSlewExpiresAt.ShouldBe(t0 + TimeSpan.FromSeconds(6) + window);
+    [Fact]
+    public void Every_other_object_slews_without_a_confirmation()
+    {
+        GuiAppState.IsSunSlewRefused(null, confirmed: false).ShouldBeFalse();
+        GuiAppState.IsSunSlewRefused(CatalogIndex.Moon, confirmed: false).ShouldBeFalse();
     }
 }
