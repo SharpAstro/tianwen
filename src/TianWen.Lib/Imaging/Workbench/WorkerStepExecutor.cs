@@ -38,7 +38,7 @@ public sealed record StepExecutionSetting
     /// <summary>The RAM each worker is told to plan to, in bytes (<see cref="Stacking.MemoryBudget"/>).</summary>
     public long MemoryBudgetBytes { get; private init; }
 
-    /// <summary>What starts a worker.</summary>
+    /// <summary>What starts a worker; set for <see cref="StepExecutionMode.Worker"/>, which only <see cref="InWorker"/> makes.</summary>
     public IStepWorkerLauncher? Launcher { get; private init; }
 
     /// <summary>Each step that writes files runs as <c>workbench step</c> of <paramref name="programPath"/>, told to plan to
@@ -136,9 +136,19 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
             }
         }
 
-        var exit = await setting.Launcher!.RunAsync(
-            new StepWorkerLaunch(setting.ProgramPath, ["workbench", "step", requestFile, "--memory-budget", setting.MemoryBudgetBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)], setting.MemoryBudgetBytes),
-            OnLine, cancellationToken);
+        var launcher = setting.Launcher ?? throw new InvalidOperationException("a worker setting without a launcher: build it through StepExecutionSetting.InWorker");
+        StepWorkerExit exit;
+        try
+        {
+            exit = await launcher.RunAsync(
+                new StepWorkerLaunch(setting.ProgramPath, ["workbench", "step", requestFile, "--memory-budget", setting.MemoryBudgetBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)], setting.MemoryBudgetBytes),
+                OnLine, cancellationToken);
+        }
+        catch (StepWorkerStartException ex)
+        {
+            return StepRunResult.Of(OperationOutcome.Failed($"'{id}' could not run: {ex.Message}"));
+        }
+
         if (!exit.NotHeld.IsDefaultOrEmpty && Interlocked.Exchange(ref _notHeldSaid, 1) == 0)
         {
             Say(say, progress, StepLogLevel.Normal, "the worker process is not held to every limit asked for: " + string.Join("; ", exit.NotHeld));
@@ -153,6 +163,11 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
         if (last is { Kind: StepLineKind.Refusal } refused)
         {
             return StepRunResult.Of(new OperationOutcome(refused.Failure is OperationFailure.None ? OperationFailure.Failed : refused.Failure, refused.Text));
+        }
+
+        if (last is { Kind: StepLineKind.Result })
+        {
+            return StepRunResult.Of(OperationOutcome.Failed($"'{id}' reported a result, but its worker process then ended with exit code {exit.ExitCode}"));
         }
 
         // No closing line: the process died (a crash, the memory ceiling) or was ended from outside.

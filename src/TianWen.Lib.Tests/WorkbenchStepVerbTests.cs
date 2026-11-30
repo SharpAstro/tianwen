@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using NSubstitute;
 using Shouldly;
 using TianWen.Cli;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
@@ -87,7 +88,8 @@ public sealed class WorkbenchStepVerbTests : IDisposable
     private readonly TogetherOperation _together = new();
     private readonly OperationCatalog _catalog;
 
-    public WorkbenchStepVerbTests() => _catalog = new OperationCatalog([_plain, _add, _reporting, _together, new BreakOperation(), new ThrowingOperation()]);
+    public WorkbenchStepVerbTests() => _catalog = new OperationCatalog([_plain, _add, _reporting, _together, new BreakOperation(), new ThrowingOperation(),
+        new SplitOperation(), new SplitFramesOperation(), new SolveOperation(new FixedPlateSolver(new WCS(83.822083 / 15.0, -5.391111) { CRPix1 = 127.3125, CRPix2 = 95.6875, CD1_1 = -0.0005273, CD1_2 = 0.0000134, CD2_1 = 0.0000139, CD2_2 = 0.0005269 }))]);
 
     public void Dispose() => _folders.Dispose();
 
@@ -325,5 +327,69 @@ public sealed class WorkbenchStepVerbTests : IDisposable
         var lost = await RunVerbAsync(request, folder, ct);
         lost.Exit.ShouldNotBe(0);
         lost.Lines[^1].Kind.ShouldBe(StepLineKind.Refusal);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AFindingStepWritesItsFindingToTheRequestsPlace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Folder();
+        var input = WorkbenchFixtures.WriteMaster(folder, "in", WorkbenchFixtures.Master(seed: 1));
+        var output = Path.Combine(folder, "solution.fits");
+
+        var (exit, lines, _) = await RunVerbAsync(Request(SolveOperation.Id, input, output), folder, ct);
+
+        exit.ShouldBe(0, lines[^1].Text);
+        lines[^1].Kind.ShouldBe(StepLineKind.Result);
+        PlateSolutionFile.Read(output).ShouldNotBeNull("the finding, and not an image, is the file");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AStepWithSeveralResultsWritesTheExtraWhereTheRequestPutsItAndLeavesOutOneItHasNoPlaceFor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Folder();
+        var input = WorkbenchFixtures.WriteMaster(folder, "in", WorkbenchFixtures.Master(seed: 1));
+        var request = Request("split", input, Path.Combine(folder, "main.fits"), """{"amount":2}""");
+        var half = Path.Combine(folder, "half.fits");
+        request.Outputs[0].Extra[SplitOperation.Half] = half;
+
+        var placed = await RunVerbAsync(request, folder, ct);
+
+        placed.Exit.ShouldBe(0, placed.Lines[^1].Text);
+        WorkbenchFixtures.Read(half)[0, 40, 50].ShouldBe(WorkbenchFixtures.Read(input)[0, 40, 50] * 0.5f, 1e-5f);
+
+        var left = Request("split", input, Path.Combine(folder, "main2.fits"), """{"amount":2}""");
+        var without = await RunVerbAsync(left, folder, ct);
+
+        without.Exit.ShouldBe(0, without.Lines[^1].Text);
+        File.Exists(Path.Combine(folder, "main2.fits")).ShouldBeTrue();
+        Directory.GetFiles(folder, "*half*").ShouldBe([half], "an extra with no place is not written");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARunNamedStepCarriesItsNamedResultsAndCompanionsOnTheResultLine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Folder();
+        var frames = Path.Combine(folder, "night");
+        Directory.CreateDirectory(frames);
+        File.WriteAllBytes(Path.Combine(frames, "a.fits"), Enumerable.Repeat((byte)1, 2880).ToArray());
+        File.WriteAllBytes(Path.Combine(frames, "b.fits"), Enumerable.Repeat((byte)2, 2880).ToArray());
+        var into = Path.Combine(folder, "into");
+        Directory.CreateDirectory(into);
+
+        var (exit, lines, _) = await RunVerbAsync(Request("split-frames", frames, into), folder, ct);
+
+        exit.ShouldBe(0, lines[^1].Text);
+        var result = lines[^1];
+        result.Kind.ShouldBe(StepLineKind.Result);
+        result.Results.Select(static named => named.Name).ShouldBe(["a", "b"]);
+        foreach (var named in result.Results)
+        {
+            File.Exists(named.File).ShouldBeTrue(named.Name);
+            named.Companions.Length.ShouldBe(1);
+            File.Exists(named.Companions[0]).ShouldBeTrue(named.Name + " companion");
+        }
     }
 }

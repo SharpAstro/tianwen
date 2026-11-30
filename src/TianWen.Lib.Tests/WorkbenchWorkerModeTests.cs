@@ -8,6 +8,8 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
@@ -44,11 +46,11 @@ public sealed class WorkbenchWorkerModeTests : IDisposable
     private static readonly StepWorkerExit Held = new(0, [], []);
 
     // The child as it is: the request file through StepWorker, its lines handed on as they are written.
-    private Func<StepWorkerLaunch, Action<string>, CancellationToken, Task<StepWorkerExit>> RealChild(ImmutableArray<string> notHeld = default)
+    private Func<StepWorkerLaunch, Action<string>, CancellationToken, Task<StepWorkerExit>> RealChild(ImmutableArray<string> notHeld = default, OperationCatalog? catalog = null)
         => async (launch, line, ct) =>
         {
             var writer = new LineWriter(line);
-            var code = await StepWorker.RunAsync(await File.ReadAllTextAsync(launch.Arguments[2], ct), _catalog, writer, launch.MemoryBudgetBytes, ct);
+            var code = await StepWorker.RunAsync(await File.ReadAllTextAsync(launch.Arguments[2], ct), catalog ?? _catalog, writer, launch.MemoryBudgetBytes, ct);
             return new StepWorkerExit(code, [], notHeld.IsDefault ? [] : notHeld);
         };
 
@@ -112,30 +114,87 @@ public sealed class WorkbenchWorkerModeTests : IDisposable
     public void InProcessIsTheDefault()
         => new WorkbenchRunOptions().Execution.Mode.ShouldBe(StepExecutionMode.InProcess);
 
-    [Fact(Timeout = 120_000)]
-    public async Task AWorkerRunCommitsTheSameStoreEntriesAsAnInProcessRun()
+    // The store's file names and bytes: what a worker run must leave exactly as an in-process run does.
+    private static void ShouldHoldTheSameStoreBytes(string inWorker, string inProcess)
+    {
+        StoreFiles(inWorker).ShouldBe(StoreFiles(inProcess));
+        StoreFiles(inProcess).ShouldNotBeEmpty();
+        foreach (var file in StoreFiles(inWorker))
+        {
+            File.ReadAllBytes(Path.Combine(inWorker, StepStore.FolderName, file))
+                .ShouldBe(File.ReadAllBytes(Path.Combine(inProcess, StepStore.FolderName, file)), file);
+        }
+    }
+
+    // Runs the project in a folder made by `make` twice, in process and in the worker, and compares the stores.
+    private async Task<(WorkbenchReport Report, FakeLauncher Launcher)> RunBothAsync(OperationCatalog catalog, Func<string, Task<string>> make)
     {
         var ct = TestContext.Current.CancellationToken;
-        WorkbenchProject Project(string master) => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master,
-            WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add", Amount(2))));
-        var inProcess = await ProjectAsync("in-process", Project);
-        var inWorker = await ProjectAsync("in-worker", Project);
-        var runner = new WorkbenchRunner(_catalog);
-        var launcher = new FakeLauncher(RealChild());
+        var inProcess = await make("in-process");
+        var inWorker = await make("in-worker");
+        var runner = new WorkbenchRunner(catalog);
+        var launcher = new FakeLauncher(RealChild(catalog: catalog));
 
         var expected = await runner.RunAsync(inProcess, cancellationToken: ct);
         var report = await runner.RunAsync(inWorker, new WorkbenchRunOptions { Execution = Worker(launcher) }, ct);
 
-        expected.Succeeded.ShouldBeTrue();
-        report.Succeeded.ShouldBeTrue();
-        report.Images[0].Steps.Select(static step => step.State).ShouldBe([StepState.Ran, StepState.Ran]);
-        launcher.Launches.Count.ShouldBe(2, "one worker a step");
-        StoreFiles(inWorker).ShouldBe(StoreFiles(inProcess));
-        foreach (var file in StoreFiles(inWorker))
+        expected.Succeeded.ShouldBeTrue(string.Join("; ", expected.Images.SelectMany(static i => i.Steps).Select(static st => st.Message)));
+        report.Succeeded.ShouldBeTrue(string.Join("; ", report.Images.SelectMany(static i => i.Steps).Select(static st => st.Message)));
+        ShouldHoldTheSameStoreBytes(inWorker, inProcess);
+        return (report, launcher);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AWorkerRunCommitsTheSameStoreBytesAsAnInProcessRunAfterADerivedInput()
+    {
+        var crop = new JsonObject { ["x"] = 20, ["y"] = 10, ["width"] = 100, ["height"] = 80 };
+        var (report, launcher) = await RunBothAsync(_catalog, name => ProjectAsync(name, master => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master,
+            WorkbenchFixtures.Edit(CropOperation.Id, crop), WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add", Amount(2))))));
+
+        States(report).ShouldBe([StepState.Derived, StepState.Ran, StepState.Ran]);
+        launcher.Launches.Count.ShouldBe(2, "one worker a step that writes a file; a crop is derived in memory");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AFindingStepRunsInTheWorkerAndKeepsTheSameFindingAsInProcess()
+    {
+        var solution = new WCS(83.822083 / 15.0, -5.391111) { CRPix1 = 127.3125, CRPix2 = 95.6875, CD1_1 = -0.0005273, CD1_2 = 0.0000134, CD2_1 = 0.0000139, CD2_2 = 0.0005269 };
+        var catalog = new OperationCatalog([new SolveOperation(new FixedPlateSolver(solution)), _add]);
+        var (_, launcher) = await RunBothAsync(catalog, name => ProjectAsync(name, master => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master,
+            WorkbenchFixtures.Edit(SolveOperation.Id), WorkbenchFixtures.Edit("add", Amount(1))))));
+
+        launcher.Launches.Count.ShouldBe(2, "the finding and the step after it");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AStepWithSeveralResultsPlacesItsExtraResultWhereTheRunnerSaidAndTheStoreHoldsTheSameBytes()
+    {
+        var catalog = new OperationCatalog([new SplitOperation(), _add]);
+        var (_, launcher) = await RunBothAsync(catalog, name => ProjectAsync(name, master => WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("split", Amount(2))),
+            WorkbenchFixtures.StartingFromResult("h", "m", SplitOperation.Half, WorkbenchFixtures.Edit("add", Amount(1))))));
+
+        launcher.Launches.Count.ShouldBe(2, "the split, and the step after its extra result");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ARunNamedStepCarriesItsNamedResultsAndCompanionsBackAndTheStoreHoldsTheSameBytes()
+    {
+        var catalog = new OperationCatalog([new SplitFramesOperation(), _add]);
+        var (_, launcher) = await RunBothAsync(catalog, async name =>
         {
-            var (worked, direct) = (WorkbenchFixtures.Read(Path.Combine(inWorker, StepStore.FolderName, file)), WorkbenchFixtures.Read(Path.Combine(inProcess, StepStore.FolderName, file)));
-            worked[0, 5, 7].ShouldBe(direct[0, 5, 7], 1e-6f);
-        }
+            var project = _folders.Create(name + "-").FullName;
+            var frames = Path.Combine(_folders.Create(name + "-frames-").FullName, "night");
+            Directory.CreateDirectory(frames);
+            File.WriteAllBytes(Path.Combine(frames, "a.fits"), Enumerable.Repeat((byte)1, 2880).ToArray());
+            File.WriteAllBytes(Path.Combine(frames, "b.fits"), Enumerable.Repeat((byte)2, 2880).ToArray());
+            await WorkbenchProjectFile.WriteAsync(project, WorkbenchFixtures.Project(
+                WorkbenchFixtures.Picture("night", frames, WorkbenchFixtures.Edit("split-frames")),
+                WorkbenchFixtures.StartingFromResult("a", "night", "a", WorkbenchFixtures.Edit("add", Amount(1)))), TestContext.Current.CancellationToken);
+            return project;
+        });
+
+        launcher.Launches.Count.ShouldBe(2, "the run-named step and the step after one of its results");
     }
 
     [Fact(Timeout = 120_000)]
@@ -332,4 +391,36 @@ public sealed class WorkbenchWorkerModeTests : IDisposable
     }
 
     private static StepState[] States(WorkbenchReport report) => [.. report.Images[0].Steps.Select(static step => step.State)];
+
+    [Fact(Timeout = 120_000)]
+    public async Task AWorkerProgramThatIsGoneWhenTheStepStartsIsARefusalNamingIt()
+    {
+        var folder = await ProjectAsync("gone", m => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", m, WorkbenchFixtures.Edit("add", Amount(1)))));
+        var launcher = new FakeLauncher((launch, _, _) => throw new StepWorkerStartException(launch.ProgramPath, new FileNotFoundException("no such file")));
+
+        var report = await new WorkbenchRunner(_catalog).RunAsync(folder, new WorkbenchRunOptions { Execution = Worker(launcher) }, TestContext.Current.CancellationToken);
+
+        var step = report.Images[0].Steps.Single();
+        step.State.ShouldBe(StepState.Refused);
+        step.Message.ShouldNotBeNull().ShouldContain("tianwen");
+        step.Message.ShouldContain("could not be started");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AResultFollowedByABadExitSaysAResultWasReported()
+    {
+        var folder = await ProjectAsync("result-then-crash", m => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", m, WorkbenchFixtures.Edit("add", Amount(1)))));
+        var launcher = new FakeLauncher((_, line, _) =>
+        {
+            line(StepWorkerProtocol.Write(StepLine.OfResult([])));
+            return Task.FromResult(new StepWorkerExit(3, [], []));
+        });
+
+        var report = await new WorkbenchRunner(_catalog).RunAsync(folder, new WorkbenchRunOptions { Execution = Worker(launcher) }, TestContext.Current.CancellationToken);
+
+        var step = report.Images[0].Steps.Single();
+        step.State.ShouldBe(StepState.Refused);
+        step.Message.ShouldNotBeNull().ShouldContain("reported a result");
+        step.Message.ShouldContain("exit code 3");
+    }
 }

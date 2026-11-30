@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Node.Lib.Processes;
+using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
@@ -49,9 +50,22 @@ public interface IStepWorkerLauncher
     Task<StepWorkerExit> RunAsync(StepWorkerLaunch launch, Action<string> stdoutLine, CancellationToken cancellationToken);
 }
 
-/// <summary>The worker on <see cref="ContainedProcess"/>: held down, and never outliving this process.</summary>
-public sealed class ContainedStepWorkerLauncher : IStepWorkerLauncher
+/// <summary>The worker program could not be started (it is missing, or not runnable).</summary>
+public sealed class StepWorkerStartException(string programPath, Exception inner)
+    : Exception($"the worker program '{programPath}' could not be started: {inner.Message}", inner)
 {
+    /// <summary>The program that was to be started.</summary>
+    public string ProgramPath { get; } = programPath;
+}
+
+/// <summary>The worker on <see cref="ContainedProcess"/>: held down, and never outliving this process.</summary>
+public sealed class ContainedStepWorkerLauncher(ITimeProvider? timeProvider = null) : IStepWorkerLauncher
+{
+    // How long a stopped worker is given to be gone, and its output to drain, before the job's close ends it anyway.
+    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(10);
+
+    private readonly ITimeProvider _time = timeProvider ?? SystemTimeProvider.Instance;
+
     private const int StderrLines = 20;
 
     // The UI keeps two cores: a hard cap of the machine's cores less two, as a percent of the whole machine (never below 50 %, so a
@@ -82,14 +96,25 @@ public sealed class ContainedStepWorkerLauncher : IStepWorkerLauncher
             start.ArgumentList.Add(argument);
         }
 
-        using var contained = ContainedProcess.Start(start, new ProcessLimits
+        ContainedProcess contained;
+        try
         {
-            Background = true,
-            EfficiencyCores = true,
-            CpuCapPercent = CpuCapPercentFor(Environment.ProcessorCount),
-            MemoryMaxBytes = CeilingFor(launch.MemoryBudgetBytes),
-            DiesWithParent = true,
-        });
+            contained = ContainedProcess.Start(start, new ProcessLimits
+            {
+                Background = true,
+                EfficiencyCores = true,
+                CpuCapPercent = CpuCapPercentFor(Environment.ProcessorCount),
+                MemoryMaxBytes = CeilingFor(launch.MemoryBudgetBytes),
+                DiesWithParent = true,
+            });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException)
+        {
+            // The program is gone (or not runnable) between the app's start and this step: a refusal naming it, never a crash.
+            throw new StepWorkerStartException(launch.ProgramPath, ex);
+        }
+
+        using var _ = contained;
         var notHeld = contained.Report.Outcomes.Where(static outcome => outcome.Status != LimitStatus.Applied).Select(static outcome => outcome.ToString()).ToImmutableArray();
         var tail = new Queue<string>(StderrLines);
         var stdout = PumpAsync(contained.StandardOutput, stdoutLine);
@@ -123,13 +148,21 @@ public sealed class ContainedStepWorkerLauncher : IStepWorkerLauncher
                 // Already gone.
             }
 
+            // The readers end with the pipes; they are awaited (bounded the same way) so a fault is observed and no line is
+            // reported after this call has returned.
+            using var grace = _time.CancelAfter(StopGrace);
             try
             {
-                await contained.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                await contained.Process.WaitForExitAsync(grace.Token);
+                await Task.WhenAll(stdout, stderr).WaitAsync(grace.Token);
             }
-            catch (TimeoutException)
+            catch (OperationCanceledException)
             {
                 // The dispose below closes the job, which ends the child all the same.
+            }
+            catch (IOException)
+            {
+                // A pipe closed under its reader.
             }
 
             throw;
