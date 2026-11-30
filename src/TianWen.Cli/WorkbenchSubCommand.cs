@@ -19,10 +19,14 @@ namespace TianWen.Cli;
 /// This verb is a host and nothing more: it reads the options, calls <see cref="WorkbenchRunner"/> and prints what it
 /// answers. Which steps run is the runner's to decide, from each step's key.
 /// </remarks>
-internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCatalog operations, WorkbenchRunner runner, TianWen.Lib.Devices.IExternal? external = null)
+internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCatalog operations, WorkbenchRunner runner, TianWen.Lib.Devices.IExternal? external = null, TianWen.Lib.Devices.ITimeProvider? time = null)
 {
-    /// <summary>Remembers a project the verb made or ran for the Home screen (#2581); a host with no external keeps none. A failed write never fails the verb.</summary>
-    private async Task RememberAsync(string projectFolder, string? workflow, CancellationToken ct)
+    /// <summary>
+    /// Remembers a project the verb made or ran for the Home screen (#2581); a host with no external keeps none. Only a folder that holds a
+    /// readable project is recorded, and its workflow is the project's own, so a <c>run</c> never loses the one <c>apply</c> or <c>new</c>
+    /// recorded. A failed write never fails the verb.
+    /// </summary>
+    private async Task RememberAsync(string projectFolder, CancellationToken ct)
     {
         if (external is null)
         {
@@ -31,14 +35,21 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
 
         try
         {
-            var entry = new RecentProject { Folder = projectFolder, Workflow = workflow ?? string.Empty, LastOpened = DateTimeOffset.UtcNow };
-            if (File.Exists(Path.Combine(projectFolder, "project.json")))
+            var read = await WorkbenchProjectFile.ReadAsync(projectFolder, ct);
+            if (read.Project is not { } project)
             {
-                var report = await runner.StatusAsync(projectFolder, image: null, ct);
-                entry = WorkbenchRecentProjects.Describe(entry with { Target = report.Images.Length > 0 ? report.Images[0].Name : string.Empty }, report);
+                return;
             }
 
-            await WorkbenchRecentProjects.RecordAsync(external, entry, ct);
+            var report = await runner.StatusAsync(projectFolder, image: null, ct);
+            var entry = new RecentProject
+            {
+                Folder = projectFolder,
+                Target = project.Images.Length > 0 ? project.Images[0].Name : string.Empty,
+                Workflow = project.Workflow ?? string.Empty,
+                LastOpened = time?.GetUtcNow() ?? DateTimeOffset.UtcNow,
+            };
+            await WorkbenchRecentProjects.RecordAsync(external, WorkbenchRecentProjects.Describe(entry, report), ct);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -177,7 +188,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 return 1;
             }
 
-            await RememberAsync(WorkbenchProjects.WorkdirOf(frames), project.Workflow, ct);
+            await RememberAsync(WorkbenchProjects.WorkdirOf(frames), ct);
             consoleHost.WriteScrollable($"[workbench] applied {project.Workflow} to {WorkbenchProjects.WorkdirOf(frames)}: {project.Images.Sum(static image => image.Edits.Length)} step(s) in {project.Images.Length} image(s)"
                 + (done.Replaced > 0 ? $"; {done.Replaced} change(s) of yours replaced" : string.Empty));
             foreach (var row in WorkbenchWorkflows.Tree(project, operations))
@@ -284,8 +295,8 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             }
 
             var image = project.Images[0];
-            await RememberAsync(Path.GetFullPath(folder), project.Workflow, ct);
-            consoleHost.WriteScrollable($"[workbench] made{Path.GetFullPath(folder)}: {image.Name} from {image.Path}, one step: {image.Edits[0].Operation}");
+            await RememberAsync(Path.GetFullPath(folder), ct);
+            consoleHost.WriteScrollable($"[workbench] made {Path.GetFullPath(folder)}: {image.Name} from {image.Path}, one step: {image.Edits[0].Operation}");
             return 0;
         });
         return cmd;
@@ -417,7 +428,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 },
                 ct);
             var exit = Print(report, commandLines: false);
-            await RememberAsync(Path.GetFullPath(parseResult.Required(projectArg)), workflow: null, ct);
+            await RememberAsync(Path.GetFullPath(parseResult.Required(projectArg)), ct);
             if (report.Exported is { } exported)
             {
                 consoleHost.WriteScrollable($"[workbench] exported {exported}");

@@ -90,6 +90,9 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
 
         await CardsAsync(e2e, "the card and its refreshed state", () => Shows(e2e, "Tempel 2") && e2e.Texts().Any(t => t.Text.Contains("of 2 steps up to date", StringComparison.Ordinal)), ct);
 
+        // A kept result is drawn as a picture in the card's slot; this project kept none, so the slot says so in words.
+        Shows(e2e, "no preview").ShouldBeTrue("the slot of a project with no kept result");
+
         // The card says the folder (the whole path on hover), the workflow and a state as a mark plus words.
         e2e.Texts().Any(t => t.Text == Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar)).ShouldBeTrue("the capture folder");
         e2e.Texts().Any(t => t.Text.StartsWith("Quick look", StringComparison.Ordinal)).ShouldBeTrue("the workflow");
@@ -138,6 +141,26 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task LocatingAMissingProjectOpensItAndLeavesOneEntryNotTwo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var found = await ProjectAsync("home-found-", ct);
+        var gone = Path.Combine(_folders.Create("home-moved-").FullName, "where-it-was");
+        var external = MakeExternal();
+        await WorkbenchRecentProjects.RecordAsync(external, Entry(gone, "Moved"), ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), external: external);
+        await CardsAsync(e2e, "the missing card", () => Shows(e2e, "Locate folder…"), ct);
+
+        e2e.FakeFolderPicks(found);
+        e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix + WorkbenchRecentProjects.Normalise(gone) + ":locate"));
+        await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the located project", ct);
+        // The record and the forget of the old entry are one background job: nothing pending means both are on disk.
+        await e2e.PumpUntilAsync(() => !e2e.Tracker.PendingDescriptions.Any(), "the remembering to finish", ct);
+
+        (await WorkbenchRecentProjects.LoadAsync(external, ct)).Select(static each => each.Folder).ShouldBe([WorkbenchRecentProjects.Normalise(found)]);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task OpeningAProjectRecordsItAndClosingItGoesBackToHomeWithTheCard()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -174,8 +197,13 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
         await WorkbenchRecentProjects.RecordAsync(external, Entry(newer, "Newer", 2), ct);
         await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), external: external);
 
-        await CardsAsync(e2e, "both cards refreshed", () => e2e.Actions.HomeProjects.Length == 2
-            && e2e.Actions.HomeProjects.All(static each => each.State == RecentProjectState.Unfinished), ct);
+        // The order is checked at every look until both are refreshed, so a list that moved a card while it was refreshed fails here.
+        await CardsAsync(e2e, "both cards refreshed", () =>
+        {
+            var seen = e2e.Actions.HomeProjects.Select(static each => each.Target).ToArray();
+            seen.ShouldBe(seen.Length == 2 ? ["Newer", "Older"] : [], "newest first at every look");
+            return seen.Length == 2 && e2e.Actions.HomeProjects.All(static each => each.State == RecentProjectState.Unfinished);
+        }, ct);
 
         e2e.Actions.HomeProjects.Select(static each => each.Target).ShouldBe(["Newer", "Older"], "newest first, as kept");
         var ys = new[] { "Newer", "Older" }.Select(name => e2e.Texts().Single(t => t.Text == name).Bounds.Y).ToArray();

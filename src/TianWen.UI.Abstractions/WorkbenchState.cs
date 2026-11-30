@@ -297,7 +297,11 @@ public sealed class WorkbenchState
 /// <summary>What the Home screen shows: the remembered projects, and whether the list is still being read.</summary>
 /// <param name="Projects">The projects, newest first; a card is replaced in place when its refresh answers, so the list never reorders while shown.</param>
 /// <param name="Loading">True until the list itself has been read from the file.</param>
-public sealed record WorkbenchHome(ImmutableArray<TianWen.Lib.Imaging.Workbench.RecentProject> Projects, bool Loading);
+public sealed record WorkbenchHome(ImmutableArray<TianWen.Lib.Imaging.Workbench.RecentProject> Projects, bool Loading)
+{
+    /// <summary>Each project's last result as a small picture, by its normalised folder; a project with none has no entry. Read from the project, never kept in the list's file.</summary>
+    public ImmutableDictionary<string, TianWen.Lib.Imaging.ThumbnailRaster> Pictures { get; init; } = ImmutableDictionary<string, TianWen.Lib.Imaging.ThumbnailRaster>.Empty;
+}
 
 /// <summary>One group of the capture the tree's Frames section lists.</summary>
 /// <param name="Name">Lights, Darks, Flats or Bias.</param>

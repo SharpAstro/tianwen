@@ -230,7 +230,8 @@ public sealed partial class WorkbenchActions(
         state.NewProjectRefusal = null;
         state.MasterRefusal = null;
         // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
-        state.RecordNextView = true;
+        // A project is recorded once, when it is opened: another image of the one on show (or a chain added to it) is not another open.
+        state.RecordNextView = state.View is not { } shown || !SameFolder(shown.Folder, folder);
         StartRead(state, runner, tracker, logger, appToken, folder, image, "Read the workbench project");
         return true;
     }

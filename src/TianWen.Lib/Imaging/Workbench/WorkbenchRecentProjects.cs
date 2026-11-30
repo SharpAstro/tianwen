@@ -123,20 +123,58 @@ public static class WorkbenchRecentProjects
         return after;
     }
 
+    /// <summary>The longest edge of a card's picture, in pixels: enough for the 96x64 slot at 2x.</summary>
+    public const int PictureEdge = 192;
+
     /// <summary>
     /// The entry brought up to date from the project itself, so a screen never trusts the list alone: a folder that is gone is
     /// <see cref="RecentProjectState.Missing"/>; otherwise the runner's status gives the steps up to date of the total, the
-    /// words of the first refused step, or Finished. Reads the project and the store only; writes nothing and touches no UI.
+    /// words of the first refused step, or Finished. Reads the project and the store, and touches no UI; the one file the status
+    /// may write is the digest index of a set of frames (so those frames are not read again).
     /// </summary>
     public static async Task<RecentProject> RefreshAsync(RecentProject entry, WorkbenchRunner runner, CancellationToken cancellationToken)
+        => (await ReadAsync(entry, runner, cancellationToken).ConfigureAwait(false)).Entry;
+
+    /// <summary>
+    /// <see cref="RefreshAsync"/>, and the project's last result as a small picture (null when no step has kept an image yet). The
+    /// picture is a CPU render of the kept FITS file, so a host that cannot sample a GPU texture of it still has it to draw.
+    /// </summary>
+    public static async Task<(RecentProject Entry, ThumbnailRaster? Picture)> ReadAsync(RecentProject entry, WorkbenchRunner runner, CancellationToken cancellationToken)
     {
         if (!File.Exists(Path.Combine(entry.Folder, "project.json")))
         {
-            return entry with { State = RecentProjectState.Missing, StepsUpToDate = 0, StepsTotal = 0, Words = "Folder not found" };
+            return (entry with { State = RecentProjectState.Missing, StepsUpToDate = 0, StepsTotal = 0, Words = "Folder not found" }, null);
         }
 
         var report = await runner.StatusAsync(entry.Folder, image: null, cancellationToken).ConfigureAwait(false);
-        return Describe(entry, report);
+        return (Describe(entry, report), await LastResultAsync(report, cancellationToken).ConfigureAwait(false));
+    }
+
+    // The last kept result of the last image that has one; a finding (a header-only file) or a file that cannot be read is passed over.
+    private static async Task<ThumbnailRaster?> LastResultAsync(WorkbenchReport report, CancellationToken cancellationToken)
+    {
+        foreach (var image in report.Images.Reverse())
+        {
+            foreach (var step in image.Steps.Reverse())
+            {
+                if (step.State is not (StepState.Kept or StepState.Ran) || step.Output is not { Length: > 0 } output || !File.Exists(output))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await using var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
+                    return await ThumbnailRenderer.RenderAsync(stream, PictureEdge, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    // A finding or a file in the middle of being written: the next older result is tried.
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The entry as <paramref name="report"/> says it stands (the words are made here, once).</summary>
@@ -181,7 +219,7 @@ public static class WorkbenchRecentProjects
 
         return steps.Count > 0 && upToDate == steps.Count
             ? entry with { State = RecentProjectState.Finished, StepsUpToDate = upToDate, StepsTotal = steps.Count, Words = "Finished" }
-            : entry with { State = RecentProjectState.Unfinished, StepsUpToDate = upToDate, StepsTotal = steps.Count, Words = $"{upToDate} of {steps.Count} steps up to date" };
+            : entry with { State = RecentProjectState.Unfinished, StepsUpToDate = upToDate, StepsTotal = steps.Count, Words = $"{upToDate} of {steps.Count} {(steps.Count == 1 ? "step" : "steps")} up to date" };
     }
 }
 

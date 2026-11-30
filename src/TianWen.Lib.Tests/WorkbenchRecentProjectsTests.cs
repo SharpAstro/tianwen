@@ -38,12 +38,11 @@ public class WorkbenchRecentProjectsTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task TheListLivesUnderWorkbenchInAppData()
+    public void TheListLivesUnderWorkbenchInAppData()
     {
         var external = MakeExternal();
 
         WorkbenchRecentProjects.PathFor(external).ShouldBe(Path.Combine(external.AppDataFolder.FullName, "Workbench", "recent-projects.json"));
-        await Task.CompletedTask;
     }
 
     [Fact(Timeout = 60_000)]
@@ -135,6 +134,7 @@ public class WorkbenchRecentProjectsTests(ITestOutputHelper output) : IDisposabl
         var entry = new RecentProject { Folder = "x" };
 
         WorkbenchRecentProjects.Describe(entry, Report(Step(0, StepState.Kept), Step(1, StepState.WillRun))).Words.ShouldBe("1 of 2 steps up to date");
+        WorkbenchRecentProjects.Describe(entry, Report(Step(0, StepState.WillRun))).Words.ShouldBe("0 of 1 step up to date");
         WorkbenchRecentProjects.Describe(entry, Report(Step(0, StepState.Kept), Step(1, StepState.Off))).State.ShouldBe(RecentProjectState.Finished);
         var failed = WorkbenchRecentProjects.Describe(entry, Report(Step(0, StepState.Refused, "no darks")));
         failed.State.ShouldBe(RecentProjectState.Failed);

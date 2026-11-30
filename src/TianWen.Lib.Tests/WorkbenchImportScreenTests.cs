@@ -824,6 +824,50 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.State.Frames.ShouldNotBeNull().Groups.SelectMany(static g => g.Details).Select(static f => f.Grade).ShouldNotContain((DetectedGrade?)marked);
     }
 
+    // Close project lets go of what belongs to the project: its grading and verdicts, a workflow switch it asked about. The next project
+    // is graded afresh and has no switch pending (#2581).
+    [Fact(Timeout = 180_000)]
+    public async Task ClosingAProjectDropsItsGradesAndPendingSwitchSoTheNextProjectStartsClean()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = await CaptureAsync(ct);
+        var b = await CaptureAsync(ct);
+        await using var e2e = await StartAtImportAsync(1f, a, ct);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "project A", ct);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "A's frames", ct);
+        e2e.Actions.SelectFrames("Lights");
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "A's grading", ct);
+        var marked = new DetectedGrade(-42f, default);
+        e2e.State.LightGrades = e2e.State.Frames.ShouldNotBeNull().Capture.ShouldNotBeNull().Groups
+            .Where(static g => g.Kind == DetectedGroupKind.Lights).SelectMany(static g => g.Files)
+            .ToImmutableDictionary(static f => f.Place, _ => marked, StringComparer.OrdinalIgnoreCase);
+        e2e.State.PendingSwitch = new WorkbenchSwitch("quick-look", 1);
+        e2e.State.RunAfterStatus = true;
+
+        e2e.Click(e2e.RegionOfLabel("Close project"));
+        await e2e.PumpUntilAsync(() => e2e.Actions.OnHome, "Home", ct);
+
+        e2e.State.LightsGraded.ShouldBeFalse("the next project's lights are graded");
+        e2e.State.LightGrades.ShouldBeEmpty("A's verdicts are gone");
+        e2e.State.Grading.ShouldBe((0, 0));
+        e2e.State.PendingSwitch.ShouldBeNull("a switch A asked about is not applied to B");
+        e2e.State.RunAfterStatus.ShouldBeFalse();
+
+        e2e.FakeFolderPicks(b);
+        e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.HomeNewHit));
+        await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Import && e2e.State.Import is { Capture: not null, Detecting: false }, "B's Import page", ct);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        var bFolder = Path.GetFullPath(b);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames is { Capture: not null } f && string.Equals(Path.GetFullPath(f.Folder), bFolder, StringComparison.OrdinalIgnoreCase),
+            "B's frames", ct);
+        e2e.Actions.SelectFrames("Lights");
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "B's grading", ct);
+
+        e2e.State.LightGrades.Values.ShouldNotContain(marked, "B is graded on its own");
+        e2e.State.PendingSwitch.ShouldBeNull();
+    }
+
     // A comet folder with no track: the Import page says "a comet" on the object's group, and the Workflow page puts Comet first, preselected,
     // with the line that the track is fetched when the project is made. Both sizes in every palette, kept to be looked at.
     [Theory(Timeout = 180_000)]

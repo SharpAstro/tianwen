@@ -43,6 +43,18 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
+        /// Draws a small RGBA picture a screen holds (a Home card's last result, #2581) fitted inside <paramref name="rect"/>. The base
+        /// draws nothing, so the slot keeps its frame; the Vulkan host uploads the pixels once per <paramref name="key"/> and draws the
+        /// texture. Called from the frame that paints the slot, so it never blocks: a picture not yet uploaded asks for another frame.
+        /// </summary>
+        /// <param name="key">What the picture is of (a project's folder); the same key with the same pixels is the same texture.</param>
+        /// <param name="raster">The pixels, kept by the caller for as long as it draws them.</param>
+        /// <param name="rect">The slot, in surface pixels.</param>
+        public virtual void DrawRaster(string key, ThumbnailRaster raster, RectF32 rect)
+        {
+        }
+
+        /// <summary>
         /// Draws the selected object's floating info panel over the picture, bottom-left of the image
         /// area -- the same corner the atlas floats its own in, and for the same reason: it is a
         /// dedicated panel over the content rather than a docked strip, so it can carry Alt/Az and

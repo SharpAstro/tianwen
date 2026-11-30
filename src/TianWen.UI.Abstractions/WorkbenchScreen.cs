@@ -119,7 +119,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         // The second build's flows are never looked up (the next frame's build fills the map afresh), so say they are done with.
         _flows.Clear();
-        PaintLayout(arranged);
+        PaintLayout(arranged, drawFill: onHome ? (fill, rect) => DrawHomeFill(fill, rect, actions) : null);
         if (!onPages)
         {
             DrawHoveredPlayMarks(arranged);

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -36,12 +37,17 @@ public sealed partial class WorkbenchActions
 
         state.Home = new WorkbenchHome([], Loading: true);
         state.NeedsRedraw = true;
+        // This visit's load has a token of its own: leaving Home (a project opened, a close) or the next visit cancels it, so a loop of
+        // an earlier visit never hands its answer over a newer list.
+        CancelHomeLoad();
+        var own = CancellationTokenSource.CreateLinkedTokenSource(appToken);
+        _homeLoad = own;
         tracker.RunGuarded(async ct =>
         {
             var listed = await WorkbenchRecentProjects.LoadAsync(external, ct);
             HandToFrame(() =>
             {
-                if (state.Home is not null)
+                if (state.Home is not null && !own.IsCancellationRequested)
                 {
                     state.Home = new WorkbenchHome(listed, Loading: false);
                     state.NeedsRedraw = true;
@@ -52,9 +58,10 @@ public sealed partial class WorkbenchActions
             {
                 ct.ThrowIfCancellationRequested();
                 RecentProject fresh;
+                ThumbnailRaster? picture = null;
                 try
                 {
-                    fresh = await WorkbenchRecentProjects.RefreshAsync(entry, runner, ct);
+                    (fresh, picture) = await WorkbenchRecentProjects.ReadAsync(entry, runner, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -66,14 +73,24 @@ public sealed partial class WorkbenchActions
                 // The card is replaced where it stands: the list never reorders while it is shown, and an entry forgotten meanwhile stays gone.
                 HandToFrame(() =>
                 {
-                    if (state.Home is { } home)
+                    if (state.Home is { } home && !own.IsCancellationRequested)
                     {
-                        state.Home = home with { Projects = [.. home.Projects.Select(each => SameFolder(each.Folder, entry.Folder) ? fresh : each)] };
+                        var pictures = picture is { } made ? home.Pictures.SetItem(WorkbenchRecentProjects.Normalise(entry.Folder), made) : home.Pictures;
+                        state.Home = home with { Projects = [.. home.Projects.Select(each => SameFolder(each.Folder, entry.Folder) ? fresh : each)], Pictures = pictures };
                         state.NeedsRedraw = true;
                     }
                 });
             }
-        }, appToken, logger, "Read the recent workbench projects", onError: _ => state.NeedsRedraw = true, onFinally: () => state.NeedsRedraw = true);
+        }, own.Token, logger, "Read the recent workbench projects", onError: _ => state.NeedsRedraw = true, onFinally: () => state.NeedsRedraw = true);
+    }
+
+    private CancellationTokenSource? _homeLoad;
+
+    // Cancels the load of the visit that is over (or about to be replaced).
+    private void CancelHomeLoad()
+    {
+        _homeLoad?.Cancel();
+        _homeLoad = null;
     }
 
     private static bool SameFolder(string a, string b)
@@ -90,6 +107,10 @@ public sealed partial class WorkbenchActions
 
         return OpenProject(folder);
     }
+
+    /// <summary>The picture of a card's project (its last result, small), or null when none has been made.</summary>
+    public ThumbnailRaster? HomePictureOf(string folder)
+        => state.Home is { } home && home.Pictures.TryGetValue(WorkbenchRecentProjects.Normalise(folder), out var picture) ? picture : null;
 
     /// <summary>
     /// A card's Forget: takes the entry off the list and nothing else; the folder and its project are not touched. The card goes when the
@@ -127,6 +148,7 @@ public sealed partial class WorkbenchActions
             return false;
         }
 
+        CancelHomeLoad();
         // A read still on its way must not bring the project back: its number is superseded.
         Interlocked.Increment(ref state.ReadNumber);
         state.View = null;
@@ -144,9 +166,36 @@ public sealed partial class WorkbenchActions
         state.MasterRefusal = null;
         state.TreeRefusal = null;
         state.SettingRefusal = null;
+        // What belongs to the closed project goes with it: a running grading is cancelled and its verdicts forgotten (the next project's
+        // lights are graded afresh), and a workflow switch that was asked about is not applied to the next project.
+        ForgetGrades();
+        state.PendingSwitch = null;
+        state.RunAfterStatus = false;
+        state.SelectAfterStatus = -1;
+        state.CommandLineOpen = false;
+        state.ComparisonDeclined = false;
+        state.Frames = null;
         state.Home = null;
         state.NeedsRedraw = true;
         return true;
+    }
+
+    // The folder of a missing card whose Locate folder is under way; once the project is found elsewhere, the old entry is taken off.
+    private string? _locating;
+
+    /// <summary>
+    /// A missing card's Locate folder: the folder dialog of Open a project, and when the project found there is opened, the missing entry
+    /// is forgotten so the list holds the project once, at its new place.
+    /// </summary>
+    public void LocateRecent(string missingFolder)
+    {
+        if (ChoiceWaits is not null)
+        {
+            return;
+        }
+
+        _locating = missingFolder;
+        ChooseProject();
     }
 
     // On the frame, as TryAdoptStatus adopts the answer of an open that asked to be remembered: the project goes on the Home list, newest.
@@ -161,10 +210,16 @@ public sealed partial class WorkbenchActions
         var folder = view.Folder;
         var workflow = view.Project.Workflow ?? string.Empty;
         var target = view.ImageNames.IsDefaultOrEmpty ? WorkbenchOpening.NameOf(folder) : view.ImageNames[0];
+        var located = _locating;
+        _locating = null;
         tracker.RunGuarded(async ct =>
         {
             var entry = new RecentProject { Folder = folder, Target = target, Workflow = workflow, LastOpened = time.GetUtcNow() };
             await WorkbenchRecentProjects.RecordAsync(external, entry, ct);
+            if (located is not null && !SameFolder(located, folder) && !System.IO.File.Exists(WorkbenchProjectFile.PathIn(located)))
+            {
+                await WorkbenchRecentProjects.ForgetAsync(external, located, ct);
+            }
         }, appToken, logger, "Remember the opened workbench project",
             onError: ex => logger.LogWarning(ex, "{Folder} was not remembered for the Home screen", folder));
     }
