@@ -42,24 +42,35 @@ public sealed class SlowBrowserNoticeCaptureProbe(TianWenWebFixture fixture, ITe
         try
         {
             await page.GotoAsync(fixture.BaseUrl + "?view=sky&object=Saturn", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            // The app first, then its loading hint gone: before the app mounts there is no hint to be gone.
+            await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = BootTimeout });
             await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
             Assert.True(await page.EvaluateAsync<bool>("() => window.tianwenShowSlowBrowserNotice(19.6, 9.4)"));
             await Expect(page.Locator("[data-slow-browser-notice]")).ToBeVisibleAsync();
 
             foreach (var (name, width, height) in new[] { ("narrow", 1280, 800), ("wide", 2000, 1100), ("phone", 390, 844) })
             {
-                await page.SetViewportSizeAsync(width, height);
-                // The canvas repaints on its resize event; a page capture (not an element one, which waits for a canvas
-                // that never reports "stable") after the notice is laid out at the new width.
-                await page.Locator("[data-slow-browser-notice]").BoundingBoxAsync();
-                var path = Path.Combine(dir, $"slow-browser-notice-{name}.png");
-                await page.ScreenshotAsync(new PageScreenshotOptions { Path = path });
-                output.WriteLine($"capture: {path}");
+                await ShootAsync(page, dir, $"atlas-{name}", width, height);
             }
+
+            // The planner view under the same notice, where the list and the chart are what it covers.
+            await page.Locator("[data-view=planner]").ClickAsync();
+            await ShootAsync(page, dir, "planner-narrow", 1280, 800);
         }
         finally
         {
             await context.CloseAsync();
         }
+    }
+
+    private async Task ShootAsync(IPage page, string dir, string name, int width, int height)
+    {
+        await page.SetViewportSizeAsync(width, height);
+        // The canvas repaints on its resize event, which the browser delivers on its next frame; this waits for two, then
+        // takes a page capture (an element capture waits for a canvas that never reports "stable").
+        await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+        var path = Path.Combine(dir, $"slow-browser-notice-{name}.png");
+        await page.ScreenshotAsync(new PageScreenshotOptions { Path = path });
+        output.WriteLine($"capture: {path}");
     }
 }

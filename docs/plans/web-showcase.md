@@ -606,8 +606,12 @@ No page can switch the compiler back on, so two things changed.
   (`JudgeTheCatalogLoadAsync`, once) sets its catalog load against what this computer should take: one sort
   of 4096 numbers (`index.html`'s `tianwenReferenceSortMs`), a builtin that runs at the same speed with the
   compiler on or off (0.3 to 0.5 ms in Edge and Chromium on the development machine, both ways, six loads
-  each). `CatalogLoadPerReferenceSort` is the compiled load in such sorts, measured on the published build;
-  three times it or more is slow, where an interpreting Edge reads about ten to fifteen. Every browser
+  each). `CatalogLoadPerReferenceSort` is the compiled load in such sorts: on a local AOT publish six
+  compiled loads in Edge and Chromium read 1950 to 3475 (median about 2400), and it is set at 3000, leaning
+  toward not alarming, so they judge 0.6 to 1.2 times; three times or more is slow, and Edge interpreting
+  the same build (catalog 16.2 s) judged 18 times and was shown the notice. On that build the sky's geometry
+  was built before tonight's best in all seven loads, and the interpreting Edge drew its sky about 32 s
+  before its list landed (tonight's best took 32.6 s there). Every browser
   judges and logs it (`[tianwen-web] catalog load ... as expected`); only Edge is shown the notice, whose
   setting it names (`tianwenShowSlowBrowserNotice(seconds, times)`): a fixed surface over the foot of the
   page with the measured time, the multiple and where the exception goes, dismissed for good in that

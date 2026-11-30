@@ -293,15 +293,16 @@ canvas {
     color: #fff;
 }
 
-/* The slow-browser notice (index.html): a raised surface over the foot of the page, shown before .NET starts, so nothing
-   moves when it appears or goes. Neutral chrome and a mark; the accent stays for actions. Text on --chrome is about 12:1,
-   the dismiss mark (--dim) about 6:1. */
+/* The slow-browser notice (index.html): a raised surface over the page's bottom right, a fixed overlay, so nothing moves
+   when it appears or goes. Bottom right because the atlas keeps that corner for sky: its object panel is bottom left
+   (centred, the notice hid the panel's buttons at 1280 wide), its layers top right, and 40px clears its bottom strip.
+   On a phone it spans the width. Neutral chrome and a mark; the accent stays for actions. Text on --chrome is about
+   12:1, the dismiss mark (--dim) about 6:1. */
 #slow-browser-notice {
     position: fixed;
-    left: 50%;
-    bottom: 16px;
-    transform: translateX(-50%);
-    width: min(44rem, calc(100% - 32px));
+    right: 16px;
+    bottom: 40px;
+    width: min(36rem, calc(100% - 32px));
     z-index: 20;
     display: flex;
     align-items: flex-start;

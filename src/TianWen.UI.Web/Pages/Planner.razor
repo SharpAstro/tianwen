@@ -633,10 +633,11 @@
     // judges by the work it does anyway, the catalog load, set against what this computer should take: one sort of 4096
     // numbers (index.html's tianwenReferenceSortMs, a builtin that runs at the same speed with the compiler on or off,
     // 0.3 to 0.5 ms on the development machine either way, measured once and under 1 ms). Nothing else runs to find out.
-    // CatalogLoadPerReferenceSort is the compiled load in reference sorts, measured on the deployed build; three times
-    // that or more is slow, where an interpreting Edge reads about ten to fifteen. Only the AOT build judges: the
-    // interpreted dev build loads the catalog in about 23 s in any browser. docs/plans/web-showcase.md, "A browser
-    // without its WebAssembly compiler is told so".
+    // CatalogLoadPerReferenceSort is the compiled load in reference sorts. On the AOT build (2026-12-01, development
+    // machine) six compiled loads in Edge and Chromium read 1950 to 3475 sorts, median about 2400, so 3000 leans
+    // toward not alarming: they then judge 0.6 to 1.2 times, and an interpreting Edge (16.2 s) 18 times. Three times or
+    // more is slow. Only the AOT build judges: the interpreted dev build loads the catalog in about 23 s in any browser.
+    // docs/plans/web-showcase.md, "A browser without its WebAssembly compiler is told so".
     const double CatalogLoadPerReferenceSort = 3000;
     const double SlowLoadTimes = 3;
     // performance.now's step in a page that is not cross-origin isolated: a sort that reads under it reads as one step.
