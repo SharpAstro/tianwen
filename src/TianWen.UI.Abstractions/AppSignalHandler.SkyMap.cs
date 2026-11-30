@@ -195,17 +195,10 @@ namespace TianWen.UI.Abstractions
                     return;
                 }
 
-                // Two-click confirmation for Sun slew. First click arms, second click
-                // within the window proceeds. The arm/confirm state machine lives on
-                // GuiAppState; this routes.
-                if (sig.Index == CatalogIndex.Sol
-                    && appState.GateSunSlew(CatalogIndex.Sol, _timeProvider.GetUtcNow(), TimeSpan.FromSeconds(5))
-                        == GuiAppState.SunSlewGate.Armed)
+                // The Sun is slewn to only when the user confirmed it in the panel's strip; the rule lives on GuiAppState.
+                if (GuiAppState.IsSunSlewRefused(sig.Index, sig.Confirmed))
                 {
-                    appState.StatusMessage =
-                        "\u26A0 SUN \u2014 click Goto again within 5s to confirm. Verify a solar filter is installed.";
-                    skyMapState.NeedsRedraw = true;
-                    appState.NeedsRedraw = true;
+                    Notify(NotificationSeverity.Warning, "The Sun is not slewn to until you confirm it. Verify a solar filter is installed.");
                     return;
                 }
 

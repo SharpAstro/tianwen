@@ -455,6 +455,7 @@ namespace TianWen.UI.Abstractions
             var pinIndex = info.Index;
             var pinType = info.ObjType;
             var isPinned = pinIndex is { } catIdx && IsPinned(plannerState, catIdx);
+            var isSun = pinIndex == CatalogIndex.Sol;
 
             // The mount entry gets Solve & Sync INSTEAD of the other three; the handler remains the
             // source of truth for the session / camera / CanSync gates, as it is for Goto's.
@@ -465,8 +466,10 @@ namespace TianWen.UI.Abstractions
                     SolveInProgress: State.SolveSyncInProgress)
                 : new ObjectInfoPanel.PanelActions(
                     Close: CloseInfoPanel,
+                    // The Sun's Goto asks first (a hazard); the strip's confirm is the only thing that says it was confirmed.
                     Goto: () => PostSignal(
-                        new SkyMapSlewToObjectSignal(pinName, pinRA, pinDec, pinIndex, pinType)),
+                        new SkyMapSlewToObjectSignal(pinName, pinRA, pinDec, pinIndex, pinType, Confirmed: isSun)),
+                    GotoAsk: isSun ? _sunGotoAsk : null,
                     GotoEnabled: !info.NeverRises,
                     GotoBusy: State.ActiveSlewTarget is not null ? "Slewing…" : null,
                     ViewInPlanner: () => PostSignal(

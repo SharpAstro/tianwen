@@ -258,10 +258,13 @@ namespace TianWen.UI.Abstractions
             };
             if (state.IsRunning)
             {
-                children.Add(Layout.Builder.Text("ABORT", BaseFontSize, AbortText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(80f).HStar().Bg(AbortBg).BgHover(GuiTheme.Hover(AbortBg))
-                    .Clickable(new HitResult.ButtonHit("AbortSession"),
-                        _ => { state.ShowAbortConfirm = true; state.NeedsRedraw = true; }));
+                children.Add(Layout.Builder.ConfirmStrip(_abortAsk, GuiTheme.Theme,
+                    open => Layout.Builder.Button("Abort", Layout.ButtonKind.Destructive,
+                        () => { open(); state.NeedsRedraw = true; }, GuiTheme.Theme,
+                        hit: new HitResult.ButtonHit("AbortSession")),
+                    "Abort the session?", "Abort",
+                    () => { PostSignal(new ConfirmAbortSessionSignal()); state.NeedsRedraw = true; },
+                    Layout.Consequence.Destroys));
             }
 
             var root = Layout.Builder.VStack(
@@ -270,22 +273,6 @@ namespace TianWen.UI.Abstractions
                 .Bg(HeaderBg);
             RenderLayout(root, rect,
                 drawFill: (fill, r) => { if (fill.Key == "bottomGuide") RenderCompactGuideGraph(state, r); });
-        }
-
-        private void RenderAbortConfirm(RectF32 contentRect, float fontSize)
-        {
-            var stripH = 40f * DpiScale;
-            // Dim backdrop (root .Bg) + a vertically-centred confirm strip, as one layout tree -- was two
-            // hand-placed FillRects + a DrawText. Enter/Escape are handled in .Input. Device-px tree
-            // (scale: DesignScale.One) so the already-scaled fontSize / stripH pass through unchanged.
-            var tree = Layout.Builder.VStack(
-                    Layout.Builder.Spacer().Stretch(),
-                    Layout.Builder.Text("Abort session? Press Enter to confirm, Escape to cancel",
-                            fontSize, AbortText, TextAlign.Center, TextAlign.Center)
-                        .RowH(stripH).Bg(ConfirmStripBg),
-                    Layout.Builder.Spacer().Stretch())
-                .Bg(new RGBAColor32(0x00, 0x00, 0x00, 0x88));
-            RenderLayout(tree, contentRect, scale: DesignScale.One);
         }
 
         /// <summary>

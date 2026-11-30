@@ -247,6 +247,11 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         /// <param name="Close">Dismiss the panel.</param>
         /// <param name="Goto">Slew a mount to the object.</param>
+        /// <param name="GotoAsk">
+        /// Set where the object is the Sun: Goto then opens a hazard question in its own place ("Goto the unfiltered Sun?",
+        /// <see cref="Layout.Consequence.Hazard"/>) and <paramref name="Goto"/> runs only from the confirming button.
+        /// Null for every other object, whose Goto runs at once.
+        /// </param>
         /// <param name="GotoEnabled">
         /// False draws Goto disabled rather than hiding it -- an object that never rises from the
         /// current site still has the affordance, greyed, which is what says why.
@@ -283,7 +288,8 @@ namespace TianWen.UI.Abstractions
             string? AtlasUrl = null,
             Action? AtlasOpened = null,
             Action? Orrery = null,
-            Action? Centre = null)
+            Action? Centre = null,
+            Layout.ConfirmState? GotoAsk = null)
         {
             /// <summary>Whether any button at all is offered, i.e. whether the row needs its height.</summary>
             public bool HasButtons
@@ -853,12 +859,24 @@ namespace TianWen.UI.Abstractions
                 var node = Sized(Layout.Builder
                     .Text(actions.GotoBusy ?? "Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
                     .Bg(canGo ? palette.GotoBg : palette.DisabledBg);
-                if (canGo)
+                if (canGo && actions.GotoAsk is { } ask)
                 {
-                    node = node.Clickable(new HitResult.ButtonHit("ObjectInfoGoto"), _ => go())
-                        .BgHover(ButtonHover(palette.GotoBg, in palette));
+                    var rest = node;
+                    var restHover = ButtonHover(palette.GotoBg, in palette);
+                    Add(Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
+                        open => rest.Clickable(new HitResult.ButtonHit("ObjectInfoGoto"), _ => open())
+                            .BgHover(restHover),
+                        "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard));
                 }
-                Add(node);
+                else
+                {
+                    if (canGo)
+                    {
+                        node = node.Clickable(new HitResult.ButtonHit("ObjectInfoGoto"), _ => go())
+                            .BgHover(ButtonHover(palette.GotoBg, in palette));
+                    }
+                    Add(node);
+                }
             }
 
             if (actions.ViewInPlanner is { } view)

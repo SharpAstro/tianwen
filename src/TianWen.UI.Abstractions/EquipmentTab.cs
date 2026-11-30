@@ -89,6 +89,19 @@ namespace TianWen.UI.Abstractions
 
         private readonly Layout.ConfirmState _disconnectAsk = new() { ListId = "equipment-disconnect-confirm" };
         private readonly Layout.ConfirmState _coolerOffAsk = new() { ListId = "equipment-cooler-off-confirm" };
+        private readonly Dictionary<int, Layout.ConfirmState> _removeOtaAsks = [];
+
+        /// <summary>The question of one OTA row's Remove, held per row because the tree is rebuilt every frame.</summary>
+        internal Layout.ConfirmState RemoveAskFor(int otaIndex)
+        {
+            if (!_removeOtaAsks.TryGetValue(otaIndex, out var ask))
+            {
+                ask = new Layout.ConfirmState { ListId = $"equipment-remove-ota-{otaIndex}" };
+                _removeOtaAsks[otaIndex] = ask;
+            }
+            return ask;
+        }
+
         private Uri? _disconnectAskUri;
         private DisconnectSafety _disconnectAskSafety;
         private bool _askClosersHooked;
@@ -245,12 +258,6 @@ namespace TianWen.UI.Abstractions
             if (State.IsEditingSite)
             {
                 State.IsEditingSite = false;
-                dismissed = true;
-            }
-
-            if (State.PendingRemoveOtaIndex >= 0)
-            {
-                State.PendingRemoveOtaIndex = -1;
                 dismissed = true;
             }
 

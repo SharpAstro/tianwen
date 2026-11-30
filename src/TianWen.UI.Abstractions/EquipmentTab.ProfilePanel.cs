@@ -572,27 +572,17 @@ namespace TianWen.UI.Abstractions
             }
             else
             {
-                var armed = State.PendingRemoveOtaIndex == index;
-                var removeFill = armed ? ConfirmDangerBg : RemoveButtonBg;
-                removeLeaf = Layout.Builder.Text(armed ? "Confirm?" : "Remove", BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(74f).HStar()
-                    .Bg(removeFill).BgHover(GuiTheme.Hover(removeFill))
-                    .Clickable(new HitResult.ButtonHit($"RemoveOta{index}"), _ =>
+                removeLeaf = Layout.Builder.ConfirmStrip(RemoveAskFor(index), GuiTheme.Theme,
+                    open => Layout.Builder.Button("Remove", Layout.ButtonKind.Destructive, open, GuiTheme.Theme),
+                    $"Remove {ota.Name}?", "Remove",
+                    () =>
                     {
-                        if (State.PendingRemoveOtaIndex == capturedI)
+                        if (appState.ActiveProfile is { Data: { } removeData })
                         {
-                            State.PendingRemoveOtaIndex = -1;
-                            if (appState.ActiveProfile is { Data: { } removeData })
-                            {
-                                PostSignal(new UpdateProfileSignal(EquipmentActions.RemoveOTA(removeData, capturedI)));
-                            }
+                            PostSignal(new UpdateProfileSignal(EquipmentActions.RemoveOTA(removeData, capturedI)));
                         }
-                        else
-                        {
-                            State.PendingRemoveOtaIndex = capturedI;
-                            appState.NeedsRedraw = true;
-                        }
-                    });
+                    },
+                    Layout.Consequence.Destroys);
             }
 
             // [Edit]/[Save] toggle button leaf

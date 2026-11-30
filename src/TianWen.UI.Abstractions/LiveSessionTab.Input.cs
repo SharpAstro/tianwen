@@ -76,19 +76,10 @@ namespace TianWen.UI.Abstractions
                     PostSignal(new RespondSessionPromptSignal(false));
                     return true;
 
-                case InputEvent.KeyDown(InputKey.Escape, _) when state.ShowAbortConfirm:
-                    state.ShowAbortConfirm = false;
-                    state.NeedsRedraw = true;
-                    return true;
-
-                case InputEvent.KeyDown(InputKey.Enter, _) when state.ShowAbortConfirm:
-                    PostSignal(new ConfirmAbortSessionSignal());
-                    state.ShowAbortConfirm = false;
-                    state.NeedsRedraw = true;
-                    return true;
-
-                case InputEvent.KeyDown(InputKey.Escape, _) when state.IsRunning:
-                    state.ShowAbortConfirm = true;
+                // Escape in a running session asks the same question the Abort button asks; once it is asking, the strip
+                // owns Escape (ConfirmStrip), so this case is not taken again.
+                case InputEvent.KeyDown(InputKey.Escape, _) when state.IsRunning && !_abortAsk.IsAsking:
+                    _abortAsk.Ask();
                     state.NeedsRedraw = true;
                     return true;
 
