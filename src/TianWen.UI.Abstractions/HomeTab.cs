@@ -22,6 +22,9 @@ namespace TianWen.UI.Abstractions
     /// </summary>
     public class HomeTab<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer)
     {
+        // The keyboard's place in the board's view selector: one per window, so Left and Right step the choice.
+        private readonly ListCursor _viewCursor = new();
+
         /// <param name="now">Passed in rather than read from a clock here, so this tab has no time source of
         /// its own to disagree with the rest of the app. It resolves the flip countdown, which is why it is
         /// wanted per FRAME: the cards are rebuilt on the telemetry poll, and a countdown stored on one would
@@ -48,7 +51,7 @@ namespace TianWen.UI.Abstractions
                     appState.HomeBoardView, card => SelectAction(card, open: false), SelectViewAction,
                     GuiTheme.State, CycleThemeAction,
                     onOpen: card => SelectAction(card, open: true),
-                    bus: Bus),
+                    bus: Bus, viewCursor: _viewCursor),
                 contentRect);
         }
 

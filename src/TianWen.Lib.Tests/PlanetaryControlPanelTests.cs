@@ -535,6 +535,49 @@ public class PlanetaryControlPanelTests
         (recenter.Auto, recenter.Roi, recenter.MountJog).ShouldBe((auto, roi, mount));
     }
 
+    // DSN-1 v4's segmented pill: the chosen mode reads in the body ink on the raised neutral pill, the rest in the dim ink.
+    [Fact]
+    public void TheChosenRecenterModeIsThePill()
+    {
+        using var rig = new Rigged(1f, capturing: false);
+        rig.Press("RecenterMount");
+
+        var palette = GuiTheme.Theme.Palette;
+        var inks = rig.Host.GetCapturedLayout()
+            .Select(static arranged => arranged.Node)
+            .OfType<Layout.Node.Leaf>()
+            .Select(static leaf => leaf.Content)
+            .OfType<Layout.Content.Text>()
+            .Where(static text => text.Value is "Off" or "ROI" or "Mount" or "Both")
+            .ToDictionary(static text => text.Value, static text => text.Color);
+
+        inks["Mount"].ShouldBe(palette.BodyText);
+        inks["Off"].ShouldBe(palette.DimText);
+        inks["ROI"].ShouldBe(palette.DimText);
+        inks["Both"].ShouldBe(palette.DimText);
+    }
+
+    // Left and Right on the control step the choice to the next mode, as a press on it would.
+    [Fact]
+    public void LeftAndRightStepTheRecenterChoice()
+    {
+        using var rig = new Rigged(1f, capturing: true);
+        rig.Press("RecenterRoi");
+        rig.Capture.TakeChanges();
+        var router = new InputRouter(rig.Host.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [rig.Host] };
+
+        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeTrue();
+        rig.Paint();
+        var stepped = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        (stepped.Auto, stepped.Roi, stepped.MountJog).ShouldBe((true, false, true), "Mount is next after ROI");
+
+        router.Handle(new InputEvent.KeyDown(InputKey.Left)).ShouldBeTrue();
+        router.Handle(new InputEvent.KeyDown(InputKey.Left)).ShouldBeTrue();
+        rig.Paint();
+        var back = rig.Capture.TakeChanges().ShouldNotBeNull().Recenter.ShouldNotBeNull();
+        back.Auto.ShouldBeFalse("two steps left of Mount is Off");
+    }
+
     [Fact]
     public void TheRecentersDeadbandNarrowsAndItsGainRisesOnTheCapture()
     {

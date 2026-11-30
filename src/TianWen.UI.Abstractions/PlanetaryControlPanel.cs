@@ -101,6 +101,8 @@ public sealed class PlanetaryControlPanel
     // are OPT-IN (the user, 2026-09-28): the operator turns the recenter on once the rig is ready for it, and it costs the
     // capture loop about 20 ms a frame at full frame. Mount jog moves the scope, and its sign is uncalibrated. ---
     private PlanetaryRecenterMode _recenter;
+    // The keyboard's place in the recenter selector: one per control.
+    private readonly ListCursor _recenterCursor = new();
     private static readonly int[] DeadbandPresetsPx = [2, 4, 8, 16, 32];
     private int _deadbandIdx = 1;                 // 4 px
     private static readonly int[] RecenterGainPresetsPct = [10, 25, 50, 75, 100];
@@ -331,7 +333,9 @@ public sealed class PlanetaryControlPanel
         rows.Add(Layout.Builder.Spacer().RowH(BaseGap));
         rows.Add(Layout.Builder.Box(0f, 1f, Divider).RowH(1f));
         rows.Add(SectionHeader("RECENTER"));
-        var recenterStyle = new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, HeaderText, DimText, GuiTheme.Hover(StepBtnBg));
+        // DSN-1 v4's segmented pill: the chosen mode is the raised neutral segment. Tianwen keeps its own four modes (the screen
+        // draws Off, Auto, Manual). Each keeps its ButtonHit name, so a segment is found by name and is not on the arrow walk;
+        // Left and Right step the choice through the list the cursor owns.
         ReadOnlySpan<Layout.ButtonGroupOption<PlanetaryRecenterMode>> recenterModes =
         [
             new(PlanetaryRecenterMode.Off, "Off") { Hit = new HitResult.ButtonHit("RecenterOff") },
@@ -339,7 +343,8 @@ public sealed class PlanetaryControlPanel
             new(PlanetaryRecenterMode.Mount, "Mount") { Hit = new HitResult.ButtonHit("RecenterMount") },
             new(PlanetaryRecenterMode.Both, "Both") { Hit = new HitResult.ButtonHit("RecenterBoth") },
         ];
-        rows.Add(Layout.Builder.ButtonGroup(recenterModes, _recenter, chosen => _recenter = chosen, recenterStyle, PanelFontSize * 0.9f)
+        rows.Add(Layout.Builder.Segmented(recenterModes, _recenter, chosen => _recenter = chosen, GuiTheme.Theme,
+                _recenterCursor, "planetary-recenter", PanelFontSize * 0.9f)
             .RowH(BaseRowHeight));
         rows.Add(Stepper("Deadband", $"{DeadbandPresetsPx[_deadbandIdx]} px", "RecenterDeadband",
             () => _deadbandIdx = Math.Max(0, _deadbandIdx - 1),
