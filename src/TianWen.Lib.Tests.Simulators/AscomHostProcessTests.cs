@@ -104,17 +104,26 @@ public class AscomHostProcessTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The ASCOM COM host is Windows-only.");
         Assert.SkipUnless(DispatchTransportFactory.TryLocateHelper(out var exe), "Skipped unless tianwen-ascomhost.exe has been built.");
 
+        // The test's own deadline is the Fact's Timeout; the token below is the runner's, so a stuck helper ends the test.
         var ct = TestContext.Current.CancellationToken;
         var host = AscomHostProcess.Spawn(exe, TimeSpan.FromSeconds(10));
-        using var helper = Process.GetProcessById(host.ProcessId);
-        host.ContainmentReport.Of(ContainedLimit.DiesWithParent)!.Status.ShouldBe(LimitStatus.Applied);
+        try
+        {
+            using var helper = Process.GetProcessById(host.ProcessId);
+            var outcome = host.ContainmentReport.Of(ContainedLimit.DiesWithParent);
+            outcome.ShouldNotBeNull();
+            outcome.Status.ShouldBe(LimitStatus.Applied);
 
-        host.Dispose();
+            host.Dispose();
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        await helper.WaitForExitAsync(deadline.Token);
-        helper.HasExited.ShouldBeTrue();
+            await helper.WaitForExitAsync(ct);
+            helper.HasExited.ShouldBeTrue();
+        }
+        finally
+        {
+            // Idempotent: also ends the helper when an assertion above failed before the explicit Dispose.
+            host.Dispose();
+        }
     }
 
     private static void WriteHandleName(Utf8JsonWriter w, int handle, string name)

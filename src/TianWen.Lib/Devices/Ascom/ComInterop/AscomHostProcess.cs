@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -85,6 +86,9 @@ internal sealed class AscomHostProcess : IDisposable
             {
                 UseShellExecute = false,
                 RedirectStandardError = true,
+                // The helper writes its stderr as UTF-8 (Console.ErrorEncoding in its Program.cs); say so here
+                // rather than leaving the decode to the parent's console code page.
+                StandardErrorEncoding = new UTF8Encoding(false),
                 CreateNoWindow = true,
             };
             start.ArgumentList.Add(pipeName);
@@ -93,7 +97,9 @@ internal sealed class AscomHostProcess : IDisposable
             {
                 if (outcome.Status != LimitStatus.Applied)
                 {
-                    logger?.LogDebug("tianwen-ascomhost containment: {Outcome}", outcome);
+                    // DiesWithParent is the only limit asked for, so a lost one is the lost backstop: a helper stuck
+                    // in a driver COM call can then outlive us. Worth a Warning, not a Debug line.
+                    logger?.LogWarning("tianwen-ascomhost containment backstop not in place: {Outcome}", outcome);
                 }
             }
 
