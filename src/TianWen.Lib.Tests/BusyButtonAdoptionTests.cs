@@ -44,7 +44,7 @@ public class BusyButtonAdoptionTests
         IEnumerable<Layout.Node> children = node switch
         {
             Layout.Node.Stack s => s.Children,
-            Layout.Node.Overlay o => o.Children,
+            Layout.Node.Overlay o => [o.Base, o.Top],
             _ => [],
         };
         foreach (var child in children)
