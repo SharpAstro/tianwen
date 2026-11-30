@@ -31,7 +31,7 @@ namespace TianWen.UI.Abstractions
         private const float BaseCheckmarkWidth    = 20f;
         private const float BaseArrowWidth        = 22f;
         private const float BaseStatusGlyphWidth  = 22f;
-        private const float BaseConnectBtnWidth   = 80f;
+        private const float BaseConnectBtnWidth   = 170f;
 
         // Colors
         private static RGBAColor32 ProfilePanelBg   => GuiTheme.Palette.PanelBg;
@@ -82,6 +82,34 @@ namespace TianWen.UI.Abstractions
         // wheel is over the list. The atom-model controller (DIR.Lib) owns the offset + wheel/drag/thumb
         // math; the device list is row-snapped with an interactive scrollbar.
         private RectF32 _deviceListRect;
+        // The choices an unsafe Off (device row) and a cooler Off (telemetry panel) ask with. One question at a time each;
+        // any way of closing one (a choice, Cancel, Escape, a press elsewhere) clears the shared pending field the TUI reads.
+        /// <summary>A seam for tests: says a device's reachability where building a node connection is out of reach. Null in the apps.</summary>
+        internal Func<Uri, EquipmentActions.DeviceReachability?>? ReachabilityOverride { get; set; }
+
+        private readonly ConfirmState _disconnectAsk = new() { ListId = "equipment-disconnect-confirm" };
+        private readonly ConfirmState _coolerOffAsk = new() { ListId = "equipment-cooler-off-confirm" };
+        private Uri? _disconnectAskUri;
+        private DisconnectSafety _disconnectAskSafety;
+        private bool _askClosersHooked;
+
+        private void HookAskClosers()
+        {
+            if (_askClosersHooked) return;
+            _askClosersHooked = true;
+            _disconnectAsk.Closed += () =>
+            {
+                _disconnectAskUri = null;
+                State.PendingDisconnectConfirm = null;
+                State.PendingForceConfirm = null;
+            };
+            _coolerOffAsk.Closed += () =>
+            {
+                State.PendingCoolerOffConfirm = null;
+                State.PendingCoolerOffForceConfirm = null;
+            };
+        }
+
         private readonly ListScrollController _deviceScroll = new ListScrollController { SnapToAtom = true };
 
         public override bool HandleInput(InputEvent evt) => evt switch
@@ -182,6 +210,12 @@ namespace TianWen.UI.Abstractions
             if (State.ExpandedDeviceSettingsUri is not null)
             {
                 State.StopEditingDeviceSettings();
+                dismissed = true;
+            }
+
+            if (_disconnectAsk.IsAsking)
+            {
+                _disconnectAsk.Cancel();
                 dismissed = true;
             }
 

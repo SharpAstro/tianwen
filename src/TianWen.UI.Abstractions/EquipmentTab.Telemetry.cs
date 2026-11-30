@@ -128,15 +128,14 @@ namespace TianWen.UI.Abstractions
                     .WithGap(4f).RowH(rowH).Bg(FilterRowAlt));
             }
 
-            // Confirmation strip -- appears under the controls row when the user clicked
-            // Cooler Off on a cooled camera. Two stages, mirror of the disconnect flow.
-            if (DeviceBase.SameDevice(State.PendingCoolerOffForceConfirm, cameraUri))
+            // Cooler-off choices under the controls row (the same ConfirmChoices form as an unsafe device Off).
+            if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
             {
-                rows.Add(BuildCoolerOffForceStrip(cameraUri).RowH(rowH));
+                rows.Add(BuildCoolerOffChoices(cameraUri).RowH(rowH * 52f / 28f));
             }
-            else if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
+            else if (_coolerOffAsk.IsAsking)
             {
-                rows.Add(BuildCoolerOffConfirmStrip(cameraUri).RowH(rowH));
+                _coolerOffAsk.Cancel();
             }
 
             // ---- Sparkline graph (keyed Fill leaf; raster painter draws the graph or the sampling hint) ----

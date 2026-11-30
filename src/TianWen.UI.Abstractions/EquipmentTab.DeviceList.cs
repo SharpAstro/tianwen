@@ -23,6 +23,7 @@ namespace TianWen.UI.Abstractions
             GuiAppState appState,
             RectF32 rect)
         {
+            HookAskClosers();
             var dpiScale   = DpiScale;
             var fontPath   = FontPath;
             var fontSize   = BaseFontSize * dpiScale;
@@ -72,6 +73,7 @@ namespace TianWen.UI.Abstractions
             // (scrollbar column reserved, overflow clipped) -- no hand-rolled rowY / width / break here.
             _deviceScroll.SetExtent(_deviceListRect, itemH, totalItems, Scale);
 
+            (Uri Uri, RectF32 Below)? askRow = null;
             foreach (var (i, rowRect) in _deviceScroll.VisibleRows())
             {
                 var rowY = rowRect.Y;     // re-bind so the row body's existing rowY / rowW references stand
@@ -154,7 +156,8 @@ namespace TianWen.UI.Abstractions
                 // row (assigned or not). Unassigned devices that get connected appear as
                 // "orphans" -- useful for ad-hoc connect of e.g. Open-Meteo without first
                 // wiring it into a profile slot.
-                var reach = EquipmentActions.GetReachability(data, appState.LocalNode, devices, device.DeviceUri);
+                var reach = ReachabilityOverride?.Invoke(device.DeviceUri)
+                    ?? EquipmentActions.GetReachability(data, appState.LocalNode, devices, device.DeviceUri);
                 {
                     var connectUriForPending = EquipmentActions.FindAssignedUri(data, device.DeviceUri) ?? device.DeviceUri;
                     var pending = State.PendingTransitions.ContainsKey(connectUriForPending);
@@ -188,44 +191,25 @@ namespace TianWen.UI.Abstractions
                         // The discovered device URI strips these -- we only use it to identify the device.
                         var connectUri = EquipmentActions.FindAssignedUri(data, device.DeviceUri) ?? device.DeviceUri;
 
-                        // Pending disconnect confirmations replace the right portion of the row.
-                        // Extend the strip well past the status/button/checkmark columns and
-                        // into the (now-redundant) device-name area so the action labels fit
-                        // comfortably -- the user already knows which device they're confirming.
-                        var stripX = nameX + nameW * 0.35f;
-                        var stripW = (x + rowW) - stripX - padding;
+                        RenderConnectSwitch(connectUri, btnColX, rowY, connBtnW, itemH, reach, pending);
 
-                        if (DeviceBase.SameDevice(State.PendingForceConfirm, connectUri))
+                        // An unsafe Off opens the choices under the row (drawn after the row loop, over the rows below).
+                        if (_disconnectAsk.IsAsking && DeviceBase.SameDevice(_disconnectAskUri, connectUri))
                         {
-                            // Stage 2: force-disconnect confirmation. [Cancel] on left,
-                            // destructive [REALLY FORCE] on the right -- opposite side from
-                            // where Force Off was clicked, to defeat muscle-memory escalation.
-                            RenderForceConfirmStrip(connectUri, stripX, rowY, stripW, itemH);
-                        }
-                        else if (DeviceBase.SameDevice(State.PendingDisconnectConfirm, connectUri))
-                        {
-                            // Stage 1: warm-or-force confirmation.
-                            RenderDisconnectConfirmStrip(connectUri, stripX, rowY, stripW, itemH,
-                                State.PendingDisconnectSafety);
-                        }
-                        else
-                        {
-                            // Telegraph disconnect risk on the Off segment itself by checking the
-                            // latest cached telemetry. If the camera reports CoolerOn or Busy,
-                            // tint Off red so the user knows clicking it will land on the
-                            // confirmation strip rather than disconnecting cleanly.
-                            var key = connectUri.DeviceKey;
-                            var unsafeOff = false;
-                            if (State.CameraTelemetry.TryGetValue(key, out var buf) && buf.Latest is { } latest)
-                            {
-                                unsafeOff = latest.CoolerOn || latest.Busy;
-                            }
-                            // Segmented On|Off button (encodes current state + available transition).
-                            RenderConnectSegment(connectUri, btnColX, rowY, connBtnW, itemH,
-                                reach, pending, offIsUnsafe: unsafeOff);
+                            askRow = (connectUri, new RectF32(x, rowY + itemH, rowW, 0f));
                         }
                     }
                 }
+            }
+
+            if (askRow is { } ask)
+            {
+                RenderDisconnectChoices(ask.Uri, ask.Below, padding);
+            }
+            else if (_disconnectAsk.IsAsking)
+            {
+                // The asking device scrolled out of view or was removed: close, so a stale question never lingers.
+                _disconnectAsk.Cancel();
             }
 
             // Scrollbar: the controller draws its own track + thumb at the right edge of its viewport
@@ -255,188 +239,126 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// Stage-1 cooler-off confirmation strip (camera stays connected). [Warm up &amp; Off]
-        /// (green), [Force] (amber, escalates), [Cancel] (neutral). Returns the strip node (one
-        /// telemetry-panel row); the caller sizes its row height.
+        /// The cooler-off question under the telemetry controls row: Warm, then off / Off now / Cancel, the same
+        /// <see cref="Layout.Builder.ConfirmChoices"/> form the device row asks with. Opened by the Cooler Off button
+        /// through the state's PendingCoolerOffConfirm; any way of closing it clears that.
         /// </summary>
-        private Layout.Node BuildCoolerOffConfirmStrip(Uri cameraUri)
+        private Layout.Node BuildCoolerOffChoices(Uri cameraUri)
         {
             var capUri = cameraUri;
-            const float font = 0.78f;
-            // Three equal inset pills; gap is a design unit (2 du) so it scales with DPI.
-            return Layout.Builder.HStack(
-                FormRowLayout.InsetPillButton("Warm up & Off", BaseFontSize * font, ConfirmWarmBg, BodyText,
-                    new HitResult.ButtonHit("WarmCoolerOff"), _ => PostSignal(new WarmAndCoolerOffSignal(capUri))),
-                FormRowLayout.InsetPillButton("Force", BaseFontSize * font, ConfirmForceBg, BodyText,
-                    new HitResult.ButtonHit("EscalateForceCoolerOff"),
-                    _ =>
-                    {
-                        State.PendingCoolerOffForceConfirm = capUri;
-                        State.PendingCoolerOffConfirm = null;
-                    }),
-                FormRowLayout.InsetPillButton("Cancel", BaseFontSize * font, ConfirmCancelBg, BodyText,
-                    new HitResult.ButtonHit("CancelCoolerOff"),
-                    _ =>
-                    {
-                        State.PendingCoolerOffConfirm = null;
-                        State.PendingCoolerOffForceConfirm = null;
-                    }))
-                .WithGap(2f);
-        }
-
-        /// <summary>
-        /// Stage-2 force-cooler-off confirmation. Same anti-double-click position swap as
-        /// the disconnect force flow: [Cancel] LEFT, [REALLY FORCE] RIGHT. Returns the strip node.
-        /// </summary>
-        private Layout.Node BuildCoolerOffForceStrip(Uri cameraUri)
-        {
-            var capUri = cameraUri;
-            // [Cancel] LEFT, destructive [REALLY FORCE] RIGHT (anti-double-click position swap); two pills, gap 4 du.
-            return Layout.Builder.HStack(
-                FormRowLayout.InsetPillButton("Cancel", BaseFontSize * 0.8f, ConfirmCancelBg, BodyText,
-                    new HitResult.ButtonHit("CancelForceCoolerOff"),
-                    _ =>
-                    {
-                        State.PendingCoolerOffForceConfirm = null;
-                        State.PendingCoolerOffConfirm = null;
-                    }),
-                FormRowLayout.InsetPillButton("\u26A0 REALLY FORCE COOLER OFF", BaseFontSize * 0.7f, ConfirmDangerBg, BodyText,
-                    new HitResult.ButtonHit("ConfirmForceCoolerOff"),
-                    _ =>
-                    {
-                        State.PendingCoolerOffForceConfirm = null;
-                        PostSignal(new SetCoolerOffSignal(capUri));
-                    }))
-                .WithGap(4f);
-        }
-
-        /// <summary>
-        /// Stage-1 confirmation strip shown when the user clicked Off on a cooled or busy
-        /// camera. Three buttons: [Warm &amp; Off] (left, safe-green), [Force Off] (middle, amber),
-        /// [Cancel] (right, neutral). Force Off escalates to a stage-2 confirmation rendered
-        /// at a different position to prevent muscle-memory double-clicks.
-        /// </summary>
-        private void RenderDisconnectConfirmStrip(
-            Uri deviceUri, float x, float y, float w, float h,
-            DisconnectSafety safety)
-        {
-            var safetyLabel = safety switch
+            HookAskClosers();
+            if (!_coolerOffAsk.IsAsking)
             {
-                DisconnectSafety.CoolerOn   => "Warm up & Off",
-                DisconnectSafety.Busy       => "Wait & Off",
-                DisconnectSafety.BusyAndCool=> "Wait + Warm up",
-                _                                            => "Warm up & Off"
-            };
-
-            var capUri = deviceUri;
-            const float font = 0.75f;
-            // Order: [Warm/Wait & Off] [Force Off -> escalates to stage 2] [Cancel]; three equal inset pills, gap 2 du.
-            var strip = Layout.Builder.HStack(
-                FormRowLayout.InsetPillButton(safetyLabel, BaseFontSize * font, ConfirmWarmBg, BodyText,
-                    new HitResult.ButtonHit("WarmDisconnect"), _ => PostSignal(new WarmAndDisconnectDeviceSignal(capUri))),
-                FormRowLayout.InsetPillButton("Force", BaseFontSize * font, ConfirmForceBg, BodyText,
-                    new HitResult.ButtonHit("EscalateForce"),
-                    _ =>
-                    {
-                        State.PendingForceConfirm = capUri;
-                        State.PendingDisconnectConfirm = null;
-                    }),
-                FormRowLayout.InsetPillButton("Cancel", BaseFontSize * font, ConfirmCancelBg, BodyText,
-                    new HitResult.ButtonHit("CancelDisconnect"),
-                    _ =>
-                    {
-                        State.PendingDisconnectConfirm = null;
-                        State.PendingForceConfirm = null;
-                    }))
-                .WithGap(2f);
-            RenderLayout(strip, new RectF32(x, y, w, h));
+                _coolerOffAsk.Ask();
+            }
+            return Layout.Builder.ConfirmChoices(_coolerOffAsk, GuiTheme.Theme,
+                "The cooler is on. Warm the sensor before turning it off?",
+                [
+                    new Layout.ConfirmChoice("Warm, then off", Layout.ConfirmChoiceLook.Accent,
+                        () => PostSignal(new WarmAndCoolerOffSignal(capUri))),
+                    new Layout.ConfirmChoice("Off now", Layout.ConfirmChoiceLook.Outlined,
+                        () => PostSignal(new SetCoolerOffSignal(capUri))),
+                ]);
         }
 
-        /// <summary>
-        /// Stage-2 force-disconnect confirmation. Layout deliberately swaps positions so the
-        /// destructive [REALLY FORCE] button lands where [Cancel] was on the previous strip,
-        /// and vice-versa -- defeats the user's muscle memory for "click the same spot twice".
-        /// </summary>
-        private void RenderForceConfirmStrip(
-            Uri deviceUri, float x, float y, float w, float h)
-        {
-            var capUri = deviceUri;
-            // [Cancel] LEFT (where [Warm & Off] was), destructive [REALLY FORCE] RIGHT (where [Cancel] was):
-            // the reversed pairing means a double-click that started on [Force Off] (middle of stage 1) lands
-            // on the [Cancel] half, never the destructive button. Two equal inset pills, gap 4 du.
-            var strip = Layout.Builder.HStack(
-                FormRowLayout.InsetPillButton("Cancel", BaseFontSize * 0.8f, ConfirmCancelBg, BodyText,
-                    new HitResult.ButtonHit("CancelForce"),
-                    _ =>
-                    {
-                        State.PendingForceConfirm = null;
-                        State.PendingDisconnectConfirm = null;
-                    }),
-                FormRowLayout.InsetPillButton("\u26A0 REALLY FORCE OFF", BaseFontSize * 0.75f, ConfirmDangerBg, BodyText,
-                    new HitResult.ButtonHit("ConfirmForce"),
-                    _ =>
-                    {
-                        State.PendingForceConfirm = null;
-                        PostSignal(new ForceDisconnectDeviceSignal(capUri));
-                    }))
-                .WithGap(4f);
-            RenderLayout(strip, new RectF32(x, y, w, h));
-        }
+        /// <summary>The sensor temperature shown beside a connected camera's switch, or null where the row does not know it.</summary>
+        private string? SensorTempText(Uri deviceUri)
+            => State.CameraTelemetry.TryGetValue(deviceUri.DeviceKey, out var buf) && buf.Latest is { CcdTempC: { } t }
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{t:F0} \u00b0C")
+                : null;
 
         /// <summary>
-        /// Renders the segmented On|Off connect/disconnect button, a declared
-        /// <see cref="Layout.Builder.ButtonGroup{T}"/> over "is it connected". The group owns the rules this
-        /// used to state by hand: the current state's segment is filled and swallows its press, so it does
-        /// not fall through to the row's AssignDeviceSignal; only the other one acts and lights. While a
-        /// transition is in flight the target segment reads "..." and the group is a DISPLAY (no select
-        /// handler), so a press falls through to the row, as the old early-return did.
+        /// The DSN-1 v4 equipment row's control: a Small switch with the state in words beside it (Connected in Success,
+        /// Connecting in Info, Not connected in DimText), so the state never rests on colour. Only the switch connects or
+        /// disconnects; a press on the name or the row keeps its meaning (assign) and never connects. A transition in flight
+        /// parks the knob in the middle and takes no press. A camera whose cooler is on or that is busy does not disconnect
+        /// on the press: the switch rings in Warn, stays on, and the choices open under the row.
         /// </summary>
-        private void RenderConnectSegment(
-            Uri deviceUri,
-            float x, float y, float w, float h,
-            EquipmentActions.DeviceReachability reach,
-            bool pending,
-            bool offIsUnsafe = false)
+        private void RenderConnectSwitch(
+            Uri deviceUri, float x, float y, float w, float h,
+            EquipmentActions.DeviceReachability reach, bool pending)
         {
             var isConnected = reach == EquipmentActions.DeviceReachability.Connected;
+            var palette = GuiTheme.Palette;
+            var unsafeOff = false;
+            DisconnectSafety observedSafety = DisconnectSafety.CoolerOn;
+            if (isConnected && State.CameraTelemetry.TryGetValue(deviceUri.DeviceKey, out var buf) && buf.Latest is { } latest)
+            {
+                unsafeOff = latest.CoolerOn || latest.Busy;
+                observedSafety = latest.CoolerOn && latest.Busy ? DisconnectSafety.BusyAndCool
+                    : latest.Busy ? DisconnectSafety.Busy : DisconnectSafety.CoolerOn;
+            }
+            // The handler's own answer (it asks the node) opens the choices too.
+            if (isConnected && !_disconnectAsk.IsAsking && DeviceBase.SameDevice(State.PendingDisconnectConfirm, deviceUri))
+            {
+                OpenDisconnectAsk(deviceUri, State.PendingDisconnectSafety);
+            }
+            var asking = _disconnectAsk.IsAsking && DeviceBase.SameDevice(_disconnectAskUri, deviceUri);
 
-            // Telegraph that Off would land on the warm/force confirmation strip: tint the Off segment red,
-            // and keep it red under the pointer, which is when the warning matters. (When isConnected, Off is
-            // the actionable segment; a darker red keeps it readable as one.)
-            RGBAColor32? offFill = offIsUnsafe ? (isConnected ? ConfirmDangerBg : ConfirmForceBg) : null;
-
-            // Ellipsis on the segment we are transitioning *to*; otherwise On / Off.
-            ReadOnlySpan<Layout.ButtonGroupOption<bool>> options =
-            [
-                new(true, pending && !isConnected ? "\u2026" : "On") { Hit = new HitResult.ButtonHit("Connect") },
-                new(false, pending && isConnected ? "\u2026" : "Off")
-                {
-                    Hit = new HitResult.ButtonHit("Disconnect"),
-                    Fill = offFill,
-                    HoverFill = offFill is { } red ? GuiTheme.Hover(red) : null,
-                },
-            ];
+            var (words, ink) = pending
+                ? (isConnected ? "Disconnecting\u2026" : "Connecting\u2026", palette.Info)
+                : isConnected
+                    ? (SensorTempText(deviceUri) is { } temp ? $"Connected \u00b7 {temp}" : "Connected", palette.Success)
+                    : ("Not connected", palette.DimText);
 
             var capturedUri = deviceUri;
-            Action<bool>? onSelect = pending ? null : connect =>
+            Action<bool>? onToggle = pending ? null : turnOn =>
             {
-                if (connect)
+                if (turnOn)
                 {
                     PostSignal(new ConnectDeviceSignal(capturedUri));
+                }
+                else if (unsafeOff)
+                {
+                    OpenDisconnectAsk(capturedUri, observedSafety);
                 }
                 else
                 {
                     PostSignal(new DisconnectDeviceSignal(capturedUri));
                 }
             };
-            var style = new Layout.ButtonGroupStyle(SegmentActive, SegmentInactive, BodyText, BodyText, GuiTheme.Hover(SegmentInactive))
-            {
-                Gap = 1f,
-                InsetFraction = 0.7f,
-            };
-            RenderLayout(Layout.Builder.ButtonGroup(options, isConnected, onSelect, style, BaseFontSize * 0.85f),
+
+            var sw = Layout.Builder.Switch(isConnected, onToggle, GuiTheme.Theme, Layout.SwitchSize.Small,
+                changing: pending, asking: asking,
+                hit: new HitResult.ButtonHit(isConnected ? "Disconnect" : "Connect"));
+            RenderLayout(
+                Layout.Builder.HStack(sw, Layout.Builder.Text(words, BaseFontSize * 0.85f, ink, TextAlign.Near, TextAlign.Center).WStar())
+                    .WithGap(6f).CrossCenter(),
                 new RectF32(x, y, w, h));
         }
 
+        private void OpenDisconnectAsk(Uri deviceUri, DisconnectSafety safety)
+        {
+            _disconnectAskUri = deviceUri;
+            _disconnectAskSafety = safety;
+            _disconnectAsk.Ask();
+        }
+
+        /// <summary>
+        /// The choices of an unsafe Off, <see cref="Layout.Builder.ConfirmChoices"/> under the device row: the question names
+        /// the sensor's temperature or the busy state; Warm (or wait), then off is the safe way through, Off now skips it.
+        /// </summary>
+        private void RenderDisconnectChoices(Uri deviceUri, RectF32 below, float padding)
+        {
+            var capUri = deviceUri;
+            var safety = _disconnectAskSafety;
+            var temp = SensorTempText(deviceUri);
+            var question = safety switch
+            {
+                DisconnectSafety.Busy => "The camera is exposing. Wait for the exposure before disconnecting?",
+                DisconnectSafety.BusyAndCool => "The camera is exposing and cooled. Wait and warm it before disconnecting?",
+                _ => temp is null ? "The sensor is cooled. Warm it before disconnecting?" : $"The sensor is at {temp}. Warm it before disconnecting?",
+            };
+            var first = safety == DisconnectSafety.Busy ? "Wait, then off" : "Warm, then off";
+            var node = Layout.Builder.ConfirmChoices(_disconnectAsk, GuiTheme.Theme, question,
+                [
+                    new Layout.ConfirmChoice(first, Layout.ConfirmChoiceLook.Accent,
+                        () => PostSignal(new WarmAndDisconnectDeviceSignal(capUri))),
+                    new Layout.ConfirmChoice("Off now", Layout.ConfirmChoiceLook.Outlined,
+                        () => PostSignal(new ForceDisconnectDeviceSignal(capUri))),
+                ]);
+            var stripH = GuiTheme.Metrics.ButtonHeight * (52f / 28f) * DpiScale;
+            RenderLayout(node, new RectF32(below.X + padding, below.Y, below.Width - padding * 2f, stripH));
+        }
     }
 }
