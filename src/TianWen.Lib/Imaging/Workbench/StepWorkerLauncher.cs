@@ -154,7 +154,7 @@ public sealed class ContainedStepWorkerLauncher(ITimeProvider? timeProvider = nu
             try
             {
                 await contained.Process.WaitForExitAsync(grace.Token);
-                // SCRATCH no drain
+                await Task.WhenAll(stdout, stderr).WaitAsync(grace.Token);
             }
             catch (OperationCanceledException)
             {
