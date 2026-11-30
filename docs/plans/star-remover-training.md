@@ -155,8 +155,9 @@ R5b fails it at every depth read.
 alone:** R5b's recipe with one change, a third of each batch's rows shown as a mono frame is run (the trainer's
 `--grey-share 0.33`: the channels' mean in every channel, with the plane the runner gives such a frame). It is
 aimed at the Lagoon's guard, and a seed's take without colour is read from its weights before any plate. It is not
-expected to clear the planted stars. The arm that draws the bright cores more often is not registered, and R4n
-stays prepared and held.
+expected to clear the planted stars. The arm that draws the bright cores more often is not registered. **R4n is
+closed** (the owner, the same evening, "R4n closed" in section 6): the crowded rows it was held for are held by
+R5b's recipe, which R6 carries.
 **The planted stars, one star at a time (2026-11-30, "The planted stars, read one star at a time" in section
 6).** A remover takes most planted stars nearly whole or leaves them, and the light at which it takes half of
 them on nebula orders the planted row (rank correlation 0.98 over 27 of our models, of 17 recipes): the bar of
@@ -13458,14 +13459,26 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   - **Limits.** One master and one planted set of three copies; the half point is a fit over 280 plants, and
     the judge's on dark sky rests on four plants under 10. "The bar asks for 14.4" is read between two rows.
     The 0.98 is between two summaries of the same nebula plants (the row is the share left of the 205 plants of
-    20 to 150 sky sigma, the half point a logistic fit over the 280 that include them), so it shows the half point describes the row, not that it
-    explains it.
-    The 27 are last-step weights of 17 recipes, most of one line; best-step weights are not among them, and
-    the corrections' entry names the single nets that have read the row at or near its bar, each with another
-    row lost. The trainer's tiles and the scorecard's plants are measured in like units and not the same ones
-    (the plane's noise against the master's local noise). The two masters the ten were run on are both the
-    Lagoon.
+    20 to 150 sky sigma, the half point a logistic fit over the 280 that include them), so it shows the half
+    point describes the row, not that it explains it. The 27 are last-step weights of 17 recipes, most of one
+    line; best-step weights are not among them, and the corrections' entry names the single nets that have
+    read the row at or near its bar, each with another row lost. The trainer's tiles and the scorecard's plants
+    are measured in like units and not the same ones (the plane's noise against the master's local noise). The
+    two masters the ten were run on are both the Lagoon.
   - **Nothing is adopted;** adoption is the owner's.
+
+#### R4n closed (2026-11-30)
+
+**The owner, 2026-11-30, in the evening after R6's launch: R4n is closed**, at the session's advice ("Proposed:
+closed" in the review's entry above). R4n was the crowding weight on R4m's line, prepared on 2026-11-27 (a trainer
+copy with the weight's patch of #2544, a launch line and a registration text) and held to run only if the teacher's
+route still lacked the crowded rows. It does not: R5b's two seeds read the Tarantula's crowded flat at 96.1 and 96.2
+and BP 17-19 at 96.1 and 96.2, at StarXTerminator's level (96.1 and 96.6), and R6 carries R5b's recipe. Nothing of
+R4n was registered or trained, and nothing in this plan depends on its prepared files. What stands behind the judge
+now is the Lagoon's broad light (R6's question), the planted stars on nebula and the emission cores; the crowded
+rows are not. **The closure does not wait on R6.** Should an R6 seed read the crowded flat or BP 17-19 below R5b's
+seeds, the thing to look at is R6's one change, the grey share, since R5b's recipe without it holds both rows; R4n's
+weight is not the remedy for that, and reopening R4n would be the owner's call.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
