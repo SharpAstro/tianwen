@@ -247,6 +247,9 @@ public sealed class WorkbenchStepProgressTests : IDisposable
 
         jobs.State.Log.Count.ShouldBe(WorkbenchJobs.MostLines);
         jobs.State.Dropped.ShouldBeGreaterThanOrEqualTo(11, "the oldest lines went, and the state counts them");
+        jobs.State.NormalLog.ShouldBe(
+            jobs.State.Log.Where(static l => l.Level is StepLogLevel.Normal).ToList(),
+            "the Normal level shows the log's own Normal lines, in its order, once the oldest went");
     }
 
     [Fact]

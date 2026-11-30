@@ -330,9 +330,25 @@ public sealed class WorkbenchJobs(
             return state with { Log = log, NormalLog = normal };
         }
 
-        // Past the bound (rare): the oldest lines go, and the Normal list is made again from what is left.
-        var kept = log.RemoveRange(0, drop);
-        return state with { Log = kept, NormalLog = [.. kept.Where(static l => l.Level is StepLogLevel.Normal)], Dropped = state.Dropped + drop };
+        // Past the bound the oldest lines go, one with every line from then on, so this stays as cheap as the append: the
+        // Normal list holds the log's Normal lines in the log's order, so the lines dropped from the log's head take the
+        // same number of Normal lines from its head. Never a filter of every kept line, which a run past the bound would
+        // pay on each line, inside the compare-and-swap.
+        var droppedNormal = 0;
+        for (var i = 0; i < drop; i++)
+        {
+            if (log[i].Level is StepLogLevel.Normal)
+            {
+                droppedNormal++;
+            }
+        }
+
+        return state with
+        {
+            Log = log.RemoveRange(0, drop),
+            NormalLog = droppedNormal > 0 ? normal.RemoveRange(0, droppedNormal) : normal,
+            Dropped = state.Dropped + drop,
+        };
     }
 
     // Replaces the state with a change of it, by compare-and-swap, so the worker's writes and a reader never see half of one.
