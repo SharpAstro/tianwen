@@ -344,6 +344,13 @@ public sealed record StackingOptions(
     public bool NominalProbe { get; init; }
 
     /// <summary>
+    /// RAM, in bytes, the stacker plans its strips and frame cache to (<see cref="MemoryBudget"/>); null plans to what
+    /// this computer's GC reports. A plan the stacker keeps to, not a cap on the process. The masters are the same bytes
+    /// with or without it, so it is never part of a workbench step's key.
+    /// </summary>
+    public long? MemoryBudgetBytes { get; init; }
+
+    /// <summary>
     /// The comet's track as a file (<see cref="Astrometry.Comets.CometTrack"/>, <c>--comet-track</c>): the run registers on
     /// the body by it and asks no network. The reference frame is still plate-solved, to project the track onto its pixels.
     /// It names its own comet, so it is not given with <see cref="CometDesignation"/>; <see cref="CometRatePxPerHour"/>

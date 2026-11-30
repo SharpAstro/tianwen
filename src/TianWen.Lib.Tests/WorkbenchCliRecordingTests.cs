@@ -40,7 +40,7 @@ public sealed class WorkbenchCliRecordingTests(ITestOutputHelper output) : IDisp
         host.When(h => h.WriteError(Arg.Any<string>())).Do(call => said.Add("error: " + call.Arg<string>()));
         var external = new FakeExternal(output, _folders.Create("recording-appdata-"));
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 20, 21, 0, 0, TimeSpan.Zero));
-        return (new WorkbenchSubCommand(host, catalog, new WorkbenchRunner(catalog), external, clock).Build(), external, said);
+        return (new WorkbenchSubCommand(host, catalog, new WorkbenchRunner(catalog), external: external, time: clock).Build(), external, said);
     }
 
     [Fact(Timeout = 60_000)]

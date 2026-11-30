@@ -227,6 +227,10 @@ public sealed record WorkbenchRunOptions
     /// can say "212 of 540" instead of nothing (#2576).
     /// </summary>
     public IProgress<FrameDigestProgress>? DigestProgress { get; init; }
+
+    /// <summary>Where a step that writes files runs: <see cref="StepExecutionSetting.InProcess"/> (the default, and the one tests and the web
+    /// host use), or a contained worker process (<see cref="StepExecutionSetting.InWorker"/>). The store entries are the same either way.</summary>
+    public StepExecutionSetting Execution { get; init; } = StepExecutionSetting.InProcess;
 }
 
 /// <summary>
@@ -313,7 +317,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         var indexOpened = phases.Elapsed - storeOpened;
         phases.Restart();
         frames.KeepOnly(images.Where(static image => !string.IsNullOrWhiteSpace(image.Path)).Select(image => Path.GetFullPath(image.Path, folder)));
-        var planner = new Planner(folder, byName, operations, store, frames, options.VerifyFrames, run ? options.Progress : null, options.DigestProgress, cancellationToken);
+        var planner = new Planner(folder, byName, operations, store, frames, options.VerifyFrames, run ? options.Progress : null, options.DigestProgress,
+            run && options.Execution.Mode == StepExecutionMode.Worker ? new WorkerStepExecutor(options.Execution, store) : null, cancellationToken);
         try
         {
             foreach (var image in images)
@@ -583,7 +588,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         using var staging = store.Stage(node.Key);
         Start(node);
-        var outcome = await operation.RunAsync(node.Settings, inputs, staging.Path, Named(say, node), FractionsOf(node), cancellationToken);
+        // The call itself is StepExecution's, which `tianwen workbench step` calls too; staging and commit stay here.
+        var outcome = (await RunStepAsync(node, operation, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), FractionsOf(node), cancellationToken)).Outcome;
         if (outcome.Succeeded && !File.Exists(staging.Path))
         {
             outcome = OperationOutcome.Failed($"'{operation.Description.Id}' reported a result and wrote no file");
@@ -600,6 +606,14 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         step.State = StepState.Ran;
         return OperationInput.FromFile(node.File);
     }
+
+    // The call of an operation for a step: in this process, or in a worker when the run is set so. Staging and commit stay with the caller,
+    // so a step makes the same store entries either way.
+    private static ValueTask<StepRunResult> RunStepAsync(Node node, IOperation operation, string settings, IReadOnlyList<OperationInput> inputs,
+        IReadOnlyList<StepOutputs> outputs, Action<string>? say, IProgress<double>? progress, CancellationToken cancellationToken)
+        => node.Worker is { } worker
+            ? worker.RunAsync(operation, settings, inputs, outputs, say, progress, cancellationToken)
+            : StepExecution.RunAsync(operation, settings, inputs, outputs, say, progress, cancellationToken);
 
     // A step that writes no pixels: its finding is taken from the store or made into it, and what is handed on is the
     // step's input with the finding applied.
@@ -619,7 +633,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 using var staging = store.Stage(node.FindingKey);
                 Start(node);
-                var outcome = await finder.FindAsync(node.Settings, inputs, staging.Path, Named(say, node), cancellationToken);
+                var outcome = (await RunStepAsync(node, finder, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), null, cancellationToken)).Outcome;
                 if (outcome.Succeeded && !File.Exists(staging.Path))
                 {
                     outcome = OperationOutcome.Failed($"'{finder.Description.Id}' reported a finding and wrote no file");
@@ -667,7 +681,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 outputs.Add(new StepOutputs(main.Path) { Extra = extras.ToImmutable() });
             }
 
-            var outcome = await joint.RunJointAsync(node.Settings, members, outputs, Named(say, node), cancellationToken);
+            var outcome = (await RunStepAsync(node, joint, node.Settings, members, outputs, Named(say, node), null, cancellationToken)).Outcome;
             if (outcome.Succeeded && stagings.Find(static staged => !File.Exists(staged.Path)) is { } missing)
             {
                 outcome = OperationOutcome.Failed($"'{joint.Description.Id}' reported its results and did not write {Path.GetFileName(missing.Path)}");
@@ -722,7 +736,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 }
             }
 
-            var outcome = await several.RunAsync(node.Settings, inputs, new StepOutputs(main.Path) { Extra = extras.ToImmutable() }, Named(say, node), cancellationToken);
+            var outcome = (await RunStepAsync(node, several, node.Settings, inputs, [new StepOutputs(main.Path) { Extra = extras.ToImmutable() }], Named(say, node), null, cancellationToken)).Outcome;
             if (outcome.Succeeded && stagings.Find(staged => !mayBeLeftOut.ContainsKey(staged.Path) && !File.Exists(staged.Path)) is { } missing)
             {
                 outcome = OperationOutcome.Failed($"'{several.Description.Id}' reported its results and did not write {Path.GetFileName(missing.Path)}");
@@ -772,9 +786,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         var id = named.Description.Id;
         using var work = store.Work();
         Start(node);
-        var ran = await named.RunIntoAsync(node.Settings, inputs, work.Folder, Named(say, node), FractionsOf(node), cancellationToken);
+        var ran = await RunStepAsync(node, named, node.Settings, inputs, [new StepOutputs(work.Folder)], Named(say, node), FractionsOf(node), cancellationToken);
         var outcome = ran.Outcome;
-        var results = ran.Results.IsDefault ? [] : ran.Results;
+        var results = ran.Named;
         if (outcome.Succeeded)
         {
             if (results.IsEmpty)
@@ -1099,6 +1113,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         /// <summary>Who is told of this step's run (<see cref="WorkbenchRunOptions.Progress"/>); null on a status.</summary>
         public IProgress<WorkbenchProgress>? Progress { get; init; }
 
+        /// <summary>Runs the step in a worker process (<see cref="WorkbenchRunOptions.Execution"/>); null runs it in this one.</summary>
+        public WorkerStepExecutor? Worker { get; init; }
+
         /// <summary>The image whose edit list holds the step, for a progress report.</summary>
         public string ImageName { get; init; } = string.Empty;
 
@@ -1223,7 +1240,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     /// <summary>Works out every image's steps and keys, each image once.</summary>
     private sealed class Planner(string folder, Dictionary<string, ProjectImage> byName, OperationCatalog operations, StepStore store,
         FrameDigestIndex frames, bool verifyFrames, IProgress<WorkbenchProgress>? progress, IProgress<FrameDigestProgress>? digestProgress,
-        CancellationToken cancellationToken)
+        WorkerStepExecutor? worker, CancellationToken cancellationToken)
     {
         private readonly Dictionary<string, ImagePlan> _plans = new(StringComparer.Ordinal);
 
@@ -1551,6 +1568,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     Inputs = members,
                     Step = step,
                     Progress = progress,
+                    Worker = worker,
                     ImageName = plan.Image.Name,
                     RunKey = runKey,
                     Attempt = AttemptOf(runKey),
@@ -1588,6 +1606,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     Inputs = taken,
                     Step = step,
                     Progress = progress,
+                    Worker = worker,
                     ImageName = plan.Image.Name,
                     Attempt = operation is IDerivedOperation ? null : AttemptOf(key),
                     FindingKey = operation is IFindingOperation ? StepKey.OfFinding(key) : string.Empty,

@@ -22,7 +22,6 @@ internal readonly record struct HostSnapshot(
     public static HostSnapshot Take(string diskPath, Stopwatch sw)
     {
         using var p = Process.GetCurrentProcess();
-        var gc = GC.GetGCMemoryInfo();
         long freeDisk = 0;
         if (!string.IsNullOrEmpty(diskPath))
         {
@@ -41,7 +40,7 @@ internal readonly record struct HostSnapshot(
             // TotalAvailableMemoryBytes - MemoryLoadBytes: "what the process
             // can still grow into without paging". MemoryLoadBytes includes
             // the process itself plus everything else on the host.
-            FreeRamBytes: Math.Max(0, gc.TotalAvailableMemoryBytes - gc.MemoryLoadBytes),
+            FreeRamBytes: MemoryBudget.Current.FreeBytes,
             FreeDiskBytes: freeDisk,
             ElapsedMs: sw.ElapsedMilliseconds);
     }

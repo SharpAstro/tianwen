@@ -695,6 +695,39 @@ the key. An enhance result's header carries the same, so the file says it wherev
 string card holds; `ENHBY` with the one word; and `ENHTOOL` with the tool that ran RC-Astro's models and its
 version ("rc-astro 2.6.11").
 
+## Where a step runs
+
+`StepExecutionSetting` on `WorkbenchRunOptions.Execution` says it, once for the run: `InProcess` (the default, and the only mode
+tests and the web host use) or `InWorker`. There is no second implementation: the worker is the hidden verb `tianwen workbench step
+<request-file> --memory-budget <bytes>`, which calls `StepExecution.RunAsync`, the routine the runner calls itself, and the runner
+stages and commits around it exactly as it does in process. **The store is unchanged**: the same keys, the same files, the same
+bytes (`WorkbenchWorkerModeTests`).
+
+- **The worker is contained** (`ContainedProcess`, Node.Lib): background priority, efficiency cores where the OS has them, a CPU
+  share that leaves the UI its cores, a memory ceiling above the told budget, and it dies with its parent. What each OS can hold
+  differs (Windows holds all four through a job object; Linux and macOS hold priority and the child's lifetime, and a ceiling and
+  a share only where cgroups or the OS give one); a limit the OS cannot hold is said in the step's log ("what did not hold"), never
+  assumed.
+- **The channel is NDJSON on stdout**: the step's structured progress (fraction, detail) and its log lines, one object a line, and
+  the process ends with an exit code and a refusal line the runner reads. The runner maps them to the same `WorkbenchProgress` the
+  in-process run reports.
+- **Stop kills the child.** Cancelling the run's token ends the contained process and nothing it wrote is committed (a result
+  appears whole or not at all).
+- **A crash or an out-of-memory is the step's refusal**, carrying the worker's last lines, so a run ends `Refused` in words instead
+  of taking the app down.
+- **The budget is a plan; the ceiling is the backstop.** The worker is told a number of bytes (`MemoryBudget`, "Memory budget",
+  `docs/plans/stacking-workbench.md`) and plans its strips and cache to it; the container's ceiling sits above it and only fires
+  when the plan was wrong. The budget never changes a pixel and is not in a key.
+- **The app chooses once, at start** (`WorkbenchExecutionChoice.Choose`): the worker where `tianwen` (`tianwen.exe`) is beside the
+  app's own executable (never found by walking to the solution, never from PATH) and the host can start processes, else
+  `InProcess` with the reason logged. The budget is `DefaultBudgetFraction` (one half) of the RAM measured once at start, with
+  a floor of 256 MiB.
+- **The GPU is not capped.** A worker step opens no Vulkan device (the verb reaches Lib only; the Vulkan renderer is the app's), and
+  where an enhancer uses a GPU provider through ONNX Runtime nothing here lowers its priority. Asking for a low global Vulkan queue
+  priority would be a change in `SdlVulkan.Renderer` (a sibling), not made here.
+- **Not measured yet:** frame times and input latency of the app in-process against in a worker, and the stack's own time, on a
+  real folder of 100 or more lights, are the controller's to measure off SE1. No figure is claimed here.
+
 ## Adding an operation
 
 1. Its settings: a `sealed record` of settable properties with defaults in `OperationSettings.cs`, and a

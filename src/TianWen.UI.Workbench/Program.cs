@@ -9,6 +9,7 @@ using TianWen.AI.Imaging.RcAstro;
 using TianWen.Lib;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.Lib.Logging;
 using TianWen.UI.Abstractions;
@@ -127,6 +128,11 @@ var external = sp.GetRequiredService<IExternal>();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
     external, sp.GetRequiredService<ITimeProvider>(), text => SetClipboardText(text), logger, cts.Token);
+// Where a step runs is decided once, here: in the contained worker (the tianwen CLI beside this program, told a share of the RAM
+// measured now) where it is there, else in this process. The choice's note says which and why.
+var execution = WorkbenchExecutionChoice.Choose(AppContext.BaseDirectory, MemoryBudget.Unstated.TotalBytes, canStartProcesses: true, File.Exists);
+actions.Jobs.Execution = execution.Setting;
+logger.LogInformation("{Note}", execution.Note);
 // A row of the Files view is shown in the file manager.
 actions.RevealFile = path =>
 {

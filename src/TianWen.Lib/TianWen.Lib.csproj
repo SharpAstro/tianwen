@@ -470,7 +470,8 @@
     <PackageReference Include="Serial.Lib" />
   </ItemGroup>
 
-  <!-- Node.Lib: LocalOnlyMode and CircularBuffer, lifted from here (the one copy now). Under UseLocalSiblings like every other
+  <!-- Node.Lib: LocalOnlyMode and CircularBuffer, lifted from here (the one copy now), and ContainedProcess, which holds a
+       workbench step's worker process down (ContainedStepWorkerLauncher). Under UseLocalSiblings like every other
        sibling, so a plane, which finds no sibling clone, restores the package as CI does. No .Debug twin: nuget.org carries
        none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->

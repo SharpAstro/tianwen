@@ -547,6 +547,11 @@ each step's output is bit-identical to its CLI verb's.
 - **The tests** are the three the phase names. The third runs every step's printed command line through the real
   `tianwen image` command and compares the two files to the byte, which holds rule 3 as well as rule 1.
 
+**Steps run in a contained worker** (#2579). `tianwen-edit` ships `tianwen` beside it and runs each step that writes files as
+`tianwen workbench step` under Node.Lib's `ContainedProcess`, so the app stays responsive; in-process remains the default for
+tests and the web host. See [workbench-app.md](../architecture/workbench-app.md) "Where the app's steps run". The real-folder
+measurement is still to be made.
+
 **The legs after the first**, each with its own issue, all built by 2026-11-23, so W1 is done and #1641 closes with
 them:
 
@@ -823,7 +828,7 @@ Each with a recommendation. The first is W0's; the rest came out of DSN-1's ques
    steps.
 6. **The memory budget, the step store's folder, its size limit and the disk reserve**: the defaults. **Direction
    2026-11-19: measured once at start, to avoid swapping** ([Where the pixels live](#where-the-pixels-live-memory-the-gpu-the-disk),
-   item 2); the fractions are W11's to measure. The store's folder is still open. `ScratchSpace`'s 109 GB is the planetary verbs'
+   item 2); the default is **one half of the RAM measured at start** (the app, the OS, the GPU's shared memory and the file cache keep the rest, so a stack never plans the machine into swap; the worker's container ceiling sits above it as the backstop), and W11 measures better fractions. Decided 2026-12-01 (#2579). The store's folder is still open. `ScratchSpace`'s 109 GB is the planetary verbs'
    reserve on one drive and is not a default for an app.
 7. **Reordering edits by dragging**: recommended not in the first version.
 8. **The windowed mode**: tabs and tiles, overlapping windows left out (windows that float over one another and are dragged about,

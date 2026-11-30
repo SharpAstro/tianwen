@@ -19,7 +19,7 @@ namespace TianWen.Cli;
 /// This verb is a host and nothing more: it reads the options, calls <see cref="WorkbenchRunner"/> and prints what it
 /// answers. Which steps run is the runner's to decide, from each step's key.
 /// </remarks>
-internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCatalog operations, WorkbenchRunner runner, TianWen.Lib.Devices.IExternal? external = null, TianWen.Lib.Devices.ITimeProvider? time = null)
+internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCatalog operations, WorkbenchRunner runner, TextWriter? stepOutput = null, TianWen.Lib.Devices.IExternal? external = null, TianWen.Lib.Devices.ITimeProvider? time = null)
 {
     /// <summary>
     /// Remembers a project the verb made or ran for the Home screen (#2581); a host with no external keeps none. Only a folder that holds a
@@ -61,8 +61,54 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         "Run a project's edit lists without a window: a folder holding project.json (the original files and the edits made to each) "
         + "beside the step store. A step whose result is in the store is not run again.")
     {
-        Subcommands = { BuildStatusCommand(), BuildRunCommand(), BuildOperationsCommand(), BuildChainCommand(), BuildNewCommand(), BuildDetectedCommand(), BuildReassignCommand(), BuildWorkflowsCommand(), BuildApplyCommand(), BuildProcessCommand() },
+        Subcommands = { BuildStatusCommand(), BuildRunCommand(), BuildOperationsCommand(), BuildChainCommand(), BuildNewCommand(), BuildDetectedCommand(), BuildReassignCommand(), BuildWorkflowsCommand(), BuildApplyCommand(), BuildProcessCommand(), BuildStepCommand() },
     };
+
+    // The worker's verb: one step from a request file, its lines on stdout as NDJSON. Hidden, since a person has no use for it:
+    // the runner starts it in a process of its own (docs/plans/stacking-workbench.md, the worker process).
+    private Command BuildStepCommand()
+    {
+        var requestArg = new Argument<string>("request") { Description = "The step request: a JSON file (StepRequest)." };
+        var memoryBudgetOpt = new Option<string?>("--memory-budget")
+        {
+            Description = "RAM the step plans to, in bytes or with a unit (512MiB, 8GiB); wins over the request's. A plan, not a cap: the result is the same bytes with or without it.",
+        };
+        memoryBudgetOpt.Validators.Add(r =>
+        {
+            if (r.GetValueOrDefault<string?>() is { } text && !MemoryBudget.TryParse(text, out _))
+            {
+                r.AddError($"--memory-budget '{text}' is not a size: give bytes or a number with KiB, MiB, GiB or TiB, more than 0.");
+            }
+        });
+        var cmd = new Command("step",
+            "Run one workbench step from a request file, by the routine the runner calls, and write its progress and log lines to stdout as NDJSON, "
+            + "one JSON object a line. The last line is the result or the refusal; the exit code is 0 for a result, 1 for a refusal, 2 for a request it could not run.")
+        {
+            Hidden = true,
+            Arguments = { requestArg },
+            Options = { memoryBudgetOpt },
+        };
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var path = parseResult.Required(requestArg);
+            var output = stepOutput ?? System.Console.Out;
+            string text;
+            try
+            {
+                text = await File.ReadAllTextAsync(path, ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                output.WriteLine(StepWorkerProtocol.Write(StepLine.OfRefusal(OperationFailure.Failed, $"the step request {path} cannot be read: {ex.Message}")));
+                output.Flush();
+                return StepWorker.ExitBroken;
+            }
+
+            return await StepWorker.RunAsync(text, operations, output,
+                MemoryBudget.TryParse(parseResult.GetValue(memoryBudgetOpt), out var bytes) ? bytes : null, ct);
+        });
+        return cmd;
+    }
 
     private Command BuildDetectedCommand()
     {
