@@ -1160,6 +1160,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation) : I
 
     public void GetRoiSteps(out int widthStep, out int heightStep, out int originStepX, out int originStepY)
     {
+        using var call = state.EnterCall(generation);
         (widthStep, heightStep) = state.CanStream ? (8, 2) : (1, 1);
         originStepX = originStepY = 1;
     }
