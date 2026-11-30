@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Threading;
@@ -27,10 +26,18 @@ public sealed class ContainedStepWorkerLauncherStopTests
         var launcher = new ContainedStepWorkerLauncher();
         var sawFirstLine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var returned = false;
+        var lateLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(test);
 
         var run = launcher.RunAsync(new StepWorkerLaunch(program, arguments, MemoryBudgetBytes: 1L << 30), line =>
         {
+            // The launcher promises its readers are drained before the call returns: a line after that is a late one.
+            if (Volatile.Read(ref returned))
+            {
+                lateLines.Enqueue(line);
+            }
+
             lines.Enqueue(line);
             sawFirstLine.TrySetResult();
         }, stop.Token);
@@ -41,12 +48,28 @@ public sealed class ContainedStepWorkerLauncherStopTests
         await stop.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(run);
+        Volatile.Write(ref returned, true);
 
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "a stop ends the child, it does not wait out its sleep");
         // The first line is the child's pid: the process it names must be gone, not merely abandoned by the launcher.
         lines.TryPeek(out var first).ShouldBeTrue();
         var pid = int.Parse(first.Trim());
-        var alive = Process.GetProcesses().Any(p => p.Id == pid && !p.HasExited);
+        lateLines.ShouldBeEmpty("no line may be reported after the stop returned: the readers are drained first");
+        var alive = IsAlive(pid);
         alive.ShouldBeFalse($"the worker (pid {pid}) is still running after the stop returned");
+    }
+
+    private static bool IsAlive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            // No process has that id any more.
+            return false;
+        }
     }
 }
