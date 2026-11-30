@@ -13476,7 +13476,9 @@ route still lacked the crowded rows. It does not: R5b's two seeds read the Taran
 and BP 17-19 at 96.1 and 96.2, at StarXTerminator's level (96.1 and 96.6), and R6 carries R5b's recipe. Nothing of
 R4n was registered or trained, and nothing in this plan depends on its prepared files. What stands behind the judge
 now is the Lagoon's broad light (R6's question), the planted stars on nebula and the emission cores; the crowded
-rows are not.
+rows are not. **The closure does not wait on R6.** Should an R6 seed read the crowded flat or BP 17-19 below R5b's
+seeds, the thing to look at is R6's one change, the grey share, since R5b's recipe without it holds both rows; R4n's
+weight is not the remedy for that, and reopening R4n would be the owner's call.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
