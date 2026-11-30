@@ -42,6 +42,9 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
 
     private static Task CardsAsync(WorkbenchE2E e2e, string what, Func<bool> done, CancellationToken ct) => e2e.PumpUntilAsync(done, what, ct);
 
+    // The words of a flow carry their own trailing space, so the screen's text has doubled spaces between them.
+    private static string Spoken(WorkbenchE2E e2e) => System.Text.RegularExpressions.Regex.Replace(e2e.ScreenText(), @"\s+", " ");
+
     private static bool Shows(WorkbenchE2E e2e, string text) => e2e.Texts().Any(t => t.Text == text);
 
     [Fact(Timeout = 120_000)]
@@ -72,7 +75,7 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
 
         e2e.Actions.HomeProjects.ShouldBeEmpty();
         Shows(e2e, "RECENT PROJECTS").ShouldBeFalse("no list heading without a project");
-        e2e.ScreenText().ShouldContain("A project is a folder of your captured frames");
+        Spoken(e2e).ShouldContain("A project is a folder of your captured frames", Case.Sensitive);
         e2e.Regions().Count(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith(WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix, StringComparison.Ordinal)).ShouldBe(0);
     }
 
@@ -113,8 +116,8 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
         await CardsAsync(e2e, "the card to go", () => !Shows(e2e, "Tempel 2"), ct);
 
         (await WorkbenchRecentProjects.LoadAsync(external, ct)).ShouldBeEmpty("the entry is off the file");
-        File.Exists(Path.Combine(folder, WorkbenchProjectFile.FileName)).ShouldBeTrue("the project is untouched");
-        Shows(e2e, "A project is a folder of your captured frames plus the steps that process them. Your frames are read, never written; every result is kept beside the project.".Split(' ')[0]).ShouldBeTrue("the empty state is back");
+        File.Exists(Path.Combine(folder, "project.json")).ShouldBeTrue("the project is untouched");
+        Spoken(e2e).ShouldContain("A project is a folder of your captured frames", Case.Sensitive, "the empty state is back");
     }
 
     [Fact(Timeout = 120_000)]

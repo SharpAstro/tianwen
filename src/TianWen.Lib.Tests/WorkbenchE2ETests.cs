@@ -668,8 +668,8 @@ public sealed class WorkbenchE2ETests : IDisposable
         fresh.Height.ShouldBe(open.Height, 0.5f, "one height");
         (fresh.Y + (fresh.Height / 2f)).ShouldBe(open.Y + (open.Height / 2f), 0.5f, "one middle");
         (fresh.X + fresh.Width).ShouldBeLessThanOrEqualTo(open.X + 0.5f, "beside it, not over it");
-        e2e.Texts().Select(static t => t.Text).ShouldContain(t => t.Contains("make a new one from a capture folder", StringComparison.Ordinal),
-            "the empty window says what the two buttons are for");
+        e2e.Texts().Select(static t => t.Text).ShouldContain("New project from a capture folder",
+            "the empty window is Home, which offers the two actions");
     }
 
     [Theory(Timeout = 120_000)]
@@ -735,7 +735,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(StackCatalog()), StackCatalog());
         e2e.Frame();
         var before = e2e.RegionOfLabel("New project");
-        var hintTop = e2e.Texts().First(static t => t.Text.Contains("make a new one from a capture folder", StringComparison.Ordinal)).Bounds.Y;
+        var hintTop = e2e.Texts().First(static t => t.Text == "Home").Bounds.Y;
         // With no refusal nothing carries an empty hover text: an empty one would still be drawn, as an empty bubble.
         e2e.Regions().ShouldNotContain(static r => r.Tooltip == string.Empty, "no painted region has an empty tooltip");
         e2e.FakeFolderPicks(capture);
@@ -745,7 +745,7 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         var after = e2e.RegionOfLabel("New project");
         (after.X, after.Y, after.Width, after.Height).ShouldBe((before.X, before.Y, before.Width, before.Height));
-        e2e.Texts().First(static t => t.Text.Contains("make a new one from a capture folder", StringComparison.Ordinal)).Bounds.Y
+        e2e.Texts().First(static t => t.Text == "Home").Bounds.Y
             .ShouldBe(hintTop, "nothing below the bar moved");
         var refusal = e2e.State.NewProjectRefusal.ShouldNotBeNull();
         e2e.Regions().ShouldContain(r => r.Tooltip == refusal, "the refusal's whole text is on hover");
