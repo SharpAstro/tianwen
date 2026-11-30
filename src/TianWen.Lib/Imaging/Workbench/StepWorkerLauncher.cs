@@ -64,7 +64,7 @@ public sealed class ContainedStepWorkerLauncher(ITimeProvider? timeProvider = nu
     // How long a stopped worker is given to be gone, and its output to drain, before the job's close ends it anyway.
     private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(10);
 
-    private readonly ITimeProvider _time = timeProvider ?? SystemTimeProvider.Instance;
+    private readonly ITimeProvider _clock = timeProvider ?? SystemTimeProvider.Instance;
 
     private const int StderrLines = 20;
 
@@ -150,7 +150,7 @@ public sealed class ContainedStepWorkerLauncher(ITimeProvider? timeProvider = nu
 
             // The readers end with the pipes; they are awaited (bounded the same way) so a fault is observed and no line is
             // reported after this call has returned.
-            using var grace = _time.CancelAfter(StopGrace);
+            using var grace = _clock.CancelAfter(StopGrace);
             try
             {
                 await contained.Process.WaitForExitAsync(grace.Token);
