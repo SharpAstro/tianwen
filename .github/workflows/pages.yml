@@ -230,7 +230,8 @@ jobs:
           pwsh src/TianWen.UI.Web.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
           TIANWEN_WEB_SMOKE=1 TIANWEN_WEB_BASEURL=http://127.0.0.1:8650/tianwen/ \
             dotnet test src/TianWen.UI.Web.E2E/TianWen.UI.Web.E2E.csproj -c Release -p:UseLocalSiblings=false --no-build \
-              --filter "FullyQualifiedName~DeployedAtlasSmokeTests|FullyQualifiedName~RuntimeDeathIsSaidTests" --output Detailed
+              --filter "FullyQualifiedName~DeployedAtlasSmokeTests|FullyQualifiedName~RuntimeDeathIsSaidTests" --output Detailed \
+              --minimum-expected-tests 4
 
       # The public roadmap (/tianwen/roadmap.html): a view of the plans and milestones, regenerated on every deploy,
       # so it is never edited by hand and never drifts. A failure here warns and ships the app without a fresh page:

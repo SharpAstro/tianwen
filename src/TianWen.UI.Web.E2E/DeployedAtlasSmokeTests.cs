@@ -33,66 +33,104 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
             "the deploy's smoke check: set TIANWEN_WEB_SMOKE=1 and point TIANWEN_WEB_BASEURL at a published site with tyc2/ baked");
 
         var page = await fixture.NewPageAsync();
-        var lines = new ConcurrentQueue<string>();
-        var errors = new ConcurrentQueue<string>();
-        var clock = Stopwatch.StartNew();
-        page.Console += (_, m) =>
+        try
         {
-            var line = $"{clock.Elapsed.TotalSeconds,6:F1}s {m.Type}: {m.Text}";
-            lines.Enqueue(line);
-            if (m.Type == "error")
+            var lines = new ConcurrentQueue<string>();
+            var errors = new ConcurrentQueue<string>();
+            var clock = Stopwatch.StartNew();
+            page.Console += (_, m) =>
             {
+                var line = $"{clock.Elapsed.TotalSeconds,6:F1}s {m.Type}: {m.Text}";
+                lines.Enqueue(line);
+                // Only runtime death fails the deploy. A console error about a third-party fetch (the MAST planet maps, the
+                // Open-Meteo forecast) is printed above and not counted: an outage or a 429 there is not this site's fault.
+                if (m.Type == "error" && IsRuntimeDeath(m.Text))
+                {
+                    errors.Enqueue(line);
+                }
+            };
+            page.Response += (_, r) =>
+            {
+                if (r.Status >= 400 && IsSameOrigin(r.Url))
+                {
+                    var line = $"{clock.Elapsed.TotalSeconds,6:F1}s same-origin response {r.Status}: {r.Url}";
+                    lines.Enqueue(line);
+                    errors.Enqueue(line);
+                }
+            };
+            page.RequestFailed += (_, r) =>
+            {
+                if (IsSameOrigin(r.Url))
+                {
+                    var line = $"{clock.Elapsed.TotalSeconds,6:F1}s same-origin request failed: {r.Url} {r.Failure}";
+                    lines.Enqueue(line);
+                    errors.Enqueue(line);
+                }
+            };
+            page.PageError += (_, e) =>
+            {
+                var line = $"{clock.Elapsed.TotalSeconds,6:F1}s page error: {e}";
+                lines.Enqueue(line);
                 errors.Enqueue(line);
-            }
-        };
-        page.PageError += (_, e) =>
-        {
-            var line = $"{clock.Elapsed.TotalSeconds,6:F1}s page error: {e}";
-            lines.Enqueue(line);
-            errors.Enqueue(line);
-        };
+            };
 
-        // A trap's stack, frame by frame, into the console the failure prints: on a build that keeps the wasm
-        // function names (WasmNativeStrip=false) it names the call that failed.
-        await page.AddInitScriptAsync("""
-            window.addEventListener('error', e => console.log('[stack] ' + (e.error && e.error.stack ? e.error.stack : e.message)));
-            """);
+            // A trap's stack, frame by frame, into the console the failure prints: on a build that keeps the wasm
+            // function names (WasmNativeStrip=false) it names the call that failed.
+            await page.AddInitScriptAsync("""
+                window.addEventListener('error', e => console.log('[stack] ' + (e.error && e.error.stack ? e.error.stack : e.message)));
+                """);
 
-        await page.GotoAsync(fixture.BaseUrl + query, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = LoadTimeoutMs });
+            await page.GotoAsync(fixture.BaseUrl + query, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = LoadTimeoutMs });
 
-        var outcome = "the star buffer was not built within the bound";
-        while (clock.ElapsedMilliseconds < LoadTimeoutMs)
-        {
-            if (!errors.IsEmpty)
+            var outcome = "the star buffer was not built within the bound";
+            while (clock.ElapsedMilliseconds < LoadTimeoutMs)
             {
-                // Let the rest of the error's lines arrive before they are printed.
-                await Task.Delay(1_000, TestContext.Current.CancellationToken);
-                outcome = "the page logged an error";
-                break;
+                if (!errors.IsEmpty)
+                {
+                    // Let the rest of the error's lines arrive before they are printed.
+                    await Task.Delay(1_000, TestContext.Current.CancellationToken);
+                    outcome = "the page logged an error";
+                    break;
+                }
+
+                // The app says when the star buffer is built: "tyc2 pack" on the member path the deploy serves, "tyc2
+                // flatten" on the whole-catalog fallback.
+                if (lines.Any(static l => l.Contains("tyc2 pack", StringComparison.Ordinal) || l.Contains("tyc2 flatten", StringComparison.Ordinal)))
+                {
+                    outcome = "built";
+                    break;
+                }
+
+                await Task.Delay(100, TestContext.Current.CancellationToken);
             }
 
-            // The app says when the star buffer is built: "tyc2 pack" on the member path the deploy serves, "tyc2
-            // flatten" on the whole-catalog fallback.
-            if (lines.Any(static l => l.Contains("tyc2 pack", StringComparison.Ordinal) || l.Contains("tyc2 flatten", StringComparison.Ordinal)))
+            output.WriteLine($"{fixture.BaseUrl}{query}: {outcome} after {clock.Elapsed.TotalSeconds:F1} s");
+            foreach (var line in lines)
             {
-                outcome = "built";
-                break;
+                output.WriteLine(line);
             }
 
-            await Task.Delay(100, TestContext.Current.CancellationToken);
-        }
+            Assert.True(outcome == "built", $"{query}: {outcome}\n{string.Join('\n', lines)}");
 
-        output.WriteLine($"{fixture.BaseUrl}{query}: {outcome} after {clock.Elapsed.TotalSeconds:F1} s");
-        foreach (var line in lines)
+            // The overlay comes down once the stars are in.
+            await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
+        }
+        finally
         {
-            output.WriteLine(line);
+            // Closed on every path: a page left running would starve the next case's boot (see WarmPageAsync).
+            await page.Context.CloseAsync();
         }
-
-        Assert.True(outcome == "built", $"{query}: {outcome}\n{string.Join('\n', lines)}");
-
-        // The overlay comes down once the stars are in.
-        await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
-        await page.Context.CloseAsync();
     }
+
+    private bool IsSameOrigin(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && Uri.TryCreate(fixture.BaseUrl, UriKind.Absolute, out var b)
+        && u.Scheme == b.Scheme && u.Host == b.Host && u.Port == b.Port;
+
+    private static bool IsRuntimeDeath(string text) =>
+        text.Contains("RuntimeError", StringComparison.Ordinal)
+        || text.Contains("MONO_WASM", StringComparison.Ordinal)
+        || text.Contains("signature mismatch", StringComparison.Ordinal)
+        || text.Contains("Aborted(", StringComparison.Ordinal)
+        || text.Contains("Unhandled", StringComparison.Ordinal);
 }
