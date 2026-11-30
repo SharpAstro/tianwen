@@ -60,11 +60,26 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
         e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("View:", StringComparison.Ordinal)).ShouldBeFalse("no view switch");
         e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("Step:", StringComparison.Ordinal)).ShouldBeFalse("no tree rows");
         e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)).ShouldBeFalse("no toolbar Run");
-        // The tree's heading, by its case: the first-start line (drawn while the list loads too) speaks of "captured frames".
+        // The tree's heading, by its case: the first-start line (laid out while the list loads too, in the background colour) speaks of "captured frames".
         e2e.ScreenText().ShouldNotContain("FRAMES", Case.Sensitive);
         e2e.ScreenText().ShouldNotContain("No project is open");
         e2e.ScreenText().ShouldNotContain("Open a project, or make a new one");
+
+        // The first-start line is invisible (the background colour) while the list is still read, and DimText once it is known empty.
+        var ct = TestContext.Current.CancellationToken;
+        e2e.Actions.HomeLoading.ShouldBeTrue("the list is not read yet at start");
+        var palette = GuiTheme.Palette;
+        var loadingInk = FirstStartInks(e2e);
+        loadingInk.ShouldNotBeEmpty();
+        loadingInk.ShouldAllBe(c => c == palette.ContentBg && c != palette.DimText, "the line is not drawn in DimText while the list loads");
+        await CardsAsync(e2e, "the empty list to be read", () => !e2e.Actions.HomeLoading, ct);
+        var readInk = FirstStartInks(e2e);
+        readInk.ShouldNotBeEmpty();
+        readInk.ShouldAllBe(c => c == palette.DimText, "the line is drawn in DimText once the list is read and empty");
     }
+
+    private static RGBAColor32[] FirstStartInks(WorkbenchE2E e2e)
+        => [.. e2e.TextInks().Where(static t => t.Text.Trim() is "captured" or "folder" or "written;").Select(static t => t.Ink)];
 
     [Fact(Timeout = 120_000)]
     public async Task TheEmptyListShowsTheTwoActionsAndOneLineOnWhatAProjectIs()

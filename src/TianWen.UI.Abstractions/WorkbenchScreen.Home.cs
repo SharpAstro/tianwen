@@ -67,15 +67,17 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (projects.IsEmpty)
         {
             // Nothing to list (the first start, or the list is still being read): the title, the two actions and one line on what a
-            // project is, centred in the window as the mockup's first-start sample is. The line is drawn while the list is still read
-            // too, so the centred column keeps its height and the buttons do not move under the pointer when an empty list comes in.
+            // project is, centred in the window as the mockup's first-start sample is. The line is laid out while the list is still read
+            // (in the background colour), so the centred column keeps its height and the buttons do not move under the pointer when an
+            // empty list comes in.
             var column = new List<Layout.Node>
             {
                 Layout.Builder.Text("Home", BaseFontSize * 1.5f, palette.BodyText, TextAlign.Center).WStar(),
                 buttons.WStar(),
                 Words("A project is a folder of your captured frames plus the steps that process them. Your frames are read, never written; every result is kept beside the project.",
                     // While the list is still read it may turn out to hold projects, so the line is laid out (it keeps the column's height)
-                    // but drawn in the background colour: the first-start copy never flashes before a non-empty list arrives.
+                    // and drawn in the background colour (it still shows in Texts(), ScreenText() and the inspector, but is not
+                    // visible): the first-start copy never flashes before a non-empty list arrives.
                     actions.HomeLoading ? palette.ContentBg : palette.DimText, FlowRoom.Home),
             };
 
