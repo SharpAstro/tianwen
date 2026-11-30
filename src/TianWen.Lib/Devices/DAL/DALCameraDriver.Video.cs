@@ -227,7 +227,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                 originStepY = originStepY % 2 == 0 ? originStepY : originStepY * 2;
             }
 
-            var bin = Math.Max(1, (int)_cameraSettings.BinX);
+            var bin = Math.Max(1, (int)Settings.BinX);
             return new RoiConstraints(
                 MaxWidth: Math.Max(1, CameraXSize / bin),
                 MaxHeight: Math.Max(1, CameraYSize / bin),
@@ -616,7 +616,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                     if (_deviceInfo.TryGetControlRange(CMOSControlType.HighSpeedMode, out _, out _))
                     {
                         // Back to what the camera's settings ask of a single exposure.
-                        _ = _deviceInfo.SetControlValue(CMOSControlType.HighSpeedMode, Convert.ToInt32(_cameraSettings.FastReadout));
+                        _ = _deviceInfo.SetControlValue(CMOSControlType.HighSpeedMode, Convert.ToInt32(Settings.FastReadout));
                     }
                     if (stream.BandwidthFound is { } bandwidth)
                     {
@@ -752,7 +752,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             // the driver is disconnecting, and a disconnect marks it so BEFORE it stops this stream and waits for it
             // (DoDisconnectDeviceAsync), so a read between the two failed the stream instead of letting it stop. The
             // body stays open until this stream has ended, so the settings are this stream's to read.
-            var window = stream.Window ?? constraints.Snap(RoiRect.Centered(constraints.MaxWidth, constraints.MaxHeight, _cameraSettings.Width, _cameraSettings.Height));
+            var startSettings = Settings;
+            var window = stream.Window ?? constraints.Snap(RoiRect.Centered(constraints.MaxWidth, constraints.MaxHeight, startSettings.Width, startSettings.Height));
             var bitDepth = stream.BitDepth;
             SetVideoWindow(window, bitDepth, resize: true);
             EnsureVideoBuffer(stream, FrameBytes(window, bitDepth));
@@ -801,7 +802,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                 // fits.
                 var depth = Interlocked.Exchange(ref _stagedVideoBitDepth, 0) is var stagedDepth and not 0 ? StreamDepth((BitDepth)stagedDepth) : bitDepth;
                 var mode = highSpeed ? Interlocked.Exchange(ref _stagedHighSpeed, -1) : -1;
-                if (constraints.SnapWidth(_cameraSettings.Width) != window.Width || constraints.SnapHeight(_cameraSettings.Height) != window.Height || depth != bitDepth || mode >= 0)
+                var wanted = Settings;
+                if (constraints.SnapWidth(wanted.Width) != window.Width || constraints.SnapHeight(wanted.Height) != window.Height || depth != bitDepth || mode >= 0)
                 {
                     StopBodyStream(stream, ref streaming, "stop the video stream to change it");
                     if (mode >= 0)
@@ -810,7 +812,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                         SetVideoControl(CMOSControlType.HighSpeedMode, mode, "set the high-speed readout");
                     }
                     bitDepth = stream.BitDepth = depth;
-                    window = constraints.Snap(window with { Width = _cameraSettings.Width, Height = _cameraSettings.Height });
+                    window = constraints.Snap(window with { Width = wanted.Width, Height = wanted.Height });
                     SetVideoWindow(window, bitDepth, resize: true);
                     EnsureVideoBuffer(stream, FrameBytes(window, bitDepth));
                     StartBodyStream(stream, ref streaming, "restart the video stream");
@@ -1029,7 +1031,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
 
     /// <summary>The depth a stream asked for <paramref name="asked"/> reads out in: that one where the camera has it, else the camera's own.</summary>
     private BitDepth StreamDepth(BitDepth? asked)
-        => asked is { } depth && depth.IsIntegral && _supportedBitDepth.Contains(depth) ? depth : _cameraSettings.BitDepth;
+        => asked is { } depth && depth.IsIntegral && _supportedBitDepth.Contains(depth) ? depth : Settings.BitDepth;
 
     /// <summary>
     /// Gives the stream the body's whole USB bandwidth, where it has the control, and answers what it was so the stream
@@ -1055,7 +1057,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
     {
         if (resize)
         {
-            Check(_deviceInfo.SetROIFormat(window.Width, window.Height, Math.Max(1, (int)_cameraSettings.BinX), bitDepth.ToRawPixelFormat()),
+            Check(_deviceInfo.SetROIFormat(window.Width, window.Height, Math.Max(1, (int)Settings.BinX), bitDepth.ToRawPixelFormat()),
                 $"set the video window to {window.Width}x{window.Height}");
         }
         Check(_deviceInfo.SetStartPosition(window.X, window.Y), $"move the video window to ({window.X}, {window.Y})");
@@ -1080,6 +1082,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
     /// <summary>The frame in the SDK's buffer as an <see cref="Image"/> on a recycled plane, the reader's to release.</summary>
     private Image DecodeVideoFrame(nint buffer, RoiRect window, BitDepth bitDepth, TimeSpan exposure, short gain)
     {
+        var binning = Settings;
         var plane = _videoPlanes.Take(window.Height, window.Width);
         var (min, max) = WidenNativeFrame(buffer, plane, bitDepth);
         var meta = new ImageMeta(
@@ -1093,8 +1096,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             FocalLength,
             FocusPosition,
             Filter,
-            _cameraSettings.BinX,
-            _cameraSettings.BinY,
+            binning.BinX,
+            binning.BinY,
             float.NaN,
             SensorType,
             SensorType is SensorType.RGGB ? BayerOffsetX : 0,
