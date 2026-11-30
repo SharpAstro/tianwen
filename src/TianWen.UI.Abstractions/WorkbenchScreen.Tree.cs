@@ -199,7 +199,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         rows.Add(SectionLabel("FRAMES"));
         if (frames is null)
         {
-            rows.Add(Words(actions.Opening is { } opening ? $"The frames of {opening.Name} are listed when the project is open." : state.View is null ? "Open a project to see its frames." : actions.HasCaptureFolder ? "Reading the capture folder." : "This project was not made from a capture folder, so it has no frames to list.", palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
+            rows.Add(Words(actions.Opening is { } opening ? $"The frames of {opening.Name} are listed when the project is open." : state.View is null ? "Open a project to see its frames." : actions.HasCaptureFolder ? "Reading the capture folder." : "This project has no capture folder, so there are no frames to list.", palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
         }
         else if (frames.Groups.IsEmpty)
         {
@@ -238,7 +238,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         rows.Add(SectionLabel("WORKFLOW").Pad(0f, Gap));
         if (actions.Opening is { } opening2)
         {
-            // In the place the tree will be: what is being done and how far, then the steps the project file holds, none marked made or not.
+            // In the place the tree will be: what is being done and how far, then the steps the project file holds, none marked up to date or not run yet.
             rows.Add(OpeningProgress(opening2));
         }
 
@@ -257,7 +257,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 TreeHeader(state, actions).WStar(),
                 Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(_treeScroll).WStar().HStar(),
                 // Each item is one unbreakable piece of the flow (the mark with its word), so the legend wraps between items only.
-                Flow(["✓ made · ", "↻ stale · ", "○ not made · ", "⚠ refused · ", "▶ runs every step up to it"], palette.DimText, tooltip: null, FlowRoom.Tree)
+                Flow(StepWording.Legend, palette.DimText, tooltip: null, FlowRoom.Tree)
                     .Pad(Gap, Gap / 2))
             .Bg(palette.PanelBg);
     }
@@ -364,7 +364,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var selected = item.Selected;
         var fill = selected ? SelectedRowFill(palette.PanelBg) : palette.PanelBg;
         var ink = item.State is StepState.Off ? palette.DimText : palette.BodyText;
-        var markInk = item.State switch
+        var markInk = item.Running ? palette.Accent : item.State switch
         {
             StepState.Kept or StepState.Ran => palette.Success,
             StepState.Refused or StepState.Blocked => palette.Error,
@@ -393,7 +393,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         Layout.Node play = item.Runs
             ? Layout.Builder.Text(selected ? "▶" : string.Empty, BaseFontSize * 0.75f, GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center)
                 .WFixed(PlaySize).HFixed(PlaySize).Bg(selected ? GuiTheme.GoButtonBg : fill).BgHover(GuiTheme.GoButtonBg).Radius(4f)
-                .WithTooltip($"Run every step up to {row.Label}; steps already made are kept")
+                .WithTooltip($"Run every step up to {row.Label}; steps already up to date are kept")
                 .Clickable(new HitResult.ButtonHit(PlayHitPrefix + $"{image}:{index}"), _ => actions.RunToRow(image, index), CursorKind.Pointer)
             : Layout.Builder.Spacer().WFixed(PlaySize).HStar();
         // Mark, title, note and the ▶ slot, as the mockup draws a step: no number. The selected row takes the list's shared selected look.
@@ -638,7 +638,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
                 // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
-                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : $"{made} of {total} made", BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
+                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total), BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
                 disclosure)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         if (!state.LogOpen)

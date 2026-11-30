@@ -306,13 +306,13 @@ public sealed class WorkbenchTreeTests : IDisposable
 
         await SelectAsync(e2e, 0, ct);
         var made = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        made.ShouldContain("Made, still valid");
+        made.ShouldContain("Up to date");
         made.ShouldContain("✓");
         e2e.Actions.Panel()!.Step.Mark.ShouldBe(e2e.Actions.Tree().First(static r => r.Row.EditIndex == 0).Mark, "the tree and the panel share one mark");
 
         await SelectAsync(e2e, 1, ct);
         var todo = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        todo.ShouldContain("Not made yet");
+        todo.ShouldContain("Not run yet");
         todo.ShouldContain("○");
         e2e.Actions.Panel()!.Step.Mark.ShouldBe(e2e.Actions.Tree().First(static r => r.Row.EditIndex == 1).Mark);
     }
@@ -462,7 +462,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 2, ct);
 
-        Joined(e2e).ShouldContain("Stale: Add pedestal will be made again, so this runs again");
+        Joined(e2e).ShouldContain("Stale: Add pedestal will run again, so this runs again");
     }
 
     [Theory(Timeout = 120_000)]

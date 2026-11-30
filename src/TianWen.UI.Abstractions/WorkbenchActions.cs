@@ -18,7 +18,7 @@ namespace TianWen.UI.Abstractions;
 /// <param name="State">The runner's state for the step.</param>
 /// <param name="Words">The state in words (<see cref="StepStates.Words"/>).</param>
 /// <param name="Mark">The state's mark: a tick for a step that is kept.</param>
-/// <param name="Changed">True when the project recorded another key for the step since a run last made it.</param>
+/// <param name="Changed">True when the project recorded another key for the step since a run last ran it.</param>
 /// <param name="Message">Why the step was refused or blocked; null otherwise.</param>
 public sealed record WorkbenchStepItem(int Index, string Title, StepState State, string Words, string Mark, bool Changed, string? Message)
 {
@@ -30,10 +30,13 @@ public sealed record WorkbenchStepItem(int Index, string Title, StepState State,
         + (Changed ? ". Changed since the last run." : string.Empty);
 
     /// <summary>
-    /// The state as the mockup words it, one line the panel shows beside the mark: <c>Made, still valid</c>, <c>Stale: Deblur was made again,
-    /// so this runs again</c>, <c>Not made yet</c>, <c>Refused: why</c>. The runner's message is folded in, so it is said once.
+    /// The state as the mockup words it, one line the panel shows beside the mark: <c>Up to date</c>, <c>Stale: Deblur ran again,
+    /// so this runs again</c>, <c>Not run yet</c>, <c>Running</c>, <c>Refused: why</c>. The runner's message is folded in, so it is said once.
     /// </summary>
     public string StateLine { get; init; } = string.Empty;
+
+    /// <summary>True while a run is working on this step: the tree row and the panel show it running, whatever the last answer said.</summary>
+    public bool Running { get; init; }
 }
 
 /// <summary>One setting shown in a step's panel.</summary>
@@ -189,7 +192,7 @@ public sealed partial class WorkbenchActions(
     /// </summary>
     public bool OpenProject(string folder, string? image = null)
     {
-        // A press of Process this master is laying out its chain: a choice made meanwhile would be landed on by the chain's own open.
+        // A press of Process this master is laying out its chain: a choice taken meanwhile would be landed on by the chain's own open.
         if (ChoiceWaits is not null)
         {
             state.NeedsRedraw = true;
@@ -368,7 +371,7 @@ public sealed partial class WorkbenchActions(
         }, appToken, logger, "Make a workbench project from a capture folder",
             onError: ex =>
             {
-                state.NewProjectRefusal = $"No project was made: {ex.Message}";
+                state.NewProjectRefusal = $"No project was created: {ex.Message}";
                 state.NeedsRedraw = true;
             });
     }
@@ -528,7 +531,7 @@ public sealed partial class WorkbenchActions(
         if (first.Length == 0 && !ownRun)
         {
             return new WorkbenchRunOffer(step.State is StepState.Derived
-                ? "Nothing to run: a derived step is made from its input when the step after it asks"
+                ? "Nothing to run: a derived step is computed from its input when the step after it asks"
                 : "Nothing to run: this step is kept", false, selected);
         }
 
@@ -720,7 +723,7 @@ public sealed partial class WorkbenchActions(
     /// <summary>
     /// Which pictures the selected step can show beside the original, and in words why not where it cannot. A picture is a file of
     /// the step's own that the viewer can draw: a derived step, a step that writes no pixels (its stored output is a header-only
-    /// finding), one whose results are named by its run, and one not made yet have none.
+    /// finding), one whose results are named by its run, and one not run yet have none.
     /// </summary>
     public WorkbenchViewOffer ViewOffer()
     {
@@ -777,7 +780,7 @@ public sealed partial class WorkbenchActions(
         }
         else if (step.State is StepState.Derived)
         {
-            why = $"Step {number} is derived: it is made from its input when the step after it asks, and has no file of its own.";
+            why = $"Step {number} is derived: it is computed from its input when the step after it asks, and has no file of its own.";
         }
         else if (catalog.TryGet(step.Operation, out var operation) && operation is IFindingOperation)
         {
@@ -790,8 +793,8 @@ public sealed partial class WorkbenchActions(
         else if (step.Output is not { Length: > 0 } output || !IsThere(output))
         {
             why = step.State is StepState.Refused or StepState.Blocked
-                ? $"Step {number} made nothing: it is {step.Words}."
-                : $"Step {number} has not been made yet.";
+                ? $"Step {number} wrote nothing: it is {step.Words}."
+                : $"Step {number} has not run yet.";
         }
         else
         {
@@ -861,11 +864,20 @@ public sealed partial class WorkbenchActions(
                 var before = StepAnswer(image.Steps[i]);
                 if (before.ChangedSinceLastRun || before.State is StepState.WillRun)
                 {
-                    // "was made again" only for a step that has run; one still waiting to run "will be made again".
-                    madeAgain = before.State is StepState.WillRun ? $"{TitleOf(before)} will be made again" : $"{TitleOf(before)} was made again";
+                    // "ran again" only for a step that has run; one still waiting to run "will run again".
+                    madeAgain = before.State is StepState.WillRun ? $"{TitleOf(before)} will run again" : $"{TitleOf(before)} ran again";
                     break;
                 }
             }
+        }
+
+        if (image is not null && IsRunningStep(image.Name, step.Index))
+        {
+            return new WorkbenchStepItem(step.Index, title, step.State, StepWording.Running, StepWording.RunningMark, step.ChangedSinceLastRun, null)
+            {
+                StateLine = Jobs.State.Detail is { } detail ? $"{StepWording.RunningLine}: {detail.Words}" : StepWording.RunningLine,
+                Running = true,
+            };
         }
 
         return new WorkbenchStepItem(step.Index, title, step.State, step.Words, TreeMarkFor(step.State, step.ChangedSinceLastRun), step.ChangedSinceLastRun, step.Message)
@@ -882,16 +894,16 @@ public sealed partial class WorkbenchActions(
         var said = step.Message is { Length: > 0 } message ? message.TrimEnd('.') : null;
         return step.State switch
         {
-            StepState.Kept or StepState.Ran => "Made, still valid",
+            StepState.Kept or StepState.Ran => StepWording.UpToDateLine,
             StepState.WillRun when step.ChangedSinceLastRun => madeAgain is null
-                ? "Stale: its settings changed since it was made, so this runs again"
+                ? "Stale: its settings changed since it last ran, so this runs again"
                 : $"Stale: {madeAgain}, so this runs again",
-            StepState.WillRun => "Not made yet",
+            StepState.WillRun => StepWording.NotRunYetLine,
             StepState.Refused => said is null ? "Refused" : $"Refused: {said}",
             StepState.Blocked => said is null ? "Blocked by a step before it" : $"Blocked: {said}",
             StepState.Off => "Switched off; the steps after it take its input. Switch it on to use it",
-            StepState.Derived => "Derived: made from its input when the step after it asks",
-            StepState.NotNeeded => "Not made, and not needed",
+            StepState.Derived => "Derived: computed from its input when the step after it asks",
+            StepState.NotNeeded => "Not run, and not needed",
             _ => step.Words,
         };
     }

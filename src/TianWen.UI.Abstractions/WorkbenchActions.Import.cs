@@ -40,7 +40,7 @@ public sealed partial class WorkbenchActions
         var made = await WorkbenchProjects.NewAsync(captureFolder, ct);
         if (made.Refusal is { } refusal)
         {
-            state.NewProjectRefusal = $"No project was made: {refusal}";
+            state.NewProjectRefusal = $"No project was created: {refusal}";
             state.NeedsRedraw = true;
             return;
         }
@@ -49,8 +49,8 @@ public sealed partial class WorkbenchActions
         if (ChoiceWaits is { } why)
         {
             var workdir = WorkbenchProjects.WorkdirOf(captureFolder);
-            logger.LogInformation("{Folder} was made but not shown: {Why}", workdir, why);
-            state.NewProjectRefusal = $"The project was made in {workdir} but not opened: {why}. Use Open project to show it.";
+            logger.LogInformation("{Folder} was created but not shown: {Why}", workdir, why);
+            state.NewProjectRefusal = $"The project was created in {workdir} but not opened: {why}. Use Open project to show it.";
             state.NeedsRedraw = true;
             return;
         }
@@ -373,7 +373,7 @@ public sealed partial class WorkbenchActions
                 state.SelectedStep = -1;
                 if (!OpenProject(WorkbenchProjects.WorkdirOf(folder)))
                 {
-                    state.NewProjectRefusal = $"The project was made in {WorkbenchProjects.WorkdirOf(folder)}. Use Open project to show it.";
+                    state.NewProjectRefusal = $"The project was created in {WorkbenchProjects.WorkdirOf(folder)}. Use Open project to show it.";
                 }
                 else if (applied.Notice is { } notice)
                 {

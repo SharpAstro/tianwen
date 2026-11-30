@@ -356,6 +356,16 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
                 e2e.Frame();
                 e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135");
                 e2e.ScreenText().ShouldNotContain("percent", Case.Insensitive);
+                // The running step reads running in its tree row and its panel (no play button, no "Not run yet"), and no word says "made".
+                var row = e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0);
+                row.Running.ShouldBeTrue();
+                row.Mark.ShouldBe(StepWording.RunningMark);
+                row.Words.ShouldBe(StepWording.Running);
+                row.Runs.ShouldBeFalse("a running step offers no play button");
+                e2e.Actions.Panel()!.Step.StateLine.ShouldStartWith(StepWording.RunningLine);
+                e2e.ScreenText().ShouldNotContain(StepWording.NotRunYetLine);
+                e2e.ScreenText().ShouldContain("up to date");
+                e2e.ScreenText().ShouldNotContain("made", Case.Insensitive);
                 Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
 
                 e2e.Actions.ToggleLog();

@@ -118,7 +118,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         comet.Fit.Fits.ShouldBeTrue();
         comet.Best.ShouldBeTrue("the comet workflow is the one to choose for this folder");
         comet.Fit.Why.ShouldContain("The one to choose for this folder.");
-        comet.Fit.Why.ShouldContain("fetched from JPL Horizons when the project is made");
+        comet.Fit.Why.ShouldContain("fetched from JPL Horizons when the project is created");
         answers.First(static each => each.Fit.Fits).Template.Id.ShouldBe(BuiltInWorkflows.CometColour);
         answers.Single(static each => each.Template.Id == BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");
         answers.Single(static each => each.Template.Id == BuiltInWorkflows.QuickLook).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");

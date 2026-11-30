@@ -98,7 +98,7 @@ button{font:inherit}
           </div>
         </sc-for>
         <div class="label" style="padding: 14px 8px 4px">Workflow</div>
-        <!-- OPENING: the progress line stands where the answer will be; the steps below come from project.json at once and wear a "·", never "not made". -->
+        <!-- OPENING: the progress line stands where the answer will be; the steps below come from project.json at once and wear a "·", never "not run yet". -->
         <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
           <div style="padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 6px">
             <div style="font-size: 12px; line-height: 1.45">{{openWords}}</div>
@@ -112,11 +112,11 @@ button{font:inherit}
               <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{n.title}}</span>
               <span class="dim" style="font-size: 11px">{{n.note}}</span>
             </button>
-            <button class="play" onClick="{{n.pick}}" aria-label="{{n.playLabel}}" title="{{n.playLabel}}">▶</button>
+            <button class="play" onClick="{{n.pick}}" aria-label="{{n.playLabel}}" title="{{n.playLabel}}" style="{{n.playStyle}}">▶</button>
           </div>
         </sc-for>
       </div>
-      <div style="padding: 8px 12px; border-top: 1px solid #2a3039; font-size: 11px" class="dim">✓ made · ↻ stale · ○ not made · ⚠ refused · ▶ runs every step up to it</div>
+      <div style="padding: 8px 12px; border-top: 1px solid #2a3039; font-size: 11px" class="dim">✓ up to date · ↻ stale · ○ not run yet · ◐ running · ⚠ refused · ▶ runs every step up to it</div>
     </div>
 
     <!-- A frame group's files, when a group is selected -->
@@ -250,7 +250,7 @@ button{font:inherit}
         <span class="dim">Last run:</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135</span>
         <span class="dim">1 min 12 s</span>
         <div style="flex: 0 0 160px; height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="width: 22%; height: 100%; background: #4cc38a"></div></div>
-        <span class="dim">9 of 13 made</span>
+        <span class="dim">9 of 13 up to date</span>
         <button class="btn btn-subtle">Log <span class="dim">⌄</span></button>
       </div>
     </div>
@@ -270,33 +270,36 @@ class Component extends DCLogic {
     this.state = { sel: 'remove-stars', mode: 'step', grp: 'lights', file: 2, view: 'Output', off: {}, sw: { cores: true, digs: true, over: false } };
     // #opening shows the state while a project is being opened: its name, its steps unmarked, the fingerprint read's progress.
     this.opening = typeof location !== 'undefined' && location.hash === '#opening';
+    // #running shows a step being worked on: its row and its panel say running, and the row offers no play button.
+    this.running = typeof location !== 'undefined' && location.hash === '#running';
   }
   renderVals() {
     const S = (kind, title, does, state, input, out, runs, gives, served) => ({ kind, title, does, state, input, out, runs, gives, served });
     const steps = {
-      'calibrate': S('', 'Calibrate', 'Subtracts the darks and bias and divides by the flats, frame by frame.', 'made', 'Lights', 'a calibrated light', 'Kept: nothing to run.', [{ name: 'Calibrated lights', state: 'made' }], 'TianWen'),
-      'stack': S('', 'Stack on the stars', 'Registers the lights on their stars and integrates them into one master.', 'made', 'Calibrated lights', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'made' }], 'TianWen stacker'),
-      'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'made', 'Master “night”', 'the cropped master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'TianWen'),
-      'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'made', 'Crop', 'the flattened master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'TianWen background extractor'),
-      'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'made', 'Gradient', 'the deblurred master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'BlurXTerminator (RC-Astro)'),
-      'remove-stars': S('', 'Remove stars', 'Splits the image into a starless plate and a star layer.', 'stale', 'Deblur', 'the starless plate (made before Deblur changed)', 'Runs Remove stars. Steps 1 to 5 are kept.', [{ name: 'Starless plate', state: 'stale' }, { name: 'Stars', state: 'stale' }], 'StarXTerminator (RC-Astro)'),
-      'denoise': S('', 'Denoise', 'Smooths the noise in the starless plate. Stars are never denoised.', 'todo', 'Remove stars: starless', '', 'Runs Remove stars, then Denoise. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not made' }], 'NoiseXTerminator (RC-Astro)'),
-      'add-stars': S('', 'Add stars', 'Puts the star layer back onto the denoised starless plate.', 'todo', 'Denoise + Stars', '', 'Runs Remove stars, Denoise, then Add stars. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not made' }], 'TianWen'),
-      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'made', 'Calibrated lights', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'made' }], 'TianWen stacker'),
-      'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'made', 'Comet master', 'the cropped comet master', 'Kept: nothing to run.', [{ name: 'Image', state: 'made' }], 'TianWen'),
-      'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'made', 'Crop', 'the starless comet', 'Kept: nothing to run.', [{ name: 'Starless comet', state: 'made' }], 'StarXTerminator (RC-Astro)'),
+      'calibrate': S('', 'Calibrate', 'Subtracts the darks and bias and divides by the flats, frame by frame.', 'uptodate', 'Lights', 'a calibrated light', 'Kept: nothing to run.', [{ name: 'Calibrated lights', state: 'up to date' }], 'TianWen'),
+      'stack': S('', 'Stack on the stars', 'Registers the lights on their stars and integrates them into one master.', 'uptodate', 'Calibrated lights', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'up to date' }], 'TianWen stacker'),
+      'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'uptodate', 'Master “night”', 'the cropped master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
+      'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'uptodate', 'Crop', 'the flattened master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen background extractor'),
+      'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'uptodate', 'Gradient', 'the deblurred master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'BlurXTerminator (RC-Astro)'),
+      'remove-stars': S('', 'Remove stars', 'Splits the image into a starless plate and a star layer.', 'stale', 'Deblur', 'the starless plate (from before Deblur changed)', 'Runs Remove stars. Steps 1 to 5 are kept.', [{ name: 'Starless plate', state: 'stale' }, { name: 'Stars', state: 'stale' }], 'StarXTerminator (RC-Astro)'),
+      'denoise': S('', 'Denoise', 'Smooths the noise in the starless plate. Stars are never denoised.', 'todo', 'Remove stars: starless', '', 'Runs Remove stars, then Denoise. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'NoiseXTerminator (RC-Astro)'),
+      'add-stars': S('', 'Add stars', 'Puts the star layer back onto the denoised starless plate.', 'todo', 'Denoise + Stars', '', 'Runs Remove stars, Denoise, then Add stars. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'TianWen'),
+      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'uptodate', 'Calibrated lights', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'up to date' }], 'TianWen stacker'),
+      'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'uptodate', 'Comet master', 'the cropped comet master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
+      'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'uptodate', 'Crop', 'the starless comet', 'Kept: nothing to run.', [{ name: 'Starless comet', state: 'up to date' }], 'StarXTerminator (RC-Astro)'),
       'solve': S('', 'Plate solve', 'Finds where the image points on the sky.', 'refused', 'Starless comet', '', 'Refused: a starless comet has no stars to solve on. Solve the star stack instead.', [{ name: 'Finding', state: 'refused' }], 'TianWen solver'),
-      'blend': S('', 'Blend comet onto the stars', 'Lays the sharp comet over the finished star image.', 'todo', 'Add stars + Starless comet', '', 'Runs Remove stars, Denoise, Add stars, then Blend.', [{ name: 'Finished image', state: 'not made' }], 'TianWen')
+      'blend': S('', 'Blend comet onto the stars', 'Lays the sharp comet over the finished star image.', 'todo', 'Add stars + Starless comet', '', 'Runs Remove stars, Denoise, Add stars, then Blend.', [{ name: 'Finished image', state: 'not run yet' }], 'TianWen')
     };
-    const marks = { made: ['✓', 'color:#4cc38a'], stale: ['↻', 'color:#ccac18'], todo: ['○', 'color:#8b939f'], refused: ['⚠', 'color:#ff7a70'] };
-    const words = { made: 'Made, still valid', stale: 'Stale: Deblur was made again, so this runs again', todo: 'Not made yet', refused: 'Refused: nothing to solve on' };
+    if (this.running) steps['stack'].state = 'running';
+    const marks = { uptodate: ['✓', 'color:#4cc38a'], running: ['◐', 'color:#ff5e00'], stale: ['↻', 'color:#ccac18'], todo: ['○', 'color:#8b939f'], refused: ['⚠', 'color:#ff7a70'] };
+    const words = { uptodate: 'Up to date', stale: 'Stale: Deblur ran again, so this runs again', running: 'Running: registering lights, 42 of 135', todo: 'Not run yet', refused: 'Refused: nothing to solve on' };
     const pick = (id) => () => this.setState({ sel: id, mode: 'step' });
     const opening = this.opening;
     const isStep = this.state.mode === 'step';
     const node = (id, depth, note, mark) => {
       const s = steps[id]; const m = marks[s.state]; const off = this.state.off[id];
       if (opening) return { title: s.title, note: '', mark: '·', markStyle: 'color:#8b939f;width:14px;text-align:center', cls: 'node', indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: () => {}, playLabel: 'Can run when the project is open' };
-      return { title: s.title, note: note || '', mark: mark || m[0], markStyle: (mark ? 'color:#8b939f' : m[1]) + ';width:14px;text-align:center', cls: 'node' + (isStep && this.state.sel === id ? ' sel' : '') + (off ? ' off' : ''), indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: pick(id), playLabel: 'Run every step up to ' + s.title };
+      return { title: s.title, note: note || '', mark: mark || m[0], markStyle: (mark ? 'color:#8b939f' : m[1]) + ';width:14px;text-align:center', cls: 'node' + (isStep && this.state.sel === id ? ' sel' : '') + (off ? ' off' : ''), indent: 'padding-left:' + (6 + depth * 16) + 'px', pick: pick(id), playLabel: 'Run every step up to ' + s.title, playStyle: s.state === 'running' ? 'visibility:hidden' : '' };
     };
     const F = (name, kind, grade, exp, temp) => ({ name, kind, grade, exp, temp });
     const groupList = [
@@ -320,7 +323,7 @@ class Component extends DCLogic {
       node('blend', 0, 'joins')
     ];
     const s = steps[this.state.sel]; const m = marks[s.state];
-    const hasOut = s.state === 'made' || s.state === 'stale';
+    const hasOut = s.state === 'uptodate' || s.state === 'stale';
     const view = this.state.view;
     const flip = (k) => () => this.setState({ sw: { ...this.state.sw, [k]: !this.state.sw[k] } });
     const done = 212, total = 540;

@@ -519,7 +519,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var next = Layout.Builder.Button("Choose a workflow ›", Layout.ButtonKind.Accent, actions.ChooseAWorkflow, GuiTheme.Theme,
             tooltip: waits ?? "Go on to the workflows that fit these frames").WAuto().WithShortcut(InputKey.Enter);
         var cancel = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
-            tooltip: "Leave New project; the project this made is taken back").WAuto();
+            tooltip: "Leave New project; the project this created is taken back").WAuto();
         return Layout.Builder.HStack(
                 FooterNote(import?.Refusal, Layout.Builder.Text(words, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Middle).WStar().HStar().WithTooltip(words)),
                 cancel,

@@ -710,7 +710,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.State.View.ShouldBeNull("nothing was opened");
         var refusal = e2e.State.NewProjectRefusal!;
         refusal.ShouldContain("already holds");
-        var shown = e2e.Texts().Single(static t => t.Text.StartsWith("No project was made", StringComparison.Ordinal));
+        var shown = e2e.Texts().Single(static t => t.Text.StartsWith("No project was created", StringComparison.Ordinal));
         var (cx, cy) = (shown.Bounds.X + (shown.Bounds.Width / 2f), shown.Bounds.Y + (shown.Bounds.Height / 2f));
         e2e.Regions().Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
             .ShouldContain(r => r.Tooltip == refusal, "the whole refusal is on hover where the line is cut");
@@ -766,7 +766,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.NewProjectRefusal is not null, "the refusal", ct);
 
         e2e.State.View.ShouldBeNull("nothing was opened");
-        e2e.State.NewProjectRefusal.ShouldNotBeNull().ShouldStartWith("No project was made: ");
+        e2e.State.NewProjectRefusal.ShouldNotBeNull().ShouldStartWith("No project was created: ");
     }
 
     [Theory(Timeout = 120_000)]
@@ -845,11 +845,11 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         File.Exists(WorkbenchProjectFile.PathIn(made)).ShouldBeTrue("the project was made on disk");
         var refusal = e2e.State.NewProjectRefusal.ShouldNotBeNull();
-        refusal.ShouldStartWith($"The project was made in {made}");
+        refusal.ShouldStartWith($"The project was created in {made}");
         refusal.ShouldContain(WorkbenchActions.ChoiceWaitsForTheRun, Case.Sensitive, "the one reason, read once");
         e2e.State.View!.Folder.ShouldBe(Path.GetFullPath(folder), "the project on show is still the one that was open");
         e2e.Frame();
-        e2e.Texts().ShouldContain(t => t.Text.StartsWith("The project was made in", StringComparison.Ordinal), "a painted line carries it");
+        e2e.Texts().ShouldContain(t => t.Text.StartsWith("The project was created in", StringComparison.Ordinal), "a painted line carries it");
         e2e.Regions().ShouldContain(r => r.Tooltip == refusal, "the whole text is on hover");
 
         _gate.Release.SetResult();

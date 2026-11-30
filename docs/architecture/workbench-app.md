@@ -58,10 +58,10 @@ input where it has a picture, else the image's original; Before / after needs a 
   lists its files in the panel slot. Each group row is a coloured mark (✓ with files, ⚠ for Needs a look, – for Not stacked,
   ○ empty), its name and its count, on the shared selected-row look (`SelectableRow`).
 - **Workflow**: the Lib's tree (`WorkbenchWorkflows.Tree`) of every image of the project, nested as the mockups draw it: a
-  master's steps one level in under the step that made it, the steps after a split (Denoise on the starless plate) one level
+  master's steps one level in under the step that produced it, the steps after a split (Denoise on the starless plate) one level
   further, and a join back out to the split's depth. Only steps are drawn: a source (the comet track) and the result a split
   hands on (the stars) are said by the step that takes or gives them; an image with no step yet keeps its name row
-  (`TheTreeDrawsStepsOnlyNoSourceRowAndAnImageWithNoStepKeepsItsName`). Each step row shows a mark from the runner's report (✓ made, ↻ stale, ○ not made, ⚠
+  (`TheTreeDrawsStepsOnlyNoSourceRowAndAnImageWithNoStepKeepsItsName`). Each step row shows a mark from the runner's report (✓ up to date, ↻ stale, ○ not run yet, ◐ running, ⚠
   refused, – off; `WorkbenchActions.TreeMarkFor`, the one set the panel shares), its title, a note ("splits", "joins") and a ▶, with no
   step number. The selected row takes the shared selected-row look (an accent tint and a bar). The marks of the images not on show are read with the image on show: the status
   is asked for every image at once (`WorkbenchView.Reports`). A press selects (a row of another image opens that image
@@ -75,7 +75,7 @@ input where it has a picture, else the image's original; Before / after needs a 
   other image; `WorkbenchWorkflows.AddStepAsync` after the selected step, or at the end of the image's steps while a frame group
   is selected, since no step is then shown as selected) and Remove (`RemoveStepAsync`). A switch asks
   first only when `WorkbenchWorkflows.HandChanges` counts a change by hand (in a project no workflow wrote, every step is one), in the Lib's words ("Your 3 changes to the
-  steps are replaced; results already made are kept"), with Switch workflow and Keep my steps; a refusal of any of the
+  steps are replaced; results that are up to date are kept"), with Switch workflow and Keep my steps; a refusal of any of the
   three is said under the header.
 
 ### The frame group panel
@@ -94,7 +94,7 @@ the runner's plan through the step) and offers its ▶. With no project open the
 or make one. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
 file) is top left and the zoom ("Fit · 22 %") top right, each on a small tag of its own; nothing is drawn across the picture
 and an empty text draws no tag. A before/after split has an "Input · ..." and an "Output · ..." tag at its two sides. The
-run bar under the canvas shows the last run (its words, a bar, "9 of 13 made" for the whole project) and the log behind a
+run bar under the canvas shows the last run (its words, a bar, "9 of 13 up to date" for the whole project) and the log behind a
 disclosure; the pixel strip under all three columns reads the pixel under the pointer and says where the results are kept.
 
 The look follows `.github/docs/ui-changes.md`. Specifically:
@@ -128,15 +128,20 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
 ## Step states
 
 Each tree row shows a mark and the title, with the word from the runner's status on hover, never from a click: kept, will run, not needed,
-derived, off, refused, blocked, and a "changed" note (↻ stale) when a step's settings (or a step before it) are not what the last run made it from.
-A step that is running is not a state of the bar: the job strip at the foot of the canvas shows it. A refused step (the operation is unknown, or its settings are refused) says why in the panel, and the steps after it are
+derived, off, refused, blocked, and a "changed" note (↻ stale) when a step's settings (or a step before it) are not what the last run produced it from.
+A step a run is working on shows running (◐, in the accent colour) in its row and its panel, with no ▶ and never "Not run yet"
+(`WorkbenchActions.IsRunningStep`, from the job's image and step index); the job strip at the foot of the canvas says where it stands. A refused step (the operation is unknown, or its settings are refused) says why in the panel, and the steps after it are
 blocked. Selecting a step shows its panel, described under "The step's panel" below.
+
+**The state words are one set, `StepWording`** (the owner chose these words on 2026-11-30): a step is up to date, stale, not run yet,
+running or refused, and the tree's legend, a row's hover, the panel's state line, the Gives rows and the run bar's count ("9 of 13 up to date")
+all read them from there. Internal identifiers (`MadeCount`, `StepState.Ran`) keep their names.
 
 ## The step's panel (#2553, section 3)
 
 The panel right of the tree, top to bottom: the step's title (one line, an ellipsis and the whole title on hover) with its **On**
 checkbox beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
-`WorkbenchActions.StateLineFor`: "Made, still valid", "Stale: X was made again" (or "will be made again" while X is itself still to run), "Not made yet", "Refused: why",
+`WorkbenchActions.StateLineFor`: "Up to date", "Stale: X ran again" (or "will run again" while X is itself still to run), "Not run yet", "Running", "Refused: why",
 with the runner's message folded in), the settings as controls (no heading), **Gives** (each result with its state word;
 every result has the step's until a state per result exists, #2570), **Served by** and a subtle **Command line**, folded behind a
 disclosure (it can be a path wide) with Copy inside it, then the stack's masters. Section labels
@@ -172,7 +177,7 @@ thread), the same kind dropdown as the Import page (`WorkbenchActions.ReassignFr
 frames and the project are read again, so the stack step reads stale), and its grade as a short word on the row, dim when not graded (grading reads the
 pixels, so it runs in the background, asked once at the first look at the Lights: `WorkbenchActions.StartGrading`, with a "Grading in the background: N of M lights" line while it runs). Under the list the selected file's details stand as a few dim
 lines (exposure, filter, temperature, gain, camera, and why it is taken for its kind). A step has no picture of its own: that is said once, on the canvas,
-not again in the panel (only a comparison the viewer could not keep is said in the panel). A project made from no built-in workflow is titled "Custom workflow" in the tree's header.
+not again in the panel (only a comparison the viewer could not keep is said in the panel). A project created from no built-in workflow is titled "Custom workflow" in the tree's header.
 
 A refused New project is said in the top bar's own row, in the place of the folder, with the whole text on hover: there is no band
 of its own, so nothing is reserved for it and nothing moves when it comes.
@@ -226,7 +231,7 @@ screen offers it. The panel shows the running step, a bar and the lines; **■ S
 the token. A run ends as Finished, Stopped (at a refused or blocked step, with the reason), Cancelled or Failed (an
 exception). What a run did to the steps is never read from the job: the settled callback asks the runner afresh.
 
-The cancel source is made before a run is published and travels in the same `WorkbenchJobState` swap that says it is
+The cancel source is created before a run is published and travels in the same `WorkbenchJobState` swap that says it is
 running (`Owner`), so Cancel finds it from the first moment `Running` is true, and a run's end clears only its own state:
 a start pressed on the very frame the previous run's end asked for keeps its own source and can be cancelled
 (`WorkbenchJobTests.AStartTheMomentTheFirstRunEndedCanBeCancelledAndKeepsItsOwnSource`).
@@ -243,7 +248,7 @@ status slot. A project's path is resolved inside that read, off the render threa
 
 Original, Result (the selected step's stored result) and Comparison (the step's input against its result, through the
 viewer's `SplitCompareController`). A view the selected step cannot offer is not offered, and the canvas shows the
-original with the words saying why: a step that is not made yet, one that is refused or blocked, one that wrote no pixels
+original with the words saying why: a step that is not run yet, one that is refused or blocked, one that wrote no pixels
 (a finding, the plate solve), one whose results are named by its run (a stack's masters, which has no image of its own),
 and a first step, which has no input to compare. An original the viewer cannot draw (a folder of frames, a SER capture)
 is described in words. Which pictures a step offers is worked out once with the runner's answer, off the render thread, and
@@ -276,7 +281,7 @@ existing project (`Open project`, a project argument) is always the workbench an
   on hover, capped at fifteen lines. A guessed kind carries a question mark, never colour alone.
   Columns that do not fit the window are given up from the right (sensor first), never cut. A choice calls
   `WorkbenchProjects.ReassignAsync` and then detects again, so the table shows the saved
-  answer. Cancel takes back the project this New project made. "Choose a workflow ›" is the one accent action.
+  answer. Cancel takes back the project this New project created. "Choose a workflow ›" is the one accent action.
 - **Workflow (2 of 2)**: `BuiltInWorkflows.Answer` for the detected facts; those that fit are cards with their one-line why
   (a press selects, a double-click uses it), those that do not fit say why not and cannot be chosen, the best fit is
   preselected, and the chosen workflow's tree (`WorkbenchWorkflows.Tree`) is previewed at the right. "Use selected workflow ›"
@@ -303,15 +308,15 @@ or Empty workflow; the dialog and refusal rules are unchanged.
   a capture folder equal to the project folder, one inside the step store and a project folder inside the capture folder that
   is not its `workdir` (the stack would read `project.json` and the store among the frames). A failure the routine throws (a project folder that is a
   file, a read-only folder, a drive that went away) is said in the same words. The words are kept in
-  `WorkbenchState.NewProjectRefusal` and shown in the top bar's own row, in the place of the folder ("No project was made: ..."), ellipsised with the
+  `WorkbenchState.NewProjectRefusal` and shown in the top bar's own row, in the place of the folder ("No project was created: ..."), ellipsised with the
   whole text on hover. No row is reserved for it, so its appearing moves nothing; the next successful open clears it.
 - **While a run goes or a master is processed the button is dimmed** with the same reason as Open project
   (`WorkbenchActions.ChoiceWaits`), and `NewProject` refuses too, so no dialog opens: a run writes the store, and a press's
   chain would land on whatever was chosen meanwhile. `NewProjectIsDimmedWithItsReasonWhileARunGoes` asserts the press
   started no work on the tracker (it fails with the guard dropped). A refusal's hover
   is its whole text (`TheRefusalInTheTopBarMovesNothingWhenItAppears`).
-- **A project made but not opened is said in words.** If a run (or a chain) started while the dialogs were open, the project
-  is on disk but the open is refused: the open project stays as it was and `NewProjectRefusal` says "The project was made
+- **A project created but not opened is said in words.** If a run (or a chain) started while the dialogs were open, the project
+  is on disk but the open is refused: the open project stays as it was and `NewProjectRefusal` says "The project was created
   in <folder> but not opened: <reason>. Use Open project to show it." The reason is read once; when none is left (the run
   ended meanwhile) the sentence names no cause. The text is ellipsised with the whole text on hover, and the log says the
   same. `ANewProjectMadeWhileARunStartsIsNotOpenedAndSaysSoInWordsWithTheWholeTextOnHover` pins it.
@@ -327,7 +332,7 @@ or Empty workflow; the dialog and refusal rules are unchanged.
 
 ## What is in the folder: detection and reassignment
 
-Before a project is made, `CaptureDetection.DetectAsync(folder)` (Lib; `tianwen workbench detected <folder>`) says what the
+Before a project is created, `CaptureDetection.DetectAsync(folder)` (Lib; `tianwen workbench detected <folder>`) says what the
 capture holds (#2553, design: `docs/designs/workbench/Import.dc.html`). It is not a second classifier: the files are the
 stack's own scan (`StackingPipeline.ScanFramesAsync`: no `workdir`, maps, masters or integrations), the kinds are the frame
 types the scan read, the calibration sets are `CalibrationResolver.GroupCalibration`'s and a light has a dark when
@@ -352,7 +357,7 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
   out). It is a setting, so the step's key changes and the stack runs again; the scan applies it through
   `StackingOptions.Reassigned`, and `tianwen stack --reassign path=kind` is the same setting on the verb
   (`WorkbenchStackTests` holds line and verb together). The comet track's request does not apply them. Only a project in the
-  capture's workdir holds reassignments: `ReassignAsync` reads `<capture>\workdir`, so a project made elsewhere with
+  capture's workdir holds reassignments: `ReassignAsync` reads `<capture>\workdir`, so a project created elsewhere with
   `workbench new --project` is refused with "has no project in its own workdir folder" and a hint to make one without `--project`.
 - **The workdir is left out of every scan of its capture** (`StackingPipeline.WorkdirName`, `<capture>\workdir` only, not a
   `workdir` deeper down); how many files it held is said in the scan's notes and the stack's log ("left out N file(s) under workdir").
@@ -379,7 +384,7 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   index): a step added, removed or changed counts one wherever it is, and the steps after it moving are not changes of their own
   (reassignments are the capture's and do not count). A project that records no workflow (`workbench new`, the steps before #2553)
   counts every step, since all of them are the person's. The screen asks before a switch only when it is above 0 ("Your 3 changes to the steps are
-  replaced; results already made are kept"); `workbench apply` needs `--replace` for the same case.
+  replaced; results that are up to date are kept"); `workbench apply` needs `--replace` for the same case.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image
   starts from (remove the branch first).
@@ -404,7 +409,7 @@ filter group), by `WorkbenchStepPanel.Masters`.
   button. All rows share one height and one middle, and the buttons share one width column, so a long group name gives way
   and never pushes a button off the panel.
 - **A press is the Lib routine's work**, `WorkbenchProjects.AddMasterChainAsync`, the one the `workbench process` verb calls. It
-  adds the enhance's chain as single steps (starless, stars, result, with the result named for the group, made unique with a
+  adds the enhance's chain as single steps (starless, stars, result, with the result named for the group, given a unique name with a
   `-2` suffix when the name is taken). `WorkbenchActions.ProcessMaster` runs the routine through the background tracker, never on the
   render thread; the open of the chain's result image (and its selection) is applied by the frame, which also ends
   `IsProcessingMaster` there, after the open or its refusal, so no choice lands between the chain and its open. An error or a
@@ -415,9 +420,9 @@ filter group), by `WorkbenchStepPanel.Masters`.
 - **The buttons are dimmed with their reason** while a run goes (`ChoiceWaitsForTheRun`), while a status is being read and
   while an earlier press is still laying out its chain (`WorkbenchState.IsProcessingMaster`); `ProcessMaster` refuses in the
   same cases. While a press runs, Open project, New project and the image box are dimmed with `ChoiceWaitsForTheChain`
-  on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice made meanwhile is not
+  on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice taken meanwhile is not
   landed on by the chain's own open (which goes through a private path that skips that guard).
-- **A chain made but not opened is said in words.** If a run started after the press passed its guard, the chain is on disk
+- **A chain created but not opened is said in words.** If a run started after the press passed its guard, the chain is on disk
   but its image is not opened: the stack step stays selected (its panel, the masters list and the toolbar's Stop stay on screen),
   `MasterRefusal` says "<group> was processed but its image was not opened: <the run's reason>. Choose it from the image
   box.", and the log says the same. `AChainMadeWhileARunStartsIsNotOpenedAndSaysSoInWordsLeavingTheStackStepSelected` pins it.

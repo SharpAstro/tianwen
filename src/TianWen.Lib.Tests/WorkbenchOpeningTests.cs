@@ -80,10 +80,10 @@ public sealed class WorkbenchOpeningTests : IDisposable
         // No answer is on show, so the rows are the tree's (TreeStep), not the current image's (Step).
         e2e.Regions().Count(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("TreeStep:", StringComparison.Ordinal))
             .ShouldBe(3, "the steps of project.json are listed at once");
-        // The legend under the tree is a key and says "not made" always; no step row or result does before the answer.
-        e2e.Texts().Where(static t => t.Text.Contains("not made", StringComparison.OrdinalIgnoreCase) && !t.Text.StartsWith('○'))
-            .ShouldBeEmpty("no step is called not made before the answer");
-        e2e.Texts().Count(static t => t.Text == "·").ShouldBeGreaterThanOrEqualTo(3, "each step wears the not-yet-known mark, not 'not made'");
+        // The legend under the tree is a key and says "not run yet" always; no step row or result does before the answer.
+        e2e.Texts().Where(static t => t.Text.Contains("not run yet", StringComparison.OrdinalIgnoreCase) && !t.Text.StartsWith('○'))
+            .ShouldBeEmpty("no step is called not run yet before the answer");
+        e2e.Texts().Count(static t => t.Text == "·").ShouldBeGreaterThanOrEqualTo(3, "each step wears the not-yet-known mark, not 'not run yet'");
 
         var offer = e2e.Actions.RunToHereOffer();
         offer.CanRun.ShouldBeFalse();

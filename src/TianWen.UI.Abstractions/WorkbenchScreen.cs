@@ -407,7 +407,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
 
         // One mark set with the tree, and the state in the mockup's words with the runner's message folded in.
-        var stateInk = step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : step.State is StepState.Kept or StepState.Ran ? palette.Success : palette.DimText;
+        var stateInk = step.Running ? palette.Accent : step.State is StepState.Refused or StepState.Blocked ? palette.Error : step.Changed ? palette.Warn : step.State is StepState.Kept or StepState.Ran ? palette.Success : palette.DimText;
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Mark, BaseFontSize, stateInk).WAuto(),
                 Words(step.StateLine, palette.BodyText).WStar())

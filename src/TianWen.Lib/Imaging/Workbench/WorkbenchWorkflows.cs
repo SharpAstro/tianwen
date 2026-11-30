@@ -265,7 +265,7 @@ public static class BuiltInWorkflows
         var tail = " Stacks on the comet; the stars come from the same run, trailed, and are finished on their own.";
         return facts.CometTrack is null
             ? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet{named}. The one to choose for this folder. "
-                + "No track in the folder: it will be fetched from JPL Horizons when the project is made." + tail)
+                + "No track in the folder: it will be fetched from JPL Horizons when the project is created." + tail)
             : new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, and a comet{named} with its track ({Path.GetFileName(facts.CometTrack)})."
                 + (facts.Comet ? " The one to choose for this folder." : string.Empty) + tail);
     }
@@ -629,7 +629,7 @@ public static class WorkbenchWorkflows
 
         var progress = options?.Progress;
         var command = $"tianwen comet track \"{frames}\" --output \"{target}\"";
-        string Missing(string why) => $"The comet's track was not fetched: {why}. The project is made, and the comet stack is refused until a track is at {target}: "
+        string Missing(string why) => $"The comet's track was not fetched: {why}. The project is created, and the comet stack is refused until a track is at {target}: "
             + $"make the project again to retry, or run {command}.";
         try
         {

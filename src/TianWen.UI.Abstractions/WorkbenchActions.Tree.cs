@@ -19,8 +19,11 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Number">The step's number in its image, from 1; 0 for a row that is not a step.</param>
 public sealed record WorkbenchTreeRow(WorkflowRow Row, StepState? State, string Mark, string Words, bool Selected, int Number)
 {
-    /// <summary>True where a ▶ is offered: a step that can be made.</summary>
-    public bool Runs => State is not null && State is not (StepState.Refused or StepState.Blocked or StepState.Off);
+    /// <summary>True while a run is working on this step: it reads running, whatever the last answer said, and offers no ▶.</summary>
+    public bool Running { get; init; }
+
+    /// <summary>True where a ▶ is offered: a step that can run, and is not running now.</summary>
+    public bool Runs => !Running && State is not null && State is not (StepState.Refused or StepState.Blocked or StepState.Off);
 }
 
 // The project tree (#2553 section 3): the frames, the workflow as the Lib draws it, a ▶ on each step that runs every step up to it, and
@@ -31,7 +34,7 @@ public sealed partial class WorkbenchActions
     private WorkbenchProject? _treeFor;
     private ImmutableArray<WorkflowRow> _tree = [];
 
-    /// <summary>The mark a state is drawn with in the tree: a tick made, a turn stale, a circle not made, a warning refused.</summary>
+    /// <summary>The mark a state is drawn with in the tree: a tick up to date, a turn stale, a circle not run yet, a warning refused.</summary>
     public static string TreeMarkFor(StepState state, bool changed) => state switch
     {
         StepState.Kept or StepState.Ran => "✓",
@@ -41,6 +44,10 @@ public sealed partial class WorkbenchActions
         StepState.Derived => "∘",
         _ => "·",
     };
+
+    /// <summary>True while a run is working on step <paramref name="index"/> of <paramref name="image"/>: the one place a step is said to be running.</summary>
+    public bool IsRunningStep(string image, int index)
+        => Jobs.State is { Running: true, StepIndex: var running } job && running == index && string.Equals(job.Image, image, StringComparison.Ordinal);
 
     /// <summary>The workflow's name: the built-in workflow the project was made from, or Steps for one with none.</summary>
     public string WorkflowTitle
@@ -94,7 +101,7 @@ public sealed partial class WorkbenchActions
             StepReport? step = null;
             if (view is null || opening is not null)
             {
-                // Opening: no step has an answer yet, so none is marked made or not made.
+                // Opening: no step has an answer yet, so none is marked up to date or not run yet.
             }
             else if (current && view.Image is { } shown && row.EditIndex < shown.Steps.Length)
             {
@@ -106,6 +113,12 @@ public sealed partial class WorkbenchActions
             }
 
             var selected = current && state.SelectedFrames is null && row.EditIndex == state.SelectedStep;
+            if (step is not null && IsRunningStep(row.Image, row.EditIndex))
+            {
+                rows.Add(new WorkbenchTreeRow(row, step.State, StepWording.RunningMark, StepWording.Running, selected, row.EditIndex + 1) { Running = true });
+                continue;
+            }
+
             rows.Add(step is null
                 ? new WorkbenchTreeRow(row, null, "·", string.Empty, selected, row.EditIndex + 1)
                 : new WorkbenchTreeRow(row, step.State, TreeMarkFor(step.State, step.ChangedSinceLastRun),
@@ -115,7 +128,7 @@ public sealed partial class WorkbenchActions
         return rows.ToImmutable();
     }
 
-    /// <summary>How many steps of the whole project are made, and how many there are: "9 of 13 made".</summary>
+    /// <summary>How many steps of the whole project are up to date, and how many there are: "9 of 13 up to date" (<see cref="StepWording.Count"/>).</summary>
     public (int Made, int Total) MadeCount()
     {
         var steps = state.View?.Reports.SelectMany(static r => r.Steps).ToList() ?? [];
@@ -462,7 +475,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The words that ask before a workflow replaces the person's changes to the steps.</summary>
     public static string SwitchWords(int changes)
-        => $"Your {(changes == 1 ? "1 change" : $"{changes} changes")} to the steps {(changes == 1 ? "is" : "are")} replaced; results already made are kept.";
+        => $"Your {(changes == 1 ? "1 change" : $"{changes} changes")} to the steps {(changes == 1 ? "is" : "are")} replaced; results that are up to date are kept.";
 
     /// <summary>
     /// Switches the workflow of the project. Asks first (<see cref="WorkbenchState.PendingSwitch"/>) only when the steps were changed by
@@ -509,7 +522,7 @@ public sealed partial class WorkbenchActions
         var capture = CaptureFolderOf(view);
         if (capture is null)
         {
-            state.TreeRefusal = "This project was not made from a capture folder, so there are no frames to fit a workflow to.";
+            state.TreeRefusal = "This project has no capture folder, so there are no frames to fit a workflow to.";
             state.NeedsRedraw = true;
             return;
         }
