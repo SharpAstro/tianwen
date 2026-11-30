@@ -5,6 +5,7 @@ using DIR.Lib;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
 
@@ -32,7 +33,7 @@ public class EquipmentSwitchTests
         public EquipmentTab<RgbaImage> Tab { get; }
         public SignalBus Bus { get; } = new();
         public List<object> Signals { get; } = [];
-        public GuiAppState App { get; } = new();
+        public GuiAppState App { get; } = new() { ActiveProfile = new Profile(Guid.NewGuid(), "Test", ProfileData.Empty) };
 
         public Rig(EquipmentActions.DeviceReachability reach, bool pending = false, double? ccd = null, bool coolerOn = false, bool busy = false)
         {
