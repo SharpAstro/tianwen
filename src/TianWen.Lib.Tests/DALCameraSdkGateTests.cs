@@ -251,6 +251,27 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         (await ReaderEndsAsync(frames)).Message.ShouldContain("closed or reset by something other than its video stream");
     }
 
+    /// <summary>
+    /// The window's constraints are polled from outside the stream (a live reframe, the hub's readings), so their SDK call
+    /// goes through the gate like any other (#2574): with the gate shut by a close from another flow, the getter answers
+    /// the sensor's own bounds and the call never reaches the closed handle.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheWindowConstraintsAreNeverAskedOfAClosedHandle()
+    {
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        camera.RoiConstraints.WidthStep.ShouldBe(8, "with the gate open the steps are the SDK's own");
+
+        (await camera.CloseFromAnotherFlowAsync()).ShouldBeTrue();
+        state.Closes.ShouldBe(1);
+        camera.Connected.ShouldBeTrue("the driver still reads as connected, so only the gate stands between the getter and the closed handle");
+
+        camera.RoiConstraints.ShouldBe(RoiConstraints.ForSensor(camera.CameraXSize, camera.CameraYSize));
+        state.CallsOnAStaleHandle.ShouldBe(0, "no call reached the closed handle");
+        state.CallsWhileClosed.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
     /// <summary>Reads a stream to its end, taking the frames still buffered, and returns what ended it: a stream that ends with no reason fails the test.</summary>
     private static async Task<Exception> ReaderEndsAsync(IAsyncEnumerator<Image> frames)
     {

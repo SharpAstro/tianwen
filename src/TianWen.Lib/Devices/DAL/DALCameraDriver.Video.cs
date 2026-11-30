@@ -211,6 +211,15 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                 return Devices.RoiConstraints.ForSensor(CameraXSize, CameraYSize);
             }
 
+            // Polled from outside the stream (a live reframe, the hub's readings), so a reset or close from another flow
+            // could otherwise close the handle under it (#2574). Inside a segment the count nests; a refusal there only
+            // answers the fallback until the loop sees the shut gate.
+            using var sdk = EnterSdk();
+            if (!sdk.Entered)
+            {
+                return Devices.RoiConstraints.ForSensor(CameraXSize, CameraYSize);
+            }
+
             _deviceInfo.GetRoiSteps(out var widthStep, out var heightStep, out var originStepX, out var originStepY);
             if (SensorType is SensorType.RGGB)
             {
