@@ -601,8 +601,8 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
             var cards = buttonRegions.Where(static r => r.Result is HitResult.ButtonHit h && h.Action.EndsWith(":card", StringComparison.Ordinal)).ToArray();
             if (scenario == "projects")
             {
-                // The missing card is inert; a narrow window stacks the cards so the last may lie below the window's edge.
-                cards.Length.ShouldBeGreaterThanOrEqualTo(width < 760 ? 3 : 4, "the cards that are on screen open on a click");
+                // The missing card is inert; a narrow window stacks the cards so the last may lie below the window edge, and at DPI 1.5 the window holds fewer design units.
+                cards.Length.ShouldBeGreaterThanOrEqualTo(dpi > 1f ? 2 : width < 760 ? 3 : 4, "the cards that are on screen open on a click");
                 // Hover the first card's words: its fill changes and its texts still meet the floor on it.
                 var hover = cards[0];
                 e2e.Host.HandlePointer(new InputEvent.MouseMove(hover.X + (hover.Width / 2f), hover.Y + (hover.Height / 2f)));
