@@ -54,15 +54,24 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
 - **The list** is `WorkbenchRecentProjects` (the CLI's workbench verbs write it too). The frame that first shows Home reads it and
   refreshes each entry from its project in the background (`StartHomeLoadIfNeeded`), handing each answer to the frame through
   `HandToFrame`; a card is replaced where it stands, so the list never reorders while shown. A card carries the target, the capture
-  folder (ellipsised at the start, whole path on hover), the workflow, when it was last opened in local time, and its state as a
-  mark plus words (finished, unfinished, failed, folder not found); a missing folder offers Locate folder instead of Open.
+  folder (ellipsised at the start, whole path on hover), the workflow, when it was last opened (local time, `yyyy-MM-dd HH:mm`, as the
+  mockup's samples show it), and its state as a mark plus words (finished, unfinished, failed, folder not found). At 1200 design
+  units and wider the cards stand in two columns (a grid), below 760 a card drops its picture and stacks its buttons under its words;
+  a missing folder is a card with a dashed border and offers Locate folder instead of Open. With an empty list the first-start block
+  is centred in the window. Locate folder (`LocateRecent`) opens the project found and takes the missing entry off the list, so the
+  project is listed once, at its new place.
 - **Forget** takes the entry off the list only (`ForgetRecent`); the folder is not touched.
-- **Recording**: every open (a card, Open, New project's finish, a master's chain) sets `RecordNextView`, and when the answer is
+- **Recording**: every open of a project that is not the one on show (a card, Open, New project's finish) sets `RecordNextView`; another image of the open project does not, and when the answer is
   adopted and is not refused the project is recorded off the render thread (`RecordOpened`).
 - **Close project** (`CloseProject`) is refused with `ChoiceWaits` while a run holds the project; otherwise the project on show is
-  let go and Home reads the list afresh. The viewer's last picture stays in its renderer until the next project replaces it.
-- **No preview** of a project's last result is drawn on a card: the viewer draws through the GPU, and a card has no CPU path to a
-  picture, so no slot is reserved for one.
+  let go and Home reads the list afresh. Everything of the project goes with it: a running light grading is cancelled and its verdicts
+  forgotten, a pending workflow switch, a pending run or selection and the command line are cleared, so the next project starts clean.
+  Each visit to Home has its own load token, cancelled when Home is left. The viewer's last picture stays in its renderer until the next project replaces it.
+- **The picture** in a card's 96x64 slot is the project's last kept result, a CPU render of the kept FITS (`ThumbnailRenderer`, read by
+  `WorkbenchRecentProjects.ReadAsync` beside the refresh, off the render thread) held on `WorkbenchHome.Pictures`. The screen paints it
+  into a keyed leaf through `ImageRendererBase.DrawRaster`; the Vulkan viewer uploads it once per project (`VkRasterPictures`, queued
+  upload, drawn from the frame after), other hosts draw nothing and keep the slot's frame. A project with no kept result says
+  "no preview" in the slot.
 - **Tests**: `WorkbenchHomeTests` drives the behaviour (the empty list, a card opening on a click, Forget, a missing folder, a
   recorded open, Close project, no reorder). `WorkbenchCaptureTests.HomeCutsNothingSilentlyMeetsContrastAndKeepsOneHeightAndOneMiddle`
   renders Home with an empty list and with five projects (unfinished, failed, missing, a 120-character path, a long target name) at

@@ -164,10 +164,10 @@ class Component extends DCLogic {
   renderVals() {
     // state: ok = finished, open = unfinished, fail = failed step, missing = folder gone. Each is a mark plus words.
     const projects = [
-      { target: '10P/Tempel 2', folder: 'C:\\temp\\10p_tempel', workflow: 'Quick look', opened: 'today 21:14', state: 'open', words: '2 of 8 steps up to date' },
-      { target: 'M 31', folder: 'D:\\Astro-Organized\\M31\\2026-11-06', workflow: 'Deep sky, one filter', opened: 'yesterday', state: 'fail', words: 'Stack failed: no dark matches -2 °C' },
-      { target: 'NGC 7000, North America Nebula, with the whole of the Pelican', folder: 'D:\\Astro-Organized\\Cygnus\\NGC7000\\2026-10-18\\a-very-long-folder-name-for-the-capture', workflow: 'Narrowband colour', opened: '3 days ago', state: 'ok', words: 'Finished' },
-      { target: 'Jupiter', folder: 'E:\\captures\\jupiter-2026-09-12', workflow: 'Planetary', opened: '2 weeks ago', state: 'missing', words: 'Folder not found: E:\\captures\\jupiter-2026-09-12' }
+      { target: '10P/Tempel 2', folder: 'C:\\temp\\10p_tempel', workflow: 'Quick look', opened: '2026-11-21 21:14', state: 'open', words: '2 of 8 steps up to date' },
+      { target: 'M 31', folder: 'D:\\Astro-Organized\\M31\\2026-11-06', workflow: 'Deep sky, one filter', opened: '2026-11-20 19:02', state: 'fail', words: 'Stack failed: no dark matches -2 °C' },
+      { target: 'NGC 7000, North America Nebula, with the whole of the Pelican', folder: 'D:\\Astro-Organized\\Cygnus\\NGC7000\\2026-10-18\\a-very-long-folder-name-for-the-capture', workflow: 'Narrowband colour', opened: '2026-11-18 22:40', state: 'ok', words: 'Finished' },
+      { target: 'Jupiter', folder: 'E:\\captures\\jupiter-2026-09-12', workflow: 'Planetary', opened: '2026-11-07 20:15', state: 'missing', words: 'Folder not found: E:\\captures\\jupiter-2026-09-12' }
     ];
     const marks = { ok: '✓', open: '◐', fail: '✕', missing: '⚠' };
     const make = (p) => ({
