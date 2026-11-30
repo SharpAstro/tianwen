@@ -688,7 +688,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var reveal = Layout.Builder.Button("Reveal", Layout.ButtonKind.Subtle, () => actions.Reveal(row), GuiTheme.Theme,
             tooltip: "Show this file in the file manager").WAuto();
         parts.Add(actions.RevealFile is null ? reveal.Disabled("This window cannot open the file manager") : reveal);
-        return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter();
+        return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().WStar();
     }
 
     private readonly ListScrollController _filesScroll = new();
