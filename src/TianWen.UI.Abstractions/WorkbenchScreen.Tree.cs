@@ -797,6 +797,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(_jobScroll);
     }
 
+    /// <summary>Scrolls the log to its first line, which is where the "earlier lines" note stands; a test reads that note there.</summary>
+    internal void ScrollLogToStart() => _jobScroll.AtomOffset = 0;
+
     // The lines of the log built into the layout at once.
     private const int ShownLogLines = 400;
 }

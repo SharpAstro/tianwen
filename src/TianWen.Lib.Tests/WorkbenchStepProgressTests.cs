@@ -483,11 +483,15 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         e2e.Actions.SetLogLevel(StepLogLevel.Normal);
         e2e.Frame();
         e2e.Frame();
+        e2e.Host.Screen.ScrollLogToStart();
+        e2e.Frame();
         e2e.ScreenText().ShouldContain($"{job.DroppedNormal} earlier lines are not shown");
         e2e.ScreenText().ShouldNotContain($"{job.Dropped} earlier lines are not shown");
 
         e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
         e2e.Frame();
+        e2e.Frame();
+        e2e.Host.Screen.ScrollLogToStart();
         e2e.Frame();
         var left = Math.Max(0, job.Shown(StepLogLevel.Detailed).Count - 400);
         e2e.ScreenText().ShouldContain($"{job.Dropped + left} earlier lines are not shown");
