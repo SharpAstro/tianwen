@@ -129,7 +129,8 @@ public sealed partial class WorkbenchScreen<TSurface>
         Layout.Node body = _designWidth < NarrowCardWidth
             ? Layout.Builder.VStack(info, Layout.Builder.HStack(buttons, Layout.Builder.Spacer().WStar()).WStar()).WithGap(Gap).WStar()
             : Layout.Builder.HStack(info, buttons).WithGap(Gap * 2).CrossCenter().WStar();
+        // A hovered card moves toward the page's fill, away from the words' ink, so the dim lines keep their contrast on it.
         var fill = missing ? palette.ContentBg : palette.PanelBg;
-        return body.Pad(Gap * 1.5f).Bg(fill).BgHover(GuiTheme.Hover(fill)).Radius(6f).WStar();
+        return body.Pad(Gap * 1.5f).Bg(fill).BgHover(GuiTheme.Hover(fill, palette.ContentBg)).Radius(6f).WStar();
     }
 }
