@@ -585,7 +585,13 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
                         continue; // a button's own label is the theme's pair for its fill, checked by the theme's tests
                     }
 
-                    var fill = PixelAt(e2e, Math.Max(0, (int)bounds.X - 3), (int)(bounds.Y + (bounds.Height / 2f)));
+                    var (fx, fy) = (Math.Max(0, (int)bounds.X - 3), (int)(bounds.Y + (bounds.Height / 2f)));
+                    if (fy < 0 || fy >= (int)e2e.Renderer.Surface.Height || fx >= (int)e2e.Renderer.Surface.Width)
+                    {
+                        continue; // a card scrolled out of the window is not drawn, so there is no fill to judge
+                    }
+
+                    var fill = PixelAt(e2e, fx, fy);
                     Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(floor, $"{when}: '{text}' against the fill it is drawn on");
                 }
             }
