@@ -1291,50 +1291,70 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         }
 
         DateTimeOffset end;
+        Claim claim;
         lock (_lock)
         {
             // Under the lock StartExposureAsync changes the state and its exposure under, so the exposure read here is the
-            // one the state belongs to, and the claim (Exposing to Download) is made on it.
+            // one the state belongs to, and the claim (Exposing to Download) is made on it, with its number.
             if (_exposureData is not { } current
                 || TimeProvider.GetUtcNow() < (end = current.StartTime + current.IntendedDuration)
                 || Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Download, (int)CameraState.Exposing) is not (int)CameraState.Exposing)
             {
                 return;
             }
+
+            claim = new Claim(current, _exposureNumber, _exposureSettings);
         }
 
-        StopExposureCore(end, claimed: true);
+        StopExposureCore(end, claim);
     }
 
+    /// <summary>The exposure a stop has moved from Exposing to Download, read in the same locked step as the move.</summary>
+    private readonly record struct Claim(ExposureData Data, long Number, CameraSettings Settings);
+
     /// <param name="endedAt">When the exposure ended: the clock's reading when not given.</param>
-    /// <param name="claimed">The caller has already moved the state from Exposing to Download (<see cref="EndExposureIfDue"/>).</param>
-    private void StopExposureCore(DateTimeOffset? endedAt = null, bool claimed = false)
+    /// <param name="claimedBy">The claim the caller already made (<see cref="EndExposureIfDue"/>); null makes it here.</param>
+    private void StopExposureCore(DateTimeOffset? endedAt = null, Claim? claimedBy = null)
     {
         var stopTime = endedAt ?? TimeProvider.GetUtcNow();
 
-        var previousState = claimed
-            ? CameraState.Exposing
-            : (CameraState)Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Download, (int)CameraState.Exposing);
-
-        if (previousState is CameraState.Exposing)
+        var claim = claimedBy;
+        if (claim is null)
         {
-            if (_exposureData is { } current)
+            lock (_lock)
             {
-                CameraSettings lastExposureSettings;
-                long exposureNumber;
-                lock (_lock)
+                if (_exposureData is { } data
+                    && Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Download, (int)CameraState.Exposing) is (int)CameraState.Exposing)
+                {
+                    claim = new Claim(data, _exposureNumber, _exposureSettings);
+                }
+            }
+        }
+
+        if (claim is { } claimed)
+        {
+            var current = claimed.Data;
+            var exposureNumber = claimed.Number;
+            var lastExposureSettings = claimed.Settings;
+            bool stillTheCameras;
+            lock (_lock)
+            {
+                // An abort and a new exposure may both have landed since the claim: then the data and the timer are the new
+                // exposure's, and this one writes and disarms nothing.
+                stillTheCameras = _exposureNumber == exposureNumber;
+                if (stillTheCameras)
                 {
                     _exposureData = current with { ActualDuration = stopTime - current.StartTime };
                     _exposureTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-                    lastExposureSettings = _exposureSettings;
-                    exposureNumber = _exposureNumber;
                 }
+            }
 
+            {
                 // The camera reads Download until its picture is in place, as a camera does while it reads its sensor out.
                 // It used to read Idle from here on, through the milliseconds the render takes: a consumer handed the camera
                 // in that time was told it could start, and this exposure's picture then landed in that one, read as its
                 // first frame (#2525). An abort meanwhile has given the camera back, and nothing is rendered for it.
-                if (Volatile.Read(ref _cameraState) is (int)CameraState.Download)
+                if (stillTheCameras && Volatile.Read(ref _cameraState) is (int)CameraState.Download)
                 {
                     var imgHeight = lastExposureSettings.Height - lastExposureSettings.StartY;
                     var imgWidth = lastExposureSettings.Width - lastExposureSettings.StartX;
@@ -1529,7 +1549,6 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                     }
                 }
             }
-
         }
     }
 

@@ -39,6 +39,12 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
 {
     private static readonly TimeSpan Exposure = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>
+    /// How long a trial waits between reads of the camera (a picture poll, a state read), on a timer, never a spin: every read
+    /// enters the SDK. A coarser poll can only make "ready after" later, so it cannot invent an early picture.
+    /// </summary>
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(1);
+
     /// <summary>How long a trial waits for its picture before it calls it lost.</summary>
     private static readonly TimeSpan GiveUp = TimeSpan.FromSeconds(3);
 
@@ -189,7 +195,7 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
             {
                 await camera.StartExposureAsync(exposure, FrameType.Light, ct);
                 var since = Stopwatch.StartNew();
-                SpinUntil(since, listAt);
+                await WaitUntilAsync(since, listAt, ct);
 
                 var listing = Stopwatch.StartNew();
                 var found = new ToupTekDeviceSource().RegisteredDevices(DeviceType.Camera).Count();
@@ -224,6 +230,7 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
     private static async Task<Trial> HandBackAsync(ToupTekCameraDriver camera, TimeSpan? abortAfter, bool readFirst, CancellationToken ct)
     {
         var afterAbort = CameraState.Idle;
+        TimeSpan? abortedAt = null;
         if (abortAfter is { } after)
         {
             await camera.StartExposureAsync(Exposure, FrameType.Light, ct);
@@ -233,10 +240,11 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
                 await ReadAndReleaseAsync(camera, ct);
             }
 
-            SpinUntil(sinceFirst, after);
+            await WaitUntilAsync(sinceFirst, after, ct);
 
             // The consumer that had the camera aborts as it goes (PlanetaryCapture.RapidExposureFramesAsync), and the one
             // that takes it over starts its first exposure at once: an aborted DAL camera reads idle, so nothing makes it wait.
+            abortedAt = sinceFirst.Elapsed;
             await camera.AbortExposureAsync(ct);
             afterAbort = await camera.GetCameraStateAsync(ct);
         }
@@ -249,14 +257,14 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
         catch (InvalidOperationException ex)
         {
             await UntilIdleAsync(camera, ct);
-            return new Trial(abortAfter, afterAbort, sinceSecond.Elapsed, ex.Message, null, false);
+            return new Trial(abortedAt, afterAbort, sinceSecond.Elapsed, ex.Message, null, false);
         }
         var startTook = sinceSecond.Elapsed;
 
         var ready = await WaitForThePictureAsync(camera, sinceSecond, ct);
         var picture = ready is not null && await ReadAndReleaseAsync(camera, ct);
         await UntilIdleAsync(camera, ct);
-        return new Trial(abortAfter, afterAbort, startTook, null, ready, picture);
+        return new Trial(abortedAt, afterAbort, startTook, null, ready, picture);
     }
 
     /// <summary>When the camera first says a picture is ready, on <paramref name="since"/>; null when none came within <see cref="GiveUp"/>.</summary>
@@ -270,7 +278,7 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
                 return since.Elapsed;
             }
 
-            Thread.SpinWait(200);
+            await Task.Delay(PollInterval, ct);
         }
 
         return null;
@@ -299,17 +307,23 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
                 return;
             }
 
-            Thread.SpinWait(200);
+            await Task.Delay(PollInterval, ct);
         }
     }
 
-    /// <summary>Holds this thread until <paramref name="since"/> reads <paramref name="until"/>: a sleep's grain is longer than the steps measured.</summary>
-    private static void SpinUntil(Stopwatch since, TimeSpan until)
+    /// <summary>
+    /// Waits on a timer until <paramref name="since"/> reads <paramref name="until"/>, and returns what it really read: the
+    /// timer's grain (about a millisecond or more on Windows) is coarser than the 2 ms steps asked for, so the abort time a
+    /// trial got is the one reported, never the one requested.
+    /// </summary>
+    private static async Task<TimeSpan> WaitUntilAsync(Stopwatch since, TimeSpan until, CancellationToken ct)
     {
-        while (since.Elapsed < until)
+        if (since.Elapsed < until)
         {
-            Thread.SpinWait(50);
+            await Task.Delay(until - since.Elapsed, ct);
         }
+
+        return since.Elapsed;
     }
 
     private static double Median(List<double> values)

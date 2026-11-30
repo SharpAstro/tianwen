@@ -314,7 +314,7 @@ answering its trigger, and every later exposure was lost until it was reconnecte
 One such cancel alone cost nothing in the 173 exposures after it. With the status read first the sweep
 lost none of 142 and the four arms none of 150 each. A frame that arrives between that read and the stop
 is still cancelled late, and the window is the two calls; the binding's own half (no `Trigger(0)` unless
-an exposure is under way) is ToupTek.SDK's. No hand-back got a picture early: a picture read as the next
+an exposure is under way) is ToupTek.SDK's (SharpAstro/ToupTek.SDK#13). No hand-back got a picture early: a picture read as the next
 exposure's was the fake camera's fault alone (`docs/architecture/session-test-harness.md`).
 
 ## A lost exposure on a Canon body
