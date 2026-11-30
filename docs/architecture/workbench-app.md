@@ -42,6 +42,28 @@ details. The layout lives in `WorkbenchScreen.cs` (frame, top bar, panel),
 `WorkbenchScreen.Tree.cs` (toolbar, tree, canvas empty state, run bar, pixel strip) and `WorkbenchScreen.NewProject.cs` (the two
 pages); the actions for the tree are `WorkbenchActions.Tree.cs`.
 
+### Home (#2581)
+
+With no project on show and none being opened the window is **Home**, drawn as `docs/designs/workbench/Home.dc.html`: the top bar
+(New project, Open and, once a project is open, Close project), then the page: the two actions (**New project from a capture
+folder**, the accent, and **Open a project...**), the recent projects as cards, newest first, and one line on what a project is
+when the list is empty. There is no toolbar, tree, panel, canvas or viewer switch on it, and no empty state on the workbench.
+`WorkbenchActions.OnHome` is that fact (`View` is null, no `Opening`, the workbench stage); Home is deliberately not a
+`WorkbenchStage`, which would be a second source of truth for it. The code is `WorkbenchScreen.Home.cs` and `WorkbenchActions.Home.cs`.
+
+- **The list** is `WorkbenchRecentProjects` (the CLI's workbench verbs write it too). The frame that first shows Home reads it and
+  refreshes each entry from its project in the background (`StartHomeLoadIfNeeded`), handing each answer to the frame through
+  `HandToFrame`; a card is replaced where it stands, so the list never reorders while shown. A card carries the target, the capture
+  folder (ellipsised at the start, whole path on hover), the workflow, when it was last opened in local time, and its state as a
+  mark plus words (finished, unfinished, failed, folder not found); a missing folder offers Locate folder instead of Open.
+- **Forget** takes the entry off the list only (`ForgetRecent`); the folder is not touched.
+- **Recording**: every open (a card, Open, New project's finish, a master's chain) sets `RecordNextView`, and when the answer is
+  adopted and is not refused the project is recorded off the render thread (`RecordOpened`).
+- **Close project** (`CloseProject`) is refused with `ChoiceWaits` while a run holds the project; otherwise the project on show is
+  let go and Home reads the list afresh. The viewer's last picture stays in its renderer until the next project replaces it.
+- **No preview** of a project's last result is drawn on a card: the viewer draws through the GPU, and a card has no CPU path to a
+  picture, so no slot is reserved for one.
+
 ### The toolbar
 
 One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hover, while no run can start), **■ Stop**, the
@@ -100,8 +122,7 @@ left-out file is not stacked."
 
 The canvas shows Output, Input or both. A step with no output (and Output or Before and after chosen) says so, says what a
 run will do and which steps are kept ("Runs Remove stars, then Denoise. Steps 1 to 5 are kept."; `EmptyStateWords`, from
-the runner's plan through the step) and offers its ▶. With no project open the canvas holds the one line that says to open
-or make one. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
+the runner's plan through the step) and offers its ▶. With no project open the window is Home (below), not an empty workbench. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
 file) is top left and the zoom ("Fit · 22 %") top right, each on a small tag of its own; nothing is drawn across the picture
 and an empty text draws no tag. A before/after split has an "Input · ..." and an "Output · ..." tag at its two sides. The
 run bar under the canvas shows the last run (its words, a bar, "9 of 13 up to date" for the whole project) and the log behind a
