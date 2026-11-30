@@ -93,10 +93,7 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
             }
 
             var staged = Path.Combine(work.Folder, $"input-{i}.fits");
-            using (image)
-            {
-                image.WriteToFitsFile(staged, wcs);
-            }
+            image.WriteToFitsFile(staged, wcs);
 
             request.Inputs.Add(staged);
         }

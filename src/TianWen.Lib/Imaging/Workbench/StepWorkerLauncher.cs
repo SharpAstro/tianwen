@@ -107,7 +107,7 @@ public sealed class ContainedStepWorkerLauncher : IStepWorkerLauncher
         });
         try
         {
-            await contained.WaitForExitAsync(cancellationToken);
+            await contained.Process.WaitForExitAsync(cancellationToken);
             await Task.WhenAll(stdout, stderr);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -125,7 +125,7 @@ public sealed class ContainedStepWorkerLauncher : IStepWorkerLauncher
 
             try
             {
-                await contained.Exited.WaitAsync(TimeSpan.FromSeconds(10));
+                await contained.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             }
             catch (TimeoutException)
             {
