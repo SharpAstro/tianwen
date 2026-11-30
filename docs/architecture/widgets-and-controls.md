@@ -363,6 +363,48 @@ carries no handler. The Session config form runs on it now (`SessionTab.SyncFiel
 The terminal PLANNER list has none of that (one item per target, 1:1 with the index) and walks itself
 through `ScrollableList.MoveCursor` since T1.
 
+## DSN-1's family of stateful controls: a switch, a confirm, a busy button, a segmented choice
+
+Design DSN-1 (version 4) is a family of rounded controls that DIR.Lib draws from the theme's roles alone (`Builder.Switch`,
+`Builder.ConfirmStrip` and `ConfirmChoices`, `Builder.BusyButton`, `Builder.Segmented`), so Dark, Light and Night follow with
+no code in tianwen. These are the rules for using them, and the places that do.
+
+- **An on/off preference is a `Switch`, and only the switch is the hit**, never its row or its label. A state that the
+  switch alone does not say is spelt in words beside it (`Connected`, `Connecting…`, `Not connected`), so the state never
+  rests on colour. Regular size for settings (the Session tab's Unpark mount, Refocus on a new target and Save
+  intermediate frames, the polar setup's Save frames and Incremental), Small for dense rows (the Equipment tab's connect
+  switch). A running session locks the page: the switches take the locked look and keep their value. A change in flight
+  shows the knob in the middle and takes no press.
+- **An action with a cost asks in place**, through `ConfirmStrip` (the button turns into a question, the confirming button
+  after it, Cancel last) or `ConfirmChoices` (a question with several answers under the row). Never a relabel
+  ("Confirm?"), a status-bar warning or a second click inside a time window. The second press of a double-click never
+  confirms; Cancel, Escape and a press elsewhere put the button back. Used by the profile panel's OTA Remove, the sky-map
+  panel's Goto when the object is the Sun (the handler still refuses an unconfirmed Sun slew on every route), the live
+  session's Abort, and a cooled camera's switch and the telemetry panel's cooler-off strip (`ConfirmChoices`).
+- **A long task is a `BusyButton`.** Pressed, it keeps its place and size, shows the spinner before the verb in progress
+  in DimText and takes no press. A Stop segment grows from its left edge only where the task already has a cancel the GUI
+  can reach (tianwen draws none today: a slew, a solve and a discovery have no abort route from their button). An estimate
+  sits to its left only where one is known (the slew's, from the reticle's motion). Done holds a Success tick with the
+  result for three seconds, then the button rests; Failed rests at once with the reason beside it in Error. Used by the
+  sky-map panel's Goto (Slewing…, after the Sun's confirm too), Solve & Sync (Solving…) and the Equipment tab's Discover
+  (Discovering…). The viewer toolbar's plate solve keeps its compact tri-state mark, since a toolbar slot cannot hold a
+  busy button with its Stop and estimate.
+  - **The outcome is `BusyOutcome`**, kept on a state class (`SkyMapState.GotoOutcome`, `SolveOutcome`,
+    `EquipmentTabState.DiscoverOutcome`) and stamped by the handler that ends the task from its `ITimeProvider`
+    (`BusyOutcome.Done` / `Failed`), never by a state class holding a clock. The painting tab reads the same clock back from
+    `Ui.MotionMilliseconds`, and `BusyOutcome.StateFor` turns task and outcome into the `BusyState` (`BusyState.HoldsDone`
+    is the three seconds).
+  - **A held outcome owes the frame that ends it**: nothing moves while Done is held, so `GuiFrameInputs.BusyDoneHeld` asks for
+    a frame on `GuiTimeCadence.Progress` for as long as the tab on show holds one.
+- **A choice of a few is `Segmented`**: the planetary capture panel's recenter mode and the home board's theme selector
+  (and the workbench's view selector, which took the restyle through the package). An on/off pair is a switch, never a
+  two-segment control. Groups of more than three or four stay `ButtonGroup`.
+- **A host that paints a moving control sets the motion clock and owes frames while `IsMoving`.** `tianwen-gui` sets
+  `Ui.MotionMilliseconds` once a frame from its `ITimeProvider` (`MotionClock.MillisecondsAt`) and passes
+  `GuiFrameInputs.Moving`; a spinner or a sliding knob is a full frame for as long as it moves, and an idle window costs
+  none. `tianwen-fits`, `tianwen-edit` and the web host paint none of the busy buttons (their info panels never set a
+  goto or solve state), so none of them sets the clock; a host that starts to paint one wires it the same way.
+
 ## The pointer's appearance is a property of a region, never a host predicate
 
 `CursorKind` + `ClickableRegion.Cursor` + `RegisterCursor` / `HitTestCursor` (DIR.Lib 7.22), mapped

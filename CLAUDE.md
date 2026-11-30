@@ -475,6 +475,7 @@ it before layout work.
 - Build trees with `Layout.Builder` and the fluent methods; `global using Layout = DIR.Lib.Layout;`.
 - A text field is `Layout.Builder.TextInput(state, fontSize)`; a choice, checkbox and double-click are declarations; a
   mark is a `Layout.Content.Icon`; a tooltip is `.WithTooltip`; a control's key is `.WithShortcut`.
+- **DSN-1's family** (switch, confirm in place, busy button, segmented): an on/off preference is a `Switch`, a cost asks in place, a long task is a `BusyButton`, a host that paints motion sets the clock (`docs/architecture/widgets-and-controls.md`).
 - **A box is the engine's measurement of its content**, never a sum of constants. **A declared node takes design units**
   (`DeclaredLayoutTakesDesignUnitsTests`).
 - **Every host routes press, move and release through `DIR.Lib.InputRouter`** and calls `AfterPaint()`; a press on a
