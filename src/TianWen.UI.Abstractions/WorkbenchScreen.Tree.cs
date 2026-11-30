@@ -183,8 +183,9 @@ public sealed partial class WorkbenchScreen<TSurface>
             }
         };
         var current = StretchLabel(viewerState?.StretchModeOn ?? ViewerActions.DefaultStretchMode);
-        return Layout.Builder.Button($"Stretch: {current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
-            tooltip: "How the picture is stretched for the screen", hit: new HitResult.ButtonHit(StretchChoiceHit)).WAuto();
+        // The button carries the mode alone (the toolbar's five-way view switch leaves no room for a prefix at 1280 wide, 1.5 dpi); the tooltip names what it is.
+        return Layout.Builder.Button($"{current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
+            tooltip: $"Stretch: how the picture is stretched for the screen (now {current})", hit: new HitResult.ButtonHit(StretchChoiceHit)).WAuto();
     }
 
     // ---- Tree ----

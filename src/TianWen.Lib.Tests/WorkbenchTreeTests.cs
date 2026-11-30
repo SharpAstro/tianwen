@@ -390,7 +390,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
         var plan = e2e.Actions.EmptyStateWords();
         texts.ShouldContain(t => t.Text == plan && t.Bounds.Y < canvas.Y && t.Bounds.X > run.X + run.Width, "the plan sentence is beside the buttons");
-        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Stretch: Auto ⌄" })
+        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Auto ⌄" })
         {
             Same(FillBesideLabel(e2e, Text(subtle)), palette.HeaderBg).ShouldBeTrue($"{subtle} is subtle");
         }
