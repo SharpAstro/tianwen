@@ -396,6 +396,46 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         }
     }
 
+    // A step with nothing yet (its Log, the dimmed views) and the same step finished, on the Files view; kept like the others.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task ANewStepShowsItsLogAndAFinishedOneItsFiles(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var step = new WorkbenchStepProgressTests.ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true);
+        var catalog = new OperationCatalog([step]);
+        var folder = _folders.Create("workbench-files-capture-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("report"))), ct);
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
+            await e2e.OpenProjectAsync(folder, ct);
+            e2e.Click(e2e.StepCells()[0]);
+            await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
+            e2e.Frame();
+            e2e.Frame();
+            e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Log, "a step with nothing yet shows its log");
+            Keep(e2e, $"workbench-nothing-yet-{width}x{height}-{theme}");
+
+            e2e.ClickRun();
+            await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted, "the step starting", ct);
+            step.Release.TrySetResult();
+            await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0).Running, "the step finishing", ct);
+            e2e.Actions.ChooseView(WorkbenchViewKind.Files);
+            e2e.Frame();
+            e2e.Frame();
+            Keep(e2e, $"workbench-files-{width}x{height}-{theme}");
+            e2e.Actions.Files().ShouldNotBeNull();
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
     private static void Keep(WorkbenchE2E e2e, string name)
     {
         var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
