@@ -1520,13 +1520,23 @@ public sealed class OrreryTests(ITestOutputHelper output)
         }
         rig.Render();
 
-        // Busy carries a Stop only where a cancel exists, and a Goto has none: no button other than the four may appear, and the
-        // four keep their order, their room and the place Goto has at rest.
-        var shown = PaintedButtons(rig, "ObjectInfoGoto", "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
-        SideBySide(shown, panelLeft, panelRight);
-        shown[0].X.ShouldBe(rest[0].X, 0.5f, $"Goto keeps its left edge while {phase}");
-        shown[0].Width.ShouldBe(rest[0].Width, 0.5f, $"and its width while {phase}");
-        shown[1].X.ShouldBe(rest[1].X, 0.5f, $"View in Planner has not moved while {phase}");
+        // Busy and Done register no hit (nothing to press: a Goto has no cancel), so Goto is found by its slot: the others keep their
+        // order, their room and their rest places, which leaves exactly Goto's rest slot for it. A Failed Goto is the rest button
+        // calling Goto again, so it is found by its hit, in the same place.
+        var others = PaintedButtons(rig, "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
+        SideBySide(others, panelLeft, panelRight);
+        for (var i = 0; i < others.Length; i++)
+        {
+            others[i].X.ShouldBe(rest[i + 1].X, 0.5f, $"button {i + 1} has not moved while {phase}");
+            others[i].Width.ShouldBe(rest[i + 1].Width, 0.5f, $"nor changed width while {phase}");
+        }
+        (rest[0].X + rest[0].Width).ShouldBeLessThanOrEqualTo(others[0].X + 0.5f, "and Goto's rest slot still lies before View in Planner");
+        if (phase == "failed")
+        {
+            var goto_ = PaintedButtons(rig, "ObjectInfoGoto")[0];
+            goto_.X.ShouldBe(rest[0].X, 0.5f, "a failed Goto keeps its left edge");
+            goto_.Width.ShouldBe(rest[0].Width, 0.5f, "and its width");
+        }
     }
 
     /// <summary>
