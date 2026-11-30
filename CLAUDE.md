@@ -2,8 +2,10 @@
 
 Guidance for Claude Code in this repository. **This file holds the rules that bite; the reasons, measurements and
 incidents live in the doc each section names.** Every section here has its former text, in full, in that doc under
-"Moved from CLAUDE.md, 2026-11-15" unless the doc already held it. Open the doc before changing what a rule names. A comment or doc that cites a `CLAUDE.md` section by a name not found here
-means a former section: `docs/architecture/claude-md-sections.md` says where each one's text is now.
+"Moved from CLAUDE.md, <date>" unless the doc already held it. Open the doc before changing what a rule names. A
+comment or doc that cites a `CLAUDE.md` section by a name not found here means a former section:
+`docs/architecture/claude-md-sections.md` says where each one's text is now. **A new rule goes into its doc in full
+and here in one line.**
 
 - Use extended thinking when analyzing bugs, designing architecture or refactoring.
 - `python`, not `python3`; `pwsh`, not `powershell`.
@@ -160,13 +162,12 @@ General coding rules in full: `docs/architecture/coding-rules.md`.
   `new CancellationTokenSource(delay)` (`NoWallClockDeadlineTests`).
 - **`TIANWEN_NOW`** (ISO-8601, ideally with an offset) anchors the whole process clock to a simulated instant that then
   runs at real rate (`StartupTimeOverride`, wired once in `AddExternal`).
-- **Every program hooks its unhandled exceptions once**: `UnhandledExceptionLog.HookForTheProcess` as soon as it has a
-  logger, or `UnhandledExceptions.HookForTheProcess` with a stderr writer where it keeps no file log (`tianwen-mcp`,
-  `tianwen-ascomhost`). A crash and a task's exception nobody awaited reach the log, or stderr, with their stack
-  (#1811). `EveryProgramLogsItsUnhandledExceptions`.
+- **Every program hooks its unhandled exceptions once** (`UnhandledExceptionLog.HookForTheProcess`; with no file
+  log, `UnhandledExceptions.HookForTheProcess` and a stderr writer), so a crash and an unawaited task's exception
+  are logged with their stack (#1811, `EveryProgramLogsItsUnhandledExceptions`).
 - **The file log writes on a thread of its own** (`FileLoggerProvider`, #541): a line is on disk after `Flush()`, not
-  after `Log`. The crash handler, a process exit and `Dispose` drain it; code that ends the process any other way
-  (`Environment.FailFast`) owes `FileLoggerProvider.FlushAll()` first, and a test that reads a log file flushes first.
+  after `Log`. Code that ends the process by `Environment.FailFast` owes `FileLoggerProvider.FlushAll()` first; a
+  test that reads a log file flushes first.
 
 ### Devices
 
@@ -341,36 +342,25 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
 
 ### Operations and the workbench (`TianWen.Lib.Imaging.Workbench`)
 
-Full rules: `docs/architecture/workbench-operations.md`; the design: `docs/plans/stacking-workbench.md`; the app that
-runs it (`tianwen-edit`, the shared host, the screen): `docs/architecture/workbench-app.md`.
+Full rules: `docs/architecture/workbench-operations.md` (this section's former text is at its end); the design:
+`docs/plans/stacking-workbench.md`; the app (`tianwen-edit`, the shared host, the screen):
+`docs/architecture/workbench-app.md`.
 
-- **A verb's file-to-file work is its operation's routine** (`Operation<TSettings>`): the verb builds the settings and
-  calls the operation, and `WorkbenchRunner` reaches the same method. A new operation ships its step in
-  `WorkbenchVerbParityTests`, which holds its file to the verb's, to the byte (the enhance's is
-  `WorkbenchEnhanceParityTests`; `image sharpen` shares the program with its operation and not the run).
-- **Other pixels for the same settings is a new `Version`** of the operation (the enhance's default program is pinned by
-  a test); what serves a step (`ServedBy`) is in its key, asked once a plan and under the step's own backend
-  (`IEnhancerAvailability.NameUnder`), and an in-house enhancer's name carries its model file.
-- **An operation is registered by its type** (`AddWorkbench`): a factory lambda only where the container cannot fill the
-  constructor, with the reason beside it. The catalog takes every `IOperation`; never a keyed lookup at run time.
-- **A setting is a settable property with its default** (never `init`), in `OperationSettingsJsonContext`, which refuses
-  a member the type does not have.
-- **Nothing is decided by a file's date**: a step runs when its key (`StepKey`) is not in the `StepStore`. The store
-  reads and removes only what its index names. The one narrowing is a set of frames (a folder as an original): its
-  key is made of every frame's digest, and `FrameDigestIndex` does not read a frame again while its size and time
-  stand; `--verify-frames` reads them all.
-- **A step whose results are named by its run** (`IRunNamedOperation`, a stack's masters) keeps the list of them
-  under its own key and each result under `StepKey.OfResult`, with the files that belong beside it; it has no image
-  of its own, so nothing takes the step itself.
-- **A step never asks what this computer remembers** (a camera's last telescope, the viewer's clear nights): its
-  result follows from its inputs and its settings. The verb has an option that leaves the memory out
-  (`--no-telescope-memory`, `--no-clear-night-references`), and the step's command line says it. **Nor does it ask
-  the network**: a comet's ephemeris is a track file (`CometTrack`, written by `tianwen comet track`), an original read
-  by its bytes, never Horizons asked mid-step (`comet-stack`, #2489).
-- A stored step reads files and writes one; only a derived step (crop) hands its result on, in memory, to the step
-  after it. A step that writes no pixels (`IFindingOperation`, the plate solve) keeps its finding in the store under
-  `StepKey.OfFinding` and hands on its input with the finding applied; a plate solution kept as a file is
-  `PlateSolutionFile`, read through `WCS.FromHeader`.
+- **A verb's file-to-file work is its operation's routine** (`Operation<TSettings>`), which `WorkbenchRunner` reaches
+  too. A new operation ships its step in `WorkbenchVerbParityTests`, to the byte (the enhance's:
+  `WorkbenchEnhanceParityTests`).
+- **Other pixels for the same settings is a new `Version`**; what serves a step (`ServedBy`,
+  `IEnhancerAvailability.NameUnder`) is in its key.
+- **An operation is registered by its type** (`AddWorkbench`); the catalog takes every `IOperation`, never a keyed
+  lookup at run time.
+- **A setting is a settable property with its default** (never `init`), in `OperationSettingsJsonContext`.
+- **Nothing is decided by a file's date**: a step runs when its `StepKey` is not in the `StepStore`. A set of frames is
+  keyed by every frame's digest (`FrameDigestIndex`; `--verify-frames` reads them all).
+- **A step never asks what this computer remembers, nor the network** (`--no-telescope-memory`,
+  `--no-clear-night-references`; a comet's ephemeris is a `CometTrack` file, #2489).
+- A stored step reads files and writes one; only a derived step (crop) hands its result on in memory. Results named
+  by the run (`IRunNamedOperation`) are kept under `StepKey.OfResult`; a step that writes no pixels
+  (`IFindingOperation`) keeps its finding under `StepKey.OfFinding` (`PlateSolutionFile`).
 
 ### Hosting API and remote rigs
 
@@ -436,9 +426,8 @@ Full rules: `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.m
 - **Float TIFF values are [0, 1] on disk.** Codec types are in the `SharpAstro.*` codec packages, not DIR.Lib.
 - **Directory walks go through `FileEnumeration`**, never the `SearchOption` overloads.
 - **An embedded data file is asked of `DataFiles.Source` by NAME** (`IDataFileSource`, #2161), never
-  `GetManifestResourceStream`: a trimmed consumer switches a group off (`TianWen.Lib.EmbeddedData.<group>`) and its host
-  supplies the file instead. A reader awaits `OpenAsync`; one that cannot wait takes `OpenIfAtHand` and owes a load
-  step its host awaits first. A file nobody has is named, or done without. `DataFileSourceTests`.
+  `GetManifestResourceStream`: a host may supply it instead (`TianWen.Lib.EmbeddedData.<group>`). A reader awaits
+  `OpenAsync`, or takes `OpenIfAtHand` and owes a load step. `DataFileSourceTests`.
 - **AppData files have more than one process on them**: `IExternal.AtomicWriteJsonAsync` / `TryReadJsonAsync` or
   `SharedFile`, never a bare `FileStream`; a file every host adds to goes through `UpdateJsonAsync`. Add a new directory
   to the tree in `docs/architecture/runtime-data.md`.
