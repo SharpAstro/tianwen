@@ -14,6 +14,7 @@
 @using TianWen.Lib.Astrometry.Comets
 @using TianWen.Lib.Astrometry.SOFA
 @using TianWen.Lib.Devices
+@using TianWen.Lib.IO
 @using TianWen.Lib.Devices.Weather
 @using TianWen.Lib.Sequencing
 @using TianWen.UI.Abstractions
@@ -47,7 +48,7 @@
                 @onclick="() => SwitchView(View.SkyMap)">🌌 Sky Atlas</button>
         @if (!_ready)
         {
-            <span class="catalog-loading">⏳ catalog loading…</span>
+            <span class="catalog-loading">⏳ @_loading</span>
         }
         <span class="spacer"></span>
         <span class="status" aria-live="polite">@_status</span>
@@ -179,6 +180,9 @@
     string _status = "Loading…";
     (float X, float Y) _mouse;
     bool _ready;
+    // What the loading hint beside the chips is waiting for: the catalog, then tonight's best. It stays up until both
+    // have landed, so its going away still means the page is loaded (the E2E suite waits on that).
+    string _loading = "catalog loading…";
 
     // The atlas is still assembling itself: shown as an overlay, and canvas navigation is dropped
     // while it is set. Dropping matters more than it looks -- the heavy phases are synchronous on
@@ -430,7 +434,29 @@
             Logger.LogWarning(ex, "document-keys.js did not load; shortcuts will need canvas focus");
         }
 
-        await ComputeAsync();
+        // The catalog, then the sky's first picture, then tonight's best. The sky needs only the catalog; the list is the
+        // planner's. It takes about 1.5 s in a browser that compiles WebAssembly and about 25 s in one that interprets it
+        // (Edge's enhanced security, which no page can switch off; index.html says so when it measures it), and a sky link
+        // used to spend that on a blank canvas. The planner's first picture is the list itself, so it still waits for it.
+        // _busy holds Recompute, Locate and a date change until the list has landed.
+        var siteChanged = await ReadCatalogForSiteAsync();
+        _loading = "tonight's best…";
+        _busy = true;
+        try
+        {
+            if (_view == View.SkyMap)
+            {
+                // Presented while ComputePlanAsync awaits its status line, before its one long synchronous block.
+                RenderFrame();
+                Console.WriteLine("[tianwen-web] sky first frame presented, before tonight's best");
+            }
+            StateHasChanged();
+            await ComputePlanAsync(siteChanged);
+        }
+        finally
+        {
+            _busy = false;
+        }
         _ready = true;
         // Paint explicitly: Blazor's firstRender already happened way back during the font fetch
         // (the first await in OnInitializedAsync yields to the renderer), so an
@@ -564,12 +590,14 @@
     // (InitDBAsync is idempotent). Comets are deliberately NOT passed here: ComputeTonightsBestAsync
     // awaits the JPL SBDB fetch inline when a repository is given, which would put a multi-MB (or
     // CORS-failing) network call on the first-paint critical path; they load in the background below.
-    async Task ComputeAsync()
+    async Task ComputeAsync() => await ComputePlanAsync(await ReadCatalogForSiteAsync());
+
+    // The two halves of ComputeAsync, apart so the boot can paint the sky between them. The first puts the site into the
+    // state and reads the catalog, which is all the sky needs, and answers whether the site moved since the last plan.
+    async Task<bool> ReadCatalogForSiteAsync()
     {
         _state.ObjectDb = Db;
         _state.Comets = Comets;
-
-        var transform = CreateSiteTransform();
 
         // Full-sweep gate, mirroring the desktop host (AppSignalHandler.CheckRecompute): the broad
         // RA/Dec catalog scan (ObservationScheduler.TonightsBest) is only needed on the FIRST compute
@@ -577,25 +605,116 @@
         // essentially the same site just re-scores the EXISTING TonightsBest for the current time via
         // the synchronous RecomputeForDate fast path - no catalog scan, a fraction of the sweep cost.
         // Compare BEFORE overwriting the state's site (its previous value is the baseline; NaN on the
-        // first run -> full sweep).
+        // first run -> full sweep). The site goes into the state here, not with the plan: the sky's
+        // interactions and the deep-link resolve below read it.
         var siteChanged = double.IsNaN(_state.SiteLatitude)
-            || Math.Abs(transform.SiteLatitude - _state.SiteLatitude) > 1.0
-            || Math.Abs(transform.SiteLongitude - _state.SiteLongitude) > 1.0;
+            || Math.Abs(_lat - _state.SiteLatitude) > 1.0
+            || Math.Abs(_lon - _state.SiteLongitude) > 1.0;
         _state.SiteLatitude = _lat;
         _state.SiteLongitude = _lon;
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         await SetStatusAsync("Reading the star catalog…");
+        // The published build downloads its data files (Program.cs); wait for them first so the timed span below is
+        // decoding and building the catalog, with no download in it (a slow link is not a slow browser).
+        if (ServesTheDeployedBuild && Services.GetService<HttpDataFiles>() is { } dataFiles)
+        {
+            await dataFiles.WhenFetchedAsync();
+        }
+        var load = System.Diagnostics.Stopwatch.StartNew();
         await Db.InitDBAsync();
+        load.Stop();
         Console.WriteLine($"[tianwen-web] catalog init: {sw.ElapsedMilliseconds} ms");
+        if (ServesTheDeployedBuild && !_loadJudged)
+        {
+            _loadJudged = true;
+            await JudgeTheCatalogLoadAsync(load.Elapsed);
+        }
+
+        // The sky's clock needs the site's zone, which needs only the site and the date, so it is resolved here and the
+        // first sky frame shows local time; ComputePlanAsync resolves it again once the night window has moved the
+        // transform's date. Dusk and Dawn stay disabled on that frame: the time menu enables them from the night window
+        // (AstroDark, AstroTwilight), which only ComputePlanAsync writes.
+        ResolveSiteTimeZone(CreateSiteTransform());
 
         // The catalog is only NOW loaded, so a "?object=<dso>" deep link can finally resolve.
         ApplyPendingObjectSelection();
+        return siteChanged;
+    }
+
+    // A browser that runs WebAssembly without its compiler (Edge's "Enhance your security on the web", which no page can
+    // switch off) runs this site ten to twenty times slower, and no browser says whether its compiler is on. So the page
+    // judges by the work it does anyway, the catalog load, set against what this computer should take: one sort of 4096
+    // numbers (index.html's tianwenReferenceSortMs, a builtin that runs at the same speed with the compiler on or off,
+    // 0.2 to 0.5 ms on the development machine either way: one sort, within the owner's under-a-millisecond word; a
+    // reading of 1 ms or more, a stall, is taken again up to three times and the least counts).
+    // The span timed starts once the data files are downloaded (HttpDataFiles.WhenFetchedAsync), so it is decoding and
+    // building the catalog and carries no download: a slow link is not a slow browser. The numbers below were taken on
+    // the development machine; the reading in an Edge with enhanced security is in the console line this logs.
+    // CatalogLoadPerReferenceSort is the compiled load in reference sorts. On the AOT build (2026-12-01, development
+    // machine) twelve compiled loads in Edge and Chromium read 1950 to 3700 sorts, median about 2600, so 3000 leans
+    // toward not alarming: they judge 0.6 to 1.2 times, and an interpreting Edge (12.3 to 16.2 s) 10 to 18 times. Three
+    // times or more is slow. ResolveSiteTimeZone, before the first sky frame, is inside the 0.09 s (compiled) and 0.83 s
+    // (interpreting) between this judgement and that frame's start, with the deep link's object. Only the AOT build
+    // judges: the interpreted dev build loads the catalog in about 23 s in any browser.
+    // docs/plans/web-showcase.md, "A browser without its WebAssembly compiler is told so".
+    const double CatalogLoadPerReferenceSort = 3000;
+    const double SlowLoadTimes = 3;
+    // performance.now's step in a page that is not cross-origin isolated: a sort that reads under it reads as one step.
+    const double TimerStepMs = 0.1;
+#if WASM_AOT
+    static readonly bool ServesTheDeployedBuild = true;
+#else
+    static readonly bool ServesTheDeployedBuild = false;
+#endif
+    bool _loadJudged;
+
+    async Task JudgeTheCatalogLoadAsync(TimeSpan load)
+    {
+        try
+        {
+            var sortMs = await JS.InvokeAsync<double>("tianwenReferenceSortMs");
+            var times = load.TotalMilliseconds / (CatalogLoadPerReferenceSort * Math.Max(sortMs, TimerStepMs));
+            var slow = times >= SlowLoadTimes;
+            Console.WriteLine($"[tianwen-web] catalog load {load.TotalMilliseconds:F0} ms against a {sortMs:F1} ms reference sort: "
+                + $"{times:F1} times what this computer should take, {(slow ? "slow" : "as expected")} (slow from {SlowLoadTimes:F0})");
+            if (slow)
+            {
+                var shown = await JS.InvokeAsync<bool>("tianwenShowSlowBrowserNotice", load.TotalSeconds, times);
+                Console.WriteLine(shown
+                    ? "[tianwen-web] the slow-browser notice is shown"
+                    : "[tianwen-web] no slow-browser notice: not Edge, or dismissed in this browser");
+            }
+        }
+        catch (JSException ex)
+        {
+            // Both halves are index.html's; without them the page is as slow as before, and only unexplained.
+            Logger.LogWarning(ex, "index.html did not judge the catalog load");
+        }
+    }
+
+    void ResolveSiteTimeZone(Transform transform)
+    {
+        try
+        {
+            _state.SiteTimeZone = transform.TryGetSiteTimeZone(out var tz, out _) ? tz : TimeSpan.Zero;
+        }
+        catch (Exception ex)
+        {
+            _state.SiteTimeZone = TimeSpan.Zero;
+            Console.WriteLine($"[tianwen-web] timezone resolution failed, using UTC: {ex.Message}");
+        }
+    }
+
+    // The second half: tonight's best for the site the first half put into the state.
+    async Task ComputePlanAsync(bool siteChanged)
+    {
+        var transform = CreateSiteTransform();
 
         // The catalog sweep (or the lighter same-site rescore) + altitude profiles are one long
         // synchronous block; on the single browser thread nothing repaints while it runs.
         // SetStatusAsync yields first so the status above actually paints before the block starts.
-        sw.Restart();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         // Three ways to a scored list, cheapest first. The two rescore paths differ only in where the
         // candidate set came from -- a live one already in state, or last visit's, restored from
         // localStorage -- because RecomputeForDate rebuilds everything else from the targets alone.
@@ -628,15 +747,7 @@
         // transform's Julian date (via EventTimes), so the DateTime/FromOADate read inside
         // TryGetSiteTimeZone is valid. Any residual failure - e.g. an IANA zone id TimeZoneInfo can't
         // resolve under InvariantGlobalization - falls back to UTC.
-        try
-        {
-            _state.SiteTimeZone = transform.TryGetSiteTimeZone(out var tz, out _) ? tz : TimeSpan.Zero;
-        }
-        catch (Exception ex)
-        {
-            _state.SiteTimeZone = TimeSpan.Zero;
-            Console.WriteLine($"[tianwen-web] timezone resolution failed, using UTC: {ex.Message}");
-        }
+        ResolveSiteTimeZone(transform);
 
         _state.SelectedTargetIndex = 0;
         _status = $"{_state.TonightsBest.Length} targets · {_lat:0.0}°, {_lon:0.0}°";
