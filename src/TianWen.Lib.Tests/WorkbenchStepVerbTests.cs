@@ -388,7 +388,7 @@ public sealed class WorkbenchStepVerbTests : IDisposable
         foreach (var named in result.Results)
         {
             File.Exists(named.File).ShouldBeTrue(named.Name);
-            named.Companions.Length.ShouldBe(1);
+            named.Companions.Count.ShouldBe(1);
             File.Exists(named.Companions[0]).ShouldBeTrue(named.Name + " companion");
         }
     }
