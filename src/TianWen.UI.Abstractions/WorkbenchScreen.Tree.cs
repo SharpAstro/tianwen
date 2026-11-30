@@ -691,7 +691,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter();
     }
 
-    private readonly ScrollState _filesScroll = new();
+    private readonly ListScrollController _filesScroll = new();
 
     // Files built into the layout at once.
     private const int ShownFileRows = 300;
