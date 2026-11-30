@@ -281,7 +281,7 @@ namespace TianWen.UI.Abstractions
                     return BuildCameraTelemetry(appState, ct.Camera, innerW);
 
                 case PanelSection.OtaHeader oh:
-                    return BuildOtaHeader(appState, pd, oh.Index, innerW);
+                    return BuildOtaHeader(appState, pd, oh.Index);
 
                 case PanelSection.OtaProps op:
                 {
@@ -546,11 +546,11 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// OTA section header with the Remove / Edit buttons. While Remove asks, its question takes the whole row
-        /// (<paramref name="innerW"/>, the panel's content width in pixels): it names the OTA, and beside the title a
-        /// vendor-length name ran the strip past the panel's edge.
+        /// OTA section header with the Remove / Edit buttons. While Remove asks, its question takes the whole row (the panel's
+        /// declared width less the panel tree's padding at each side): it names the OTA, and beside the title a vendor-length
+        /// name ran the strip past the panel's edge.
         /// </summary>
-        private Layout.Node BuildOtaHeader(GuiAppState appState, ProfileData pd, int index, float innerW)
+        private Layout.Node BuildOtaHeader(GuiAppState appState, ProfileData pd, int index)
         {
             var ota = pd.OTAs[index];
             var isEditingOta = State.EditingOtaIndex == index;
@@ -589,7 +589,7 @@ namespace TianWen.UI.Abstractions
                         }
                     },
                     Layout.Consequence.Destroys,
-                    width: ask.IsAsking ? innerW / DpiScale : null);
+                    width: ask.IsAsking ? _profilePanelDesignWidth - 2f * BasePadding : null);
                 if (ask.IsAsking)
                 {
                     // A button's height, which the strip is: at the header's item height its buttons hung past it.

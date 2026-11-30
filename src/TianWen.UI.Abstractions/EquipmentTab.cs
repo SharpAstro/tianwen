@@ -103,6 +103,9 @@ namespace TianWen.UI.Abstractions
             return ask;
         }
 
+        /// <summary>The profile panel's declared width this frame, design units (the <c>WFixed</c> the tab's tree gives it).</summary>
+        private float _profilePanelDesignWidth = BaseProfilePanelWidth;
+
         private Uri? _disconnectAskUri;
         private DisconnectSafety _disconnectAskSafety;
         private bool _askClosersHooked;
@@ -447,6 +450,7 @@ namespace TianWen.UI.Abstractions
             // The panel is its design width in a roomy window and gives way to the device list in a narrow one, which keeps
             // MinDeviceListWidth: its header and its [Discover] button are what the list is opened for.
             var profilePanelW = Math.Clamp(contentRect.Width / DpiScale - MinDeviceListWidth, MinProfilePanelWidth, BaseProfilePanelWidth);
+            _profilePanelDesignWidth = profilePanelW;
             var tree = Layout.Builder.Dock(
                 Layout.Builder.HStack(
                     Layout.Builder.Fill(key: "profilePanel").WFixed(profilePanelW).HStar().Bg(ProfilePanelBg),

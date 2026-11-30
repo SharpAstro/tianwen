@@ -177,22 +177,9 @@ namespace TianWen.UI.Abstractions
             // (no-op when the list fits).
             _deviceScroll.DrawScrollBar(FillRect);
 
-            // [Discover] button at the bottom of the list area
-            var discoverBtnY = y + h - buttonH - padding;
-            // When a Cover slot is being assigned, offer the Manual Light Panel (a hand-switched dumb
-            // panel -- not discoverable) as an explicit add beside [Discover]. Once assigned it flows
-            // through the ordinary Calibrator flat path, so the user can shoot manual flats with no rig.
-            var manualTaken = 0f;
-            if (State.ActiveAssignment?.ExpectedDeviceType == DeviceType.CoverCalibrator)
-            {
-                const string manualLabel = "+ Manual Light Panel";
-                var manualBtnW = Renderer.MeasureText(manualLabel.AsSpan(), fontPath, fontSize).Width + padding * 4f;
-                var manualBtnX = x + w - padding - manualBtnW;
-                RenderButton(manualLabel, manualBtnX, discoverBtnY, manualBtnW, buttonH, fontPath, fontSize, CreateButton, BodyText, "AddManualCover",
-                    _ => PostSignal(new AssignManualCoverSignal()));
-                manualTaken = manualBtnW + padding;
-            }
-
+            // The bottom of the list area is one row the engine lays out: [Discover], and after it, while a Cover slot is being
+            // assigned, the Manual Light Panel (a hand-switched panel, not discoverable) as an explicit add. Once assigned it
+            // flows through the ordinary Calibrator flat path, so the user can shoot manual flats with no rig.
             // Discover is a busy button (DSN-1 v4, busy): running it shows the spinner and Discovering… in the button's own place
             // and takes no press, then the count it found stands beside it for three seconds, or the reason it failed. No Stop:
             // the node's discovery has no cancel the GUI reaches. The press's Shift (the fake devices too) is read from the
@@ -201,7 +188,15 @@ namespace TianWen.UI.Abstractions
             var discover = Layout.Builder.BusyButton("Discover", "Discovering\u2026", discoverState, null, null,
                 () => PostSignal(new DiscoverDevicesSignal(IncludeFake: (appState.LastClickModifiers & InputModifier.Shift) != 0)),
                 GuiTheme.Theme, doneLabel: "Done", width: 120f, hit: new HitResult.ButtonHit("Discover"));
-            RenderLayout(discover, new RectF32(x + padding, discoverBtnY, w - padding * 2f - manualTaken, buttonH));
+            var bottomRow = new List<Layout.Node> { discover.WStar() };
+            if (State.ActiveAssignment?.ExpectedDeviceType == DeviceType.CoverCalibrator)
+            {
+                bottomRow.Add(Layout.Builder.Text("+ Manual Light Panel", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
+                    .PadX(BasePadding * 2f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
+                    .Clickable(new HitResult.ButtonHit("AddManualCover"), _ => PostSignal(new AssignManualCoverSignal())));
+            }
+            RenderLayout(Layout.Builder.HStack([.. bottomRow]).WithGap(BasePadding),
+                new RectF32(x + padding, y + h - buttonH - padding, w - padding * 2f, buttonH));
         }
 
         /// <summary>
