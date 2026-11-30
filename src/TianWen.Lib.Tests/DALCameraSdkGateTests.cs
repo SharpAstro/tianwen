@@ -337,6 +337,7 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), cancellationToken: ct);
 
         camera.Connected.ShouldBeFalse();
+        state.Closes.ShouldBe(1);
         state.VideoStarts.ShouldBe(0, "no window was set and no body stream started once the driver stopped reading as connected");
         state.ClosedOrResetUnderACall.ShouldBe(0);
         state.CallsOnAStaleHandle.ShouldBe(0);
