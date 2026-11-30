@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.DAL;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using Xunit;
 using HeldCell = TianWen.Lib.Devices.DeviceDriverBase<TianWen.Lib.Devices.Fake.FakeDevice, TianWen.Lib.Tests.FakeCmosCamera>.DeviceInfoCell;
