@@ -296,9 +296,10 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
         var first = frames.MoveNextAsync().AsTask();
-        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), progress: () => state.Progress, cancellationToken: ct);
+        // No probe: nothing in FakeCmosState.Progress moves while the segment is still in setup, so it would be a no-op here.
+        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
         close.ShouldNotBeNull("the hook ran during the segment's setup");
-        await time.PumpUntilCompletedAsync(close, TimeSpan.FromSeconds(10), progress: () => state.Progress, cancellationToken: ct);
+        await time.PumpUntilCompletedAsync(close, TimeSpan.FromSeconds(10), cancellationToken: ct);
 
         (await close).ShouldBeTrue("the segment left, so the drain did not give up");
         state.Closes.ShouldBe(1);
@@ -332,9 +333,10 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
         var first = frames.MoveNextAsync().AsTask();
-        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), progress: () => state.Progress, cancellationToken: ct);
+        // No probe: nothing in FakeCmosState.Progress moves while the segment is still in setup, so it would be a no-op here.
+        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
         disconnect.ShouldNotBeNull("the hook ran during the segment's setup");
-        await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), progress: () => state.Progress, cancellationToken: ct);
+        await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), cancellationToken: ct);
 
         camera.Connected.ShouldBeFalse();
         state.Closes.ShouldBe(1);

@@ -843,7 +843,9 @@ jobs:
         dotnet test ${{ matrix.project }} -c $env:BUILD_CONF --no-build --filter $filter --output Detailed --report-trx --report-trx-filename "windows-${{ matrix.suite }}-${{ matrix.shard }}.trx" --crashdump --hangdump --hangdump-timeout 5min --results-directory test-results/
         exit $LASTEXITCODE
       working-directory: src
-    # The TRX is for reading a run afterwards; nothing downloads it. Its upload must not fail a shard whose tests passed:
+    # The TRX is read afterwards by tools/ci-test-timings.py, which downloads every test-windows-trx-* artifact of a run for
+    # its per-class Windows vs Linux table. A lost upload therefore leaves a hole in that table, so nobody should take a
+    # shard missing from it for a fast one. Its upload must not fail a shard whose tests passed:
     # on 2026-11-30 GitHub's artifact service answered 'The server is busy' at 11:48Z, test-windows (unit 3/5) of PR #2597
     # failed on that alone, and the gate with it, holding TIA2588 and the repo for hours.
     - name: Upload the TRX
