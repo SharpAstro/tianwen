@@ -81,6 +81,8 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>Reused scratch buffer for measuring the shared stepper value-column width (no per-frame alloc).</summary>
         private readonly List<string> _stepperValueScratch = [];
+        private readonly List<string> _nameScratch = [];
+        private readonly List<string> _descriptionScratch = [];
 
         /// <summary>Cached reference to time provider for observation list rendering.</summary>
         private ITimeProvider? _timeProvider;
@@ -153,6 +155,12 @@ namespace TianWen.UI.Abstractions
                 minWidth: BaseValueW,
                 maxWidth: tabW - BasePadding * 3f - BaseLabelW - BaseStepperBtnW * 2f,
                 horizontalPadding: BasePadding);
+            // The words column: the widest name, and the widest description at its own size, bounded by what the
+            // tab leaves beside the widest control (a longer line ends in an ellipsis).
+            var wordsMax = Math.Max(BaseLabelW, tabW - BasePadding * 4f - BaseStepperBtnW * 2f - _stepperValueW);
+            _labelColW = Math.Max(
+                MeasureValueColumnWidth(_nameScratch, FontPath, BaseFontSize, BaseLabelW, wordsMax, 0f),
+                MeasureValueColumnWidth(_descriptionScratch, FontPath, BaseFontSize * SessionConfigLayout.DescriptionScale, BaseLabelW, wordsMax, 0f));
             // The form scrolls in the engine, one atom a form line: the engine measures it, slides it and clips it,
             // and the row an arrow key lands on is brought into view by the widget base (RevealListRow). It used to
             // sum its own rows into a height and a Y per field, to feed a hand-fed controller and scroll a field
@@ -171,6 +179,10 @@ namespace TianWen.UI.Abstractions
             // values (a star's floor is not part of the engine's measure of the row, so the test cannot ask it).
             SideBySideLeastWidth = formNeed + BaseSeparatorW + BaseObsPanelLeastWidth;
             var fitsSideBySide = SideBySideLeastWidth <= tabW;
+            // The panel's ceiling is what the form's floor leaves, up to its full width: the engine freezes a capped star
+            // first, so a ceiling above that share took the panel its full width and pushed it past the tab once the
+            // form's floor grew (the settings rows carry a description).
+            var panelMost = Math.Clamp(tabW - formNeed - BaseSeparatorW, BaseObsPanelLeastWidth, BaseObsPanelWidth);
             var tab = fitsSideBySide
                 ? Layout.Builder.HStack(
                     form.WStar(1f, min: formNeed).HStar(),
@@ -179,7 +191,7 @@ namespace TianWen.UI.Abstractions
                     // (the ceiling binds in a wide tab, the floor in a narrow one), which matters: the engine freezes a
                     // capped star and a floored one in the same pass, and a panel weighted to fill first overflowed
                     // the tab.
-                    panel.WStar(1f, min: BaseObsPanelLeastWidth, max: BaseObsPanelWidth).HStar())
+                    panel.WStar(1f, min: BaseObsPanelLeastWidth, max: panelMost).HStar())
                 // Stacked, the panel is served first, up to its own measured height, out of what the form's floor
                 // leaves, and the form (which scrolls) takes the rest. A fixed share of the height used to split
                 // them, which in a short tab left the observations room for their header alone, and in a tall one
@@ -656,6 +668,8 @@ namespace TianWen.UI.Abstractions
         {
             var groups = SessionConfigGroups.Groups;
             _stepperValueScratch.Clear();
+            _nameScratch.Clear();
+            _descriptionScratch.Clear();
             var totalFields = 0;
             for (var gi = 0; gi < groups.Length; gi++)
             {
@@ -663,6 +677,8 @@ namespace TianWen.UI.Abstractions
                 for (var fi = 0; fi < fields.Length; fi++)
                 {
                     totalFields++;
+                    _nameScratch.Add(fields[fi].Name);
+                    _descriptionScratch.Add(fields[fi].Description);
                     if (fields[fi].Kind is ConfigFieldKind.BoolToggle or ConfigFieldKind.EnumCycle)
                     {
                         continue; // toggles / cycles size their own button, not the value cell
@@ -681,9 +697,12 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private float _stepperValueW = BaseValueW;
 
+        /// <summary>The width of the name-and-description column in design units, measured with the value column.</summary>
+        private float _labelColW = BaseLabelW;
+
         private Layout.Node BuildConfigTree() => SessionConfigLayout.Build(
             SessionConfigGroups.Groups, State.Configuration, State.SelectedFieldIndex, State.IsSessionRunning,
-            _stepperValueW, ConfigStyle,
+            _stepperValueW, ConfigStyle with { LabelWidth = _labelColW },
             onSelectField: idx => _ => { State.SelectedFieldIndex = idx; State.NeedsRedraw = true; },
             onDecrement: field => _ => { State.Configuration = field.Decrement(State.Configuration); State.IsDirty = true; State.NeedsRedraw = true; },
             onIncrement: field => _ => { State.Configuration = field.Increment(State.Configuration); State.IsDirty = true; State.NeedsRedraw = true; },

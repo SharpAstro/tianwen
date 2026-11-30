@@ -135,7 +135,8 @@ namespace TianWen.UI.Abstractions
         // Space above and below a row's two lines, in design units: the row's height is the engine's measure of
         // name + description + this, never a constant.
         private const float RowPadY = 6f;
-        private const float DescriptionScale = 0.8f;
+        /// <summary>The description's size as a share of the name's.</summary>
+        public const float DescriptionScale = 0.8f;
 
         // The warning banner: Warn ink on a faint Warn wash over the row colour.
         private static Layout.Node Banner(in SessionConfigStyle style) =>
@@ -153,28 +154,31 @@ namespace TianWen.UI.Abstractions
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onIncrement,
             ProfileData? profile)
         {
-            // Name over description is the select-clickable region and takes the row's remaining width; the control
-            // registers later (children win), so a stepper button or a switch still gets its own press and a press on
-            // the row or its words only moves the keyboard selection.
+            // Name over description is the select-clickable region and takes the row's remaining width. The words
+            // take the host's measured column (style.LabelWidth, the widest line the host found; an ellipsis where the
+            // tab is narrower), so the form's floor holds them beside the control; the padding sits INSIDE the
+            // region, so the whole row height answers a press. The control registers later
+            // (children win), so a stepper button or a switch still gets its own press and a press on the row or its
+            // words only moves the keyboard selection.
             var lines = field.Description.Length > 0
                 ? Layout.Builder.VStack(
                     Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End),
                     Layout.Builder.Text(field.Description, style.FontSize * DescriptionScale, style.DimText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End))
                 : Layout.Builder.VStack(
                     Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End));
-            var selectCell = lines.WStar()
+            var selectCell = lines.WFixed(style.LabelWidth).Pad(style.Padding, RowPadY)
                 .Clickable(new HitResult.ListItemHit(FieldListId, idx), onSelectField?.Invoke(idx));
 
             var control = Control(field, config, valueWidth, btnW, running, style, onDecrement, onIncrement);
 
-            // A caveat is a fact about the rig overriding this preference (see ConfigFieldDescriptor.Caveat);
-            // it sits beside the control in the warning colour.
-            var row = field.Caveat?.Invoke(config, profile) is { } caveat
-                ? Layout.Builder.HStack(selectCell,
-                    Layout.Builder.Text($"\u26A0 {caveat}", style.FontSize * 0.85f, style.WarnText, TextAlign.Far, TextAlign.Center).WAuto(),
-                    control)
-                : Layout.Builder.HStack(selectCell, control);
-            return row.WithGap(style.Padding).CrossCenter().Pad(style.Padding, RowPadY).WStar().Bg(rowBg);
+            // A caveat is a fact about the rig overriding this preference (see ConfigFieldDescriptor.Caveat); it sits
+            // beside the control in the warning colour and, like the plain gap it replaces, is a star: it adds nothing
+            // to the form's measured floor, so it coming and going does not move the split.
+            var gap = field.Caveat?.Invoke(config, profile) is { } caveat
+                ? Layout.Builder.Text($"\u26A0 {caveat}", style.FontSize * 0.85f, style.WarnText, TextAlign.Far, TextAlign.Center).Stretch()
+                : Layout.Builder.Spacer().Stretch();
+            var row = Layout.Builder.HStack(selectCell, gap, Pad(style.Padding), control, Pad(style.Padding));
+            return row.CrossCenter().WStar().Bg(rowBg);
         }
 
         private static Layout.Node Control(
