@@ -45,11 +45,21 @@ pages); the actions for the tree are `WorkbenchActions.Tree.cs`.
 ### The toolbar
 
 One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hover, while no run can start), **■ Stop**, the
-picture choice **Output / Input / Before / after**, Fit, 1:1 and the stretch (a menu of the viewer's stretch modes; the
+view choice **Output / Input / Before / after / Log / Files**, Fit, 1:1 and the stretch (a menu of the viewer's stretch modes; the
 viewer's own state is the one source). The step's title is cut to 28 characters on a button, the whole title on hover.
-The hits keep their old names (`View:Result` is Output, `View:Original` is Input, `View:Comparison` is Before and after).
-All three segments are always shown; one that has nothing to show is dimmed and says why on hover (Input is the step's own
-input where it has a picture, else the image's original; Before / after needs a result and an input).
+The hits keep their old names (`View:Result` is Output, `View:Original` is Input, `View:Comparison` is Before and after,
+`View:Log`, `View:Files`).
+**The canvas has one switch, and it is this one.** All five segments are always shown; one that has nothing to show is
+dimmed and says why on hover, and nothing moves (Input is the step's own input where it has a picture, else the image's
+original; Before / after needs a result and an input; Files needs a selected step). The shown view is
+`WorkbenchActions.EffectiveView()`: a view the person chose (`WorkbenchState.ChosenView`, null until a press) is kept
+while it can be shown; otherwise a step with an image shows Output and a step with none shows its Log, switching to Output
+when the image arrives. There is no empty card and no second Run button in the canvas; the toolbar's is the only one.
+**The log lives in the Log view**, not in a disclosure at the bottom: it carries the Normal / Detailed level
+(`LogLevel:Normal`, `LogLevel:Detailed`) and the last run's lines. The **Files view** (`WorkbenchActions.Files.cs`) lists
+the step's inputs and results with path, kind, size and state; a stack step lists the frames taken and the frames left out
+with why. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
+`RevealFile`); long paths break at separators with the whole path on hover; sizes are read off the render thread.
 
 ### The project tree
 
