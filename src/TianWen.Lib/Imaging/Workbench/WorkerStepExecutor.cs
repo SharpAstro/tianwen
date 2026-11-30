@@ -98,7 +98,7 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
             image.WriteToFitsFile(staged, wcs);
             if (inputs[i].Path is { } original)
             {
-                MasterCrop.CarrySidecars(original, image.Width, image.Height, staged);
+                Stacking.MasterCrop.CarrySidecars(original, image.Width, image.Height, staged);
             }
 
             request.Inputs.Add(staged);
