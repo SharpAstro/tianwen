@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -59,18 +60,26 @@ public sealed class InRamAllFramesStrategy : IIntegrationStrategy
         // For better stats-rect honesty on heavy-motion stacks the user should
         // pick FootprintStaged; InRam is only the right choice when the stack
         // is small enough that the NaN-edge fraction is negligible.
-        var frames = new List<Image>(job.ExpectedFrameCount);
+        // A tick per frame loaded and one each side of the combine, as the staged strategies give: without them the strip stood
+        // on the last registration line for the whole load (30 s for 135 frames of 2048 px on DE1).
+        var swStrat = Stopwatch.StartNew();
+        var n = job.ExpectedFrameCount;
+        var frames = new List<Image>(n);
         await foreach (var frame in job.WarpedFrames(ct).WithCancellation(ct))
         {
             frames.Add(frame);
+            job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, frames.Count, n, swStrat.Elapsed));
         }
 
+        job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, 0, 1, swStrat.Elapsed));
         // Honour the selector's sink decision (in-RAM by default; MMF when
         // canvas occupies a non-trivial share of available RAM). Reject map
         // stays ArraySink internally -- it's 1-channel and small.
         var (c, w, h) = frames[0].Shape;
         var masterSink = job.MasterSinkFactory?.Invoke(c, w, h);
-        return Integrator.Integrate(frames, job.Options, masterSink: masterSink, intermediates: job.Intermediates);
+        var result = Integrator.Integrate(frames, job.Options, masterSink: masterSink, intermediates: job.Intermediates);
+        job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, 1, 1, swStrat.Elapsed));
+        return result;
     }
 }
 
