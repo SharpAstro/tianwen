@@ -281,7 +281,7 @@ namespace TianWen.UI.Abstractions
                     return BuildCameraTelemetry(appState, ct.Camera, innerW);
 
                 case PanelSection.OtaHeader oh:
-                    return BuildOtaHeader(appState, pd, oh.Index);
+                    return BuildOtaHeader(appState, pd, oh.Index, innerW);
 
                 case PanelSection.OtaProps op:
                 {
@@ -545,8 +545,12 @@ namespace TianWen.UI.Abstractions
                 DimText, State.GuiderFocalLengthInput, inputFontSize: BaseFontSize * 0.9f);
         }
 
-        /// <summary>OTA section header with the Remove / Edit buttons.</summary>
-        private Layout.Node BuildOtaHeader(GuiAppState appState, ProfileData pd, int index)
+        /// <summary>
+        /// OTA section header with the Remove / Edit buttons. While Remove asks, its question takes the whole row
+        /// (<paramref name="innerW"/>, the panel's content width in pixels): it names the OTA, and beside the title a
+        /// vendor-length name ran the strip past the panel's edge.
+        /// </summary>
+        private Layout.Node BuildOtaHeader(GuiAppState appState, ProfileData pd, int index, float innerW)
         {
             var ota = pd.OTAs[index];
             var isEditingOta = State.EditingOtaIndex == index;
@@ -572,7 +576,8 @@ namespace TianWen.UI.Abstractions
             }
             else
             {
-                removeLeaf = Layout.Builder.ConfirmStrip(RemoveAskFor(index), GuiTheme.Theme,
+                var ask = RemoveAskFor(index);
+                removeLeaf = Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
                     open => Layout.Builder.Button("Remove", Layout.ButtonKind.Destructive, open, GuiTheme.Theme,
                         hit: new HitResult.ButtonHit($"RemoveOta{index}")),
                     $"Remove {ota.Name}?", "Remove",
@@ -583,7 +588,12 @@ namespace TianWen.UI.Abstractions
                             PostSignal(new UpdateProfileSignal(EquipmentActions.RemoveOTA(removeData, capturedI)));
                         }
                     },
-                    Layout.Consequence.Destroys);
+                    Layout.Consequence.Destroys,
+                    width: ask.IsAsking ? innerW / DpiScale : null);
+                if (ask.IsAsking)
+                {
+                    return Layout.Builder.HStack(removeLeaf).RowH(BaseItemHeight).Bg(OtaHeaderBg);
+                }
             }
 
             // [Edit]/[Save] toggle button leaf

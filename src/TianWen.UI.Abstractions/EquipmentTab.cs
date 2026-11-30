@@ -31,7 +31,6 @@ namespace TianWen.UI.Abstractions
         private const float BaseCheckmarkWidth    = 20f;
         private const float BaseArrowWidth        = 22f;
         private const float BaseStatusGlyphWidth  = 22f;
-        private const float BaseConnectBtnWidth   = 170f;
 
         // Colors
         private static RGBAColor32 ProfilePanelBg   => GuiTheme.Palette.PanelBg;

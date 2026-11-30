@@ -806,6 +806,16 @@ namespace TianWen.UI.Abstractions
         /// <summary>The side padding, design units, of a button measured from its label (the row with the orrery's button).</summary>
         private const float MeasuredPadX = 6f;
 
+        /// <summary>The button row's margin at each end, design units.</summary>
+        private const float RowMargin = 10f;
+
+        /// <summary>
+        /// The width, design units, of a question asked across the button row (the Sun's Goto): the row is the panel's
+        /// <see cref="DesignWidth"/> less its margins, so the question takes what the strip's buttons leave and ends in an
+        /// ellipsis where a face is wider.
+        /// </summary>
+        private const float AskingStripWidth = DesignWidth - 2f * RowMargin;
+
         /// <summary>
         /// The action row, right-aligned, or null when the host offered no actions.
         /// </summary>
@@ -832,7 +842,7 @@ namespace TianWen.UI.Abstractions
                     Layout.Builder.BusyButton("Solve & Sync", "Solving\u2026", actions.SolveState ?? Layout.BusyState.Rest, null, null,
                         solveSync, GuiTheme.Theme, doneLabel: "Synced", width: 120f,
                         hit: new HitResult.ButtonHit("ObjectInfoSolveSync")),
-                    Layout.Builder.Spacer().WFixed(10f).HStar());
+                    Layout.Builder.Spacer().WFixed(RowMargin).HStar());
             }
 
             // Up to four buttons, each present only if it has a handler, separated by fixed gaps. Every one
@@ -893,10 +903,18 @@ namespace TianWen.UI.Abstractions
                     // The Sun asks first, in its own place, from rest and from a failed or finished slew alike (the retry of a
                     // failed Sun slew must not run it unasked); confirming runs into the busy button. The opener keeps the
                     // Done and Failed looks, so the result or reason still reads.
-                    Add(InPlace(Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
+                    var strip = Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
                         open => Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, null, null, open, GuiTheme.Theme,
                             doneLabel: "Arrived", width: 90f, hit: gotoHit),
-                        "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard), state));
+                        "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard,
+                        width: ask.IsAsking ? AskingStripWidth : null);
+                    if (ask.IsAsking)
+                    {
+                        // Asking, the question takes the row: held to Goto's slot it drew over View, Pin and the orrery. A press
+                        // anywhere else cancels it, so nothing beside it could be pressed meanwhile anyway.
+                        return Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), strip, Layout.Builder.Spacer().WFixed(RowMargin).HStar());
+                    }
+                    Add(InPlace(strip, state));
                 }
                 else
                 {
@@ -948,7 +966,7 @@ namespace TianWen.UI.Abstractions
                     .WithTooltip("Centre the orrery on it, and see the others from it"));
             }
 
-            parts.Add(Layout.Builder.Spacer().WFixed(10f).HStar());
+            parts.Add(Layout.Builder.Spacer().WFixed(RowMargin).HStar());
             return Layout.Builder.HStack([.. parts]);
         }
 

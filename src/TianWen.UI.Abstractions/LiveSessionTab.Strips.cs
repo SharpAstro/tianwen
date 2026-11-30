@@ -251,11 +251,12 @@ namespace TianWen.UI.Abstractions
             // guideW/rmsX/abortX split with a RenderButton.
             var rmsText = LiveSessionActions.FormatGuideRms(state.LastGuideStats);
 
-            var children = new List<Layout.Node>
+            var children = new List<Layout.Node> { Layout.Builder.Fill(key: "bottomGuide").Stretch() };
+            // While Abort asks, its question takes the readout's room: beside the readout it ran past a narrow window's edge.
+            if (!(state.IsRunning && _abortAsk.IsAsking))
             {
-                Layout.Builder.Fill(key: "bottomGuide").Stretch(),
-                Layout.Builder.Text(rmsText, BaseFontSize * 0.9f, BodyText, TextAlign.Near, TextAlign.Center).WFixed(220f).HStar(),
-            };
+                children.Add(Layout.Builder.Text(rmsText, BaseFontSize * 0.9f, BodyText, TextAlign.Near, TextAlign.Center).WFixed(220f).HStar());
+            }
             if (state.IsRunning)
             {
                 children.Add(Layout.Builder.ConfirmStrip(_abortAsk, GuiTheme.Theme,

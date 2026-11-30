@@ -195,13 +195,14 @@ namespace TianWen.UI.Abstractions
                     .RowH(BaseRowHeight);
 
             // A true/false preference is a label at the left and a Regular switch at the right edge; only the switch
-            // flips it, never its row or label (DSN-1 v4).
+            // flips it, never its row or label (DSN-1 v4). The row spans the panel (WStar): left to its content, the star
+            // label would get no width and the switch would sit on it.
             Layout.Node SwitchRow(string label, bool on, string action, Action<bool> onToggle) =>
                 Layout.Builder.HStack(
                         Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
                         Layout.Builder.Switch(on, onToggle, GuiTheme.Theme, Layout.SwitchSize.Regular,
                             hit: new HitResult.ButtonHit(action)))
-                    .CrossCenter();
+                    .CrossCenter().WStar();
 
             var onDoneLabel = cfg.OnDone switch
             {

@@ -30,10 +30,6 @@ namespace TianWen.UI.Abstractions
             var padding    = BasePadding * dpiScale;
             var itemH      = BaseItemHeight * dpiScale;
             var headerH    = BaseHeaderHeight * dpiScale;
-            var badgeW     = BaseBadgeWidth * dpiScale;
-            var checkW     = BaseCheckmarkWidth * dpiScale;
-            var statusW    = BaseStatusGlyphWidth * dpiScale;
-            var connBtnW   = BaseConnectBtnWidth * dpiScale;
             var buttonH    = BaseButtonHeight * dpiScale;
 
             var x = rect.X;
@@ -97,109 +93,71 @@ namespace TianWen.UI.Abstractions
                 RenderLayout(rowLeaf, new RectF32(x, rowY, rowW, itemH));
                 RenderLayout(Layout.Builder.Spacer().Bg(SeparatorColor), new RectF32(x, rowY + itemH - 1f, rowW, 1f));
 
-                // Type badge
-                var badgeText = DeviceTypeBadge(device.DeviceType);
-                var textColor = isWrongType ? DimmedText : BodyText;
-
-                RenderLayout(Layout.Builder.Spacer().Bg(BadgeBg), new RectF32(x + padding, rowY + itemH * 0.15f, badgeW - padding, itemH * 0.7f));
-                DrawText(
-                    badgeText,
-                    fontPath,
-                    x + padding, rowY, badgeW, itemH,
-                    fontSize * 0.8f, isWrongType ? DimmedText : HeaderText, TextAlign.Center, TextAlign.Center);
-
-                // Reserve right-edge columns: [power status][On|Off button][check assigned]
-                // Even when not assigned we keep the layout stable so name widths don't jitter.
-                var rightReserved = padding + checkW + padding + connBtnW + padding + statusW;
-
-                // Device name + source moniker. The source tells the user at a glance
-                // whether this discovered row is e.g. ASCOM vs native ZWO vs Canon vs
-                // OnStep, which otherwise is only implied by the display name (and not
-                // always -- "EQ6-R Pro" could be reached via Skywatcher-native, ASCOM,
-                // or Alpaca, all with the same friendly name).
-                var nameX = x + badgeW + padding;
-                var sourceText = device.Source;
-                var sourceW = string.IsNullOrEmpty(sourceText)
-                    ? 0f
-                    : Renderer.MeasureText(sourceText.AsSpan(), fontPath, fontSize * 0.75f).Width + padding;
-                var nameW = rowW - badgeW - padding * 2f - rightReserved - sourceW;
-                DrawText(
-                    device.DisplayName.AsSpan(),
-                    fontPath,
-                    nameX, rowY, nameW, itemH,
-                    fontSize, textColor, TextAlign.Near, TextAlign.Center);
-                if (sourceW > 0f)
-                {
-                    DrawText(
-                        sourceText.AsSpan(),
-                        fontPath,
-                        nameX + nameW, rowY, sourceW, itemH,
-                        fontSize * 0.75f, DimmedText, TextAlign.Near, TextAlign.Center);
-                }
-
-                // Right-edge columns laid out from the right margin inward.
-                var checkColX  = x + rowW - padding - checkW;
-                var btnColX    = checkColX - padding - connBtnW;
-                var statusColX = btnColX - padding - statusW;
-
-                // Assigned checkmark (still answers "is this URI wired into the profile?"). A drawn mark, not
-                // U+2713 in a text run: a face without the glyph drew .notdef, and a colour emoji face would
-                // draw it in its own colour rather than AssignedGreen.
-                if (isAssigned)
-                {
-                    RenderLayout(
-                        Layout.Builder.Icon(Layout.IconKind.Check, BaseFontSize * Layout.Content.Icon.TextSizeRatio, AssignedGreen),
-                        new RectF32(checkColX, rowY, checkW, itemH));
-                }
-
-                // Reachability indicator + connect/disconnect button render for EVERY discovered
-                // row (assigned or not). Unassigned devices that get connected appear as
-                // "orphans" -- useful for ad-hoc connect of e.g. Open-Meteo without first
-                // wiring it into a profile slot.
+                // Reachability indicator + connect/disconnect switch render for EVERY discovered row (assigned or not).
+                // Unassigned devices that get connected appear as "orphans": useful for ad-hoc connect of e.g. Open-Meteo
+                // without first wiring it into a profile slot.
                 var reach = ReachabilityOverride?.Invoke(device.DeviceUri)
                     ?? EquipmentActions.GetReachability(data, appState.LocalNode, devices, device.DeviceUri);
+                // Connect with the profile URI (preserves query params like apiKey, port, baud). The discovered device URI
+                // strips these; it only identifies the device.
+                var connectUri = EquipmentActions.FindAssignedUri(data, device.DeviceUri) ?? device.DeviceUri;
+                var pending = State.PendingTransitions.ContainsKey(connectUri);
+                var glyphColor = reach switch
                 {
-                    var connectUriForPending = EquipmentActions.FindAssignedUri(data, device.DeviceUri) ?? device.DeviceUri;
-                    var pending = State.PendingTransitions.ContainsKey(connectUriForPending);
+                    EquipmentActions.DeviceReachability.Connected    => ReachConnected,
+                    EquipmentActions.DeviceReachability.Disconnected => ReachDisconnected,
+                    EquipmentActions.DeviceReachability.Offline      => ReachOffline,
+                    _                                                => DimText
+                };
 
-                    // Status indicator (display only -- answers "is hardware reachable right now?").
-                    // Drawn as a filled square via FillRect so it renders regardless of font coverage.
-                    var glyphColor = reach switch
+                // The row's content is one tree the engine lays out across the row: [type badge][name][source][reachability]
+                // [state words, switch][assigned check]. The name and the state words share what the fixed columns leave, two
+                // to one, and each ends in an ellipsis where it does not fit, so a vendor-length name or a narrow list never
+                // draws over a neighbour. The source tells the user at a glance whether this row is e.g. ASCOM vs native ZWO vs
+                // Canon vs OnStep, which the display name only implies (and not always: "EQ6-R Pro" could be reached via
+                // Skywatcher-native, ASCOM, or Alpaca, all with the same friendly name).
+                var cells = new List<Layout.Node>
+                {
+                    Layout.Builder.Text(DeviceTypeBadge(device.DeviceType).ToString(), BaseFontSize * 0.8f,
+                            isWrongType ? DimmedText : HeaderText, TextAlign.Center, TextAlign.Center)
+                        .WFixed(BaseBadgeWidth - BasePadding).HFixed(BaseItemHeight * 0.7f).Bg(BadgeBg),
+                    Layout.Builder.Text(device.DisplayName, BaseFontSize, isWrongType ? DimmedText : BodyText,
+                        TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f),
+                };
+                if (!string.IsNullOrEmpty(device.Source))
+                {
+                    cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, DimmedText, TextAlign.Near, TextAlign.Center));
+                }
+                // Reachability (display only: is the hardware reachable right now?), a filled square so it draws whatever
+                // the face covers, centred in its column.
+                var dotSize = MathF.Min(BaseItemHeight * 0.45f, BaseStatusGlyphWidth * 0.6f);
+                cells.Add(Layout.Builder.Box(dotSize, dotSize, glyphColor).Pad((BaseStatusGlyphWidth - dotSize) / 2f, 0f));
+                if (reach == EquipmentActions.DeviceReachability.Offline)
+                {
+                    // Offline: the word in place of the switch (no clickables).
+                    cells.Add(Layout.Builder.Text("OFFLINE", BaseFontSize * 0.75f, ReachOffline, TextAlign.Far, TextAlign.Center).WStar());
+                }
+                else
+                {
+                    var (words, connectSwitch) = ConnectSwitch(connectUri, reach, pending);
+                    cells.Add(words.WStar());
+                    cells.Add(connectSwitch);
+
+                    // An unsafe Off opens the choices under the row (drawn after the row loop, over the rows below).
+                    if (_disconnectAsk.IsAsking && DeviceBase.SameDevice(_disconnectAskUri, connectUri))
                     {
-                        EquipmentActions.DeviceReachability.Connected    => ReachConnected,
-                        EquipmentActions.DeviceReachability.Disconnected => ReachDisconnected,
-                        EquipmentActions.DeviceReachability.Offline      => ReachOffline,
-                        _                                                => DimText
-                    };
-                    var dotSize = MathF.Min(itemH * 0.45f, statusW * 0.6f);
-                    var dotX = statusColX + (statusW - dotSize) * 0.5f;
-                    var dotY = rowY + (itemH - dotSize) * 0.5f;
-                    FillRect(dotX, dotY, dotSize, dotSize, glyphColor);
-
-                    if (reach == EquipmentActions.DeviceReachability.Offline)
-                    {
-                        // Offline: render OFFLINE label in place of the segmented button (no clickables).
-                        DrawText(
-                            "OFFLINE".AsSpan(),
-                            fontPath,
-                            btnColX, rowY, connBtnW, itemH,
-                            fontSize * 0.75f, ReachOffline, TextAlign.Center, TextAlign.Center);
-                    }
-                    else
-                    {
-                        // Connect with the profile URI (preserves query params like apiKey, port, baud).
-                        // The discovered device URI strips these -- we only use it to identify the device.
-                        var connectUri = EquipmentActions.FindAssignedUri(data, device.DeviceUri) ?? device.DeviceUri;
-
-                        RenderConnectSwitch(connectUri, btnColX, rowY, connBtnW, itemH, reach, pending);
-
-                        // An unsafe Off opens the choices under the row (drawn after the row loop, over the rows below).
-                        if (_disconnectAsk.IsAsking && DeviceBase.SameDevice(_disconnectAskUri, connectUri))
-                        {
-                            askRow = (connectUri, new RectF32(x, rowY + itemH, rowW, 0f));
-                        }
+                        askRow = (connectUri, new RectF32(x, rowY + itemH, rowW, 0f));
                     }
                 }
+                // Assigned check (still answers "is this URI wired into the profile?"), its column kept when unassigned so
+                // the name's width does not jitter. A drawn mark, not U+2713 in a text run: a face without the glyph drew
+                // .notdef, and a colour emoji face would draw it in its own colour rather than AssignedGreen.
+                cells.Add(isAssigned
+                    ? Layout.Builder.Icon(Layout.IconKind.Check, BaseFontSize * Layout.Content.Icon.TextSizeRatio, AssignedGreen).WFixed(BaseCheckmarkWidth)
+                    : Layout.Builder.Spacer().WFixed(BaseCheckmarkWidth));
+
+                RenderLayout(Layout.Builder.HStack([.. cells]).WithGap(BasePadding).CrossCenter().Pad(BasePadding, 0f),
+                    new RectF32(x, rowY, rowW, itemH));
             }
 
             if (askRow is { } ask)
@@ -283,9 +241,8 @@ namespace TianWen.UI.Abstractions
         /// parks the knob in the middle and takes no press. A camera whose cooler is on or that is busy does not disconnect
         /// on the press: the switch rings in Warn, stays on, and the choices open under the row.
         /// </summary>
-        private void RenderConnectSwitch(
-            Uri deviceUri, float x, float y, float w, float h,
-            EquipmentActions.DeviceReachability reach, bool pending)
+        private (Layout.Node Words, Layout.Node Switch) ConnectSwitch(
+            Uri deviceUri, EquipmentActions.DeviceReachability reach, bool pending)
         {
             var isConnected = reach == EquipmentActions.DeviceReachability.Connected;
             var palette = GuiTheme.Palette;
@@ -332,11 +289,9 @@ namespace TianWen.UI.Abstractions
             var sw = Layout.Builder.Switch(isConnected, onToggle, GuiTheme.Theme, Layout.SwitchSize.Small,
                 changing: pending, asking: asking,
                 hit: new HitResult.ButtonHit(isConnected ? "Disconnect" : "Connect"));
-            // The words right-aligned before the switch, which sits at the column's right edge (renders/equipment.png).
-            RenderLayout(
-                Layout.Builder.HStack(Layout.Builder.Text(words, BaseFontSize * 0.85f, ink, TextAlign.Far, TextAlign.Center).WStar(), sw)
-                    .WithGap(6f).CrossCenter(),
-                new RectF32(x, y, w, h));
+            // The words right-aligned before the switch, which sits at the column's right edge (renders/equipment.png); cut
+            // with an ellipsis where the row is too narrow for them.
+            return (Layout.Builder.Text(words, BaseFontSize * 0.85f, ink, TextAlign.Far, TextAlign.Center, trim: TextTrim.End), sw);
         }
 
         private void OpenDisconnectAsk(Uri deviceUri, DisconnectSafety safety)
