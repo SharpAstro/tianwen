@@ -361,7 +361,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
         foreach (var r in top)
         {
             r.X.ShouldBeGreaterThanOrEqualTo(0f);
-            (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, "$"a top bar control lies inside the window: {r}");
+            (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"a top bar control lies inside the window: {r}");
         }
 
         // Closed, the box draws the small chevron (MenuBox), as every other dropdown does.
@@ -450,7 +450,7 @@ public sealed class WorkbenchCaptureTests : IDisposable
             foreach (var r in new[] { fresh, open })
             {
                 r.X.ShouldBeGreaterThanOrEqualTo(0f);
-                (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, "$"a top bar control lies inside the window: {r}");
+                (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"a top bar control lies inside the window: {r}");
             }
 
             // Every text the screen drew shorter than it is carries its whole text on hover (the viewer's own strips are its own).
