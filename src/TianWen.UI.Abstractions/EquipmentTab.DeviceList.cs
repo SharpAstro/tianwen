@@ -261,6 +261,10 @@ namespace TianWen.UI.Abstractions
                 ]);
         }
 
+        /// <summary>Paints the cooler-off choices alone, for a test: the telemetry panel that holds them needs a connected node.</summary>
+        internal void RenderCoolerOffChoicesAt(Uri cameraUri, RectF32 rect)
+            => RenderLayout(BuildCoolerOffChoices(cameraUri), rect);
+
         /// <summary>The sensor temperature shown beside a connected camera's switch, or null where the row does not know it.</summary>
         private string? SensorTempText(Uri deviceUri)
             => State.CameraTelemetry.TryGetValue(deviceUri.DeviceKey, out var buf) && buf.Latest is { CcdTempC: { } t }

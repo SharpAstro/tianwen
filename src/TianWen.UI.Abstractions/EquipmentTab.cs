@@ -87,8 +87,8 @@ namespace TianWen.UI.Abstractions
         /// <summary>A seam for tests: says a device's reachability where building a node connection is out of reach. Null in the apps.</summary>
         internal Func<Uri, EquipmentActions.DeviceReachability?>? ReachabilityOverride { get; set; }
 
-        private readonly ConfirmState _disconnectAsk = new() { ListId = "equipment-disconnect-confirm" };
-        private readonly ConfirmState _coolerOffAsk = new() { ListId = "equipment-cooler-off-confirm" };
+        private readonly Layout.ConfirmState _disconnectAsk = new() { ListId = "equipment-disconnect-confirm" };
+        private readonly Layout.ConfirmState _coolerOffAsk = new() { ListId = "equipment-cooler-off-confirm" };
         private Uri? _disconnectAskUri;
         private DisconnectSafety _disconnectAskSafety;
         private bool _askClosersHooked;

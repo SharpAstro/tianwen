@@ -1,0 +1,298 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DIR.Lib;
+using Shouldly;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
+using TianWen.UI.Abstractions;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// The Equipment tab's device rows as DSN-1 v4's "Equipment" screen draws them, read off the CPU renderer: a Small switch
+/// with its state in words (Connected, Connecting, Not connected), only the switch connecting or disconnecting, a
+/// transition in flight taking no press, and an unsafe Off (cooler on, busy) asking in place through
+/// <c>ConfirmChoices</c> with the switch still on. Reachability comes from <c>ReachabilityOverride</c>, since a connected
+/// device needs a node connection a unit test cannot build.
+/// </summary>
+[Collection(ThemeCollection.Name)]
+public class EquipmentSwitchTests
+{
+    private const int Width = 1200;
+    private const int Height = 800;
+    private const string AskId = "equipment-disconnect-confirm";
+
+    private static readonly FakeDevice Camera = new(DeviceType.Camera, 1);
+
+    private sealed class Rig : IDisposable
+    {
+        public RgbaImageRenderer Renderer { get; } = new(Width, Height);
+        public EquipmentTab<RgbaImage> Tab { get; }
+        public SignalBus Bus { get; } = new();
+        public List<object> Signals { get; } = [];
+        public GuiAppState App { get; } = new();
+
+        public Rig(EquipmentActions.DeviceReachability reach, bool pending = false, double? ccd = null, bool coolerOn = false, bool busy = false)
+        {
+            Tab = new EquipmentTab<RgbaImage>(Renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = Bus };
+            Tab.State.DiscoveredDevices = [Camera];
+            Tab.ReachabilityOverride = _ => reach;
+            if (pending) Tab.State.PendingTransitions[Camera.DeviceUri] = 0;
+            if (ccd is not null || coolerOn || busy)
+            {
+                var buffer = new CameraTelemetryBuffer();
+                buffer.Add(new CameraTelemetrySample(DateTimeOffset.UnixEpoch, ccd, null, -10, 50, coolerOn, busy));
+                Tab.State.CameraTelemetry[Camera.DeviceUri.DeviceKey] = buffer;
+            }
+            Bus.Subscribe<ConnectDeviceSignal>(Signals.Add);
+            Bus.Subscribe<DisconnectDeviceSignal>(Signals.Add);
+            Bus.Subscribe<WarmAndDisconnectDeviceSignal>(Signals.Add);
+            Bus.Subscribe<ForceDisconnectDeviceSignal>(Signals.Add);
+            Bus.Subscribe<WarmAndCoolerOffSignal>(Signals.Add);
+            Bus.Subscribe<SetCoolerOffSignal>(Signals.Add);
+            Paint();
+        }
+
+        public void Paint() => Tab.Render(App, new RectF32(0, 0, Width, Height));
+
+        /// <summary>Delivers what was posted, repaints, and returns the signals seen so far.</summary>
+        public IReadOnlyList<object> Pump()
+        {
+            Bus.ProcessPending(new BackgroundTaskTracker());
+            Paint();
+            return Signals;
+        }
+
+        public (float X, float Y, float W, float H)? Switch()
+        {
+            var r = Tab.GetRegisteredRegions().Where(r => r.Result is HitResult.ButtonHit { Action: "Connect" or "Disconnect" }).ToList();
+            return r.Count == 0 ? null : (r[0].X, r[0].Y, r[0].Width, r[0].Height);
+        }
+
+        public (float X, float Y, float W, float H) Choice(int index)
+        {
+            var r = Tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ListItemHit li && li.ListId == AskId && li.Index == index);
+            return (r.X, r.Y, r.Width, r.Height);
+        }
+
+        public bool HasChoices => Tab.GetRegisteredRegions().Any(r => r.Result is HitResult.ListItemHit li && li.ListId == AskId);
+
+        public RGBAColor32 Pixel(float x, float y)
+        {
+            var px = Renderer.Surface.Pixels;
+            var i = ((int)y * Width + (int)x) * 4;
+            return new RGBAColor32(px[i], px[i + 1], px[i + 2], 255);
+        }
+
+        public void PressCentre((float X, float Y, float W, float H) r, int clicks = 1)
+            => UiRouting.RoutePress(Tab, r.X + r.W / 2f, r.Y + r.H / 2f, clicks: clicks);
+
+        public void Dispose() => Renderer.Dispose();
+    }
+
+    private static bool KnobIsRight(Rig rig, (float X, float Y, float W, float H) sw)
+    {
+        // The knob is lighter or darker than its track; compare the two ends of the track at its vertical centre.
+        var track = rig.Pixel(sw.X + 3f, sw.Y + sw.H / 2f);
+        var left = rig.Pixel(sw.X + sw.H / 2f, sw.Y + sw.H / 2f);
+        return left == track;
+    }
+
+    [Fact]
+    public void ANotConnectedRowIsASmallSwitchWithTheKnobAtTheStartAndItsStateInWords()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected);
+
+        var sw = rig.Switch().ShouldNotBeNull();
+        sw.W.ShouldBe(30f, 1f, "a Small track is 30 design units wide");
+        sw.H.ShouldBe(16f, 1f, "and 16 high");
+        KnobIsRight(rig, sw).ShouldBeFalse("off: the knob is at the start");
+        rig.Tab.GetRegisteredRegions().Count(r => r.Result is HitResult.ButtonHit { Action: "Connect" }).ShouldBe(1, "its hit is Connect");
+    }
+
+    [Fact]
+    public void AConnectedRowHasItsKnobAtTheEndAndOffersDisconnect()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2);
+
+        var sw = rig.Switch().ShouldNotBeNull();
+        KnobIsRight(rig, sw).ShouldBeTrue("on: the knob is at the end");
+        rig.Tab.GetRegisteredRegions().Count(r => r.Result is HitResult.ButtonHit { Action: "Disconnect" }).ShouldBe(1);
+    }
+
+    [Fact]
+    public void AConnectedCamerasWordsNameItsSensorTemperatureInTheSuccessColour()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2);
+        var palette = GuiTheme.Palette;
+        var sw = rig.Switch().ShouldNotBeNull();
+
+        // The words sit right of the switch on the row's centre line: some pixel there is the Success ink.
+        var found = false;
+        for (var x = (int)(sw.X + sw.W + 6); x < (int)(sw.X + sw.W + 150) && !found; x++)
+        {
+            for (var y = (int)sw.Y; y < (int)(sw.Y + sw.H) && !found; y++)
+            {
+                found = rig.Pixel(x, y) == palette.Success;
+            }
+        }
+        found.ShouldBeTrue("Connected is drawn in Success");
+    }
+
+    [Fact]
+    public void ARowInFlightParksTheKnobInTheMiddleAndTakesNoPress()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected, pending: true);
+
+        var sw = rig.Switch().ShouldNotBeNull();
+        var track = rig.Pixel(sw.X + 3f, sw.Y + sw.H / 2f);
+        rig.Pixel(sw.X + sw.W / 2f, sw.Y + sw.H / 2f).ShouldNotBe(track, "the knob is in the middle");
+
+        rig.PressCentre(sw);
+        rig.Pump().ShouldBeEmpty("a transition in flight takes no press");
+    }
+
+    [Fact]
+    public void APressOnTheRowOrTheNameNeverConnects()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected);
+        var sw = rig.Switch().ShouldNotBeNull();
+
+        // Name column: left of the switch on the same row.
+        UiRouting.RoutePress(rig.Tab, sw.X - 200f, sw.Y + sw.H / 2f);
+        // Row padding beside the switch.
+        UiRouting.RoutePress(rig.Tab, sw.X - 3f, sw.Y + sw.H / 2f);
+        rig.Pump().OfType<ConnectDeviceSignal>().ShouldBeEmpty("only the switch connects");
+    }
+
+    [Fact]
+    public void APressOnTheSwitchPostsConnectWhenOffAndDisconnectWhenOnAndSafe()
+    {
+        using (var off = new Rig(EquipmentActions.DeviceReachability.Disconnected))
+        {
+            off.PressCentre(off.Switch().ShouldNotBeNull());
+            off.Pump().ShouldBe([new ConnectDeviceSignal(Camera.DeviceUri)]);
+        }
+        using (var on = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: 18, coolerOn: false))
+        {
+            on.PressCentre(on.Switch().ShouldNotBeNull());
+            on.Pump().ShouldBe([new DisconnectDeviceSignal(Camera.DeviceUri)]);
+        }
+    }
+
+    [Fact]
+    public void AnUnsafeOffPostsNothingRingsWarnKeepsTheSwitchOnAndShowsTheChoices()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2, coolerOn: true);
+        var sw = rig.Switch().ShouldNotBeNull();
+
+        rig.PressCentre(sw);
+        rig.Pump().ShouldBeEmpty("nothing is posted until a choice is made");
+
+        rig.HasChoices.ShouldBeTrue("Warm, then off / Off now / Cancel open under the row");
+        var after = rig.Switch().ShouldNotBeNull();
+        KnobIsRight(rig, after).ShouldBeTrue("the switch stays on");
+        rig.Tab.GetRegisteredRegions().Count(r => r.Result is HitResult.ButtonHit { Action: "Disconnect" }).ShouldBe(1, "still the Disconnect switch");
+
+        // The ring is the Warn colour, just outside the track (the outer ring sits focus width + gap out).
+        var ring = GuiTheme.Metrics.FocusRingWidth + GuiTheme.Metrics.FocusRingGap;
+        var sample = rig.Pixel(after.X - ring + GuiTheme.Metrics.FocusRingWidth / 2f, after.Y + after.H / 2f);
+        var warn = GuiTheme.Palette.Warn;
+        Math.Abs(sample.R - warn.R).ShouldBeLessThan(48);
+        Math.Abs(sample.G - warn.G).ShouldBeLessThan(48);
+        Math.Abs(sample.B - warn.B).ShouldBeLessThan(48);
+    }
+
+    [Fact]
+    public void WarmThenOffPostsItsSignalAndCloses()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2, coolerOn: true);
+        rig.PressCentre(rig.Switch().ShouldNotBeNull());
+        rig.Paint();
+
+        rig.PressCentre(rig.Choice(0));
+        rig.Pump().ShouldBe([new WarmAndDisconnectDeviceSignal(Camera.DeviceUri)]);
+        rig.HasChoices.ShouldBeFalse("a choice closes the question");
+    }
+
+    [Fact]
+    public void OffNowPostsTheForceSignalAndCloses()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2, coolerOn: true);
+        rig.PressCentre(rig.Switch().ShouldNotBeNull());
+        rig.Paint();
+
+        rig.PressCentre(rig.Choice(1));
+        rig.Pump().ShouldBe([new ForceDisconnectDeviceSignal(Camera.DeviceUri)]);
+        rig.HasChoices.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void CancelEscapeAndAPressElsewhereCloseWithTheSwitchStillOnAndPostNothing()
+    {
+        foreach (var how in new[] { "cancel", "escape", "elsewhere" })
+        {
+            using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2, coolerOn: true);
+            rig.PressCentre(rig.Switch().ShouldNotBeNull());
+            rig.Paint();
+            rig.HasChoices.ShouldBeTrue(how);
+
+            switch (how)
+            {
+                case "cancel": rig.PressCentre(rig.Choice(2)); break;
+                case "escape": UiRouting.RouteKey(rig.Tab, InputKey.Escape); break;
+                default: UiRouting.RoutePress(rig.Tab, 5f, 5f); break;
+            }
+
+            rig.Pump().ShouldBeEmpty($"{how}: nothing posted");
+            rig.HasChoices.ShouldBeFalse($"{how}: closed");
+            KnobIsRight(rig, rig.Switch().ShouldNotBeNull()).ShouldBeTrue($"{how}: the switch is still on");
+        }
+    }
+
+    [Fact]
+    public void TheSecondPressOfADoubleClickLandsNothing()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2, coolerOn: true);
+        rig.PressCentre(rig.Switch().ShouldNotBeNull());
+        rig.Paint();
+
+        // The press that opened the question was the first of a double-click; the second lands on the strip's own choice.
+        rig.PressCentre(rig.Choice(1), clicks: 2);
+        rig.Pump().ShouldBeEmpty("the second press of a double-click confirms nothing");
+        rig.HasChoices.ShouldBeTrue("the question stays open");
+    }
+
+    [Fact]
+    public void ABusyCameraWordsItsQuestionFromItsOwnState()
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: 18, busy: true);
+        rig.PressCentre(rig.Switch().ShouldNotBeNull());
+        rig.Paint();
+
+        rig.HasChoices.ShouldBeTrue("a busy camera's Off asks too");
+        rig.PressCentre(rig.Choice(0));
+        rig.Pump().ShouldBe([new WarmAndDisconnectDeviceSignal(Camera.DeviceUri)], "wait for the exposure, then off");
+    }
+
+    [Fact]
+    public void TheCoolerOffStripsChoicesPostTheirSignals()
+    {
+        foreach (var (index, expected) in new (int, object)[]
+        {
+            (0, new WarmAndCoolerOffSignal(Camera.DeviceUri)),
+            (1, new SetCoolerOffSignal(Camera.DeviceUri)),
+        })
+        {
+            using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2, coolerOn: true);
+            rig.Tab.RenderCoolerOffChoicesAt(Camera.DeviceUri, new RectF32(40, 600, 800, 80));
+
+            var choice = rig.Tab.GetRegisteredRegions()
+                .Single(r => r.Result is HitResult.ListItemHit li && li.ListId == "equipment-cooler-off-confirm" && li.Index == index);
+            UiRouting.RoutePress(rig.Tab, choice.X + choice.Width / 2f, choice.Y + choice.Height / 2f);
+            rig.Pump().ShouldBe([expected]);
+        }
+    }
+}
