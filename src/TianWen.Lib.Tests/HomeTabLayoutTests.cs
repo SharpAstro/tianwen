@@ -604,8 +604,8 @@ namespace TianWen.Lib.Tests
                 tree, new Rect<int>(0, 0, 200, 56), CellMeasureContext.PixelAuthored);
 
             var options = arranged
-                .Select(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeView:")
-                    ? action["HomeView:".Length..]
+                .Select(a => a.Node.Hit is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId, Index: var index }
+                    ? HomeBoardLayout.ViewOptions[index].ToString()
                     : null)
                 .Where(a => a is not null)
                 .ToArray();
@@ -659,8 +659,7 @@ namespace TianWen.Lib.Tests
                 tree, new Rect<int>(0, 0, 200, 56), CellMeasureContext.PixelAuthored);
 
             var widths = arranged
-                .Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action }
-                    && action.StartsWith("HomeView:"))
+                .Where(a => a.Node.Hit is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId })
                 .Select(a => a.Bounds.Width)
                 .ToArray();
 
@@ -688,7 +687,7 @@ namespace TianWen.Lib.Tests
             // Counted rather than asserted with a predicate: Shouldly's predicate overload builds an
             // expression tree, which cannot contain an `is` pattern.
             arranged.Count(a =>
-                    a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeView:"))
+                    a.Node.Hit is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId })
                 .ShouldBe(0);
         }
 
@@ -794,13 +793,13 @@ namespace TianWen.Lib.Tests
             var tab = RenderTab(renderer, [Card("A")]);
 
             var controls = tab.GetRegisteredRegions()
-                .Where(r => r.Result is HitResult.ButtonHit { Action: var action }
-                    && (action.StartsWith("HomeView:") || action.StartsWith("HomeTheme:")))
+                .Where(r => r.Result is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId }
+                    || r.Result is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeTheme:"))
                 .ToArray();
 
             controls.Length.ShouldBe(4, "three shape segments plus the theme control");
 
-            var segments = controls.Where(c => c.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("HomeView:")).ToArray();
+            var segments = controls.Where(c => c.Result is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId }).ToArray();
             foreach (var s in segments)
             {
                 // The segments sit inside one track, so they share a top and a height.
@@ -821,14 +820,13 @@ namespace TianWen.Lib.Tests
 
         /// <summary>The three segments are icon and word, so wider than tall.</summary>
         [Fact]
-        public void TheShapeSegmentsAreSquare()
+        public void TheShapeSegmentsAreWiderThanTallAndShareOneTopAndHeight()
         {
             using var renderer = new RgbaImageRenderer(2000, 800);
             var tab = RenderTab(renderer, [Card("A")]);
 
             var segments = tab.GetRegisteredRegions()
-                .Where(r => r.Result is HitResult.ButtonHit { Action: var action }
-                    && action.StartsWith("HomeView:"))
+                .Where(r => r.Result is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId })
                 .ToArray();
 
             segments.Length.ShouldBe(3);
@@ -836,7 +834,36 @@ namespace TianWen.Lib.Tests
             {
                 // Each carries its icon AND its word, so it is wider than tall (the narrow form drops the word).
                 seg.Width.ShouldBeGreaterThan(seg.Height);
+                // They sit inside one track, so they share a top and a height.
+                seg.Y.ShouldBe(segments[0].Y, 0.5f);
+                seg.Height.ShouldBe(segments[0].Height, 0.5f);
             }
+        }
+
+        /// <summary>Left and Right move the board's view choice, as a press on the next segment would.</summary>
+        [Fact]
+        public void LeftAndRightMoveTheViewChoice()
+        {
+            using var renderer = new RgbaImageRenderer(2000, 800);
+            var bus = new SignalBus();
+            var chosen = new System.Collections.Generic.List<HomeBoardView>();
+            bus.Subscribe<SetHomeBoardViewSignal>(s => chosen.Add(s.View));
+            var tab = new HomeTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+            var appState = new GuiAppState { HomeCards = [Card("A")], HomeBoardView = HomeBoardView.Auto };
+            var area = new RectF32(0, 0, renderer.Width, renderer.Height);
+            tab.Render(appState, area, Now);
+
+            // A press on the first segment is not a change (it is chosen) but it hands the keyboard to the list.
+            var first = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ListItemHit { ListId: HomeBoardLayout.ViewListId, Index: 0 });
+            var router = new InputRouter(tab.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [tab] };
+            router.Handle(new InputEvent.MouseDown(first.X + first.Width / 2f, first.Y + first.Height / 2f));
+            router.Handle(new InputEvent.MouseUp(first.X + first.Width / 2f, first.Y + first.Height / 2f));
+            tab.Render(appState, area, Now);
+
+            router.Handle(new InputEvent.KeyDown(InputKey.Right, InputModifier.None)).ShouldBeTrue();
+            bus.ProcessPending();
+
+            chosen.ShouldBe([HomeBoardView.Cards]);
         }
 
         [Fact]

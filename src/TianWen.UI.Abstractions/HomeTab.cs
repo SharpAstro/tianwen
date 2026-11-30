@@ -22,7 +22,7 @@ namespace TianWen.UI.Abstractions
     /// </summary>
     public class HomeTab<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer)
     {
-        // The keyboard's place in the board's view selector: one per window. The segments keep their HomeView names, which keeps them off DIR.Lib's arrow walk, so a press chooses.
+        // The keyboard's place in the board's view selector: one per window. The segments are ListItemHits of the view list, so Left and Right move the choice.
         private readonly ListCursor _viewCursor = new();
 
         /// <param name="now">Passed in rather than read from a clock here, so this tab has no time source of

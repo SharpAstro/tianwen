@@ -164,6 +164,11 @@ public class PlanetaryControlPanelFitTests
                 {
                     controls.Add(action);
                 }
+                else if (region.Result is HitResult.ListItemHit { ListId: PlanetaryControlPanel.RecenterListId, Index: var segment }
+                    && segment >= 0 && segment < PlanetaryControlPanelTests.Host.RecenterSegments.Length)
+                {
+                    controls.Add(PlanetaryControlPanelTests.Host.RecenterSegments[segment]);
+                }
                 field |= region.Result is HitResult.TextInputHit;
             }
 

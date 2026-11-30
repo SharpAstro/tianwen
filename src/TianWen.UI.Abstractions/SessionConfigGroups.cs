@@ -290,7 +290,7 @@ namespace TianWen.UI.Abstractions
                         c => c with { FocusDriftThreshold = MathF.Min(c.FocusDriftThreshold + 0.01f, 2.0f) },
                         c => c with { FocusDriftThreshold = MathF.Max(c.FocusDriftThreshold - 0.01f, 1.01f) },
                         name: "Focus drift threshold",
-                        description: "How much sharper-than-baseline stars may blur before refocusing"),
+                        description: "How far the stars may blur past the baseline before refocusing"),
                     new ConfigFieldDescriptor(
                         "Focus Filter", ConfigFieldKind.EnumCycle, "",
                         c => c.FocusFilterStrategy.ToString(),

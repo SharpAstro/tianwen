@@ -28,7 +28,7 @@ namespace TianWen.UI.Abstractions
             // The shared question belongs to the camera that asked, never to another connected camera's section: it ends only
             // when nothing is pending any more or the asking camera is no longer connected.
             if (_coolerOffAsk.IsAsking
-                && (State.PendingCoolerOffConfirm is not { } asking || appState.LocalNode?.IsConnected(asking) is not true))
+                && EquipmentTabState.CoolerOffAskIsOver(State.PendingCoolerOffConfirm, uri => appState.LocalNode?.IsConnected(uri) is true))
             {
                 _coolerOffAsk.Cancel();
             }

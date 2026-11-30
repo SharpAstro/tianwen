@@ -103,6 +103,9 @@ public sealed class PlanetaryControlPanel
     private PlanetaryRecenterMode _recenter;
     // The keyboard's place in the recenter selector: one per control.
     private readonly ListCursor _recenterCursor = new();
+
+    /// <summary>The declared list of the recenter segments; a segment's hit is a <c>ListItemHit</c> of it at its place in Off, ROI, Mount, Both.</summary>
+    internal const string RecenterListId = "planetary-recenter";
     private static readonly int[] DeadbandPresetsPx = [2, 4, 8, 16, 32];
     private int _deadbandIdx = 1;                 // 4 px
     private static readonly int[] RecenterGainPresetsPct = [10, 25, 50, 75, 100];
@@ -334,21 +337,17 @@ public sealed class PlanetaryControlPanel
         rows.Add(Layout.Builder.Box(0f, 1f, Divider).RowH(1f));
         rows.Add(SectionHeader("RECENTER"));
         // DSN-1 v4's segmented pill: the chosen mode is the raised neutral segment. Tianwen keeps its own four modes (the screen
-        // draws Off, Auto, Manual). Each keeps its ButtonHit name, so a segment is found by name and is not on the arrow walk
-        // (Left and Right do not step it).
+        // draws Off, Auto, Manual). Each segment is a ListItemHit of RecenterListId (index = the mode's place in this list), so
+        // with the control focused or last pressed Left and Right move the choice, as a press would.
         ReadOnlySpan<Layout.ButtonGroupOption<PlanetaryRecenterMode>> recenterModes =
         [
-            new(PlanetaryRecenterMode.Off, "Off") { Hit = new HitResult.ButtonHit("RecenterOff") },
-            new(PlanetaryRecenterMode.Roi, "ROI") { Hit = new HitResult.ButtonHit("RecenterRoi") },
-            new(PlanetaryRecenterMode.Mount, "Mount") { Hit = new HitResult.ButtonHit("RecenterMount") },
-            new(PlanetaryRecenterMode.Both, "Both") { Hit = new HitResult.ButtonHit("RecenterBoth") },
+            new(PlanetaryRecenterMode.Off, "Off"),
+            new(PlanetaryRecenterMode.Roi, "ROI"),
+            new(PlanetaryRecenterMode.Mount, "Mount"),
+            new(PlanetaryRecenterMode.Both, "Both"),
         ];
-        // The options state their own hit (the names the tests and the inspector find them by), and DIR.Lib 11.108 walks only
-        // ListItemHit rows with Left/Right, so these segments are pressed, not stepped: the cursor is here for the control's
-        // declared list, and the arrows are the first thing to wire once a segment can keep its name and join the walk.
-        _recenterCursor.Open("planetary-recenter", (int)_recenter);
         rows.Add(Layout.Builder.Segmented(recenterModes, _recenter, chosen => _recenter = chosen, GuiTheme.Theme,
-                _recenterCursor, "planetary-recenter", lockedReason: null, fillTrack: true, PanelFontSize * 0.9f)
+                _recenterCursor, RecenterListId, lockedReason: null, fillTrack: true, PanelFontSize * 0.9f)
             .RowH(BaseRowHeight));
         rows.Add(Stepper("Deadband", $"{DeadbandPresetsPx[_deadbandIdx]} px", "RecenterDeadband",
             () => _deadbandIdx = Math.Max(0, _deadbandIdx - 1),

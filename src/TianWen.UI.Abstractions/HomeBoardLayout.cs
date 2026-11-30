@@ -633,8 +633,11 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>Selector order, and the single list both the buttons and the tests read.</summary>
-        private static readonly ImmutableArray<HomeBoardView> ViewOptions =
+        internal static readonly ImmutableArray<HomeBoardView> ViewOptions =
             [HomeBoardView.Auto, HomeBoardView.Cards, HomeBoardView.Table];
+
+        /// <summary>The declared list of the view selector; a segment's hit is a <c>ListItemHit</c> of it at its place in <see cref="ViewOptions"/>.</summary>
+        internal const string ViewListId = "home-view";
 
         /// <summary>
         /// Height of every control in the header bar: the bar less its padding on both edges. One constant,
@@ -693,8 +696,9 @@ namespace TianWen.UI.Abstractions
         /// <para>
         /// A <c>Layout.Builder.Segmented</c>: each segment is its icon and its word, and the control drops the words by
         /// itself, by measurement, when the room is short (its icon-only narrow form), so no width is chosen here. The
-        /// chosen segment is the raised neutral pill, never the accent. Each segment keeps its
-        /// <c>HomeView:&lt;view&gt;</c> hit, so the inspector and the tests find it by name. Its height is the theme's
+        /// chosen segment is the raised neutral pill, never the accent. Each segment is a <c>ListItemHit</c> of
+        /// <see cref="ViewListId"/> at its place in <c>ViewOptions</c>, so Left and Right move the choice and the
+        /// inspector and the tests find a segment by list id and index. Its height is the theme's
         /// button height; it is sized by the control itself, NOT with RowH (which sets Width = Star and would discard a
         /// fixed width: the trap the card's width hit too, see HomeTabLayoutTests' class remarks).
         /// </para>
@@ -706,15 +710,12 @@ namespace TianWen.UI.Abstractions
             for (var i = 0; i < ViewOptions.Length; i++)
             {
                 var option = ViewOptions[i];
-                options[i] = new Layout.ButtonGroupOption<HomeBoardView>(option, option.ToString(), IconFor(option))
-                {
-                    Hit = new HitResult.ButtonHit($"HomeView:{option}"),
-                };
+                options[i] = new Layout.ButtonGroupOption<HomeBoardView>(option, option.ToString(), IconFor(option));
             }
 
             return Layout.Builder.Segmented<HomeBoardView>(
                 options, selected, view => onSelectView(view)?.Invoke(InputModifier.None),
-                GuiTheme.Theme, cursor, "home-view", ViewIconSize);
+                GuiTheme.Theme, cursor, ViewListId, ViewIconSize);
         }
 
         /// <summary>

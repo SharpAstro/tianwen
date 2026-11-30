@@ -286,6 +286,41 @@ public class EquipmentSwitchTests
         rig.Pump().ShouldBe([new WarmAndDisconnectDeviceSignal(Camera.DeviceUri)], "wait for the exposure, then off");
     }
 
+    /// <summary>
+    /// Two OTAs whose cameras are both connected and cooled: the tab builds one camera section per OTA each frame, and the second's
+    /// build must not end the question the first's Cooler Off opened. The rule is <c>CoolerOffAskIsOver</c>; each section runs it
+    /// before it builds, in profile order, against the node's connected set.
+    /// </summary>
+    [Fact]
+    public void AnotherConnectedCamerasSectionDoesNotCancelTheCoolerOffQuestion()
+    {
+        var first = new Uri("fake://camera/1");
+        var second = new Uri("fake://camera/2");
+        var connected = new[] { first, second };
+        bool IsConnected(Uri uri) => connected.Contains(uri);
+
+        var ask = new Layout.ConfirmState { ListId = "equipment-cooler-off-confirm" };
+        var state = new EquipmentTabState { PendingCoolerOffConfirm = first };
+        ask.Ask();
+
+        // A frame: the first camera's section, then the second's (the question is the first's).
+        foreach (var _ in connected)
+        {
+            if (ask.IsAsking && EquipmentTabState.CoolerOffAskIsOver(state.PendingCoolerOffConfirm, IsConnected)) ask.Cancel();
+        }
+        ask.IsAsking.ShouldBeTrue("the second camera's section left the first camera's question open");
+
+        // The asking camera goes away: the next frame ends the question, whichever section builds first.
+        connected = [second];
+        if (ask.IsAsking && EquipmentTabState.CoolerOffAskIsOver(state.PendingCoolerOffConfirm, IsConnected)) ask.Cancel();
+        ask.IsAsking.ShouldBeFalse("a camera no longer connected has no question to ask");
+
+        // And with nothing pending at all the question is over.
+        ask.Ask();
+        state.PendingCoolerOffConfirm = null;
+        EquipmentTabState.CoolerOffAskIsOver(state.PendingCoolerOffConfirm, IsConnected).ShouldBeTrue();
+    }
+
     [Fact]
     public void TheCoolerOffStripsChoicesPostTheirSignals()
     {

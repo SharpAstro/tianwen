@@ -104,6 +104,13 @@ public class EquipmentTabState
     /// [Warm up &amp; Off] [Force] [Cancel] under the cooler control panel.</summary>
     public Uri? PendingCoolerOffConfirm { get; set; }
 
+    /// <summary>
+    /// Whether the cooler-off question the tab holds open is over. The one question belongs to the camera that asked
+    /// (<see cref="PendingCoolerOffConfirm"/>), so it ends only when nothing is pending any more or that camera is no longer
+    /// connected -- never because another connected camera's section was built after it.
+    /// </summary>
+    internal static bool CoolerOffAskIsOver(Uri? pending, Func<Uri, bool> isConnected) => pending is not { } asking || !isConnected(asking);
+
     /// <summary>Second-stage force-cooler-off confirmation, position-swapped just like
     /// the disconnect force flow to defeat muscle-memory escalation.</summary>
     public Uri? PendingCoolerOffForceConfirm { get; set; }

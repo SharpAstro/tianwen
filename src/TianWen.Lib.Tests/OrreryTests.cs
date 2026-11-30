@@ -1486,6 +1486,50 @@ public sealed class OrreryTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Goto keeps its rest place beside View in Planner, Pin and the orrery's button in every phase of its busy button -- busy, Done
+    /// and Failed -- at 1x and 1.5x: the control is the same fixed slot in each, and the result or the reason is its tooltip.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f, "busy")]
+    [InlineData(1f, "done")]
+    [InlineData(1f, "failed")]
+    [InlineData(1.5f, "busy")]
+    [InlineData(1.5f, "done")]
+    [InlineData(1.5f, "failed")]
+    public async Task GotoKeepsItsPlaceBesideTheOtherButtonsWhileBusyDoneAndFailed(float dpiScale, string phase)
+    {
+        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale);
+        Select(rig, CatalogIndex.Jupiter);
+        rig.Render();
+        var panelLeft = 12f * dpiScale;
+        var panelRight = panelLeft + (ObjectInfoPanel.DesignWidth * dpiScale);
+        var rest = PaintedButtons(rig, "ObjectInfoGoto", "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
+
+        var motionNow = rig.Tab.Ui.MotionMilliseconds;
+        switch (phase)
+        {
+            case "busy":
+                rig.Tab.State.ActiveSlewTarget = new SlewTargetInfo("Jupiter", 1.0, 1.0);
+                break;
+            case "done":
+                rig.Tab.State.GotoOutcome = new BusyOutcome(Layout.BusyPhase.Done, "Arrived", motionNow);
+                break;
+            default:
+                rig.Tab.State.GotoOutcome = new BusyOutcome(Layout.BusyPhase.Failed, "mount refused", motionNow);
+                break;
+        }
+        rig.Render();
+
+        // Busy carries a Stop only where a cancel exists, and a Goto has none: no button other than the four may appear, and the
+        // four keep their order, their room and the place Goto has at rest.
+        var shown = PaintedButtons(rig, "ObjectInfoGoto", "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
+        SideBySide(shown, panelLeft, panelRight);
+        shown[0].X.ShouldBe(rest[0].X, 0.5f, $"Goto keeps its left edge while {phase}");
+        shown[0].Width.ShouldBe(rest[0].Width, 0.5f, $"and its width while {phase}");
+        shown[1].X.ShouldBe(rest[1].X, 0.5f, $"View in Planner has not moved while {phase}");
+    }
+
+    /// <summary>
     /// With a planet in focus the strip offers ONE toggle naming what the camera looks at: a press where it was painted centres the
     /// camera on the planet, which then stays at the view's centre as time runs, and a second press puts the Sun back there. The
     /// camera only looks at another point, so the backdrop's stars (its rotation alone) do not move.
