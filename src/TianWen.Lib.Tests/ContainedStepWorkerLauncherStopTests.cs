@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Threading;
@@ -10,19 +11,19 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The stop path of <see cref="ContainedStepWorkerLauncher"/> against a real child: kill, bounded wait, reader drain. Real
+/// The stop path of <see cref="ContainedStepWorkerLauncher"/> against a real child: kill and bounded wait; the child's own pid, which it prints first, proves the process is gone. Real
 /// process, so out of the default run (Heavy); it never spins, it waits on the child's own output and on its exit.
 /// </summary>
 [Trait("Category", "Heavy")]
 public sealed class ContainedStepWorkerLauncherStopTests
 {
     [Fact(Timeout = 60_000)]
-    public async Task StopKillsASleepingWorkerAndReturnsOnceItsOutputIsDrained()
+    public async Task StopKillsASleepingWorkerAndReturnsPromptly()
     {
         var test = TestContext.Current.CancellationToken;
         var (program, arguments) = OperatingSystem.IsWindows()
-            ? ("pwsh", ImmutableArray.Create("-NoProfile", "-NonInteractive", "-Command", "'started'; Start-Sleep -Seconds 120"))
-            : ("sh", ImmutableArray.Create("-c", "echo started; sleep 120"));
+            ? ("pwsh", ImmutableArray.Create("-NoProfile", "-NonInteractive", "-Command", "$PID; Start-Sleep -Seconds 120"))
+            : ("sh", ImmutableArray.Create("-c", "echo $$; sleep 120"));
         var launcher = new ContainedStepWorkerLauncher();
         var sawFirstLine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -42,9 +43,10 @@ public sealed class ContainedStepWorkerLauncherStopTests
         await Should.ThrowAsync<OperationCanceledException>(run);
 
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "a stop ends the child, it does not wait out its sleep");
-        lines.ShouldContain("started");
-        var countAtReturn = lines.Count;
-        await Task.Yield();
-        lines.Count.ShouldBe(countAtReturn, "no line is reported after the stop has returned");
+        // The first line is the child's pid: the process it names must be gone, not merely abandoned by the launcher.
+        lines.TryPeek(out var first).ShouldBeTrue();
+        var pid = int.Parse(first.Trim());
+        var alive = Process.GetProcesses().Any(p => p.Id == pid && !p.HasExited);
+        alive.ShouldBeFalse($"the worker (pid {pid}) is still running after the stop returned");
     }
 }

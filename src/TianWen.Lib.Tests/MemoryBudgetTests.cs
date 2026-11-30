@@ -189,9 +189,9 @@ public sealed class MemoryBudgetTests : IDisposable
         // A one-mebibyte budget cannot hold what the stack chose: the stacker's own check of this computer reads the stated RAM
         // (through the pipeline's scope), so the plan differs from the run with none, which succeeds.
         told.Exit.ShouldNotBe(StepWorker.ExitResult, "the budget the worker was told is the RAM the stacker plans against");
-        // The refusal says something, and not what the run that succeeded said: it is the plan's refusal, not a silent crash.
-        told.Closing.ShouldNotBeNullOrWhiteSpace();
-        told.Closing.ShouldNotBe(untold.Closing);
+        // The exit is the plan's refusal (not a crash, which is ExitBroken) and its closing line says the memory could not hold it.
+        told.Exit.ShouldBe(StepWorker.ExitRefused, told.Closing);
+        told.Closing.ShouldContain("memory", Case.Insensitive, told.Closing);
     }
 
     [Fact]
