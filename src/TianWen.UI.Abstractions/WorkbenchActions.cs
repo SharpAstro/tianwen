@@ -229,6 +229,8 @@ public sealed partial class WorkbenchActions(
 
         state.NewProjectRefusal = null;
         state.MasterRefusal = null;
+        // Any open supersedes a Locate folder still waiting for its answer; the Locate itself notes its pick after this call.
+        _locating = null;
         // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
         // A project is recorded once, when it is opened: another image of the one on show (or a chain added to it) is not another open.
         state.RecordNextView = state.View is not { } shown || !SameFolder(shown.Folder, folder);
@@ -318,7 +320,11 @@ public sealed partial class WorkbenchActions(
     }
 
     /// <summary>The Open project button: a folder dialog, then <see cref="OpenProject"/>. Not offered while <see cref="ChoiceWaits"/> says why not.</summary>
-    public void ChooseProject()
+    public void ChooseProject() => ChooseProject(locating: null);
+
+    // The folder dialog of Open a project; for a missing card's Locate folder, locating is the card's folder, and it is noted only once
+    // the picked folder is handed to OpenProject (a cancelled dialog or a refused open leaves nothing behind for a later open to act on).
+    private void ChooseProject(string? locating)
     {
         if (ChoiceWaits is not null)
         {
@@ -339,6 +345,10 @@ public sealed partial class WorkbenchActions(
                     if (!OpenProject(picked))
                     {
                         logger.LogInformation("{Folder} was not opened: {Why}", picked, ChoiceWaits);
+                    }
+                    else if (locating is not null)
+                    {
+                        _locating = (locating, picked);
                     }
                 });
             }
@@ -641,6 +651,14 @@ public sealed partial class WorkbenchActions(
 
         var previous = state.View;
         state.View = view;
+        // Home is left once a project is on show: its load stops refreshing the other projects' cards while this one is worked on, and
+        // the next visit reads the list afresh.
+        if (previous is null)
+        {
+            CancelHomeLoad();
+            state.Home = null;
+        }
+
         if (state.RecordNextView)
         {
             state.RecordNextView = false;

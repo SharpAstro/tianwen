@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -150,8 +151,17 @@ public static class WorkbenchRecentProjects
         return (Describe(entry, report), await LastResultAsync(report, cancellationToken).ConfigureAwait(false));
     }
 
-    // The last kept result of the last image that has one; a finding (a header-only file) or a file that cannot be read is passed over.
-    private static async Task<ThumbnailRaster?> LastResultAsync(WorkbenchReport report, CancellationToken cancellationToken)
+    // A picture is made once per kept file: the store's results are written once under their key, so the path, its length and its
+    // time name one picture, and Home's every visit draws it again without decoding a master afresh. Bounded: past twice the list's cap
+    // the pictures are dropped and made again as asked.
+    private static readonly ConcurrentDictionary<(string Path, long Length, DateTime Written), ThumbnailRaster> Pictures = new();
+
+    /// <summary>
+    /// The picture of the last kept result of the last image that has one; a finding (a header-only file), a file that cannot be read
+    /// or one that cannot be drawn is passed over for the next older result. Null when no result can be drawn. The picture is decoration:
+    /// nothing but a cancellation escapes, so a card keeps the status it was given.
+    /// </summary>
+    internal static async Task<ThumbnailRaster?> LastResultAsync(WorkbenchReport report, CancellationToken cancellationToken)
     {
         foreach (var image in report.Images.Reverse())
         {
@@ -164,12 +174,30 @@ public static class WorkbenchRecentProjects
 
                 try
                 {
-                    await using var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
-                    return await ThumbnailRenderer.RenderAsync(stream, PictureEdge, cancellationToken).ConfigureAwait(false);
+                    var file = new FileInfo(output);
+                    var key = (Path.GetFullPath(output), file.Length, file.LastWriteTimeUtc);
+                    if (Pictures.TryGetValue(key, out var kept))
+                    {
+                        return kept;
+                    }
+
+                    ThumbnailRaster made;
+                    await using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true))
+                    {
+                        made = await ThumbnailRenderer.RenderAsync(stream, PictureEdge, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (Pictures.Count >= 2 * Cap)
+                    {
+                        Pictures.Clear();
+                    }
+
+                    Pictures[key] = made;
+                    return made;
                 }
-                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // A finding or a file in the middle of being written: the next older result is tried.
+                    // A finding, a file in the middle of being written, or one the renderer cannot draw: the next older result is tried.
                 }
             }
         }

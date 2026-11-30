@@ -149,6 +149,7 @@ public sealed partial class WorkbenchActions
         }
 
         CancelHomeLoad();
+        _locating = null;
         // A read still on its way must not bring the project back: its number is superseded.
         Interlocked.Increment(ref state.ReadNumber);
         state.View = null;
@@ -180,8 +181,10 @@ public sealed partial class WorkbenchActions
         return true;
     }
 
-    // The folder of a missing card whose Locate folder is under way; once the project is found elsewhere, the old entry is taken off.
-    private string? _locating;
+    // A missing card's Locate folder whose pick was handed to OpenProject: the card's folder and the folder picked. Once that pick's
+    // project is on show, the old entry is taken off. Set only by ChooseProject after OpenProject took the pick; cleared by every
+    // other open, by the answer (refused or not) and by Close project.
+    private (string Missing, string Picked)? _locating;
 
     /// <summary>
     /// A missing card's Locate folder: the folder dialog of Open a project, and when the project found there is opened, the missing entry
@@ -194,14 +197,16 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        _locating = missingFolder;
-        ChooseProject();
+        ChooseProject(locating: missingFolder);
     }
 
     // On the frame, as TryAdoptStatus adopts the answer of an open that asked to be remembered: the project goes on the Home list, newest.
     // Off the render thread; a failed write never fails the open.
     private void RecordOpened(WorkbenchView view)
     {
+        // The answer ends a Locate folder whatever it says; only the answer for the folder that Locate picked forgets the missing entry.
+        var located = _locating is { } pending && SameFolder(pending.Picked, view.Folder) ? pending.Missing : null;
+        _locating = null;
         if (view.Refusal is not null || view.Project is null)
         {
             return;
@@ -210,8 +215,6 @@ public sealed partial class WorkbenchActions
         var folder = view.Folder;
         var workflow = view.Project.Workflow ?? string.Empty;
         var target = view.ImageNames.IsDefaultOrEmpty ? WorkbenchOpening.NameOf(folder) : view.ImageNames[0];
-        var located = _locating;
-        _locating = null;
         tracker.RunGuarded(async ct =>
         {
             var entry = new RecentProject { Folder = folder, Target = target, Workflow = workflow, LastOpened = time.GetUtcNow() };

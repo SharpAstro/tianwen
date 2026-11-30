@@ -126,6 +126,69 @@ public class WorkbenchRecentProjectsTests(ITestOutputHelper output) : IDisposabl
         refreshed.Words.ShouldBe("Folder not found");
     }
 
+    // A kept result on disk, shaped so its picture says which file it was made from: a wide one or a tall one.
+    private string KeptResult(string name, int width, int height)
+    {
+        var pixels = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                pixels[y, x] = 100f + ((x * 7 + y * 13) % 900);
+            }
+        }
+
+        var meta = new TianWen.Lib.Imaging.ImageMeta
+        {
+            ExposureStartTime = T0,
+            ExposureDuration = TimeSpan.FromSeconds(60),
+            FrameType = TianWen.Lib.Imaging.FrameType.Light,
+            PixelSizeX = 3.76f,
+            PixelSizeY = 3.76f,
+            BinX = 1,
+            BinY = 1,
+            SensorType = TianWen.Lib.Imaging.SensorType.Monochrome,
+            ObjectName = name,
+        };
+        var path = Path.Combine(_folders.Create("store-").FullName, name + ".fits");
+        new TianWen.Lib.Imaging.Image([pixels], TianWen.Lib.Imaging.BitDepth.Int16, maxValue: 1000f, minValue: 0f, pedestal: 0f, imageMeta: meta).WriteToFitsFile(path);
+        return path;
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task TheCardsPictureIsTheLastKeptResultOfTheLastImageAndPassesOverWhatCannotBeDrawn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The first image's result is wide, the second image's stack is tall: the picture is the tall one (the last image's last result).
+        var older = KeptResult("older", 64, 32);
+        var last = KeptResult("last", 32, 64);
+        // A finding (a file that is no image) and a step that is not up to date come after it, and are passed over.
+        var finding = Path.Combine(_folders.Create("finding-").FullName, "solve.json");
+        await File.WriteAllTextAsync(finding, "{\"not\":\"an image\"}", ct);
+        var notYet = KeptResult("not-yet", 64, 64);
+        static StepReport Step(int i, StepState state, string? output) => new(i, "stack", state, "k", output, [], null, false);
+        var report = new WorkbenchReport(
+        [
+            new ImageReport("first", "f1", "k1", [Step(0, StepState.Kept, older)], null, false),
+            new ImageReport("second", "f2", "k2", [Step(0, StepState.Kept, last), Step(1, StepState.Ran, finding), Step(2, StepState.WillRun, notYet)], null, false),
+        ], null);
+
+        var picture = await WorkbenchRecentProjects.LastResultAsync(report, ct);
+
+        var made = picture.ShouldNotBeNull();
+        made.Height.ShouldBeGreaterThan(made.Width);
+        made.Rgba.Length.ShouldBe(made.Width * made.Height * 4);
+
+        // With the last image's result unreadable too, the older image's (wide) result is the picture.
+        await File.WriteAllTextAsync(last, "not a fits file", ct);
+        var fallback = (await WorkbenchRecentProjects.LastResultAsync(report, ct)).ShouldNotBeNull();
+        fallback.Width.ShouldBeGreaterThan(fallback.Height);
+
+        // Nothing that can be drawn: no picture, and no exception.
+        File.Delete(older);
+        (await WorkbenchRecentProjects.LastResultAsync(report, ct)).ShouldBeNull();
+    }
+
     [Fact]
     public void TheWordsComeFromTheStepsTheReportHolds()
     {

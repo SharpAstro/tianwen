@@ -56,6 +56,9 @@ public sealed class WorkbenchCliRecordingTests(ITestOutputHelper output) : IDisp
         kept.Folder.ShouldBe(WorkbenchRecentProjects.Normalise(WorkbenchProjects.WorkdirOf(frames)));
         kept.Target.ShouldBe("night-1");
         kept.LastOpened.ShouldBe(new DateTimeOffset(2026, 11, 20, 21, 0, 0, TimeSpan.Zero));
+        // The entry's workflow is the one the project made by new holds, read back from its own file.
+        var made = await WorkbenchProjectFile.ReadAsync(WorkbenchProjects.WorkdirOf(frames), ct);
+        kept.Workflow.ShouldBe(made.Project.ShouldNotBeNull().Workflow ?? string.Empty);
         said.ShouldContain(line => line.StartsWith("[workbench] made ", StringComparison.Ordinal), "the output names the folder after a space");
     }
 

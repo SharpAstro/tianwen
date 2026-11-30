@@ -58,22 +58,29 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
   mockup's samples show it), and its state as a mark plus words (finished, unfinished, failed, folder not found). At 1200 design
   units and wider the cards stand in two columns (a grid), below 760 a card drops its picture and stacks its buttons under its words;
   a missing folder is a card with a dashed border and offers Locate folder instead of Open. With an empty list the first-start block
-  is centred in the window. Locate folder (`LocateRecent`) opens the project found and takes the missing entry off the list, so the
-  project is listed once, at its new place.
+  is centred in the window, and its line on what a project is is drawn while the list is still read too, so the block keeps its height
+  and the buttons do not move when an empty list comes in. Locate folder (`LocateRecent`) opens the project found and takes the missing
+  entry off the list, so the project is listed once, at its new place. The missing entry is noted only once the picked folder is handed
+  to the open, and only that folder's answer forgets it: a cancelled dialog, a refused open, any other open and Close project leave the
+  card listed.
 - **Forget** takes the entry off the list only (`ForgetRecent`); the folder is not touched.
 - **Recording**: every open of a project that is not the one on show (a card, Open, New project's finish) sets `RecordNextView`; another image of the open project does not, and when the answer is
   adopted and is not refused the project is recorded off the render thread (`RecordOpened`).
 - **Close project** (`CloseProject`) is refused with `ChoiceWaits` while a run holds the project; otherwise the project on show is
   let go and Home reads the list afresh. Everything of the project goes with it: a running light grading is cancelled and its verdicts
   forgotten, a pending workflow switch, a pending run or selection and the command line are cleared, so the next project starts clean.
-  Each visit to Home has its own load token, cancelled when Home is left. The viewer's last picture stays in its renderer until the next project replaces it.
+  Each visit to Home has its own load token, cancelled when Home is left: when a project's answer is adopted with none on show before
+  (`TryAdoptStatus`, which also drops the list so the next visit reads it afresh), on Close project and on the next visit. The viewer's last picture stays in its renderer until the next project replaces it.
 - **The picture** in a card's 96x64 slot is the project's last kept result, a CPU render of the kept FITS (`ThumbnailRenderer`, read by
   `WorkbenchRecentProjects.ReadAsync` beside the refresh, off the render thread) held on `WorkbenchHome.Pictures`. The screen paints it
   into a keyed leaf through `ImageRendererBase.DrawRaster`; the Vulkan viewer uploads it once per project (`VkRasterPictures`, queued
   upload, drawn from the frame after), other hosts draw nothing and keep the slot's frame. A project with no kept result says
-  "no preview" in the slot.
+  "no preview" in the slot. A finding, an unreadable file or one the renderer cannot draw is passed over for the next older result,
+  and nothing but a cancellation escapes, so a card keeps its status. A picture is made once per kept file (keyed by its path, length
+  and time; the store writes a result once under its key) and kept across visits, bounded at twice the list's cap.
 - **Tests**: `WorkbenchHomeTests` drives the behaviour (the empty list, a card opening on a click, Forget, a missing folder, a
-  recorded open, Close project, no reorder). `WorkbenchCaptureTests.HomeCutsNothingSilentlyMeetsContrastAndKeepsOneHeightAndOneMiddle`
+  recorded open, Close project, no reorder, a cancelled Locate that leaves the missing card, a kept result's picture in the slot,
+  opening a project ends Home's load); `WorkbenchRecentProjectsTests` checks which result becomes the picture. `WorkbenchCaptureTests.HomeCutsNothingSilentlyMeetsContrastAndKeepsOneHeightAndOneMiddle`
   renders Home with an empty list and with five projects (unfinished, failed, missing, a 120-character path, a long target name) at
   1280x800 and 2000x1100 (DPI 1), 1280x800 at DPI 1.5 and a narrow 700, in Light, Dark and Night, and asserts that every cut text
   carries its whole text on hover, that words and marks meet 4.5:1 (Night 3.0) on the fill they are drawn on, a hovered card
