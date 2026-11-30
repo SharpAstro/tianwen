@@ -231,7 +231,11 @@ jobs:
           TIANWEN_WEB_SMOKE=1 TIANWEN_WEB_BASEURL=http://127.0.0.1:8650/tianwen/ \
             dotnet test src/TianWen.UI.Web.E2E/TianWen.UI.Web.E2E.csproj -c Release -p:UseLocalSiblings=false --no-build \
               --filter "FullyQualifiedName~DeployedAtlasSmokeTests|FullyQualifiedName~RuntimeDeathIsSaidTests" --output Detailed \
-              --minimum-expected-tests 4
+              --minimum-expected-tests 4 2>&1 | tee smoke-tests.log
+          # --minimum-expected-tests counts a SKIPPED test as run (measured: 4 passed it with both smoke cases skipped), so it
+          # guards against a filter that matches nothing, not against TIANWEN_WEB_SMOKE failing to reach the test host. A
+          # skipped smoke case checked nothing, and the gate is only green when none was skipped.
+          grep -q -E '^\s*skipped: 0\s*$' smoke-tests.log || { echo "::error title=smoke::a smoke test was skipped, so the site was not checked"; exit 1; }
 
       # The public roadmap (/tianwen/roadmap.html): a view of the plans and milestones, regenerated on every deploy,
       # so it is never edited by hand and never drifts. A failure here warns and ships the app without a fresh page:
