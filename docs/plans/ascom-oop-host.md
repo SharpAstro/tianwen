@@ -65,7 +65,7 @@ the name is a launch argument, and the server pipe exists before the child start
 and no TOCTOU. `JsonRpcServer` is transport-agnostic (`ServeAsync(IUtf8TextBasedConnection, ct)`); the
 helper serves over a `NamedPipeConnection`, and PHD2 keeps its own TCP `JsonRpcOverTcpConnection` (it is
 a real network client). Lifetime: when the parent exits the pipe breaks and the helper's serve loop ends
-(the job object is the hard backstop).
+(the helper is started under Node.Lib's `ContainedProcess` with `DiesWithParent`, a Windows job with kill-on-close per helper, as the hard backstop; #2580).
 
 ### STA affinity
 
@@ -104,7 +104,7 @@ Tracked by #830.
 | P1 | Extract the JSON-RPC client buried in the PHD2 driver into a shared `JsonRpcClient` (spine for both PHD2 and the host); refactor `OpenPHD2GuiderDriver` onto it | **DONE** (`d1471d58`; unit + live-PHD2 smoke tests) |
 | P2 | `JsonRpcServer` + server-side `JsonRpcOverTcpConnection`; loopback round-trip test | **DONE** (`8ffe2254`) |
 | P3 | `tianwen-ascomhost` exe = `JsonRpcServer` + `AscomComHost` handler over `DispatchObject`; port handshake; STA thread; E2E test (spawn exe → handshake → drive real COM); AOT-publish + verify `CETCompat=false` in the PE header | **DONE** (this commit; E2E test green against `Scripting.Dictionary`; PE header confirmed CET-off) |
-| P4 | Parent side: `IDispatchTransport` seam (in-proc `DispatchObject` / out-of-proc `RemoteDispatchTransport`); `mscoree` registry detection (`AscomComServerClassifier`); helper process lifecycle (`AscomHostProcess` spawn + connect + `AscomHostJob` kill-on-close); wire so the 8 `AscomXxxDriver` classes stay unchanged | **DONE** |
+| P4 | Parent side: `IDispatchTransport` seam (in-proc `DispatchObject` / out-of-proc `RemoteDispatchTransport`); `mscoree` registry detection (`AscomComServerClassifier`); helper process lifecycle (`AscomHostProcess` spawn + connect + `ContainedProcess` with `DiesWithParent`, #2580); wire so the 8 `AscomXxxDriver` classes stay unchanged | **DONE** |
 | P4.5 | Replace loopback TCP with a per-user **named pipe**: transport-agnostic `JsonRpcServer.ServeAsync(IUtf8TextBasedConnection)`, `NamedPipeConnection`, parent-owns-server + GUID-name launch arg (drops the stdout `PORT` handshake). AOT-publish re-verified. | **DONE** (this commit) |
 | P5 | Prove cover-first on the **real Gemini FlatPanel Lite** through the helper (the actual 0xC0000409 driver); generalize to the mount (adds sub-dispatch handles, telescope `AxisRates`/`Item`, currently `NotSupported` on the remote transport); confirm win-arm64 publish + ship the helper beside the app | **PARTIAL**, real-driver survival proven (below); panel illumination (needs hardware) + mount sub-dispatch + win-arm64/packaging pending |
 
