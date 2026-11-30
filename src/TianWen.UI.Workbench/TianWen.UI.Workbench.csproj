@@ -44,6 +44,14 @@
 
   <Import Project="..\VCRuntimeRedist.targets" />
 
+  <!-- The CLI, which has the hidden worker verb (tianwen workbench step) each step runs in, so the app stays responsive while a step
+       uses the machine. It is started from this program's OWN directory, never from PATH or the solution
+       (docs/architecture/workbench-operations.md, "Where a step runs"). -->
+  <ItemGroup>
+    <ExeBesideThis Include="..\TianWen.Cli\TianWen.Cli.csproj" />
+  </ItemGroup>
+  <Import Project="..\ExeBeside.targets" />
+
   <!-- LINKED, not copied, as in tianwen-fits: one copy of each face in the repo (an LFS object), and the same text on every host.
        (No double hyphen anywhere in a comment here: XML forbids it.) -->
   <ItemGroup>

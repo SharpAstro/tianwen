@@ -162,6 +162,9 @@ public sealed class WorkbenchJobs(
     /// <summary>The clock the run's elapsed time and a phase's rate are read from; a test hands in a fake.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
+    /// <summary>Where each run's steps run (<see cref="WorkbenchExecutionChoice.Choose"/>, decided once at the app's start): in this process by default.</summary>
+    public StepExecutionSetting Execution { get; set; } = StepExecutionSetting.InProcess;
+
     /// <summary>What the job strip shows now.</summary>
     public WorkbenchJobState State => Volatile.Read(ref _state);
 
@@ -207,6 +210,7 @@ public sealed class WorkbenchJobs(
                 {
                     Image = image,
                     Through = through,
+                    Execution = Execution,
                     Say = line => Update(s => Append(s, StepLogLevel.Normal, line)),
                     Progress = new Sink(Progressed),
                 }, ct);

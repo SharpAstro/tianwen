@@ -82,6 +82,33 @@ public sealed class WorkbenchWorkerModeTests : IDisposable
         => [.. Directory.EnumerateFiles(Path.Combine(folder, StepStore.FolderName), "*.fits").Select(static file => Path.GetFileName(file)).Order(StringComparer.Ordinal)];
 
     [Fact]
+    public void TheAppPicksTheWorkerWhereTheProgramIsBesideItAndStatesAFractionOfTheRam()
+    {
+        var program = Path.Combine("app", WorkbenchExecutionChoice.ProgramFileName);
+        var decision = WorkbenchExecutionChoice.Choose("app", 16L << 30, canStartProcesses: true, path => path == program);
+
+        decision.Setting.Mode.ShouldBe(StepExecutionMode.Worker);
+        decision.Setting.ProgramPath.ShouldBe(program);
+        decision.Setting.MemoryBudgetBytes.ShouldBe(8L << 30);
+    }
+
+    [Fact]
+    public void TheAppRunsInProcessAndSaysWhyWhereTheProgramIsMissingOrTheHostCannotStartOne()
+    {
+        var missing = WorkbenchExecutionChoice.Choose("app", 16L << 30, canStartProcesses: true, static _ => false);
+        missing.Setting.Mode.ShouldBe(StepExecutionMode.InProcess);
+        missing.Note.ShouldContain(WorkbenchExecutionChoice.ProgramFileName);
+
+        var web = WorkbenchExecutionChoice.Choose("app", 16L << 30, canStartProcesses: false, static _ => true);
+        web.Setting.Mode.ShouldBe(StepExecutionMode.InProcess);
+        web.Note.ShouldContain("cannot start");
+    }
+
+    [Fact]
+    public void ATinyMachineStillGetsAWorkableBudget()
+        => WorkbenchExecutionChoice.BudgetFor(1L << 20).ShouldBe(1L << 28);
+
+    [Fact]
     public void InProcessIsTheDefault()
         => new WorkbenchRunOptions().Execution.Mode.ShouldBe(StepExecutionMode.InProcess);
 
