@@ -20,6 +20,8 @@ public class DeviceInfoIsNeverAssignedTests
         @"(?<![\w.])_deviceInfo\s*([-+*/%&|^?]|<<|>>)?=(?![=>])|[(,]\s*_deviceInfo\s*[,)]\s*=(?![=>])",
         RegexOptions.None);
 
+    private static readonly Regex CommentLine = new(@"^[ \t]*//[^\r\n]*", RegexOptions.Multiline);
+
     [Fact]
     [Trait("Category", "Invariant")]
     public void NoDriverAssignsDeviceInfoInPlace()
@@ -40,7 +42,8 @@ public class DeviceInfoIsNeverAssignedTests
             .Where(f => !f.Contains($"{sep}bin{sep}", StringComparison.Ordinal) && !f.Contains($"{sep}obj{sep}", StringComparison.Ordinal))
             .SelectMany(f =>
             {
-                var text = File.ReadAllText(f);
+                // Comment lines (the doc that names the forbidden write) are blanked, so line numbers stay.
+                var text = CommentLine.Replace(File.ReadAllText(f), string.Empty);
                 return Assignment.Matches(text).Select(m => $"{Path.GetRelativePath(lib, f)}:{text.AsSpan(0, m.Index).Count('\n') + 1}");
             })
             .Order(StringComparer.Ordinal)
