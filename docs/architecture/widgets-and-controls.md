@@ -511,7 +511,7 @@ window has), never by excluding it. A finding that is DIR.Lib's gets an issue th
 follow-up` on DIR.Lib) and is excluded by the issue's name in the test, so the exclusion goes when the issue does. The
 narrowest such exclusion is a floor: `NarrowestHeld` starts a scenario at the tab width, in design units, where the control
 fits (DIR.Lib's `ConfirmChoices` and `ConfirmStrip` have no form for a room narrower than their buttons, so the cooled
-camera's choices and Remove's question start at 850 and 450). `PanelTallerThanTheShortestMap` lets one region through for
+camera's choices and Remove's question start at 850 and 450; tracked as SharpAstro/DIR.Lib#345, and an entry goes when that package is pinned). `PanelTallerThanTheShortestMap` lets one region through for
 one scenario: the Sun's info panel is 2 units taller than the shortest map at 1.5, where `SkyMapTab`'s clamp keeps the
 object's name and gives up the panel's bottom, so its backdrop region lies over the map's bottom bar.
 

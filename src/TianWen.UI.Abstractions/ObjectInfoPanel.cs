@@ -248,7 +248,7 @@ namespace TianWen.UI.Abstractions
         /// <param name="Close">Dismiss the panel.</param>
         /// <param name="Goto">Slew a mount to the object.</param>
         /// <param name="GotoAsk">
-        /// Set where the object is the Sun: Goto then opens a hazard question in its own place ("Goto the unfiltered Sun?",
+        /// Set where the object is the Sun: Goto then opens a hazard question in its own place ("Unfiltered Sun?",
         /// <see cref="Layout.Consequence.Hazard"/>) and <paramref name="Goto"/> runs only from the confirming button.
         /// Null for every other object, whose Goto runs at once.
         /// </param>
@@ -906,7 +906,7 @@ namespace TianWen.UI.Abstractions
                     var strip = Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
                         open => Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, null, null, open, GuiTheme.Theme,
                             doneLabel: "Arrived", width: 90f, hit: gotoHit),
-                        "Goto the unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard,
+                        "Unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard,
                         width: ask.IsAsking ? AskingStripWidth : null);
                     if (ask.IsAsking)
                     {

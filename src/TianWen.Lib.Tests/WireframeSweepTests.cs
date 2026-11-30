@@ -473,8 +473,8 @@ public class WireframeSweepTests
     // The tab width, in design units, from which a scenario is swept, where narrower is a known limit and not this layout.
     // DIR.Lib's ConfirmChoices and ConfirmStrip give their question only what their buttons leave, and have no form for a room
     // narrower than the buttons themselves: the cooled camera's three choices (about 300 units) in the device list at its
-    // 220-unit floor, and Remove's question in the profile panel at its 200-unit floor. Recorded as a DIR.Lib follow-up of
-    // flight TIA2588 (a narrow form for both strips); remove an entry when the package that carries it is pinned.
+    // 220-unit floor, and Remove's question in the profile panel at its 200-unit floor. Tracked as SharpAstro/DIR.Lib#345
+    // (a narrow form for both strips); remove an entry when the package that carries it is pinned.
     private static readonly Dictionary<string, float> NarrowestHeld = new(StringComparer.Ordinal)
     {
         ["equipment, an unsafe off asks"] = 850f,

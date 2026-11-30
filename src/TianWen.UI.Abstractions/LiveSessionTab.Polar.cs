@@ -160,12 +160,6 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// Setup-phase panel as ONE arranged tree: header + source toggle + five numeric config rows +
-        /// an On-done cycle + Save-frames / Incremental toggles stack from the top (the Dock fill), and
-        /// Cancel / Start pin to the bottom (Dock.Bottom). No internal cursor -- the only constructed rect
-        /// is the panel rect. Start posts StartPolarAlignmentSignal with a snapshot of PolarSetupConfig.
-        /// </summary>
-        /// <summary>
         /// The setup panel's rows scroll where the panel is shorter than they are (a short window at 1.5): in a plain stack
         /// they ran under the docked Cancel and Start. Its viewport is the rect the engine last arranged the rows to.
         /// </summary>
@@ -176,6 +170,12 @@ namespace TianWen.UI.Abstractions
         private static bool PolarSetupOnScreen(LiveSessionState state)
             => state.Mode == LiveSessionMode.PolarAlign && state.PolarPhase == PolarAlignmentPhase.Idle && state.PolarAlignmentCts is null;
 
+        /// <summary>
+        /// Setup-phase panel as ONE arranged tree: header + source toggle + five numeric config rows +
+        /// an On-done cycle + Save-frames / Incremental toggles stack from the top (the Dock fill), and
+        /// Cancel / Start pin to the bottom (Dock.Bottom). No internal cursor -- the only constructed rect
+        /// is the panel rect. Start posts StartPolarAlignmentSignal with a snapshot of PolarSetupConfig.
+        /// </summary>
         private void RenderPolarSetupPanel(LiveSessionState state, RectF32 rect)
         {
             var (canStart, _) = EvaluatePolarPreconditions(state);
