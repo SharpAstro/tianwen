@@ -308,6 +308,41 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         state.CallsInside.ShouldBe(0);
     }
 
+    /// <summary>
+    /// A disconnect that starts while the segment is still setting its controls marks the driver not connected before it
+    /// closes anything, so the gate is still open when the segment checks: the <c>!Connected</c> half of the setup check
+    /// must end the segment before any window is set or the body's stream starts (#2574, review note R5.1).
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ADisconnectDuringSetupEndsTheSegmentBeforeAnyWindowIsSet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        time.ExternalTimePump = true;
+
+        Task? disconnect = null;
+        state.OnSetControl = control =>
+        {
+            if (control is CMOSControlType.Exposure && disconnect is null)
+            {
+                // On the segment's thread, inside its count: the disconnect marks the driver first, then waits for the stream.
+                disconnect = camera.DisconnectAsync(ct).AsTask();
+            }
+        };
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        var first = frames.MoveNextAsync().AsTask();
+        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        disconnect.ShouldNotBeNull("the hook ran during the segment's setup");
+        await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), cancellationToken: ct);
+
+        camera.Connected.ShouldBeFalse();
+        state.VideoStarts.ShouldBe(0, "no window was set and no body stream started once the driver stopped reading as connected");
+        state.ClosedOrResetUnderACall.ShouldBe(0);
+        state.CallsOnAStaleHandle.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
     /// <summary>Reads a stream to its end, taking the frames still buffered, and returns what ended it: a stream that ends with no reason fails the test.</summary>
     private static async Task<Exception> ReaderEndsAsync(IAsyncEnumerator<Image> frames)
     {
