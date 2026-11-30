@@ -66,14 +66,14 @@ public sealed class WorkbenchCliRecordingTests(ITestOutputHelper output) : IDisp
         var frames = Capture();
         var (verb, external, said) = Verb();
 
-        (await verb.Parse(["apply", frames, BuiltInWorkflows.Empty.Id]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
+        (await verb.Parse(["apply", frames, BuiltInWorkflows.Empty]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
         var applied = (await WorkbenchRecentProjects.LoadAsync(external, ct)).ShouldHaveSingleItem();
-        applied.Workflow.ShouldBe(BuiltInWorkflows.Empty.Id);
+        applied.Workflow.ShouldBe(BuiltInWorkflows.Empty);
 
         var workdir = WorkbenchProjects.WorkdirOf(frames);
         await verb.Parse(["run", workdir]).InvokeAsync(cancellationToken: ct);
         var afterRun = (await WorkbenchRecentProjects.LoadAsync(external, ct)).ShouldHaveSingleItem();
-        afterRun.Workflow.ShouldBe(BuiltInWorkflows.Empty.Id, "a run keeps the workflow the project holds");
+        afterRun.Workflow.ShouldBe(BuiltInWorkflows.Empty, "a run keeps the workflow the project holds");
     }
 
     [Fact(Timeout = 60_000)]
