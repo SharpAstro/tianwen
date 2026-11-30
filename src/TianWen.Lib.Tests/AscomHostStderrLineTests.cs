@@ -58,8 +58,7 @@ public class AscomHostStderrLineTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsOnly);
         const string text = "Gerät nicht gefunden: カメラ 🔭";
-        using var stream = new MemoryStream(new UTF8Encoding(false).GetBytes(text + "
-"));
+        using var stream = new MemoryStream(new UTF8Encoding(false).GetBytes(text + "\n"));
         using var reader = AscomHostProcess.OpenStderrReader(stream);
 
         reader.ReadLine().ShouldBe(text);
