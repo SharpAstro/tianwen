@@ -115,6 +115,133 @@ public class DALCameraRecoveryPublicationTests(ITestOutputHelper output)
         AssertPublishedWhole(camera, held, targetOpen: 2);
     }
 
+    private static readonly SettingsRead Configured = new(2, 2, 40, 30, 5, 3, BitDepth.Int8, true);
+
+    /// <summary>Bin 2, a sub-frame, 8 bit and the fast readout: none of it the power-on default of the full frame at bin 1.</summary>
+    private static async Task ConfigureAsync(TestDalCameraDriver camera, CancellationToken ct)
+    {
+        camera.BinX = 2;
+        camera.BinY = 2;
+        camera.NumX = 40;
+        camera.NumY = 30;
+        camera.StartX = 5;
+        camera.StartY = 3;
+        await camera.SetBitDepthAsync(BitDepth.Int8, ct);
+        await camera.SetFastReadoutAsync(true, ct);
+        (await SettingsRead.OfAsync(camera, ct)).ShouldBe(Configured);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AStreamReopenKeepsTheCamerasSettingsReadableAtEveryPoint()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true, hasHighSpeed: true,
+            formats: [PixelDataFormat.RAW8, PixelDataFormat.RAW16]);
+        await ConfigureAsync(camera, ct);
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await NextAsync(frames)).Release();
+        var held = camera.PublishedDeviceInfoCell;
+        using var pauses = new RecoveryPauses(camera, state, targetOpen: 2, ct) { ExpectedSettings = Configured };
+        state.Stall(FakeCmosState.Cure.Reopen);
+
+        var recovery = Task.Run(async () =>
+        {
+            while (camera.VideoRecoveries < 1)
+            {
+                (await NextAsync(frames)).Release();
+            }
+        }, ct);
+
+        await pauses.CheckEveryPointAsync(held);
+        await recovery;
+
+        (await SettingsRead.OfAsync(camera, ct)).ShouldBe(Configured);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AStreamResetKeepsTheCamerasSettingsReadableAtEveryPoint()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canReset: true, canStream: true, hasHighSpeed: true,
+            formats: [PixelDataFormat.RAW8, PixelDataFormat.RAW16]);
+        await ConfigureAsync(camera, ct);
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await NextAsync(frames)).Release();
+        var held = camera.PublishedDeviceInfoCell;
+        using var pauses = new RecoveryPauses(camera, state, targetOpen: 3, ct) { ExpectedSettings = Configured };
+        state.Stall(FakeCmosState.Cure.Reset);
+
+        var recovery = Task.Run(async () =>
+        {
+            while (camera.VideoRecoveries < 1)
+            {
+                (await NextAsync(frames)).Release();
+            }
+        }, ct);
+
+        await pauses.CheckEveryPointAsync(held);
+        await recovery;
+
+        (await SettingsRead.OfAsync(camera, ct)).ShouldBe(Configured);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task TheLostExposureResetKeepsTheCamerasSettingsReadableAtEveryPoint()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canReset: true, hasHighSpeed: true,
+            formats: [PixelDataFormat.RAW8, PixelDataFormat.RAW16]);
+        await ConfigureAsync(camera, ct);
+        await LoseTwoExposuresAsync(camera, state, time, ct);
+
+        var held = camera.PublishedDeviceInfoCell;
+        using var pauses = new RecoveryPauses(camera, state, targetOpen: 2, ct) { ExpectedSettings = Configured };
+        var start = Task.Run(async () => await camera.StartExposureAsync(Exposure, cancellationToken: ct), ct);
+
+        await pauses.CheckEveryPointAsync(held);
+        await start;
+
+        (await SettingsRead.OfAsync(camera, ct)).ShouldBe(Configured);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ASetterThatLandsDuringTheLostExposureResetIsKept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canReset: true, hasHighSpeed: true,
+            formats: [PixelDataFormat.RAW8, PixelDataFormat.RAW16]);
+        await ConfigureAsync(camera, ct);
+        await LoseTwoExposuresAsync(camera, state, time, ct);
+
+        var held = camera.PublishedDeviceInfoCell;
+        using var pauses = new RecoveryPauses(camera, state, targetOpen: 2, ct)
+        {
+            ExpectedSettings = Configured,
+            AtSettingsGoBack = () => Task.Run(() => { camera.NumX = 36; }, ct),
+        };
+        var start = Task.Run(async () => await camera.StartExposureAsync(Exposure, cancellationToken: ct), ct);
+
+        await pauses.CheckEveryPointAsync(held);
+        await start;
+
+        camera.NumX.ShouldBe(36, "a NumX set during the recovery is kept, not overwritten by the copy read before the close");
+        (await SettingsRead.OfAsync(camera, ct)).ShouldBe(Configured with { NumX = 36 });
+    }
+
+    private static async Task LoseTwoExposuresAsync(TestDalCameraDriver camera, FakeCmosState state, FakeTimeProviderWrapper time, CancellationToken ct)
+    {
+        state.LoseNext = 2;
+        for (var lost = 0; lost < 2; lost++)
+        {
+            await camera.StartExposureAsync(Exposure, cancellationToken: ct);
+            time.Advance(Exposure + TestDalCameraDriver.Grace(Exposure) + TimeSpan.FromSeconds(1));
+            (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle);
+        }
+        state.ResetCount.ShouldBe(0, "the reset waits for the next exposure");
+    }
+
     /// <summary>After the recovery: the new open is published whole, in a new cell, and the cell held from before still reads the first open whole.</summary>
     private static void AssertPublishedWhole(TestDalCameraDriver camera, HeldCell held, int targetOpen)
     {
@@ -131,6 +258,14 @@ public class DALCameraRecoveryPublicationTests(ITestOutputHelper output)
         (await frames.MoveNextAsync()).ShouldBeTrue("the stream goes on until it is stopped");
         return frames.Current;
     }
+}
+
+/// <summary>What a reader sees of the camera's settings through the public surface.</summary>
+internal readonly record struct SettingsRead(int BinX, int BinY, int NumX, int NumY, int StartX, int StartY, BitDepth? BitDepth, bool FastReadout)
+{
+    public static async Task<SettingsRead> OfAsync(TestDalCameraDriver camera, CancellationToken ct)
+        => new(camera.BinX, camera.BinY, camera.NumX, camera.NumY, camera.StartX, camera.StartY,
+            await camera.GetBitDepthAsync(ct), await camera.GetFastReadoutAsync(ct));
 }
 
 /// <summary>
@@ -165,6 +300,12 @@ internal sealed class RecoveryPauses : IDisposable
             _reached.Set();
         }
     }
+
+    /// <summary>When set, a reader on another thread also reads the settings at each point and gets exactly these (#1598).</summary>
+    public SettingsRead? ExpectedSettings { get; init; }
+
+    /// <summary>Run from another thread while the recovery is held as the settings go back, before it is let go.</summary>
+    public Func<Task>? AtSettingsGoBack { get; init; }
 
     private readonly TestDalCameraDriver _camera;
     private readonly int _targetOpen;
@@ -233,6 +374,15 @@ internal sealed class RecoveryPauses : IDisposable
         seen.Held.IsWhole.ShouldBeTrue("the cell held from before the recovery stayed one whole open");
         seen.Held.OpenNumber.ShouldBe(1, "the cell held from before the recovery is still the first open");
         seen.PublishedIsHeld.ShouldBe(publishedIsHeld, why);
+        if (ExpectedSettings is { } expected)
+        {
+            var settings = await Task.Run(async () => await SettingsRead.OfAsync(_camera, CancellationToken.None));
+            settings.ShouldBe(expected, $"{why}: the settings read were not the camera's own");
+        }
+        if (ReferenceEquals(point, _settingsGoBack) && AtSettingsGoBack is { } during)
+        {
+            await during();
+        }
         point.Go();
     }
 

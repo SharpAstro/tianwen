@@ -560,6 +560,14 @@ publish instead. A method that needs several reads to agree takes `ref var info 
 `DALCameraRecoveryPublicationTests` (a stream reopen, a stream reset and the lost-exposure reset, read from another thread at
 each point inside the recovery).
 
+The DAL camera's settings are published the same way (#1598): `_settingsHolder` is a reference to a private immutable holder of
+`CameraSettings`, read through one `Settings` accessor (`Volatile.Read`; a method that reads more than one field takes one
+snapshot first) and replaced by a compare-and-swap in the setters (`UpdateSettings`, the new holder built before the exchange,
+no lock) or by one publish on a connect or a readout-mode change. `ReadSensorGeometry` returns the full-frame bin-1 settings
+instead of publishing them, and a recovery (`InitCamera(publishSettings: false)`) never publishes them, so a reader during a
+reopen or a reset sees the settings the camera had, never the power-on defaults, and a setter that lands during the recovery is
+kept (`HighSpeedMode` is restored from the settings published at that point). Pinned by `DALCameraRecoveryPublicationTests`.
+
 ### A camera's readout mode decides its geometry
 
 Some bodies read out in more than one mode, by the vendor's own names (`ICameraDriver.ReadoutModes`; TianWen.DAL 4.1's

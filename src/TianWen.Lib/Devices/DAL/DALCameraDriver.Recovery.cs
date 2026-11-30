@@ -162,7 +162,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
         var backOnTheBus = true;
         try
         {
-            var (settings, restore) = SettingsToRestore();
+            var restore = SettingsToRestore();
             Logger.LogWarning("Resetting camera {Name} {Why}, as a replug would.", Name, why);
             var resetResult = _deviceInfo.ResetDevice();
             if (resetResult is not CMOSErrorCode.Success)
@@ -172,7 +172,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
             }
 
             backOnTheBus = false;
-            await FindAgainAndRestoreAsync(settings, restore, "its reset", cancellationToken);
+            await FindAgainAndRestoreAsync(restore, "its reset", cancellationToken);
             backOnTheBus = true;
             return true;
         }
@@ -202,14 +202,14 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
         var backOnTheBus = false;
         try
         {
-            var (settings, restore) = SettingsToRestore();
+            var restore = SettingsToRestore();
             Logger.LogWarning("Closing camera {Name} and opening it again {Why}.", Name, why);
             if (!_deviceInfo.Close())
             {
                 Logger.LogWarning("Camera {Name} did not close cleanly; opening it again all the same.", Name);
             }
 
-            await FindAgainAndRestoreAsync(settings, restore, "being closed", cancellationToken);
+            await FindAgainAndRestoreAsync(restore, "being closed", cancellationToken);
             backOnTheBus = true;
         }
         finally
@@ -220,7 +220,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
     }
 
     /// <summary>What a reset or a reopen puts back afterwards, read from the camera as it is now.</summary>
-    private (CameraSettings Settings, List<(CMOSControlType Control, int Value)> Controls) SettingsToRestore()
+    private List<(CMOSControlType Control, int Value)> SettingsToRestore()
     {
         var restore = new List<(CMOSControlType Control, int Value)>();
         foreach (var control in RestoredAfterReset)
@@ -230,17 +230,17 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
                 restore.Add((control, value));
             }
         }
-        return (_cameraSettings, restore);
+        return restore;
     }
 
     /// <summary>
     /// Finds the camera again after <paramref name="after"/> (a reset or a close), waiting up to
-    /// <see cref="ResetReappearTimeout"/> for it to come back on the bus, and restores <paramref name="settings"/> and
+    /// <see cref="ResetReappearTimeout"/> for it to come back on the bus, and restores the controls in
     /// <paramref name="restore"/>, after the vendor's own SDK step has run on the handle found. A camera that does not come back,
     /// or whose SDK refuses to initialise the handle found (left open for the disconnect to close), leaves the driver in
     /// <see cref="CameraState.Error"/> and throws.
     /// </summary>
-    private async ValueTask FindAgainAndRestoreAsync(CameraSettings settings, List<(CMOSControlType Control, int Value)> restore, string after,
+    private async ValueTask FindAgainAndRestoreAsync(List<(CMOSControlType Control, int Value)> restore, string after,
         CancellationToken cancellationToken)
     {
         var waitedSince = TimeProvider.GetTimestamp();
@@ -275,9 +275,10 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
             throw OperationalException(CMOSErrorCode.InvalidSequence, $"Camera came back after {after} but its SDK refused to initialise it");
         }
 
-        InitCamera();
-        _cameraSettings = settings;
-        _ = _deviceInfo.SetControlValue(CMOSControlType.HighSpeedMode, settings.FastReadout ? 1 : 0);
+        // The published settings are the camera's own and stay so: the geometry is read again without publishing the power-on
+        // frame, and a setter that landed during the recovery is kept (#1598).
+        InitCamera(publishSettings: false);
+        _ = _deviceInfo.SetControlValue(CMOSControlType.HighSpeedMode, Settings.FastReadout ? 1 : 0);
         foreach (var (control, value) in restore)
         {
             if (_deviceInfo.SetControlValue(control, value) is not CMOSErrorCode.Success and var error)
