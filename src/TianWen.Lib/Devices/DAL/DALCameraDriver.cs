@@ -55,7 +55,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
     private void PublishSettings(CameraSettings settings) => Volatile.Write(ref _settingsHolder, new SettingsHolder(settings));
 
-    private CameraSettings _exposureSettings;
+    /// <summary>The settings the running exposure was started with, one whole holder swapped by reference like <see cref="_settingsHolder"/> (#1598).</summary>
+    private SettingsHolder _exposureHolder = new(default);
+    private CameraSettings ExposureSettings => Volatile.Read(ref _exposureHolder).Value;
     private ExposureData? _exposureData;
 
     /// <summary>
@@ -444,8 +446,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             throw OperationalException(CMOSErrorCode.GeneralError, $"The camera refused readout mode {value}");
         }
 
-        var current = Settings;
-        PublishSettings(ReadSensorGeometry(current.BitDepth, current.FastReadout));
+        // By compare-and-swap, so a bit depth or fast readout set while the geometry is read is kept (#1598).
+        UpdateSettings(s => ReadSensorGeometry(s.BitDepth, s.FastReadout));
         return ValueTask.CompletedTask;
     }
 
@@ -531,7 +533,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 case IMAGE_STATE_READY_TO_DOWNLOAD:
                     _camState = CameraState.Download;
 
-                    return DownloadImage(_exposureSettings);
+                    return DownloadImage(ExposureSettings);
             }
 
             return _camImageArray;
@@ -1213,7 +1215,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     /// </remarks>
     private Geometry.PixelRect? SectionForStoredFrame(Geometry.PixelRect? sensorArea)
     {
-        var settings = _exposureSettings;
+        var settings = ExposureSettings;
         return sensorArea is { } area
             && BinX is 1 && BinY is 1
             && settings.StartX is 0 && settings.StartY is 0
@@ -1344,7 +1346,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             _deviceInfo.GetControlValue(CMOSControlType.BlackLevel, out var currentOffset, out _);
             _exposureData = new ExposureData(startTime, duration, null, frameType, currentGain, currentOffset);
             // ensure that on image readout we use the settings that the image was exposed with
-            _exposureSettings = settingsSnapshot;
+            Volatile.Write(ref _exposureHolder, new SettingsHolder(settingsSnapshot));
             Interlocked.Exchange(ref _camImageReady, IMAGE_STATE_NO_IMG);
 
             return startTime;
