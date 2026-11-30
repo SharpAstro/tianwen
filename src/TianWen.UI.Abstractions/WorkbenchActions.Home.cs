@@ -83,9 +83,13 @@ public sealed partial class WorkbenchActions
             }
         }, own.Token, logger, "Read the recent workbench projects", onError: _ => state.NeedsRedraw = true, onFinally: () =>
         {
-            // The visit's linked source is released once its load has ended (cancelled or not); the closures above only read
+            // The visit's linked source is released once its load has ended, by whichever of this and CancelHomeLoad takes it off
+            // the field first (so it is disposed once, and never cancelled after); the closures above only read
             // IsCancellationRequested, which stays valid after Dispose.
-            own.Dispose();
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _homeLoad, null, own), own))
+            {
+                own.Dispose();
+            }
             state.NeedsRedraw = true;
         });
     }
@@ -95,8 +99,11 @@ public sealed partial class WorkbenchActions
     // Cancels the load of the visit that is over (or about to be replaced).
     private void CancelHomeLoad()
     {
-        _homeLoad?.Cancel();
-        _homeLoad = null;
+        if (Interlocked.Exchange(ref _homeLoad, null) is { } ended)
+        {
+            ended.Cancel();
+            ended.Dispose();
+        }
     }
 
     private static bool SameFolder(string a, string b)
