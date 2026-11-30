@@ -55,7 +55,10 @@ namespace TianWen.Lib.Devices.DAL;
 /// while a stream runs. The window a stream set is put back by the single-frame path's own check, which compares the
 /// body's window with its settings before every exposure.</para>
 /// <para><b>A disconnect stops the stream first</b>, and waits for its flow to leave the SDK: closing the body under a
-/// frame call is the one thing a stream must never see.</para>
+/// frame call is the one thing a stream must never see. Any other close or reset ends the stream through the SDK gate
+/// (#2574): each segment is counted in the gate for its whole life and ends itself within one frame wait once a closer has
+/// shut it, so the closer's drain waits for the segment and closes under nothing. A stream ended that way fails with a plain
+/// reason and climbs no recovery rung.</para>
 /// <para><b>A stream's depth, readout mode and USB bandwidth are its own.</b> It reads out in the depth it was asked for
 /// (<see cref="VideoCaptureOptions.BitDepth"/>, else the camera's), with the high-speed readout on unless asked otherwise,
 /// and takes the body's whole USB bandwidth while it runs, giving back what it found when it ends. The raw SDK measured
@@ -204,6 +207,15 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
         get
         {
             if (!Connected)
+            {
+                return Devices.RoiConstraints.ForSensor(CameraXSize, CameraYSize);
+            }
+
+            // Polled from outside the stream (a live reframe, the hub's readings), so a reset or close from another flow
+            // could otherwise close the handle under it (#2574). Inside a segment the count nests; a refusal there only
+            // answers the fallback until the loop sees the shut gate.
+            using var sdk = EnterSdk();
+            if (!sdk.Entered)
             {
                 return Devices.RoiConstraints.ForSensor(CameraXSize, CameraYSize);
             }
@@ -482,6 +494,12 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
         /// <summary>Whether the body said it was gone from the bus, which ends the stream whatever else.</summary>
         public bool Removed { get; set; }
 
+        /// <summary>
+        /// Whether a closer shut the SDK gate under it (a disconnect, or another flow's reset): the segment ended itself, or was
+        /// refused entry, and the stream ends with it, climbing no rung (#2574). Distinct from a stall, a removal and a stop.
+        /// </summary>
+        public bool ClosedFromOutside { get; set; }
+
         public long Frames { get; set; }
     }
 
@@ -512,12 +530,19 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                 {
                     await RunVideoSegmentAsync(stream, segment, frames, started, stop).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ladder is not null && segment.Frames == 0 && !segment.Removed)
+                catch (Exception ex) when (ladder is not null && segment.Frames == 0 && !segment.Removed && !segment.ClosedFromOutside)
                 {
                     // A rung that could not even start the stream again (a window or control the reopened body refused)
                     // failed as surely as one that started it and saw no frame.
                     Logger.LogWarning(ex, "{Camera}'s stream did not start again after a {Rung}", Name, rung);
                     segment.Stall = new VideoStall(CMOSErrorCode.GeneralError, ladder.LastFrameTimestamp, ladder.LastFrameAt, Healthy: false);
+                }
+
+                if (segment.ClosedFromOutside)
+                {
+                    // Not a stall: something other than the stream closed or reset the camera. A rung here would open again a
+                    // camera that a disconnect or another flow's reset just closed.
+                    throw OperationalException(CMOSErrorCode.GeneralError, $"{Name} was closed or reset by something other than its video stream, so the stream ended");
                 }
 
                 if (segment.Stall is not { } stall)
@@ -674,6 +699,15 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
     /// </summary>
     private void RunVideoSegment(VideoStream stream, VideoSegment segment, Channel<Image> frames, TaskCompletionSource started, CancellationToken stop)
     {
+        // One count for the segment's whole life (#2574): a close or reset waits for it, and the scope ends only after the
+        // finally below has stopped the body's stream. The method is synchronous on its own thread, so the ref struct is legal.
+        using var sdk = EnterSdk();
+        if (!sdk.Entered)
+        {
+            segment.ClosedFromOutside = true;
+            return;
+        }
+
         var streaming = false;
         var highSpeed = _deviceInfo.TryGetControlRange(CMOSControlType.HighSpeedMode, out _, out _);
         var lastFrame = segment.Recovering?.LastFrameTimestamp ?? TimeProvider.GetTimestamp();
@@ -704,7 +738,16 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             }
             var gain = CurrentGain();
 
+            // The gated getter answers the sensor's fallback bounds, which are not the SDK's steps, in two cases: a closer shut
+            // the gate during setup, or the driver stopped reading as connected (its older branch). Either way the segment ends
+            // here instead of setting a window from them. Only a shut gate is a close from outside; a disconnect is the
+            // loop's ordinary exit.
             var constraints = RoiConstraints;
+            if (SdkGateShut || !Connected)
+            {
+                segment.ClosedFromOutside = SdkGateShut;
+                return;
+            }
             // The size is read from the settings, here and in the loop, never through NumX / NumY: those throw once
             // the driver is disconnecting, and a disconnect marks it so BEFORE it stops this stream and waits for it
             // (DoDisconnectDeviceAsync), so a read between the two failed the stream instead of letting it stop. The
@@ -726,8 +769,16 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             }
 
             var handOffLimit = HandOffFrames(window);
+            // The gate is read every pass, so the paths that continue (the settle, a Timeout under the silence limit) see a
+            // closer within one frame wait.
             while (!stop.IsCancellationRequested && Connected)
             {
+                if (SdkGateShut)
+                {
+                    segment.ClosedFromOutside = true;
+                    break;
+                }
+
                 if (Interlocked.Exchange(ref _stagedVideoExposureTicks, 0) is > 0 and var ticks)
                 {
                     // The frame in flight may still come at the old exposure: the watch holds the longer until it has.
@@ -835,6 +886,12 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
                 {
                     segment.Removed = true;
                     Check(code, "read a video frame");
+                }
+                if (code is not CMOSErrorCode.Success && SdkGateShut)
+                {
+                    // The closer's abort (or the reset itself) is what ended the read: not a stall of the camera's own.
+                    segment.ClosedFromOutside = true;
+                    return;
                 }
                 if (code is not CMOSErrorCode.Success)
                 {
