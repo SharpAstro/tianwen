@@ -311,38 +311,55 @@ public class EquipmentSwitchTests
     }
 
     /// <summary>
-    /// Two OTAs whose cameras are both connected and cooled: the tab builds one camera section per OTA each frame, and the second's
-    /// build must not end the question the first's Cooler Off opened. The rule is <c>CoolerOffAskIsOver</c>; each section runs it
-    /// before it builds, in profile order, against the node's connected set.
+    /// Two OTAs whose cameras are both connected and cooled, painted through the tab: it builds one camera section per OTA each
+    /// frame, and the second's build must not end the question the first's Cooler Off opened. Once the asking camera is no
+    /// longer connected, the next paint ends the question and clears the pending field the TUI reads.
     /// </summary>
     [Fact]
     public void AnotherConnectedCamerasSectionDoesNotCancelTheCoolerOffQuestion()
     {
-        var first = new Uri("fake://camera/1");
-        var second = new Uri("fake://camera/2");
-        var connected = new[] { first, second };
-        bool IsConnected(Uri uri) => connected.Contains(uri);
-
-        var ask = new Layout.ConfirmState { ListId = "equipment-cooler-off-confirm" };
-        var state = new EquipmentTabState { PendingCoolerOffConfirm = first };
-        ask.Ask();
-
-        // A frame: the first camera's section, then the second's (the question is the first's).
-        foreach (var _ in connected)
+        const int tallHeight = 1600;
+        var first = Camera.DeviceUri;
+        var second = new FakeDevice(DeviceType.Camera, 2).DeviceUri;
+        var connected = new HashSet<Uri> { first, second };
+        var none = NoneDevice.Instance.DeviceUri;
+        static OTAData Ota(string name, Uri camera)
+            => new(name, 1000, Camera: camera, Cover: null, Focuser: null, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null);
+        var app = new GuiAppState
         {
-            if (ask.IsAsking && EquipmentTabState.CoolerOffAskIsOver(state.PendingCoolerOffConfirm, IsConnected)) ask.Cancel();
+            ActiveProfile = new Profile(Guid.NewGuid(), "Two cameras",
+                new ProfileData(Mount: none, Guider: none, OTAs: [Ota("Main", first), Ota("Wide", second)])),
+        };
+
+        using var renderer = new RgbaImageRenderer(Width, tallHeight);
+        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        tab.ReachabilityOverride = uri => connected.Contains(uri)
+            ? EquipmentActions.DeviceReachability.Connected
+            : EquipmentActions.DeviceReachability.Disconnected;
+        foreach (var camera in new[] { first, second })
+        {
+            var buffer = new CameraTelemetryBuffer();
+            buffer.Add(new CameraTelemetrySample(DateTimeOffset.UnixEpoch, -10.2, null, -10, 50, CoolerOn: true, Busy: false));
+            tab.State.CameraTelemetry[camera.DeviceKey] = buffer;
         }
-        ask.IsAsking.ShouldBeTrue("the second camera's section left the first camera's question open");
+        tab.State.ExpandedDeviceSettingsUri = $"CoolerPane:{first.DeviceKey}";
+        void Paint() => tab.Render(app, new RectF32(0, 0, Width, tallHeight));
+        bool Asking() => tab.GetRegisteredRegions().Any(r => r.Result is HitResult.ListItemHit { ListId: "equipment-cooler-off-confirm" });
 
-        // The asking camera goes away: the next frame ends the question, whichever section builds first.
-        connected = [second];
-        if (ask.IsAsking && EquipmentTabState.CoolerOffAskIsOver(state.PendingCoolerOffConfirm, IsConnected)) ask.Cancel();
-        ask.IsAsking.ShouldBeFalse("a camera no longer connected has no question to ask");
+        Paint();
+        var coolerOff = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"CoolerOff_{first.DeviceKey}");
+        UiRouting.RoutePress(tab, coolerOff.X + coolerOff.Width / 2f, coolerOff.Y + coolerOff.Height / 2f);
+        tab.State.PendingCoolerOffConfirm.ShouldBe(first, "the first camera's Cooler Off asks");
 
-        // And with nothing pending at all the question is over.
-        ask.Ask();
-        state.PendingCoolerOffConfirm = null;
-        EquipmentTabState.CoolerOffAskIsOver(state.PendingCoolerOffConfirm, IsConnected).ShouldBeTrue();
+        Paint();
+        Paint();
+        Asking().ShouldBeTrue("the second camera's section, built after the first's every frame, left the question open");
+        tab.State.PendingCoolerOffConfirm.ShouldBe(first);
+
+        connected.Remove(first);
+        Paint();
+        Asking().ShouldBeFalse("a camera no longer connected has no question to ask");
+        tab.State.PendingCoolerOffConfirm.ShouldBeNull("the paint that found the asking camera gone ended the question");
     }
 
     [Fact]

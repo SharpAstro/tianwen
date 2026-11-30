@@ -180,6 +180,18 @@ public class PlanetaryControlPanelTests
             return taken;
         }
 
+        /// <summary>
+        /// Saves the last frame as a PNG in the folder <c>TIANWEN_WIREFRAME_PICTURES</c> names, beside the wireframe sweep's
+        /// pictures, to be looked at; nothing without it.
+        /// </summary>
+        public void SavePicture(string name)
+        {
+            if (Environment.GetEnvironmentVariable("TIANWEN_WIREFRAME_PICTURES") is not { Length: > 0 } folder) return;
+            var path = System.IO.Path.Combine(System.IO.Directory.CreateDirectory(folder).FullName, $"{name}_{_scale:0.0}.png");
+            System.IO.File.WriteAllBytes(path,
+                SharpAstro.Png.PngWriter.Encode(_renderer.Surface.Pixels, (int)_renderer.Surface.Width, (int)_renderer.Surface.Height));
+        }
+
         public void Dispose() => _renderer.Dispose();
     }
 
@@ -567,6 +579,7 @@ public class PlanetaryControlPanelTests
     {
         using var rig = new Rigged(1f, capturing: false);
         rig.Press("RecenterMount");
+        rig.SavePicture("planetary-recenter-segments");
 
         var palette = GuiTheme.Theme.Palette;
         var inks = rig.Host.GetCapturedLayout()

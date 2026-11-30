@@ -16,6 +16,15 @@ namespace TianWen.UI.Abstractions
     partial class EquipmentTab<TSurface>
     {
         /// <summary>
+        /// Whether this computer's node holds the device connected; <see cref="ReachabilityOverride"/> answers instead where a
+        /// test sets it, since a node connection cannot be built in a unit test.
+        /// </summary>
+        private bool IsConnectedOnNode(GuiAppState appState, Uri uri)
+            => ReachabilityOverride?.Invoke(uri) is { } reach
+                ? reach == EquipmentActions.DeviceReachability.Connected
+                : appState.LocalNode?.IsConnected(uri) is true;
+
+        /// <summary>
         /// Builds the camera cooler control + telemetry sparkline as one profile-panel section node,
         /// but only while this computer's node holds the camera connected (else null = no section).
         /// Layout: collapsible header -> readout row -> setpoint input + buttons -> optional confirm
@@ -28,13 +37,13 @@ namespace TianWen.UI.Abstractions
             // The shared question belongs to the camera that asked, never to another connected camera's section: it ends only
             // when nothing is pending any more or the asking camera is no longer connected.
             if (_coolerOffAsk.IsAsking
-                && EquipmentTabState.CoolerOffAskIsOver(State.PendingCoolerOffConfirm, uri => appState.LocalNode?.IsConnected(uri) is true))
+                && EquipmentTabState.CoolerOffAskIsOver(State.PendingCoolerOffConfirm, uri => IsConnectedOnNode(appState, uri)))
             {
                 _coolerOffAsk.Cancel();
             }
 
             if (cameraUri is null || cameraUri == NoneDevice.Instance.DeviceUri) return null;
-            if (appState.LocalNode?.IsConnected(cameraUri) is not true) return null;
+            if (!IsConnectedOnNode(appState, cameraUri)) return null;
 
             var dpiScale = DpiScale;
             var fontPath = FontPath;

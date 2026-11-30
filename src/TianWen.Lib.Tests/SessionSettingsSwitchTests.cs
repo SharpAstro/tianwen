@@ -205,6 +205,62 @@ public class SessionSettingsSwitchTests
         }
     }
 
+    /// <summary>
+    /// The page at the design's size (1280 by 720), at rest and running, in each theme: running, the banner's wash (the theme's
+    /// Warn over the row colour) is on the page; at rest it is not. With <c>TIANWEN_WIREFRAME_PICTURES</c> set to a folder, both
+    /// renders are saved there beside the wireframe sweep's, to be looked at against the design's settings render.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheLockedPagesBannerIsTheThemesWarnWashOnlyWhileASessionRuns(UiThemeState state)
+    {
+        const int pageW = 1280, pageH = 720;
+        var pictures = Environment.GetEnvironmentVariable("TIANWEN_WIREFRAME_PICTURES") is { Length: > 0 } folder
+            ? System.IO.Directory.CreateDirectory(folder).FullName
+            : null;
+        try
+        {
+            GuiTheme.Apply(state, desktopIsDark: state != UiThemeState.Light);
+            var wash = RGBAColor32.Mix(GuiTheme.Palette.ContentBg, GuiTheme.Palette.Warn, 0.18f);
+
+            foreach (var running in new[] { false, true })
+            {
+                using var renderer = new RgbaImageRenderer(pageW, pageH);
+                var tab = new SessionTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+                tab.State.Configuration = SessionTabState.DefaultConfiguration with { UnparkMount = true };
+                tab.State.IsSessionRunning = running;
+                tab.Render(new GuiAppState(), new PlannerState(), new RectF32(0, 0, pageW, pageH));
+                var px = renderer.Surface.Pixels;
+
+                if (pictures is not null)
+                {
+                    System.IO.File.WriteAllBytes(
+                        System.IO.Path.Combine(pictures, $"session-settings_{state}_{(running ? "running" : "at-rest")}_{pageW}x{pageH}.png".ToLowerInvariant()),
+                        SharpAstro.Png.PngWriter.Encode(px, pageW, pageH));
+                }
+
+                var washed = 0;
+                for (var i = 0; i + 3 < px.Length; i += 4)
+                {
+                    if (px[i] == wash.Red && px[i + 1] == wash.Green && px[i + 2] == wash.Blue) washed++;
+                }
+
+                if (running)
+                {
+                    washed.ShouldBeGreaterThan(pageW * 4, $"{state}, running: the banner is a band of the Warn wash across the form");
+                }
+                else
+                {
+                    washed.ShouldBeLessThan(pageW, $"{state}, at rest: no banner");
+                }
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
     [Fact]
     public void NightsSwitchPaintsNoBlueOnOrOff()
     {
