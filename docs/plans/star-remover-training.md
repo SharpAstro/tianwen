@@ -13437,8 +13437,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     members.
   - **What it changes.**
     - **The planted row's bar is a bar on how faint a star a net takes on nebula.** R4j and R4k were aimed at
-      it (more faint stars on bright ground in front of a net; R4j with a loss on the stars drawn there) and
-      did not lower it (nebula half points 28.4 and 22.6, 29.4 and 19.3). The cores drawn more often would
+      it (R4j: more faint stars on bright ground in front of a net, with a loss on the stars drawn there;
+      R4k: real pairs, with the loss where the builder took a star) and moved one seed each, not both past a
+      seed's spread (nebula half points R4j 28.4 and 22.6, R4k 29.4 and 19.3, against R4h's 24.9 and 27.1;
+      the bar's 14.4). The cores drawn more often would
       be another such arm; what the row asks for is the half point on nebula lower. That it must also be lower on dark
       sky is not shown ("The dark-sky point does not decide the nebula row" above).
     - **R6 is not expected to move it,** as its registration says.
@@ -13455,8 +13457,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       for the planted row, and it is the owner's.
   - **Limits.** One master and one planted set of three copies; the half point is a fit over 280 plants, and
     the judge's on dark sky rests on four plants under 10. "The bar asks for 14.4" is read between two rows.
-    The 0.98 is between two summaries of the same nebula plants (the row counts the 205 left, the half point is
-    a logistic fit over the 280 that include them), so it shows the half point describes the row, not that it
+    The 0.98 is between two summaries of the same nebula plants (the row is the share left of the 205 plants of
+    20 to 150 sky sigma, the half point a logistic fit over the 280 that include them), so it shows the half point describes the row, not that it
     explains it.
     The 27 are last-step weights of 17 recipes, most of one line; best-step weights are not among them, and
     the corrections' entry names the single nets that have read the row at or near its bar, each with another
