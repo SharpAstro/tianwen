@@ -50,6 +50,9 @@ public class EquipmentTabState
     public IReadOnlyList<DeviceBase> DiscoveredDevices { get; set; } = [];
     public bool IsDiscovering { get; set; }
 
+    /// <summary>How the last discovery ended (the count it found, or why it failed), held three seconds beside the Discover button.</summary>
+    public BusyOutcome? DiscoverOutcome { get; set; }
+
     /// <summary>
     /// Device URIs whose connect/disconnect transition is currently in flight.
     /// Both segments of the On|Off button are disabled while a URI is in this set
@@ -100,6 +103,13 @@ public class EquipmentTabState
     /// <summary>First-stage cooler-off confirmation per URI: triggers the inline strip
     /// [Warm up &amp; Off] [Force] [Cancel] under the cooler control panel.</summary>
     public Uri? PendingCoolerOffConfirm { get; set; }
+
+    /// <summary>
+    /// Whether the cooler-off question the tab holds open is over. The one question belongs to the camera that asked
+    /// (<see cref="PendingCoolerOffConfirm"/>), so it ends only when nothing is pending any more or that camera is no longer
+    /// connected -- never because another connected camera's section was built after it.
+    /// </summary>
+    internal static bool CoolerOffAskIsOver(Uri? pending, Func<Uri, bool> isConnected) => pending is not { } asking || !isConnected(asking);
 
     /// <summary>Second-stage force-cooler-off confirmation, position-swapped just like
     /// the disconnect force flow to defeat muscle-memory escalation.</summary>
@@ -173,10 +183,6 @@ public class EquipmentTabState
     // OTA property editing: which OTA is being edited (-1 = none)
     public int EditingOtaIndex { get; set; } = -1;
 
-    /// <summary>OTA index armed for removal (-1 = none). First click on a removable OTA's Remove
-    /// button arms it (the button turns into a "Confirm?" affordance); a second click on the same
-    /// OTA actually removes it. Cleared on Esc (DismissActiveState) or after the removal dispatches.</summary>
-    public int PendingRemoveOtaIndex { get; set; } = -1;
     public TextInputState OtaNameInput { get; } = new() { Placeholder = "OTA name" };
     public TextInputState FocalLengthInput { get; } = new() { Placeholder = "Focal length (mm)" };
     public TextInputState ApertureInput { get; } = new() { Placeholder = "Aperture (mm)" };

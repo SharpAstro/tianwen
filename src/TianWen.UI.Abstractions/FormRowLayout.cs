@@ -22,12 +22,15 @@ namespace TianWen.UI.Abstractions
         /// <summary>
         /// Button styling for a <see cref="StepperControl"/>: the normal / disabled colours plus the
         /// button glyph font size and button width, all in <i>design units</i> (the engine scales them
-        /// by dpiScale). Bundled so callers pass one value instead of six positional args.
+        /// by dpiScale). Bundled so callers pass one value instead of six positional args. A
+        /// <see cref="ButtonEdge"/> and <see cref="ButtonRadius"/> give the buttons DSN-1 v4's rounded, edged look
+        /// (opt-in: left at their defaults the buttons are the square, unedged blocks every other caller draws).
         /// </summary>
         public readonly record struct StepperStyle(
             RGBAColor32 ButtonBg, RGBAColor32 ButtonText,
             RGBAColor32 DisabledBg, RGBAColor32 DisabledText,
-            float ButtonFontSize, float ButtonDesignW);
+            float ButtonFontSize, float ButtonDesignW,
+            RGBAColor32? ButtonEdge = null, float ButtonRadius = 0f);
 
         /// <summary>
         /// Builds a control-only stepper <c>[dec | value | inc]</c> as one <see cref="Layout.Node"/>.
@@ -87,11 +90,15 @@ namespace TianWen.UI.Abstractions
             var btnFont = style.ButtonFontSize;
             var btnW = style.ButtonDesignW;
             var canClick = enabled;
+            var btnEdge = style.ButtonEdge;
+            var btnRadius = style.ButtonRadius;
 
             Layout.Node Btn(string glyph, string hit, Action<InputModifier> onClick)
             {
-                var node = StepMark(glyph, btnFont, btnText).WFixed(btnW).HStar().Bg(btnBg)
-                    .Clickable(new HitResult.ButtonHit(hit), canClick ? onClick : null);
+                var node = StepMark(glyph, btnFont, btnText).WFixed(btnW).HStar().Bg(btnBg);
+                if (btnRadius > 0f) node = node.Radius(btnRadius);
+                if (btnEdge is { } edge) node = node.Border(edge, GuiTheme.Metrics.ControlEdgeWidth, btnRadius);
+                node = node.Clickable(new HitResult.ButtonHit(hit), canClick ? onClick : null);
                 return canClick ? node.BgHover(GuiTheme.Hover(btnBg)) : node;
             }
 

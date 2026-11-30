@@ -54,7 +54,7 @@ namespace TianWen.UI.Abstractions
         public const float DesignSparklineHeight = 30f;
 
         /// <summary>Design height of an action button.</summary>
-        public const float DesignButtonHeight = 24f;
+        public const float DesignButtonHeight = 28f;
 
         /// <summary>Design size of the square close affordance at the top right.</summary>
         public const float DesignCloseSize = 20f;
@@ -247,6 +247,11 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         /// <param name="Close">Dismiss the panel.</param>
         /// <param name="Goto">Slew a mount to the object.</param>
+        /// <param name="GotoAsk">
+        /// Set where the object is the Sun: Goto then opens a hazard question in its own place ("Unfiltered Sun?",
+        /// <see cref="Layout.Consequence.Hazard"/>) and <paramref name="Goto"/> runs only from the confirming button.
+        /// Null for every other object, whose Goto runs at once.
+        /// </param>
         /// <param name="GotoEnabled">
         /// False draws Goto disabled rather than hiding it -- an object that never rises from the
         /// current site still has the affordance, greyed, which is what says why.
@@ -259,7 +264,16 @@ namespace TianWen.UI.Abstractions
         /// REPLACES the other three: a goto to where the mount already reports being is a no-op and
         /// pinning it makes no sense.
         /// </param>
-        /// <param name="SolveInProgress">Draws Solve &amp; Sync busy and unclickable.</param>
+        /// <param name="SolveState">
+        /// The Solve &amp; Sync busy button's state (DSN-1 v4, busy): busy shows the spinner and Solving…, takes no press, and
+        /// Done or Failed hold their result beside it. Null draws the button at rest.
+        /// </param>
+        /// <param name="GotoState">
+        /// The Goto button's state: busy while the slew is in flight (Slewing…), then Done with Arrived or Failed with its reason.
+        /// Null draws Goto at rest.
+        /// </param>
+        /// <param name="GotoEstimate">The slew's estimate in words ("about 12 seconds"), to the left of the busy Goto; null where
+        /// none is known.</param>
         /// <param name="ArticleUrl">
         /// The object's verified Wikipedia article (<see cref="ArticleUrlFor"/>), offered as a link. Null for an
         /// object the bake did not verify: no link rather than a guessed one.
@@ -273,17 +287,19 @@ namespace TianWen.UI.Abstractions
             Action? Close = null,
             Action? Goto = null,
             bool GotoEnabled = true,
-            string? GotoBusy = null,
+            Layout.BusyState? GotoState = null,
+            string? GotoEstimate = null,
             Action? ViewInPlanner = null,
             Action? TogglePin = null,
             bool IsPinned = false,
             Action? SolveSync = null,
-            bool SolveInProgress = false,
+            Layout.BusyState? SolveState = null,
             string? ArticleUrl = null,
             string? AtlasUrl = null,
             Action? AtlasOpened = null,
             Action? Orrery = null,
-            Action? Centre = null)
+            Action? Centre = null,
+            Layout.ConfirmState? GotoAsk = null)
         {
             /// <summary>Whether any button at all is offered, i.e. whether the row needs its height.</summary>
             public bool HasButtons
@@ -787,6 +803,19 @@ namespace TianWen.UI.Abstractions
         /// <summary>The Centre button's action, the orrery's panel's (#1656): centre the orrery on the body.</summary>
         public const string CentreAction = "ObjectInfoCentre";
 
+        /// <summary>The side padding, design units, of a button measured from its label (the row with the orrery's button).</summary>
+        private const float MeasuredPadX = 6f;
+
+        /// <summary>The button row's margin at each end, design units.</summary>
+        private const float RowMargin = 10f;
+
+        /// <summary>
+        /// The width, design units, of a question asked across the button row (the Sun's Goto): the row is the panel's
+        /// <see cref="DesignWidth"/> less its margins, so the question takes what the strip's buttons leave and ends in an
+        /// ellipsis where a face is wider.
+        /// </summary>
+        private const float AskingStripWidth = DesignWidth - 2f * RowMargin;
+
         /// <summary>
         /// The action row, right-aligned, or null when the host offered no actions.
         /// </summary>
@@ -807,58 +836,91 @@ namespace TianWen.UI.Abstractions
             // The mount entry: Solve & Sync replaces the ordinary three (see PanelActions.SolveSync).
             if (actions.SolveSync is { } solveSync)
             {
-                var solving = actions.SolveInProgress;
-                var node = Layout.Builder
-                    .Text(solving ? "Solving ..." : "Solve & Sync", dFont, palette.ButtonText,
-                        TextAlign.Center, TextAlign.Center)
-                    .WFixed(110f).HStar()
-                    .Bg(solving ? palette.DisabledBg : palette.GotoBg);
-
-                if (!solving)
-                {
-                    node = node.Clickable(new HitResult.ButtonHit("ObjectInfoSolveSync"), _ => solveSync())
-                        .BgHover(ButtonHover(palette.GotoBg, in palette));
-                }
-
+                // A busy button: the rest button keeps its place and hit, busy shows the spinner and Solving… and takes no
+                // press, Done holds Synced beside it and Failed its reason. No Stop: the solve has no cancel the GUI can reach.
                 return Layout.Builder.HStack(
-                    Layout.Builder.Spacer().WStar(),
-                    node,
-                    Layout.Builder.Spacer().WFixed(10f).HStar());
+                    Layout.Builder.BusyButton("Solve & Sync", "Solving\u2026", actions.SolveState ?? Layout.BusyState.Rest, null, null,
+                        solveSync, GuiTheme.Theme, doneLabel: "Synced", width: 120f,
+                        hit: new HitResult.ButtonHit("ObjectInfoSolveSync")),
+                    Layout.Builder.Spacer().WFixed(RowMargin).HStar());
             }
 
             // Up to four buttons, each present only if it has a handler, separated by fixed gaps. Every one
             // that can act lights under the pointer; a disabled Goto does not, since nothing would happen. A
             // solar-system body's fourth, the orrery, makes every button the engine's measure of its label and
             // padding, so all four fit the panel whatever they say; a row of three keeps its widths.
+            // The side padding of a measured button is MeasuredPadX: Goto's busy slot is the busy button's fixed width in every
+            // phase, so the room left for the others must hold on a wider face than Windows' (Linux CI's ran 14 units over at 10).
             var measured = actions.Orrery is not null || actions.Centre is not null;
-            Layout.Node Sized(Layout.Node node, float width) => measured ? node.PadX(10f) : node.WFixed(width);
+            Layout.Node Sized(Layout.Node node, float width) => measured ? node.PadX(MeasuredPadX) : node.WFixed(width);
             var parts = new System.Collections.Generic.List<Layout.Node>(9)
             {
                 Layout.Builder.Spacer().WStar(),
             };
 
+            // A busy button is its own row that takes the free width (its estimate or result sits left of it). Alone it takes the
+            // place of the leading spacer; beside View, Pin or the orrery it is held to the width of its rest place (the button
+            // and the row's gap) so the others never move, and its result or reason, which has no room there, is its tooltip.
+            var others = actions.ViewInPlanner is not null || actions.TogglePin is not null || actions.Orrery is not null || actions.Centre is not null;
+            var leadingTaken = false;
             void Add(Layout.Node node)
             {
-                if (parts.Count > 1)
+                if (parts.Count > 1 || leadingTaken)
                 {
                     parts.Add(Layout.Builder.Spacer().WFixed(8f).HStar());
                 }
                 parts.Add(node);
             }
 
+            Layout.Node InPlace(Layout.Node busy, Layout.BusyState busyState)
+            {
+                if (!others)
+                {
+                    leadingTaken = true;
+                    parts.Clear();
+                    return busy;
+                }
+                var held = busy.WFixed(90f + 10f);
+                return busyState.Text is { Length: > 0 } text ? held.WithTooltip(text) : held;
+            }
+
             if (actions.Goto is { } go)
             {
-                // While a goto runs the button says so and takes no press: a second one was refused by the node as busy.
-                var canGo = actions.GotoEnabled && actions.GotoBusy is null;
-                var node = Sized(Layout.Builder
-                    .Text(actions.GotoBusy ?? "Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
-                    .Bg(canGo ? palette.GotoBg : palette.DisabledBg);
-                if (canGo)
+                // Goto is a busy button (DSN-1 v4, busy): while the slew runs it shows the spinner and Slewing… and takes no
+                // press (a second goto was refused by the node as busy), then Arrived or the reason beside it. A disabled Goto
+                // (an object that never rises) keeps its greyed label, which is what says why. No Stop: the GUI reaches no
+                // slew abort from here, so none is drawn.
+                var state = actions.GotoState ?? Layout.BusyState.Rest;
+                var gotoHit = new HitResult.ButtonHit("ObjectInfoGoto");
+                if (state.Phase == Layout.BusyPhase.Rest && !actions.GotoEnabled)
                 {
-                    node = node.Clickable(new HitResult.ButtonHit("ObjectInfoGoto"), _ => go())
-                        .BgHover(ButtonHover(palette.GotoBg, in palette));
+                    Add(Sized(Layout.Builder
+                        .Text("Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
+                        .Bg(palette.DisabledBg));
                 }
-                Add(node);
+                else if (actions.GotoAsk is { } ask && state.Phase is Layout.BusyPhase.Rest or Layout.BusyPhase.Failed or Layout.BusyPhase.Done)
+                {
+                    // The Sun asks first, in its own place, from rest and from a failed or finished slew alike (the retry of a
+                    // failed Sun slew must not run it unasked); confirming runs into the busy button. The opener keeps the
+                    // Done and Failed looks, so the result or reason still reads.
+                    var strip = Layout.Builder.ConfirmStrip(ask, GuiTheme.Theme,
+                        open => Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, null, null, open, GuiTheme.Theme,
+                            doneLabel: "Arrived", width: 90f, hit: gotoHit),
+                        "Unfiltered Sun?", "Goto", go, Layout.Consequence.Hazard,
+                        width: ask.IsAsking ? AskingStripWidth : null);
+                    if (ask.IsAsking)
+                    {
+                        // Asking, the question takes the row: held to Goto's slot it drew over View, Pin and the orrery. A press
+                        // anywhere else cancels it, so nothing beside it could be pressed meanwhile anyway.
+                        return Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), strip, Layout.Builder.Spacer().WFixed(RowMargin).HStar());
+                    }
+                    Add(InPlace(strip, state));
+                }
+                else
+                {
+                    Add(InPlace(Layout.Builder.BusyButton("Goto", "Slewing\u2026", state, actions.GotoEstimate, null, go, GuiTheme.Theme,
+                        doneLabel: "Arrived", width: 90f, hit: gotoHit), state));
+                }
             }
 
             if (actions.ViewInPlanner is { } view)
@@ -886,7 +948,7 @@ namespace TianWen.UI.Abstractions
             {
                 Add(Layout.Builder
                     .Text("Orrery", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center)
-                    .PadX(10f).HStar()
+                    .PadX(MeasuredPadX).HStar()
                     .Bg(palette.ViewBg)
                     .BgHover(ButtonHover(palette.ViewBg, in palette))
                     .Clickable(new HitResult.ButtonHit(OrreryAction), _ => orrery())
@@ -897,14 +959,14 @@ namespace TianWen.UI.Abstractions
             {
                 Add(Layout.Builder
                     .Text("Centre", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center)
-                    .PadX(10f).HStar()
+                    .PadX(MeasuredPadX).HStar()
                     .Bg(palette.ViewBg)
                     .BgHover(ButtonHover(palette.ViewBg, in palette))
                     .Clickable(new HitResult.ButtonHit(CentreAction), _ => centre())
                     .WithTooltip("Centre the orrery on it, and see the others from it"));
             }
 
-            parts.Add(Layout.Builder.Spacer().WFixed(10f).HStar());
+            parts.Add(Layout.Builder.Spacer().WFixed(RowMargin).HStar());
             return Layout.Builder.HStack([.. parts]);
         }
 

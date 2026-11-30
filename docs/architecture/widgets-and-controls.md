@@ -363,6 +363,51 @@ carries no handler. The Session config form runs on it now (`SessionTab.SyncFiel
 The terminal PLANNER list has none of that (one item per target, 1:1 with the index) and walks itself
 through `ScrollableList.MoveCursor` since T1.
 
+## DSN-1's family of stateful controls: a switch, a confirm, a busy button, a segmented choice
+
+Design DSN-1 (version 4) is a family of rounded controls that DIR.Lib draws from the theme's roles alone (`Builder.Switch`,
+`Builder.ConfirmStrip` and `ConfirmChoices`, `Builder.BusyButton`, `Builder.Segmented`), so Dark, Light and Night follow with
+no code in tianwen. These are the rules for using them, and the places that do.
+
+- **An on/off preference is a `Switch`, and only the switch is the hit**, never its row or its label. A state that the
+  switch alone does not say is spelt in words beside it (`Connected`, `Connecting…`, `Not connected`), so the state never
+  rests on colour. Regular size for settings (the Session tab's Unpark mount, Refocus on a new target and Save
+  intermediate frames, the polar setup's Save frames and Incremental), Small for dense rows (the Equipment tab's connect
+  switch). A running session locks the page: the switches take the locked look and keep their value. A change in flight
+  shows the knob in the middle and takes no press.
+- **An action with a cost asks in place**, through `ConfirmStrip` (the button turns into a question, the confirming button
+  after it, Cancel last) or `ConfirmChoices` (a question with several answers under the row). Never a relabel
+  ("Confirm?"), a status-bar warning or a second click inside a time window. The second press of a double-click never
+  confirms; Cancel, Escape and a press elsewhere put the button back. Used by the profile panel's OTA Remove, the sky-map
+  panel's Goto when the object is the Sun (the handler still refuses an unconfirmed Sun slew on every route), the live
+  session's Abort, and a cooled camera's switch and the telemetry panel's cooler-off strip (`ConfirmChoices`). A question
+  wider than the button's place takes its row while it asks, given the row's width so the question ends in an ellipsis:
+  Remove takes the OTA header (the question names the OTA), the Sun's Goto the info panel's button row, and Abort the
+  room of the guide readout beside it. A press anywhere else cancels, so nothing it covers could be pressed meanwhile.
+- **A long task is a `BusyButton`.** Pressed, it keeps its place and size, shows the spinner before the verb in progress
+  in DimText and takes no press. A Stop segment grows from its left edge only where the task already has a cancel the GUI
+  can reach (tianwen draws none today: a slew, a solve and a discovery have no abort route from their button). An estimate
+  sits to its left only where one is known (the slew's, from the reticle's motion). Done holds a Success tick with the
+  result for three seconds, then the button rests; Failed rests at once with the reason beside it in Error. Used by the
+  sky-map panel's Goto (Slewing…, after the Sun's confirm too), Solve & Sync (Solving…) and the Equipment tab's Discover
+  (Discovering…). The viewer toolbar's plate solve keeps its compact tri-state mark, since a toolbar slot cannot hold a
+  busy button with its Stop and estimate.
+  - **The outcome is `BusyOutcome`**, kept on a state class (`SkyMapState.GotoOutcome`, `SolveOutcome`,
+    `EquipmentTabState.DiscoverOutcome`) and stamped by the handler that ends the task from its `ITimeProvider`
+    (`BusyOutcome.Done` / `Failed`), never by a state class holding a clock. The painting tab reads the same clock back from
+    `Ui.MotionMilliseconds`, and `BusyOutcome.StateFor` turns task and outcome into the `BusyState` (`BusyState.HoldsDone`
+    is the three seconds).
+  - **A held outcome owes the frame that ends it**: nothing moves while Done is held, so `GuiFrameInputs.BusyDoneHeld` asks for
+    a frame on `GuiTimeCadence.Progress` for as long as the tab on show holds one.
+- **A choice of a few is `Segmented`**: the planetary capture panel's recenter mode and the home board's theme selector
+  (and the workbench's view selector, which took the restyle through the package). An on/off pair is a switch, never a
+  two-segment control. Groups of more than three or four stay `ButtonGroup`.
+- **A host that paints a moving control sets the motion clock and owes frames while `IsMoving`.** `tianwen-gui` sets
+  `Ui.MotionMilliseconds` once a frame from its `ITimeProvider` (`MotionClock.MillisecondsAt`) and passes
+  `GuiFrameInputs.Moving`; a spinner or a sliding knob is a full frame for as long as it moves, and an idle window costs
+  none. `tianwen-fits`, `tianwen-edit` and the web host paint none of the busy buttons (their info panels never set a
+  goto or solve state), so none of them sets the clock; a host that starts to paint one wires it the same way.
+
 ## The pointer's appearance is a property of a region, never a host predicate
 
 `CursorKind` + `ClickableRegion.Cursor` + `RegisterCursor` / `HitTestCursor` (DIR.Lib 7.22), mapped
@@ -439,8 +484,11 @@ message, everything connected, a session running, a pinned date with a verdict, 
 the Notifications tab, and the FITS viewer's chrome with its popovers open in turn. The states that stress a layout are
 scenarios of their own: the Sky Map with its search window open, its layer palette up and an object selected (the info
 panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig whose device names
-are what a vendor gives (model, serial number, port). `MustShow` names what a tab is opened for and must be on screen whole
-at every size: a row left undrawn overlaps nothing, so the overlap rules cannot see it go.
+are what a vendor gives (model, serial number, port). DSN-1's stateful controls are swept in the states that open them: the
+Session tab running, the polar setup, and each question asked in place after the press a host routes (`PressThenRedraw`: a
+cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
+Sun's Goto; Abort). `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
+undrawn overlaps nothing, so the overlap rules cannot see it go.
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
 runs off the edge, a grid number sits under the palette. `SkyChromeOnly` keeps everything painted before the first control
@@ -459,12 +507,21 @@ entry, such as `sky map, search open`), putting the state on screen the way a us
 state object, give the tab the long names). A chrome state goes into `ChromeStates` and `ChromeScenario`. Run
 `dotnet test TianWen.Lib.Tests -c Release --filter FullyQualifiedName~WireframeSweep`, see it fail first if it can, and fix
 the finding through the engine (a star width, a trim with an ellipsis and the whole text on hover, a clamp to the room the
-window has), never by excluding it. A finding that is DIR.Lib's gets an issue there (`gh issue create`) and is excluded by
-the issue's name in the test, so the exclusion goes when the issue does.
+window has), never by excluding it. A finding that is DIR.Lib's gets an issue there (from a pilot flight, a `pilot
+follow-up` on DIR.Lib) and is excluded by the issue's name in the test, so the exclusion goes when the issue does. The
+narrowest such exclusion is a floor: `NarrowestHeld` starts a scenario at the tab width, in design units, where the control
+fits (DIR.Lib's `ConfirmChoices` and `ConfirmStrip` have no form for a room narrower than their buttons, so the cooled
+camera's choices and Remove's question start at 850 and 450; tracked as SharpAstro/DIR.Lib#345, and an entry goes when that package is pinned). `PanelTallerThanTheShortestMap` lets one region through for
+one scenario: the Sun's info panel is 2 units taller than the shortest map at 1.5, where `SkyMapTab`'s clamp keeps the
+object's name and gives up the panel's bottom, so its backdrop region lies over the map's bottom bar.
 
 **Looking at what a finding names.** Set `TIANWEN_WIREFRAME_PICTURES` to a folder outside the working tree and every frame
 is also painted and saved there as `<scenario>_<width>x<height>_<scale>.png`. A finding names the size and the rectangles; the
-picture says what they are.
+picture says what they are. Two tests outside the sweep save into the same folder, for what the sweep cannot show: the
+Session tab at DSN-1's 1280 by 720 at rest and running in Dark, Light and Night
+(`SessionSettingsSwitchTests.TheLockedPagesBannerIsTheThemesWarnWashOnlyWhileASessionRuns`; a theme is process-wide, so
+it cannot be swept beside other tests), and the planetary capture panel's recenter segments
+(`PlanetaryControlPanelTests.TheChosenRecenterModeIsThePill`; the planetary panels are not swept).
 
 **What it cannot see.** Anything a GPU pipeline draws (the image quad, the histogram quad, the GPU atlas and its labels), the
 planetary panels, the help panel and the context menu, a colour (contrast is judged by eye and by `ui-changes.md`), and any

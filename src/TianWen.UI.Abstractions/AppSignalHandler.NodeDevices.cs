@@ -44,12 +44,13 @@ namespace TianWen.UI.Abstractions
         /// cancel are noted. Answers the job as it succeeded, else null.
         /// </summary>
         private async Task<JobDto?> RunNodeJobAsync(NodeConnection node, Task<NodeResult<JobDto>> starting, string what,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, Action<string>? failedBecause = null)
         {
             var started = await starting.ConfigureAwait(false);
             if (started is not { IsSuccess: true, Value: { } job })
             {
                 Notify(NotificationSeverity.Warning, started.Error ?? $"{what}: refused");
+                failedBecause?.Invoke(started.Error ?? "refused");
                 return null;
             }
 
@@ -61,12 +62,15 @@ namespace TianWen.UI.Abstractions
                     return done;
                 case { IsSuccess: true, Value: { State: JobState.Cancelled } }:
                     Notify(NotificationSeverity.Warning, $"{what}: cancelled");
+                    failedBecause?.Invoke("cancelled");
                     return null;
                 case { IsSuccess: true, Value: { } failed }:
                     Notify(NotificationSeverity.Error, $"{what} failed: {failed.Error}");
+                    failedBecause?.Invoke(failed.Error ?? "failed");
                     return null;
                 default:
                     Notify(NotificationSeverity.Error, $"{what}: {ended.Error}");
+                    failedBecause?.Invoke(ended.Error ?? "failed");
                     return null;
             }
         }

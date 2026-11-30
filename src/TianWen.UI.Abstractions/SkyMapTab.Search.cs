@@ -455,6 +455,17 @@ namespace TianWen.UI.Abstractions
             var pinIndex = info.Index;
             var pinType = info.ObjType;
             var isPinned = pinIndex is { } catIdx && IsPinned(plannerState, catIdx);
+            var isSun = pinIndex == CatalogIndex.Sol;
+            // The busy buttons' states, from what the sky map holds: a slew in flight or a solve in progress is busy; after it,
+            // the handler's outcome stands for three seconds on the motion clock, then the button rests.
+            var motionNow = Ui.MotionMilliseconds;
+            // Goto's is the slewed-to object's alone: another object's panel rests while the mount slews elsewhere, and shows
+            // no Arrived or reason of a goto that was not its own.
+            var slewingHere = State.ActiveSlewTarget is { } slewTarget && slewTarget.Name == info.Name;
+            var gotoOutcomeHere = State.GotoOutcomeTarget == info.Name ? State.GotoOutcome : null;
+            var gotoState = BusyOutcome.StateFor(slewingHere, gotoOutcomeHere, motionNow);
+            var solveState = BusyOutcome.StateFor(State.SolveSyncInProgress, State.SolveOutcome, motionNow);
+            var slewEta = State.SlewEtaSeconds;
 
             // The mount entry gets Solve & Sync INSTEAD of the other three; the handler remains the
             // source of truth for the session / camera / CanSync gates, as it is for Goto's.
@@ -462,13 +473,18 @@ namespace TianWen.UI.Abstractions
                 ? new ObjectInfoPanel.PanelActions(
                     Close: CloseInfoPanel,
                     SolveSync: () => PostSignal(new SkyMapSolveSyncSignal()),
-                    SolveInProgress: State.SolveSyncInProgress)
+                    SolveState: solveState)
                 : new ObjectInfoPanel.PanelActions(
                     Close: CloseInfoPanel,
+                    // The Sun's Goto asks first (a hazard); the strip's confirm is the only thing that says it was confirmed.
                     Goto: () => PostSignal(
-                        new SkyMapSlewToObjectSignal(pinName, pinRA, pinDec, pinIndex, pinType)),
+                        new SkyMapSlewToObjectSignal(pinName, pinRA, pinDec, pinIndex, pinType, Confirmed: isSun)),
+                    GotoAsk: isSun ? _sunGotoAsk : null,
                     GotoEnabled: !info.NeverRises,
-                    GotoBusy: State.ActiveSlewTarget is not null ? "Slewing…" : null,
+                    GotoState: gotoState,
+                    GotoEstimate: gotoState.Phase == Layout.BusyPhase.Busy && double.IsFinite(slewEta) && slewEta > 0.0
+                        ? $"about {System.Math.Max(1, (int)System.Math.Round(slewEta))} seconds"
+                        : null,
                     ViewInPlanner: () => PostSignal(
                         new ViewInPlannerSignal(pinName, pinRA, pinDec, pinIndex, pinType)),
                     TogglePin: () => PostSignal(

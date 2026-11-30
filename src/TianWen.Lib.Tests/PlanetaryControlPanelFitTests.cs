@@ -26,6 +26,9 @@ public class PlanetaryControlPanelFitTests
     /// <summary>Every control's row is this tall, so a region the viewport cut short is shorter.</summary>
     private const float RowHeight = 26f;
 
+    // A segmented control's segments sit inside its track, 2 design units in on each side.
+    private const float SegmentInset = 4f;
+
     // Every control the panel offers in its tallest states, by the hit it registers.
     private static readonly string[] Controls =
     [
@@ -153,13 +156,18 @@ public class PlanetaryControlPanelFitTests
             var field = false;
             foreach (var region in Host.GetRegisteredRegions())
             {
-                if (region.Height < RowHeight * Scale - 0.5f || !Inside(rect, region.X, region.Y, region.Width, region.Height))
+                if (region.Height < (RowHeight - SegmentInset) * Scale - 0.5f || !Inside(rect, region.X, region.Y, region.Width, region.Height))
                 {
                     continue;
                 }
                 if (region.Result is HitResult.ButtonHit { Action: var action })
                 {
                     controls.Add(action);
+                }
+                else if (region.Result is HitResult.ListItemHit { ListId: PlanetaryControlPanel.RecenterListId, Index: var segment }
+                    && segment >= 0 && segment < PlanetaryControlPanelTests.Host.RecenterSegments.Length)
+                {
+                    controls.Add(PlanetaryControlPanelTests.Host.RecenterSegments[segment]);
                 }
                 field |= region.Result is HitResult.TextInputHit;
             }

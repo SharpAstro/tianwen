@@ -28,10 +28,11 @@ namespace TianWen.UI.Abstractions
         private static readonly float BaseHeaderHeight = GuiTheme.Metrics.HeaderHeight;
         private static readonly float BaseButtonHeight = GuiTheme.Metrics.ButtonHeight;
         private const float BaseBadgeWidth        = 68f;
+        /// <summary>The device row width, design units, below which a row draws no type badge (DSN-1 v4's row, a narrow list).</summary>
+        private const float BadgeRowFloor         = 330f;
         private const float BaseCheckmarkWidth    = 20f;
         private const float BaseArrowWidth        = 22f;
         private const float BaseStatusGlyphWidth  = 22f;
-        private const float BaseConnectBtnWidth   = 80f;
 
         // Colors
         private static RGBAColor32 ProfilePanelBg   => GuiTheme.Palette.PanelBg;
@@ -82,6 +83,53 @@ namespace TianWen.UI.Abstractions
         // wheel is over the list. The atom-model controller (DIR.Lib) owns the offset + wheel/drag/thumb
         // math; the device list is row-snapped with an interactive scrollbar.
         private RectF32 _deviceListRect;
+        // The choices an unsafe Off (device row) and a cooler Off (telemetry panel) ask with. One question at a time each;
+        // any way of closing one (a choice, Cancel, Escape, a press elsewhere) clears the shared pending field the TUI reads.
+        /// <summary>A seam for tests: says a device's reachability where building a node connection is out of reach. Null in the apps.</summary>
+        internal Func<Uri, EquipmentActions.DeviceReachability?>? ReachabilityOverride { get; set; }
+
+        private readonly Layout.ConfirmState _disconnectAsk = new() { ListId = "equipment-disconnect-confirm" };
+        private readonly Layout.ConfirmState _coolerOffAsk = new() { ListId = "equipment-cooler-off-confirm" };
+        private readonly Dictionary<int, Layout.ConfirmState> _removeOtaAsks = [];
+
+        /// <summary>The question of one OTA row's Remove, held per row because the tree is rebuilt every frame.</summary>
+        internal Layout.ConfirmState RemoveAskFor(int otaIndex)
+        {
+            if (!_removeOtaAsks.TryGetValue(otaIndex, out var ask))
+            {
+                ask = new Layout.ConfirmState { ListId = $"equipment-remove-ota-{otaIndex}" };
+                _removeOtaAsks[otaIndex] = ask;
+            }
+            return ask;
+        }
+
+        /// <summary>The profile panel's declared width this frame, design units (the <c>WFixed</c> the tab's tree gives it).</summary>
+        private float _profilePanelDesignWidth = BaseProfilePanelWidth;
+
+        private Uri? _disconnectAskUri;
+        private DisconnectSafety _disconnectAskSafety;
+        private bool _askClosersHooked;
+
+        /// <summary>The height of a <c>ConfirmChoices</c> strip as a multiple of the control height it sits under (one named number for both places that ask).</summary>
+        private const float ChoicesStripRatio = 52f / 28f;
+
+        private void HookAskClosers()
+        {
+            if (_askClosersHooked) return;
+            _askClosersHooked = true;
+            _disconnectAsk.Closed += () =>
+            {
+                _disconnectAskUri = null;
+                State.PendingDisconnectConfirm = null;
+                State.PendingForceConfirm = null;
+            };
+            _coolerOffAsk.Closed += () =>
+            {
+                State.PendingCoolerOffConfirm = null;
+                State.PendingCoolerOffForceConfirm = null;
+            };
+        }
+
         private readonly ListScrollController _deviceScroll = new ListScrollController { SnapToAtom = true };
 
         public override bool HandleInput(InputEvent evt) => evt switch
@@ -185,6 +233,12 @@ namespace TianWen.UI.Abstractions
                 dismissed = true;
             }
 
+            if (_disconnectAsk.IsAsking)
+            {
+                _disconnectAsk.Cancel();
+                dismissed = true;
+            }
+
             if (State.PendingDisconnectConfirm is not null)
             {
                 State.PendingDisconnectConfirm = null;
@@ -208,12 +262,6 @@ namespace TianWen.UI.Abstractions
             if (State.IsEditingSite)
             {
                 State.IsEditingSite = false;
-                dismissed = true;
-            }
-
-            if (State.PendingRemoveOtaIndex >= 0)
-            {
-                State.PendingRemoveOtaIndex = -1;
                 dismissed = true;
             }
 
@@ -402,6 +450,7 @@ namespace TianWen.UI.Abstractions
             // The panel is its design width in a roomy window and gives way to the device list in a narrow one, which keeps
             // MinDeviceListWidth: its header and its [Discover] button are what the list is opened for.
             var profilePanelW = Math.Clamp(contentRect.Width / DpiScale - MinDeviceListWidth, MinProfilePanelWidth, BaseProfilePanelWidth);
+            _profilePanelDesignWidth = profilePanelW;
             var tree = Layout.Builder.Dock(
                 Layout.Builder.HStack(
                     Layout.Builder.Fill(key: "profilePanel").WFixed(profilePanelW).HStar().Bg(ProfilePanelBg),
