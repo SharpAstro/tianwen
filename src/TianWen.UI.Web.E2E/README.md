@@ -12,7 +12,8 @@ the observable **chrome DOM** that the unit tests can't reach:
 - the document **title** (`<PageTitle>` → `Astro - Planner` / `Astro - Sky Atlas`),
 - the aria-live **status line** (`.status`),
 - and the **catalog-loading indicator** (`.catalog-loading`, shown beside the chips while the shared
-  catalog loads; the chips never block).
+  catalog and then tonight's best load; the chips never block, and a sky link draws the sky between the
+  two). Its going away means the page is loaded, list included, which many tests wait on.
 
 This suite exists because the same navigation bug shipped three times in one session (chip clicks
 changing the URL but not the active view; the chip blocked during the catalog load). Each test fails

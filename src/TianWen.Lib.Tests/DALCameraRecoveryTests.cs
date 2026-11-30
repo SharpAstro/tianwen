@@ -406,10 +406,20 @@ internal sealed class TestDalCameraDriver(FakeDevice device, IServiceProvider sp
     /// <summary>How often the vendor's SDK step ran: once per connect, and again for every handle found after a reset or a reopen.</summary>
     public int SdkInits { get; private set; }
 
+    /// <summary>
+    /// Called with <see cref="SdkInits"/> as the vendor's step begins, on the thread that runs it: after the driver published
+    /// the device info it found, before it reads anything from it. A test holds a recovery here.
+    /// </summary>
+    public Action<int>? OnSdkInit { get; set; }
+
+    /// <summary>The device info as a reader on any thread takes it: one read of the published open, copied.</summary>
+    public FakeCmosCamera ReadDeviceInfo() => _deviceInfo;
+
     /// <summary>A vendor's own step, overridden as every vendor camera driver overrides it.</summary>
     protected override ValueTask<bool> InitSdkAsync(CancellationToken cancellationToken)
     {
         SdkInits++;
+        OnSdkInit?.Invoke(SdkInits);
         if (!state.RefuseSdkInit)
         {
             state.SdkStepRan();
@@ -704,9 +714,21 @@ internal sealed class FakeCmosState(string serial)
 
     public void Opened()
     {
-        Interlocked.Increment(ref _opens);
+        var opens = Interlocked.Increment(ref _opens);
         Volatile.Write(ref _stepRanSinceOpen, false);
+        OnOpened?.Invoke(opens);
     }
+
+    /// <summary>
+    /// Called with the open's number as the camera opens, on the thread that opens it, before the driver has published what it
+    /// found: a test holds a recovery at the point before its publish (<c>DALCameraRecoveryPublicationTests</c>).
+    /// </summary>
+    public Action<int>? OnOpened { get; set; }
+
+    private int _openNumbers;
+
+    /// <summary>The number the iterator stamps on the next camera it yields: 1 for the first open, then one more for each.</summary>
+    public int NextOpenNumber() => Interlocked.Increment(ref _openNumbers);
 
     private bool _stepRanSinceOpen;
     private int _callsBeforeSdkStep;
@@ -952,7 +974,7 @@ internal sealed class FakeCmosIterator(FakeCmosState state) : INativeDeviceItera
     {
         if (state.Enumerate())
         {
-            yield return new FakeCmosCamera(state, state.Generation);
+            yield return new FakeCmosCamera(state, state.Generation, state.NextOpenNumber());
         }
     }
 
@@ -963,10 +985,27 @@ internal sealed class FakeCmosIterator(FakeCmosState state) : INativeDeviceItera
 /// One handle on the scripted camera. <paramref name="generation"/> is the handle's life as the iterator found it: a close or a
 /// reset ends it, and any call this copy makes after that is counted (<see cref="FakeCmosState.CallsOnAStaleHandle"/>).
 /// Every call is counted in as it enters and out as it leaves, so a close or reset that runs meanwhile is seen.
+/// <paramref name="openNumber"/> is which open of the camera this is, as the iterator found it (1 for the first), carried in three
+/// fields that agree (<see cref="OpenNumber"/>, <see cref="OpenStamp"/>, <see cref="OpenLabel"/>): a copy that mixed two opens
+/// breaks <see cref="IsWhole"/>. 0 is no open at all, so a default struct is never whole.
 /// </summary>
-internal readonly struct FakeCmosCamera(FakeCmosState state, int generation) : ICMOSNativeInterface
+internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int openNumber = 0) : ICMOSNativeInterface
 {
     private static readonly IReadOnlyList<int> Bins = [1, 2, 0];
+
+    private const long StampScale = 1_000_003L;
+
+    /// <summary>Which open of the camera this struct was found by.</summary>
+    public int OpenNumber { get; } = openNumber;
+
+    /// <summary>The open number again, as a long scaled so it differs from <see cref="OpenNumber"/> in every bit pattern.</summary>
+    public long OpenStamp { get; } = openNumber * StampScale;
+
+    /// <summary>The open number again, as text.</summary>
+    public string? OpenLabel { get; } = openNumber == 0 ? null : $"open-{openNumber}";
+
+    /// <summary>Whether every field carries the same open: false for a struct built from two opens' fields, and for a default.</summary>
+    public bool IsWhole => OpenNumber > 0 && OpenStamp == OpenNumber * StampScale && OpenLabel == $"open-{OpenNumber}";
 
     public int ID => 0;
     public string Name => "Scripted CMOS";
