@@ -626,30 +626,6 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        // Everything the panel is built from: what it shows of the object (ShownOnPanel), its options, which buttons it
-        // offers and their states, whether a comet's sparkline takes room, the host (the sky or the orrery, whose
-        // buttons act differently) and the display scale. The handlers in the kept trees act on the object they were
-        // made for, which the key names.
-        private readonly record struct ObjectPanelKey(
-            SkyMapInfoPanelData Shown, ObjectInfoPanel.PanelDisplayOptions Options, ObjectPanelShownActions Buttons,
-            bool HasCurve, bool InOrrery, float DpiScale);
-
-        // The panel's actions as what they show: whether each button is there and in what state. Their handlers are made
-        // again every frame, so they are not compared; the kept tree's act on the same object.
-        private readonly record struct ObjectPanelShownActions(
-            bool Close, bool Goto, bool GotoEnabled, string? GotoBusy, bool ViewInPlanner, bool TogglePin, bool IsPinned,
-            bool SolveSync, bool SolveInProgress, string? ArticleUrl, string? AtlasUrl, bool AtlasOpened, bool Orrery,
-            bool Centre)
-        {
-            public ObjectPanelShownActions(in ObjectInfoPanel.PanelActions actions)
-                : this(actions.Close is not null, actions.Goto is not null, actions.GotoEnabled, actions.GotoBusy,
-                    actions.ViewInPlanner is not null, actions.TogglePin is not null, actions.IsPinned,
-                    actions.SolveSync is not null, actions.SolveInProgress, actions.ArticleUrl, actions.AtlasUrl,
-                    actions.AtlasOpened is not null, actions.Orrery is not null, actions.Centre is not null)
-            {
-            }
-        }
-
         /// <summary>
         /// What the panel shows of <paramref name="info"/>, for its key: each value that moves with the clock floored to
         /// a grid its printed form's rounding boundaries all lie on, so the key changes whenever the printed value does
