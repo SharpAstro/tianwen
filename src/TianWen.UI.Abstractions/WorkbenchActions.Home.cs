@@ -81,7 +81,13 @@ public sealed partial class WorkbenchActions
                     }
                 });
             }
-        }, own.Token, logger, "Read the recent workbench projects", onError: _ => state.NeedsRedraw = true, onFinally: () => state.NeedsRedraw = true);
+        }, own.Token, logger, "Read the recent workbench projects", onError: _ => state.NeedsRedraw = true, onFinally: () =>
+        {
+            // The visit's linked source is released once its load has ended (cancelled or not); the closures above only read
+            // IsCancellationRequested, which stays valid after Dispose.
+            own.Dispose();
+            state.NeedsRedraw = true;
+        });
     }
 
     private CancellationTokenSource? _homeLoad;

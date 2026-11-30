@@ -74,7 +74,9 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Text("Home", BaseFontSize * 1.5f, palette.BodyText, TextAlign.Center).WStar(),
                 buttons.WStar(),
                 Words("A project is a folder of your captured frames plus the steps that process them. Your frames are read, never written; every result is kept beside the project.",
-                    palette.DimText, FlowRoom.Home),
+                    // While the list is still read it may turn out to hold projects, so the line is laid out (it keeps the column's height)
+                    // but drawn in the background colour: the first-start copy never flashes before a non-empty list arrives.
+                    actions.HomeLoading ? palette.ContentBg : palette.DimText, FlowRoom.Home),
             };
 
             var width = MathF.Min(FirstStartWidth, MathF.Max(120f, _designWidth - 2f * HomePadX));

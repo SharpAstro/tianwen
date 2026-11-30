@@ -211,6 +211,26 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task ACardPictureIsFoundByTheNormalisedFolderAndNotForAnotherFolder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("home-picture-key-", ct);
+        var other = await ProjectAsync("home-picture-none-", ct);
+        var runner = Runner();
+        (await runner.RunAsync(folder, cancellationToken: ct)).Refusal.ShouldBeNull();
+        var external = MakeExternal();
+        await WorkbenchRecentProjects.RecordAsync(external, Entry(folder, "Pictured"), ct);
+        await using var e2e = WorkbenchE2E.Start(1f, runner, Catalog(), external: external);
+        await CardsAsync(e2e, "the card refreshed with its picture", () => e2e.Actions.HomePictureOf(folder) is not null, ct);
+
+        // A hit however the folder is spelled (a trailing separator), and a miss for a folder that was never refreshed.
+        var held = e2e.Actions.HomePictureOf(folder).ShouldNotBeNull();
+        e2e.Actions.HomePictureOf(WorkbenchRecentProjects.Normalise(folder)).ShouldNotBeNull().Width.ShouldBe(held.Width);
+        e2e.Actions.HomePictureOf(folder + Path.DirectorySeparatorChar).ShouldNotBeNull().Width.ShouldBe(held.Width);
+        e2e.Actions.HomePictureOf(other).ShouldBeNull();
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task OpeningAProjectFromHomeStopsTheRefreshOfTheOtherCards()
     {
         var ct = TestContext.Current.CancellationToken;
