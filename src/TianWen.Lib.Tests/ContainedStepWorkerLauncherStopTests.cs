@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -16,21 +18,37 @@ namespace TianWen.Lib.Tests;
 [Trait("Category", "Heavy")]
 public sealed class ContainedStepWorkerLauncherStopTests
 {
+    // The child's backlog after its pid line; the pipe holds it when the child is killed.
+    private const int Backlog = 50;
+
     [Fact(Timeout = 60_000)]
-    public async Task StopKillsASleepingWorkerAndReturnsPromptly()
+    public async Task StopKillsASleepingWorkerAndDrainsItsBacklogBeforeReturning()
     {
         var test = TestContext.Current.CancellationToken;
+        using var folders = new TempFolders();
+        var folder = folders.Create("stop-test-").FullName;
+        var marker = Path.Combine(folder, "backlog-written");
+        // The child prints its pid, then the backlog, then creates the marker: only then is the backlog certainly in the pipe.
         var (program, arguments) = OperatingSystem.IsWindows()
-            ? ("pwsh", ImmutableArray.Create("-NoProfile", "-NonInteractive", "-Command", "$PID; 1..200 | ForEach-Object { \"line $_\" }; Start-Sleep -Seconds 120"))
-            : ("sh", ImmutableArray.Create("-c", "echo $$; i=0; while [ $i -lt 200 ]; do echo line; i=$((i+1)); done; sleep 120"));
+            ? ("pwsh", ImmutableArray.Create("-NoProfile", "-NonInteractive", "-Command",
+                $"$PID; 1..{Backlog} | ForEach-Object {{ \"line $_\" }}; New-Item -ItemType File -Path '{marker}' | Out-Null; Start-Sleep -Seconds 120"))
+            : ("sh", ImmutableArray.Create("-c",
+                $"echo $$; i=0; while [ $i -lt {Backlog} ]; do echo line; i=$((i+1)); done; : > '{marker}'; sleep 120"));
+
+        var markerWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new FileSystemWatcher(folder, Path.GetFileName(marker)) { EnableRaisingEvents = true };
+        watcher.Created += (_, _) => markerWritten.TrySetResult();
+        watcher.Renamed += (_, _) => markerWritten.TrySetResult();
+
         var launcher = new ContainedStepWorkerLauncher();
-        var sawFirstLine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var lines = new ConcurrentQueue<string>();
+        var lateLines = new ConcurrentQueue<string>();
         var returned = false;
-        var lateLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var inFlight = 0;
-        // A timed wait on an event nobody sets: a slow consumer that sleeps, never spins.
-        using var never = new ManualResetEventSlim(false);
+        var sawFirstLine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The consumer is held on the first line until the stop has been asked, so the reader cannot drain the pipe before the kill;
+        // a timed wait on an event the test sets, never a spin.
+        using var release = new ManualResetEventSlim(false);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(test);
 
         var run = launcher.RunAsync(new StepWorkerLaunch(program, arguments, MemoryBudgetBytes: 1L << 30), line =>
@@ -47,13 +65,8 @@ public sealed class ContainedStepWorkerLauncherStopTests
                 var isFirst = lines.IsEmpty;
                 lines.Enqueue(line);
                 sawFirstLine.TrySetResult();
-                if (!isFirst)
-                {
-                    // The child printed a backlog the pipe still holds when it is killed; a slow consumer keeps the reader busy on it
-                    // (200 lines, 20 ms each, inside the stop's grace), so a launcher that did not drain would return with the reader
-                    // still delivering lines: in flight at the check below, or late.
-                    never.Wait(TimeSpan.FromMilliseconds(20));
-                }
+                // First line: held until the stop is asked. Backlog lines: a few ms each keeps the reader busy inside the stop's grace.
+                release.Wait(isFirst ? TimeSpan.FromSeconds(30) : TimeSpan.FromMilliseconds(5));
             }
             finally
             {
@@ -61,10 +74,11 @@ public sealed class ContainedStepWorkerLauncherStopTests
             }
         }, stop.Token);
 
-        // The child is up once it has said so; the stop then has a live process tree to end.
         await sawFirstLine.Task.WaitAsync(TimeSpan.FromSeconds(30), test);
+        await markerWritten.Task.WaitAsync(TimeSpan.FromSeconds(30), test);
         var clock = Stopwatch.StartNew();
         await stop.CancelAsync();
+        release.Set();
 
         await Should.ThrowAsync<OperationCanceledException>(run);
         Volatile.Write(ref returned, true);
@@ -73,8 +87,11 @@ public sealed class ContainedStepWorkerLauncherStopTests
         // The first line is the child's pid: the process it names must be gone, not merely abandoned by the launcher.
         lines.TryPeek(out var first).ShouldBeTrue();
         var pid = int.Parse(first.Trim());
-        Volatile.Read(ref inFlight).ShouldBe(0, "the readers are drained before the stop returns: no callback may still be running");
-        lateLines.ShouldBeEmpty("no line may be reported after the stop returned: the readers are drained first");
+        // Everything the child wrote reached the callback before the stop returned: the pid and the whole backlog. A launcher that
+        // skipped the drain returns while the reader is still working through the backlog, and fails here.
+        lines.Count.ShouldBe(1 + Backlog, "the readers are drained before the stop returns: every line the child wrote is delivered");
+        Volatile.Read(ref inFlight).ShouldBe(0, "no callback may still be running");
+        lateLines.ShouldBeEmpty("no line may be reported after the stop returned");
         var alive = IsAlive(pid);
         alive.ShouldBeFalse($"the worker (pid {pid}) is still running after the stop returned");
     }
