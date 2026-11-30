@@ -46,12 +46,12 @@ public class EquipmentSwitchTests
                 buffer.Add(new CameraTelemetrySample(DateTimeOffset.UnixEpoch, ccd, null, -10, 50, coolerOn, busy));
                 Tab.State.CameraTelemetry[Camera.DeviceUri.DeviceKey] = buffer;
             }
-            Bus.Subscribe<ConnectDeviceSignal>(Signals.Add);
-            Bus.Subscribe<DisconnectDeviceSignal>(Signals.Add);
-            Bus.Subscribe<WarmAndDisconnectDeviceSignal>(Signals.Add);
-            Bus.Subscribe<ForceDisconnectDeviceSignal>(Signals.Add);
-            Bus.Subscribe<WarmAndCoolerOffSignal>(Signals.Add);
-            Bus.Subscribe<SetCoolerOffSignal>(Signals.Add);
+            Bus.Subscribe<ConnectDeviceSignal>(s => Signals.Add(s));
+            Bus.Subscribe<DisconnectDeviceSignal>(s => Signals.Add(s));
+            Bus.Subscribe<WarmAndDisconnectDeviceSignal>(s => Signals.Add(s));
+            Bus.Subscribe<ForceDisconnectDeviceSignal>(s => Signals.Add(s));
+            Bus.Subscribe<WarmAndCoolerOffSignal>(s => Signals.Add(s));
+            Bus.Subscribe<SetCoolerOffSignal>(s => Signals.Add(s));
             Paint();
         }
 
