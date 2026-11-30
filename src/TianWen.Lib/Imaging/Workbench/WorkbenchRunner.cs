@@ -583,7 +583,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         using var staging = store.Stage(node.Key);
         Start(node);
-        var outcome = await operation.RunAsync(node.Settings, inputs, staging.Path, Named(say, node), FractionsOf(node), cancellationToken);
+        // The call itself is StepExecution's, which `tianwen workbench step` calls too; staging and commit stay here.
+        var outcome = (await StepExecution.RunAsync(operation, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), FractionsOf(node), cancellationToken)).Outcome;
         if (outcome.Succeeded && !File.Exists(staging.Path))
         {
             outcome = OperationOutcome.Failed($"'{operation.Description.Id}' reported a result and wrote no file");
@@ -619,7 +620,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 using var staging = store.Stage(node.FindingKey);
                 Start(node);
-                var outcome = await finder.FindAsync(node.Settings, inputs, staging.Path, Named(say, node), cancellationToken);
+                var outcome = (await StepExecution.RunAsync(finder, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), null, cancellationToken)).Outcome;
                 if (outcome.Succeeded && !File.Exists(staging.Path))
                 {
                     outcome = OperationOutcome.Failed($"'{finder.Description.Id}' reported a finding and wrote no file");
@@ -667,7 +668,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 outputs.Add(new StepOutputs(main.Path) { Extra = extras.ToImmutable() });
             }
 
-            var outcome = await joint.RunJointAsync(node.Settings, members, outputs, Named(say, node), cancellationToken);
+            var outcome = (await StepExecution.RunAsync(joint, node.Settings, members, outputs, Named(say, node), null, cancellationToken)).Outcome;
             if (outcome.Succeeded && stagings.Find(static staged => !File.Exists(staged.Path)) is { } missing)
             {
                 outcome = OperationOutcome.Failed($"'{joint.Description.Id}' reported its results and did not write {Path.GetFileName(missing.Path)}");
@@ -722,7 +723,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 }
             }
 
-            var outcome = await several.RunAsync(node.Settings, inputs, new StepOutputs(main.Path) { Extra = extras.ToImmutable() }, Named(say, node), cancellationToken);
+            var outcome = (await StepExecution.RunAsync(several, node.Settings, inputs, [new StepOutputs(main.Path) { Extra = extras.ToImmutable() }], Named(say, node), null, cancellationToken)).Outcome;
             if (outcome.Succeeded && stagings.Find(staged => !mayBeLeftOut.ContainsKey(staged.Path) && !File.Exists(staged.Path)) is { } missing)
             {
                 outcome = OperationOutcome.Failed($"'{several.Description.Id}' reported its results and did not write {Path.GetFileName(missing.Path)}");
@@ -772,9 +773,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         var id = named.Description.Id;
         using var work = store.Work();
         Start(node);
-        var ran = await named.RunIntoAsync(node.Settings, inputs, work.Folder, Named(say, node), FractionsOf(node), cancellationToken);
+        var ran = await StepExecution.RunAsync(named, node.Settings, inputs, [new StepOutputs(work.Folder)], Named(say, node), FractionsOf(node), cancellationToken);
         var outcome = ran.Outcome;
-        var results = ran.Results.IsDefault ? [] : ran.Results;
+        var results = ran.Named;
         if (outcome.Succeeded)
         {
             if (results.IsEmpty)
