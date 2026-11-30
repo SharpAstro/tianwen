@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Text;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging;
 using Shouldly;
@@ -49,5 +51,18 @@ public class AscomHostStderrLineTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsOnly);
 
         Should.NotThrow(() => AscomHostProcess.LogHelperStderrLine(null, "a line nobody reads"));
+    }
+
+    [Fact]
+    public void NonAsciiStderrBytesDecodeAsUtf8WithoutABom()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsOnly);
+        const string text = "Gerät nicht gefunden: カメラ 🔭";
+        using var stream = new MemoryStream(new UTF8Encoding(false).GetBytes(text + "
+"));
+        using var reader = AscomHostProcess.OpenStderrReader(stream);
+
+        reader.ReadLine().ShouldBe(text);
+        reader.ReadLine().ShouldBeNull();
     }
 }

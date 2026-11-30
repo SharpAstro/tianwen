@@ -86,9 +86,6 @@ internal sealed class AscomHostProcess : IDisposable
             {
                 UseShellExecute = false,
                 RedirectStandardError = true,
-                // The helper writes its stderr as UTF-8 (Console.ErrorEncoding in its Program.cs); say so here
-                // rather than leaving the decode to the parent's console code page.
-                StandardErrorEncoding = new UTF8Encoding(false),
                 CreateNoWindow = true,
             };
             start.ArgumentList.Add(pipeName);
@@ -111,7 +108,7 @@ internal sealed class AscomHostProcess : IDisposable
                 // 30s budget. A crashed helper is unaffected: it has already exited, and its stderr
                 // is intact either way.
                 TryKill(contained.Process);
-                var stderr = contained.StandardError is { } errStream ? new StreamReader(errStream).ReadToEnd() : "";
+                var stderr = contained.StandardError is { } errStream ? OpenStderrReader(errStream).ReadToEnd() : "";
                 throw new IOException($"ASCOM host did not connect to pipe '{pipeName}' within {connectTimeout}. stderr: {stderr}");
             }
 
@@ -119,7 +116,7 @@ internal sealed class AscomHostProcess : IDisposable
             // the helper mid-session (its UnhandledExceptions hook writes there) is not lost in an unread pipe (#1811).
             // Started only after the connect, because the timeout path above reads the stream to its end itself.
             // The reader ends at EOF when the helper exits or the stream is disposed; it never polls.
-            StreamReader? stderrReader = contained.StandardError is { } stream ? new StreamReader(stream) : null;
+            StreamReader? stderrReader = contained.StandardError is { } stream ? OpenStderrReader(stream) : null;
             if (stderrReader is not null)
             {
                 _ = Task.Run(() => DrainStderrAsync(stderrReader, logger));
@@ -138,6 +135,13 @@ internal sealed class AscomHostProcess : IDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// The one reader of the helper's stderr. ContainedProcess hands the stream out as raw bytes, so
+    /// <c>ProcessStartInfo.StandardErrorEncoding</c> never applies to it; the decode is chosen here, as UTF-8 to match
+    /// the writer the helper installs with <c>Console.SetError</c> in its Program.cs.
+    /// </summary>
+    internal static StreamReader OpenStderrReader(Stream stderr) => new(stderr, new UTF8Encoding(false));
 
     private static async Task DrainStderrAsync(StreamReader reader, ILogger? logger)
     {
