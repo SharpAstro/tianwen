@@ -39,6 +39,12 @@ public sealed class GuiFrameReasons
     /// <summary>Something asked for the pending frame that cannot say what it changed, or nobody can say what did.</summary>
     public void Full() => _full = true;
 
+    /// <summary>
+    /// A painted control moves with the motion clock (<c>WindowUiSettings.IsMoving</c>: a spinner, a sliding switch knob).
+    /// It can be anywhere in the window, so the frame is full.
+    /// </summary>
+    public void Moving() => _full = true;
+
     /// <summary>The clock's second turned over: the clock's own rectangle, which the frame's host knows.</summary>
     public void ClockTick() => _clock = true;
 

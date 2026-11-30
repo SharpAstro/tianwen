@@ -691,7 +691,9 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             ProcessCpu: Environment.CpuUsage.TotalTime,
             // A frame this check armed and pacing held is still this check's: what it is owed for is in the scheduler.
             PendingForCheckAndMovesAlone: eventLoop is { RedrawPendingForCheckAndPointerMovesAlone: true },
-            RaiseDropped: dropped);
+            RaiseDropped: dropped,
+            // A spinner turns and a knob slides only while frames come: asked for while the last paint raised IsMoving.
+            Moving: guiRenderer.IsMoving);
         var owed = frames.Check(now, inputs);
 
         // With nothing owed, the loop need not ask again until something could be: the next thing the clock brings
