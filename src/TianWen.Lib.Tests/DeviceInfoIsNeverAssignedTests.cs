@@ -19,7 +19,7 @@ public class DeviceInfoIsNeverAssignedTests
     // writes through the ref into the cell. Flagged: an assignment or compound assignment (including ??=, <<= and >>=);
     // a deconstruction target; ++ or -- on it; and it handed on as out anywhere, or as a ref argument after ( or ,. Not a
     // comparison, a lambda, a plain read, or a ref local or ref return (= ref _deviceInfo).
-    private const string Target = @"(this\s*\.\s*)?_deviceInfo(\s*\.\s*\w+)*";
+    private const string Target = @"(this\s*\.\s*)?_deviceInfo\b(\s*\.\s*\w+)*";
 
     private static readonly Regex Assignment = new(
         @"(?<![\w.])" + Target + @"\s*([-+*/%&|^]|\?\?|<<|>>|>>>)?=(?![=>])"
@@ -82,6 +82,8 @@ public class DeviceInfoIsNeverAssignedTests
     [InlineData("Foo(x, ref this._deviceInfo.Open);", true)]
     [InlineData("Foo(out _deviceInfo.Open);", true)]
     [InlineData("return ref _deviceInfo;", false)]
+    [InlineData("Volatile.Read(ref _deviceInfoCell);", false)]
+    [InlineData("Volatile.Write(ref _deviceInfoCell, x);", false)]
     [InlineData("if (_deviceInfo.Open == 3) { }", false)]
     [InlineData("if (_deviceInfo == x) { }", false)]
     [InlineData("var v = _deviceInfo.Close();", false)]
