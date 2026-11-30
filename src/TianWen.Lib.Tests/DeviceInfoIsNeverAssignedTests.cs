@@ -18,7 +18,7 @@ public class DeviceInfoIsNeverAssignedTests
     // An assignment, compound assignment or deconstruction target; not a comparison, a lambda or a member access.
     private static readonly Regex Assignment = new(
         @"(?<![\w.])_deviceInfo\s*([-+*/%&|^?]|<<|>>)?=(?![=>])|[(,]\s*_deviceInfo\s*[,)]\s*=(?![=>])",
-        RegexOptions.NonBacktracking);
+        RegexOptions.None);
 
     [Fact]
     [Trait("Category", "Invariant")]
