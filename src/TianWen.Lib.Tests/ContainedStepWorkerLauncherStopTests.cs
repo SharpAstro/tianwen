@@ -21,6 +21,10 @@ public sealed class ContainedStepWorkerLauncherStopTests
     // The child's backlog after its pid line; the pipe holds it when the child is killed.
     private const int Backlog = 50;
 
+    // What the consumer spends on each backlog line: Backlog lines take about a second to deliver, far longer than the stop's
+    // kill and exit (tens of ms) and far shorter than its grace (10 s), so only a launcher that waits for its readers sees them all.
+    private static readonly TimeSpan PerLine = TimeSpan.FromMilliseconds(20);
+
     [Fact(Timeout = 60_000)]
     public async Task StopKillsASleepingWorkerAndDrainsItsBacklogBeforeReturning()
     {
@@ -49,6 +53,9 @@ public sealed class ContainedStepWorkerLauncherStopTests
         // The consumer is held on the first line until the stop has been asked, so the reader cannot drain the pipe before the kill;
         // a timed wait on an event the test sets, never a spin.
         using var release = new ManualResetEventSlim(false);
+        // Never set: each backlog line waits out PerLine on it (a timed wait on an event, never a spin), so setting release does
+        // not let the backlog through at full speed.
+        using var slow = new ManualResetEventSlim(false);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(test);
 
         var run = launcher.RunAsync(new StepWorkerLaunch(program, arguments, MemoryBudgetBytes: 1L << 30), line =>
@@ -65,8 +72,16 @@ public sealed class ContainedStepWorkerLauncherStopTests
                 var isFirst = lines.IsEmpty;
                 lines.Enqueue(line);
                 sawFirstLine.TrySetResult();
-                // First line: held until the stop is asked. Backlog lines: a few ms each keeps the reader busy inside the stop's grace.
-                release.Wait(isFirst ? TimeSpan.FromSeconds(30) : TimeSpan.FromMilliseconds(5));
+                // First line: held until the stop is asked. Backlog lines: PerLine each on an event nothing sets, so after the stop the
+                // reader is still working through the backlog well after the child is gone.
+                if (isFirst)
+                {
+                    release.Wait(TimeSpan.FromSeconds(30));
+                }
+                else
+                {
+                    slow.Wait(PerLine);
+                }
             }
             finally
             {
@@ -74,8 +89,20 @@ public sealed class ContainedStepWorkerLauncherStopTests
             }
         }, stop.Token);
 
-        await sawFirstLine.Task.WaitAsync(TimeSpan.FromSeconds(30), test);
-        await markerWritten.Task.WaitAsync(TimeSpan.FromSeconds(30), test);
+        try
+        {
+            await sawFirstLine.Task.WaitAsync(TimeSpan.FromSeconds(30), test);
+            await markerWritten.Task.WaitAsync(TimeSpan.FromSeconds(30), test);
+        }
+        catch
+        {
+            // A wait above failed: stop the child, free the parked consumer and wait for the run, so neither outlives the test.
+            await stop.CancelAsync();
+            release.Set();
+            await run.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+
         var clock = Stopwatch.StartNew();
         await stop.CancelAsync();
         release.Set();
