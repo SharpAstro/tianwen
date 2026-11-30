@@ -116,14 +116,17 @@ namespace TianWen.UI.Abstractions
                 // draws over a neighbour. The source tells the user at a glance whether this row is e.g. ASCOM vs native ZWO vs
                 // Canon vs OnStep, which the display name only implies (and not always: "EQ6-R Pro" could be reached via
                 // Skywatcher-native, ASCOM, or Alpaca, all with the same friendly name).
-                var cells = new List<Layout.Node>
+                // In a list narrower than BadgeRowFloor the type badge gives its room to the name and the words, which would
+                // otherwise get none (the slot being assigned, and the name, already say the type).
+                var cells = new List<Layout.Node>();
+                if (rowW / DpiScale >= BadgeRowFloor)
                 {
-                    Layout.Builder.Text(DeviceTypeBadge(device.DeviceType).ToString(), BaseFontSize * 0.8f,
+                    cells.Add(Layout.Builder.Text(DeviceTypeBadge(device.DeviceType).ToString(), BaseFontSize * 0.8f,
                             isWrongType ? DimmedText : HeaderText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(BaseBadgeWidth - BasePadding).HFixed(BaseItemHeight * 0.7f).Bg(BadgeBg),
-                    Layout.Builder.Text(device.DisplayName, BaseFontSize, isWrongType ? DimmedText : BodyText,
-                        TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f),
-                };
+                        .WFixed(BaseBadgeWidth - BasePadding).HFixed(BaseItemHeight * 0.7f).Bg(BadgeBg));
+                }
+                cells.Add(Layout.Builder.Text(device.DisplayName, BaseFontSize, isWrongType ? DimmedText : BodyText,
+                    TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f));
                 if (!string.IsNullOrEmpty(device.Source))
                 {
                     cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, DimmedText, TextAlign.Near, TextAlign.Center));

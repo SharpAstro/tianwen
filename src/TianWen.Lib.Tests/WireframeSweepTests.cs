@@ -431,7 +431,8 @@ public class WireframeSweepTests
     private static WireframeOptions SkyChromeOnly(WireframeFrame frame)
         => SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? []);
 
-    private static WireframeOptions SkyChromeOnly(WireframeFrame frame, IReadOnlyList<SkyMapTab<RgbaImage>.PlacedMapLabel> placed)
+    private static WireframeOptions SkyChromeOnly(WireframeFrame frame, IReadOnlyList<SkyMapTab<RgbaImage>.PlacedMapLabel> placed,
+        bool panelMayCoverTheBar = false)
     {
         static bool OfTheMap(WireframeRegion r)
             => r.Result is HitResult.ButtonHit { Action: var action }
@@ -449,7 +450,11 @@ public class WireframeSweepTests
         }
 
         var chromeFrom = frame.Regions.Where(r => !OfTheMap(r)).Select(r => r.Order).DefaultIfEmpty(int.MaxValue).Min();
-        return new WireframeOptions { IgnoreText = t => t.Order < chromeFrom && !InCollisionLabel(t), IgnoreRegion = OfTheMap };
+        return new WireframeOptions
+        {
+            IgnoreText = t => t.Order < chromeFrom && !InCollisionLabel(t),
+            IgnoreRegion = r => OfTheMap(r) || (panelMayCoverTheBar && r.Result is HitResult.ButtonHit { Action: "InfoPanelBackground" }),
+        };
     }
 
     [Theory(Timeout = 120_000)]
@@ -457,10 +462,18 @@ public class WireframeSweepTests
     public async Task NothingOverlapsAtAnyWindowSize(string tab)
     {
         var report = await Sweep(tab, (width, height, _) => (width, height), Scenarios[tab],
-            frame => tab.StartsWith("sky map", StringComparison.Ordinal) ? SkyChromeOnly(frame) : null,
+            frame => tab.StartsWith("sky map", StringComparison.Ordinal)
+                ? SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? [], panelMayCoverTheBar: PanelTallerThanTheShortestMap.Contains(tab))
+                : null,
             MustShow.TryGetValue(tab, out var shown) ? shown : null);
         report.ShouldBeEmpty();
     }
+
+    // A solar-system body's info panel (the Sun's) is a couple of units taller than the map's content at the shortest
+    // window and 1.5 (325 against 323). There SkyMapTab's documented clamp keeps the object's name and gives up the panel's
+    // bottom, so the panel's backdrop region lies over the map's bottom bar; the scenario sweeps the question in the
+    // button row, which the clamp does not touch, so only that backdrop is let through.
+    private static readonly HashSet<string> PanelTallerThanTheShortestMap = new(StringComparer.Ordinal) { "sky map, the Sun's goto asks" };
 
     // One sweep of a scenario over every scale, height and width. The surface is the size the scenario asks for from the
     // swept content size (a tab's is the content; the window chrome's is the content plus the sidebar and the top bar).

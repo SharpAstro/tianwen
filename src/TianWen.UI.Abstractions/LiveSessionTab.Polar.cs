@@ -53,7 +53,7 @@ namespace TianWen.UI.Abstractions
             // Setup phase: routine not yet started -> the whole panel is ONE arranged tree (header +
             // source + config + bottom-pinned Cancel/Start). The running phase keeps its status/gauge
             // flow (raster gauges) below.
-            if (state.PolarPhase == PolarAlignmentPhase.Idle && state.PolarAlignmentCts is null)
+            if (PolarSetupOnScreen(state))
             {
                 RenderPolarSetupPanel(state, rect);
                 return;
@@ -165,6 +165,17 @@ namespace TianWen.UI.Abstractions
         /// Cancel / Start pin to the bottom (Dock.Bottom). No internal cursor -- the only constructed rect
         /// is the panel rect. Start posts StartPolarAlignmentSignal with a snapshot of PolarSetupConfig.
         /// </summary>
+        /// <summary>
+        /// The setup panel's rows scroll where the panel is shorter than they are (a short window at 1.5): in a plain stack
+        /// they ran under the docked Cancel and Start. Its viewport is the rect the engine last arranged the rows to.
+        /// </summary>
+        private readonly ListScrollController _polarSetupScroll =
+            new ListScrollController { Mode = ScrollBarMode.Decorative, AtomDesignUnits = BaseRowHeight };
+
+        /// <summary>Whether the side panel shows the setup panel (the routine not started), as <see cref="RenderPolarSidePanel"/> decides.</summary>
+        private static bool PolarSetupOnScreen(LiveSessionState state)
+            => state.Mode == LiveSessionMode.PolarAlign && state.PolarPhase == PolarAlignmentPhase.Idle && state.PolarAlignmentCts is null;
+
         private void RenderPolarSetupPanel(LiveSessionState state, RectF32 rect)
         {
             var (canStart, _) = EvaluatePolarPreconditions(state);
@@ -283,7 +294,9 @@ namespace TianWen.UI.Abstractions
                 startBtn);
 
             var bottomH = BaseRowHeight * 1.2f + BasePadding + BaseRowHeight * 1.6f;
-            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
+            _polarSetupScroll.TrackColor = GuiTheme.Palette.Separator;
+            _polarSetupScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
+            var tree = Layout.Builder.Dock(content.WithScroll(_polarSetupScroll), Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
             RenderLayout(tree, rect);
         }
 

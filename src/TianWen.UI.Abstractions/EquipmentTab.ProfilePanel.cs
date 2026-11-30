@@ -592,7 +592,8 @@ namespace TianWen.UI.Abstractions
                     width: ask.IsAsking ? innerW / DpiScale : null);
                 if (ask.IsAsking)
                 {
-                    return Layout.Builder.HStack(removeLeaf).RowH(BaseItemHeight).Bg(OtaHeaderBg);
+                    // A button's height, which the strip is: at the header's item height its buttons hung past it.
+                    return Layout.Builder.HStack(removeLeaf).RowH(MathF.Max(BaseItemHeight, BaseButtonHeight)).Bg(OtaHeaderBg);
                 }
             }
 

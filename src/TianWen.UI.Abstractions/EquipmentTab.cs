@@ -28,6 +28,8 @@ namespace TianWen.UI.Abstractions
         private static readonly float BaseHeaderHeight = GuiTheme.Metrics.HeaderHeight;
         private static readonly float BaseButtonHeight = GuiTheme.Metrics.ButtonHeight;
         private const float BaseBadgeWidth        = 68f;
+        /// <summary>The device row width, design units, below which a row draws no type badge (DSN-1 v4's row, a narrow list).</summary>
+        private const float BadgeRowFloor         = 330f;
         private const float BaseCheckmarkWidth    = 20f;
         private const float BaseArrowWidth        = 22f;
         private const float BaseStatusGlyphWidth  = 22f;
