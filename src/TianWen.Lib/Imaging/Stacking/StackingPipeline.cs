@@ -243,6 +243,18 @@ public sealed class StackingPipeline(
     }
 
     /// <summary>
+    /// A strategy's ticks as the run's <see cref="StackingPhase.Integrating"/> ticks, passed on INLINE, on the strategy's thread, as it
+    /// reports them. Not <see cref="Progress{T}"/>: that posts each tick to the thread pool, which the integration's own parallel
+    /// loops hold, so the ticks ran late or after the run, and the strip stood on the last registration line through the whole
+    /// integration (31.2 s for 135 lights of 2048 px on DE1, StackPhaseTimingProbe). Null when nobody listens.
+    /// </summary>
+    internal static IProgress<IntegrationProgress>? IntegrationTicks(IProgress<StackingProgress>? progress, string slug)
+        => progress is null
+            ? null
+            : new SynchronousProgress<IntegrationProgress>(p => progress.Report(
+                new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
+
+    /// <summary>
     /// <paramref name="slug"/>, or when an earlier group already took it, the slug with the first free <c>_2</c>, <c>_3</c>...
     /// suffix: every group of a run writes under a name of its own.
     /// </summary>
@@ -2038,10 +2050,7 @@ public sealed class StackingPipeline(
             }
 
             // Forward strategy progress into the StackingProgress channel.
-            var integrationProgress = progress is null
-                ? null
-                : new Progress<IntegrationProgress>(p => progress.Report(
-                    new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
+            var integrationProgress = IntegrationTicks(progress, slug);
 
             // Drizzle dispatch: BayerDrizzle (streaming, full-canvas accumulator)
             // and TilePipelinedDrizzle (strip-pipelined accumulator) both run

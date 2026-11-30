@@ -140,7 +140,9 @@ public sealed class StackPhaseTimingProbe(ITestOutputHelper output)
             var longest = gaps.Max();
             if (longest > worst)
             {
-                (worst, worstAt) = (longest, name);
+                // Which tick the silence followed, so a burst after it and a stall before the next phase read apart.
+                var after = gaps.IndexOf(longest);
+                (worst, worstAt) = (longest, $"{name}, after tick {after + 1} of {list.Count} (\"{list[after].Tick.Item}\")");
             }
 
             var items = list.Select(static t => t.Tick.Integration is { TotalItems: > 0 } i ? i.TotalItems : t.Tick.TotalItems).DefaultIfEmpty(0).Max();
