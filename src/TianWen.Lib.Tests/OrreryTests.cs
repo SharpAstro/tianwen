@@ -1506,10 +1506,13 @@ public sealed class OrreryTests(ITestOutputHelper output)
         var rest = PaintedButtons(rig, "ObjectInfoGoto", "ObjectInfoViewInPlanner", "ObjectInfoPinToggle", ObjectInfoPanel.OrreryAction);
 
         var motionNow = rig.Tab.Ui.MotionMilliseconds;
+        // The busy state and the outcome are the slewed-to object's: name the open panel's object.
+        var name = rig.Tab.State.Search.InfoPanel.ShouldNotBeNull().Name;
+        rig.Tab.State.GotoOutcomeTarget = name;
         switch (phase)
         {
             case "busy":
-                rig.Tab.State.ActiveSlewTarget = new SlewTargetInfo("Jupiter", 1.0, 1.0);
+                rig.Tab.State.ActiveSlewTarget = new SlewTargetInfo(name, 1.0, 1.0);
                 break;
             case "done":
                 rig.Tab.State.GotoOutcome = new BusyOutcome(Layout.BusyPhase.Done, "Arrived", motionNow);

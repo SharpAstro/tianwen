@@ -803,6 +803,9 @@ namespace TianWen.UI.Abstractions
         /// <summary>The Centre button's action, the orrery's panel's (#1656): centre the orrery on the body.</summary>
         public const string CentreAction = "ObjectInfoCentre";
 
+        /// <summary>The side padding, design units, of a button measured from its label (the row with the orrery's button).</summary>
+        private const float MeasuredPadX = 6f;
+
         /// <summary>
         /// The action row, right-aligned, or null when the host offered no actions.
         /// </summary>
@@ -836,8 +839,10 @@ namespace TianWen.UI.Abstractions
             // that can act lights under the pointer; a disabled Goto does not, since nothing would happen. A
             // solar-system body's fourth, the orrery, makes every button the engine's measure of its label and
             // padding, so all four fit the panel whatever they say; a row of three keeps its widths.
+            // The side padding of a measured button is MeasuredPadX: Goto's busy slot is the busy button's fixed width in every
+            // phase, so the room left for the others must hold on a wider face than Windows' (Linux CI's ran 14 units over at 10).
             var measured = actions.Orrery is not null || actions.Centre is not null;
-            Layout.Node Sized(Layout.Node node, float width) => measured ? node.PadX(10f) : node.WFixed(width);
+            Layout.Node Sized(Layout.Node node, float width) => measured ? node.PadX(MeasuredPadX) : node.WFixed(width);
             var parts = new System.Collections.Generic.List<Layout.Node>(9)
             {
                 Layout.Builder.Spacer().WStar(),
@@ -925,7 +930,7 @@ namespace TianWen.UI.Abstractions
             {
                 Add(Layout.Builder
                     .Text("Orrery", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center)
-                    .PadX(10f).HStar()
+                    .PadX(MeasuredPadX).HStar()
                     .Bg(palette.ViewBg)
                     .BgHover(ButtonHover(palette.ViewBg, in palette))
                     .Clickable(new HitResult.ButtonHit(OrreryAction), _ => orrery())
@@ -936,7 +941,7 @@ namespace TianWen.UI.Abstractions
             {
                 Add(Layout.Builder
                     .Text("Centre", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center)
-                    .PadX(10f).HStar()
+                    .PadX(MeasuredPadX).HStar()
                     .Bg(palette.ViewBg)
                     .BgHover(ButtonHover(palette.ViewBg, in palette))
                     .Clickable(new HitResult.ButtonHit(CentreAction), _ => centre())

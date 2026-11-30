@@ -125,27 +125,40 @@ public class EquipmentSwitchTests
         rig.Tab.GetRegisteredRegions().Count(r => r.Result is HitResult.ButtonHit { Action: "Disconnect" }).ShouldBe(1);
     }
 
+    /// <summary>
+    /// The words sit right-aligned BEFORE the switch, which keeps the column's right edge (renders/equipment.png): the Success
+    /// ink of Connected is found left of the track and none right of it.
+    /// </summary>
     [Fact]
-    public void AConnectedCamerasWordsNameItsSensorTemperatureInTheSuccessColour()
+    public void AConnectedCamerasWordsNameItsSensorTemperatureInTheSuccessColourBeforeTheSwitch()
     {
         using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2);
         var palette = GuiTheme.Palette;
         var sw = rig.Switch().ShouldNotBeNull();
 
-        // The words sit right of the switch on the row's centre line: some pixel there is the Success ink.
-        var found = false;
-        for (var x = (int)(sw.X + sw.W + 6); x < (int)(sw.X + sw.W + 150) && !found; x++)
+        bool SuccessIn(int fromX, int toX)
         {
-            for (var y = (int)sw.Y; y < (int)(sw.Y + sw.H) && !found; y++)
+            for (var x = Math.Max(0, fromX); x < Math.Min(Width, toX); x++)
             {
-                found = rig.Pixel(x, y) == palette.Success;
+                for (var y = (int)sw.Y; y < (int)(sw.Y + sw.H); y++)
+                {
+                    if (rig.Pixel(x, y) == palette.Success) return true;
+                }
             }
+            return false;
         }
-        found.ShouldBeTrue("Connected is drawn in Success");
+
+        SuccessIn((int)sw.X - 150, (int)sw.X - 2).ShouldBeTrue("Connected is drawn in Success, left of the switch");
+        SuccessIn((int)(sw.X + sw.W + 2), (int)(sw.X + sw.W + 150)).ShouldBeFalse("and nothing of it right of the switch");
     }
 
+    /// <summary>
+    /// A transition in flight parks the knob in the middle, and its switch still takes the press, doing nothing with it: the
+    /// press neither connects nor falls through to the row's tap, which would assign the device to an armed slot. A press on
+    /// the row body beside it does assign, so the second half is not vacuous.
+    /// </summary>
     [Fact]
-    public void ARowInFlightParksTheKnobInTheMiddleAndTakesNoPress()
+    public void ARowInFlightParksTheKnobInTheMiddleAndItsSwitchSwallowsThePress()
     {
         float x, y, w, h;
         using (var still = new Rig(EquipmentActions.DeviceReachability.Disconnected))
@@ -154,13 +167,24 @@ public class EquipmentSwitchTests
             (x, y, w, h) = geometry;
         }
         using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected, pending: true);
+        var assigned = new List<AssignDeviceSignal>();
+        rig.Bus.Subscribe<AssignDeviceSignal>(s => assigned.Add(s));
 
-        rig.Switch().ShouldBeNull("a transition in flight registers no press");
+        var sw = rig.Switch().ShouldNotBeNull("the switch in flight keeps its hit");
+        sw.X.ShouldBe(x, 0.5f, "in the same place");
         var track = rig.Pixel(x + w / 2f, y + 1.5f);
         rig.Pixel(x + w / 2f, y + h / 2f).ShouldNotBe(track, "the knob is in the middle");
 
-        rig.PressCentre((x, y, w, h));
-        rig.Pump().ShouldBeEmpty("a transition in flight takes no press");
+        void Tap(float px, float py) => UiRouting.Route(rig.Tab,
+            new InputEvent.MouseDown(px, py), new InputEvent.MouseUp(px, py));
+
+        Tap(x + w / 2f, y + h / 2f);
+        rig.Pump().ShouldBeEmpty("a transition in flight neither connects nor disconnects");
+        assigned.ShouldBeEmpty("and the press on its switch does not fall through to the row's assign");
+
+        Tap(x - 200f, y + h / 2f);
+        rig.Pump();
+        assigned.Count.ShouldBe(1, "a tap on the row body beside it assigns");
     }
 
     [Fact]

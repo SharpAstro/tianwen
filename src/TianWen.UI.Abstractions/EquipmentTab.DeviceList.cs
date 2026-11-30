@@ -310,8 +310,10 @@ namespace TianWen.UI.Abstractions
                     ? (SensorTempText(deviceUri) is { } temp ? $"Connected \u00b7 {temp}" : "Connected", palette.Success)
                     : ("Not connected", palette.DimText);
 
+            // A transition in flight still gets the handler: the changing switch registers its hit and takes the press without
+            // calling it (DIR.Lib's Switch disables a changing track), so the press never falls through to the row's assign.
             var capturedUri = deviceUri;
-            Action<bool>? onToggle = pending ? null : turnOn =>
+            Action<bool> onToggle = turnOn =>
             {
                 if (turnOn)
                 {
@@ -330,8 +332,9 @@ namespace TianWen.UI.Abstractions
             var sw = Layout.Builder.Switch(isConnected, onToggle, GuiTheme.Theme, Layout.SwitchSize.Small,
                 changing: pending, asking: asking,
                 hit: new HitResult.ButtonHit(isConnected ? "Disconnect" : "Connect"));
+            // The words right-aligned before the switch, which sits at the column's right edge (renders/equipment.png).
             RenderLayout(
-                Layout.Builder.HStack(sw, Layout.Builder.Text(words, BaseFontSize * 0.85f, ink, TextAlign.Near, TextAlign.Center).WStar())
+                Layout.Builder.HStack(Layout.Builder.Text(words, BaseFontSize * 0.85f, ink, TextAlign.Far, TextAlign.Center).WStar(), sw)
                     .WithGap(6f).CrossCenter(),
                 new RectF32(x, y, w, h));
         }

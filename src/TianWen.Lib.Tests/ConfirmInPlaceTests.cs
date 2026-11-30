@@ -110,6 +110,7 @@ public class ConfirmInPlaceTests
         if (failedBefore)
         {
             tab.State.GotoOutcome = BusyOutcome.Failed(clock, "mount refused");
+            tab.State.GotoOutcomeTarget = "Sun";
         }
         void Paint() => tab.Render(planner, new RectF32(0, 0, Width, Height), clock);
         var subject = new Subject(tab, Paint,

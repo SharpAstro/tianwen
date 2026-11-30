@@ -225,6 +225,14 @@ public class BusyButtonAdoptionTests
     private static void Paint(SkyMapTab<RgbaImage> tab, PlannerState planner, FakeTimeProviderWrapper clock)
         => tab.Render(planner, new RectF32(0, 0, Width, Height), clock);
 
+    // Every word the frame laid out: text leaves and tooltips (a result beside a busy button held in a row is its tooltip).
+    private static string[] Words(SkyMapTab<RgbaImage> tab)
+        => [.. tab.GetCapturedLayout().SelectMany(a => new[]
+            {
+                a.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } ? text.Value : null,
+                a.Node.Tooltip,
+            }).OfType<string>()];
+
     private static bool Has(PixelWidgetBase<RgbaImage> widget, string action)
         => widget.GetRegisteredRegions().Any(r => r.Result is HitResult.ButtonHit b && b.Action == action);
 
@@ -244,6 +252,7 @@ public class BusyButtonAdoptionTests
 
         tab.State.ActiveSlewTarget = null;
         tab.State.GotoOutcome = BusyOutcome.Done(clock, "Arrived");
+        tab.State.GotoOutcomeTarget = "Test Object";
         tab.Ui.MotionMilliseconds = BusyOutcome.Now(clock);
         Paint(tab, planner, clock);
         Has(tab, "ObjectInfoGoto").ShouldBeFalse("Done holds its result");
@@ -252,6 +261,40 @@ public class BusyButtonAdoptionTests
         tab.Ui.MotionMilliseconds = BusyOutcome.Now(clock);
         Paint(tab, planner, clock);
         Has(tab, "ObjectInfoGoto").ShouldBeTrue("three seconds on the fake clock, the button rests");
+    }
+
+    /// <summary>
+    /// Slewing and the outcome are the slewed-to object's: another object's panel keeps a resting Goto while the mount slews
+    /// elsewhere, and shows no Arrived or reason of a goto that was not its own.
+    /// </summary>
+    [Fact]
+    public async Task AnotherObjectsGotoRestsWhileTheMountSlewsElsewhereAndShowsNoOutcomeOfThatSlew()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        var (tab, planner, clock, renderer) = SkyMap(db);
+        using var _ = renderer;
+
+        tab.State.ActiveSlewTarget = new SlewTargetInfo("Some Other Object", 1.0, -10.0);
+        Paint(tab, planner, clock);
+        Has(tab, "ObjectInfoGoto").ShouldBeTrue("the slew is another object's: this panel's Goto rests");
+
+        tab.State.ActiveSlewTarget = null;
+        tab.State.GotoOutcome = BusyOutcome.Failed(clock, "mount refused");
+        tab.State.GotoOutcomeTarget = "Some Other Object";
+        tab.Ui.MotionMilliseconds = BusyOutcome.Now(clock);
+        Paint(tab, planner, clock);
+        Has(tab, "ObjectInfoGoto").ShouldBeTrue("and it is still the rest button");
+        Words(tab).ShouldNotContain("mount refused", "the other goto's reason is not shown here, as text or tooltip");
+
+        tab.State.GotoOutcome = BusyOutcome.Done(clock, "Arrived");
+        Paint(tab, planner, clock);
+        Has(tab, "ObjectInfoGoto").ShouldBeTrue("nor its Done");
+        Words(tab).ShouldNotContain("Arrived");
+
+        // The same outcome, named for this panel's object, does show: the test above is not blind to it.
+        tab.State.GotoOutcomeTarget = "Test Object";
+        Paint(tab, planner, clock);
+        Words(tab).ShouldContain("Arrived");
     }
 
     [Fact]

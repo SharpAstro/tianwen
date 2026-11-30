@@ -459,7 +459,11 @@ namespace TianWen.UI.Abstractions
             // The busy buttons' states, from what the sky map holds: a slew in flight or a solve in progress is busy; after it,
             // the handler's outcome stands for three seconds on the motion clock, then the button rests.
             var motionNow = Ui.MotionMilliseconds;
-            var gotoState = BusyOutcome.StateFor(State.ActiveSlewTarget is not null, State.GotoOutcome, motionNow);
+            // Goto's is the slewed-to object's alone: another object's panel rests while the mount slews elsewhere, and shows
+            // no Arrived or reason of a goto that was not its own.
+            var slewingHere = State.ActiveSlewTarget is { } slewTarget && slewTarget.Name == info.Name;
+            var gotoOutcomeHere = State.GotoOutcomeTarget == info.Name ? State.GotoOutcome : null;
+            var gotoState = BusyOutcome.StateFor(slewingHere, gotoOutcomeHere, motionNow);
             var solveState = BusyOutcome.StateFor(State.SolveSyncInProgress, State.SolveOutcome, motionNow);
             var slewEta = State.SlewEtaSeconds;
 

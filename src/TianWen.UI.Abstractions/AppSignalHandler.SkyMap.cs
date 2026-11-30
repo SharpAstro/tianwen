@@ -223,6 +223,7 @@ namespace TianWen.UI.Abstractions
                     skyMapState.ActiveSlewTarget = new SlewTargetInfo(capturedSig.Name, capturedSig.RA, capturedSig.Dec);
                     skyMapState.SlewEtaSeconds = double.NaN;
                     skyMapState.GotoOutcome = null;
+                    skyMapState.GotoOutcomeTarget = capturedSig.Name;
                     skyMapState.NeedsRedraw = true;
                     appState.NeedsRedraw = true;
                     var starting = node.Client.GotoAsync(request, ct);
