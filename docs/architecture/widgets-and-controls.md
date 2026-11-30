@@ -380,7 +380,10 @@ no code in tianwen. These are the rules for using them, and the places that do.
   ("Confirm?"), a status-bar warning or a second click inside a time window. The second press of a double-click never
   confirms; Cancel, Escape and a press elsewhere put the button back. Used by the profile panel's OTA Remove, the sky-map
   panel's Goto when the object is the Sun (the handler still refuses an unconfirmed Sun slew on every route), the live
-  session's Abort, and a cooled camera's switch and the telemetry panel's cooler-off strip (`ConfirmChoices`).
+  session's Abort, and a cooled camera's switch and the telemetry panel's cooler-off strip (`ConfirmChoices`). A question
+  wider than the button's place takes its row while it asks, given the row's width so the question ends in an ellipsis:
+  Remove takes the OTA header (the question names the OTA), the Sun's Goto the info panel's button row, and Abort the
+  room of the guide readout beside it. A press anywhere else cancels, so nothing it covers could be pressed meanwhile.
 - **A long task is a `BusyButton`.** Pressed, it keeps its place and size, shows the spinner before the verb in progress
   in DimText and takes no press. A Stop segment grows from its left edge only where the task already has a cancel the GUI
   can reach (tianwen draws none today: a slew, a solve and a discovery have no abort route from their button). An estimate
@@ -481,8 +484,11 @@ message, everything connected, a session running, a pinned date with a verdict, 
 the Notifications tab, and the FITS viewer's chrome with its popovers open in turn. The states that stress a layout are
 scenarios of their own: the Sky Map with its search window open, its layer palette up and an object selected (the info
 panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig whose device names
-are what a vendor gives (model, serial number, port). `MustShow` names what a tab is opened for and must be on screen whole
-at every size: a row left undrawn overlaps nothing, so the overlap rules cannot see it go.
+are what a vendor gives (model, serial number, port). DSN-1's stateful controls are swept in the states that open them: the
+Session tab running, the polar setup, and each question asked in place after the press a host routes (`PressThenRedraw`: a
+cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
+Sun's Goto; Abort). `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
+undrawn overlaps nothing, so the overlap rules cannot see it go.
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
 runs off the edge, a grid number sits under the palette. `SkyChromeOnly` keeps everything painted before the first control
@@ -501,12 +507,21 @@ entry, such as `sky map, search open`), putting the state on screen the way a us
 state object, give the tab the long names). A chrome state goes into `ChromeStates` and `ChromeScenario`. Run
 `dotnet test TianWen.Lib.Tests -c Release --filter FullyQualifiedName~WireframeSweep`, see it fail first if it can, and fix
 the finding through the engine (a star width, a trim with an ellipsis and the whole text on hover, a clamp to the room the
-window has), never by excluding it. A finding that is DIR.Lib's gets an issue there (`gh issue create`) and is excluded by
-the issue's name in the test, so the exclusion goes when the issue does.
+window has), never by excluding it. A finding that is DIR.Lib's gets an issue there (from a pilot flight, a `pilot
+follow-up` on DIR.Lib) and is excluded by the issue's name in the test, so the exclusion goes when the issue does. The
+narrowest such exclusion is a floor: `NarrowestHeld` starts a scenario at the tab width, in design units, where the control
+fits (DIR.Lib's `ConfirmChoices` and `ConfirmStrip` have no form for a room narrower than their buttons, so the cooled
+camera's choices and Remove's question start at 850 and 450). `PanelTallerThanTheShortestMap` lets one region through for
+one scenario: the Sun's info panel is 2 units taller than the shortest map at 1.5, where `SkyMapTab`'s clamp keeps the
+object's name and gives up the panel's bottom, so its backdrop region lies over the map's bottom bar.
 
 **Looking at what a finding names.** Set `TIANWEN_WIREFRAME_PICTURES` to a folder outside the working tree and every frame
 is also painted and saved there as `<scenario>_<width>x<height>_<scale>.png`. A finding names the size and the rectangles; the
-picture says what they are.
+picture says what they are. Two tests outside the sweep save into the same folder, for what the sweep cannot show: the
+Session tab at DSN-1's 1280 by 720 at rest and running in Dark, Light and Night
+(`SessionSettingsSwitchTests.TheLockedPagesBannerIsTheThemesWarnWashOnlyWhileASessionRuns`; a theme is process-wide, so
+it cannot be swept beside other tests), and the planetary capture panel's recenter segments
+(`PlanetaryControlPanelTests.TheChosenRecenterModeIsThePill`; the planetary panels are not swept).
 
 **What it cannot see.** Anything a GPU pipeline draws (the image quad, the histogram quad, the GPU atlas and its labels), the
 planetary panels, the help panel and the context menu, a colour (contrast is judged by eye and by `ui-changes.md`), and any
