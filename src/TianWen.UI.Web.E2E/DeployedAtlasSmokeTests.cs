@@ -1,0 +1,98 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace TianWen.UI.Web.E2E;
+
+/// <summary>
+/// The deploy's own check that the published site works: the Sky Atlas opens, loads its star catalog and builds the star
+/// buffer, and the WebAssembly runtime never traps on the way. #2598: a deploy that loaded everything else and then
+/// trapped ("function signature mismatch") was served for days, because nothing in the deploy opened the atlas and
+/// waited for its stars, and the trap only happens on the AOT build the deploy makes.
+/// </summary>
+/// <remarks>
+/// <para>Gated on <c>TIANWEN_WEB_SMOKE=1</c>, which <c>.github/workflows/pages.yml</c> sets after it publishes, with
+/// <c>TIANWEN_WEB_BASEURL</c> at the published folder served locally. It needs the baked star catalog (<c>tyc2/</c>),
+/// which a dev server does not have, so it does not run in a plain local run of this suite.</para>
+/// <para>Both links open the atlas. The first has an object selected, which draws the object panel on the first
+/// frame: that panel's key is what trapped in #2598.</para>
+/// </remarks>
+[Collection(TianWenWebCollection.Name)]
+public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutputHelper output)
+{
+    private const int LoadTimeoutMs = 180_000;
+
+    [Theory]
+    [InlineData("?view=sky&object=HD%201273")]
+    [InlineData("?view=sky")]
+    public async Task TheAtlasBuildsItsStarsWithNoRuntimeErrorAsync(string query)
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("TIANWEN_WEB_SMOKE") == "1",
+            "the deploy's smoke check: set TIANWEN_WEB_SMOKE=1 and point TIANWEN_WEB_BASEURL at a published site with tyc2/ baked");
+
+        var page = await fixture.NewPageAsync();
+        var lines = new ConcurrentQueue<string>();
+        var errors = new ConcurrentQueue<string>();
+        var clock = Stopwatch.StartNew();
+        page.Console += (_, m) =>
+        {
+            var line = $"{clock.Elapsed.TotalSeconds,6:F1}s {m.Type}: {m.Text}";
+            lines.Enqueue(line);
+            if (m.Type == "error")
+            {
+                errors.Enqueue(line);
+            }
+        };
+        page.PageError += (_, e) =>
+        {
+            var line = $"{clock.Elapsed.TotalSeconds,6:F1}s page error: {e}";
+            lines.Enqueue(line);
+            errors.Enqueue(line);
+        };
+
+        // A trap's stack, frame by frame, into the console the failure prints: on a build that keeps the wasm
+        // function names (WasmNativeStrip=false) it names the call that failed.
+        await page.AddInitScriptAsync("""
+            window.addEventListener('error', e => console.log('[stack] ' + (e.error && e.error.stack ? e.error.stack : e.message)));
+            """);
+
+        await page.GotoAsync(fixture.BaseUrl + query, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = LoadTimeoutMs });
+
+        var outcome = "the star buffer was not built within the bound";
+        while (clock.ElapsedMilliseconds < LoadTimeoutMs)
+        {
+            if (!errors.IsEmpty)
+            {
+                // Let the rest of the error's lines arrive before they are printed.
+                await Task.Delay(1_000, TestContext.Current.CancellationToken);
+                outcome = "the page logged an error";
+                break;
+            }
+
+            // The app says when the star buffer is built: "tyc2 pack" on the member path the deploy serves, "tyc2
+            // flatten" on the whole-catalog fallback.
+            if (lines.Any(static l => l.Contains("tyc2 pack", StringComparison.Ordinal) || l.Contains("tyc2 flatten", StringComparison.Ordinal)))
+            {
+                outcome = "built";
+                break;
+            }
+
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        output.WriteLine($"{fixture.BaseUrl}{query}: {outcome} after {clock.Elapsed.TotalSeconds:F1} s");
+        foreach (var line in lines)
+        {
+            output.WriteLine(line);
+        }
+
+        Assert.True(outcome == "built", $"{query}: {outcome}\n{string.Join('\n', lines)}");
+
+        // The overlay comes down once the stars are in.
+        await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
+        await page.Context.CloseAsync();
+    }
+}
