@@ -183,3 +183,17 @@ Canonical example: `AppSignalHandler.PollCameraTelemetry` and `EquipmentTabState
 ### Package Management (from CLAUDE.md)
 
 Centralized in `Directory.Packages.props`: version numbers go there, not in individual `.csproj` files.
+
+## Moved from CLAUDE.md, 2026-11-30
+
+Two rules of `CLAUDE.md`'s "Clock and logging" as it carried them until 2026-11-30, word for word. Only the first was
+held by no document; the second repeats, with more detail, the paragraph on the file log above. `CLAUDE.md` keeps the
+short form.
+
+- **Every program hooks its unhandled exceptions once**: `UnhandledExceptionLog.HookForTheProcess` as soon as it has a
+  logger, or `UnhandledExceptions.HookForTheProcess` with a stderr writer where it keeps no file log (`tianwen-mcp`,
+  `tianwen-ascomhost`). A crash and a task's exception nobody awaited reach the log, or stderr, with their stack
+  (#1811). `EveryProgramLogsItsUnhandledExceptions`.
+- **The file log writes on a thread of its own** (`FileLoggerProvider`, #541): a line is on disk after `Flush()`, not
+  after `Log`. The crash handler, a process exit and `Dispose` drain it; code that ends the process any other way
+  (`Environment.FailFast`) owes `FileLoggerProvider.FlushAll()` first, and a test that reads a log file flushes first.
