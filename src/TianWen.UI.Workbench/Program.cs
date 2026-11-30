@@ -123,9 +123,10 @@ var imageRenderer = gpu.Top;
 
 using var cts = new CancellationTokenSource();
 var workbenchState = new WorkbenchState();
+var external = sp.GetRequiredService<IExternal>();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
-    text => SetClipboardText(text), logger, cts.Token);
+    external, sp.GetRequiredService<ITimeProvider>(), text => SetClipboardText(text), logger, cts.Token);
 // A row of the Files view is shown in the file manager.
 actions.RevealFile = path =>
 {
@@ -150,7 +151,6 @@ actions.RevealFile = path =>
     }
 };
 // The log's level is the person's own, kept between starts.
-var external = sp.GetRequiredService<IExternal>();
 workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
 actions.LogLevelChosen = level => tracker.RunGuarded(
     async ct => await WorkbenchLogLevelSettings.SaveAsync(external, level, ct),

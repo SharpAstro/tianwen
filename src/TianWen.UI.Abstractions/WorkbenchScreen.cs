@@ -105,13 +105,16 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         // A word wider than its flow is broken at the width the engine arranged the flow at (Flow): arranged once, and again in
         // the same frame only when a flow's width changed (the first frame, a resize, a new DPI), so a break is never a frame late.
         var bounds = new RectF32(0, 0, width, height);
-        var onPages = state.Stage != WorkbenchStage.Workbench;
+        // Home (no project on show and none on its way open) and the pages of New project hold no canvas: the viewer is neither drawn nor hit.
+        var onHome = actions.OnHome;
+        var onPages = state.Stage != WorkbenchStage.Workbench || onHome;
         _onPages = onPages;
         _designWidth = Scale.ToDesignX(width);
-        var arranged = ArrangeLayout(onPages ? BuildNewProject(state, actions) : Build(state, actions), bounds);
+        Layout.Node BuildScreen() => onHome ? BuildHome(state, actions) : onPages ? BuildNewProject(state, actions) : Build(state, actions);
+        var arranged = ArrangeLayout(BuildScreen(), bounds);
         if (TookRooms(arranged))
         {
-            arranged = ArrangeLayout(onPages ? BuildNewProject(state, actions) : Build(state, actions), bounds);
+            arranged = ArrangeLayout(BuildScreen(), bounds);
         }
 
         // The second build's flows are never looked up (the next frame's build fills the map afresh), so say they are done with.
@@ -126,7 +129,11 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             // The pages of New project hold no canvas: the viewer is not drawn, and the only overlay is a file's kind menu.
             CanvasRect = default;
-            RenderKindMenu(arranged, width, height);
+            if (!onHome)
+            {
+                RenderKindMenu(arranged, width, height);
+            }
+
             return;
         }
 
@@ -142,13 +149,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 RenderLayout(Layout.Builder.VStack(
                         Layout.Builder.Text(opening.Words, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
                             .WStar().HStar().WithTooltip(opening.Words))
-                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
-            }
-            else if (state.View is null)
-            {
-                RenderLayout(Layout.Builder.VStack(
-                        Layout.Builder.Text("Open a project, or make a new one from a capture folder, to see the steps of an image.", BaseFontSize,
-                            palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End).WStar().HStar())
                     .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
             }
             else if (state.SelectedFrames is not null && state.PreviewFrame is null)
@@ -307,7 +307,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var palette = GuiTheme.Palette;
         var view = state.View;
         var parts = new List<Layout.Node>();
-        var folder = view?.Folder ?? "No project open";
+        var folder = view?.Folder ?? string.Empty;
         var waits = actions.ChoiceWaits;
         // The app's name is the window title's, so the bar starts with the target and the folder, dim: "10P/Tempel 2 · C:\temp\tempel\workdir".
         // A refused New project is said in words in this row, in the place of the folder, whole text on hover: no band of its own, so
@@ -356,6 +356,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             tooltip: waits ?? "Make a project from a folder of captured frames: it holds one step, the stack");
         parts.Add(waits is not null ? fresh.Disabled(waits) : fresh);
         parts.Add(waits is not null ? open.Disabled(waits) : open);
+        if (view is not null)
+        {
+            // Close project: back to Home with the project let go. Refused, with its reason on hover, while a run holds the project.
+            var close = Layout.Builder.Button("Close project", kind, () => actions.CloseProject(), GuiTheme.Theme,
+                tooltip: waits ?? "Close this project and go back to Home; its results are kept");
+            parts.Add(waits is not null ? close.Disabled(waits) : close);
+        }
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap, 0f).Bg(palette.HeaderBg);
     }
 
@@ -661,10 +668,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
     // Where a flow of words stands: straight in the panel's column, or in the job's list of lines (narrower by its own padding
     // and scroll bar). Each has one width the engine arranges, read back by TookRooms.
-    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree, Footer }
+    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree, Footer, Home }
 
     // The width, in surface units, the last arrange gave each kind of flow; infinite until a frame has arranged one.
-    private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
+    private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
 
     // The flows this build made, by reference, so the arranged tree tells which node is which flow.
     private readonly Dictionary<Layout.Node, FlowRoom> _flows = new(ReferenceEqualityComparer.Instance);
@@ -673,7 +680,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     // against, so the caller builds again with the arranged widths.
     private bool TookRooms(ImmutableArray<Layout.ArrangedNode<float>> arranged)
     {
-        Span<float> seen = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
+        Span<float> seen = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];
         foreach (var node in arranged)
         {
             if (_flows.TryGetValue(node.Node, out var where))

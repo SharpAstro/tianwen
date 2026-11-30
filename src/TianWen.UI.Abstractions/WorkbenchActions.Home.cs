@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using TianWen.Lib.Imaging.Workbench;
+
+namespace TianWen.UI.Abstractions;
+
+// The Home screen's actions (#2581): the remembered projects load and refresh off the render thread and are handed to the frame, a
+// card opens its project, Forget takes an entry off the list, and an open (or a New project's finish) records the project. The list
+// is only ever read and written through WorkbenchRecentProjects, which goes through UpdateJsonAsync.
+public sealed partial class WorkbenchActions
+{
+    // Home is not a Stage of its own: it is what the window shows whenever no project is on show and none is being opened. A separate
+    // stage would be a second source of truth for the same fact (View is null), and every path that clears the project would have to
+    // remember to set it.
+    /// <summary>True when the Home screen is what the window shows: the workbench stage, no project on show and none on its way open.</summary>
+    public bool OnHome => state.Stage == WorkbenchStage.Workbench && state.View is null && state.Opening is null;
+
+    /// <summary>The Home screen's cards as last handed to the frame; empty before the list has been read.</summary>
+    public ImmutableArray<RecentProject> HomeProjects => state.Home?.Projects ?? [];
+
+    /// <summary>True until the Home list has been read from its file.</summary>
+    public bool HomeLoading => state.Home is null or { Loading: true };
+
+    // On the frame, from TryAdoptStatus: the first frame Home is shown (or shown again after a close) reads the list and refreshes
+    // each card from its project, so the list is never trusted over the project itself.
+    private void StartHomeLoadIfNeeded()
+    {
+        if (!OnHome || state.Home is not null)
+        {
+            return;
+        }
+
+        state.Home = new WorkbenchHome([], Loading: true);
+        state.NeedsRedraw = true;
+        tracker.RunGuarded(async ct =>
+        {
+            var listed = await WorkbenchRecentProjects.LoadAsync(external, ct);
+            HandToFrame(() =>
+            {
+                if (state.Home is not null)
+                {
+                    state.Home = new WorkbenchHome(listed, Loading: false);
+                    state.NeedsRedraw = true;
+                }
+            });
+
+            foreach (var entry in listed)
+            {
+                ct.ThrowIfCancellationRequested();
+                RecentProject fresh;
+                try
+                {
+                    fresh = await WorkbenchRecentProjects.RefreshAsync(entry, runner, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // One project that cannot be read says so on its own card; the others are still refreshed.
+                    logger.LogWarning(ex, "The recent project {Folder} could not be refreshed", entry.Folder);
+                    fresh = entry with { State = RecentProjectState.Failed, Words = $"Could not be read: {ex.Message}" };
+                }
+
+                // The card is replaced where it stands: the list never reorders while it is shown, and an entry forgotten meanwhile stays gone.
+                HandToFrame(() =>
+                {
+                    if (state.Home is { } home)
+                    {
+                        state.Home = home with { Projects = [.. home.Projects.Select(each => SameFolder(each.Folder, entry.Folder) ? fresh : each)] };
+                        state.NeedsRedraw = true;
+                    }
+                });
+            }
+        }, appToken, logger, "Read the recent workbench projects", onError: _ => state.NeedsRedraw = true, onFinally: () => state.NeedsRedraw = true);
+    }
+
+    private static bool SameFolder(string a, string b)
+        => string.Equals(WorkbenchRecentProjects.Normalise(a), WorkbenchRecentProjects.Normalise(b),
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>A card's Open or Continue: opens the project of the card. A card whose folder is gone opens nothing (it offers Locate instead).</summary>
+    public bool OpenRecent(string folder)
+    {
+        if (state.Home?.Projects.FirstOrDefault(each => SameFolder(each.Folder, folder)) is { State: RecentProjectState.Missing })
+        {
+            return false;
+        }
+
+        return OpenProject(folder);
+    }
+
+    /// <summary>
+    /// A card's Forget: takes the entry off the list and nothing else; the folder and its project are not touched. The card goes when the
+    /// file's own answer says the entry is gone, and the cards that stay keep what their refresh found.
+    /// </summary>
+    public void ForgetRecent(string folder)
+    {
+        tracker.RunGuarded(async ct =>
+        {
+            var after = await WorkbenchRecentProjects.ForgetAsync(external, folder, ct);
+            HandToFrame(() =>
+            {
+                if (state.Home is { } home)
+                {
+                    state.Home = home with { Projects = [.. home.Projects.Where(each => after.Any(kept => SameFolder(kept.Folder, each.Folder)))] };
+                    state.NeedsRedraw = true;
+                }
+            });
+        }, appToken, logger, "Forget a recent workbench project", onError: ex =>
+        {
+            logger.LogWarning(ex, "{Folder} was not forgotten", folder);
+            state.NeedsRedraw = true;
+        });
+    }
+
+    /// <summary>
+    /// Close project: refused with <see cref="ChoiceWaits"/> while a run holds the project; otherwise the project on show is let go and
+    /// the window is on Home again, which reads the list afresh (so the project just closed is on it, newest).
+    /// </summary>
+    public bool CloseProject()
+    {
+        if (ChoiceWaits is not null || state.View is null)
+        {
+            state.NeedsRedraw = true;
+            return false;
+        }
+
+        // A read still on its way must not bring the project back: its number is superseded.
+        Interlocked.Increment(ref state.ReadNumber);
+        state.View = null;
+        state.Frames = null;
+        state.Plan = null;
+        state.SelectedStep = -1;
+        state.SelectedFrames = null;
+        state.PreviewFrame = null;
+        state.ChosenView = null;
+        state.OriginalFile = null;
+        state.OriginalNote = null;
+        state.IsReading = false;
+        state.RecordNextView = false;
+        state.NewProjectRefusal = null;
+        state.MasterRefusal = null;
+        state.TreeRefusal = null;
+        state.SettingRefusal = null;
+        state.Home = null;
+        state.NeedsRedraw = true;
+        return true;
+    }
+
+    // On the frame, as TryAdoptStatus adopts the answer of an open that asked to be remembered: the project goes on the Home list, newest.
+    // Off the render thread; a failed write never fails the open.
+    private void RecordOpened(WorkbenchView view)
+    {
+        if (view.Refusal is not null || view.Project is null)
+        {
+            return;
+        }
+
+        var folder = view.Folder;
+        var workflow = view.Project.Workflow ?? string.Empty;
+        var target = view.ImageNames.IsDefaultOrEmpty ? WorkbenchOpening.NameOf(folder) : view.ImageNames[0];
+        tracker.RunGuarded(async ct =>
+        {
+            var entry = new RecentProject { Folder = folder, Target = target, Workflow = workflow, LastOpened = time.GetUtcNow() };
+            await WorkbenchRecentProjects.RecordAsync(external, entry, ct);
+        }, appToken, logger, "Remember the opened workbench project",
+            onError: ex => logger.LogWarning(ex, "{Folder} was not remembered for the Home screen", folder));
+    }
+}

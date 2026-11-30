@@ -805,6 +805,9 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         e2e.RegionOfLabel("New project").Tooltip.ShouldNotBeNull().ShouldContain(WorkbenchActions.ChoiceWaitsForTheRun, Case.Sensitive,
             "the dimmed button says why on hover");
+        e2e.RegionOfLabel("Close project").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheRun, "Close project is refused with its reason while a run holds the project");
+        e2e.Actions.CloseProject().ShouldBeFalse();
+        e2e.State.View.ShouldNotBeNull("the project is still open");
         e2e.FakeFolderPicks(null);
         var pendingBefore = e2e.Tracker.PendingCount;
         e2e.Actions.NewProject();

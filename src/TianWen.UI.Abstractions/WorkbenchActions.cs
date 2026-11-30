@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -82,6 +83,8 @@ public sealed partial class WorkbenchActions(
     OperationCatalog catalog,
     BackgroundTaskTracker tracker,
     IFileDialogs dialogs,
+    IExternal external,
+    ITimeProvider time,
     Action<string> setClipboardText,
     ILogger logger,
     CancellationToken appToken)
@@ -226,6 +229,8 @@ public sealed partial class WorkbenchActions(
 
         state.NewProjectRefusal = null;
         state.MasterRefusal = null;
+        // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
+        state.RecordNextView = true;
         StartRead(state, runner, tracker, logger, appToken, folder, image, "Read the workbench project");
         return true;
     }
@@ -618,6 +623,7 @@ public sealed partial class WorkbenchActions(
         }
 
         TryAdoptFrames();
+        StartHomeLoadIfNeeded();
         if (tracker.TryCollect<WorkbenchPlan>(PlanSlot, out var plan) && plan is not null && TrySelected(out var current, out _, out var planned)
             && string.Equals(plan.Folder, current.Folder, StringComparison.Ordinal)
             && string.Equals(plan.Image, current.ImageName, StringComparison.Ordinal)
@@ -634,6 +640,12 @@ public sealed partial class WorkbenchActions(
 
         var previous = state.View;
         state.View = view;
+        if (state.RecordNextView)
+        {
+            state.RecordNextView = false;
+            RecordOpened(view);
+        }
+
         state.EndOpening(Volatile.Read(ref state.ReadNumber));
         state.IsReading = false;
         state.NeedsRedraw = true;
