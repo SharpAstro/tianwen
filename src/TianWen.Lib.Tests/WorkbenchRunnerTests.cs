@@ -836,7 +836,7 @@ public sealed class WorkbenchRunnerTests : IDisposable
         ImageReport Of(string name) => status.Images.Single(image => image.Name == name);
         Of("a").Steps[1].State.ShouldBe(StepState.Refused);
         Of("twin-of-a").Refusal.ShouldNotBeNull().ShouldContain("edit 2 of the image 'a' (together)");
-        Of("twin-of-a").Refusal.ShouldNotBeNull().ShouldContain("cannot be made");
+        Of("twin-of-a").Refusal.ShouldNotBeNull().ShouldContain("has no result");
         Of("twin-of-b").Refusal.ShouldBeNull("an edit that gives no such result does not stand between an image and the result");
         Of("twin-of-c").Refusal.ShouldNotBeNull().ShouldContain("edit 2 of the image 'c' (no-such-operation)");
     }
@@ -902,7 +902,7 @@ public sealed class WorkbenchRunnerTests : IDisposable
         Of("both").Refusal.ShouldNotBeNull().ShouldContain("one or the other");
         Of("result-alone").Refusal.ShouldNotBeNull().ShouldContain("say which it starts from");
         Of("y").Refusal.ShouldNotBeNull().ShouldContain("in a circle: x -> y -> x");
-        Of("x").Refusal.ShouldNotBeNull().ShouldContain("'y', which it starts from, cannot be made");
+        Of("x").Refusal.ShouldNotBeNull().ShouldContain("'y', which it starts from, has no result");
         Of("twice").Steps[0].State.ShouldBe(StepState.Refused);
         Of("twice").Steps[0].Message.ShouldNotBeNull().ShouldContain("handed one image twice");
     }

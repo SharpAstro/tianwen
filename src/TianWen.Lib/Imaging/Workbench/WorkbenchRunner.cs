@@ -869,7 +869,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         var name = plan.Image.Name;
         if (plan.Head is not { } head)
         {
-            return $"'{name}' cannot be made, so there is nothing to export";
+            return $"'{name}' has no result, so there is nothing to export";
         }
 
         if (head.Operation is null && head.Producer is null)
@@ -911,7 +911,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         var inputs = await EnsureInputsAsync(head, step, store, say, cancellationToken);
         if (inputs is null)
         {
-            return $"'{name}' cannot be made, so there is nothing to export";
+            return $"'{name}' has no result, so there is nothing to export";
         }
 
         try
@@ -1344,7 +1344,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 if (current is null)
                 {
                     step.State = StepState.Blocked;
-                    step.Message = "what is before it cannot be made";
+                    step.Message = "what is before it has no result";
                     continue;
                 }
 
@@ -1386,8 +1386,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     // The reason that image has, when it has one, is said here too: one hop past a result its step
                     // left out, a status and a second run say that, as the first run does.
                     plan.Refusal = source.Refusal is { Length: > 0 } why
-                        ? $"the image '{origin}', which it starts from, cannot be made: {why}"
-                        : $"the image '{origin}', which it starts from, cannot be made";
+                        ? $"the image '{origin}', which it starts from, has no result: {why}"
+                        : $"the image '{origin}', which it starts from, has no result";
                     return null;
                 }
 
@@ -1414,7 +1414,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
                 if (each.Node is not { } producer)
                 {
-                    plan.Refusal = $"edit {each.Index + 1} of the image '{origin}' ({each.Edit.Operation}), the last that would give '{wanted}', cannot be made";
+                    plan.Refusal = $"edit {each.Index + 1} of the image '{origin}' ({each.Edit.Operation}), the last that would give '{wanted}', has no result";
                     return null;
                 }
 
@@ -1501,7 +1501,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 if (Plan(name).Head is not { } head)
                 {
                     step.State = StepState.Blocked;
-                    step.Message = $"the image '{name}', which it takes, cannot be made";
+                    step.Message = $"the image '{name}', which it takes, has no result";
                     return null;
                 }
 

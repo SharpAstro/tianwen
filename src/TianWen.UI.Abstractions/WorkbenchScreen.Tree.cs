@@ -24,7 +24,6 @@ public sealed partial class WorkbenchScreen<TSurface>
     private const float MarkWidth = 16f;
     private const float KindColumnWidth = 72f;
     private const float GradeColumnWidth = 80f;
-    private const float EmptyStateWidth = 420f;
 
     /// <summary>The hit of the stretch choice's box.</summary>
     internal const string StretchChoiceHit = "Stretch:Choose";
@@ -605,7 +604,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
             ],
             state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
-        var title = actions.SelectedStepTitle is { } t ? $"Log of {t}" : "Log";
+        var title = "Log of the last run";
         var header = Layout.Builder.HStack(
                 Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
                 levels)
