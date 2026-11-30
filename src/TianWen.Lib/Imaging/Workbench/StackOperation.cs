@@ -135,6 +135,12 @@ public record StackSettings
 /// <param name="logger">Takes the pipeline's own lines, or null.</param>
 public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : RunNamedOperation<StackSettings>
 {
+    /// <summary>
+    /// RAM, in bytes, the runner states for the stacker to plan to (<see cref="MemoryBudget"/>); null plans to this computer.
+    /// Not a setting: the masters are the same bytes with or without it, so it never enters a <see cref="StepKey"/>.
+    /// </summary>
+    public long? MemoryBudgetBytes { get; init; }
+
     /// <summary>The operation's id.</summary>
     public const string Id = "stack";
 
@@ -550,7 +556,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var reports = say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder),
+            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes },
             pipelineLogger,
             // No plate solve: a solve is a step of its own.
             catalogDb: null,

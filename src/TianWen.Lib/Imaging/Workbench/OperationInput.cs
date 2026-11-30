@@ -37,6 +37,10 @@ public sealed class OperationInput
     /// crop: the alignment cards, the map sidecars) can do so only then.</summary>
     public string? Path { get; }
 
+    /// <summary>True for an input made by a derivation (a crop, a solve's solution laid on its input): what it reads is not
+    /// what its <see cref="Path"/> file holds, so a process that is handed the file alone would not see it.</summary>
+    public bool IsDerived { get; private init; }
+
     /// <summary>The image in <paramref name="path"/>, read when asked for.</summary>
     public static OperationInput FromFile(string path)
     {
@@ -76,7 +80,7 @@ public sealed class OperationInput
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(derive);
-        return new OperationInput(name, null, derive);
+        return new OperationInput(name, null, derive) { IsDerived = true };
     }
 
     /// <summary>
@@ -87,7 +91,7 @@ public sealed class OperationInput
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(derive);
-        return new OperationInput(name, path, derive);
+        return new OperationInput(name, path, derive) { IsDerived = true };
     }
 
     /// <summary>The image and its plate solution as they are in the file (or as derived); false with the reason in

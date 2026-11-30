@@ -45,6 +45,16 @@ public sealed class WorkbenchJobTests : IDisposable
             () => Interlocked.Increment(ref _redraws), _settled.Enqueue);
     }
 
+    [Fact]
+    public void TheJobsRunInProcessUntilTheAppChoosesAWorker()
+    {
+        var jobs = Jobs();
+        jobs.Execution.Mode.ShouldBe(StepExecutionMode.InProcess);
+
+        jobs.Execution = WorkbenchExecutionChoice.Choose("app", 8L << 30, canStartProcesses: true, static _ => true).Setting;
+        jobs.Execution.Mode.ShouldBe(StepExecutionMode.Worker);
+    }
+
     private async Task<string> ProjectAsync(params ProjectEdit[] edits)
     {
         var folder = _folders.Create("job-").FullName;
