@@ -294,6 +294,29 @@ reset path is `ToupTekResetRecoveryProbe` (`TIANWEN_TOUPTEK_PROBE=1`): back in 1
 restored, the next frame taken binned. The binding's half (arming the SDK's no-packet and no-frame
 timeouts so a stalled transfer fails the exposure at once) is in ToupTek.SDK 1.1.
 
+**A stop asks the camera first.** `StopExposureInternal` (an abort, a stop, a window change before a
+start) reads the exposure's status from the device before it stops anything, and an exposure that has
+ended is left alone with its picture to read. What the driver remembers is only as fresh as the last
+poll: a consumer that stopped between a frame's arrival and its next poll aborted an exposure that had
+already ended, and the camera was sent a cancel with nothing under way. Measured on a G3M678M
+2026-11-30 (`ToupTekHandBackProbe`, `TIANWEN_TOUPTEK_RATE_PROBE=1`, ToupTek.SDK 1.5.201, exposures of
+100 ms, each aborted and the next started at once): after about six such cancels the camera stopped
+answering its trigger, and every later exposure was lost until it was reconnected.
+
+| What came before each exposure | Hand-backs | Pictures lost |
+|---|---|---|
+| Nothing aborted | 150 | 0 |
+| An abort 20 ms into the exposure before | 150 | 0 |
+| An abort 130 ms in, that exposure ended and unread | 9 (stopped) | every one from the 7th |
+| The same abort, that picture read first | 150 | 0 |
+| A sweep of abort times, 0 to 140 ms, twice | 142 | 81, every one from the 62nd (its 6th or 7th past the end) |
+
+One such cancel alone cost nothing in the 173 exposures after it. With the status read first the sweep
+lost none of 142 and the four arms none of 150 each. A frame that arrives between that read and the stop
+is still cancelled late, and the window is the two calls; the binding's own half (no `Trigger(0)` unless
+an exposure is under way) is ToupTek.SDK's. No hand-back got a picture early: a picture read as the next
+exposure's was the fake camera's fault alone (`docs/architecture/session-test-harness.md`).
+
 ## A lost exposure on a Canon body
 
 The same rung for a body whose frame arrives as an event (`CanonCameraDriver`, over WPD or USB), found on an EOS 6D on
