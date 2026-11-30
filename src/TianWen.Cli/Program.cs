@@ -261,7 +261,8 @@ var rootCommand = new RootCommand
         new WorkbenchSubCommand(
             consoleHost,
             services.GetRequiredService<TianWen.Lib.Imaging.Workbench.OperationCatalog>(),
-            services.GetRequiredService<TianWen.Lib.Imaging.Workbench.WorkbenchRunner>()).Build(),
+            services.GetRequiredService<TianWen.Lib.Imaging.Workbench.WorkbenchRunner>(),
+            services.GetRequiredService<TianWen.Lib.Devices.IExternal>()).Build(),
         new TuiSubCommand(services, consoleHost, plannerState, profileSelector).Build()
     }
 };
