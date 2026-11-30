@@ -26,6 +26,9 @@
     <PackageReference Include="SDL3-CS.Native" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="System.CommandLine" />
+    <!-- Not used here: it lifts the Microsoft.Extensions.* files this app shares with tianwen (beside it) to the one version the CLI
+         carries, which ExeBeside.targets requires of every shared file. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
   </ItemGroup>
 
   <!-- The app identity claim (AppIdentity.Claim) is AppShell's, a package unless the sibling clone is there. -->
