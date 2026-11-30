@@ -178,7 +178,8 @@ driver (a new native driver ships its doc in its first commit).
   `DeviceQueryKey`.
 - **One driver per device; a driver's connect is all or nothing.** A connected device that does not answer is a transient
   THROW.
-- **Every vendor SDK call through `_deviceInfo` goes inside `using var sdk = EnterSdk();`.**
+- **Every vendor SDK call through `_deviceInfo` goes inside `using var sdk = EnterSdk();`.** A reopen or reset publishes a
+  new cell (`PublishDeviceInfo`), never writes `_deviceInfo` in place.
 - **Vendor native binaries live in `TianWen.Devices.Native`; only `tianwen-server` references it.**
 - **A profile scan never probes a COM port**; a port that will not take bytes is given up (`HasAbandonedIo`); a Bluetooth
   port that cannot be an instrument is not probed (`SerialProbeExclusion`).

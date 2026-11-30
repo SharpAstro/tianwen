@@ -249,7 +249,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
             var (found, _, deviceInfo) = await DoConnectDeviceAsync(cancellationToken);
             if (found)
             {
-                _deviceInfo = deviceInfo;
+                // One reference write of a new cell (#1598): a poller on another thread reads this open or the last, never a mix.
+                PublishDeviceInfo(deviceInfo);
                 break;
             }
 
