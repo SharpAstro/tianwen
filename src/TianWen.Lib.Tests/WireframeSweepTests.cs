@@ -347,6 +347,7 @@ public class WireframeSweepTests
     private static readonly Dictionary<string, string[]> MustShow = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         ["session"] = ["M8", "M42", "Start Session"],
+        ["sky map, the Sun's goto asks"] = ["Unfiltered Sun?"],
     };
 
     /// <summary>
