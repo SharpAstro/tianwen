@@ -25,7 +25,7 @@ public sealed class MemoryBudgetTests : IDisposable
     private const long SmallBudget = 64L * 1024 * 1024;
 
     // A few frames' worth of the 512 px test set: under it the frame cache holds fewer frames than the set has.
-    private const long BitingBudget = 4L * 512 * 512 * sizeof(float);
+    private const long BitingBudget = 8L * 512 * 512 * sizeof(float);
 
     private readonly TempFolders _folders = new();
 
@@ -122,12 +122,14 @@ public sealed class MemoryBudgetTests : IDisposable
         {
             var into = _folders.Create(budget is null ? "none-" : "budget-").FullName;
             var results = await new StackOperation(NullLogger<StackingPipeline>.Instance) { MemoryBudgetBytes = budget }
-                .RunIntoAsync(new StackSettings(), [OperationInput.FromFile(frames)], into, say: null, ct);
+                .RunIntoAsync(new StackSettings { Strategy = IntegrationStrategyKind.Float16Staged }, [OperationInput.FromFile(frames)], into, say: null, ct);
             results.Outcome.Failure.ShouldBe(OperationFailure.None, results.Outcome.Message);
             return Directory.GetFiles(into, "master_*.fits", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal).First();
         }
 
-        // The budget must change the plan or the equality below proves nothing: it cuts the frame cache under the set's frame count.
+        // Both runs state the staged strategy: the one the stack picks alone (every frame in RAM) cannot run under a budget that
+        // bites the cache, and is refused in words. The budget must change the plan or the equality below proves nothing: it
+        // cuts the frame cache under the set's frame count.
         var count = Directory.GetFiles(lights).Length;
         const long frameBytes = 512L * 512 * sizeof(float);
         FrameCache.DecideCacheCap(count, frameBytes).ShouldBe(count, "no budget: every frame cached");

@@ -81,7 +81,9 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
         for (var i = 0; i < inputs.Count; i++)
         {
             // A derived input (a crop) has no file; the child reads files only, so it is written here, never run in process.
-            if (inputs[i].Path is { } path)
+            // One that keeps its input's path (a solve's solution laid on the file) is written too: the file alone lacks the
+            // derivation. What sits beside the original (the map sidecars) is carried to the written file.
+            if (inputs[i].Path is { } path && !inputs[i].IsDerived)
             {
                 request.Inputs.Add(path);
                 continue;
@@ -94,6 +96,10 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
 
             var staged = Path.Combine(work.Folder, $"input-{i}.fits");
             image.WriteToFitsFile(staged, wcs);
+            if (inputs[i].Path is { } original)
+            {
+                MasterCrop.CarrySidecars(original, image.Width, image.Height, staged);
+            }
 
             request.Inputs.Add(staged);
         }
