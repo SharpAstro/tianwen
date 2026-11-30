@@ -13395,16 +13395,17 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     forward pass). On the main cache's 240 held-out cells, dark ground, the drawn stars thin out under the
     same place: 188 at 10 to 14, 1,515 at 14 to 20, 4,409 at 20 to 28. (The script's own "a cell holds 27.5
     under 15 and 212 over" counts with no lower edge: on dark ground about 5,900 of the 57,389 stars found lie
-    under 2 local sigma, under the lowest bin printed, and the bins from 2 to 15 hold about 3 a cell.) The finder is not what
-    ends them: a star found at 10 to 14 stands a median of 53 times over the finder's threshold, and the stars
-    just over that threshold lie at a median of 0.2 local sigma (`finder_limit.py` in `C:/temp/e2/h4/review`,
-    scratch). The nets take 41, 57 and 82 % of them in those three bins (R4h's seed 0; R5b's seed 0 37, 55 and
-    81; R3v's seed 1 32, 43 and 72). So on dark ground a net takes half of the stars about where the drawn stars
-    of its training data end, and that is where the scorecard's dark plants are half taken too. On the 55
-    training cells that hold a core, cells the nets were trained on: on ground of 0.3 to 0.45 the four sets of
-    weights read (R4h's seed 0, R5b's two, R3v's seed 1) take 31 to 37 % at 14 to 20, 52 to 55 at 20 to 28 and
-    71 to 72 at 28 to 40; on ground of 0.45 and over 12 to 16, 23 to 30, 39 to 45, and 56 to 62 at 40 to 60.
-    How well the stored plane states a draw's noise on that brightest ground is not checked here.
+    under 2 local sigma, under the lowest bin printed, and the bins from 2 to 15 hold about 3 a cell.) The
+    finder is not what ends them: a star found at 10 to 14 stands a median of 53 times over the finder's
+    threshold, and the stars just over that threshold lie at a median of 0.2 local sigma (`finder_limit.py`
+    in `C:/temp/e2/h4/review`, scratch). The nets take 41, 57 and 82 % of them in those three bins (R4h's
+    seed 0; R5b's seed 0 37, 55 and 81; R3v's seed 1 32, 43 and 72). So on dark ground a net takes half of
+    the stars about where the drawn stars of its training data end, and that is where the scorecard's dark
+    plants are half taken too. On the 55 training cells that hold a core, cells the nets were trained on: on
+    ground of 0.3 to 0.45 the four sets of weights read (R4h's seed 0, R5b's two, R3v's seed 1) take 31 to
+    37 % at 14 to 20, 52 to 55 at 20 to 28 and 71 to 72 at 28 to 40; on ground of 0.45 and over 12 to 16, 23 to
+    30, 39 to 45, and 56 to 62 at 40 to 60. How well the stored plane states a draw's noise on that brightest
+    ground is not checked here.
   - **Eight views** (`heldout_teacher.py` in the same scratch folder, part A; the product's default is a
     tile's eight flips and quarter turns averaged, the scorecard reads one). R5b's seeds on the scorecard's
     master and its planted copies, each run's stretch read back from its log (the registered black point and
