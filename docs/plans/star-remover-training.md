@@ -13285,6 +13285,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       frame (it keeps the one-shot-colour noise's grain and the demosaic's blur); the cells with a core are
       55 of the main cache's 4,520 training cells, a third of whose draws are marked; and every R5 seed
       takes 30 Doradus's core more than its teacher on a colour master, which a mono lesson does not touch.
+  - **Launched 2026-11-30 at 11:05, a minute after this registration was on main.** Batch jobs `r6baz0` and
+    `r6baz1`, each on one low-priority T4, from the frozen copy, whose changed lines of `n2n_smoke.py` are
+    main's line for line. Each trainer's own first lines, read from its log: its command line is R5b's with
+    `--grey-share 0.33` last and `--seed 0` or `--seed 1`; "33.0 % of each batch's rows shown as a mono frame
+    is run"; the extra cache at 18.9 % of the training draw; base 48, four levels, the channels capped at 384,
+    15.43 M weights, 4,520 training cells; the plateau on the main cache's objective alone. Both had passed
+    step 400 at 21 and 23 tiles a second when read.
   - **What follows it is the owner's. Nothing is adopted;** adoption is the owner's.
 - **The planted stars, read one star at a time: each remover has a light at which it takes half of them, the row
   follows that light, and the bar asks for one under where any of 27 models of ours stands, on dark sky as well
