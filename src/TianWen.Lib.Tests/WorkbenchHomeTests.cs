@@ -60,7 +60,8 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
         e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("View:", StringComparison.Ordinal)).ShouldBeFalse("no view switch");
         e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("Step:", StringComparison.Ordinal)).ShouldBeFalse("no tree rows");
         e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)).ShouldBeFalse("no toolbar Run");
-        e2e.ScreenText().ShouldNotContain("FRAMES");
+        // The tree's heading, by its case: the first-start line (drawn while the list loads too) speaks of "captured frames".
+        e2e.ScreenText().ShouldNotContain("FRAMES", Case.Sensitive);
         e2e.ScreenText().ShouldNotContain("No project is open");
         e2e.ScreenText().ShouldNotContain("Open a project, or make a new one");
     }
