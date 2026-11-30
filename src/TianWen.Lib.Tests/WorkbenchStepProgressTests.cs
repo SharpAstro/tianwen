@@ -481,6 +481,7 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
 
         e2e.Actions.ChooseView(WorkbenchViewKind.Log);
         e2e.Actions.SetLogLevel(StepLogLevel.Normal);
+        // Two frames: the log's scroll-to-end takes two (_jobScrollFrames = 2) and would otherwise undo the scroll to the start.
         e2e.Frame();
         e2e.Frame();
         e2e.Host.Screen.ScrollLogToStart();
@@ -489,11 +490,12 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         Words(e2e).ShouldNotContain($"{job.Dropped} earlier lines are not shown");
 
         e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
+        // Two frames: the log's scroll-to-end takes two (_jobScrollFrames = 2) and would otherwise undo the scroll to the start.
         e2e.Frame();
         e2e.Frame();
         e2e.Host.Screen.ScrollLogToStart();
         e2e.Frame();
-        var left = Math.Max(0, job.Shown(StepLogLevel.Detailed).Count - 400);
+        var left = Math.Max(0, job.Shown(StepLogLevel.Detailed).Count - WorkbenchScreen<RgbaImage>.ShownLogLines);
         Words(e2e).ShouldContain($"{job.Dropped + left} earlier lines are not shown");
     }
 

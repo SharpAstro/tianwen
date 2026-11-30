@@ -801,5 +801,5 @@ public sealed partial class WorkbenchScreen<TSurface>
     internal void ScrollLogToStart() => _jobScroll.AtomOffset = 0;
 
     // The lines of the log built into the layout at once.
-    private const int ShownLogLines = 400;
+    internal const int ShownLogLines = 400;
 }
