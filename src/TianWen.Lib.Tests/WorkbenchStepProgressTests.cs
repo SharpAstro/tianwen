@@ -485,8 +485,8 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         e2e.Frame();
         e2e.Host.Screen.ScrollLogToStart();
         e2e.Frame();
-        e2e.ScreenText().ShouldContain($"{job.DroppedNormal} earlier lines are not shown");
-        e2e.ScreenText().ShouldNotContain($"{job.Dropped} earlier lines are not shown");
+        Words(e2e).ShouldContain($"{job.DroppedNormal} earlier lines are not shown");
+        Words(e2e).ShouldNotContain($"{job.Dropped} earlier lines are not shown");
 
         e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
         e2e.Frame();
@@ -494,8 +494,11 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         e2e.Host.Screen.ScrollLogToStart();
         e2e.Frame();
         var left = Math.Max(0, job.Shown(StepLogLevel.Detailed).Count - 400);
-        e2e.ScreenText().ShouldContain($"{job.Dropped + left} earlier lines are not shown");
+        Words(e2e).ShouldContain($"{job.Dropped + left} earlier lines are not shown");
     }
+
+    // A flow draws each word with its trailing space as a leaf of its own, so the joined screen text has doubled spaces: read it as words.
+    private static string Words(WorkbenchE2E e2e) => System.Text.RegularExpressions.Regex.Replace(e2e.ScreenText(), @"\s+", " ");
 
     private static void Keep(WorkbenchE2E e2e, string name)
     {
