@@ -21,6 +21,7 @@ button{font:inherit}
 .seg{display:inline-flex;height:28px;border:1px solid #3c444f;border-radius:4px;overflow:hidden;background:#262c36}
 .seg button{border:0;background:transparent;color:#c9ced6;padding:0 12px;font-size:13px;cursor:pointer;border-right:1px solid #3c444f}
 .seg button:last-child{border-right:0}
+.seg button.off{opacity:.5;cursor:default}
 .seg button.on{background:#ff5e00;color:#101318;font-weight:600}
 .tab{border:0;background:transparent;color:#8b939f;font-size:12px;font-weight:500;padding:0 10px;height:32px;cursor:pointer;border-bottom:2px solid transparent}
 .tab.on{color:#e2e6ec;border-bottom-color:#ff5e00}
@@ -63,7 +64,7 @@ button{font:inherit}
     <div style="flex: 1"></div>
     <div class="seg" role="group" aria-label="What the canvas shows">
       <sc-for list="{{views}}" as="v" hint-placeholder-count="3">
-        <button class="{{v.cls}}" onClick="{{v.pick}}">{{v.label}}</button>
+        <button class="{{v.cls}}" title="{{v.tip}}" onClick="{{v.pick}}">{{v.label}}</button>
       </sc-for>
     </div>
     <div style="width: 1px; height: 20px; background: #2a3039; margin: 0 4px"></div>
@@ -220,23 +221,15 @@ button{font:inherit}
           <div style="position: absolute; bottom: 72px; right: 52px; font-size: 12px; background: rgba(23,27,34,.85); padding: 3px 8px; border-radius: 4px">Output · {{sel.title}}</div>
         </sc-if>
       </sc-if>
-      <sc-if value="{{noImage}}" hint-placeholder-val="{{ false }}">
-        <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center">
-          <div style="font-size: 15px">{{sel.title}} has no output yet</div>
-          <div class="dim" style="max-width: 420px; line-height: 1.5">{{sel.runs}}</div>
-          <button class="btn btn-accent">▶ Run to “{{sel.title}}”</button>
-        </div>
-      </sc-if>
-      <!-- The log, open above the strip: every line the run said, kept with its level. Normal is one line a stage (start and end,
-           counts and time); Detailed adds one line an item (a frame calibrated, registered with its stars, shift and rotation or
-           why it was left out, stacked with its weight or rejected and why, a strip integrated). The level belongs to the log,
-           not the run: switching after the run ended shows the per-frame lines it kept. Remembered per person. -->
-      <sc-if value="{{logOpen}}" hint-placeholder-val="{{ true }}">
-        <div style="position: absolute; left: 0; right: 0; bottom: 44px; height: 183px; background: #131720; border-top: 1px solid #2a3039; font-size: 12px">
-          <div style="height: 33px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #171b22"><span class="dim">Log</span>
+      <!-- A step with no image yet shows its Log (the default until its image arrives, then Output, unless the person chose a view).
+           There is one place for the log: this view. A view with nothing to show is dimmed with the reason on hover, never hidden,
+           so the switch never moves. The empty "has no output yet" card and its second Run button are gone: the toolbar's is the one. -->
+      <sc-if value="{{isLog}}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: #131720; font-size: 12px">
+          <div style="height: 33px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #171b22"><span class="dim">Log of {{sel.title}}</span>
           <div class="seg" style="height: 24px"><button class="on" style="font-size: 12px; padding: 0 10px">Normal</button><button style="font-size: 12px; padding: 0 10px">Detailed</button></div>
           </div>
-          <div style="height: 150px; overflow: auto; padding: 8px 14px; line-height: 1.5; font-family: Consolas, monospace" class="dim">
+          <div style="position: absolute; top: 33px; bottom: 0; left: 0; right: 0; overflow: auto; padding: 8px 14px; line-height: 1.5; font-family: Consolas, monospace" class="dim">
           <div>Registering lights: 135 frames</div>
           <div>&nbsp;&nbsp;Light_0001.fits: 412 stars, shift +3.2 -1.4 px, rotation 0.02 deg</div>
           <div>&nbsp;&nbsp;Light_0002.fits: 398 stars, shift +2.9 -1.1 px, rotation 0.02 deg</div>
@@ -246,12 +239,26 @@ button{font:inherit}
           </div>
         </div>
       </sc-if>
+      <!-- Files: what the step takes and what it gave, one row each with its path (broken at separators, whole path on hover), kind,
+           size and state; a frame the stack left out says why. A row opens in the viewer or is revealed in the file manager. -->
+      <sc-if value="{{isFiles}}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: #131720; font-size: 12px">
+          <div style="height: 33px; display: flex; align-items: center; padding: 0 14px; background: #171b22"><span class="dim">Files of {{sel.title}}: 134 taken, 1 left out, 1 result</span></div>
+          <div style="position: absolute; top: 33px; bottom: 0; left: 0; right: 0; overflow: auto; padding: 8px 14px; line-height: 1.9">
+          <div class="dim" style="font-size: 11px">INPUTS</div>
+          <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Lights/10PTempel2_light_0001.fits</span><span class="dim" style="width: 60px">Light</span><span class="dim" style="width: 64px; text-align: right">12.6 MB</span><span style="width: 90px; color: #4cc38a">taken</span><span class="dim">Reveal</span></div>
+          <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Lights/10PTempel2_light_0007.fits</span><span class="dim" style="width: 60px">Light</span><span class="dim" style="width: 64px; text-align: right">12.6 MB</span><span style="width: 90px; color: #e0a64b">left out</span><span class="dim">Reveal</span></div>
+          <div class="dim" style="padding-left: 14px">Left out: only 11 stars matched</div>
+          <div class="dim" style="font-size: 11px; margin-top: 8px">RESULTS</div>
+          <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">workdir/store/stack/10PTempel2_stack.fits</span><span class="dim" style="width: 60px">Master</span><span class="dim" style="width: 64px; text-align: right">212 MB</span><span style="width: 90px; color: #4cc38a">up to date</span><span class="dim">Show · Reveal</span></div>
+          </div>
+        </div>
+      </sc-if>
       <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #171b22; border-top: 1px solid #2a3039; font-size: 12px">
         <span class="dim">Last run:</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135</span>
         <span class="dim">1 min 12 s</span>
         <div style="flex: 0 0 160px; height: 6px; background: #262c36; border-radius: 3px; overflow: hidden"><div style="width: 22%; height: 100%; background: #4cc38a"></div></div>
         <span class="dim">9 of 13 up to date</span>
-        <button class="btn btn-subtle">Log <span class="dim">⌄</span></button>
       </div>
     </div>
   </div>
@@ -267,7 +274,7 @@ button{font:inherit}
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { sel: 'remove-stars', mode: 'step', grp: 'lights', file: 2, view: 'Output', off: {}, sw: { cores: true, digs: true, over: false } };
+    this.state = { sel: 'remove-stars', mode: 'step', grp: 'lights', file: 2, view: null, off: {}, sw: { cores: true, digs: true, over: false } };
     // #opening shows the state while a project is being opened: its name, its steps unmarked, the fingerprint read's progress.
     this.opening = typeof location !== 'undefined' && location.hash === '#opening';
     // #running shows a step being worked on: its row and its panel say running, and the row offers no play button.
@@ -324,7 +331,8 @@ class Component extends DCLogic {
     ];
     const s = steps[this.state.sel]; const m = marks[s.state];
     const hasOut = s.state === 'uptodate' || s.state === 'stale';
-    const view = this.state.view;
+    // The person's choice, else Output once the step has an image and its Log until then.
+    const view = this.state.view || (hasOut ? 'Output' : 'Log');
     const flip = (k) => () => this.setState({ sw: { ...this.state.sw, [k]: !this.state.sw[k] } });
     const done = 212, total = 540;
     const step = {
@@ -344,13 +352,14 @@ class Component extends DCLogic {
       files: grp.files.map((f, i) => ({ ...f, short: f.name.replace('10PTempel2_light_', ''), cls: 'node' + (this.state.file === i ? ' sel' : ''), gradeStyle: gradeColor(f.grade) + ';width:78px;text-align:right;font-size:12px', pick: () => this.setState({ file: i }) })),
       sel: { ...s, stateMark: m[0], stateText: words[s.state], stateStyle: m[1] + ';margin-top:10px;font-size:12px', isRemove: this.state.sel === 'remove-stars', isDenoise: this.state.sel === 'denoise', plain: this.state.sel !== 'remove-stars' && this.state.sel !== 'denoise', onCls: this.state.off[this.state.sel] ? 'sw' : 'sw on' },
       flipOn: () => this.setState({ off: { ...this.state.off, [this.state.sel]: !this.state.off[this.state.sel] } }),
-      views: ['Output', 'Input', 'Before / after'].map((v) => ({ label: v, cls: view === v ? 'on' : '', pick: () => this.setState({ view: v }) })),
-      hasImage: !opening && (hasOut || view === 'Input'),
-      noImage: !opening && !hasOut && view !== 'Input',
+      views: ['Output', 'Input', 'Before / after', 'Log', 'Files'].map((v) => ({ label: v, cls: (view === v ? 'on' : '') + ((v === 'Output' || v === 'Before / after') && !hasOut ? ' off' : ''), tip: (v === 'Output' || v === 'Before / after') && !hasOut ? s.title + ' has no output yet' : '', pick: () => this.setState({ view: v }) })),
+      hasImage: !opening && view !== 'Log' && view !== 'Files' && (hasOut || view === 'Input'),
+      isLog: !opening && view === 'Log',
+      isFiles: !opening && view === 'Files',
       isSplit: !opening && view === 'Before / after' && hasOut,
       shownLabel: view === 'Input' ? 'input: ' + s.input : 'output: ' + s.out,
       caption: view === 'Input' ? 'Input of ' + s.title + ': ' + s.input : (view === 'Output' ? 'Output of ' + s.title + (s.state === 'stale' ? ' (stale)' : '') : s.title + ': input and output'),
-      zoomText: hasOut || view === 'Input' ? 'Fit · 22 %' : '',
+      zoomText: (hasOut || view === 'Input') && view !== 'Log' && view !== 'Files' ? 'Fit · 22 %' : '',
       switches: [
         { label: 'Protect star cores', hint: 'Keeps saturated cores out of the starless plate', cls: this.state.sw.cores ? 'sw on' : 'sw', flip: flip('cores') },
         { label: 'Fill digs', hint: 'Fills the holes a removed star leaves', cls: this.state.sw.digs ? 'sw on' : 'sw', flip: flip('digs') },
@@ -359,7 +368,7 @@ class Component extends DCLogic {
     };
     if (!isStep && !opening) {
       // A frame is shown as it is on disk: the canvas previews the file, debayered and auto-stretched.
-      step.hasImage = true; step.noImage = false; step.isSplit = false;
+      step.hasImage = true; step.isLog = false; step.isFiles = false; step.isSplit = false;
       step.shownLabel = file.name;
       step.caption = file.kind + ' · ' + file.exp + ' · ' + file.temp + ' · ' + file.grade;
       step.zoomText = 'Fit · 22 %';
