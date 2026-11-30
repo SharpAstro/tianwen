@@ -5,12 +5,13 @@ its sections by their old names ("CLAUDE.md, Hosting API: the wire traps", "the 
 each old heading, which section of today's `CLAUDE.md` keeps its rules and which document holds its text in full (under
 "Moved from CLAUDE.md, 2026-11-15" where the document did not already hold it).
 
-**Cut again on 2026-11-30**, when the file had grown past 40,000 characters (40,894 to 39,294). No heading changed, so
+**Cut again on 2026-11-30**, when the file had grown past 40,000 characters (40,894 to 39,296). No heading changed, so
 the table below stands. Four texts moved, each word for word under "Moved from CLAUDE.md, 2026-11-30" in its document:
 the section "Operations and the workbench" (written after the first cut) to `docs/architecture/workbench-operations.md`;
 the two rules of "Clock and logging" on unhandled exceptions and on the file log's own thread to
 `docs/architecture/coding-rules.md`; and the embedded-data rule of "Images and files" to
-`docs/architecture/image-pipeline.md`. Of the last three, the unhandled-exception rule was held by no document, and the file-log rule and the embedded-data rule only in part (`coding-rules.md` and `docs/plans/web-showcase.md`).
+`docs/architecture/image-pipeline.md`. Of the last three, the unhandled-exception rule was held by no document, and the
+file-log rule and the embedded-data rule only in part (`coding-rules.md` and `docs/plans/web-showcase.md`).
 
 | Former section | Section of `CLAUDE.md` now | Text in full |
 |---|---|---|
