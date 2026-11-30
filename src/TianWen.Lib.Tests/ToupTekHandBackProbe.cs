@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Shouldly;
+using TianWen.DAL;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.ToupTek;
 using TianWen.Lib.Imaging;
@@ -40,10 +41,15 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
     private static readonly TimeSpan Exposure = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// How long a trial waits between reads of the camera (a picture poll, a state read), on a timer, never a spin: every read
-    /// enters the SDK. A coarser poll can only make "ready after" later, so it cannot invent an early picture.
+    /// How long a trial waits between reads of the camera (a picture poll, a state read), on <see cref="PreciseWait"/>, never a
+    /// spin: every read enters the SDK. A coarser poll can only make "ready after" later, so it cannot invent an early picture;
+    /// on <see cref="Task.Delay(TimeSpan, CancellationToken)"/> the same 1 ms was a 15.6 ms tick, and the median ready-after
+    /// rose from 172 to 186 ms (2026-11-30).
     /// </summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(1);
+
+    /// <summary>The longest a <see cref="Task.Delay(TimeSpan, CancellationToken)"/> on Windows may overrun: one tick of the system timer.</summary>
+    private static readonly TimeSpan TimerTick = TimeSpan.FromMilliseconds(16);
 
     /// <summary>How long a trial waits for its picture before it calls it lost.</summary>
     private static readonly TimeSpan GiveUp = TimeSpan.FromSeconds(3);
@@ -278,7 +284,7 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
                 return since.Elapsed;
             }
 
-            await Task.Delay(PollInterval, ct);
+            PreciseWait.Sleep(PollInterval);
         }
 
         return null;
@@ -307,22 +313,26 @@ public class ToupTekHandBackProbe(ITestOutputHelper output)
                 return;
             }
 
-            await Task.Delay(PollInterval, ct);
+            PreciseWait.Sleep(PollInterval);
         }
     }
 
     /// <summary>
-    /// Waits on a timer until <paramref name="since"/> reads <paramref name="until"/>, and returns what it really read: the
-    /// timer's grain (about a millisecond or more on Windows) is coarser than the 2 ms steps asked for, so the abort time a
-    /// trial got is the one reported, never the one requested.
+    /// Waits until <paramref name="since"/> reads <paramref name="until"/>, and returns what it really read. A timer's wait
+    /// on Windows ends on a tick of the system timer, 15.6 ms by default: on <see cref="Task.Delay(TimeSpan, CancellationToken)"/>
+    /// alone the sweep's 2 ms steps fell on ten abort times, none between 95 and 107 ms, where the exposure ends (2026-11-30).
+    /// So the bulk waits on <see cref="Task.Delay(TimeSpan, CancellationToken)"/> and the last tick on <see cref="PreciseWait"/>,
+    /// a high-resolution waitable timer: the thread sleeps, it does not spin, and the wait ends within about a millisecond. The
+    /// time a trial got is still the one reported, never the one requested.
     /// </summary>
     private static async Task<TimeSpan> WaitUntilAsync(Stopwatch since, TimeSpan until, CancellationToken ct)
     {
-        if (since.Elapsed < until)
+        if (until - since.Elapsed > TimerTick)
         {
-            await Task.Delay(until - since.Elapsed, ct);
+            await Task.Delay(until - since.Elapsed - TimerTick, ct);
         }
 
+        PreciseWait.Sleep(until - since.Elapsed);
         return since.Elapsed;
     }
 
