@@ -707,7 +707,8 @@ version ("rc-astro 2.6.11").
    calls the existing routine and adds nothing.
 3. The verb calls it. Where the verb needs more than the file (a companion picture, a second output), the operation
    offers the work without the files, as `GradientOperation.ExtractAsync` does, and both write with the same writer.
-4. A line in `WorkbenchServiceCollectionExtensions.AddWorkbench`.
+4. A line in `WorkbenchServiceCollectionExtensions.AddWorkbench`, by its type: a factory lambda only where the container
+   cannot fill the constructor, with the reason beside it.
 5. Its `OperationDescription.Summary`: what it does, in one plain sentence a person reads in the app's step panel (no
    em-dash, no double hyphen). `tianwen workbench operations` prints it, and `WorkbenchRegistrationTests` requires it of
    every operation the catalog holds.
@@ -744,3 +745,36 @@ Each is a later phase (W2 to W9), and none is assumed by the code above.
   shown and switched by itself is W6's (#1646).
 - **Progress.** An operation reports lines (`say`); the engines' own `IProgress` (a step's percentage) is not passed
   through the contract yet, and the window (W2, #1642) needs it.
+
+## Moved from CLAUDE.md, 2026-11-30
+
+`CLAUDE.md`'s section "Operations and the workbench" as it stood before it was cut to its rules, word for word.
+The sections above say nearly all of it at length; this is the short form a comment or a plan may still cite.
+
+- **A verb's file-to-file work is its operation's routine** (`Operation<TSettings>`): the verb builds the settings and
+  calls the operation, and `WorkbenchRunner` reaches the same method. A new operation ships its step in
+  `WorkbenchVerbParityTests`, which holds its file to the verb's, to the byte (the enhance's is
+  `WorkbenchEnhanceParityTests`; `image sharpen` shares the program with its operation and not the run).
+- **Other pixels for the same settings is a new `Version`** of the operation (the enhance's default program is pinned by
+  a test); what serves a step (`ServedBy`) is in its key, asked once a plan and under the step's own backend
+  (`IEnhancerAvailability.NameUnder`), and an in-house enhancer's name carries its model file.
+- **An operation is registered by its type** (`AddWorkbench`): a factory lambda only where the container cannot fill the
+  constructor, with the reason beside it. The catalog takes every `IOperation`; never a keyed lookup at run time.
+- **A setting is a settable property with its default** (never `init`), in `OperationSettingsJsonContext`, which refuses
+  a member the type does not have.
+- **Nothing is decided by a file's date**: a step runs when its key (`StepKey`) is not in the `StepStore`. The store
+  reads and removes only what its index names. The one narrowing is a set of frames (a folder as an original): its
+  key is made of every frame's digest, and `FrameDigestIndex` does not read a frame again while its size and time
+  stand; `--verify-frames` reads them all.
+- **A step whose results are named by its run** (`IRunNamedOperation`, a stack's masters) keeps the list of them
+  under its own key and each result under `StepKey.OfResult`, with the files that belong beside it; it has no image
+  of its own, so nothing takes the step itself.
+- **A step never asks what this computer remembers** (a camera's last telescope, the viewer's clear nights): its
+  result follows from its inputs and its settings. The verb has an option that leaves the memory out
+  (`--no-telescope-memory`, `--no-clear-night-references`), and the step's command line says it. **Nor does it ask
+  the network**: a comet's ephemeris is a track file (`CometTrack`, written by `tianwen comet track`), an original read
+  by its bytes, never Horizons asked mid-step (`comet-stack`, #2489).
+- A stored step reads files and writes one; only a derived step (crop) hands its result on, in memory, to the step
+  after it. A step that writes no pixels (`IFindingOperation`, the plate solve) keeps its finding in the store under
+  `StepKey.OfFinding` and hands on its input with the finding applied; a plate solution kept as a file is
+  `PlateSolutionFile`, read through `WCS.FromHeader`.

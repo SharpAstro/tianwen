@@ -759,3 +759,13 @@ per rule and points here.
   `UnstretchedImage` pixels owes that await; `docs/plans/viewer-memory-footprint.md`, "The reload-backed release".
 - **A plane is `float[,]` and stays one; what changes is how a LOOP reads it** (span-per-row), and a speed-up is
   per-MACHINE: never quote one without naming the box.
+
+## Moved from CLAUDE.md, 2026-11-30
+
+The embedded-data rule of `CLAUDE.md`'s "Images and files" as it stood until 2026-11-30, word for word. No document
+of `docs/architecture` held it; `CLAUDE.md` keeps the short form.
+
+- **An embedded data file is asked of `DataFiles.Source` by NAME** (`IDataFileSource`, #2161), never
+  `GetManifestResourceStream`: a trimmed consumer switches a group off (`TianWen.Lib.EmbeddedData.<group>`) and its host
+  supplies the file instead. A reader awaits `OpenAsync`; one that cannot wait takes `OpenIfAtHand` and owes a load
+  step its host awaits first. A file nobody has is named, or done without. `DataFileSourceTests`.
