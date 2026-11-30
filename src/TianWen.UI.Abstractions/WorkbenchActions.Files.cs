@@ -133,7 +133,7 @@ public sealed partial class WorkbenchActions
         _sizesFor = key;
         _fileSizes = ImmutableDictionary<string, long>.Empty;
         var paths = list.Rows.Select(static r => r.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        tracker.RunExclusive<bool>("workbench-file-sizes", ct =>
+        tracker.RunExclusive<ImmutableDictionary<string, long>>("workbench-file-sizes", ct =>
             {
                 var sizes = ImmutableDictionary.CreateBuilder<string, long>(StringComparer.OrdinalIgnoreCase);
                 foreach (var path in paths)
@@ -156,14 +156,15 @@ public sealed partial class WorkbenchActions
                     }
                 }
 
+                var known = sizes.ToImmutable();
                 HandToFrame(() =>
                 {
                     if (_sizesFor == key)
                     {
-                        _fileSizes = sizes.ToImmutable();
+                        _fileSizes = known;
                     }
                 });
-                return System.Threading.Tasks.Task.FromResult(true);
+                return System.Threading.Tasks.Task.FromResult<ImmutableDictionary<string, long>?>(known);
             }, appToken, logger, "Read the sizes of a step's files",
             // A size that cannot be read stays a dash; the failure is logged by the tracker.
             onError: static _ => { });
