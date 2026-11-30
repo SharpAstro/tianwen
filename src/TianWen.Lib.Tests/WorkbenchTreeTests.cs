@@ -403,11 +403,11 @@ public sealed class WorkbenchTreeTests : IDisposable
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("a segment with nothing to show says why on hover");
 
         // Canvas: a step with no image shows its Log, headed top-left; there is no second Run in it.
-        texts.ShouldContain(t => t.Text == "Log of Deblur stars" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
+        texts.ShouldContain(t => t.Text == "Log of the last run" && t.Bounds.Y >= canvas.Y && t.Bounds.X >= canvas.X);
         texts.Count(t => t.Text == "▶ Run to “Deblur stars”").ShouldBe(1, "only the toolbar offers the run");
 
         // Bottom: the run bar inside the canvas column, then the full-width strip with the pixel readout and where the results are kept.
-        var log = Text("Log of Deblur stars");
+        var log = Text("Log of the last run");
         log.X.ShouldBeGreaterThanOrEqualTo(canvas.X, "the run bar is inside the canvas column");
         var kept = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal)).Bounds;
         kept.Y.ShouldBeGreaterThan(log.Y, "the strip is under the run bar");

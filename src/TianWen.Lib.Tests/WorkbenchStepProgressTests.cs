@@ -272,15 +272,26 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     [Fact(Timeout = 120_000)]
     public async Task TheLogIsBoundedAndSaysHowManyOlderLinesWereDropped()
     {
-        var (jobs, step, _) = await StartAsync(items: WorkbenchJobs.MostLines + 10);
+        const int items = WorkbenchJobs.MostLines + 10;
+        var (jobs, step, _) = await StartAsync(items);
         step.Release.SetResult();
         await _tracker.DrainAsync();
 
-        jobs.State.Log.Count.ShouldBe(WorkbenchJobs.MostLines);
-        jobs.State.Dropped.ShouldBeGreaterThanOrEqualTo(11, "the oldest lines went, and the state counts them");
-        jobs.State.NormalLog.ToArray().ShouldBe(
-            jobs.State.Log.Where(static l => l.Level is StepLogLevel.Normal).ToArray(),
+        var state = jobs.State;
+        state.Log.Count.ShouldBe(WorkbenchJobs.MostLines);
+        state.Dropped.ShouldBeGreaterThanOrEqualTo(11, "the oldest lines went, and the state counts them");
+        state.NormalLog.ToArray().ShouldBe(
+            state.Log.Where(static l => l.Level is StepLogLevel.Normal).ToArray(),
             "the Normal level shows the log's own Normal lines, in its order, once the oldest went");
+
+        // The Normal level counts only the Normal lines it lost: every item line is Detailed, so the Detailed lines dropped are the
+        // items said less those still kept, and the rest of what was dropped is Normal.
+        var detailedDropped = items - state.Log.Count(static l => l.Level is StepLogLevel.Detailed);
+        state.DroppedNormal.ShouldBe(state.Dropped - detailedDropped, "the Normal count is of Normal lines alone");
+        state.DroppedNormal.ShouldBeGreaterThan(0, "the run's first stage lines were among the oldest");
+        state.NormalLog.Select(static l => l.Text).ShouldNotContain("Scanning the folder", "that Normal line was dropped and is counted");
+        state.DroppedAt(StepLogLevel.Normal).ShouldBe(state.DroppedNormal);
+        state.DroppedAt(StepLogLevel.Detailed).ShouldBe(state.Dropped, "at Detailed every dropped line would have shown");
     }
 
     [Fact]

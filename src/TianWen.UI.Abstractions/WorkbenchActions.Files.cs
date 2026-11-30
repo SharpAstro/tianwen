@@ -47,8 +47,10 @@ public static class WorkbenchFileRoles
 
 public sealed partial class WorkbenchActions
 {
-    private (string Key, WorkbenchFilesList List)? _filesCache;
-    private string? _sizesFor;
+    // The frames are held by reference beside the key, never by a hash code of them: two captures' frames whose hash codes
+    // collide must never share rows.
+    private (string Key, object? Frames, WorkbenchFilesList List)? _filesCache;
+    private WorkbenchFilesList? _sizesFor;
     private ImmutableDictionary<string, long> _fileSizes = ImmutableDictionary<string, long>.Empty;
 
     /// <summary>Where a row is shown in the file manager; the host sets it, null where none can (the row's button is then dimmed).</summary>
@@ -67,9 +69,8 @@ public sealed partial class WorkbenchActions
 
         var step = StepAnswer(image.Steps[index]);
         var frames = state.Frames;
-        var key = string.Join('|', view.Folder, view.ImageName, index, step.Key, step.State, step.Output, step.Results.Length,
-            frames is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(frames));
-        if (_filesCache is { } cached && cached.Key == key)
+        var key = string.Join('|', view.Folder, view.ImageName, index, step.Key, step.State, step.Output, step.Results.Length);
+        if (_filesCache is { } cached && cached.Key == key && ReferenceEquals(cached.Frames, frames))
         {
             return cached.List;
         }
@@ -122,15 +123,15 @@ public sealed partial class WorkbenchActions
         }
 
         var list = new WorkbenchFilesList([.. rows]);
-        _filesCache = (key, list);
-        StartSizes(key, list);
+        _filesCache = (key, frames, list);
+        StartSizes(list);
         return list;
     }
 
     // Sizes are stats of files: asked off the render thread, and the frame draws what has arrived.
-    private void StartSizes(string key, WorkbenchFilesList list)
+    private void StartSizes(WorkbenchFilesList list)
     {
-        _sizesFor = key;
+        _sizesFor = list;
         _fileSizes = ImmutableDictionary<string, long>.Empty;
         var paths = list.Rows.Select(static r => r.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         tracker.RunExclusive<ImmutableDictionary<string, long>>("workbench-file-sizes", ct =>
@@ -159,7 +160,8 @@ public sealed partial class WorkbenchActions
                 var known = sizes.ToImmutable();
                 HandToFrame(() =>
                 {
-                    if (_sizesFor == key)
+                    // The sizes belong to the list they were asked for, by reference, so a read for another step or capture never lands.
+                    if (ReferenceEquals(_sizesFor, list))
                     {
                         _fileSizes = known;
                     }

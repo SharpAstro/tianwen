@@ -92,6 +92,12 @@ public sealed record WorkbenchJobState(
     /// <summary>How many of the oldest lines were dropped to keep the log bounded; the log says so at its head.</summary>
     public int Dropped { get; init; }
 
+    /// <summary>How many of the dropped lines were Normal ones: what the log at its Normal level lost.</summary>
+    public int DroppedNormal { get; init; }
+
+    /// <summary>How many lines the level would show that were dropped: Normal's alone, or every one at Detailed.</summary>
+    public int DroppedAt(StepLogLevel level) => level is StepLogLevel.Detailed ? Dropped : DroppedNormal;
+
     /// <summary>
     /// The Normal lines of <see cref="Log"/>, kept beside it and appended in the same swap, so the log's frame reads a list that is
     /// already there instead of filtering every kept line every frame.
@@ -348,6 +354,7 @@ public sealed class WorkbenchJobs(
             Log = log.RemoveRange(0, drop),
             NormalLog = droppedNormal > 0 ? normal.RemoveRange(0, droppedNormal) : normal,
             Dropped = state.Dropped + drop,
+            DroppedNormal = state.DroppedNormal + droppedNormal,
         };
     }
 

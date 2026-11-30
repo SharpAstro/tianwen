@@ -502,7 +502,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Texts().ShouldContain(t => t.Text == "Output", "the output is always chosen, and says so on the canvas when there is none");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after", "the three views are always offered");
         e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("step 2 is not made yet: the segment says why on hover");
-        e2e.Texts().ShouldContain(t => t.Text == "Log of Add pedestal", "a step with no image shows its Log");
+        e2e.Texts().ShouldContain(t => t.Text == "Log of the last run", "a step with no image shows its Log");
         e2e.Texts().ShouldNotContain(t => t.Text == "Add pedestal has no output yet", "the empty card is gone");
         e2e.RegionOfLabel("Output").Tooltip.ShouldNotBeNullOrEmpty("the Output segment says why it is dimmed");
 
@@ -510,7 +510,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         var (refusedFolder, _) = await ProjectAsync("nofile2");
         await e2e.OpenProjectAsync(refusedFolder, ct);
         await SelectAsync(e2e, 3, ct);
-        e2e.Texts().ShouldContain(t => t.Text == "Log of ghost", "the refused step shows its Log");
+        e2e.Texts().ShouldContain(t => t.Text == "Log of the last run", "the refused step shows its Log");
         e2e.Texts().ShouldContain(t => t.Text == "Before / after");
     }
 

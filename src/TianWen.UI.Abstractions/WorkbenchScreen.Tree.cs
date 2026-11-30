@@ -605,7 +605,9 @@ public sealed partial class WorkbenchScreen<TSurface>
                 new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
             ],
             state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
-        var title = actions.SelectedStepTitle is { } t ? $"Log of {t}" : "Log";
+        // The log is the last run's, which may have covered other steps than the one selected, so the heading names the run and
+        // never the selected step.
+        const string title = "Log of the last run";
         var header = Layout.Builder.HStack(
                 Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
                 levels)
@@ -765,9 +767,11 @@ public sealed partial class WorkbenchScreen<TSurface>
         // measure whole. What came before is one line that says so.
         var first = Math.Max(0, lines.Count - ShownLogLines);
         var nodes = new List<Layout.Node>(lines.Count - first + 1);
-        if (job.Dropped > 0 || first > 0)
+        // What the log dropped is counted per level, so the number is of lines this level would have shown.
+        var dropped = job.DroppedAt(state.LogLevel) + first;
+        if (dropped > 0)
         {
-            nodes.Add(Words($"{job.Dropped + first} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
+            nodes.Add(Words($"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
         }
 
         for (var i = first; i < lines.Count; i++)
