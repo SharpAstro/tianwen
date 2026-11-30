@@ -35,9 +35,9 @@ public class EquipmentSwitchTests
         public List<object> Signals { get; } = [];
         public GuiAppState App { get; } = new() { ActiveProfile = new Profile(Guid.NewGuid(), "Test", ProfileData.Empty) };
 
-        public Rig(EquipmentActions.DeviceReachability reach, bool pending = false, double? ccd = null, bool coolerOn = false, bool busy = false)
+        public Rig(EquipmentActions.DeviceReachability reach, bool pending = false, double? ccd = null, bool coolerOn = false, bool busy = false, float dpi = 1f)
         {
-            Tab = new EquipmentTab<RgbaImage>(Renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = Bus };
+            Tab = new EquipmentTab<RgbaImage>(Renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont(), Bus = Bus };
             Tab.State.DiscoveredDevices = [Camera];
             Tab.ReachabilityOverride = _ => reach;
             if (pending) Tab.State.PendingTransitions[Camera.DeviceUri] = 0;
@@ -101,14 +101,16 @@ public class EquipmentSwitchTests
         return left == track;
     }
 
-    [Fact]
-    public void ANotConnectedRowIsASmallSwitchWithTheKnobAtTheStartAndItsStateInWords()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void ANotConnectedRowIsASmallSwitchWithTheKnobAtTheStartAndItsStateInWords(float dpi)
     {
-        using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected);
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected, dpi: dpi);
 
         var sw = rig.Switch().ShouldNotBeNull();
-        sw.W.ShouldBe(30f, 1f, "a Small track is 30 design units wide");
-        sw.H.ShouldBe(16f, 1f, "and 16 high");
+        sw.W.ShouldBe(30f * dpi, 1f, "a Small track is 30 design units wide");
+        sw.H.ShouldBe(16f * dpi, 1f, "and 16 high");
         KnobIsRight(rig, sw).ShouldBeFalse("off: the knob is at the start");
         rig.Tab.GetRegisteredRegions().Count(r => r.Result is HitResult.ButtonHit { Action: "Connect" }).ShouldBe(1, "its hit is Connect");
     }

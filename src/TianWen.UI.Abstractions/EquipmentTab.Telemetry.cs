@@ -131,7 +131,7 @@ namespace TianWen.UI.Abstractions
             // Cooler-off choices under the controls row (the same ConfirmChoices form as an unsafe device Off).
             if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
             {
-                rows.Add(BuildCoolerOffChoices(cameraUri).RowH(rowH * 52f / 28f));
+                rows.Add(BuildCoolerOffChoices(cameraUri).RowH(rowH * ChoicesStripRatio));
             }
             else if (_coolerOffAsk.IsAsking)
             {

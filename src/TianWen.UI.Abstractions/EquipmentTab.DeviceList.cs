@@ -361,7 +361,7 @@ namespace TianWen.UI.Abstractions
                     new Layout.ConfirmChoice("Off now", Layout.ConfirmChoiceLook.Outlined,
                         () => PostSignal(new ForceDisconnectDeviceSignal(capUri))),
                 ]);
-            var stripH = GuiTheme.Metrics.ButtonHeight * (52f / 28f) * DpiScale;
+            var stripH = GuiTheme.Metrics.ButtonHeight * ChoicesStripRatio * DpiScale;
             RenderLayout(node, new RectF32(below.X + padding, below.Y, below.Width - padding * 2f, stripH));
         }
     }
