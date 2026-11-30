@@ -164,7 +164,9 @@ public sealed partial class WorkbenchActions
                     }
                 });
                 return System.Threading.Tasks.Task.FromResult(true);
-            }, appToken, logger, "Read the sizes of a step's files");
+            }, appToken, logger, "Read the sizes of a step's files",
+            // A size that cannot be read stays a dash; the failure is logged by the tracker.
+            onError: static _ => { });
     }
 
     /// <summary>The size of a file in words ("12.6 MB"); an em-less dash while it is not known.</summary>
