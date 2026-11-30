@@ -553,13 +553,6 @@ public sealed partial class WorkbenchActions
             onFinally: () => state.NeedsRedraw = true);
     }
 
-    /// <summary>Opens or closes the log under the status strip.</summary>
-    public void ToggleLog()
-    {
-        state.LogOpen = !state.LogOpen;
-        state.NeedsRedraw = true;
-    }
-
     /// <summary>Where the person's choice of log level is kept; the host sets it (<see cref="WorkbenchLogLevelSettings"/>), a test leaves it null.</summary>
     public Action<TianWen.Lib.Imaging.Workbench.StepLogLevel>? LogLevelChosen { get; set; }
 
@@ -581,15 +574,6 @@ public sealed partial class WorkbenchActions
         => state.SelectedFrames is null && TrySelected(out _, out var image, out var index)
             ? ItemFor(StepAnswer(image.Steps[index])).Title
             : null;
-
-    /// <summary>
-    /// True when the canvas has nothing to draw for the picture chosen: Output or Before and after for a step that has made no output. The
-    /// screen then says so in words (<see cref="EmptyStateWords"/>) and offers the step's ▶.
-    /// </summary>
-    public bool ShowsEmptyState
-        => state.SelectedFrames is null && SelectedStepTitle is not null
-            && state.ChosenView is WorkbenchViewKind.Result or WorkbenchViewKind.Comparison
-            && ViewOffer().ResultFile is null;
 
     /// <summary>What running the selected step will do and what is kept, in words: "Runs Remove stars, then Denoise. Steps 1 to 5 are kept."</summary>
     public string EmptyStateWords()

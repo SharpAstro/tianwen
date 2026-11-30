@@ -117,9 +117,6 @@ public sealed class WorkbenchState
     /// <summary>How far the background grading is: lights looked at, and lights to look at; <c>(0, 0)</c> when none is under way or done.</summary>
     public (int Done, int Total) Grading { get; set; }
 
-    /// <summary>True while the log is open under the status strip.</summary>
-    public bool LogOpen { get; set; }
-
     /// <summary>How much the log shows: one line a stage (Normal) or one a frame as well (Detailed). A property of the log and not of a run, so it can change after a run ended; kept per person by <see cref="WorkbenchActions.LogLevelChosen"/>.</summary>
     public TianWen.Lib.Imaging.Workbench.StepLogLevel LogLevel { get; set; }
 
@@ -273,8 +270,9 @@ public sealed class WorkbenchState
 
     private WorkbenchPlan? _plan;
 
-    /// <summary>The view the person chose over the canvas; one that the selected step cannot offer is shown as the original.</summary>
-    public WorkbenchViewKind ChosenView { get; set; } = WorkbenchViewKind.Result;
+    /// <summary>The view the person chose over the canvas; null until they choose, when a step shows its Output once it has one and its
+    /// Log until then. A choice the selected step cannot offer is not shown.</summary>
+    public WorkbenchViewKind? ChosenView { get; set; }
 
     /// <summary>The step to select once the next status is in (after a run that stopped at it), or -1 for none.</summary>
     public int SelectAfterStatus { get; set; } = -1;
@@ -321,6 +319,12 @@ public enum WorkbenchViewKind
 
     /// <summary>The selected step's input against its result, through the viewer's split.</summary>
     Comparison,
+
+    /// <summary>The log of the last run, at the level the person chose.</summary>
+    Log,
+
+    /// <summary>The files the selected step takes and gave.</summary>
+    Files,
 }
 
 /// <summary>

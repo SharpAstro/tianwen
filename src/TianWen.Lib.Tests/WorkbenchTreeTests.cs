@@ -179,7 +179,7 @@ public sealed class WorkbenchTreeTests : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task AStepWithNoOutputSaysWhatRunningItWillDoAndOffersItsPlay(float dpi)
+    public async Task AStepWithNoOutputShowsItsLogAndOnlyTheToolbarOffersItsPlay(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = await ProjectAsync("empty");
@@ -190,23 +190,46 @@ public sealed class WorkbenchTreeTests : IDisposable
         await SelectAsync(e2e, 2, ct);
         var words = e2e.Actions.EmptyStateWords();
         words.ShouldBe("Runs Add pedestal, then Deblur stars. Step 1 is kept.", "what running it does, with the kept step numbers");
-        e2e.Actions.ShowsEmptyState.ShouldBeTrue();
-        Joined(e2e).ShouldContain("Deblur stars has no output yet");
-        Joined(e2e).ShouldContain(words);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Log, "a step with no image shows its Log until the image arrives");
+        Joined(e2e).ShouldNotContain("has no output yet", Case.Insensitive);
+        Joined(e2e).ShouldContain(words, Case.Sensitive);
 
-        // Its own play is on the canvas, beside the toolbar's: pressing it runs the same run.
-        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).ToArray();
-        plays.Length.ShouldBe(2, "the toolbar's button and the canvas's");
-        // Both Run buttons come from one builder and follow one offer (RunToHereOffer().CanRun): idle, both are the accent, the same fill.
-        e2e.Actions.RunToHereOffer().CanRun.ShouldBeTrue("idle with a runnable step");
-        var toolbarFill = FillBesideLabel(e2e, plays[0].Bounds);
-        var cardFill = FillBesideLabel(e2e, plays[1].Bounds);
-        toolbarFill.ShouldBe(cardFill, "the toolbar's Run and the card's Run are drawn alike");
-        Same(toolbarFill, GuiTheme.GoButtonBg).ShouldBeTrue("idle, both are the accent");
-        e2e.Click(plays[1].Bounds);
+        // The toolbar's Run is the only one: the empty canvas card and its second button are gone.
+        var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Deblur stars”").ToArray();
+        plays.Length.ShouldBe(1, "only the toolbar's button");
+        Same(FillBesideLabel(e2e, plays[0].Bounds), GuiTheme.GoButtonBg).ShouldBeTrue("idle, it is the accent");
+        e2e.Click(plays[0].Bounds);
         await SettleAsync(e2e, ct);
         _add.Runs.ShouldBe(2, "the second add ran; the first was kept");
         (await Runner().StatusAsync(folder, "m", ct)).Images.Single().Steps[2].State.ShouldBe(StepState.Kept);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Result, "the view switches to Output when the image arrives, the person having chosen none");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    public async Task AViewTheStepCannotOfferIsDimmedWithItsReasonAndAChosenViewIsKept(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("chosen");
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 0 }, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 2, ct);
+
+        foreach (var view in new[] { "Output", "Input", "Before / after", "Log", "Files" })
+        {
+            e2e.Texts().ShouldContain(t => t.Text == view, $"{view} is always on the switch");
+        }
+
+        e2e.RegionOfLabel("Output").Tooltip.ShouldNotBeNullOrEmpty("Output waits for the image and says so on hover");
+        e2e.RegionOfLabel("Before / after").Tooltip.ShouldNotBeNullOrEmpty("so does Before / after");
+
+        // A view the person chose stays when the image arrives.
+        e2e.Actions.ChooseView(WorkbenchViewKind.Files);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Files);
+        e2e.Click(e2e.Texts().Single(static t => t.Text == "▶ Run to “Deblur stars”").Bounds);
+        await SettleAsync(e2e, ct);
+        e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Files, "a chosen view is kept");
     }
 
     private static RGBAColor32 PixelAt(WorkbenchE2E e2e, float x, float y) => e2e.PixelAt(x, y);

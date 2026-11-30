@@ -133,6 +133,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         CanvasRect = ArrangedFills.RectOf(arranged, CanvasKey);
 
         var drewPicture = false;
+        var listView = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
             if (actions.Opening is { } opening)
@@ -157,9 +158,16 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                             .WStar().HStar())
                     .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
             }
-            else if (actions.ShowsEmptyState)
+            else if (actions.EffectiveView() is WorkbenchViewKind.Log)
             {
-                RenderLayout(EmptyState(actions), CanvasRect);
+                // The list views carry their own header, so no caption or zoom tag is laid over them.
+                RenderLayout(LogView(state, actions), CanvasRect);
+                listView = true;
+            }
+            else if (actions.EffectiveView() is WorkbenchViewKind.Files)
+            {
+                RenderLayout(FilesView(actions), CanvasRect);
+                listView = true;
             }
             else if (state.SelectedFrames is null && state.OriginalNote is { } note && actions.EffectiveView() is WorkbenchViewKind.Original)
             {
@@ -178,7 +186,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
 
             // The caption and the zoom over the canvas, drawn by the workbench after the viewer so each is said once.
-            RenderLayout(CanvasOverlay(actions, viewerState, drewPicture), CanvasRect);
+            if (!listView)
+            {
+                RenderLayout(CanvasOverlay(actions, viewerState, drewPicture), CanvasRect);
+            }
         }
 
         RenderMenu(_imageMenu, ImageChoiceHit, arranged, width, height);
@@ -256,7 +267,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             return string.Empty;
         }
 
-        return actions.ShowsEmptyState || actions.EffectiveView() is WorkbenchViewKind.Result
+        return actions.EffectiveView() is WorkbenchViewKind.Result
             ? $"Output of {step.Title}{(step.Stale ? " (stale)" : string.Empty)}"
             : actions.EffectiveView() is WorkbenchViewKind.Original
                 ? step.Input is { } input ? $"Input of {step.Title}: {input}" : $"Input of {step.Title}"

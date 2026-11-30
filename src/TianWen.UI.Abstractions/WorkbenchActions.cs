@@ -808,15 +808,23 @@ public sealed partial class WorkbenchActions(
     private bool IsThere(string output)
         => state.View?.Existing.Contains(output) == true || state.Plan?.Existing.Contains(output) == true;
 
-    /// <summary>The picture shown: the one chosen, or the original where the selected step cannot offer it.</summary>
+    /// <summary>
+    /// What the canvas shows: the view the person chose where the selected step can offer it, else the step's Output once it has an image
+    /// and its Log until then (so the view switches to Output when the image arrives, unless the person chose one). With no step selected
+    /// the image's original, as before.
+    /// </summary>
     public WorkbenchViewKind EffectiveView()
     {
         var offer = ViewOffer();
+        var hasStep = state.SelectedFrames is null && SelectedStepTitle is not null;
         return state.ChosenView switch
         {
-            WorkbenchViewKind.Result when offer.ResultFile is not null => WorkbenchViewKind.Result,
+            WorkbenchViewKind.Log => WorkbenchViewKind.Log,
+            WorkbenchViewKind.Files when hasStep => WorkbenchViewKind.Files,
+            WorkbenchViewKind.Original => WorkbenchViewKind.Original,
             WorkbenchViewKind.Comparison when offer.ResultFile is not null && offer.InputFile is not null => WorkbenchViewKind.Comparison,
-            _ => WorkbenchViewKind.Original,
+            _ when offer.ResultFile is not null => WorkbenchViewKind.Result,
+            _ => hasStep ? WorkbenchViewKind.Log : WorkbenchViewKind.Original,
         };
     }
 
@@ -839,6 +847,8 @@ public sealed partial class WorkbenchActions(
         {
             WorkbenchViewKind.Result => new WorkbenchShown(WorkbenchViewKind.Result, null, offer.ResultFile),
             WorkbenchViewKind.Comparison => new WorkbenchShown(WorkbenchViewKind.Comparison, offer.InputFile, offer.ResultFile),
+            // The log and the files are lists drawn by the screen: the viewer is asked for nothing.
+            WorkbenchViewKind.Log or WorkbenchViewKind.Files => new WorkbenchShown(WorkbenchViewKind.Result, null, null),
             // Input: the step's own input where it has a picture, else the image's original.
             _ => new WorkbenchShown(WorkbenchViewKind.Original, null, offer.InputFile ?? state.OriginalFile),
         };

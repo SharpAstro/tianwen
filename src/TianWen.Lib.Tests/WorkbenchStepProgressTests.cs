@@ -370,7 +370,7 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
                 e2e.ScreenText().ShouldNotContain("made", Case.Insensitive);
                 Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
 
-                e2e.Actions.ToggleLog();
+                e2e.Actions.ChooseView(WorkbenchViewKind.Log);
                 e2e.Frame();
                 e2e.Frame();
                 // The log's lines are wrapped text, which the plain-text reader does not list: the picture is the look, the state the check.

@@ -133,23 +133,25 @@ public sealed partial class WorkbenchScreen<TSurface>
         return canRun ? run : run.Disabled(tooltip);
     }
 
-    // Output, Input and Before and after as one choice. Output is always there (a step that made none says so on the canvas); the input
-    // and the comparison are offered where the step has a file for each.
+    // Output, Input, Before and after, Log and Files as one choice. A segment with nothing to show is dimmed and says why on hover, never
+    // hidden, so the switch never moves: Output and Before and after wait for the step's image, Files needs a step.
     private Layout.Node ViewChoice(WorkbenchActions actions)
     {
         var offer = actions.ViewOffer();
-        // Always the three, as the mockup draws them: a segment with nothing to show is dimmed and says why on hover, never hidden.
         var noOutput = offer.ResultNote ?? "This step has no output yet";
+        var hasStep = actions.SelectedStepTitle is not null;
+        var noStep = "Select a step to see its files";
         var kinds = new List<Layout.ButtonGroupOption<WorkbenchViewKind>>
         {
             new(WorkbenchViewKind.Result, "Output") { Hit = new HitResult.ButtonHit("View:Result"), DisabledReason = offer.ResultOffered ? null : noOutput },
             new(WorkbenchViewKind.Original, "Input") { Hit = new HitResult.ButtonHit("View:Original") },
             new(WorkbenchViewKind.Comparison, "Before / after") { Hit = new HitResult.ButtonHit("View:Comparison"),
                 DisabledReason = offer.ComparisonOffered ? null : offer.ComparisonNote ?? (offer.ResultOffered ? "This step has no input picture to set against its output" : noOutput) },
+            new(WorkbenchViewKind.Log, "Log") { Hit = new HitResult.ButtonHit("View:Log") },
+            new(WorkbenchViewKind.Files, "Files") { Hit = new HitResult.ButtonHit("View:Files"), DisabledReason = hasStep ? null : noStep },
         };
 
-        var shown = actions.ShowsEmptyState ? WorkbenchViewKind.Result : actions.EffectiveView();
-        return Layout.Builder.Segmented<WorkbenchViewKind>([.. kinds], shown, actions.ChooseView, GuiTheme.Theme,
+        return Layout.Builder.Segmented<WorkbenchViewKind>([.. kinds], actions.EffectiveView(), actions.ChooseView, GuiTheme.Theme,
             _viewCursor, "WorkbenchViews", BaseFontSize).WAuto();
     }
 
@@ -592,31 +594,111 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     // ---- Canvas ----
 
-    // A step with no output of the kind chosen: says so, what running it will do with the step numbers kept, and offers its ▶.
-    private Layout.Node EmptyState(WorkbenchActions actions)
+    // The Log view: the last run's lines at the level the person chose, under a header that carries the level selector. The one place
+    // the log lives.
+    private Layout.Node LogView(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
-        var title = actions.SelectedStepTitle ?? "This step";
-        // The accent button as the mockup draws it (owner's call, 2026-11-28), the second accent of the view; the same button as the
-        // toolbar's, so both share one enabled state.
-        var run = RunButton(actions, $"▶ Run to “{ShortTitle(title)}”", title);
-        var card = Layout.Builder.VStack(
-                Layout.Builder.Text($"{ShortTitle(title)} has no output yet", BaseFontSize * 1.15f, palette.BodyText, TextAlign.Center, trim: TextTrim.End)
-                    .WStar().WithTooltip($"{title} has no output yet"),
-                Words(actions.EmptyStateWords(), palette.DimText, FlowRoom.Preview),
-                Layout.Builder.HStack(run).WStar())
-            .WithGap(Gap * 1.5f);
-        // Centred on the canvas, in a column of its own width so the words wrap rather than run across a wide canvas.
-        return Layout.Builder.VStack(
-                Layout.Builder.Spacer().HStar(),
-                Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), card.WFixed(EmptyStateWidth), Layout.Builder.Spacer().WStar()).WStar(),
-                Layout.Builder.Spacer().HStar())
-            .Bg(palette.ContentBg).WStar().HStar();
+        var levels = Layout.Builder.Segmented<StepLogLevel>(
+            [
+                new(StepLogLevel.Normal, "Normal") { Hit = new HitResult.ButtonHit("LogLevel:Normal") },
+                new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
+            ],
+            state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
+        var title = actions.SelectedStepTitle is { } t ? $"Log of {t}" : "Log";
+        var header = Layout.Builder.HStack(
+                Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
+                levels)
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
+        return Layout.Builder.VStack(header, LogLines(state, actions).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
     }
+
+    // The Files view: what the step takes and gave, one row each (path, kind, size, state), a left-out frame with why.
+    private Layout.Node FilesView(WorkbenchActions actions)
+    {
+        var palette = GuiTheme.Palette;
+        var list = actions.Files();
+        var title = actions.SelectedStepTitle ?? "this step";
+        var counts = list is null ? string.Empty
+            : $": {list.Taken} taken, {list.LeftOut} left out, {list.Results} {(list.Results == 1 ? "result" : "results")}";
+        var summary = $"Files of {title}{counts}";
+        var header = Layout.Builder.HStack(Hover(Layout.Builder.Text(summary, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), summary))
+            .CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
+        var rows = new List<Layout.Node>();
+        if (list is null || list.Rows.IsEmpty)
+        {
+            rows.Add(Words("This step has no files yet: its input is read when it runs.", palette.DimText, FlowRoom.JobLines));
+        }
+        else
+        {
+            var shown = 0;
+            foreach (var role in new[] { WorkbenchFileRoles.Input, WorkbenchFileRoles.LeftOut, WorkbenchFileRoles.Result })
+            {
+                var of = list.Rows.Where(r => r.Role == role).ToList();
+                if (of.Count == 0)
+                {
+                    continue;
+                }
+
+                rows.Add(SectionLabel(role == WorkbenchFileRoles.Input ? "INPUTS" : role == WorkbenchFileRoles.LeftOut ? "LEFT OUT" : "RESULTS"));
+                foreach (var row in of)
+                {
+                    if (shown++ >= ShownFileRows)
+                    {
+                        break;
+                    }
+
+                    rows.Add(FileRow(actions, row));
+                    if (row.Why is { Length: > 0 } why)
+                    {
+                        rows.Add(Words("Left out: " + why, palette.Warn, FlowRoom.JobLines));
+                    }
+                }
+            }
+
+            if (list.Rows.Length > shown)
+            {
+                rows.Add(Words($"{list.Rows.Length - shown} more files are not listed here.", palette.DimText, FlowRoom.JobLines));
+            }
+        }
+
+        var body = Layout.Builder.VStack([.. rows]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(_filesScroll);
+        return Layout.Builder.VStack(header, body.WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
+    }
+
+    // One file: the path ends in an ellipsis at its start when long (the whole path on hover), then kind, size, state and the buttons; one height.
+    private Layout.Node FileRow(WorkbenchActions actions, WorkbenchFileRow row)
+    {
+        var palette = GuiTheme.Palette;
+        var size = BaseFontSize * 0.9f;
+        var stateColour = row.State is "left out" ? palette.Warn : row.State is "taken" or "up to date" ? palette.Success : palette.DimText;
+        var parts = new List<Layout.Node>
+        {
+            Layout.Builder.Text(row.Place, size, palette.BodyText, trim: TextTrim.Start).WStar().WithTooltip(row.FullPath),
+            Layout.Builder.Text(row.Kind, size, palette.DimText, trim: TextTrim.End).WFixed(BaseFontSize * 6f),
+            Layout.Builder.Text(actions.FileSize(row.FullPath), size, palette.DimText, TextAlign.Far).WFixed(BaseFontSize * 5.5f),
+            Layout.Builder.Text(row.State, size, stateColour, trim: TextTrim.End).WFixed(BaseFontSize * 6f),
+        };
+        if (row.IsPicture)
+        {
+            parts.Add(Layout.Builder.Button("Show", Layout.ButtonKind.Subtle, () => actions.ShowFile(row), GuiTheme.Theme,
+                tooltip: "Show this picture in the viewer").WAuto());
+        }
+
+        var reveal = Layout.Builder.Button("Reveal", Layout.ButtonKind.Subtle, () => actions.Reveal(row), GuiTheme.Theme,
+            tooltip: "Show this file in the file manager").WAuto();
+        parts.Add(actions.RevealFile is null ? reveal.Disabled("This window cannot open the file manager") : reveal);
+        return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter();
+    }
+
+    private readonly ScrollState _filesScroll = new();
+
+    // Files built into the layout at once.
+    private const int ShownFileRows = 300;
 
     // ---- Run bar and pixel strip ----
 
-    // The last run and its progress, and the log behind a disclosure: 44 px inside the canvas column, the open log above it.
+    // The last run and its progress: 44 px inside the canvas column. The log is the canvas's Log view, not a second place here.
     private Layout.Node RunBar(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
@@ -628,8 +710,6 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Fill().WStar(Math.Max(shown, 0.001f)).HStar().Bg(failed ? palette.Error : palette.Success),
                 Layout.Builder.Fill().WStar(Math.Max(1f - shown, 0.001f)).HStar().Bg(palette.RaisedBg))
             .WFixed(ProgressWidth).HFixed(BaseFontSize * 0.5f).Radius(3f);
-        var disclosure = Layout.Builder.Button(state.LogOpen ? "Log ⌃" : "Log ⌄", Layout.ButtonKind.Subtle, actions.ToggleLog, GuiTheme.Theme,
-            tooltip: state.LogOpen ? "Hide the log" : "Show every line the last run said").WAuto();
         var timing = actions.RunTiming();
         var strip = Layout.Builder.HStack(
                 // While a run goes the words are the run's own, and the label gives its room to them.
@@ -638,27 +718,9 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
                 // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
-                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total), BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto(),
-                disclosure)
+                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total), BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
-        if (!state.LogOpen)
-        {
-            return strip;
-        }
-
-        // The level belongs to the log, so its selector sits on the log's own header and not in the strip.
-        var levels = Layout.Builder.Segmented<StepLogLevel>(
-            [
-                new(StepLogLevel.Normal, "Normal") { Hit = new HitResult.ButtonHit("LogLevel:Normal") },
-                new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
-            ],
-            state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
-        var header = Layout.Builder.HStack(
-                Layout.Builder.Text("Log", BaseFontSize * 0.9f, palette.DimText).WAuto(),
-                Layout.Builder.Spacer().WStar(),
-                levels)
-            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
-        return Layout.Builder.VStack(header, LogLines(state, actions).WStar().HFixed(JobLinesHeight), strip).WStar();
+        return strip;
     }
 
     // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;
