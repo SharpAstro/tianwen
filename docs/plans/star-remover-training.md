@@ -13606,7 +13606,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       a training list", and that holds for the mono camera's and the one-shot-colour one only. The dual-band night of
       2023-08-09 (Uranus-C, Optolong L-Ultimate 3nm) is a training session of the main cache, as R5a's review above
       says ("among R4h's training sessions, in the drawn-star form"), so R6's and R5b's rows on it are read on a
-      session both trained on, though not on this master's whole frame:
+      session both trained on, though not on this master's whole frame (the main cache is a synthetic-background export: per session the plate's coarse starlet scales are kept, the finer ones are redrawn per cell and the stars injected, so the net trained on the session's plate and not on the frame as it is):
 
       | master | planted stars left, R6 seed 0 / 1 (mean) | R5b seed 0 / 1 (mean) | the judge | broad light, R6 seed 0 / 1 | R5b seed 1 | the judge |
       |---|---|---|---|---|---|---|
