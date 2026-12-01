@@ -101,7 +101,7 @@ internal static class MountJogControls
         {
             var (label, id, press) = buttons[i];
             nodes[i] = Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, GuiTheme.Theme,
-                hit: new HitResult.ButtonHit($"{idPrefix}{id}")).WStar();
+                hit: new HitResult.ButtonHit($"{idPrefix}{id}")).WAuto();
         }
         return Layout.Builder.HStack(nodes).WStar().RowH(MathF.Max(look.RowHeight, GuiTheme.Metrics.ButtonHeight)).WithGap(look.Gap);
     }
