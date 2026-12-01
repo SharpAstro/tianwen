@@ -1695,6 +1695,10 @@ namespace TianWen.UI.Abstractions
             // The row is the controls and the readout side by side, so its width is the controls' (the same for every
             // frame of a pan, and kept: StripControlsWidth) plus the readout's own, which is the one part that changes
             // as the view moves. Each readout is written when the one before it did not fit.
+            //
+            // The controls are measured with Now whether or not the view is scrubbed: measured without it, the press that took
+            // the view off live brought Now in and, in a strip with room for every step but not for Now as well, took the
+            // outer steps away, under the pointer aimed at the next one (DejaVu Sans at 1.5x on a 1000 px strip, #2611).
             ReadOnlySpan<(int Readout, int Steps)> fits =
             [
                 (0, 3), (1, 3), (2, 3), (3, 3), (4, 3), (4, 1), (4, 0),
@@ -1723,7 +1727,7 @@ namespace TianWen.UI.Abstractions
                         new Layout.Size<float>(float.MaxValue, stripH), MeasureContext(scale: DesignScale.One)).Width;
                 }
 
-                if (StripControlsWidth(candidate.Steps, timeColor, stripFont, dpiScale, stripH, scrubbed) + readoutWidth <= stripRect.Width)
+                if (StripControlsWidth(candidate.Steps, timeColor, stripFont, dpiScale, stripH) + readoutWidth <= stripRect.Width)
                 {
                     fit = candidate;
                     break;
@@ -1780,16 +1784,16 @@ namespace TianWen.UI.Abstractions
         private (long Minute, bool Shifted, TimeSpan Offset) _stripTimeTextFor;
 
         // The width the strip's controls take with this many steps a side: the mode switch, its gap and the time
-        // controls at the widest time they show, on the engine's measurement of them as a row. The same for every frame
+        // controls at the widest time they show, Now among them, on the engine's measurement of them as a row. The same for every frame
         // until a size or the theme changes, so measured once for each count of steps.
-        private readonly record struct StripControlsKey(RGBAColor32 TimeColor, float FontSize, float DpiScale, float StripHeight, bool Scrubbed, int PaletteGeneration, string? FontPath);
+        private readonly record struct StripControlsKey(RGBAColor32 TimeColor, float FontSize, float DpiScale, float StripHeight, int PaletteGeneration, string? FontPath);
 
         private StripControlsKey _stripControlsFor;
         private readonly float[] _stripControlsWidth = [float.NaN, float.NaN, float.NaN, float.NaN];
 
-        private float StripControlsWidth(int steps, RGBAColor32 timeColor, float stripFont, float dpiScale, float stripH, bool scrubbed)
+        private float StripControlsWidth(int steps, RGBAColor32 timeColor, float stripFont, float dpiScale, float stripH)
         {
-            var key = new StripControlsKey(timeColor, stripFont, dpiScale, stripH, scrubbed, GuiTheme.PaletteGeneration, FontPath);
+            var key = new StripControlsKey(timeColor, stripFont, dpiScale, stripH, GuiTheme.PaletteGeneration, FontPath);
             if (key != _stripControlsFor)
             {
                 _stripControlsFor = key;
@@ -1802,7 +1806,7 @@ namespace TianWen.UI.Abstractions
                 var row = Layout.Builder.HStack(
                         BuildModeSwitch(stripFont / dpiScale),
                         Layout.Builder.Spacer().WFixed(8f),
-                        TimeControlsGroup(BuildTimeControls(TimeTextWidthSample, timeColor, stripFont / dpiScale, stepsPerSide: steps))
+                        TimeControlsGroup(BuildTimeControls(TimeTextWidthSample, timeColor, stripFont / dpiScale, stepsPerSide: steps, showNow: true))
                             .WAuto())
                     .CrossCenter().WAuto();
                 width = Layout.Engine.Measure(

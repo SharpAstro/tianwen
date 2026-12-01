@@ -119,8 +119,10 @@ public partial class SkyMapTab<TSurface>
     /// Night spends no blue there.</remarks>
     /// <param name="stepsPerSide">How many of the steps either side of the time are shown: all three, the hour alone (1), or
     /// none (0), for a strip too narrow for them. The arrow keys take every step whatever is shown.</param>
+    /// <param name="showNow">Whether Now is among the controls: by default while the view is off live; a strip measuring the room
+    /// its controls can take states true, so the count of steps it chooses holds once a press takes the view off live.</param>
     private ImmutableArray<Layout.Node> BuildTimeControls(string timeText, RGBAColor32 timeColor, float fontSize,
-        RGBAColor32? fillColour = null, RGBAColor32? inkColour = null, int stepsPerSide = 3)
+        RGBAColor32? fillColour = null, RGBAColor32? inkColour = null, int stepsPerSide = 3, bool? showNow = null)
     {
         var fill = fillColour ?? InfoPanelBg;
         var ink = inkColour ?? InfoText;
@@ -133,7 +135,7 @@ public partial class SkyMapTab<TSurface>
         var children = ImmutableArray.CreateBuilder<Layout.Node>(BackSteps.Length + ForwardSteps.Length + 2);
         // Now on the LEFT, while the view is off live: the group is right-aligned, so a button appearing at its far end moved
         // every step the next press was aimed at.
-        if (State.TimeOffset != TimeSpan.Zero)
+        if (showNow ?? State.TimeOffset != TimeSpan.Zero)
         {
             children.Add(Layout.Builder.Button("Now", Layout.ButtonKind.Subtle, ResetTimeOffset, GuiTheme.Theme,
                 hit: new HitResult.ButtonHit("SkyTimeNow")).WAuto());
