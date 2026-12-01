@@ -138,13 +138,14 @@ public sealed class WorkbenchNewProjectTests : IDisposable
     [Fact(Timeout = 120_000)]
     public async Task TheImportPageIsWrittenOnTheFrameAndNotWhenTheDetectionEnds()
     {
+        var ct = TestContext.Current.CancellationToken;
         var (catalog, runner, _) = Registered();
         var capture = Capture("a");
         await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
         e2e.FakeFolderPicks(capture);
 
         e2e.Actions.NewProject();
-        await e2e.Tracker.DrainAsync();
+        await e2e.Tracker.DrainAsync().WaitAsync(ct);
 
         e2e.Actions.HasTailForFrame.ShouldBeTrue("the detection's answer waits for the frame");
         e2e.State.Import.ShouldBeNull("the pool wrote no page");

@@ -122,11 +122,11 @@ public sealed partial class WorkbenchActions(
             StartRead(state, runner, tracker, logger, appToken, settled.Folder, settled.Image, "Read the workbench project after a run");
         });
 
-    // The one handover from a job to the frame. The frame is the only writer of the selection, of View and of IsReading, and of the
-    // New project pages' state (Import, Stage, NewProjectRefusal; #2616), as the
-    // runner's status already arrives through TryCollect between frames; so what a job would write after an await (and the open
-    // that starts a read) is queued here, lock-free, and TryAdoptStatus applies it at the top of the next frame, before it
-    // collects the status slot. A job never writes those from its own thread.
+    // The one handover from a job to the frame. The frame is the only writer of the selection, of View and of IsReading, and of
+    // the New project pages' state (Import, Stage, NewProjectRefusal; #2616). The runner's status already arrives through
+    // TryCollect between frames; so what a job would write after an await (and the open that starts a read) is queued here,
+    // lock-free, and TryAdoptStatus applies it at the top of the next frame, before it collects the status slot. A job never
+    // writes those from its own thread.
     private static void HandToFrame(WorkbenchState state, Action apply)
     {
         state.TailsForFrame.Enqueue(apply);
