@@ -508,8 +508,11 @@ state object, give the tab the long names). A chrome state goes into `ChromeStat
 `dotnet test TianWen.Lib.Tests -c Release --filter FullyQualifiedName~WireframeSweep`, see it fail first if it can, and fix
 the finding through the engine (a star width, a trim with an ellipsis and the whole text on hover, a clamp to the room the
 window has), never by excluding it. A finding that is DIR.Lib's gets an issue there (from a pilot flight, a `pilot
-follow-up` on DIR.Lib) and is excluded by the issue's name in the test, so the exclusion goes when the issue does. DIR.Lib's `ConfirmStrip` and `ConfirmChoices` take a narrow form (the question wrapped above the buttons) in a room narrower than the whole question plus the buttons, since 11.109 (SharpAstro/DIR.Lib#345), and a host gives such a strip a row that grows (the device list measures its choices strip). `PanelTallerThanTheShortestMap` lets one region through for
-one scenario: the Sun's info panel is 2 units taller than the shortest map at 1.5, where `SkyMapTab`'s clamp keeps the
+follow-up` on DIR.Lib) and is excluded by the issue's name in the test, so the exclusion goes when the issue does.
+DIR.Lib's `ConfirmStrip` and `ConfirmChoices` take a narrow form (the question wrapped above the buttons) in a room
+narrower than the whole question plus the buttons, since 11.109 (SharpAstro/DIR.Lib#345), and a host gives such a
+strip a row that grows (the device list measures its choices strip). `PanelTallerThanTheShortestMap` lets one region
+through for one scenario: the Sun's info panel is 2 units taller than the shortest map at 1.5, where `SkyMapTab`'s clamp keeps the
 object's name and gives up the panel's bottom, so its backdrop region lies over the map's bottom bar.
 
 **Looking at what a finding names.** Set `TIANWEN_WIREFRAME_PICTURES` to a folder outside the working tree and every frame

@@ -316,6 +316,53 @@ public class EquipmentSwitchTests
     /// longer connected, the next paint ends the question and clears the pending field the TUI reads.
     /// </summary>
     [Fact]
+    public void TheCoolerOffQuestionsRowIsAsTallAsItsChoicesAndKeepsClearOfTheControlsAbove()
+    {
+        const int tallHeight = 1600;
+        var camera = Camera.DeviceUri;
+        var none = NoneDevice.Instance.DeviceUri;
+        var app = new GuiAppState
+        {
+            ActiveProfile = new Profile(Guid.NewGuid(), "One camera",
+                new ProfileData(Mount: none, Guider: none,
+                    OTAs: [new OTAData("Main", 1000, Camera: camera, Cover: null, Focuser: null, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)])),
+        };
+        using var renderer = new RgbaImageRenderer(Width, tallHeight);
+        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        tab.ReachabilityOverride = _ => EquipmentActions.DeviceReachability.Connected;
+        var buffer = new CameraTelemetryBuffer();
+        buffer.Add(new CameraTelemetrySample(DateTimeOffset.UnixEpoch, -10.2, null, -10, 50, CoolerOn: true, Busy: false));
+        tab.State.CameraTelemetry[camera.DeviceKey] = buffer;
+        tab.State.ExpandedDeviceSettingsUri = $"CoolerPane:{camera.DeviceKey}";
+        void Paint() => tab.Render(app, new RectF32(0, 0, Width, tallHeight));
+
+        Paint();
+        var coolerOff = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"CoolerOff_{camera.DeviceKey}");
+        UiRouting.RoutePress(tab, coolerOff.X + coolerOff.Width / 2f, coolerOff.Y + coolerOff.Height / 2f);
+        Paint();
+        Paint();
+
+        var choices = tab.GetRegisteredRegions()
+            .Where(r => r.Result is HitResult.ListItemHit { ListId: "equipment-cooler-off-confirm" }).ToList();
+        choices.Count.ShouldBeGreaterThan(0, "the question is on screen");
+        choices.ShouldAllBe(c => c.Height > 0 && c.Width > 0, "every choice is painted with room, none squeezed to nothing");
+        var controls = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"CoolerOff_{camera.DeviceKey}");
+        choices.ShouldAllBe(c => c.Y >= controls.Y + controls.Height - 0.5f,
+            "the strip's row is its own height, so no choice rides up over the controls row it sits under");
+        for (var i = 0; i < choices.Count; i++)
+        {
+            for (var j = i + 1; j < choices.Count; j++)
+            {
+                var a = choices[i];
+                var b = choices[j];
+                var overlaps = a.X < b.X + b.Width - 0.5f && b.X < a.X + a.Width - 0.5f
+                    && a.Y < b.Y + b.Height - 0.5f && b.Y < a.Y + a.Height - 0.5f;
+                overlaps.ShouldBeFalse($"choices {i} and {j} do not lie over each other");
+            }
+        }
+    }
+
+    [Fact]
     public void AnotherConnectedCamerasSectionDoesNotCancelTheCoolerOffQuestion()
     {
         const int tallHeight = 1600;
