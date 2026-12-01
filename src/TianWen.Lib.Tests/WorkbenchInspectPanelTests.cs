@@ -148,6 +148,64 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         names.ShouldBe(["0001.fits", "0003.fits", "0002.fits"]);
     }
 
+    // The sort caret sits beside its header's name, never over it: sorted by each column in turn, both ways, the header's caret clears every
+    // text of the header, and a name the caret narrows is cut only with its whole name on hover. The Outcome header is auto-wide while the
+    // others are fixed, and a star-wide name in an auto-wide cell once left the caret no room of its own (it was drawn over the last letter).
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheSortCaretClearsItsHeadersTextForEveryColumnBothWays(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, workdir) = await ProjectAsync();
+        await using var e2e = await OpenLightsAsync(dpi, workdir, ct);
+        e2e.State.Inspection = [Inspection(
+            Light("light_0001.fits", 2.4f, 2.2f, 0.10f, 120, 310f, 0.8f),
+            Light("light_0002.fits", 3.9f, 3.6f, 0.12f, 118, 312f, float.NaN, FrameRejectReason.HfdTooBroad))];
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+
+        var columns = new[] { InspectColumn.Outcome, InspectColumn.File, InspectColumn.Hfd, InspectColumn.Fwhm, InspectColumn.Ellipticity, InspectColumn.Stars,
+            InspectColumn.Sky, InspectColumn.Guiding, InspectColumn.Grade };
+        foreach (var column in columns)
+        {
+            foreach (var descending in new[] { false, true })
+            {
+                e2e.State.InspectSort = column;
+                e2e.State.InspectDescending = descending;
+                e2e.State.NeedsRedraw = true;
+                e2e.Frame();
+
+                var when = $"sorted by {column}, {(descending ? "largest" : "smallest")} first";
+                var header = e2e.Region("InspectSort:" + column);
+                var caret = e2e.Icons().Where(i => i.Kind is Layout.IconKind.CaretUp or Layout.IconKind.CaretDown
+                    && i.Bounds.X >= header.X - 0.5f && i.Bounds.X + i.Bounds.Width <= header.X + header.Width + 0.5f
+                    && i.Bounds.Y >= header.Y - 0.5f && i.Bounds.Y + i.Bounds.Height <= header.Y + header.Height + 0.5f).ToArray();
+                caret.Length.ShouldBe(1, $"{when}: the header wears one caret");
+                caret[0].Kind.ShouldBe(descending ? Layout.IconKind.CaretDown : Layout.IconKind.CaretUp, when);
+                var c = caret[0].Bounds;
+                var rowsTop = e2e.Texts().First(static t => t.Text == "gate's line").Bounds.Y;
+                // Where the glyphs are drawn, not only the slot: a slot narrower than its glyphs overflows into its neighbour.
+                var headerTexts = e2e.Host.Screen.TextGlyphExtents().Where(t => t.Text.Trim().Length > 0 && t.Glyphs.Y < rowsTop).ToArray();
+                foreach (var (text, glyphs) in headerTexts)
+                {
+                    var overlaps = c.X < glyphs.X + glyphs.Width - 0.5f && glyphs.X < c.X + c.Width - 0.5f && c.Y < glyphs.Y + glyphs.Height && glyphs.Y < c.Y + c.Height;
+                    overlaps.ShouldBeFalse($"{when}: the caret at {c} is drawn over '{text}', whose glyphs are at {glyphs}");
+                }
+
+                // And it marks its own header: the nearest name to its left is this column's, a few pixels away (File's caret once sat at the
+                // far end of File's wide cell, by the Outcome header, and read as Outcome's).
+                var name = WorkbenchInspectTable.Name(column);
+                var before = headerTexts.Where(t => t.Glyphs.X + t.Glyphs.Width <= c.X + 0.5f && t.Glyphs.Y < c.Y + c.Height && c.Y < t.Glyphs.Y + t.Glyphs.Height)
+                    .MaxBy(t => t.Glyphs.X + t.Glyphs.Width);
+                before.Text.ShouldBe(name, $"{when}: the caret at {c} follows '{before.Text}'");
+                (c.X - (before.Glyphs.X + before.Glyphs.Width)).ShouldBeLessThan(6f * dpi, $"{when}: the caret at {c} sits by '{name}' at {before.Glyphs}");
+
+                AssertNothingCutSilently(e2e);
+            }
+        }
+    }
+
     // The panel's words in reading order; a sentence is a flow of words, one leaf each, so they are joined by single spaces.
     private static string PanelWords(WorkbenchE2E e2e) => System.Text.RegularExpressions.Regex.Replace(e2e.PanelText(), @"\s+", " ");
 

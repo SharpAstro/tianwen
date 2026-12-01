@@ -97,6 +97,35 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         return cut.ToImmutable();
     }
 
+    /// <summary>
+    /// Where each text leaf of the last frame puts its glyphs across: the shown text (after its trim) measured, placed in its slot by its
+    /// alignment. A slot narrower than its glyphs overflows, so this, not the slot, says whether another node is drawn over the words.
+    /// </summary>
+    internal ImmutableArray<(string Text, RectF32 Glyphs)> TextGlyphExtents()
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        CollectPaintedNodes(nodes);
+        var ctx = MeasureContext();
+        var extents = ImmutableArray.CreateBuilder<(string, RectF32)>();
+        foreach (var node in nodes)
+        {
+            if (node.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value.Length > 0)
+            {
+                var shown = TextFit.ForWidth(Renderer, text.Value, ctx.FontPath, ctx.Fallback, text.FontSize * ctx.FontScale, node.Bounds.Width, text.Trim).Text;
+                var width = Width(shown, ctx, text.FontSize);
+                var x = text.HAlign switch
+                {
+                    TextAlign.Far => node.Bounds.X + node.Bounds.Width - width,
+                    TextAlign.Center => node.Bounds.X + ((node.Bounds.Width - width) / 2f),
+                    _ => node.Bounds.X,
+                };
+                extents.Add((text.Value, new RectF32(x, node.Bounds.Y, width, node.Bounds.Height)));
+            }
+        }
+
+        return extents.ToImmutable();
+    }
+
     /// <summary>Paints the screen and the viewer in its canvas.</summary>
     public void Render(WorkbenchState state, WorkbenchActions actions, ViewerState viewerState, IPreviewSource? source, float width, float height)
     {

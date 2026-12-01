@@ -483,7 +483,12 @@ it, the words for outcome and why); the screen only draws them and the actions (
   which line; the marks come from the gate's own `GateReasons`, so they match the stack's gate to the light. Guiding the file does not
   state reads "unknown", never zero. The file column drops the prefix every light shares; the whole place is the hover.
 - **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
-  value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`).
+  value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`). The caret is an icon
+  beside the name in its own room (`SortHeaderCell`): a star-wide name in the auto-wide Outcome cell once had no room and the caret was
+  drawn over its last letter, and File's caret once sat at the far end of its wide cell, by "Outcome". A test sorts by every column both
+  ways and asserts the caret clears every header glyph and sits just after its own name.
+- **A visible gap inside a file name at DPI 1.5** ("ASI2 600MC" in the 1280x800 Night capture) is the text renderer's glyph advance at
+  that scale, not a space or a break: the name is one text leaf, and at DPI 1 the same name draws without it.
 - **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
   generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
   for that instant); it grades nothing.

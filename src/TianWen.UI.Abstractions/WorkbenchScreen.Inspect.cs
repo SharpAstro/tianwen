@@ -169,14 +169,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             var sorted = state.InspectSort == column;
             var name = WorkbenchInspectTable.Name(column);
-            var cell = SortHeaderCell(name, sorted ? state.InspectDescending : null, palette, column == InspectColumn.File ? TextAlign.Near : TextAlign.Far);
+            var cell = SortHeaderCell(name, sorted ? state.InspectDescending : null, palette, column == InspectColumn.File ? TextAlign.Near : TextAlign.Far, autoWidth: false);
             cell = width is { } w ? cell.WFixed(w) : cell.WStar();
             return cell.WithTooltip(sorted ? $"Sorted by {name}, {(state.InspectDescending ? "largest first" : "smallest first")}. Press to turn it round" : $"Sort by {name}")
                 .Clickable(new HitResult.ButtonHit("InspectSort:" + column), _ => actions.SortInspect(column), CursorKind.Pointer);
         }
 
-        var outcome = SortHeaderCell("Outcome", state.InspectSort == InspectColumn.Outcome ? state.InspectDescending : null, palette, TextAlign.Far)
-            .WAuto().WithTooltip("Sort by Outcome").Clickable(new HitResult.ButtonHit("InspectSort:" + InspectColumn.Outcome), _ => actions.SortInspect(InspectColumn.Outcome), CursorKind.Pointer);
+        var outcome = SortHeaderCell("Outcome", state.InspectSort == InspectColumn.Outcome ? state.InspectDescending : null, palette, TextAlign.Far, autoWidth: true).WithTooltip("Sort by Outcome").Clickable(new HitResult.ButtonHit("InspectSort:" + InspectColumn.Outcome), _ => actions.SortInspect(InspectColumn.Outcome), CursorKind.Pointer);
         return Layout.Builder.VStack(
                 Layout.Builder.HStack(Cell(InspectColumn.File, null), outcome).WithGap(InspectGap).CrossCenter().WStar(),
                 // Right-packed behind a spacer, as each row's cells are.
@@ -185,14 +184,23 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     // A header's name, then a caret icon when the table is sorted by it (down for largest first, up for smallest first); no glyph is appended to the text.
-    private static Layout.Node SortHeaderCell(string name, bool? descending, UiPalette palette, TextAlign align)
+    // The name takes the width its parent has: in a fixed or star-wide cell it is star-wide and leaves the caret its room (a narrow column
+    // ellipsises the name, whose whole text the header's hover carries); in an auto-wide cell (Outcome) it is auto-wide, since a star-wide name in
+    // an auto-wide stack is given no room of its own and its glyphs spill under the caret and into the File header beside it.
+    // A near-aligned name (File, in the wide first cell) is auto-wide with a spacer after its caret, so the caret sits by the name it marks
+    // and not at the cell's far end, where it would read as the Outcome header's.
+    private static Layout.Node SortHeaderCell(string name, bool? descending, UiPalette palette, TextAlign align, bool autoWidth)
     {
         var ink = descending is null ? palette.DimText : palette.BodyText;
         var size = BaseFontSize * InspectSortHint;
-        var text = Layout.Builder.Text(name, size, ink, align, trim: TextTrim.End).WStar();
-        return descending is { } down
-            ? Layout.Builder.HStack(text, Layout.Builder.Icon(down ? Layout.IconKind.CaretDown : Layout.IconKind.CaretUp, size * Layout.Content.Icon.TextSizeRatio, ink)).WithGap(2f).CrossCenter()
-            : Layout.Builder.HStack(text).CrossCenter();
+        var nearInStar = !autoWidth && align == TextAlign.Near;
+        var text = Layout.Builder.Text(name, size, ink, align, trim: TextTrim.End);
+        text = autoWidth || nearInStar ? text.WAuto() : text.WStar();
+        Layout.Node[] parts = descending is { } down
+            ? [text, Layout.Builder.Icon(down ? Layout.IconKind.CaretDown : Layout.IconKind.CaretUp, size * Layout.Content.Icon.TextSizeRatio, ink)]
+            : [text];
+        var cell = Layout.Builder.HStack(nearInStar ? [.. parts, Layout.Builder.Spacer().WStar()] : parts).WithGap(2f).CrossCenter();
+        return autoWidth ? cell.WAuto() : cell;
     }
 
     // What the gate drew over each column, under the header: "≤ 3.10" for HFD, "≥ 40" for stars, "-" where the column has none.
