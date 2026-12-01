@@ -100,11 +100,10 @@ internal static class MountJogControls
         for (var i = 0; i < buttons.Length; i++)
         {
             var (label, id, press) = buttons[i];
-            nodes[i] = Layout.Builder.Text(label, look.FontSize, look.GlyphText, TextAlign.Center, TextAlign.Center)
-                .WStar().HStar().Bg(look.ButtonBg).BgHover(GuiTheme.Hover(look.ButtonBg))
-                .Clickable(new HitResult.ButtonHit($"{idPrefix}{id}"), _ => press());
+            nodes[i] = Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, GuiTheme.Theme,
+                hit: new HitResult.ButtonHit($"{idPrefix}{id}")).WStar();
         }
-        return Layout.Builder.HStack(nodes).WStar().RowH(look.RowHeight).WithGap(look.Gap);
+        return Layout.Builder.HStack(nodes).WStar().RowH(MathF.Max(look.RowHeight, GuiTheme.Metrics.ButtonHeight)).WithGap(look.Gap);
     }
 
     /// <summary>

@@ -128,28 +128,20 @@ namespace TianWen.UI.Abstractions
             var canDone = state.PolarPhase == PolarAlignmentPhase.Aligned
                 || (state.PolarPhase == PolarAlignmentPhase.Refining && state.LastPolarSolve is { IsSettled: true, IsAligned: true });
 
-            var cancellingBg = GuiTheme.Palette.Warn;
-            var (cancelLabel, cancelBg, cancelFg) = cancelInFlight
-                ? ("Cancelling\u2026", cancellingBg, BrightText)
-                : canCancel
-                    ? ("Cancel", AbortBg, AbortText)
-                    : ("Cancel", GuiTheme.NeutralButtonBg, DimText);
+            var cancelBtn = Layout.Builder.Button(cancelInFlight ? "Cancelling…" : "Cancel", Layout.ButtonKind.Destructive,
+                () => PostSignal(new CancelPolarAlignmentSignal()), GuiTheme.Theme,
+                disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "No alignment is running",
+                hit: new HitResult.ButtonHit("PolarCancel")).WStar();
 
-            var cancelBtn = Layout.Builder.Text(cancelLabel, BaseFontSize * 0.9f, cancelFg, TextAlign.Center, TextAlign.Center)
-                .WStar().HStar().Bg(cancelBg)
-                .Clickable(new HitResult.ButtonHit("PolarCancel"), _ => { if (canCancel) PostSignal(new CancelPolarAlignmentSignal()); });
-            if (canCancel) cancelBtn = cancelBtn.BgHover(GuiTheme.Hover(cancelBg));
-
-            var doneFill = canDone ? GuiTheme.GoButtonBg : GuiTheme.NeutralButtonBg;
-            var doneBtn = Layout.Builder.Text("Done", BaseFontSize * 0.9f, canDone ? GuiTheme.GoButtonInk : DimText, TextAlign.Center, TextAlign.Center)
-                .WStar().HStar().Bg(doneFill)
-                .Clickable(new HitResult.ButtonHit("PolarDone"), _ => { if (canDone) PostSignal(new DonePolarAlignmentSignal()); });
-            if (canDone) doneBtn = doneBtn.BgHover(GuiTheme.Hover(doneFill));
+            var doneBtn = Layout.Builder.Button("Done", Layout.ButtonKind.Accent,
+                () => PostSignal(new DonePolarAlignmentSignal()), GuiTheme.Theme,
+                disabledReason: canDone ? null : "Not aligned yet",
+                hit: new HitResult.ButtonHit("PolarDone")).WStar();
 
             var buttonRow = Layout.Builder.HStack(cancelBtn, doneBtn)
                 .WithGap(BasePadding);
 
-            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttonRow, BaseRowHeight * 1.5f + BasePadding)).Pad(BasePadding);
+            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttonRow, MathF.Max(BaseRowHeight * 1.5f, GuiTheme.Metrics.ButtonHeight) + BasePadding)).Pad(BasePadding);
             RenderLayout(tree, rect, drawFill: (fill, r) =>
             {
                 if (fill.Key == "polarGauges" && state.LastPolarSolve is { } solve)
@@ -178,9 +170,10 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void RenderPolarSetupPanel(LiveSessionState state, RectF32 rect)
         {
-            var (canStart, _) = EvaluatePolarPreconditions(state);
+            var (canStart, startReason) = EvaluatePolarPreconditions(state);
             var cfg = state.PolarSetupConfig;
             var toggleActiveBg = GuiTheme.PrimaryButtonBg;
+            var buttonRowH = MathF.Max(BaseRowHeight * 1.2f, GuiTheme.Metrics.ButtonHeight);
 
             Layout.Node ConfigRow(string label, string valueText, string minusAction, Action onMinus, string plusAction, Action onPlus)
             {
@@ -265,12 +258,8 @@ namespace TianWen.UI.Abstractions
                     state.NeedsRedraw = true;
                 }));
 
-            var startFill = canStart ? GuiTheme.GoButtonBg : GuiTheme.NeutralButtonBg;
-            var startBtn = Layout.Builder.Text("Start", BaseFontSize, canStart ? GuiTheme.GoButtonInk : DimText, TextAlign.Center, TextAlign.Center)
-                .RowH(BaseRowHeight * 1.6f).Bg(startFill)
-                .Clickable(new HitResult.ButtonHit("PolarSetupStart"), _ =>
+            var startBtn = Layout.Builder.Button("Start", Layout.ButtonKind.Accent, () =>
                 {
-                    if (!canStart) return;
                     var miniIdx = PreviewView is not null ? _previewState.SelectedCameraIndex : -1;
                     var otaIdx = miniIdx >= 0 ? miniIdx : 0;
                     PostSignal(new StartPolarAlignmentSignal(
@@ -278,22 +267,21 @@ namespace TianWen.UI.Abstractions
                         DeltaRaDeg: state.PolarSetupConfig.RotationDeg,
                         UseGuider: state.PolarAlignUseGuider,
                         Configuration: state.PolarSetupConfig));
-                });
-            if (canStart) startBtn = startBtn.BgHover(GuiTheme.Hover(startFill));
+                }, GuiTheme.Theme,
+                disabledReason: canStart ? null : startReason,
+                hit: new HitResult.ButtonHit("PolarSetupStart")).RowH(buttonRowH);
 
             var buttons = Layout.Builder.VStack(
-                Layout.Builder.Text("Cancel", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center)
-                    .RowH(BaseRowHeight * 1.2f).Bg(GuiTheme.NeutralButtonBg).BgHover(GuiTheme.Hover(GuiTheme.NeutralButtonBg))
-                    .Clickable(new HitResult.ButtonHit("PolarSetupBack"), _ =>
+                Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, () =>
                     {
                         state.Mode = LiveSessionMode.Preview;
                         state.PolarStatusMessage = "";
                         state.NeedsRedraw = true;
-                    }),
+                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PolarSetupBack")).RowH(buttonRowH),
                 Layout.Builder.Spacer().RowH(BasePadding),
                 startBtn);
 
-            var bottomH = BaseRowHeight * 1.2f + BasePadding + BaseRowHeight * 1.6f;
+            var bottomH = buttonRowH * 2f + BasePadding;
             _polarSetupScroll.TrackColor = GuiTheme.Palette.Separator;
             _polarSetupScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
             var tree = Layout.Builder.Dock(content.WithScroll(_polarSetupScroll), Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);

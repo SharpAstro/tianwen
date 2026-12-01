@@ -42,33 +42,26 @@ public sealed class PlanetaryRecordControl
         // Both go to the capture's own node, so neither is offered with no capture on show: Stop while a recording goes on,
         // Record while the field states a duration.
         var enabled = capturing && (recordingNow || duration is not null);
-        var fill = !enabled ? GuiTheme.AltRowBg : recordingNow ? GuiTheme.DangerButtonBg : GuiTheme.GoButtonBg;
-        var button = Layout.Builder.Text(recordingNow ? "Stop" : "Record", fontSize, enabled ? GuiTheme.InkOn(fill) : GuiTheme.Palette.DimText,
-                TextAlign.Center, TextAlign.Center, widthSample: "Record")
-            .PadX(10f).HStar().Bg(fill)
-            .Clickable(enabled ? new HitResult.ButtonHit("PlanetaryRecordToggle") : null,
-                enabled ? (Action<InputModifier>)(_ =>
+        var button = Layout.Builder.Button(recordingNow ? "Stop" : "Record", recordingNow ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Accent, () =>
+            {
+                if (recordingNow)
                 {
-                    if (recordingNow)
-                    {
-                        bus?.Post(new StopPlanetaryRecordingSignal());
-                    }
-                    else if (Duration is { } asked)
-                    {
-                        bus?.Post(new StartPlanetaryRecordingSignal(asked));
-                    }
-                }) : null);
-        if (enabled)
-        {
-            button = button.BgHover(GuiTheme.Hover(fill));
-        }
+                    bus?.Post(new StopPlanetaryRecordingSignal());
+                }
+                else if (Duration is { } asked)
+                {
+                    bus?.Post(new StartPlanetaryRecordingSignal(asked));
+                }
+            }, GuiTheme.Theme,
+            disabledReason: enabled ? null : !capturing ? "Start the capture first" : "State a duration first",
+            hit: new HitResult.ButtonHit("PlanetaryRecordToggle")).WAuto();
 
         var rows = ImmutableArray.CreateBuilder<Layout.Node>();
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text("Secs", fontSize, GuiTheme.Palette.DimText, TextAlign.Near, TextAlign.Center).WFixed(52f).HStar(),
                 Layout.Builder.TextInput(DurationInput, fontSize).Stretch(),
                 button)
-            .RowH(rowHeight).WithGap(gap));
+            .RowH(MathF.Max(rowHeight, GuiTheme.Metrics.ButtonHeight)).WithGap(gap));
 
         var small = fontSize * 0.85f;
         if (duration is null)

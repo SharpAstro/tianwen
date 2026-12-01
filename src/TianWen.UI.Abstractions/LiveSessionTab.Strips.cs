@@ -299,14 +299,13 @@ namespace TianWen.UI.Abstractions
             // in a position to make. The go button is the accent since #2125, an orange beside this amber, so the
             // caution line above the buttons carries the difference as well as the hue.
             var warning = PhysicalPresenceWarning(prompt);
-            var continueBg = warning is null ? GuiTheme.GoButtonBg : GuiTheme.Palette.Warn;
 
             // [Cancel] left, [Continue] right (primary in the muscle-memory spot).
             RenderQuestionCard(contentRect, "SessionPromptBackdrop", prompt.Title, prompt.Message,
                 warning is null ? null : (warning, StatusSlewing),
-                QuestionButton(prompt.CancelLabel, GuiTheme.NeutralButtonBg, BodyText, "SessionPromptCancel",
+                QuestionButton(prompt.CancelLabel, Layout.ButtonKind.Standard, "SessionPromptCancel",
                     () => PostSignal(new RespondSessionPromptSignal(false))),
-                QuestionButton(prompt.ContinueLabel, continueBg, GuiTheme.InkOn(continueBg), "SessionPromptContinue",
+                QuestionButton(prompt.ContinueLabel, warning is null ? Layout.ButtonKind.Accent : Layout.ButtonKind.Destructive, "SessionPromptContinue",
                     () => PostSignal(new RespondSessionPromptSignal(true))));
         }
 
@@ -317,11 +316,11 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void RenderQuitDialog(RectF32 contentRect, QuitDialog dialog)
         {
-            var otherBg = dialog.Other is QuitAction.StopTheRig ? GuiTheme.Palette.Warn : GuiTheme.NeutralButtonBg;
+            var otherKind = dialog.Other is QuitAction.StopTheRig ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Standard;
             RenderQuestionCard(contentRect, "QuitBackdrop", dialog.Title, dialog.Message, (dialog.KeyHint, BodyText),
-                QuestionButton(QuitDialog.LabelOf(dialog.Other), otherBg, BrightText, "QuitOther",
+                QuestionButton(QuitDialog.LabelOf(dialog.Other), otherKind, "QuitOther",
                     () => PostSignal(new AnswerQuitSignal(dialog.Other))),
-                QuestionButton(QuitDialog.LabelOf(dialog.Default), GuiTheme.GoButtonBg, GuiTheme.GoButtonInk, "QuitDefault",
+                QuestionButton(QuitDialog.LabelOf(dialog.Default), Layout.ButtonKind.Accent, "QuitDefault",
                     () => PostSignal(new AnswerQuitSignal(dialog.Default))));
         }
 
@@ -334,9 +333,9 @@ namespace TianWen.UI.Abstractions
         {
             RenderQuestionCard(contentRect, "ControlRequestBackdrop", ControlRequestQuestion.Title,
                 ControlRequestQuestion.Message(request), (ControlRequestQuestion.KeyHint, BodyText),
-                QuestionButton("Allow", GuiTheme.Palette.Warn, BrightText, "ControlRequestAllow",
+                QuestionButton("Allow", Layout.ButtonKind.Accent, "ControlRequestAllow",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true))),
-                QuestionButton("Decline", GuiTheme.NeutralButtonBg, BrightText, "ControlRequestDecline",
+                QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false))));
         }
 
@@ -367,7 +366,7 @@ namespace TianWen.UI.Abstractions
                 lines.Add(Layout.Builder.Text(noteText, BaseFontSize * 0.92f, noteColor).HFixed(BaseRowHeight));
             }
             lines.Add(Layout.Builder.Spacer().HFixed(BasePadding));
-            lines.Add(Layout.Builder.HStack(left, right).WithGap(BasePadding).RowH(BaseRowHeight * 1.3f));
+            lines.Add(Layout.Builder.HStack(left, right).WithGap(BasePadding).RowH(MathF.Max(BaseRowHeight * 1.3f, GuiTheme.Metrics.ButtonHeight)));
 
             var card = Layout.Builder.VStack(
                     Layout.Builder.Spacer().RowH(2f).Bg(StatusSlewing), // accent bar
@@ -379,10 +378,8 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>One answer on a question's card: half the card's width, lit on hover, and a press that answers.</summary>
-        private static Layout.Node QuestionButton(string label, RGBAColor32 bg, RGBAColor32 ink, string hit, Action answer)
-            => Layout.Builder.Text(label, BaseFontSize, ink, TextAlign.Center, TextAlign.Center)
-                .WStar().HStar().Bg(bg).BgHover(GuiTheme.Hover(bg))
-                .Clickable(new HitResult.ButtonHit(hit), _ => answer());
+private static Layout.Node QuestionButton(string label, Layout.ButtonKind kind, string hit, Action answer)
+            => Layout.Builder.Button(label, kind, answer, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit)).WStar();
 
         /// <summary>
         /// The caution line for a prompt that gates a physical act, or null when none is needed.
