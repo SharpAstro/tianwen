@@ -44,17 +44,11 @@ public sealed partial class WorkbenchScreen<TSurface>
     private ViewerState? _viewerState;
 
     /// <summary>
-    /// Where the panel slot was placed by the last frame, in device pixels: between the tree and the canvas. Its width is whatever the
-    /// arranged canvas left (PanelWidth, or InspectPanelWidth while the Lights group shows Inspect), stated once, in <c>Build</c>.
+    /// Where the panel slot was placed by the last frame, in device pixels: the engine's arrangement of the keyed fill under the panel
+    /// (<see cref="PanelKey"/>), read as <see cref="CanvasRect"/> is. Its width (PanelWidth, or InspectPanelWidth while the Lights group shows
+    /// Inspect) is stated once, in <c>Build</c>.
     /// </summary>
-    internal RectF32 PanelRect
-    {
-        get
-        {
-            var left = TreeWidth * DpiScale;
-            return new RectF32(left, CanvasRect.Y, CanvasRect.X - left, CanvasRect.Height);
-        }
-    }
+    internal RectF32 PanelRect { get; private set; }
 
     // The closed box of a menu: its label and the small chevron at the text's size on the control fill, one control tall. A press toggles
     // the menu, as the engine's own box does (whose caret is a filled triangle).

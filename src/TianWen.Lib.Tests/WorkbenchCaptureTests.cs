@@ -825,7 +825,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         => inner.X >= outer.X - 0.5f && inner.Y >= outer.Y - 0.5f
             && inner.X + inner.Width <= outer.X + outer.Width + 0.5f && inner.Y + inner.Height <= outer.Y + outer.Height + 0.5f;
 
-    private static RGBAColor32 PixelAt(WorkbenchE2E e2e, int x, int y)
+    internal static RGBAColor32 PixelAt(WorkbenchE2E e2e, int x, int y)
     {
         var surface = e2e.Renderer.Surface;
         var i = ((y * (int)surface.Width) + x) * 4;
@@ -840,7 +840,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
 
     private static double Luminance(RGBAColor32 c) => (0.2126 * Linear(c.Red)) + (0.7152 * Linear(c.Green)) + (0.0722 * Linear(c.Blue));
 
-    private static double Contrast(RGBAColor32 a, RGBAColor32 b)
+    internal static double Contrast(RGBAColor32 a, RGBAColor32 b)
     {
         double x = Luminance(a), y = Luminance(b);
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);

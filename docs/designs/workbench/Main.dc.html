@@ -129,7 +129,7 @@ button{font:inherit}
         <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
         <div class="dim" style="margin-top: 4px; font-size: 11px">Before stacking, from the grading. {{inspect.gate}}</div>
       </div>
-      <!-- CALIBRATION (#1644): what the lights take for calibration and why. A row is the role, the master and its state; its reasons are dim words under it; a correction the lights go without is said in the warning colour with what fixes it. -->
+      <!-- CALIBRATION (#1644): what the lights take for calibration and why, as the STACK takes it (never the dataset bake's choice): a dark is never scaled, a bias stands in only where no dark fits, a flat of another filter is taken with a fix. A row is the role, the master and its state; its reasons are dim words under it; a correction the lights go without, or one that is not their own, is said in the warning colour with what fixes it. A step builds its masters again each run, so none reads as already built. -->
       <div style="padding: 8px 16px; border-bottom: 1px solid #2a3039; display: flex; flex-direction: column; gap: 6px">
         <div style="font-size: 13px; font-weight: 600">Calibration: takes dark, flat; no flat offset</div>
         <sc-for list="{{calib.picks}}" as="c" hint-placeholder-count="3">
@@ -377,15 +377,15 @@ class Component extends DCLogic {
     const isLightsGroup = this.state.grp === 'lights';
     // Sample rows of the Inspect table: a mark and a word beside the colour, unknown guiding said as unknown.
     const I = (n, hfd, fwhm, ell, stars, sky, guide, out) => ({ n, hfd, fwhm, ell, stars, sky, guide, out });
-    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'stacked'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'stacked'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the gate'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'stacked'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'stacked'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'kept by you past the gate')];
+    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'stacked'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'stacked'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the gate'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'stacked'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'stacked'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'put back by you')];
     const gaugeStyle = (bad, w) => 'width:' + w + 'px;text-align:right;font-size:12px' + (bad ? ';color:#e0a64b;font-weight:600' : '');
     // Sample answers of the Calibrate inspection: the picks a lights group takes with their reasons, and what each calibration group is used by.
     const calib = { picks: [
       { role: 'Dark', summary: '60 s · −5 °C · gain 1600, 40 frames, built when the stack runs', reasons: '−5 °C as the lights; exposure 60 s as the lights; gain 1600 as the lights; shot with the lights', reasonStyle: 'font-size: 11px; color: #8b939f' },
-      { role: 'Flat', summary: '2 s · IDAS LPS-D3 · gain 1600, 24 frames, already built', reasons: 'filter IDAS LPS-D3 as the lights; the cards show the same optics; shot a day from the lights; 24 frames in one run', reasonStyle: 'font-size: 11px; color: #8b939f' },
+      { role: 'Flat', summary: '2 s · −5 °C · IDAS LPS-D3 · gain 1600, 24 frames, built when the stack runs', reasons: 'filter IDAS LPS-D3 as the lights; −5 °C as the lights; gain 1600 as the lights; shot a day from the lights; 24 frames in one run', reasonStyle: 'font-size: 11px; color: #8b939f' },
       { role: 'Flat offset', summary: 'no bias or dark flat was shot: the flat keeps its own offset', reasons: 'Fix: shoot a bias, or darks at the flat\u2019s 2 s, and add them to the capture.', reasonStyle: 'font-size: 11px; color: #e0a64b' }
     ] };
-    const usedByText = { lights: ['Lights are not calibration frames', ''], darks: ['Taken as the dark by 10P/Tempel 2 · 60 s', 'gain 1600 and −5 °C as the lights; 40 frames.'], flats: ['Taken as the flat by 10P/Tempel 2 · 60 s', 'filter IDAS LPS-D3 as the lights; shot a day from them.'], bias: ['Taken by no lights group', 'These match no group: the dark is the lights\u2019 exposure, so no dark bias is wanted, and a flat offset is taken from a dark flat. Nothing is lost; the frames stay in the capture.'] };
+    const usedByText = { lights: ['Lights are not calibration frames', ''], darks: ['Taken as the dark by 10P/Tempel 2 · 60 s', 'gain 1600 and −5 °C as the lights; 40 frames.'], flats: ['Taken as the flat by 10P/Tempel 2 · 60 s', 'filter IDAS LPS-D3 as the lights; shot a day from them.'], bias: ['Taken by no lights group', 'The stack takes one master of each kind for a lights group: the dark carries the lights\u2019 offset, so no bias stands in for it, and the flat\u2019s offset is taken from a dark flat. They stay in the capture and calibrate no light.'] };
     const usedBy = { title: usedByText[this.state.grp][0], words: usedByText[this.state.grp][1] };
     const inspect = {
       gate: 'Gate: HFD over 3.10 px, ellipticity over 0.280, under 40 stars, guide peak over 1.40 arcsec.',

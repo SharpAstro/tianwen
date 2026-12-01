@@ -715,9 +715,11 @@ a blink through the subs on the canvas (Previous and Next by key, Play on the ap
 (`Main.dc.html`) changed first. Details and the tests: `docs/architecture/workbench-app.md`, "The Inspect panel". 
 
 **Calibrate's inspection is in (#1644, 2026-12-02), which closes W4.** `CalibrationInspector` answers per lights group the dark, the flat, the
-flat's offset and the dark bias that `CalibrationResolver.Choose` takes (never a second matcher), with the reasons in words, whether each
-master is built when the stack runs or already in the masters folder, what the group goes without and what fixes it, and what its lights'
-CALSTAT already applied. Verb `workbench calibration`; the Lights panel carries a folded Calibration line, and the Darks, Flats, Bias and Flat
+flat's offset and the bias standing in for a missing dark that the stack itself takes: the stack's choice is lifted into `StackCalibration`,
+which `StackingPipeline` runs on and the inspector reads (never a second matcher, and not the dataset bake's `Choose`: the stack never
+scales a dark and takes another filter's flat where none of the lights' own fits). With the reasons in words, whether each master is built
+when the stack runs or already in the masters folder, what the group goes without and what fixes it, and what its lights' CALSTAT already
+applied. Verb `workbench calibration`; the Lights panel carries a folded Calibration line, and the Darks, Flats, Bias and Flat
 darks panels say which lights take them. Mockup first, tests and captures in every palette. Details: `docs/architecture/workbench-app.md`,
 "Calibration: what the lights take, and why". Calibrate as a step of its own stays with #2567.
 

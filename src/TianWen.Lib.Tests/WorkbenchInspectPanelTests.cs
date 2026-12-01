@@ -336,6 +336,38 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         }
     }
 
+    // The panel's texts (between the tree and the canvas) against the fill beside each, at the floor of the palette: 4.5 to 1, Night 3 to 1
+    // (judged at night). Each kind of cell is named, so a miss says which.
+    private static void PanelTextsMeetContrast(WorkbenchE2E e2e, UiThemeState theme, string when)
+    {
+        var floor = theme == UiThemeState.Night ? 3.0 : 4.5;
+        var panel = e2e.Host.Screen.PanelRect;
+        var surface = e2e.Renderer.Surface;
+        var kinds = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        foreach (var (text, bounds, ink) in e2e.TextInks().Where(t => t.Text.Trim().Length > 0 && t.Bounds.Width > 0
+            && t.Bounds.X >= panel.X && t.Bounds.X + t.Bounds.Width <= panel.X + panel.Width))
+        {
+            var (fx, fy) = (Math.Max(0, (int)bounds.X - 2), (int)(bounds.Y + (bounds.Height / 2f)));
+            if (fy < 0 || fy >= (int)surface.Height || fx >= (int)surface.Width)
+            {
+                continue; // a row scrolled out of the panel is not drawn
+            }
+
+            var fill = WorkbenchCaptureTests.PixelAt(e2e, fx, fy);
+            WorkbenchCaptureTests.Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(floor, $"{when}, {theme}: '{text}' against the fill it is drawn on ({fill})");
+            kinds.Add(text.Trim() switch
+            {
+                "-" or "unknown" or "not measured" => "dim",
+                "HFD" or "FWHM" or "Stars" or "Sky" or "Guiding" or "Grade" or "Outcome" or "File" => "header",
+                var t when t.StartsWith("left out", StringComparison.Ordinal) || t is "stacked" || t.StartsWith("put back", StringComparison.Ordinal) => "outcome",
+                var t when t.Contains('▲') => "warned",
+                _ => "other",
+            });
+        }
+
+        kinds.ShouldBeSupersetOf(["dim", "header", "outcome", "warned"], $"{when}: every kind of cell was measured");
+    }
+
     // 135 lights with long names in every palette at both sizes and at DPI 1.5: nothing is cut without its whole text on hover, and
     // the capture is kept (to PILOT_TEST_CAPTURE when set) to be looked at.
     [Theory(Timeout = 180_000)]
@@ -356,6 +388,14 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             Keep(e2e, $"workbench-inspect-{width}x{height}-dpi{dpi:0.0}-{theme}");
             AssertNothingCutSilently(e2e);
             Joined(e2e).ShouldContain("▲");
+
+            // Every text of the panel against the pixel it is drawn on: the header cells on the header's fill, the warned cells and the
+            // outcome words, the dim "-" and "unknown" cells, the selected rows, and a row under the pointer.
+            PanelTextsMeetContrast(e2e, theme, "at rest");
+            var hovered = e2e.Region("Inspect:night_1/10PTempel2_ASI2600MC_IDAS-LPS-D3_light_60s_gain100_-5C_0006.fits");
+            e2e.Host.HandlePointer(new InputEvent.MouseMove(hovered.X + (hovered.Width / 2f), hovered.Y + (hovered.Height / 2f)));
+            e2e.Frame();
+            PanelTextsMeetContrast(e2e, theme, "a row hovered");
         }
         finally
         {

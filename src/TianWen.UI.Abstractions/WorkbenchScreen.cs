@@ -23,6 +23,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// <summary>The key of the fill the viewer is embedded in.</summary>
     internal const string CanvasKey = "WorkbenchCanvas";
 
+    /// <summary>The key of the fill under the frame group panel, which says where the engine placed the panel's slot.</summary>
+    internal const string PanelKey = "WorkbenchPanel";
+
     private static float BaseFontSize => GuiTheme.Metrics.BaseFontSize;
     internal const float PanelWidth = 340f;
     private const float Gap = 8f;
@@ -129,6 +132,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             // The pages of New project hold no canvas: the viewer is not drawn, and the only overlay is a file's kind menu.
             CanvasRect = default;
+            PanelRect = default;
             if (!onHome)
             {
                 RenderKindMenu(arranged, width, height);
@@ -138,6 +142,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
 
         CanvasRect = ArrangedFills.RectOf(arranged, CanvasKey);
+        PanelRect = ArrangedFills.RectOf(arranged, PanelKey);
 
         var drewPicture = false;
         var listView = false;
@@ -292,7 +297,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var panelWidth = actions.SelectedFrameGroup is { } shownGroup && ShowsInspect(shownGroup, actions) ? InspectPanelWidth : PanelWidth;
         var body = Layout.Builder.HStack(
                 Tree(state, actions).WFixed(TreeWidth).HStar(),
-                Panel(state, actions).WFixed(panelWidth).HStar(),
+                // The keyed fill under the panel is how PanelRect asks the engine where the slot went.
+                Layout.Builder.Overlay(Layout.Builder.Fill(key: PanelKey).WStar().HStar(), Panel(state, actions).WStar().HStar()).WFixed(panelWidth).HStar(),
                 canvasColumn)
             .WStar().HStar();
         var rows = new List<Layout.Node> { TopBar(state, actions).WStar().HFixed(TopBarHeight) };
