@@ -31,7 +31,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
     private static WorkbenchRunner Runner() => new(Catalog());
 
-    // Three lights, three darks of their exposure, three flats and one bias: no flat offset is missing, and the bias is taken by no one.
+    // Three lights, three darks of their exposure, three flats and two biases: the flat takes its offset from the bias.
     private async Task<string> ProjectAsync()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -43,7 +43,9 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             WorkbenchSettingsEditTests.WriteFrame(capture, $"flat_{i:0000}.fits", FrameType.Flat, 2);
         }
 
+        // Two biases: one frame cannot build a master, so a lone bias would be taken by no one.
         WorkbenchSettingsEditTests.WriteFrame(capture, "bias_0001.fits", FrameType.Bias, 0);
+        WorkbenchSettingsEditTests.WriteFrame(capture, "bias_0002.fits", FrameType.Bias, 0);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
         return WorkbenchProjects.WorkdirOf(capture);
     }
