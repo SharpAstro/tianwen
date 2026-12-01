@@ -13600,9 +13600,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **The take without colour on the 55 training cells that hold a core:** 0.19 and 0.11 at the last steps,
       with the colour 0.17 and 0.12 (R5b 1.62 and 0.94, with the colour 0.15 and 0.08). On the cores it trained
       on, as on held-out ground, the take without colour now stands where the take with colour does.
-    - **The planted stars and the broad light on three more masters of the Lagoon,** none in a training list
-      (`mono_plant.py` and `true_mono_plant.py` as for R5b, the broad light by `neb_curve.py`, which reads R5b's
-      seed 1 again at its recorded 5.42 and 8.34, 0.57 and 1.22):
+    - **The planted stars and the broad light on three more masters of the Lagoon** (`mono_plant.py` and
+      `true_mono_plant.py` as for R5b, the broad light by `neb_curve.py`, which reads R5b's seed 1 again at its
+      recorded 5.42 and 8.34, 0.57 and 1.22). **Correction, 2026-12-01:** the registration calls all three "none in
+      a training list", and that holds for the mono camera's and the one-shot-colour one only. The dual-band night of
+      2023-08-09 (Uranus-C, Optolong L-Ultimate 3nm) is a training session of the main cache, as R5a's review above
+      says ("among R4h's training sessions, in the drawn-star form"), so R6's and R5b's rows on it are read on a
+      session both trained on, though not on this master's whole frame (the main cache is a synthetic-background export: per session the plate's coarse starlet scales are kept, the finer ones are redrawn per cell and the stars injected, so the net trained on the session's plate and not on the frame as it is):
 
       | master | planted stars left, R6 seed 0 / 1 (mean) | R5b seed 0 / 1 (mean) | the judge | broad light, R6 seed 0 / 1 | R5b seed 1 | the judge |
       |---|---|---|---|---|---|---|
@@ -13616,7 +13620,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       times its colour reading as mono, R5b's seed 1 1.54 and 2.14), and on the mono camera's frame the broad
       light stands near the judge's. The planted stars are mixed: 11 points better than R5b on the mono
       camera's frame, 4 to 13 points worse on the two colour frames, in colour and as mono alike (on the means +6.3 and +4.2 on the one-shot-colour frame, +4.5 and +13.4 on the dual-band one; not the "6 to 13" withdrawn in the corrections of 2026-11-30, which was a different figure). So the gain on
-      the scorecard's mono master is not a general gain on the planted stars.
+      the scorecard's mono master is not a general gain on the planted stars. Of the two colour frames only the
+      one-shot-colour one is held out, and it reads R6 6.3 and 4.2 points worse than R5b.
   - **What this says about the next change.** The registration's "if it clears or ends neither with the guard
     held: the bright cores drawn more often is the next change" was written before the planted row was read one
     star at a time; that entry (above) withdrew the cores arm's draft as it stood, since on the cells that hold
