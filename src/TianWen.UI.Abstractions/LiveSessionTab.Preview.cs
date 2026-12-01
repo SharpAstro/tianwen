@@ -136,7 +136,7 @@ namespace TianWen.UI.Abstractions
             var columnsRow = Layout.Builder.HStack([.. columns]);
 
             // Mount section pinned to the bottom, its height the engine's measurement of its own rows.
-            var tree = DockMountSection(columnsRow, BuildPreviewMountSection(state), rect);
+            var tree = DockMountSection(columnsRow, BuildPreviewMountSection(state), rect, columnsMustFit: true);
 
             PushClip(rect.X, rect.Y, rect.Width, rect.Height);
             var arranged = ArrangeLayout(tree, rect);
