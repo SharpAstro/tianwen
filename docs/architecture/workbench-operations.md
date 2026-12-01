@@ -778,6 +778,10 @@ Each is a later phase (W2 to W9), and none is assumed by the code above.
   shown and switched by itself is W6's (#1646).
 - **Progress.** An operation reports lines (`say`); the engines' own `IProgress` (a step's percentage) is not passed
   through the contract yet, and the window (W2, #1642) needs it.
+- **A hand reject or keep is a stack setting** (`reject`, `keep`; `LightHandEdits`, #1644): the key holds them, the stack leaves a
+  rejected light out before its gate draws lines (`FrameFate.SkippedHandReject`) and a kept light is never left out by the gate or the
+  cloud judge. The stack's manifest records each frame's metrics, guiding, gate reasons and the run's gate lines (optional fields), which
+  `LightInspector` reads after a stack. Details: `workbench-app.md`, "Inspecting the lights".
 
 ## Moved from CLAUDE.md, 2026-11-30
 

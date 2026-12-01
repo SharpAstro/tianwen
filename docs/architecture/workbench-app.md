@@ -428,6 +428,24 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
   `workdir` deeper down); how many files it held is said in the scan's notes and the stack's log ("left out N file(s) under workdir").
 - Tests: `CaptureDetectionTests` on synthetic FITS folders.
 
+## Inspecting the lights, and rejecting by hand (headless, #1644)
+
+`LightInspector.InspectAsync` (verb `workbench inspect <project> [group] [--grade]`) answers, per lights group, a row for each light
+(`LightInspection`, `InspectedLight`): HFD, FWHM, ellipticity, stars, background, the guiding of its own exposure (unknown where its cards
+state none), the grade, the gate's reasons, the person's hand state and what becomes of the light, with the group's `FrameGateLimits`.
+
+- **Before a stack** the numbers are the grading's: `CaptureDetection.ReadGradesAsync` keeps each graded light's `LightGrade` (no second
+  pixel read), and the lines are drawn by `FrameQualityFilter.Filter`, the stack's own routine, over the graded lights not left out by hand.
+  A light not graded reads unmeasured, never good.
+- **After a stack** the rows are what the stack recorded: `StackManifest` carries each frame's `Metrics`, `Guiding`, `RejectReasons`,
+  `Background` and the run's `GateLimits`, all optional (a manifest written before still reads, each absent). Nothing is measured again.
+- **Reject and restore** are settings of the stack step, `reject` and `keep` (places, as `reassign` names a file), written through
+  `WorkbenchWorkflows.SetStepSettingAsync` by `LightHandEdits` (verbs `workbench reject` and `workbench restore`), so the step's key changes
+  and the capture folder is never written. `tianwen stack --reject place --keep place` takes the same. The stack leaves a rejected light
+  out before the gate draws its lines, with its own fate (`SkippedHandReject`); a light on the keep list is never left out by the gate or the
+  cloud judge (the log says so). Restore takes a hand reject back; for any other light it puts it on the keep list. Reject wins over keep.
+- A workflow switch does not yet carry the hand lists over as it does the reassignments.
+
 ## Choosing a workflow, and editing the steps
 
 `BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds six fixed templates, each an edit list and a fit rule, in the order the best
