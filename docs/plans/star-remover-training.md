@@ -13688,8 +13688,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     **Where those findings were read** (first look of 2026-12-01, after R6's read, no registration then): the notes
     `C:/temp/e2/r6/new-test-masters.md` name the masters (`D:/temp/tianwen-scratch/sculptor-2026-10-17-dark`,
     `stack-ngc1365-1017`, `stack-helix-lmc-0910-0912`; the last two stacked by
-    `C:/temp/e2/stack-e-nights/stack-night.ps1`, the Sculptor one not: that script never names it, no log of its
-    stack survives, and the notes say only "library 120 s darks", so its exact command is unrecorded), the
+    `C:/temp/e2/stack-e-nights/stack-night.ps1`, the Sculptor one not: that script never names it; its `stack.log` is beside the master and its input is
+    `D:/temp/tianwen-scratch/sculptor-1017-src`, but neither records the command line, which is unrecorded, and the
+    notes say only "library 120 s darks"), the
     plates as trained (one view, no core protection, no dig fill; the judge with `--no-protect-cores`) under
     `D:/temp/tianwen-scratch/sculptor-plates` and `newmasters-plates/<master>/`, and the light taken from a 400 px box
     as a share of the box's light above sky (NGC 1365: judge 0.297, R5b 0.439 / 0.418, R6 0.422 / 0.415), a crude first
