@@ -43,16 +43,16 @@ public sealed partial class WorkbenchScreen<TSurface>
     private readonly ListScrollController _treeScroll = new();
     private ViewerState? _viewerState;
 
-    // The panel slot is PanelWidth wide, and InspectPanelWidth while the Lights group shows Inspect.
-    private float _panelWidth = PanelWidth;
-
-    /// <summary>Where the panel slot was placed by the last frame, in device pixels: between the tree and the canvas.</summary>
+    /// <summary>
+    /// Where the panel slot was placed by the last frame, in device pixels: between the tree and the canvas. Its width is whatever the
+    /// arranged canvas left (PanelWidth, or InspectPanelWidth while the Lights group shows Inspect), stated once, in <c>Build</c>.
+    /// </summary>
     internal RectF32 PanelRect
     {
         get
         {
-            var width = _panelWidth * DpiScale;
-            return new RectF32(CanvasRect.X - width, CanvasRect.Y, width, CanvasRect.Height);
+            var left = TreeWidth * DpiScale;
+            return new RectF32(left, CanvasRect.Y, CanvasRect.X - left, CanvasRect.Height);
         }
     }
 
