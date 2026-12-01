@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Grading;
 using TianWen.Lib.Imaging.Stacking;
 
