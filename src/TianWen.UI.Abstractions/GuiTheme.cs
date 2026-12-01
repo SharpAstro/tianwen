@@ -144,6 +144,12 @@ namespace TianWen.UI.Abstractions
             Info            = new RGBAColor32(0xe0, 0x4a, 0x00, 0xff),
             Warn            = new RGBAColor32(0xcc, 0x5c, 0x00, 0xff),
             Error           = new RGBAColor32(0xff, 0x15, 0x00, 0xff),
+            // A standard button's fills and edge. DIR.Lib derives them from PanelBg by stepping all three channels, which
+            // puts blue into Night's buttons, and Night's invariant is no blue anywhere. Edge: DimText, 3:1 on PanelBg.
+            ControlFill        = new RGBAColor32(0x24, 0x0c, 0x00, 0xff),
+            ControlFillHover   = new RGBAColor32(0x34, 0x12, 0x00, 0xff),
+            ControlFillPressed = new RGBAColor32(0x46, 0x18, 0x00, 0xff),
+            ControlEdge        = new RGBAColor32(0xb8, 0x3c, 0x00, 0xff),
         };
 
         /// <summary>
