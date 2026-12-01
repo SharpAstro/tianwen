@@ -137,7 +137,7 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
                 var newProjectRefusal = State.NewProjectRefusal;
                 var asks = FolderDialogAsks;
                 var importWords = import is null
-                    ? "none"
+                    ? "none, so detecting: False, refusal ''"
                     : $"folder '{import.Folder}', detecting: {import.Detecting}, reassigning: {import.Reassigning}, applying: {import.Applying}, "
                         + $"refusal '{import.Refusal}', header progress: {import.HeaderProgress.Read} of {import.HeaderProgress.Total}, "
                         + $"capture: {(import.Capture is { } capture ? $"{capture.Groups.Length} groups" : "null")}";
