@@ -162,13 +162,13 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
         tracker.RunGuarded(async ct =>
         {
-            using var deadline = time.CancelAfter(BlinkMostTime);
+            using var deadline = timeProvider.CancelAfter(BlinkMostTime);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, own.Token, deadline.Token);
             try
             {
                 while (!linked.IsCancellationRequested)
                 {
-                    await time.SleepAsync(BlinkInterval, linked.Token);
+                    await timeProvider.SleepAsync(BlinkInterval, linked.Token);
                     HandToFrame(() =>
                     {
                         if (!own.IsCancellationRequested)

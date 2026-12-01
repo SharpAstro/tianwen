@@ -84,7 +84,7 @@ public sealed partial class WorkbenchActions(
     BackgroundTaskTracker tracker,
     IFileDialogs dialogs,
     IExternal external,
-    ITimeProvider time,
+    ITimeProvider timeProvider,
     Action<string> setClipboardText,
     ILogger logger,
     CancellationToken appToken)

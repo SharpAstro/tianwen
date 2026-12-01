@@ -204,34 +204,34 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
-        WriteFrame(capture, "light_0001.fits", FrameType.Light, 60);
-        WriteFrame(capture, "light_0002.fits", FrameType.Light, 60);
         WriteFrame(capture, "dark_0001.fits", FrameType.Dark, 60);
+        WriteFrame(capture, "dark_0002.fits", FrameType.Dark, 60);
+        WriteFrame(capture, "light_0001.fits", FrameType.Light, 60);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
         var workdir = WorkbenchProjects.WorkdirOf(capture);
         await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(new OperationCatalog([new StackOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
         await e2e.OpenProjectAsync(workdir, ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder to be read", ct);
 
-        e2e.Click(e2e.Region("Frames:Lights"));
-        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Lights").Details.Length == 2, "the lights", ct);
+        e2e.Click(e2e.Region("Frames:Darks"));
+        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Darks").Details.Length == 2, "the darks", ct);
         e2e.Frame();
         e2e.Texts().ShouldContain(static t => t.Text.Contains("0001", StringComparison.Ordinal), "the file list, each name without what every file starts with");
-        e2e.Texts().ShouldNotContain(static t => t.Text.Contains("light_0001", StringComparison.Ordinal), "the common prefix is stripped");
+        e2e.Texts().ShouldNotContain(static t => t.Text.Contains("dark_0001", StringComparison.Ordinal), "the common prefix is stripped");
 
         // The mockup's panel: a detail line under the name, the File | Kind | Grade header, the whole name on hover, the footer sentence.
-        var lights = e2e.State.Frames!.Groups.First(static g => g.Name == "Lights");
+        var lights = e2e.State.Frames!.Groups.First(static g => g.Name == "Darks");
         string Flat(string text) => string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         lights.Detail.ShouldNotBeNullOrWhiteSpace("the group's detail line");
         Flat(e2e.PanelText()).ShouldContain(Flat(lights.Detail), Case.Insensitive, "the detail line is under the group's name");
         var header = e2e.Texts().Where(static t => t.Text is "File" or "Kind" or "Grade").OrderBy(static t => t.Bounds.X).ToArray();
         header.Select(static t => t.Text).ShouldBe(["File", "Kind", "Grade"], "the header of the columns, in order");
         header.Select(static t => t.Bounds.Y).Max().ShouldBe(header.Select(static t => t.Bounds.Y).Min(), 1.5f, "on one row");
-        var lightFile = lights.Details.First(static d => d.Place.Contains("light_0001", StringComparison.Ordinal));
+        var lightFile = lights.Details.First(static d => d.Place.Contains("dark_0001", StringComparison.Ordinal));
         e2e.Regions().ShouldContain(r => r.Tooltip != null && r.Tooltip.Contains(lightFile.FullPath, StringComparison.Ordinal), "the whole name is on hover");
         Flat(e2e.PanelText()).ShouldContain("Change a file's kind from its menu; a left-out file is not stacked.", Case.Insensitive, "the footer sentence");
 
-        var file = e2e.State.Frames!.Groups.First(static g => g.Name == "Lights").Details.First(static d => d.Place.Contains("light_0001", StringComparison.Ordinal));
+        var file = e2e.State.Frames!.Groups.First(static g => g.Name == "Darks").Details.First(static d => d.Place.Contains("dark_0001", StringComparison.Ordinal));
         e2e.Click(e2e.Region("Frame:" + file.Place));
         await e2e.PumpUntilAsync(() => e2e.Controller.Document is { } document && string.Equals(document.FilePath, file.FullPath, StringComparison.OrdinalIgnoreCase),
             "the file to open in the viewer", ct);
@@ -242,17 +242,17 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         e2e.Texts().ShouldContain(t => t.Text.StartsWith("10P/Tempel 2 · ", StringComparison.Ordinal) && t.Text.Contains("workdir", StringComparison.Ordinal),
             "the top bar: target, a middle dot, the work folder");
         var canvas = e2e.Host.Screen.CanvasRect;
-        var caption = e2e.Texts().Single(t => t.Text.StartsWith("Light · 60 s", StringComparison.Ordinal) && t.Bounds.X >= canvas.X);
+        var caption = e2e.Texts().Single(t => t.Text.StartsWith("Dark · 60 s", StringComparison.Ordinal) && t.Bounds.X >= canvas.X);
         var zoom = e2e.Texts().Single(t => t.Text.StartsWith("Fit · ", StringComparison.Ordinal) && t.Text.EndsWith(" %", StringComparison.Ordinal));
         caption.Bounds.Y.ShouldBe(zoom.Bounds.Y, 1.5f, "caption and zoom share the top row of the canvas");
         zoom.Bounds.X.ShouldBeGreaterThan(caption.Bounds.X, "the zoom is at the right");
 
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.KindHitPrefix + file.Place));
         var rows = e2e.MenuRows();
-        var dark = WorkbenchActions.KindChoices.ToList().FindIndex(static c => c.Kind == FrameType.Dark);
-        e2e.Click(rows[dark]);
-        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Darks").Details.Length == 2, "the file to be a dark", ct);
-        (await WorkbenchProjects.ReassignmentsAsync(capture, ct)).Single().Kind.ShouldBe(FrameType.Dark);
+        var light = WorkbenchActions.KindChoices.ToList().FindIndex(static c => c.Kind == FrameType.Light);
+        e2e.Click(rows[light]);
+        await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Darks").Details.Length == 1, "the file to be a light", ct);
+        (await WorkbenchProjects.ReassignmentsAsync(capture, ct)).Single().Kind.ShouldBe(FrameType.Light);
     }
 
     [Fact(Timeout = 120_000)]
@@ -261,8 +261,8 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
         // A sub-second exposure, so the shared words (1/250 s) differ from a plain number (0.004 s); the fixture's sensor is at -5 °C.
-        WriteFrame(capture, "light_0001.fits", FrameType.Light, 0.004);
-        WriteFrame(capture, "light_0002.fits", FrameType.Light, 0.004);
+        WriteFrame(capture, "dark_0001.fits", FrameType.Dark, 0.004);
+        WriteFrame(capture, "dark_0002.fits", FrameType.Dark, 0.004);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
         await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(new OperationCatalog([new StackOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
         await e2e.OpenProjectAsync(WorkbenchProjects.WorkdirOf(capture), ct);
@@ -271,7 +271,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         var group = e2e.State.Frames!.Groups.First(static g => g.Details.Length == 2);
         e2e.Click(e2e.Region("Frames:" + group.Name));
         e2e.Frame();
-        var file = group.Details.First(static d => d.Place.Contains("light_0001", StringComparison.Ordinal));
+        var file = group.Details.First(static d => d.Place.Contains("dark_0001", StringComparison.Ordinal));
         e2e.Click(e2e.Region("Frame:" + file.Place));
         await e2e.PumpUntilAsync(() => e2e.State.PreviewFrame == file.FullPath, "the file to be selected", ct);
         e2e.Frame();
