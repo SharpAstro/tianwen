@@ -94,7 +94,8 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         var rejected = await LightHandEdits.RejectAsync(workdir, Catalog(), "light_0003.fits", ct);
 
         rejected.Refusal.ShouldBeNull();
-        (rejected.Rejected, rejected.Kept.IsEmpty).ShouldBe((["light_0003.fits"], true), "the person's last word stands");
+        rejected.Rejected.ToArray().ShouldBe(["light_0003.fits"], "the person's last word stands");
+        rejected.Kept.IsEmpty.ShouldBeTrue();
     }
 
     [Fact(Timeout = 120_000)]

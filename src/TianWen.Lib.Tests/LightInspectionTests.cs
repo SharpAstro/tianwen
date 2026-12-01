@@ -114,7 +114,9 @@ public sealed class LightInspectionTests
         var rejected = LightInspection.Before(group, grades, new StackSettings { Reject = ["Lights/l_00.fits"] });
         rejected.Rows[0].Outcome.ShouldBe(InspectedOutcome.LeftOutByHand);
         rejected.Rows[0].Hand.ShouldBe(HandState.Rejected);
-        rejected.Limits.ShouldNotBe(plain.Limits, "a light left out by hand sets no baseline, as in the stack");
+        plain.Limits.Drawn.ShouldBeTrue();
+        var others = group.Files.Where(static f => f.Place != "Lights/l_00.fits").OrderBy(static f => f.Place, StringComparer.OrdinalIgnoreCase).Select(f => grades[f.Place].Metrics).ToArray();
+        rejected.Limits.ShouldBe(FrameQualityFilter.Filter(others, new StackSettings().QualityRejectSigma).Limits, "a light left out by hand sets no baseline, as in the stack");
 
         // Keeping the outlier the gate drops reads as kept by hand, with the reason the gate would have given.
         var kept = LightInspection.Before(group, grades, new StackSettings { Keep = ["Lights/l_08.fits"] });
