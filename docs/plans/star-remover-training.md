@@ -13587,7 +13587,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **The two-sided crowded row** (#2404, each seed's `judge-band.txt`), on the Tarantula's 49 cells through
       the chain: the flat cells' median band 2.69 and 3.01 (R5b 2.94 and 2.89, R4h 3.25, the judge 1.49), and of
       the 31 cells where the judge holds structure, the share within 0.8 to 1.25 of the judge's band 54.8 and
-      54.8 % (R5b 45.2 and 48.4, R4h 45.2). On the Lagoon's 7 structure cells 100 % on both seeds (R5b 85.7 and 100).
+      54.8 % (R5b 45.2 and 48.4, R4h 45.2). On the Sagittarius master's 7 structure cells (64 cells in all, the
+      master whose bright nebula is the Lagoon's; its R4h rows are in the two-sided table under "Sagittarius") 100 %
+      on both seeds (R5b 85.7 and 100, read from R5b's own `judge-band.txt`, which R5b's read does not quote).
     - **Not read for R6 in this entry:** the extra cache's held-out objective, the time a whole master takes, and
       a comparison with StarXTerminator beyond the rows above. No registered guard reads them.
     - **The planted stars with the other two stamps** on the same master and spots: the master's mean star 63.3
