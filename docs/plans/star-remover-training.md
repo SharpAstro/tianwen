@@ -1,8 +1,9 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
-**Status, 2026-11-30: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
+**Status, 2026-12-01: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
 the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), R6 is registered and its two
-seeds were launched that day (R5b's recipe with a third of the rows shown as a mono frame is run), and NO model
+seeds were launched that day (R5b's recipe with a third of the rows shown as a mono frame is run), R6 is read
+(2026-12-01: NEITHER, every guard held on the mean of its two seeds, the planted stars missed), and NO model
 ships. Read the
 corrections of 2026-11-30 (at the end of this status and in section 6) with every mono figure of the review.**
 `image remove-stars --model` runs weights a caller names, none are in `src/TianWen.AI.Imaging/models/`, and
@@ -151,6 +152,10 @@ The take without colour of seeds of one recipe stands up to four times apart, wh
 planted stars have no such order. Both failed rows also move with the scorecard master's one darkest pixel, as the
 reads of 2026-11-21 found for R4d: at twice its depth the baseline R4h fails the guard too (3.15 against 2.67), and
 R5b fails it at every depth read.
+**R6's read (2026-12-01, section 6): neither.** Every guard held on the mean of its two seeds (the Lagoon's broad
+light 0.875 against at most 2.67, the Tarantula's standing peaks 16 of 77 against at least 11), both crowded rows
+met (94.95 and BP 17-19 95.75), the planted stars missed (59.0 % left against at most 45.0). Not killed, not
+cleared; adoption and the next change are the owner's.
 **R6 is registered (2026-11-30, "R6, pre-registered" in section 6), at the owner's go of that day for this arm
 alone:** R5b's recipe with one change, a third of each batch's rows shown as a mono frame is run (the trainer's
 `--grey-share 0.33`: the channels' mean in every channel, with the plane the runner gives such a frame). It is
@@ -13465,6 +13470,159 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     read the row at or near its bar, each with another row lost. The trainer's tiles and the scorecard's plants
     are measured in like units and not the same ones (the plane's noise against the master's local noise). The
     two masters the ten were run on are both the Lagoon.
+  - **Nothing is adopted;** adoption is the owner's.
+- **R6's read, 2026-12-01: NEITHER, with every guard held on the mean of its two seeds. The Lagoon's broad light
+  taken is held with room (0.875 against at most 2.67; R5b's mean 3.36 failed it), and so are the Tarantula's
+  standing peaks (16 of 77 against at least 11; R5b's 10.5 failed). Both crowded rows of the question are met
+  (94.95 and 95.75), the Tarantula's crowded flat 1.2 points under R5b's; the planted stars are missed (59.0 %
+  left against at most 45.0), as the registration predicted.**
+  - **In plain words.** R6 is R5b with a third of every batch shown the way a mono frame reaches the net. It
+    learned what that was meant to teach. On held-out training cells it now takes from bright ground without
+    colour about what it takes with colour (3.4 noise sigma a pixel on the mean of its seeds, R5b 30), and on the
+    scorecard's mono Lagoon it keeps the bright nebula that R5b took: at the Hourglass it takes less than a
+    tenth of what R5b took on the mean of the seeds, and less than the teacher. It still leaves too many of the faint stars planted on that nebula, as
+    every one of our nets does, and it took nothing from the crowded fields that their bars need. By the
+    registration that is "neither": not a model that ships, but the line a next change is put on.
+  - **Read first, before any plate: the take without colour** (`heldout_cues.py` on each seed's checkpoints,
+    the G row's first column, on the 240 held-out cells, noise sigma a pixel): seed 0 4.70 at its last step and
+    3.89 at its best, seed 1 2.15 and 3.21; the mean 3.43 at the last step. Predicted under 15 on both seeds
+    (the session's guess 2 to 8): held. R5b's seeds read 30.51 and 28.60. So the mechanism moved, not only the
+    row. With the colour the same cells read 4.41 and 1.44 at the last steps (R5b 2.12 and 1.82): the take
+    without colour now stands where the take with colour does, and seed 0's take with colour is twice R5b's.
+  - **The training, by the stall rule: neither seed stalled, and the plateau ended both, not the cap.** Seed 0
+    halved first at step 53,500; the median of its held-out windows is 3.31e-5 from step 30,000 to there and
+    1.38e-5 over the next 60,000 steps, a ratio of 0.42, with 15 new bests after that halving. It halved again
+    at 86,500, 123,500 and 155,500 and stopped itself at 167,000 (the held-out objective's best 9.86e-6 at
+    143,000). Seed 1 halved first at 60,500: 3.70e-5 before, 1.55e-5 after, a ratio of 0.42, with 14 new bests;
+    again at 115,500, 163,500 and 183,500; stopped itself at 198,500 (best 8.82e-6 at 186,500). The low-priority
+    nodes moved seed 0's job three times (it resumed after steps 62,000, 118,000 and 144,000) and seed 1's four
+    times (62,000, 118,000, 142,000 and 164,000). A single held-out reading at five times the median of the
+    twenty before it, or more: three on seed 0 (36,000 at 5.5 times, 41,500 at 9, and 48,500, where the
+    objective read 32.0, 1.4 million times the median, back to 8.6e-5 at the next check and 2.2e-5 at the one
+    after) and two on seed 1 (40,500 at 22 times, 52,000 at 9), all at the first rate, which decide nothing.
+    Both seeds count. The held-out objective as mono that the switch logs, at the best step: 5.07e-6 and 4.59e-6
+    (R5b's seeds 7.95e-6 and 9.98e-6, R4h's 6.47e-6 and 6.49e-6, recomputed from their last weights).
+  - **Looked at first,** before the rows of the seed just scored (`h4/r5-look.sh`: `r4-look/r5/r6s0-*` with
+    R5b's two seeds beside seed 0, `r6s1-*` with R5b's seed 1 and both R6 seeds beside seed 1's best step; the
+    teacher's column in each):
+    - **The Lagoon's core, as trained:** both seeds and both best steps keep the core near the teacher's
+      brightness and shape, where R5b's two seeds dim and flatten it.
+    - **The Tarantula's crowded field, through the chain:** the teacher's faint mottle on both seeds. Nothing
+      dug, no seam, no debris.
+    - **30 Doradus's core, through the chain:** the teacher's shape and brightness on seed 1, without the
+      yellow-green blotches R5b's seed 1 has there; on both seeds a few faint soft magenta discs over the
+      nebula, residue of stars, fewer in the teacher's.
+    - **The Tarantula's knots, through the chain:** on both seeds the upper knot is dimmer, pinker and more
+      mottled (dark specks) than the teacher keeps it and than R5b keeps it; the best steps the same. No row
+      reads it: the arm's broad light on the Tarantula (6.20 and 5.90 as trained) is under R5b's (6.51 and
+      6.85), and its standing peaks are over its bar. It is the arm's, not one seed's.
+  - **The question, on the mean** (scored as R5b was; the last step's weights; the best step's mean beside):
+
+    | row | bar | the teacher | StarXTerminator | R5b mean | R6 seed 0 | R6 seed 1 | R6 mean | best steps' mean | read |
+    |---|---|---|---|---|---|---|---|---|---|
+    | Tarantula crowded flat, through the chain | at least 94.0 | 95.7 | 96.1 | 96.15 | 95.3 | 94.6 | **94.95** | 94.45 | met |
+    | Gaia BP 17-19 removed, level set aside, through the chain | at least 94.3 | 96.6 | 96.6 | 96.15 | 95.9 | 95.6 | **95.75** | 95.4 | met |
+    | planted stars left on the Lagoon's bright nebula, as trained | at most 45.0 % | 39.5 | 42.4 | 57.35 | 59.5 | 58.5 | 59.0 | 61.2 | missed by 14.0 |
+
+  - **Guards, on the mean,** through the chain unless the row says as trained:
+
+    | guard | bar | the teacher | R5b mean | R6 seed 0 | R6 seed 1 | R6 mean | read |
+    |---|---|---|---|---|---|---|---|
+    | Sagittarius crowded flat | at least 96.3 | 98.1 | 97.9 | 98.7 | 98.6 | 98.65 | held |
+    | Andromeda dark flat, dug | at least 95, at most 3 % | 98.5, 1.1 | 98.5, 1.15 | 98.3, 1.1 | 98.3, 1.1 | 98.3, 1.1 | held |
+    | Tarantula dark flat | at least 91 | 97.2 | 97.95 | 98.0 | 97.2 | 97.6 | held |
+    | the glow's green median, Andromeda and Tarantula | within 450 and 500 of zero | -184, -174 | -113, -332 | -54, -59 | -92, -46 | -73, -53 | held |
+    | M31's nucleus taken | under 10 % | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | held |
+    | purity | at most 3.1 | 1.1 | 1.1 | 1.4 | 1.2 | 1.3 | held |
+    | light taken from the Tarantula field, densest tenth and whole frame | at most 98, 106 % | 84, 90 | 84, 89 | 83, 89 | 83, 88 | 83, 88.5 | held |
+    | light added on each master's nebula, as trained | at most 1.0 % | 0.0 | 0.0 | 0.0, 0.0, 0.0 | 0.0, 0.1, 0.1 | 0.0 | held |
+    | **the brightest tenth of the Tarantula's peaks standing, as trained** | at least 11 of 77 | 16 | 10.5 | 14 | 18 | **16** | **held** |
+    | faint stars left on the Lagoon's core and on 30 Doradus, as trained | at most 37 and 27 % | 6, 14 | 20.5, 13.5 | 7, 13 | 8, 19 | 7.5, 16 | held |
+    | **the Lagoon's broad light taken, as trained** | at most 2.67 | 2.12 | 3.36 | 0.91 | 0.84 | **0.875** | **held** |
+    | the 205 plants on dark sky, left | at most 12.0 % | 5.9 | 6.85 | 4.9 | 4.4 | 4.65 | held |
+
+  - **By the registration:** no guard fails on the mean and the Tarantula's crowded flat is over 94.0, so the
+    arm is not killed; the planted row is missed, so it is not cleared. **Neither**, and the rows go to the
+    owner. It is the "neither" the registration priced: the Lagoon's guard held with the crowded rows kept.
+  - **The prediction against the rows.** The take without colour under 15 on both seeds: held. The Lagoon's
+    broad light, "more likely held than missed, by no wide margin": held with room, 0.875, inside the band of
+    0.56 to 1.61 that the prediction gave for its best case (the take without colour standing where the take
+    with colour does, which the cue read shows). The planted stars, 53 to 62 % on each seed: held (59.5 and 58.5).
+    The crowded rows "within a point of R5b's, 95.2 to 96.5 on the mean": missed by a little, 94.95, with BP
+    17-19 inside it at 95.75. The standing peaks, "about where R5b's are, 10 to 12 of 77": missed the other way,
+    16, at the teacher's 16.
+  - **Reported, no bar** (each seed; the teacher, StarXTerminator and R5b where they were read):
+    - **The Lagoon's broad light by the nebula's level**, as trained, in the row's per-pixel units at 20 to
+      50, 50 to 100, 100 to 200 and over 200 sky sigma: seed 0 0.80, 0.53, 1.45, 4.38; seed 1 0.93, 0.45,
+      1.22, 1.20; the teacher 0.96, 1.98, 4.97, 14.2; R5b's seeds 1.62, 2.41, 8.57, 33.5 and 0.94, 1.73, 8.00,
+      38.1. Over 50 sky sigma R6 takes less than the teacher at every level, and at the Hourglass an eighth
+      (seed 0) and a thirtieth (seed 1) of what R5b's seeds took. On 30 Doradus's core (over 200) 44.5 and 21.7 against the teacher's 25.9 and
+      R5b's 104 and 116: R5b's excess on a colour master's core is mostly gone, seed 0 still over the teacher.
+      On M31's nucleus (over 200) 24.2 and 7.2 against the teacher's 5.7: seed 0 takes four times the teacher
+      there as trained (core protection keeps it: the chain's nucleus row reads 0.0 on both).
+    - **The Lagoon's 84 real faint stars on bright nebula** (the repo's `nebula_stars_row.py`), as trained:
+      20.2 % left on each seed (the teacher 13.1, StarXTerminator 15.5, R4h 34.5 and 33.3, R5b 23.8 and 32.1);
+      on dark sky 1.9 %.
+    - **The Tarantula's peaks against the judge's,** as trained: 101 and 104 of 768 standing, 14 and 18 in the
+      brightest tenth (the judge 17, the teacher 16); in that tenth 5 and 4 knots the judge keeps are taken
+      (the teacher 5) and 2 and 5 stars the judge takes are left.
+    - **The compact clusters' kept share** (median): 0.08 and 0.10 as trained, 0.03 and 0.05 through the chain,
+      against the judge's 0.34; less than the judge in 24 to 26 of 32, as R5b (0.02 and 0.05 through the chain).
+      Those are the compact 32. On the 35 clusters R5b's figures were read on, through the chain R6 reads 0.02 and
+      0.04 and keeps less than the judge in 27 and 28 of 35 (R5b 0.02 and 0.05, 28 and 26 of 35; the judge 0.32
+      on the 35, 0.34 on the 32): as R5b, on one population.
+    - **Route A's four scenes,** the cluster's core as trained, what a seed leaves against the OLD truth (the
+      column R5b's Route A table above is headed with; `cluster_models_band.py`), R6's seeds against R5b's:
+      seed 7 without nebula 3.18 and 3.78 (R5b 2.98 and 4.01), seed 7 with nebula 3.18 and 3.62 (2.91 and 3.25),
+      seed 11 without nebula 5.61 and 7.19 (12.70 and 11.68), seed 11 with nebula 6.85 and 8.68 (11.99 and
+      11.06; R4h's seed 0 9.09). About R5b's on seed 7's sparser core, and less left than R5b on seed 11's dense
+      one. Against the new truth the seed 11 with nebula figures read 7.00 and 8.82 for R6 and 9.27 for R4h.
+    - **Rows that read worse for R6 than for R5b,** in the list "R5's reported rows otherwise":
+      - **Gaia BP 17-19's most crowded cell** (the 4,066 stars at a level of 10 to 20 sky sigma, in the most
+        crowded third), through the chain: 92.1 and 92.7 % removed (R5b 92.6 and 95.1, StarXTerminator 99.2).
+      - **Andromeda's dark flat and the share dug, as trained:** 43.1 with 54.8 % dug and 53.3 with 45.2 (R5b
+        64.2 with 32.8 and 59.5 with 37.6, R4h 60.4 with 24.7 and 79.0 with 13.0). Through the chain, where the
+        guard reads it, both seeds stand at 98.3 with 1.1 % dug: the dig-fill step closes what the net digs, and
+        R6 digs more of Andromeda's dark sky than R5b before it.
+    - **The two-sided crowded row** (#2404, each seed's `judge-band.txt`), on the Tarantula's 49 cells through
+      the chain: the flat cells' median band 2.69 and 3.01 (R5b 2.94 and 2.89, R4h 3.25, the judge 1.49), and of
+      the 31 cells where the judge holds structure, the share within 0.8 to 1.25 of the judge's band 54.8 and
+      54.8 % (R5b 45.2 and 48.4, R4h 45.2). On the Sagittarius master's 7 structure cells (64 cells in all, the
+      master whose bright nebula is the Lagoon's; its R4h rows are in the two-sided table under "Sagittarius") 100 %
+      on both seeds (R5b 85.7 and 100, read from R5b's own `judge-band.txt`, which R5b's read does not quote).
+    - **Not read for R6 in this entry:** the extra cache's held-out objective, the time a whole master takes, and
+      a comparison with StarXTerminator beyond the rows above. No registered guard reads them.
+    - **The planted stars with the other two stamps** on the same master and spots: the master's mean star 63.3
+      and 57.2 % left (R5b 47.8 and 54.4), a real star's patch 52.2 and 52.2 % (R5b 46.2 and 53.8). Read one star
+      at a time (findings of 2026-12-01, made after the registration, no row): the half point on the bright
+      nebula of the layer stamp is 20.5 on seed 0 against R5b's 17.8 and 22.1 and the ten nets' 12.7. The mono
+      rows moved the Lagoon's ground and not the faint-star reach on a mono frame.
+    - **The take without colour on the 55 training cells that hold a core:** 0.19 and 0.11 at the last steps,
+      with the colour 0.17 and 0.12 (R5b 1.62 and 0.94, with the colour 0.15 and 0.08). On the cores it trained
+      on, as on held-out ground, the take without colour now stands where the take with colour does.
+    - **The planted stars and the broad light on three more masters of the Lagoon,** none in a training list
+      (`mono_plant.py` and `true_mono_plant.py` as for R5b, the broad light by `neb_curve.py`, which reads R5b's
+      seed 1 again at its recorded 5.42 and 8.34, 0.57 and 1.22):
+
+      | master | planted stars left, R6 seed 0 / 1 (mean) | R5b seed 0 / 1 (mean) | the judge | broad light, R6 seed 0 / 1 | R5b seed 1 | the judge |
+      |---|---|---|---|---|---|---|
+      | a mono camera's, 2022-06-28 | 19.6 / 20.8 (20.2) | 31.8 / 31.4 (31.6) | 13.7 | 5.78 / 5.54 | 7.33 | 5.07 |
+      | a one-shot-colour camera's, 2023-08-03, in colour | 14.3 / 15.9 (15.1) | 9.9 / 7.7 (8.8) | 3.8 | 5.63 / 5.12 | 5.42 | 5.63 |
+      | the same, as its channels' mean | 11.5 / 14.3 (12.9) | 9.3 / 8.2 (8.75) | 3.8 | 6.34 / 5.46 | 8.34 | |
+      | a dual-band filter's, 2023-08-09, in colour | 43.3 / 48.1 (45.7) | 40.5 / 41.9 (41.2) | 43.8 | 0.70 / 0.55 | 0.57 | 0.39 |
+      | the same, as its channels' mean | 57.6 / 53.8 (55.7) | 37.1 / 47.6 (42.35) | 60.5 | 0.63 / 0.35 | 1.22 | 0.39 |
+
+      A mono run no longer costs the broad light on any of them (on the two colour frames R6 reads 0.64 to 1.13
+      times its colour reading as mono, R5b's seed 1 1.54 and 2.14), and on the mono camera's frame the broad
+      light stands near the judge's. The planted stars are mixed: 11 points better than R5b on the mono
+      camera's frame, 4 to 13 points worse on the two colour frames, in colour and as mono alike (on the means +6.3 and +4.2 on the one-shot-colour frame, +4.5 and +13.4 on the dual-band one; not the "6 to 13" withdrawn in the corrections of 2026-11-30, which was a different figure). So the gain on
+      the scorecard's mono master is not a general gain on the planted stars.
+  - **What this says about the next change.** The registration's "if it clears or ends neither with the guard
+    held: the bright cores drawn more often is the next change" was written before the planted row was read one
+    star at a time; that entry (above) withdrew the cores arm's draft as it stood, since on the cells that hold
+    a core a net already leaves most of the faint drawn stars it trains on. So R6's recipe is the line, and what
+    goes on it is the owner's: the planted row is still the open question, and the Tarantula's dimmer knot is a
+    thing to watch on the next arm's sheets.
   - **Nothing is adopted;** adoption is the owner's.
 
 #### R4n closed (2026-11-30)
