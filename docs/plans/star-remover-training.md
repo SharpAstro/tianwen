@@ -13635,7 +13635,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   - **The trainer copy** (`C:/temp/e2/r7-run`): R6's frozen copy (`r6-run`) with only the `n2n_smoke.py` hunks of
     "Trainer: --prepare --mono-as-rgb, a three-channel cache takes the export's mono sessions as the runner serves a
     mono master" (#2612) applied; every other file is R6's copy's, byte for byte. Checked on 2026-12-01 with R6's
-    command line, sixty steps on the GTX 1070 (`C:/temp/e2/r7/r7-check.sh`): on R6's own cache, which holds no mono
+    command line, sixty steps on the GTX 1070 (`C:/temp/e2/r7/r7-check.sh`; the file's line endings were restored to
+    LF after that check, the copy having been made with CRLF, and its diff to R6's is the same 120 added and 23 removed
+    lines either way): on R6's own cache, which holds no mono
     cell, the copy ends on R6's copy's weights to the bit, the last step's and the best step's, and prints the same
     validation lines; on R7's cache it trains on 5,000 cells, prints the teacher's share at 17.4 % (18.9 on R6's
     cache) and the mono held-out line, and ends on other weights; the contract it exports is R6's but for the model's
@@ -13645,7 +13647,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     training cells of twelve mono sessions, 40 each, as every colour session has. Each mono tile is in all three
     channels and its plane a root of three lower, the plane the runner gives a mono master; the trainer reads such a
     cell's star layer against the full sigma and never shows it as a mono frame a second time (#2612). The validation
-    sessions are R6's eight, unchanged.
+    sessions are R6's eight, unchanged: the twelve mono sessions are 480 training cells and no validation cell, so
+    **the arm's selection is blind to real mono by design.** The plateau schedule, the best-step choice, the stall rule
+    and the "held-out as mono" line see colour cells only (the last shown as mono); no held-out cell is a real mono
+    frame, and a later read must not assume otherwise. A mono session is not held out because it would cost 40 of the
+    480 cells, and the real-mono readings are the reported rows below, made on whole masters.
   - **The twelve sessions:** eta Carinae three times (SII 2024-03-02, QHY183M SII 2024-03-07, ASI1600MM Pro Ha
     2025-02-06), M42 (QHY178M L 2022-12-03), the Helix (QHY178M L 2024-08-12), the Running Chicken (QHY178M L), Vela
     twice (QHY178M L 2022-12-03, ASI294MM L 2022-03-12), the Rosette (ASI183MM Ha 2021-12-31), Centaurus A (ASI294MM L)
@@ -13665,12 +13671,23 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     weights, predicted under 15 on both seeds.
   - **Reported, no bar, besides R6's:** the planted stars and the broad light on the mono camera's Lagoon of
     2022-06-28 (R6's mean 20.2 % and 5.66, R5b's 31.6 %, the judge 13.7 % and 5.07): the arm's own question in a mono
-    camera's terms. And the held-out masters stacked on 2026-12-01 from nights never baked, read as trained and
+    camera's terms. **Read with a caveat:** that master is an ASI294MM, and four of R7's twelve sessions are that
+    camera on other nights (Vela and Centaurus A, the LMC twice: 160 of the 480 mono cells), so a gain there is a mono
+    gain or a same-sensor gain and the row cannot tell them apart; the read is by night, as for every colour session,
+    and only the Rim Nebula of that camera and night is left out. And the held-out masters stacked on 2026-12-01 from nights never baked, read as trained and
     through the chain against the judge at 1:1: the Sculptor galaxy (SV605CC, 2026-10-17); NGC 1365 and the Fornax
     field (QHY294, 2026-10-17), where every R5b and R6 seed takes the nucleus and the bar, also through the chain (core
     protection finds "no extended source bright enough to protect") and the judge keeps them; the Helix (QHY294,
     2026-09-10 and 12); and the LMC with 30 Doradus (QHY294, 2026-09-12), where R5b turns the core yellow-green and R6
     keeps it white. These masters are never training data; their objects are, from other cameras and nights.
+    **Where those findings were read** (first look of 2026-12-01, after R6's read, no registration then): the notes
+    `C:/temp/e2/r6/new-test-masters.md` name the masters (`D:/temp/tianwen-scratch/sculptor-2026-10-17-dark`,
+    `stack-ngc1365-1017`, `stack-helix-lmc-0910-0912`, stacked by `C:/temp/e2/stack-e-nights/stack-night.ps1`), the
+    plates as trained (one view, no core protection, no dig fill; the judge with `--no-protect-cores`) under
+    `D:/temp/tianwen-scratch/sculptor-plates` and `newmasters-plates/<master>/`, and the light taken from a 400 px box
+    as a share of the box's light above sky (NGC 1365: judge 0.297, R5b 0.439 / 0.418, R6 0.422 / 0.415), a crude first
+    measure; the chain read is the default `remove-stars` on R6 s0 and R5b s0. After R7 the same masters are
+    re-read the same way.
   - **Prediction** (from no training). The crowded rows hold within a point of R6's (94.95 and 95.75): nine rows in
     ten are R6's own. The Lagoon's guard holds (R6 0.875). The take without colour stays under 15 on both seeds. The
     planted stars on the scorecard's mono master: better than R6's 59.0 by a few points, not to 45 (the row is a
