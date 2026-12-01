@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
@@ -17,8 +18,9 @@ public readonly record struct HandEditResult(ImmutableArray<string> Rejected, Im
 
 /// <summary>
 /// Reject and restore a light by hand (#1644): the one routine <c>workbench reject</c> and <c>workbench restore</c> call, and the window's buttons
-/// will. A hand edit is a setting of the stack step (<see cref="StackSettings.Reject"/> and <see cref="StackSettings.Keep"/>), written through
-/// <see cref="WorkbenchWorkflows.SetStepSettingAsync"/> so the step's key changes and the stack runs again; the capture folder is never written.
+/// do. A hand edit is a setting of the stack step (<see cref="StackSettings.Reject"/> and <see cref="StackSettings.Keep"/>), written through
+/// <see cref="WorkbenchWorkflows.WithSettings"/> so the step's key changes and the stack runs again; the capture folder is never written. A press
+/// on any number of lights is one write of the project, both lists of every stack edit of the capture at once.
 /// </summary>
 public static class LightHandEdits
 {
@@ -27,83 +29,107 @@ public static class LightHandEdits
     /// list: the person's last word stands.
     /// </summary>
     public static Task<HandEditResult> RejectAsync(string projectFolder, OperationCatalog catalog, string file, CancellationToken cancellationToken = default)
-        => ChangeAsync(projectFolder, catalog, file, reject: true, cancellationToken);
+        => ChangeAsync(projectFolder, catalog, [file], reject: true, cancellationToken);
+
+    /// <summary>Leaves every one of <paramref name="files"/> out of the stack by hand, in one write of the project.</summary>
+    public static Task<HandEditResult> RejectAsync(string projectFolder, OperationCatalog catalog, IReadOnlyList<string> files, CancellationToken cancellationToken = default)
+        => ChangeAsync(projectFolder, catalog, files, reject: true, cancellationToken);
 
     /// <summary>
     /// Puts <paramref name="file"/> back: a light left out by hand is taken off the reject list; any other light (one the quality gate or the cloud
     /// judge left out) goes on the keep list, which the gate never overrules. The stack runs again.
     /// </summary>
     public static Task<HandEditResult> RestoreAsync(string projectFolder, OperationCatalog catalog, string file, CancellationToken cancellationToken = default)
-        => ChangeAsync(projectFolder, catalog, file, reject: false, cancellationToken);
+        => ChangeAsync(projectFolder, catalog, [file], reject: false, cancellationToken);
 
-    private static async Task<HandEditResult> ChangeAsync(string projectFolder, OperationCatalog catalog, string file, bool reject, CancellationToken cancellationToken)
+    /// <summary>Puts every one of <paramref name="files"/> back, in one write of the project.</summary>
+    public static Task<HandEditResult> RestoreAsync(string projectFolder, OperationCatalog catalog, IReadOnlyList<string> files, CancellationToken cancellationToken = default)
+        => ChangeAsync(projectFolder, catalog, files, reject: false, cancellationToken);
+
+    private static async Task<HandEditResult> ChangeAsync(string projectFolder, OperationCatalog catalog, IReadOnlyList<string> files, bool reject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(files);
         var (project, unreadable) = await WorkbenchProjectFile.ReadAsync(projectFolder, cancellationToken);
         if (project is null)
         {
             return Refused(unreadable ?? $"{projectFolder} holds no project: make one first (workbench new)");
         }
 
-        var edits = project.Images
-            .Where(static image => image.From is null && image.Path.Length > 0)
-            .SelectMany(image => image.Edits.Select((edit, index) => (Image: image, Edit: edit, Index: index)))
-            .Where(static each => each.Edit.Operation is StackOperation.Id or CometStackOperation.Id)
-            .ToList();
-        if (edits.Count == 0)
+        // The capture is the one the inspections read (ProjectStackEdits.Of); every stack of that capture takes the same word.
+        if (ProjectStackEdits.Of(project, projectFolder) is not { } stack)
         {
             return Refused($"{projectFolder} has no image that stacks a capture");
         }
 
-        // A light is a file of the capture the first stacking image names; every stack of that capture takes the same word.
-        var frames = Path.GetFullPath(edits[0].Image.Path, Path.GetFullPath(projectFolder));
-        var place = Path.IsPathRooted(file) ? FrameReassignment.PlaceOf(frames, file) : FrameReassignment.Normalise(file);
-        if (place is null || place.Length == 0 || !File.Exists(Path.Combine(frames, place.Replace('/', Path.DirectorySeparatorChar))))
+        var frames = stack.Frames;
+        var places = new List<string>(files.Count);
+        foreach (var file in files)
         {
-            return Refused($"{file} is not a file of the capture {frames}");
-        }
+            var place = Path.IsPathRooted(file) ? FrameReassignment.PlaceOf(frames, file) : FrameReassignment.Normalise(file);
+            if (place is null || place.Length == 0 || !File.Exists(Path.Combine(frames, place.Replace('/', Path.DirectorySeparatorChar))))
+            {
+                return Refused($"{file} is not a file of the capture {frames}");
+            }
 
-        if (place.StartsWith(StackingPipeline.WorkdirName + "/", StringComparison.OrdinalIgnoreCase))
-        {
-            return Refused($"{file} is in {StackingPipeline.WorkdirName}, which the stack never reads");
+            if (place.StartsWith(StackingPipeline.WorkdirName + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return Refused($"{file} is in {StackingPipeline.WorkdirName}, which the stack never reads");
+            }
+
+            places.Add(place);
         }
 
         var rejected = ImmutableArray<string>.Empty;
         var kept = ImmutableArray<string>.Empty;
-        foreach (var (image, edit, index) in edits.Where(each => string.Equals(
-            Path.GetFullPath(each.Image.Path, Path.GetFullPath(projectFolder)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            frames.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)))
+        var done = await WorkbenchWorkflows.ChangeProjectAsync(projectFolder, current =>
         {
-            var (nowRejected, nowKept) = (ListOf(edit, "reject"), ListOf(edit, "keep"));
-            var isRejected = nowRejected.Contains(place, StringComparer.OrdinalIgnoreCase);
+            var images = current.Images;
+            foreach (var each in ProjectStackEdits.AllOf(current, projectFolder, frames))
+            {
+                var image = images.First(other => other.Name == each.Image.Name);
+                var edit = image.Edits[each.Index];
+                var (nowRejected, nowKept) = Changed(ListOf(edit, "reject"), ListOf(edit, "keep"), places, reject);
+                var (refusal, changed) = WorkbenchWorkflows.WithSettings(catalog, edit, [("reject", NodeOf(nowRejected)), ("keep", NodeOf(nowKept))]);
+                if (changed is null)
+                {
+                    return (refusal, null);
+                }
+
+                images = [.. images.Select(other => other.Name == image.Name
+                    ? other with { Edits = [.. other.Edits.Select((e, index) => index == each.Index ? changed : e)] }
+                    : other)];
+                (rejected, kept) = (nowRejected, nowKept);
+            }
+
+            return (null, current with { Images = images });
+        }, cancellationToken);
+        return done.Refusal is { } why ? Refused(why) : new HandEditResult(rejected, kept, null);
+    }
+
+    // The two lists after the person's word on each of the places.
+    private static (ImmutableArray<string> Rejected, ImmutableArray<string> Kept) Changed(ImmutableArray<string> rejected, ImmutableArray<string> kept, IReadOnlyList<string> places, bool reject)
+    {
+        foreach (var place in places)
+        {
+            var isRejected = rejected.Contains(place, StringComparer.OrdinalIgnoreCase);
             var others = (ImmutableArray<string> list) => list.Where(each => !string.Equals(each, place, StringComparison.OrdinalIgnoreCase));
             if (reject)
             {
-                (nowRejected, nowKept) = (StackOperation.SortedPlaces(others(nowRejected).Append(place)), StackOperation.SortedPlaces(others(nowKept)));
+                (rejected, kept) = (StackOperation.SortedPlaces(others(rejected).Append(place)), StackOperation.SortedPlaces(others(kept)));
             }
             else if (isRejected)
             {
                 // A hand reject taken back leaves the light to the gate, as it was before.
-                nowRejected = StackOperation.SortedPlaces(others(nowRejected));
+                rejected = StackOperation.SortedPlaces(others(rejected));
             }
             else
             {
-                nowKept = StackOperation.SortedPlaces(others(nowKept).Append(place));
+                kept = StackOperation.SortedPlaces(others(kept).Append(place));
             }
-
-            foreach (var (setting, list) in new[] { ("reject", nowRejected), ("keep", nowKept) })
-            {
-                var done = await WorkbenchWorkflows.SetStepSettingAsync(projectFolder, catalog, image.Name, index, setting, NodeOf(list), cancellationToken);
-                if (done.Refusal is { } refusal)
-                {
-                    return Refused(refusal);
-                }
-            }
-
-            (rejected, kept) = (nowRejected, nowKept);
         }
 
-        return new HandEditResult(rejected, kept, null);
+        return (rejected, kept);
     }
 
     /// <summary>The places a stack edit's hand list holds, in the one order the step's key has them; none where the list is left out.</summary>

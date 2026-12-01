@@ -79,7 +79,7 @@ public sealed class LightInspectionTests
         var none = LightInspection.Before(group, new Dictionary<string, LightGrade>(), new StackSettings());
         none.Limits.Drawn.ShouldBeFalse();
         none.Rows.ShouldAllBe(static each => each.Outcome == InspectedOutcome.Unmeasured);
-        string.Join('\n', none.Describe()).ShouldContain("unmeasured");
+        string.Join('\n', none.Describe()).ShouldContain("not measured");
     }
 
     [Fact]
@@ -159,6 +159,58 @@ public sealed class LightInspectionTests
         // The last frame was never measured by the stack (too few stars): unmeasured, not good, and its fate says why.
         var e = inspection.Rows[4];
         (e.Measured, e.Fate).ShouldBe((false, FrameFate.SkippedTooFewStars));
-        string.Join('\n', inspection.Describe()).ShouldContain("left out: SkippedTooFewStars");
+        string.Join('\n', inspection.Describe()).ShouldContain("left out: too few stars");
+    }
+
+    private static ManifestFrame Recorded(string name, FrameFate fate, int stars = 80)
+        => new($"{Folder}/Lights/{name}.fits", name, fate, DateTimeOffset.UnixEpoch, null,
+            Metrics: stars > 0 ? new ManifestMetrics { Hfd = 2f, Fwhm = 2.2f, Ellipticity = 0.1f, Stars = stars } : null);
+
+    private static LightInspection AfterOf(StackSettings settings, params ManifestFrame[] frames)
+        => LightInspection.After(GroupOf([.. frames.Select(static f => File("Lights/" + System.IO.Path.GetFileName(f.Path)))]), Folder,
+            new StackManifest(StackManifest.CurrentSchemaVersion, "m31_light_60s", "test", DateTimeOffset.UnixEpoch, frames[0].Path, "a", 5f, 100, [.. frames], null), settings);
+
+    [Fact]
+    public void RestoreIsOfferedOnlyForAGateACloudOrAHandRejectWhichAKeepOverrules()
+    {
+        var after = AfterOf(new StackSettings(),
+            Recorded("gate", FrameFate.SkippedQualityReject), Recorded("cloud", FrameFate.SkippedCloud), Recorded("hand", FrameFate.SkippedHandReject),
+            Recorded("stars", FrameFate.SkippedTooFewStars, stars: 0), Recorded("fit", FrameFate.SkippedNoQuadFit), Recorded("in", FrameFate.Matched));
+
+        var can = after.Rows.ToDictionary(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place), static row => row.CanRestore);
+
+        can.ShouldBe(new Dictionary<string, bool> { ["gate"] = true, ["cloud"] = true, ["hand"] = false, ["stars"] = false, ["fit"] = false, ["in"] = false },
+            "a keep overrules only the gate and the cloud judge; the hand reject recorded is the person's to take back, which their reject list says");
+        AfterOf(new StackSettings { Reject = ["Lights/hand.fits"] }, Recorded("hand", FrameFate.SkippedHandReject)).Rows[0].CanRestore.ShouldBeTrue();
+
+        // Before a stack, a light the grading found no stars on is left out by registration, where no keep reaches.
+        var (group, grades) = Night();
+        grades["Lights/l_08.fits"] = Graded(6f, stars: 0);
+        var before = LightInspection.Before(group, grades, new StackSettings());
+        before.Rows[^1].Outcome.ShouldBe(InspectedOutcome.LeftOutOtherwise);
+        before.Rows[^1].CanRestore.ShouldBeFalse();
+        before.Rows[^2].CanReject.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AfterAStackALightKeptByHandThatTheStackStillLeftOutSaysSoFromItsFate()
+    {
+        var keep = new StackSettings { Keep = ["Lights/stars.fits", "Lights/gate.fits", "Lights/cloud.fits"] };
+
+        var after = AfterOf(keep, Recorded("stars", FrameFate.SkippedTooFewStars, stars: 0), Recorded("gate", FrameFate.SkippedQualityReject),
+            Recorded("cloud", FrameFate.SkippedCloud), Recorded("fit", FrameFate.SkippedNoQuadFit));
+
+        var words = after.Rows.ToDictionary(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place), static row => row.OutcomeWords);
+        words["stars"].ShouldBe("kept by you, but left out: too few stars");
+        // A gate or cloud reject the keep overrules reads as put back: the next stack takes it.
+        words["gate"].ShouldBe("put back by you");
+        words["cloud"].ShouldBe("put back by you");
+        words["fit"].ShouldBe("left out: no fit to the reference");
+        string.Join('\n', after.Describe()).ShouldContain("kept by you, but left out: too few stars");
+
+        // Before a stack the same: a keep of a light with no stars is said not to reach it.
+        var (group, grades) = Night();
+        grades["Lights/l_08.fits"] = Graded(6f, stars: 0);
+        LightInspection.Before(group, grades, new StackSettings { Keep = ["Lights/l_08.fits"] }).Rows[^1].OutcomeWords.ShouldBe("kept by you, but left out: no stars found");
     }
 }

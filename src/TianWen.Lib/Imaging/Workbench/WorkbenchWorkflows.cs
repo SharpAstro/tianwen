@@ -744,18 +744,33 @@ public static class WorkbenchWorkflows
                 return ($"{imageName} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
             }
 
-            var edit = image.Edits[editIndex];
-            if (!catalog.TryGet(edit.Operation, out var operation))
-            {
-                return ($"there is no operation '{edit.Operation}'", null);
-            }
+            var (refusal, changed) = WithSettings(catalog, image.Edits[editIndex], [(setting, value)]);
+            return changed is null
+                ? (refusal, null)
+                : (null, image with { Edits = [.. image.Edits.Select((each, index) => index == editIndex ? changed : each)] });
+        }, cancellationToken);
+    }
 
+    /// <summary>
+    /// <paramref name="edit"/> with <paramref name="values"/> written into its settings, each joining the settings already there (a null value
+    /// leaves its setting out), or the refusal in words: an operation not in the catalog, a setting it does not have, or settings that do not
+    /// read as the operation's (<see cref="IOperation.TryReadSettings"/>). Nothing is written: the caller writes the project once.
+    /// </summary>
+    internal static (string? Refusal, ProjectEdit? Edit) WithSettings(OperationCatalog catalog, ProjectEdit edit, IReadOnlyList<(string Setting, JsonNode? Value)> values)
+    {
+        if (!catalog.TryGet(edit.Operation, out var operation))
+        {
+            return ($"there is no operation '{edit.Operation}'", null);
+        }
+
+        var settings = edit.Settings?.DeepClone() as JsonObject ?? [];
+        foreach (var (setting, value) in values)
+        {
             if (!OperationSettingsForm.Describe(operation).Any(field => string.Equals(field.Name, setting, StringComparison.Ordinal)))
             {
                 return ($"'{edit.Operation}' has no setting '{setting}'", null);
             }
 
-            var settings = edit.Settings?.DeepClone() as JsonObject ?? [];
             // A null value leaves the setting out (its default), so the project file and HandChanges see one form of it.
             if (value is null)
             {
@@ -765,14 +780,40 @@ public static class WorkbenchWorkflows
             {
                 settings[setting] = value.DeepClone();
             }
+        }
 
-            if (!operation.TryReadSettings(settings.ToJsonString(), out _, out var refusal))
+        return operation.TryReadSettings(settings.ToJsonString(), out _, out var refusal)
+            ? (null, edit with { Settings = settings })
+            : (refusal, null);
+    }
+
+    /// <summary>
+    /// Changes the project in <paramref name="projectFolder"/> as one write: <paramref name="change"/> is handed the project as it is on disk
+    /// and answers it changed, or a refusal in words, in which case nothing is written.
+    /// </summary>
+    internal static async Task<StepChangeResult> ChangeProjectAsync(string projectFolder,
+        Func<WorkbenchProject, (string? Refusal, WorkbenchProject? Project)> change, CancellationToken cancellationToken)
+    {
+        var path = WorkbenchProjectFile.PathIn(projectFolder);
+        if (!File.Exists(path))
+        {
+            return new(null, $"{projectFolder} holds no {WorkbenchProjectFile.FileName}");
+        }
+
+        string? refusal = null;
+        WorkbenchProject? written = null;
+        var ok = await SharedFile.UpdateJsonIfAsync(path, WorkbenchJsonContext.Default.WorkbenchProject, current =>
+        {
+            if (current is null)
             {
-                return (refusal, null);
+                refusal = $"{path} cannot be read";
+                return null;
             }
 
-            return (null, image with { Edits = [.. image.Edits.Select((each, index) => index == editIndex ? each with { Settings = settings } : each)] });
-        }, cancellationToken);
+            (refusal, written) = change(current);
+            return written;
+        }, cancellationToken: cancellationToken);
+        return ok && written is not null ? new(written, null) : new(null, refusal ?? "the project was not written");
     }
 
     /// <summary>

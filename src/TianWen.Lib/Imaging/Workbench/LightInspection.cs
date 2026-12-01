@@ -90,7 +90,50 @@ public sealed record InspectedLight(
     FrameRejectReason GateReasons,
     FrameFate? Fate,
     HandState Hand,
-    InspectedOutcome Outcome);
+    InspectedOutcome Outcome)
+{
+    /// <summary>Reject can act on this light: it is not already left out by hand.</summary>
+    public bool CanReject => Hand != HandState.Rejected;
+
+    /// <summary>
+    /// Restore can act on this light: one left out by hand, or one the gate or the cloud judge left out, which a keep overrules. A light left
+    /// out for too few stars or for no fit to the reference is not offered: no keep puts it in the stack (the stack's keep needs stars).
+    /// </summary>
+    public bool CanRestore => Hand == HandState.Rejected
+        || (Hand == HandState.None && (Outcome == InspectedOutcome.LeftOutByGate || Fate == FrameFate.SkippedCloud));
+
+    // What a keep cannot overrule: a fate the stack decides before the gate, or no stars found before a stack.
+    private bool LeftOutPastAKeep => Outcome == InspectedOutcome.LeftOutOtherwise && Fate != FrameFate.SkippedCloud;
+
+    /// <summary>
+    /// What becomes of the light, in words that say who decided: the person's word first, unless the stack left the light out where no word
+    /// of theirs reaches (<c>kept by you, but left out: too few stars</c>).
+    /// </summary>
+    public string OutcomeWords => Hand switch
+    {
+        HandState.Rejected => "left out by you",
+        HandState.Kept when LeftOutPastAKeep => "kept by you, but left out: " + LeftOutWords,
+        HandState.Kept => "put back by you",
+        _ => Outcome switch
+        {
+            InspectedOutcome.Unmeasured => "not measured",
+            InspectedOutcome.Stacked => "stacked",
+            InspectedOutcome.LeftOutByGate => "left out by the gate",
+            // The stack left it out by hand and the person has since taken that back: the next stack takes it.
+            InspectedOutcome.LeftOutByHand or InspectedOutcome.KeptByHand => "put back by you",
+            _ => "left out: " + LeftOutWords,
+        },
+    };
+
+    private string LeftOutWords => Fate switch
+    {
+        FrameFate.SkippedTooFewStars => "too few stars",
+        FrameFate.SkippedNoQuadFit => "no fit to the reference",
+        FrameFate.SkippedCloud => "cloud or twilight",
+        null => "no stars found",
+        { } other => other.ToString(),
+    };
+}
 
 /// <summary>The inspection of one light group: a row for each light and the lines the gate drew.</summary>
 /// <param name="Heading">The group as one line (<see cref="DetectedGroup.Heading"/>).</param>
@@ -145,7 +188,9 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
 
             var reasons = reasonOf.GetValueOrDefault(file.Place);
             var verdict = verdicts.GetValueOrDefault(file.Place);
+            // A light with no stars is left out by registration before the gate draws, and no keep puts it in (the stack's keep needs stars).
             var outcome = hand == HandState.Rejected ? InspectedOutcome.LeftOutByHand
+                : grade.Metrics.StarCount <= 0 ? InspectedOutcome.LeftOutOtherwise
                 : reasons == FrameRejectReason.Kept ? InspectedOutcome.Stacked
                 : hand == HandState.Kept ? InspectedOutcome.KeptByHand
                 : InspectedOutcome.LeftOutByGate;
@@ -245,7 +290,7 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
             yield return "  " + string.Join(" | ", row.Place, Number(row.Hfd, "0.00"), Number(row.Fwhm, "0.00"), Number(row.Ellipticity, "0.000"),
                 row.Measured ? row.Stars.ToString(CultureInfo.InvariantCulture) : "-", Number(row.Background, "0"), GuidingText(row.Guiding),
                 float.IsFinite(row.GradeShare) ? string.Create(CultureInfo.InvariantCulture, $"{Math.Round(row.GradeShare * 100):0} %") : "-",
-                row.GateReasons == FrameRejectReason.Kept ? "-" : row.GateReasons.ToString(), HandWords(row.Hand), OutcomeWords(row));
+                row.GateReasons == FrameRejectReason.Kept ? "-" : row.GateReasons.ToString(), HandWords(row.Hand), row.OutcomeWords);
         }
     }
 
@@ -255,16 +300,6 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
         => guiding is { } g ? (float.IsFinite(g.Peak) ? $"peak {g.Peak.ToString("0.00", CultureInfo.InvariantCulture)}" : float.IsFinite(g.RmsTotal) ? $"rms {g.RmsTotal.ToString("0.00", CultureInfo.InvariantCulture)}" : "unknown") : "unknown";
 
     private static string HandWords(HandState hand) => hand switch { HandState.Rejected => "rejected", HandState.Kept => "kept", _ => "-" };
-
-    private static string OutcomeWords(InspectedLight row) => row.Outcome switch
-    {
-        InspectedOutcome.Unmeasured => "unmeasured",
-        InspectedOutcome.Stacked => "stacked",
-        InspectedOutcome.LeftOutByGate => "left out by the gate",
-        InspectedOutcome.LeftOutByHand => "left out by hand",
-        InspectedOutcome.KeptByHand => "kept by hand past the gate",
-        _ => row.Fate is { } fate ? "left out: " + fate : "left out",
-    };
 }
 
 /// <summary>The inspection of a project's capture, or why none was made.</summary>
@@ -287,9 +322,13 @@ public static class LightInspector
     /// <param name="projectFolder">The project's folder.</param>
     /// <param name="runner">The runner, which says which step results are in the store.</param>
     /// <param name="group">Only the groups whose name holds this; null for every lights group.</param>
-    /// <param name="grade">Grade the lights of a group the stack has not run.</param>
+    /// <param name="grade">Grade the lights of a group the stack has not run, where <paramref name="readings"/> does not hold them.</param>
+    /// <param name="readings">What a grading run already read of the lights (<see cref="CaptureDetection.GradeWithReadingsAsync"/>), by place: the
+    /// window hands its own, so a look or a hand edit draws the lines again without reading a pixel. Null reads none.</param>
+    /// <param name="gradingOptions">How a grading run here reads (tests count its reads); null for the defaults.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    public static async Task<InspectResult> InspectAsync(string projectFolder, WorkbenchRunner runner, string? group, bool grade, CancellationToken cancellationToken = default)
+    public static async Task<InspectResult> InspectAsync(string projectFolder, WorkbenchRunner runner, string? group, bool grade,
+        IReadOnlyDictionary<string, LightGrade>? readings = null, CaptureGradingOptions? gradingOptions = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(runner);
         var (project, unreadable) = await WorkbenchProjectFile.ReadAsync(projectFolder, cancellationToken);
@@ -298,23 +337,19 @@ public static class LightInspector
             return new([], unreadable ?? $"{projectFolder} holds no project");
         }
 
-        var image = project.Images.FirstOrDefault(each => each.From is null && each.Path.Length > 0
-            && each.Edits.Any(static edit => edit is { Operation: StackOperation.Id or CometStackOperation.Id, Enabled: true }));
-        if (image is null)
+        // The one rule for which stack edit is read (ProjectStackEdits), as Calibrate and the hand edits take it.
+        if (ProjectStackEdits.Of(project, projectFolder) is not { } stack)
         {
             return new([], $"{projectFolder} has no image that stacks a capture");
         }
 
-        var frames = Path.GetFullPath(image.Path, Path.GetFullPath(projectFolder));
+        var (image, edit, frames) = (stack.Image, stack.Edit, stack.Frames);
         if (!Directory.Exists(frames))
         {
             return new([], $"the capture folder {frames} does not exist");
         }
 
-        var edit = image.Edits.First(static edit => edit is { Operation: StackOperation.Id or CometStackOperation.Id, Enabled: true });
-        var settings = edit.Settings is null
-            ? new StackSettings()
-            : JsonSerializer.Deserialize(edit.Settings.ToJsonString(), OperationSettingsJsonContext.Default.StackSettings) ?? new StackSettings();
+        var settings = stack.Settings;
         var capture = await CaptureDetection.DetectAsync(frames, new CaptureDetectionOptions { Reassigned = settings.Reassign }, cancellationToken);
         var lights = capture.Groups.Where(each => each.Kind == DetectedGroupKind.Lights
             && (string.IsNullOrEmpty(group) || each.Heading.Contains(group, StringComparison.OrdinalIgnoreCase) || each.Slug.Contains(group, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -341,9 +376,17 @@ public static class LightInspector
         }
 
         var before = lights.Where(each => !manifests.ContainsKey(each.Slug)).ToList();
-        IReadOnlyDictionary<string, LightGrade> grades = grade && before.Count > 0
-            ? await CaptureDetection.ReadGradesAsync(capture with { Groups = [.. before] }, null, cancellationToken)
-            : new Dictionary<string, LightGrade>();
+        // The readings handed in first: the window graded these lights already. Only a light they do not hold is graded here, and only when asked.
+        var grades = new Dictionary<string, LightGrade>(readings ?? new Dictionary<string, LightGrade>(), StringComparer.OrdinalIgnoreCase);
+        var ungraded = before.Select(each => each with { Files = [.. each.Files.Where(file => !grades.ContainsKey(file.Place))] }).Where(static each => each.Files.Length > 0).ToList();
+        if (grade && ungraded.Count > 0)
+        {
+            foreach (var (place, read) in await CaptureDetection.ReadGradesAsync(capture with { Groups = [.. ungraded] }, gradingOptions, cancellationToken))
+            {
+                grades[place] = read;
+            }
+        }
+
         var inspected = ImmutableArray.CreateBuilder<LightInspection>(lights.Count);
         foreach (var each in lights)
         {

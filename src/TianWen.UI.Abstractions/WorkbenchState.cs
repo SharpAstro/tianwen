@@ -114,6 +114,13 @@ public sealed class WorkbenchState
     /// <summary>The verdict of each light graded so far, by place (<see cref="TianWen.Lib.Imaging.Workbench.CaptureDetection.GradeAsync(TianWen.Lib.Imaging.Workbench.DetectedCapture, TianWen.Lib.Imaging.Workbench.CaptureGradingOptions?, System.Threading.CancellationToken)"/>); the frames panel shows them.</summary>
     public System.Collections.Generic.IReadOnlyDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade> LightGrades { get; set; } = System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade>.Empty;
 
+    /// <summary>
+    /// What the background grading read of each light (its frame metrics and sky level), by place, once the run ends
+    /// (<see cref="TianWen.Lib.Imaging.Workbench.CaptureDetection.GradeWithReadingsAsync"/>): Inspect draws from these, so a look at the lights or a
+    /// Reject or Restore never reads a pixel again. Empty until the run ends.
+    /// </summary>
+    public System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Grading.LightGrade> LightReadings { get; set; } = System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Grading.LightGrade>.Empty;
+
     /// <summary>How far the background grading is: lights looked at, and lights to look at; <c>(0, 0)</c> when none is under way or done.</summary>
     public (int Done, int Total) Grading { get; set; }
 

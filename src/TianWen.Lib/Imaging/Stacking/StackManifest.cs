@@ -71,6 +71,9 @@ namespace TianWen.Lib.Imaging.Stacking
     /// off) and for a manifest written before colour alignment existed: a run reading <c>null</c> measures that frame on its own
     /// plate, as it always did. Recorded because a starless plate has no stars to measure on, so a layer built from this manifest
     /// takes the offsets of the frame it was derived from, the way it takes the star transform.</param>
+    /// <param name="Background">The star-masked sky level of the raw frame in its counts, as the cloud judge read it. Recorded only by a run
+    /// that judged cloud (<see cref="StackingOptions.RejectCloud"/>), which reads it anyway; any other run leaves it NaN rather than pay a
+    /// pass over every frame for it, so Inspect's Sky column after such a stack reads <c>-</c>.</param>
     public sealed record ManifestFrame(
         string Path,
         string DataDigest,

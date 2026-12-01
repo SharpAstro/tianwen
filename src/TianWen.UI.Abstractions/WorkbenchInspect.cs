@@ -130,29 +130,8 @@ public static class WorkbenchInspectTable
         _ => "Outcome",
     };
 
-    /// <summary>What becomes of the light, in words that say who decided: the person's word first, then the gate's.</summary>
-    public static string OutcomeWords(InspectedLight row)
-    {
-        if (row.Hand == HandState.Rejected)
-        {
-            return "left out by you";
-        }
-
-        if (row.Hand == HandState.Kept)
-        {
-            return "put back by you";
-        }
-
-        return row.Outcome switch
-        {
-            InspectedOutcome.Unmeasured => "not measured",
-            InspectedOutcome.Stacked => "stacked",
-            InspectedOutcome.LeftOutByGate => "left out by the gate",
-            InspectedOutcome.LeftOutByHand => "left out by you",
-            InspectedOutcome.KeptByHand => "put back by you",
-            _ => "left out: " + (row.Fate?.ToString() ?? "by the stack"),
-        };
-    }
+    /// <summary>What becomes of the light, in words that say who decided: the Lib's (<see cref="InspectedLight.OutcomeWords"/>), one wording for the verb and the panel.</summary>
+    public static string OutcomeWords(InspectedLight row) => row.OutcomeWords;
 
     /// <summary>Why the row left out (or kept) says so, for its hover: the gate's reasons in words.</summary>
     public static string WhyWords(InspectedLight row)
@@ -175,11 +154,9 @@ public static class WorkbenchInspectTable
         return reasons.Count == 0 ? OutcomeWords(row) : $"{OutcomeWords(row)} ({string.Join(", ", reasons)})";
     }
 
-    /// <summary>True for a row Reject can act on: not already left out by hand.</summary>
-    public static bool CanReject(InspectedLight row) => row.Hand != HandState.Rejected;
+    /// <summary>True for a row Reject can act on: not already left out by hand (<see cref="InspectedLight.CanReject"/>).</summary>
+    public static bool CanReject(InspectedLight row) => row.CanReject;
 
-    /// <summary>True for a row Restore can act on: one left out by you, by the gate or by the stack, not one already in.</summary>
-    public static bool CanRestore(InspectedLight row)
-        => row.Hand == HandState.Rejected
-            || (row.Hand == HandState.None && row.Outcome is InspectedOutcome.LeftOutByGate or InspectedOutcome.LeftOutOtherwise);
+    /// <summary>True for a row Restore can act on: one left out by you, by the gate or by the cloud judge, which a keep overrules (<see cref="InspectedLight.CanRestore"/>).</summary>
+    public static bool CanRestore(InspectedLight row) => row.CanRestore;
 }

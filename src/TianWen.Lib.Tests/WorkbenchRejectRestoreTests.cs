@@ -99,6 +99,39 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task InspectDrawsFromTheGradingsReadingsAndReadsNoPixelAcrossAReject()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (capture, workdir) = await ProjectAsync();
+        var reads = 0;
+        var counting = new CaptureGradingOptions
+        {
+            PixelReader = path =>
+            {
+                Interlocked.Increment(ref reads);
+                return Image.TryReadFitsFile(path, out var image) ? image : null;
+            },
+        };
+        // The window grades once, and keeps the readings.
+        var grading = await CaptureDetection.GradeWithReadingsAsync(await CaptureDetection.DetectAsync(capture, cancellationToken: ct), counting, ct);
+        reads.ShouldBe(3, "the grading reads each light once");
+        grading.Readings.Count.ShouldBe(3);
+
+        var first = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: true, grading.Readings, counting, ct);
+        (await LightHandEdits.RejectAsync(workdir, Catalog(), ["light_0002.fits"], ct)).Refusal.ShouldBeNull();
+        var again = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: true, grading.Readings, counting, ct);
+
+        reads.ShouldBe(3, "an inspection handed the readings, and one after a reject, read no pixel again");
+        first.Groups.ShouldHaveSingleItem().Rows.ShouldAllBe(static row => row.Measured);
+        var rejected = again.Groups.ShouldHaveSingleItem().Rows.Single(static row => row.Place == "light_0002.fits");
+        (rejected.Measured, rejected.Outcome).ShouldBe((true, InspectedOutcome.LeftOutByHand));
+
+        // Without the readings the same inspection grades for itself: the reads the window saves.
+        await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: true, null, counting, ct);
+        reads.ShouldBe(6);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task AFileThatIsNoFileOfTheCaptureOrIsInTheWorkdirOrHasNoProjectIsRefusedInWords()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -111,7 +144,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
     }
 
     // Ten synthetic frames of one field, one far out of focus: the gate drops it, and a place by hand overrules the gate either way.
-    private static void WriteFrames(string lightsDir)
+    private static void WriteFrames(string lightsDir, Func<int, GuidingStats?>? guiding = null)
     {
         for (var i = 0; i < FrameCount; i++)
         {
@@ -134,6 +167,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
                 ObjectName = "SynthTarget",
                 Gain = 100,
                 Offset = 25,
+                Guiding = guiding?.Invoke(i),
             };
             new Image(data: [pixels], bitDepth: BitDepth.Int16, maxValue: 4096f, minValue: 0f, pedestal: 0f, imageMeta: meta)
                 .WriteToFitsFile(Path.Combine(lightsDir, $"frame_{i:D2}.fits"));
@@ -173,6 +207,35 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         // Each frame's own measurements and the run's gate lines are recorded.
         Of(manifest, 0).Metrics.ShouldNotBeNull().Hfd.ShouldBeGreaterThan(0f);
         manifest.GateLimits.ShouldNotBeNull().ToLimits().Drawn.ShouldBeTrue();
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task ALightWhoseOwnGuidingIsAGustIsLeftOutByTheStackAndItsLogNamesTheGuiding()
+    {
+        // Every light in focus, each with its own exposure's guiding: a peak of 0.5 to 0.7 arcsec, and one light of 6 arcsec (a gust).
+        const int Gust = 3;
+        using var workspace = new TempStackingWorkspace();
+        WriteFrames(workspace.LightsDir, i => new GuidingStats(0.4f, 0.3f, 0.3f, i == Gust ? 6f : 0.5f + (i % 3) * 0.1f, 60));
+        var log = new RecordingLogger();
+        var options = new StackingOptions(workspace.RootDir, workspace.OutputDir);
+        GroupResult? group = null;
+        await foreach (var result in new StackingPipeline(options, log, catalogDb: null).RunAsync(TestContext.Current.CancellationToken))
+        {
+            group = result;
+        }
+
+        var manifest = (await StackManifest.TryReadAsync(StackManifest.PathFor(group.ShouldNotBeNull().MasterFitsPath.ShouldNotBeNull()), TestContext.Current.CancellationToken)).ShouldNotBeNull();
+        var gust = Of(manifest, Gust);
+        gust.Fate.ShouldBe(FrameFate.SkippedQualityReject);
+        Enum.Parse<FrameRejectReason>(gust.RejectReasons.ShouldNotBeNull()).HasFlag(FrameRejectReason.GuidingTooPoor).ShouldBeTrue();
+        var limits = manifest.GateLimits.ShouldNotBeNull().ToLimits();
+        (limits.GuidingDrawn, limits.GuidingIsPeak).ShouldBe((true, true));
+        limits.GuidingAbove.ShouldBeLessThan(6f);
+        log.Messages.ShouldContain(message => message.Contains($"reject frame_{Gust:D2}", StringComparison.Ordinal)
+            && message.Contains(StackingPipeline.GuidingText(new GuidingStats(0.4f, 0.3f, 0.3f, 6f, 60), peak: true), StringComparison.Ordinal),
+            "the log names the light and the guiding the gate judged");
+        manifest.Frames.Where(static each => each.RejectReasons is { } why && Enum.Parse<FrameRejectReason>(why).HasFlag(FrameRejectReason.GuidingTooPoor))
+            .ShouldHaveSingleItem("only the gust is judged on its guiding");
     }
 
     [Fact(Timeout = 240_000)]

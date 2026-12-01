@@ -141,6 +141,11 @@ public readonly record struct CaptureReadProgress(int Read, int Total);
 /// <param name="Grades">The verdict of each light graded so far, by place, read against the lights graded so far of its group.</param>
 public readonly record struct CaptureGradeProgress(int Done, int Total, IReadOnlyDictionary<string, DetectedGrade> Grades);
 
+/// <summary>A grading run's answer (<see cref="CaptureDetection.GradeWithReadingsAsync"/>): the verdicts, and the readings they were made from.</summary>
+/// <param name="Verdicts">Each graded light's verdict, by place.</param>
+/// <param name="Readings">Each graded light's whole reading (its frame metrics and sky level), by place: what Inspect draws from.</param>
+public sealed record CaptureGrading(IReadOnlyDictionary<string, DetectedGrade> Verdicts, ImmutableDictionary<string, LightGrade> Readings);
+
 /// <summary>How <see cref="CaptureDetection.GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/> runs.</summary>
 public sealed record CaptureGradingOptions
 {
@@ -698,6 +703,19 @@ public static class CaptureDetection
         }
 
         return byPlace;
+    }
+
+    /// <summary>
+    /// One grading run answering both: each light's verdict (<see cref="GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/>)
+    /// and its whole reading (<see cref="ReadGradesAsync"/>), by place. The window grades once with this and hands the readings to Inspect, so a
+    /// look at the lights or a reject never reads a frame's pixels again.
+    /// </summary>
+    public static async Task<CaptureGrading> GradeWithReadingsAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var graded = await GradeEachAsync(capture, options, cancellationToken);
+        return new CaptureGrading(
+            VerdictsByGroup(graded),
+            graded.ToImmutableDictionary(static each => each.Place, static each => each.Grade, StringComparer.OrdinalIgnoreCase));
     }
 
     private static async Task<(string Group, string Place, LightGrade Grade)[]> GradeEachAsync(DetectedCapture capture, CaptureGradingOptions? options, CancellationToken cancellationToken)

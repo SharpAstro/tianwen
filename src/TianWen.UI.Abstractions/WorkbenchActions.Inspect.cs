@@ -28,8 +28,10 @@ public sealed partial class WorkbenchActions
         => [.. state.Inspection.SelectMany(group => WorkbenchInspectTable.Sorted(group.Rows, state.InspectSort, state.InspectDescending))];
 
     /// <summary>
-    /// Reads what Inspect shows, off the render thread: before a stack from the grading, after one from what the stack recorded. A read that
-    /// is answered after a newer one was asked for is dropped.
+    /// Reads what Inspect shows, off the render thread: before a stack from the readings the window's grading run found
+    /// (<see cref="WorkbenchState.LightReadings"/>; a light it has not reached yet reads unmeasured, and its end asks again), after one from
+    /// what the stack recorded. No pixel is read here, so a look at the lights or a Reject or Restore costs a header walk, never a grading.
+    /// A read that is answered after a newer one was asked for is dropped.
     /// </summary>
     public void RequestInspection()
     {
@@ -39,13 +41,14 @@ public sealed partial class WorkbenchActions
         }
 
         var folder = view.Folder;
+        var readings = state.LightReadings;
         var generation = Interlocked.Increment(ref _inspectGeneration);
         state.Inspecting = true;
         state.InspectRefusal = null;
         state.NeedsRedraw = true;
         tracker.RunGuarded(async ct =>
         {
-            var answer = await LightInspector.InspectAsync(folder, runner, null, grade: true, ct);
+            var answer = await LightInspector.InspectAsync(folder, runner, null, grade: false, readings, cancellationToken: ct);
             HandToFrame(() =>
             {
                 if (generation != Volatile.Read(ref _inspectGeneration))
@@ -201,10 +204,10 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
     }
 
-    /// <summary>Leaves the selected lights out of the stack by hand, through <see cref="LightHandEdits.RejectAsync"/>.</summary>
+    /// <summary>Leaves the selected lights out of the stack by hand, through <see cref="LightHandEdits.RejectAsync(string, OperationCatalog, System.Collections.Generic.IReadOnlyList{string}, CancellationToken)"/>, one write a press.</summary>
     public void RejectSelected() => ChangeByHand(reject: true);
 
-    /// <summary>Puts the selected lights back, through <see cref="LightHandEdits.RestoreAsync"/>.</summary>
+    /// <summary>Puts the selected lights back, through <see cref="LightHandEdits.RestoreAsync(string, OperationCatalog, System.Collections.Generic.IReadOnlyList{string}, CancellationToken)"/>, one write a press.</summary>
     public void RestoreSelected() => ChangeByHand(reject: false);
 
     /// <summary>Why Reject is not offered now, or null when it is.</summary>
@@ -243,16 +246,13 @@ public sealed partial class WorkbenchActions
         state.InspectRefusal = null;
         tracker.RunGuarded(async ct =>
         {
-            foreach (var place in places)
+            // Every selected light in one change of the project: one write a press, whatever the selection.
+            var result = reject
+                ? await LightHandEdits.RejectAsync(view.Folder, catalog, places, ct)
+                : await LightHandEdits.RestoreAsync(view.Folder, catalog, places, ct);
+            if (result.Refusal is { } why)
             {
-                var result = reject
-                    ? await LightHandEdits.RejectAsync(view.Folder, catalog, place, ct)
-                    : await LightHandEdits.RestoreAsync(view.Folder, catalog, place, ct);
-                if (result.Refusal is { } why)
-                {
-                    HandToFrame(() => state.InspectRefusal = $"{place} was not {(reject ? "left out" : "put back")}: {why}");
-                    break;
-                }
+                HandToFrame(() => state.InspectRefusal = $"The lights were not {(reject ? "left out" : "put back")}: {why}");
             }
 
             // The stack step's settings changed, so its key did: the project is read again and the step shows as not run yet.
