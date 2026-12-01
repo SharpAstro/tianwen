@@ -446,6 +446,33 @@ state none), the grade, the gate's reasons, the person's hand state and what bec
   cloud judge (the log says so). Restore takes a hand reject back; for any other light it puts it on the keep list. Reject wins over keep.
 - A workflow switch does not yet carry the hand lists over as it does the reassignments.
 
+### The Inspect panel (#1644)
+
+The Lights group's panel is Inspect (`WorkbenchScreen.Inspect.cs`, 440 units wide: `InspectPanelWidth`; the other groups keep their
+files panel). Every value and verdict is the Lib's through `WorkbenchInspectTable` (cells, the gate's line per column, which values are past
+it, the words for outcome and why); the screen only draws them and the actions (`WorkbenchActions.Inspect.cs`) only route to the Lib.
+
+- **The table.** A row is two lines (a width that holds nine columns on one line would cut text): the file and its outcome, then HFD, FWHM,
+  ellipticity, stars, sky, guiding and grade in columns that sit under the header's second line. The gate's line is its own row under the
+  header (`≤ 3.10`, `≥ 40`, `-` where a column has none). A value past the line carries `▲` and the warning colour, and its hover says
+  which line; the marks come from the gate's own `GateReasons`, so they match the stack's gate to the light. Guiding the file does not
+  state reads "unknown", never zero. The file column drops the prefix every light shares; the whole place is the hover.
+- **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
+  value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`).
+- **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
+  generation counter, and a refusal is said in the panel.
+- **Blink.** Previous and Next (Left and Right, `.WithShortcut`) step through the shown order, wrapping, and show the light on the canvas
+  through `ShowFrameFile` (the capture's own file, never written). Play steps every `BlinkInterval` (700 ms) on `ITimeProvider.SleepAsync`
+  under a linked token: Stop, choosing another group or step (`EndInspect`), the app ending or `BlinkMostTime` (10 min,
+  `time.CancelAfter`) ends it. The current light is scrolled into view only while the pointer is off the list, so a list under the
+  pointer holds still.
+- **Reject and Restore** act on the selected rows (click selects one; Shift extends from the last pressed row, Ctrl adds or takes off) and
+  call `LightHandEdits` per light. The project is then read again, so the stack step shows stale on reject and fresh again on restore; the
+  buttons say why they wait (nothing selected, a run under way, nothing in the selection to change).
+- Tests: `WorkbenchInspectPanelTests` (the headless host on the fake clock at DPI 1 and 1.5; captures at 1280x800 and 2000x1100 at DPI 1
+  and 1280x800 at DPI 1.5 in Light, Dark and Night with 135 lights and long names, asserting nothing is cut without its whole text on
+  hover). Mockup: `Main.dc.html`, changed first.
+
 ## Choosing a workflow, and editing the steps
 
 `BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds six fixed templates, each an edit list and a fit rule, in the order the best

@@ -709,6 +709,12 @@ failure (offline, Horizons refuses, a site the frames do not give) is said in th
 folder; the project still opens, with the comet stack refused in place ("its file is not there") until a track is at the named path.
 Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
 
+**Inspect is the Lights group's panel (#1644, 2026-12-01).** The metrics table with the gate's line under each column, sortable by a header,
+a blink through the subs on the canvas (Previous and Next by key, Play on the app's clock) and Reject and Restore by hand through
+`LightHandEdits`, which change the stack step's settings so it goes stale and fresh and never touch the capture folder. The mockup
+(`Main.dc.html`) changed first. Details and the tests: `docs/architecture/workbench-app.md`, "The Inspect panel". Calibration inspection (the
+masters and what each light takes) is still open in this section.
+
 ### W5 Deep sky: register and integrate
 
 Tracked as #1645. The manifest's transforms and residuals, the frames that failed, the integration and its maps; a rejected frame restored re-integrates

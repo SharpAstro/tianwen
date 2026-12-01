@@ -137,18 +137,20 @@ button{font:inherit}
         <button class="btn" title="Leave the selected lights out of the stack">Reject</button>
         <button class="btn" title="Put the selected lights back in the stack">Restore</button>
       </div>
-      <div style="display: flex; gap: 8px; padding: 6px 16px; font-size: 11px; font-weight: 600; color: #8b939f; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #2a3039">
-        <span style="flex: 1">File</span><span style="width: 52px; text-align: right">HFD ▲</span><span style="width: 52px; text-align: right">FWHM</span><span style="width: 52px; text-align: right">Ell</span><span style="width: 44px; text-align: right">Stars</span><span style="width: 56px; text-align: right">Sky</span><span style="width: 64px; text-align: right">Guide</span><span style="width: 150px">Outcome</span>
+      <!-- Two lines to a row (the built panel is 440 wide): the file and the outcome, then the metric columns, which sit under the header's second line. The sorted column wears ⌃ (smallest first) or ⌄, so ▲ stays the mark for a value past the line. -->
+      <div style="padding: 6px 16px; font-size: 11px; font-weight: 600; color: #8b939f; border-bottom: 1px solid #2a3039">
+        <div style="display: flex; gap: 4px"><span style="flex: 1; color: #e6e9ee">File ⌃</span><span>Outcome</span></div>
+        <div style="display: flex; gap: 4px; margin-top: 2px"><span style="flex: 1"></span><span style="width: 56px; text-align: right">HFD</span><span style="width: 52px; text-align: right">FWHM</span><span style="width: 62px; text-align: right">Ellipticity</span><span style="width: 48px; text-align: right">Stars</span><span style="width: 52px; text-align: right">Sky</span><span style="width: 66px; text-align: right">Guiding</span><span style="width: 44px; text-align: right">Grade</span></div>
       </div>
-      <div style="display: flex; gap: 8px; padding: 4px 16px; font-size: 11px; color: #8b939f; border-bottom: 1px solid #2a3039">
-        <span style="flex: 1">gate line</span><span style="width: 52px; text-align: right">≤ 3.10</span><span style="width: 52px; text-align: right">-</span><span style="width: 52px; text-align: right">≤ 0.280</span><span style="width: 44px; text-align: right">≥ 40</span><span style="width: 56px; text-align: right">-</span><span style="width: 64px; text-align: right">≤ 1.40</span><span style="width: 150px"></span>
+      <div style="padding: 4px 16px; font-size: 11px; color: #8b939f; border-bottom: 1px solid #2a3039">
+        <div>gate's line</div>
+        <div style="display: flex; gap: 4px"><span style="flex: 1"></span><span style="width: 56px; text-align: right">≤ 3.10</span><span style="width: 52px; text-align: right">-</span><span style="width: 62px; text-align: right">≤ 0.280</span><span style="width: 48px; text-align: right">≥ 40</span><span style="width: 52px; text-align: right">-</span><span style="width: 66px; text-align: right">≤ 1.40</span><span style="width: 44px; text-align: right">-</span></div>
       </div>
       <div style="overflow: auto; flex: 1; padding: 4px 6px">
         <sc-for list="{{inspect.rows}}" as="r" hint-placeholder-count="8">
-          <div class="{{r.cls}}" style="padding-left: 10px; gap: 8px">
-            <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title="{{r.name}}">{{r.short}}</span>
-            <span style="{{r.hfdStyle}}">{{r.hfd}}</span><span style="width: 52px; text-align: right; font-size: 12px">{{r.fwhm}}</span><span style="{{r.ellStyle}}">{{r.ell}}</span><span style="{{r.starsStyle}}">{{r.stars}}</span><span style="width: 56px; text-align: right; font-size: 12px">{{r.sky}}</span><span style="{{r.guideStyle}}">{{r.guide}}</span>
-            <span style="{{r.outStyle}}">{{r.outcome}}</span>
+          <div class="{{r.cls}}" style="padding-left: 10px; flex-direction: column; align-items: stretch; gap: 1px">
+            <div style="display: flex; gap: 8px; align-items: center"><span style="width: 12px; font-size: 11px">{{r.mark}}</span><span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title="{{r.name}}">{{r.short}}</span><span style="{{r.outStyle}}">{{r.outcome}}</span></div>
+            <div style="display: flex; gap: 4px"><span style="flex: 1"></span><span style="{{r.hfdStyle}}">{{r.hfd}}</span><span style="width: 52px; text-align: right; font-size: 12px">{{r.fwhm}}</span><span style="{{r.ellStyle}}">{{r.ell}}</span><span style="{{r.starsStyle}}">{{r.stars}}</span><span style="width: 52px; text-align: right; font-size: 12px">{{r.sky}}</span><span style="{{r.guideStyle}}">{{r.guide}}</span><span style="width: 44px; text-align: right; font-size: 12px">90 %</span></div>
           </div>
         </sc-for>
       </div>
@@ -367,7 +369,7 @@ class Component extends DCLogic {
       rows: inspectRows.map((r, i) => {
         const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
         const mk = (b) => b ? ' ▲' : '';
-        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 52), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 52), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 44), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 64) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), outcome: r.out, outStyle: 'width:150px;font-size:12px;color:' + (r.out === 'stacked' ? '#4cc38a' : '#e0a64b') };
+        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: r.out, outStyle: 'font-size:12px;color:' + (r.out === 'stacked' ? '#4cc38a' : '#e0a64b') };
       })
     };
     const tree = [
@@ -396,7 +398,7 @@ class Component extends DCLogic {
       isStep,
       isGroup: !isStep && !isLightsGroup,
       isInspect: !isStep && isLightsGroup,
-      panelW: isLightsGroup && !isStep ? '600px' : '320px',
+      panelW: isLightsGroup && !isStep ? '440px' : '320px',
       inspect,
       groups: opening ? [] : groupList.map((g) => ({ ...g, cls: 'node' + (!isStep && this.state.grp === g.id ? ' sel' : ''), markStyle: 'color:' + g.c + ';width:14px;text-align:center', pick: () => this.setState({ mode: 'group', grp: g.id, file: 0 }) })),
       group: grp,
