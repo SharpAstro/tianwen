@@ -8,6 +8,7 @@ using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -31,16 +32,20 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
     private static WorkbenchRunner Runner() => new(Catalog());
 
-    // Three lights, three darks of their exposure, three flats and two biases: the flat takes its offset from the bias.
+    // Four lights (the smallest group the stack stacks), three darks of their exposure, three flats and two biases: the flat takes its offset from the bias.
     private async Task<string> ProjectAsync()
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
         for (var i = 1; i <= 3; i++)
         {
-            WorkbenchSettingsEditTests.WriteFrame(capture, $"light_{i:0000}.fits", FrameType.Light, 60);
             WorkbenchSettingsEditTests.WriteFrame(capture, $"dark_{i:0000}.fits", FrameType.Dark, 60);
             WorkbenchSettingsEditTests.WriteFrame(capture, $"flat_{i:0000}.fits", FrameType.Flat, 2);
+        }
+
+        for (var i = 1; i <= StackCalibration.MinSubGroupFrames; i++)
+        {
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"light_{i:0000}.fits", FrameType.Light, 60);
         }
 
         // Two biases: one frame cannot build a master, so a lone bias would be taken by no one.
@@ -69,8 +74,11 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
     private static async Task ShowAsync(WorkbenchE2E e2e, string group, CancellationToken ct)
     {
         e2e.State.Calibration = null;
+        e2e.State.CalibrationRefusal = null;
         e2e.Click(e2e.Region("Frames:" + group));
-        await e2e.PumpUntilAsync(() => e2e.State is { Calibrating: false, Calibration: not null }, "the calibration inspected", ct);
+        // The read ends either way: with an inspection, or with a refusal, which fails here at once and says why.
+        await e2e.PumpUntilAsync(() => e2e.State is { Calibrating: false } && (e2e.State.Calibration is not null || e2e.State.CalibrationRefusal is not null), "the calibration inspected", ct);
+        e2e.State.Calibration.ShouldNotBeNull($"the calibration was refused: {e2e.State.CalibrationRefusal}");
         e2e.State.NeedsRedraw = true;
         e2e.Frame();
     }
@@ -103,7 +111,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         Has(text, "Calibration: takes dark, flat, flat offset");
         Has(text, "Dark:");
         Has(text, "gain 100 as the lights");
-        // The bias is there, so the flat's offset comes from it, and the dark is the lights' exposure so no dark bias is wanted.
+        // The bias is there, so the flat's offset comes from it; the dark carries the lights' own offset, so the bias stands in for nothing.
         e2e.State.Calibration.ShouldNotBeNull().Groups.ShouldHaveSingleItem().Of(CalibrationRole.FlatPedestal).IsChosen.ShouldBeTrue();
         Has(text, "Flat offset:");
     }
@@ -130,10 +138,10 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
-        for (var i = 1; i <= 3; i++)
+        for (var i = 1; i <= StackCalibration.MinSubGroupFrames; i++)
         {
             WorkbenchSettingsEditTests.WriteFrame(capture, $"light_{i:0000}.fits", FrameType.Light, 60);
-            // 600 s against 60 s lights is outside the band a dark is scaled from.
+            // 600 s against 60 s lights is outside the exposure band the stack takes a dark from.
             WorkbenchSettingsEditTests.WriteFrame(capture, $"dark_{i:0000}.fits", FrameType.Dark, 600);
         }
 
@@ -172,7 +180,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         return new FrameInfo($"C:/capture/{folder}/{type}_{index:00}.fits", 100, 100, 1, BitDepth.Float32, meta);
     }
 
-    // Two lights groups: one takes a dark of another exposure scaled with no bias and has no flat, the other arrives calibrated.
+    // Two lights groups: one takes a dark of another exposure, unscaled as the stack takes it, and has no flat; the other arrives calibrated.
     private static CalibrationInspection LongInspection()
     {
         var frames = new List<FrameInfo>();
@@ -243,7 +251,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             AssertNothingCutSilently(e2e);
             var lights = Joined(e2e);
             Has(lights, "no flat");
-            Has(lights, "goes on unscaled");
+            Has(lights, "it is not scaled");
             Has(lights, "To fix:");
             Has(lights, "lights already calibrated (BDF)");
 

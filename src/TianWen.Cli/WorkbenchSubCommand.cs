@@ -302,7 +302,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         };
         cmd.SetAction(async (parseResult, ct) =>
         {
-            var done = await LightInspector.InspectAsync(parseResult.Required(projectArg), runner, parseResult.GetValue(groupArg), parseResult.GetValue(gradeOpt), ct);
+            var done = await LightInspector.InspectAsync(parseResult.Required(projectArg), runner, parseResult.GetValue(groupArg), parseResult.GetValue(gradeOpt), cancellationToken: ct);
             if (done.Refusal is { } refusal)
             {
                 consoleHost.WriteError($"[workbench] {refusal}");
@@ -327,9 +327,11 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         var projectArg = ProjectArgument();
         var groupArg = new Argument<string?>("group") { Description = "Only the lights group whose name holds this; every lights group if left out.", Arity = ArgumentArity.ZeroOrOne };
         var cmd = new Command("calibration",
-            "Which calibration masters each lights group takes and why: the dark, the flat, the flat's own offset (a bias or dark flat) and the bias that scales a dark of another exposure, "
-            + "each with the reasons in words (temperature, gain, exposure, filter, days from the lights), whether it is built when the stack runs or already in the project's masters folder, "
-            + "and what the group goes without with what fixes it. A light whose CALSTAT says a correction was already applied takes none. The choice is the resolver's own; nothing is built or written.")
+            "Which calibration masters each lights group the stack stacks takes and why: the dark, the flat, the flat's own offset (a bias or dark flat) and, where no dark fits, the bias that takes the lights' offset out, "
+            + "each with the reasons in words (temperature, gain, exposure, filter, days from the lights), and what the group goes without with what fixes it. "
+            + "The stack never scales a dark, and a flat of another filter is taken where none of the lights' own fits, which is said with its fix. "
+            + "A light whose CALSTAT says a correction was already applied takes none. A stack step builds its masters again each run, so each is said to be built when the stack runs. "
+            + "The choice is the stack's own; nothing is built or written.")
         {
             Arguments = { projectArg, groupArg },
         };

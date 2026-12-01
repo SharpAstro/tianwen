@@ -5,7 +5,7 @@ using TianWen.Lib.Imaging.Workbench;
 namespace TianWen.UI.Abstractions;
 
 // Calibrate's inspection (#1644): the frame group panels say which masters the lights take and which lights take the darks, flats and bias.
-// Every choice and every reason is the Lib's (CalibrationInspector, which asks CalibrationResolver.Choose); this file asks for it off the
+// Every choice and every reason is the Lib's (CalibrationInspector, which asks the stack's own StackCalibration); this file asks for it off the
 // render thread and hands the answer to the frame thread.
 public sealed partial class WorkbenchActions
 {

@@ -8,7 +8,8 @@ namespace TianWen.UI.Abstractions;
 
 // Calibrate's inspection (#1644) in the frame group panels, as docs/designs/workbench/Main.dc.html draws it. The Lights panel says what each
 // lights group takes for calibration and why; the Darks, Flats, Bias and Flat darks panels say which lights groups take them. Every word is
-// the Lib's (CalibrationInspection): a missing correction is said in the warning colour with what fixes it, in words as well as colour.
+// the Lib's (CalibrationInspection, the stack's own choice): a missing correction, or one taken that is not the lights' own (a flat of another
+// filter), is said in the warning colour with what fixes it, in words as well as colour.
 public sealed partial class WorkbenchScreen<TSurface>
 {
     private static bool IsCalibrationGroup(WorkbenchFrameGroup group) => group.Name is "Darks" or "Flats" or "Bias" or "Flat darks";
@@ -38,7 +39,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             // The line is the control: a press shows the masters and why, or folds them back. A group that goes without something says so in the warning colour even folded.
             var open = state.CalibrationOpen;
             var title = (open ? "▾ " : "▸ ") + (inspection.Groups.Length > 1 ? $"Calibration of {group.Heading}: {group.Summary}" : $"Calibration: {group.Summary}");
-            nodes.Add(Words(title, group.Missing.IsEmpty ? palette.BodyText : palette.Warn, FlowRoom.Panel, BaseFontSize * 0.95f)
+            nodes.Add(Words(title, group.NeedsAttention.IsEmpty ? palette.BodyText : palette.Warn, FlowRoom.Panel, BaseFontSize * 0.95f)
                 .WithTooltip(open ? "Fold the calibration back to one line" : "Show which masters the lights take and why")
                 .Clickable(new HitResult.ButtonHit("Calibration:toggle"), _ => actions.ToggleCalibration(), CursorKind.Pointer));
             if (!open)
@@ -60,6 +61,12 @@ public sealed partial class WorkbenchScreen<TSurface>
                     nodes.Add(Words("To fix: " + pick.Fix, palette.Warn, FlowRoom.Panel, small * 0.95f));
                 }
             }
+        }
+
+        // Groups too small to stack are said once each, so lights the stack leaves out are never silently missing from the list.
+        foreach (var line in inspection.LeftOut)
+        {
+            nodes.Add(Words(line, palette.DimText, FlowRoom.Panel, small));
         }
 
         return nodes;
@@ -99,7 +106,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (taken.Count == 0)
         {
             nodes.Add(Words("Taken by no lights group", palette.Warn, FlowRoom.Panel, BaseFontSize * 0.95f));
-            nodes.Add(Words("No lights group takes these: another exposure, gain, camera or filter than the lights, a correction their CALSTAT says is already applied, or not wanted here. They stay in the capture and are left out of the stack.",
+            nodes.Add(Words("The stack takes one master of each kind for a lights group, the nearest in temperature, gain and date, and refuses a dark of another gain or far from the lights' exposure, "
+                + "and any master of another frame size. These lose to another set, do not fit, make no set of two frames, or are a correction the lights' CALSTAT say is already applied. "
+                + "They stay in the capture and calibrate no light.",
                 palette.DimText, FlowRoom.Panel, small));
             return nodes;
         }

@@ -254,10 +254,6 @@ public sealed class StackingPipeline(
             : new SynchronousProgress<IntegrationProgress>(p => progress.Report(
                 new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
 
-    /// <summary>
-    /// <paramref name="slug"/>, or when an earlier group already took it, the slug with the first free <c>_2</c>, <c>_3</c>...
-    /// suffix: every group of a run writes under a name of its own.
-    /// </summary>
     /// <summary>A light's guiding as the reject log line names it: the value the gate judged (peak or RMS) in arcseconds, or "unknown".</summary>
     internal static string GuidingText(GuidingStats? guiding, bool peak)
     {
@@ -266,6 +262,10 @@ public sealed class StackingPipeline(
         return $"{x:F2} arcsec {(peak && float.IsFinite(g.Peak) ? "peak" : "RMS")} over {g.SampleCount} samples";
     }
 
+    /// <summary>
+    /// <paramref name="slug"/>, or when an earlier group already took it, the slug with the first free <c>_2</c>, <c>_3</c>...
+    /// suffix: every group of a run writes under a name of its own.
+    /// </summary>
     internal static string UniqueSlug(string slug, IEnumerable<string> taken)
     {
         var used = taken.ToHashSet(StringComparer.Ordinal);
@@ -432,9 +432,7 @@ public sealed class StackingPipeline(
         // hard ratio gate the resolver uses; a real light-dark never passes it. Computed against
         // the DISTINCT flat exposures so the suffix below can treat them as the dark-flat kind.
         var flatExposures = (flatFrames ?? []).Select(f => MasterGroupKey.FromFrame(f).Exposure).Distinct().ToList();
-        var pedestalDarkMasters = darkMasters
-            .Where(m => flatExposures.Any(fe => CalibrationResolver.FlatPedestalExposureCompatible(m.Key.Exposure, fe)))
-            .ToList();
+        var pedestalDarkMasters = StackCalibration.PedestalDarks(darkMasters, static m => m.Key, flatExposures);
         var flatMasters = await BuildMastersAsync(
             flatFrames,
             async (flatKey, list, loaded, combined, token) =>
@@ -449,22 +447,13 @@ public sealed class StackingPipeline(
                 // the term is a constant (~0 s exposures), so temperature decides, as it always
                 // did. The gated darks are re-gated against THIS group's exposure (the pool gate
                 // above used any flat group's).
-                var candidates = new List<(MasterGroupKey Key, Image Master)>(biasMasters.Count + darkFlatMasters.Count + pedestalDarkMasters.Count);
-                candidates.AddRange(biasMasters);
-                candidates.AddRange(darkFlatMasters);
-                candidates.AddRange(pedestalDarkMasters.Where(m => CalibrationResolver.FlatPedestalExposureCompatible(m.Key.Exposure, flatKey.Exposure)));
+                var candidates = StackCalibration.PedestalPool(flatKey, biasMasters, darkFlatMasters, pedestalDarkMasters, static m => m.Key);
                 var (pedestal, pedestalKey) = MatchMaster(
                     candidates, flatKey, MasterMatchKind.FlatPedestal, list[0].Meta.ExposureStartTime);
                 logger.LogInformation("  flat pedestal: {Pedestal}", pedestalKey?.Slug() ?? "NONE");
                 return await MasterFrameBuilder.BuildFlatMasterAsync(list, pedestal, logger, token, loaded, combined);
             },
-            mastersDir, ct, pathSuffix: (biasMasters.Count > 0, darkFlatMasters.Count > 0 || pedestalDarkMasters.Count > 0) switch
-            {
-                (true, true) => "_ps",
-                (true, false) => "_bs",
-                (false, true) => "_dfs",
-                _ => "",
-            });
+            mastersDir, ct, pathSuffix: StackCalibration.FlatSuffix(biasMasters.Count > 0, darkFlatMasters.Count > 0 || pedestalDarkMasters.Count > 0));
         logger.LogInformation("[masters] {Bias} bias, {Dark} dark, {DarkFlat} dark-flat, {Flat} flat ready in {ElapsedMs} ms",
             biasMasters.Count, darkMasters.Count, darkFlatMasters.Count, flatMasters.Count, sw.ElapsedMilliseconds);
         hostTracker.Log(logger, "masters");
@@ -486,27 +475,24 @@ public sealed class StackingPipeline(
         // separate groups.
         // With a temperature tolerance, frames of one target that drifted across a degree boundary
         // stay in one group (LightGroupKey.Assign); at the default of 0 this is FromFrame per frame.
-        var groupKeys = LightGroupKey.Assign(lights, options.LightGroupTemperatureToleranceC);
-        var lightGroups = lights.GroupBy(f => groupKeys[f]).ToList();
-        logger.LogInformation("[lights] {Count} lights in {Groups} group(s){Tolerance}", lights.Count, lightGroups.Count,
+        // The groups, their names and the ghosts left out are StackCalibration.PlanLightGroups's, which Calibrate's
+        // inspection reads too, so the groups it describes are the groups stacked here.
+        var plan = StackCalibration.PlanLightGroups(lights, options);
+        logger.LogInformation("[lights] {Count} lights in {Groups} group(s){Tolerance}", lights.Count, plan.Groups,
             options.LightGroupTemperatureToleranceC > 0 ? $" (temperature tolerance {options.LightGroupTemperatureToleranceC:0.#} C)" : "");
-        var everySlug = lightGroups.Select(g => g.Key.Slug()).ToList();
+        var everySlug = plan.EverySlug;
 
         if (options.GroupExclude.Length > 0)
         {
-            var beforeCount = lightGroups.Count;
-            lightGroups = lightGroups.Where(g => !g.Key.Slug().Contains(options.GroupExclude, StringComparison.OrdinalIgnoreCase)).ToList();
             logger.LogInformation("[filter] {Before} group(s) -> {After} after excluding '{Exclude}'",
-                beforeCount, lightGroups.Count, options.GroupExclude);
+                plan.Groups, plan.AfterExclude, options.GroupExclude);
         }
         if (options.GroupFilter.Length > 0)
         {
-            var beforeCount = lightGroups.Count;
-            lightGroups = lightGroups.Where(g => g.Key.Slug().Contains(options.GroupFilter, StringComparison.OrdinalIgnoreCase)).ToList();
             logger.LogInformation("[filter] {Before} group(s) -> {After} after filter '{Filter}'",
-                beforeCount, lightGroups.Count, options.GroupFilter);
+                plan.AfterExclude, plan.AfterFilter, options.GroupFilter);
         }
-        WipeStaleMasters(outputDir, everySlug, lightGroups.Select(g => g.Key.Slug()).ToHashSet(StringComparer.Ordinal),
+        WipeStaleMasters(outputDir, everySlug, plan.SelectedSlugs,
             filtered: options.GroupFilter.Length > 0 || options.GroupExclude.Length > 0);
 
         // Expand each LightGroupKey-keyed group into one or more
@@ -515,46 +501,17 @@ public sealed class StackingPipeline(
         // canonical slug. With SplitByPierSide=true, each LightGroupKey
         // explodes into up to three sub-groups (East / West / Unknown),
         // each with its own slug suffix and frame list.
-        var subGroups = new List<(LightGroupKey Key, string Slug, List<FrameInfo> Frames)>();
-        foreach (var lightGroup in lightGroups)
-        {
-            var baseSlug = lightGroup.Key.Slug();
-            if (!options.SplitByPierSide)
-            {
-                subGroups.Add((lightGroup.Key, baseSlug, lightGroup.ToList()));
-                continue;
-            }
-            // Partition by pier side. Frames with PointingState.Unknown go
-            // into their own bucket rather than silently merging with East --
-            // a flipped capture without PIERSIDE in the header would
-            // otherwise pollute the East master.
-            foreach (var pierGroup in lightGroup.GroupBy(f => f.Meta.PierSide))
-            {
-                var pierTag = pierGroup.Key switch
-                {
-                    Devices.PointingState.Normal => "pierE",
-                    Devices.PointingState.ThroughThePole => "pierW",
-                    _ => "pierUnknown",
-                };
-                subGroups.Add((lightGroup.Key, $"{baseSlug}_{pierTag}", pierGroup.ToList()));
-            }
-        }
         if (options.SplitByPierSide)
         {
             logger.LogInformation("[lights] pier-side split: {Groups} -> {SubGroups} sub-group(s)",
-                lightGroups.Count, subGroups.Count);
+                plan.AfterFilter, plan.Split);
         }
 
         // A slug names the group's files, so two groups under one slug write one master each over the other, and the
         // run reports both as written. The slug carries what usually tells groups apart, not every field of the key.
-        for (var i = 0; i < subGroups.Count; i++)
+        foreach (var (slug, unique) in plan.Renamed)
         {
-            var unique = UniqueSlug(subGroups[i].Slug, subGroups.Take(i).Select(g => g.Slug));
-            if (unique != subGroups[i].Slug)
-            {
-                logger.LogWarning("[lights] two groups share the name {Slug}; the second is written as {Unique}", subGroups[i].Slug, unique);
-                subGroups[i] = subGroups[i] with { Slug = unique };
-            }
+            logger.LogWarning("[lights] two groups share the name {Slug}; the second is written as {Unique}", slug, unique);
         }
 
         // Drop tiny sub-groups silently. These are almost always ghosts from
@@ -569,8 +526,8 @@ public sealed class StackingPipeline(
         // integration count; below it kappa-sigma rejection has nothing
         // to clip against and the result is statistically meaningless
         // anyway. Real 4+ frame sub-groups still process normally.
-        const int MinSubGroupFramesToProcess = 4;
-        var tinySubGroups = subGroups.Where(g => g.Frames.Count < MinSubGroupFramesToProcess).ToList();
+        const int MinSubGroupFramesToProcess = StackCalibration.MinSubGroupFrames;
+        var tinySubGroups = plan.Ghosts;
         if (tinySubGroups.Count > 0)
         {
             var totalDropped = tinySubGroups.Sum(g => g.Frames.Count);
@@ -593,10 +550,9 @@ public sealed class StackingPipeline(
                     k.Offset, k.Gain, k.Width, k.Height, k.ChannelCount, k.SensorType,
                     System.IO.Path.GetFileName(sample.Path));
             }
-            subGroups = subGroups.Where(g => g.Frames.Count >= MinSubGroupFramesToProcess).ToList();
         }
 
-        foreach (var (key, slug, frames) in subGroups)
+        foreach (var (key, slug, frames) in plan.SubGroups)
         {
             ct.ThrowIfCancellationRequested();
             var result = await ProcessLightGroupAsync(
@@ -687,11 +643,14 @@ public sealed class StackingPipeline(
         // 0.950-1.019 spreads to 789-846 ADU, a 57 ADU gradient across a frame whose real sky signal
         // is 948 ADU. Six percent, shaped exactly like inverse vignetting, so it reads as light
         // pollution and a later gradient correction would happily 'fix' it.
-        var groupDate = lightList[0].Meta.ExposureStartTime;
+        //
         // The CALSTAT read guard (#466), the dataset bake's rule (CalibrationResolver.Choose): a correction
         // the lights' own software already applied is never applied again. A light that arrives with its
         // bias or dark already out has no pedestal left for a bias to stand in for.
-        var preCalibrated = PreCalibration.Across(lightList, out var mixedCalStat);
+        // The whole choice is StackCalibration.ChooseFor's, which Calibrate's inspection asks too.
+        var choice = StackCalibration.ChooseFor(lightList, calKey, darkMasters, flatMasters, biasMasters,
+            static m => m.Key, static m => m.Master.ImageMeta.ExposureStartTime, options.RequireGainMatch);
+        var (preCalibrated, mixedCalStat) = (choice.PreCalibrated, choice.MixedCalStat);
         if (preCalibrated != CalibrationApplied.None)
         {
             logger.LogInformation("  lights arrive calibrated by their own software (CALSTAT={Letters}): none of that is applied again",
@@ -701,16 +660,10 @@ public sealed class StackingPipeline(
                 logger.LogWarning("  the lights' CALSTAT disagree; every correction any of them carries is skipped for all");
             }
         }
-        var (dark, darkKey) = preCalibrated.HasFlag(CalibrationApplied.Dark)
-            ? (null, null)
-            : MatchMaster(darkMasters, calKey, MasterMatchKind.Dark, groupDate, options.RequireGainMatch);
-        var (flat, flatKey) = preCalibrated.HasFlag(CalibrationApplied.Flat)
-            ? (null, null)
-            : MatchMaster(flatMasters, calKey, MasterMatchKind.Flat, groupDate);
-        var pedestalAlreadyOut = (preCalibrated & (CalibrationApplied.Bias | CalibrationApplied.Dark)) != CalibrationApplied.None;
-        var (bias, biasKey) = dark is null && !pedestalAlreadyOut
-            ? MatchMaster(biasMasters, calKey, MasterMatchKind.Bias, groupDate, options.RequireGainMatch)
-            : (null, null);
+        var (dark, darkKey) = Picked(darkMasters, choice.Dark);
+        var (flat, flatKey) = Picked(flatMasters, choice.Flat);
+        var pedestalAlreadyOut = choice.PedestalAlreadyOut;
+        var (bias, biasKey) = Picked(biasMasters, choice.Bias);
         logger.LogInformation("  dark master: {Dark}", darkKey is null ? "NONE" : darkKey.Slug());
         logger.LogInformation("  flat master: {Flat}", flatKey is null ? "NONE" : flatKey.Slug());
         if (dark is null && !pedestalAlreadyOut)
@@ -1093,11 +1046,23 @@ public sealed class StackingPipeline(
                 logger.LogWarning("  [refHint] no candidate path matches \"{Hint}\"; falling back to score-based pick", hint);
             }
         }
+        // A light left out by hand (#1644) is never the score's pick: it would be the canvas every kept light registers onto while left
+        // out itself. A reference pinned by the manifest or the hint stays (the canvas is theirs to name), and the log says it is left out.
+        var handOutForReference = new HashSet<string>(options.RejectedByHand.IsDefaultOrEmpty ? [] : options.RejectedByHand.Select(FrameReassignment.Normalise), StringComparer.OrdinalIgnoreCase);
+        bool IsHandOut(FrameInfo frame) => handOutForReference.Contains(FrameReassignment.PlaceOf(options.DataRoot, frame.Path) ?? Path.GetFileName(frame.Path));
+        if (reference is not null && IsHandOut(reference))
+        {
+            logger.LogWarning("  reference {File} is left out by hand, but it was pinned, so the lights are still registered onto it", Path.GetFileName(reference.Path));
+        }
         if (reference is null)
         {
             var bestScore = float.NegativeInfinity;
             foreach (var c in frameCandidates)
             {
+                if (IsHandOut(c.Frame))
+                {
+                    continue;
+                }
                 if (c.Score > bestScore) { bestScore = c.Score; reference = c.Frame; }
             }
         }
@@ -3041,33 +3006,12 @@ public sealed class StackingPipeline(
         string pathSuffix = "")
     {
         var masters = new List<(MasterGroupKey, Image)>();
-        if (frames is null || frames.Count == 0) return masters;
-
-        // Temperature is left out of the grouping key and decided per set, by run rather than by
-        // degree (CalibrationEpochs.SplitSets, the rule the dataset resolver groups by too).
-        var sets = new List<(bool Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
-        foreach (var group in frames.GroupBy(CalibrationEpochs.SetGroupKey))
+        // The sets, their keys and their files are StackCalibration.PlanMasters's, which Calibrate's inspection reads too.
+        foreach (var planned in StackCalibration.PlanMasters(frames, pathSuffix))
         {
-            // One master per EPOCH (task #25): a config whose library was re-shot years later must
-            // not blend both shoots into one master -- epoch merging attenuates recently-emerged
-            // defects by frames-from-epoch/total and hides them from the hot-pixel detector, and the
-            // blend was invisible (one representative DATE-OBS). The suffix is minted only when the
-            // config actually split, so a single-epoch root keeps its legacy cache filename. And one
-            // per temperature RUN within the epoch (#307 #96), so a drifting uncooled run is one
-            // master rather than one per degree it crossed.
-            foreach (var set in CalibrationEpochs.SplitSets(group.ToList()))
-            {
-                sets.Add((false, group.Key with { TemperatureC = set.TemperatureC }, set));
-            }
-        }
-
-        // And one per flat capture RUN whatever its exposures (sky flats), joined by folder.
-        foreach (var (_, key, set) in CalibrationEpochs.JoinFlatRuns(sets))
-        {
+            var (key, set) = (planned.Key, planned.Set);
             var list = set.Frames;
-            if (list.Count < 2) continue;
-            var epochSuffix = set.EpochSuffix;
-            var masterPath = Path.Combine(mastersDir, $"master_{key.Slug()}{pathSuffix}{epochSuffix}.fits");
+            var masterPath = Path.Combine(mastersDir, planned.FileName);
             var fingerprint = MasterFrameBuilder.InputSetFingerprint(list);
 
             // Cache hit: a master from a previous run, trusted only when it declares THIS set of
@@ -3079,7 +3023,7 @@ public sealed class StackingPipeline(
             // once. What the name still has to carry is the flat's pedestal KIND (pathSuffix).
             if (File.Exists(masterPath))
             {
-                if (MasterFrameBuilder.ReadInputSet(masterPath) == (fingerprint, list.Count)
+                if (planned.IsBuiltIn(mastersDir)
                     && Image.TryReadFitsFile(masterPath, out var cached) && cached is not null)
                 {
                     masters.Add((key, cached));
@@ -3137,62 +3081,24 @@ public sealed class StackingPipeline(
     /// the thermal signal the candidate removes; the caller pre-gates the candidate pool).</summary>
     internal enum MasterMatchKind { Dark, Flat, FlatPedestal, Bias }
 
+    /// <summary>The master at <paramref name="index"/> of a <see cref="StackCalibration.ChooseFor{T}"/> answer, or none for -1.</summary>
+    private static (Image? Master, MasterGroupKey? Key) Picked(List<(MasterGroupKey Key, Image Master)> masters, int index)
+        => index < 0 ? (null, null) : (masters[index].Master, masters[index].Key);
+
     /// <summary>Find the best master for a light group. The gates and penalties are the dataset
     /// resolver's own (<see cref="CalibrationResolver"/>), so the two paths' matching arithmetic
     /// cannot drift: until 2026-08-17 this method never consulted gain, offset, filter or capture
     /// date at all -- a g252 dark silently calibrated g121 lights whenever it won on
     /// temperature/exposure, and a mislabeled 6.7s dark-flat could calibrate 60s lights when it was
     /// the only candidate. Ties break by ordinal slug, never by scan enumeration order.</summary>
+    /// <remarks>The arithmetic is <see cref="StackCalibration.Match{T}"/>'s, which Calibrate's inspection asks too; a
+    /// master's date is the one its meta carries.</remarks>
     internal static (Image? Master, MasterGroupKey? Key) MatchMaster(
         List<(MasterGroupKey Key, Image Master)> masters, MasterGroupKey lightKey,
         MasterMatchKind kind, DateTimeOffset targetDate, bool requireGainMatch = true)
     {
-        Image? bestMaster = null;
-        MasterGroupKey? bestKey = null;
-        var bestScore = double.PositiveInfinity;
-        foreach (var (key, master) in masters)
-        {
-            if (!CalibrationResolver.DimensionCompatible(key, lightKey))
-            {
-                continue;
-            }
-            if (kind is MasterMatchKind.Dark
-                && (!CalibrationResolver.ExposureCompatible(key.Exposure, lightKey.Exposure)
-                    || !CalibrationResolver.GainCompatible(key, lightKey, requireGainMatch)))
-            {
-                continue;
-            }
-            // A bias is the ZERO-exposure frame, so there is no exposure to be compatible with --
-            // but it is a readout offset, and read offset is a property of gain and offset, so
-            // those gates still apply.
-            if (kind is MasterMatchKind.Bias
-                && !CalibrationResolver.GainCompatible(key, lightKey, requireGainMatch))
-            {
-                continue;
-            }
-            var score = CalibrationResolver.TempPenalty(key, lightKey) * 10.0
-                + CalibrationResolver.GainPenalty(key, lightKey)
-                + CalibrationResolver.TimePenalty(master.ImageMeta.ExposureStartTime, targetDate)
-                + kind switch
-                {
-                    // A flat's exposure says nothing about its dust; its filter says everything.
-                    MasterMatchKind.Flat =>
-                        key.SameFilterAs(lightKey) ? 0.0 : 1000.0,
-                    // Charging a bias for its exposure difference would price in the one thing a
-                    // bias is defined by. Offset still counts -- it is what a bias measures.
-                    MasterMatchKind.Bias => CalibrationResolver.OffsetPenalty(key, lightKey),
-                    _ => Math.Abs((key.Exposure - lightKey.Exposure).TotalSeconds)
-                        + (kind is MasterMatchKind.Dark ? CalibrationResolver.OffsetPenalty(key, lightKey) : 0.0),
-                };
-            if (score < bestScore
-                || (score == bestScore && bestKey is not null && string.CompareOrdinal(key.Slug(), bestKey.Slug()) < 0))
-            {
-                bestScore = score;
-                bestMaster = master;
-                bestKey = key;
-            }
-        }
-        return (bestMaster, bestKey);
+        var best = StackCalibration.Match(masters, static m => m.Key, static m => m.Master.ImageMeta.ExposureStartTime, lightKey, kind, targetDate, requireGainMatch);
+        return best < 0 ? (null, null) : (masters[best].Master, masters[best].Key);
     }
 
 }

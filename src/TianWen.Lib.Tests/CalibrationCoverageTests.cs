@@ -2,24 +2,27 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using nom.tam.fits;
-using nom.tam.util;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
-using TianWen.Lib.Imaging.Dataset;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// Calibrate's inspection, headless (#1644), on synthetic headers in memory: the master a lights group takes is the one
-/// <see cref="CalibrationResolver.Choose"/> picks, said with its reasons in words, a missing dark or flat said with what fixes it, a master already
-/// in the masters folder said to be built, and a light's CALSTAT honoured. No pixel is read.
+/// Calibrate's inspection, headless (#1644). The master a lights group takes is the one the STACK takes (<see cref="StackCalibration"/>, which
+/// <see cref="StackingPipeline"/> runs on), never the dataset bake's: the in-memory tests read the words on synthetic headers, and the stack tests
+/// run the real pipeline on small FITS captures where the bake's rule and the stack's differ (another filter's flat, a warm flat of the night
+/// against a cold one weeks old, a dark of half the exposure, lights at two temperatures, no dark at all) and assert the inspection names the
+/// masters the stack's own log names.
 /// </summary>
-public sealed class CalibrationCoverageTests : IDisposable
+[Collection("Imaging")]
+public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();
 
@@ -27,54 +30,63 @@ public sealed class CalibrationCoverageTests : IDisposable
 
     private static readonly DateTimeOffset Night = new(2026, 11, 20, 21, 0, 0, TimeSpan.Zero);
 
-    private static FrameInfo Frame(FrameType type, string folder, int index, double exposure, int temperature = -10, int gain = 121, string filter = "", string calStat = "", int days = 0)
+    private static Filter FilterOf(string filter) => filter switch
     {
-        var meta = new ImageMeta(
-            Instrument: "Synth Cam",
-            ExposureStartTime: Night.AddDays(days).AddMinutes(index),
-            ExposureDuration: TimeSpan.FromSeconds(exposure),
-            FrameType: type,
-            Telescope: "Scope",
-            PixelSizeX: 3.76f,
-            PixelSizeY: 3.76f,
-            FocalLength: 400,
-            FocusPos: FocuserPositions.None,
-            Filter: filter.Length == 0 ? Filter.None : Filter.Luminance,
-            BinX: 1,
-            BinY: 1,
-            CCDTemperature: temperature,
-            SensorType: SensorType.Monochrome,
-            BayerOffsetX: 0,
-            BayerOffsetY: 0,
-            RowOrder: RowOrder.TopDown,
-            Latitude: float.NaN,
-            Longitude: float.NaN)
-        { Gain = (short)gain, ObjectName = "M 33", PreCalibrated = PreCalibration.Parse(calStat) };
-        return new FrameInfo($"C:/cap/{folder}/{type}_{index:00}.fits", 100, 100, 1, BitDepth.Float32, meta);
-    }
+        "" => Filter.None,
+        "L" => Filter.Luminance,
+        "Ha" => Filter.HydrogenAlpha,
+        "OIII" => Filter.OxygenIII,
+        _ => throw new ArgumentOutOfRangeException(nameof(filter)),
+    };
+
+    private static ImageMeta Meta(FrameType type, int index, double exposure, int temperature, int gain, string filter, int days, string calStat = "")
+        => new()
+        {
+            Instrument = "Synth Cam",
+            ExposureStartTime = Night.AddDays(days).AddMinutes(index),
+            ExposureDuration = TimeSpan.FromSeconds(exposure),
+            FrameType = type,
+            Telescope = "Scope",
+            PixelSizeX = 3.76f,
+            PixelSizeY = 3.76f,
+            FocalLength = 400,
+            FocusPos = FocuserPositions.None,
+            Filter = FilterOf(filter),
+            BinX = 1,
+            BinY = 1,
+            CCDTemperature = temperature,
+            SensorType = SensorType.Monochrome,
+            RowOrder = RowOrder.TopDown,
+            Latitude = float.NaN,
+            Longitude = float.NaN,
+            Gain = (short)gain,
+            Offset = 25,
+            ObjectName = type == FrameType.Light ? "M 33" : string.Empty,
+            PreCalibrated = PreCalibration.Parse(calStat),
+        };
+
+    private static FrameInfo Frame(FrameType type, string folder, int index, double exposure, int temperature = -10, int gain = 121, string filter = "", string calStat = "", int days = 0)
+        => new($"C:/cap/{folder}/{type}_{index:00}.fits", 100, 100, 1, BitDepth.Float32, Meta(type, index, exposure, temperature, gain, filter, days, calStat));
 
     private static IEnumerable<FrameInfo> Set(FrameType type, string folder, int count, double exposure, int temperature = -10, int gain = 121, string filter = "", int days = 0)
         => Enumerable.Range(0, count).Select(i => Frame(type, folder, i, exposure, temperature, gain, filter, days: days));
 
-    private static List<FrameInfo> Lights(string calStat = "")
-        => [.. Enumerable.Range(0, 5).Select(i => Frame(FrameType.Light, "Lights", i, 60, filter: "L", calStat: calStat))];
+    private static List<FrameInfo> Lights(string calStat = "", string filter = "L", int temperature = -10)
+        => [.. Enumerable.Range(0, 5).Select(i => Frame(FrameType.Light, $"Lights {temperature}", i, 60, temperature, filter: filter, calStat: calStat))];
 
-    private static LightGroupCalibration Group(IEnumerable<FrameInfo> frames, string? mastersFolder = null)
-        => CalibrationInspector.Inspect([.. frames], mastersFolder).Groups.ShouldHaveSingleItem();
+    private static LightGroupCalibration Group(IEnumerable<FrameInfo> frames)
+        => CalibrationInspector.Inspect([.. frames]).Groups.ShouldHaveSingleItem();
 
     [Fact]
-    public void TheMasterIsTheOneChooseTakesAndItsReasonsAreInWords()
+    public void TheDarkIsTheStacksAndItsReasonsAreInWords()
     {
         var frames = Lights().Concat(Set(FrameType.Dark, "Darks gain 121", 4, 60)).Concat(Set(FrameType.Dark, "Darks gain 212", 4, 60, gain: 212))
             .Concat(Set(FrameType.Dark, "Darks 120 s", 4, 120)).Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L")).ToList();
 
         var group = Group(frames);
 
-        // The same pick as the resolver's own, never a second matcher.
-        var session = new ImagingSession(string.Empty, string.Empty, "Synth Cam", "M 33", string.Empty, [.. frames.Where(static f => f.FrameType == FrameType.Light)]);
-        var chosen = CalibrationResolver.Choose(session, CalibrationResolver.GroupCalibration(frames));
         var dark = group.Of(CalibrationRole.Dark);
-        dark.Paths.Order().ShouldBe(chosen.Dark.ShouldNotBeNull().Frames.Select(static f => f.Path).Order());
+        dark.Paths.ShouldAllBe(static path => path.Contains("Darks gain 121", StringComparison.Ordinal));
         dark.State.ShouldBe(CalibrationState.ToBuild);
         dark.Frames.ShouldBe(4);
         dark.Reasons.ShouldContain("gain 121 as the lights");
@@ -83,24 +95,39 @@ public sealed class CalibrationCoverageTests : IDisposable
         dark.Reasons.ShouldContain(static reason => reason.StartsWith("shot ", StringComparison.Ordinal));
         dark.Summary.ShouldContain("built when the stack runs");
         group.Of(CalibrationRole.Flat).Reasons.ShouldContain(static reason => reason.StartsWith("filter L", StringComparison.Ordinal) && reason.EndsWith(" as the lights", StringComparison.Ordinal));
-        group.Of(CalibrationRole.DarkBias).State.ShouldBe(CalibrationState.NotNeeded);
+        var bias = group.Of(CalibrationRole.Bias);
+        bias.State.ShouldBe(CalibrationState.NotNeeded);
+        bias.Summary.ShouldContain("the dark carries the offset");
     }
 
     [Fact]
-    public void ADarkOfAnotherExposureIsScaledAndSaysItNeedsABias()
+    public void ADarkOfHalfTheExposureGoesOnUnscaledAndSaysSo()
     {
-        var withBias = Lights().Concat(Set(FrameType.Dark, "Darks", 4, 120)).Concat(Set(FrameType.Bias, "Bias", 4, 0)).ToList();
-        var scaled = Group(withBias);
-        scaled.Of(CalibrationRole.Dark).Reasons.ShouldContain(static reason => reason.Contains("scaled by 0.5", StringComparison.Ordinal));
-        var bias = scaled.Of(CalibrationRole.DarkBias);
-        bias.State.ShouldBe(CalibrationState.ToBuild);
-        bias.Reasons.ShouldContain(static reason => reason.Contains("separates its offset from its thermal signal", StringComparison.Ordinal));
+        var group = Group(Lights().Concat(Set(FrameType.Dark, "Darks", 4, 30)).Concat(Set(FrameType.Bias, "Bias", 4, 0)));
 
-        var withoutBias = Group(Lights().Concat(Set(FrameType.Dark, "Darks", 4, 120)));
-        var missing = withoutBias.Of(CalibrationRole.DarkBias);
+        var dark = group.Of(CalibrationRole.Dark);
+        dark.IsChosen.ShouldBeTrue();
+        dark.Reasons.ShouldContain(static reason => reason.Contains("it is not scaled", StringComparison.Ordinal) && reason.Contains("50 %", StringComparison.Ordinal));
+        dark.Reasons.ShouldNotContain(static reason => reason.Contains("scaled by", StringComparison.Ordinal));
+        group.Of(CalibrationRole.Bias).State.ShouldBe(CalibrationState.NotNeeded, "the stack takes no bias beside a dark");
+    }
+
+    [Fact]
+    public void WithNoDarkTheBiasStandsInAndWithNeitherTheGroupIsToldWhatFixesIt()
+    {
+        var withBias = Group(Lights().Concat(Set(FrameType.Bias, "Bias", 4, 0)).Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L")));
+
+        var bias = withBias.Of(CalibrationRole.Bias);
+        bias.State.ShouldBe(CalibrationState.ToBuild);
+        bias.Paths.ShouldAllBe(static path => path.Contains("/Bias/", StringComparison.Ordinal));
+        bias.Reasons.ShouldContain("no dark fits the lights, so the bias takes their offset out before the flat divides");
+        withBias.Summary.ShouldBe("takes flat, flat offset, bias; no dark");
+
+        var neither = Group(Lights().Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L")));
+        var missing = neither.Of(CalibrationRole.Bias);
         missing.State.ShouldBe(CalibrationState.Missing);
-        missing.Summary.ShouldContain("goes on unscaled");
-        missing.Fix.ShouldContain("Shoot darks at 60 s");
+        missing.Summary.ShouldContain("draws its own shape on the sky as a gradient");
+        missing.Fix.ShouldContain("Shoot darks at the lights' exposure, or a bias");
     }
 
     [Fact]
@@ -112,9 +139,24 @@ public sealed class CalibrationCoverageTests : IDisposable
         flat.State.ShouldBe(CalibrationState.Missing);
         flat.IsChosen.ShouldBeFalse();
         flat.Summary.ShouldContain("no flat for L");
+        flat.Summary.ShouldContain("no flats were shot");
         flat.Fix.ShouldContain("Shoot flats for L");
         group.Summary.ShouldBe("takes dark; no flat");
         group.Missing.Select(static pick => pick.Role).ShouldBe([CalibrationRole.Flat]);
+    }
+
+    [Fact]
+    public void AFlatOfAnotherFilterIsTakenAsTheStackTakesItAndSaidWithItsFix()
+    {
+        var group = Group(Lights(filter: "Ha").Concat(Set(FrameType.Dark, "Darks", 4, 60)).Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "OIII")).Concat(Set(FrameType.Bias, "Bias", 4, 0)));
+
+        var flat = group.Of(CalibrationRole.Flat);
+        flat.IsChosen.ShouldBeTrue("the stack prices another filter, it does not refuse it");
+        flat.Reasons.ShouldContain(static reason => reason.StartsWith("filter OIII, not the lights'", StringComparison.Ordinal));
+        flat.Fix.ShouldContain("Shoot flats for");
+        flat.NeedsAttention.ShouldBeTrue();
+        group.NeedsAttention.ShouldHaveSingleItem().Role.ShouldBe(CalibrationRole.Flat);
+        group.Summary.ShouldContain("flat (not the lights' own)");
     }
 
     [Fact]
@@ -130,24 +172,8 @@ public sealed class CalibrationCoverageTests : IDisposable
         dark.Fix.ShouldContain("gain 121");
         dark.Fix.ShouldContain("near −10 °C");
 
-        var none = Group(Lights());
-        none.Of(CalibrationRole.Dark).Summary.ShouldContain("no darks were shot");
-    }
-
-    [Fact]
-    public void AFlatOfAnotherFilterIsNotTakenAndTheFlatNearestTheLightsWins()
-    {
-        // Same optics proven by the cards; the nearer night wins.
-        var frames = Lights().Concat(Set(FrameType.Dark, "Darks", 4, 60)).Concat(Set(FrameType.Flat, "Flats near", 4, 2, filter: "L", days: 1))
-            .Concat(Set(FrameType.Flat, "Flats far", 4, 2, filter: "L", days: 40)).ToList();
-
-        var flat = Group(frames).Of(CalibrationRole.Flat);
-
-        flat.State.ShouldBe(CalibrationState.ToBuild);
-        flat.Paths.ShouldAllBe(static path => path.Contains("Flats near", StringComparison.Ordinal));
-        flat.Reasons.ShouldContain("shot a day from the lights");
-        flat.Reasons.ShouldContain(static reason => reason.Contains("the cards show the same optics", StringComparison.Ordinal));
-        flat.Reasons.ShouldContain("4 frames in one run");
+        Group(Lights()).Of(CalibrationRole.Dark).Summary.ShouldContain("no darks were shot");
+        Group(Lights().Concat(Set(FrameType.Dark, "Darks", 1, 60))).Of(CalibrationRole.Dark).Summary.ShouldContain("the darks make no set of two frames or more");
     }
 
     [Fact]
@@ -163,41 +189,24 @@ public sealed class CalibrationCoverageTests : IDisposable
     }
 
     [Fact]
-    public void AMasterAlreadyInTheMastersFolderIsSaidToBeBuiltAndOnlyForTheSameFrames()
+    public void LightsAtTwoTemperaturesAreTwoGroupsEachWithItsOwnDarkAndATooSmallGroupIsSaidToBeLeftOut()
     {
-        var frames = Lights().Concat(Set(FrameType.Dark, "Darks", 4, 60)).ToList();
-        var folder = _folders.Create("masters-").FullName;
-        var darkSet = CalibrationResolver.GroupCalibration(frames)[FrameType.Dark].Single();
-        var path = Path.Combine(folder, CalibrationInspector.MasterFileName(darkSet, string.Empty));
+        var frames = Lights(temperature: -10).Concat(Lights(temperature: -12))
+            .Concat(Set(FrameType.Dark, "Darks -10", 4, 60, temperature: -10)).Concat(Set(FrameType.Dark, "Darks -12", 4, 60, temperature: -12))
+            .Concat([Frame(FrameType.Light, "Lights -5", 0, 60, -5, filter: "L")]).ToList();
 
-        // A file of the right name that declares other frames is not the master: the stack rebuilds it.
-        WriteMaster(path, "0000000000000000", 4);
-        Group(frames, folder).Of(CalibrationRole.Dark).State.ShouldBe(CalibrationState.ToBuild);
+        var inspection = CalibrationInspector.Inspect(frames);
 
-        WriteMaster(path, MasterFrameBuilder.InputSetFingerprint(darkSet.Frames), darkSet.Frames.Length);
-        var cached = Group(frames, folder).Of(CalibrationRole.Dark);
-        cached.State.ShouldBe(CalibrationState.Cached);
-        cached.Summary.ShouldContain("already built");
-        // No masters folder yet: built when the stack runs.
-        Group(frames).Of(CalibrationRole.Dark).State.ShouldBe(CalibrationState.ToBuild);
-    }
-
-    private static void WriteMaster(string path, string fingerprint, int count)
-    {
-        var fits = new Fits();
-        var hdu = FitsFactory.HDUFactory(new float[4, 4]);
-        hdu.Header.AddValue(MasterFrameBuilder.InputSetFingerprintCard, fingerprint, "");
-        hdu.Header.AddValue(MasterFrameBuilder.InputCountCard, count, "");
-        fits.AddHDU(hdu);
-        using var file = new BufferedFile(path, FileAccess.ReadWrite, FileShare.Read, 16 * 2880);
-        fits.Write(file);
-        file.Flush();
+        inspection.Groups.Length.ShouldBe(2, "the stack splits lights per rounded degree");
+        inspection.Groups.Select(static group => group.Of(CalibrationRole.Dark).Name).Order().ShouldBe(["60 s · −10 °C · gain 121", "60 s · −12 °C · gain 121"]);
+        inspection.Groups.Select(static group => group.Heading).Distinct().Count().ShouldBe(2, "two groups of one heading are told apart");
+        inspection.LeftOut.ShouldHaveSingleItem().ShouldContain("1 light(s), left out of the stack");
     }
 
     [Fact]
     public void ALightWhoseCalstatSaysTheDarkIsAppliedTakesNoDarkAndSaysWhy()
     {
-        var library = Set(FrameType.Dark, "Darks", 4, 60).Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L")).ToList();
+        var library = Set(FrameType.Dark, "Darks", 4, 60).Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L")).Concat(Set(FrameType.Bias, "Bias", 4, 0)).ToList();
 
         var dark = Group(Lights("D").Concat(library));
 
@@ -205,10 +214,11 @@ public sealed class CalibrationCoverageTests : IDisposable
         darkPick.State.ShouldBe(CalibrationState.PreCalibrated);
         darkPick.Summary.ShouldContain("CALSTAT says the dark is already subtracted (D)");
         dark.Of(CalibrationRole.Flat).IsChosen.ShouldBeTrue();
+        dark.Of(CalibrationRole.Bias).State.ShouldBe(CalibrationState.PreCalibrated, "with the dark out there is no offset left for a bias to take");
         dark.PreCalibrated.ShouldBe("D");
 
         var all = Group(Lights("BDF").Concat(library));
-        all.Picks.Count(static pick => pick.IsChosen).ShouldBe(0);
+        all.Picks.Where(static pick => pick.Role != CalibrationRole.FlatPedestal).Count(static pick => pick.IsChosen).ShouldBe(0);
         all.Missing.ShouldBeEmpty("a correction the lights already carry is not a missing one");
         all.Summary.ShouldContain("lights already calibrated (BDF)");
     }
@@ -227,5 +237,169 @@ public sealed class CalibrationCoverageTests : IDisposable
         lines[0].ShouldContain("M 33");
         lines.ShouldContain("    because gain 121 as the lights");
         lines.ShouldContain(static line => line.StartsWith("    fix: Shoot flats", StringComparison.Ordinal));
+    }
+
+    // ---- The stack's own pick, read off its log, against the inspection's ----
+
+    public static TheoryData<string> Captures() => ["another filter's flat", "a warm flat of the night against a cold one weeks old", "a dark of half the exposure", "lights at two temperatures", "no dark, a bias"];
+
+    // Writes a capture whose calibration the bake's rule (CalibrationResolver.Choose) and the stack's would answer differently.
+    private static void WriteCapture(string root, string capture)
+    {
+        switch (capture)
+        {
+            case "another filter's flat":
+                // Choose refuses another stated filter; the stack divides by it.
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "Ha");
+                WriteSet(root, "DARK", FrameType.Dark, 3, 60, -10);
+                WriteSet(root, "FLAT", FrameType.Flat, 3, 2, -10, "OIII");
+                break;
+            case "a warm flat of the night against a cold one weeks old":
+                // Choose ranks by days first; the stack prices temperature ten times over.
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
+                WriteSet(root, "FLAT/night", FrameType.Flat, 3, 2, 5, "L");
+                WriteSet(root, "FLAT/old", FrameType.Flat, 3, 2, -10, "L", days: -18);
+                WriteSet(root, "BIAS", FrameType.Bias, 3, 0, -10);
+                break;
+            case "a dark of half the exposure":
+                // Choose scales it with a bias; the stack takes it as it is.
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
+                WriteSet(root, "DARK", FrameType.Dark, 3, 30, -10);
+                WriteSet(root, "BIAS", FrameType.Bias, 3, 0, -10);
+                break;
+            case "lights at two temperatures":
+                // Choose matches one session on its median; the stack splits per degree and matches each.
+                WriteSet(root, "LIGHT/cold", FrameType.Light, 5, 60, -12, "L");
+                WriteSet(root, "LIGHT/warm", FrameType.Light, 5, 60, -10, "L");
+                WriteSet(root, "DARK/cold", FrameType.Dark, 3, 60, -12);
+                WriteSet(root, "DARK/warm", FrameType.Dark, 3, 60, -10);
+                break;
+            default:
+                // Choose takes no bias for the lights; the stack lets one stand in for the missing dark.
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
+                WriteSet(root, "FLAT", FrameType.Flat, 3, 2, -10, "L");
+                WriteSet(root, "BIAS", FrameType.Bias, 3, 0, -10);
+                break;
+        }
+    }
+
+    private static void WriteSet(string root, string folder, FrameType type, int count, double exposure, int temperature, string filter = "", int days = 0)
+    {
+        var dir = Path.Combine(root, folder.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(dir);
+        for (var i = 0; i < count; i++)
+        {
+            const int Width = 48, Height = 32;
+            var level = type switch { FrameType.Flat => 2000f, FrameType.Light => 600f, FrameType.Dark => 320f, _ => 300f };
+            var pixels = new float[Height, Width];
+            var random = new Random((int)type * 1000 + temperature * 10 + i);
+            for (var y = 0; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x++)
+                {
+                    pixels[y, x] = level + (float)random.NextDouble() * 8f;
+                }
+            }
+
+            new Image(data: [pixels], bitDepth: BitDepth.Int16, maxValue: 4095f, minValue: 0f, pedestal: 0f, imageMeta: Meta(type, i, exposure, temperature, 121, filter, days))
+                .WriteToFitsFile(Path.Combine(dir, $"{type}_{temperature}_{i:00}.fits"));
+        }
+    }
+
+    // What the stack took for each group, as its log names it: the dark, the flat, the bias standing in, and the flat's pedestal.
+    private static Dictionary<string, (string Dark, string Flat, string Bias)> StackPicks(string[] messages)
+    {
+        var picks = new Dictionary<string, (string Dark, string Flat, string Bias)>(StringComparer.Ordinal);
+        string? group = null;
+        foreach (var message in messages)
+        {
+            if (Regex.Match(message, @"^=== Light group: (\S+) \(") is { Success: true } heading)
+            {
+                group = heading.Groups[1].Value;
+                picks[group] = ("NONE", "NONE", "-");
+            }
+            else if (group is not null && Regex.Match(message, @"^\s+(dark|flat|bias) master: (\S+)") is { Success: true } line)
+            {
+                var (dark, flat, bias) = picks[group];
+                picks[group] = line.Groups[1].Value switch
+                {
+                    "dark" => (line.Groups[2].Value, flat, bias),
+                    "flat" => (dark, line.Groups[2].Value, bias),
+                    _ => (dark, flat, line.Groups[2].Value),
+                };
+            }
+        }
+
+        return picks;
+    }
+
+    // Each flat master's pedestal as the stack's log names it: the pedestal line is said while the flat is built, before the line that names its file.
+    private static Dictionary<string, string> StackPedestals(string[] messages)
+    {
+        var pedestals = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? pending = null;
+        foreach (var message in messages)
+        {
+            if (Regex.Match(message, @"^\s+flat pedestal: (\S+)") is { Success: true } pedestal)
+            {
+                pending = pedestal.Groups[1].Value;
+            }
+            else if (pending is not null && Regex.Match(message, @"^\s+built (master_\S+\.fits)") is { Success: true } built)
+            {
+                pedestals[built.Groups[1].Value] = pending;
+                pending = null;
+            }
+        }
+
+        return pedestals;
+    }
+
+    private static string SlugOrNone(CalibrationPick pick) => pick.IsChosen ? pick.MasterSlug : "NONE";
+
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(Captures))]
+    public async Task TheInspectionNamesTheMastersTheStackTakes(string capture)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        Directory.Delete(workspace.LightsDir);
+        WriteCapture(workspace.RootDir, capture);
+        var options = new StackingOptions(workspace.RootDir, workspace.OutputDir);
+        var log = new RecordingLogger();
+
+        await foreach (var _ in new StackingPipeline(options, log, catalogDb: null).RunAsync(ct))
+        {
+        }
+
+        var stack = StackPicks(log.Messages);
+        var scan = await StackingPipeline.ScanFramesAsync(workspace.RootDir, workspace.OutputDir, false, false, [], ct);
+        var inspection = CalibrationInspector.Inspect(scan.Frames, options);
+        foreach (var line in inspection.Describe())
+        {
+            output.WriteLine(line);
+        }
+
+        inspection.Groups.Select(static group => group.Slug).Order().ShouldBe(stack.Keys.Order(), "the inspection's groups are the groups the stack stacked");
+        foreach (var group in inspection.Groups)
+        {
+            var (dark, flat, bias) = stack[group.Slug];
+            SlugOrNone(group.Of(CalibrationRole.Dark)).ShouldBe(dark, $"{capture}: the dark of {group.Slug}");
+            SlugOrNone(group.Of(CalibrationRole.Flat)).ShouldBe(flat, $"{capture}: the flat of {group.Slug}");
+            var biasPick = group.Of(CalibrationRole.Bias);
+            (biasPick.State == CalibrationState.NotNeeded ? "-" : SlugOrNone(biasPick)).ShouldBe(bias, $"{capture}: the bias of {group.Slug}");
+            if (group.Of(CalibrationRole.Flat) is { IsChosen: true } chosenFlat)
+            {
+                var pedestals = StackPedestals(log.Messages);
+                var flatFile = pedestals.Keys.Single(file => file.StartsWith("master_" + chosenFlat.MasterSlug, StringComparison.Ordinal));
+                SlugOrNone(group.Of(CalibrationRole.FlatPedestal)).ShouldBe(pedestals[flatFile], $"{capture}: the flat pedestal of {group.Slug}");
+            }
+        }
+
+        // The masters the stack just built are in its masters folder, under the names the inspection asks for.
+        var built = CalibrationInspector.Inspect(scan.Frames, options, Path.Combine(workspace.OutputDir, "masters"));
+        built.Groups.SelectMany(static group => group.Picks).Where(static pick => pick.MasterSlug.Length > 0)
+            .ShouldAllBe(static pick => pick.State == CalibrationState.Cached, "every master the stack built is said to be in the masters folder");
+        CalibrationInspector.Inspect(scan.Frames, options, _folders.Create("empty-").FullName).Groups.SelectMany(static group => group.Picks)
+            .ShouldAllBe(static pick => pick.State != CalibrationState.Cached, "a folder without them says each is built when the stack runs");
     }
 }
