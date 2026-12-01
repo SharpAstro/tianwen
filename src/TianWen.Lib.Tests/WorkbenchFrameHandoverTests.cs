@@ -153,8 +153,10 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
     [Fact(Timeout = 120_000)]
     public async Task ATailThatThrowsNeitherEndsTheFrameNorHoldsBackTheTailsBehindIt()
     {
+        var ct = TestContext.Current.CancellationToken;
         var (catalog, runner) = WithBoom();
-        await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
+        // Settled: the Home screen's load queues a tail of its own, which could land after the frame below (#2619).
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, runner, catalog, ct);
         var ranAfter = false;
         e2e.State.TailsForFrame.Enqueue(static () => throw new InvalidOperationException("a bad tail"));
         e2e.State.TailsForFrame.Enqueue(() => ranAfter = true);
@@ -234,7 +236,8 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
     }
 
     // Waits, running no frame, until the failed read has queued its refusal for the frame. The tracker is not drained for this:
-    // a drain cancels a keyed read that is still going, which would end it with no failure to hand over.
+    // a drain cancels a keyed read that is still going, which would end it with no failure to hand over. Its callers start
+    // settled (WorkbenchE2E.StartSettledAsync), so the tail it sees is the read's and never the Home screen's load's (#2619).
     private static async Task FailureQueuedAsync(WorkbenchE2E e2e, System.Threading.CancellationToken ct)
     {
         while (!e2e.Actions.HasTailForFrame)
@@ -249,7 +252,7 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var (catalog, runner) = WithBoom();
         var folder = await UnreadableProjectAsync();
-        await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, runner, catalog, ct);
 
         e2e.Host.OpenProject(folder);
         e2e.Frame();
@@ -270,7 +273,7 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
         var (catalog, runner) = WithBoom();
         var bad = await UnreadableProjectAsync();
         var good = await ThreeStepProjectAsync();
-        await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, runner, catalog, ct);
 
         e2e.Host.OpenProject(bad);
         e2e.Frame();
