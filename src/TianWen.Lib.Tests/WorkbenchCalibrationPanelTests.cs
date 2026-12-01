@@ -73,6 +73,9 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         e2e.Frame();
     }
 
+    // Says what the panel showed when the words are not there, which Shouldly would cut.
+    private static void Has(string text, string words) => text.Contains(words, StringComparison.Ordinal).ShouldBeTrue($"'{words}' not in the panel's words: {text}");
+
     private static string Joined(WorkbenchE2E e2e) => string.Join(' ', e2e.Texts().Select(static t => t.Text));
 
     [Theory(Timeout = 120_000)]
@@ -87,7 +90,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
         var text = Joined(e2e);
         text.ShouldContain("Calibration:");
-        text.ShouldContain("takes dark, flat");
+        Has(text, "takes dark, flat, flat offset");
         text.ShouldContain("Dark:");
         text.ShouldContain("gain 100 as the lights");
         // The bias is there, so the flat's offset comes from it, and the dark is the lights' exposure so no dark bias is wanted.
@@ -105,11 +108,11 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
         await ShowAsync(e2e, "Darks", ct);
         var darks = Joined(e2e);
-        darks.ShouldContain("Taken as the dark by");
+        Has(darks, "Taken as the dark by");
         darks.ShouldContain("3 of 3 files here");
 
         await ShowAsync(e2e, "Bias", ct);
-        Joined(e2e).ShouldContain("Taken as the flat offset by");
+        Has(Joined(e2e), "Taken as the flat offset by");
     }
 
     [Fact(Timeout = 120_000)]
@@ -129,7 +132,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
         await ShowAsync(e2e, "Darks", ct);
 
-        Joined(e2e).ShouldContain("Taken by no lights group");
+        Has(Joined(e2e), "Taken by no lights group");
         e2e.State.Calibration.ShouldNotBeNull().Groups.ShouldHaveSingleItem().Of(CalibrationRole.Dark).IsMissing.ShouldBeTrue();
     }
 
@@ -228,10 +231,10 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             Keep(e2e, $"workbench-calibration-lights-{width}x{height}-dpi{dpi:0.0}-{theme}");
             AssertNothingCutSilently(e2e);
             var lights = Joined(e2e);
-            lights.ShouldContain("no flat");
-            lights.ShouldContain("goes on unscaled");
-            lights.ShouldContain("To fix:");
-            lights.ShouldContain("lights already calibrated (BDF)");
+            Has(lights, "no flat");
+            Has(lights, "goes on unscaled");
+            Has(lights, "To fix:");
+            Has(lights, "lights already calibrated (BDF)");
 
             await ShowAsync(e2e, "Darks", ct);
             Keep(e2e, $"workbench-calibration-darks-{width}x{height}-dpi{dpi:0.0}-{theme}");

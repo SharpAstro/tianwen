@@ -155,7 +155,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             {
                 RenderLayout(Layout.Builder.VStack(
                         Layout.Builder.Text("Click a file in the list to see it here.", BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
-                            .WStar().HStar())
+                            .WStar().HStar().WithTooltip("Click a file in the list to see it here."))
                     .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Log)
