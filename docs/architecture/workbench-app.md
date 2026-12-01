@@ -447,7 +447,9 @@ state none), the grade, the gate's reasons, the person's hand state and what bec
   `StackCalibration.MinSubGroupFrames`, 4) reads "left out: a group needs 4 or more lights" (`InspectedOutcome.GroupTooSmall`), graded or
   not, sets no line and is not offered Restore: `InspectAsync` asks the stack's own plan (`StackCalibration.PlanLightGroups` over the
   header scan), the one Calibrate's inspection reads for its "left out of the stack" line, which says it in the same words
-  (`InspectedLight.GroupTooSmallWords`). Inspect never says "stacked" of a light Calibrate says is left out.
+  (`InspectedLight.GroupTooSmallWords`). Inspect never says "stacked" of a light Calibrate says is left out. A light of a group the stack's
+  group include or exclude filter drops reads "left out: the group is left out by the stack's group filter"
+  (`InspectedOutcome.GroupFilteredOut`, `InspectedLight.GroupFilteredOutWords`), is not offered Restore, and Calibrate's inspection says it in the same words.
 - **After a stack** the rows are what the stack recorded: `StackManifest` carries each frame's `Metrics`, `Guiding`, `RejectReasons`,
   `Background` and the run's `GateLimits`, all optional (a manifest written before still reads, each absent). Nothing is measured again.
   `Background` is recorded only by a run that judged cloud (`rejectCloud`), which reads the sky anyway; after any other stack the Sky
@@ -526,7 +528,7 @@ when the stack runs, already in the masters folder, already applied (the lights'
   folder and every master reads "built when the stack runs".
 - **A missing master says what is missing and what fixes it** (shoot darks at the lights' exposure, gain and temperature; flats for the
   lights' filter on this optical train; a bias or darks at the flat's exposure; darks or a bias when neither takes the offset out). A set of
-  one frame builds no master, so it is taken by none. Groups too small to stack are said once each (`CalibrationInspection.LeftOut`).
+  one frame builds no master, so it is taken by none. Groups too small to stack, and groups the stack's group filter drops, are said once each (`CalibrationInspection.LeftOut`).
 - **Kinds are the stack's scan's**, the person's reassignments laid over, with the stack step's grouping settings
   (`StackOperation.OptionsOf`).
 - **In the window**: the Lights panel carries a Calibration line per lights group (`WorkbenchScreen.Calibration.cs`), folded to one line

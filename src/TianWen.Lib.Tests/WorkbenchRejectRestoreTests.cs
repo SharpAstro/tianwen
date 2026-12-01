@@ -208,6 +208,50 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         (await CalibrationInspector.InspectAsync(workdir, null, ct)).Inspection.ShouldNotBeNull().LeftOut.ShouldBeEmpty();
     }
 
+    // Two targets of four lights each are two groups the stack stacks; a group exclude drops one. Inspect reads its lights left out by the filter
+    // (never "stacked", never "too small"), Calibrate's inspection says the same of the group in one line, and the other group is untouched.
+    // With a temperature tolerance above 0 the dropped group is still one line, as the stack's plan keys it.
+    [Theory(Timeout = 120_000)]
+    [InlineData(0.0)]
+    [InlineData(2.0)]
+    public async Task InspectReadsTheLightsOfAGroupTheGroupFilterDropsAsLeftOutForItAsCalibrateSays(double temperatureTolerance)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
+        for (var i = 1; i <= 4; i++)
+        {
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"m31_{i:0000}.fits", FrameType.Light, 60, "M31");
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"m42_{i:0000}.fits", FrameType.Light, 60, "M42");
+        }
+
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        var changed = await WorkbenchWorkflows.ChangeProjectAsync(workdir, current =>
+        {
+            var image = current.Images.Single();
+            var (refusal, withSettings) = WorkbenchWorkflows.WithSettings(Catalog(), image.Edits.Single(),
+                [("groupExclude", System.Text.Json.Nodes.JsonValue.Create("M42")), ("groupTemperatureTolerance", System.Text.Json.Nodes.JsonValue.Create(temperatureTolerance))]);
+            return withSettings is null ? (refusal, null) : (null, current with { Images = [image with { Edits = [withSettings] }] });
+        }, ct);
+        changed.Refusal.ShouldBeNull();
+
+        var grading = await CaptureDetection.GradeWithReadingsAsync(await CaptureDetection.DetectAsync(capture, cancellationToken: ct), cancellationToken: ct);
+        var inspected = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: false, grading.Readings, cancellationToken: ct);
+
+        var rows = inspected.Groups.SelectMany(static group => group.Rows).ToList();
+        rows.Count.ShouldBe(8);
+        var dropped = rows.Where(static row => row.Outcome == InspectedOutcome.GroupFilteredOut).ToList();
+        dropped.Count.ShouldBe(4);
+        dropped.ShouldAllBe(static row => row.Place.StartsWith("m42_", StringComparison.Ordinal) && !row.CanRestore);
+        dropped[0].OutcomeWords.ShouldBe("left out: " + InspectedLight.GroupFilteredOutWords);
+        rows.Where(static row => row.Place.StartsWith("m31_", StringComparison.Ordinal))
+            .ShouldAllBe(static row => row.Outcome != InspectedOutcome.GroupFilteredOut && row.Outcome != InspectedOutcome.GroupTooSmall);
+
+        var calibration = (await CalibrationInspector.InspectAsync(workdir, null, ct)).Inspection.ShouldNotBeNull();
+        calibration.Groups.ShouldHaveSingleItem();
+        calibration.LeftOut.ShouldHaveSingleItem().ShouldContain("4 light(s), left out of the stack: " + InspectedLight.GroupFilteredOutWords);
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task AFileThatIsNoFileOfTheCaptureOrIsInTheWorkdirOrHasNoProjectIsRefusedInWords()
     {

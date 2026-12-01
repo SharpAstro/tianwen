@@ -121,7 +121,7 @@ button{font:inherit}
     </div>
 
     <!-- A frame group's files, when a group is selected -->
-    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. -->
+    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. A light of a group the stack's group filter drops reads "left out: the group is left out by the stack's group filter" in the same way. -->
     <sc-if value="{{isInspect}}" hint-placeholder-val="{{ false }}">
     <div style="background: #14181e; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
       <div style="padding: 12px 16px; border-bottom: 1px solid #2a3039">
