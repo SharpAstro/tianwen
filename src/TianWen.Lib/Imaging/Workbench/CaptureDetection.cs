@@ -310,9 +310,7 @@ public static class CaptureDetection
             var first = setFrames[0].Meta;
             var nights = members.Select(static member => member.Night).Where(static night => night is not null).Distinct().Count();
             var isComet = IsCometObject(first.ObjectName);
-            groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", Join(
-                isComet ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
-                nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty), members,
+            groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", LightsDetail(first, nights), members,
                 Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug(), first.ObjectName.Trim(), nights, isComet));
         }
 
@@ -380,6 +378,14 @@ public static class CaptureDetection
     /// <summary>The night a frame belongs to: <see cref="LightGrading.NightOf"/>, the one rule (the site's mean solar time, the timestamp's offset where the site is unknown); none for a frame that says no sensible time.</summary>
     internal static DateOnly? NightOf(in ImageMeta meta)
         => meta.ExposureStartTime.Year < 1990 ? null : LightGrading.NightOf(meta);
+
+    /// <summary>What sets a lights group apart, in words: <c>10P/Tempel 2, a comet · 60 s · IDAS LPS-D3 · gain 1600 · 2 nights</c>. The one wording, so the calibration inspection names a group as the file list does.</summary>
+    internal static string LightsDetail(in ImageMeta first, int nights) => Join(
+        IsCometObject(first.ObjectName) ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
+        nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty);
+
+    /// <summary>The key the lights of one group share (target, set, camera): the one grouping, used by the detection and the calibration inspection.</summary>
+    internal static string LightGroupKeyOf(FrameInfo frame) => LightGroupKey(frame);
 
     private static string NameOf(FrameType kind) => kind == FrameType.None ? "none" : kind.ToString();
 

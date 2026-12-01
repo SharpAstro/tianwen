@@ -699,8 +699,8 @@ public static class CalibrationResolver
     /// silently calibrates 60s lights with a 9x-too-short frame. The stack pipeline sidesteps this by
     /// weighting exposure over gain in its matcher; the gate makes it explicit (and, with
     /// RequireDarkCalibration, a session whose only "dark" is a dark-flat is correctly skipped).</summary>
-    private const double ExposureCompatibleLow = 0.5;
-    private const double ExposureCompatibleHigh = 2.0;
+    internal const double ExposureCompatibleLow = 0.5;
+    internal const double ExposureCompatibleHigh = 2.0;
 
     /// <summary>Best dark for a light: EXPOSURE-compatible first (see <see cref="ExposureCompatibleLow"/>
     ///; excludes dark-flats), same CAMERA (a dark is the body's own fixed pattern -- amp glow,

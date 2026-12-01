@@ -61,7 +61,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         "Run a project's edit lists without a window: a folder holding project.json (the original files and the edits made to each) "
         + "beside the step store. A step whose result is in the store is not run again.")
     {
-        Subcommands = { BuildStatusCommand(), BuildRunCommand(), BuildOperationsCommand(), BuildChainCommand(), BuildNewCommand(), BuildDetectedCommand(), BuildReassignCommand(), BuildInspectCommand(), BuildRejectCommand(restore: false), BuildRejectCommand(restore: true), BuildWorkflowsCommand(), BuildApplyCommand(), BuildProcessCommand(), BuildStepCommand() },
+        Subcommands = { BuildStatusCommand(), BuildRunCommand(), BuildOperationsCommand(), BuildChainCommand(), BuildNewCommand(), BuildDetectedCommand(), BuildReassignCommand(), BuildInspectCommand(), BuildCalibrationCommand(), BuildRejectCommand(restore: false), BuildRejectCommand(restore: true), BuildWorkflowsCommand(), BuildApplyCommand(), BuildProcessCommand(), BuildStepCommand() },
     };
 
     // The worker's verb: one step from a request file, its lines on stdout as NDJSON. Hidden, since a person has no use for it:
@@ -315,6 +315,36 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 {
                     consoleHost.WriteScrollable(line.StartsWith("  ", StringComparison.Ordinal) ? line : $"[workbench] {line}");
                 }
+            }
+
+            return 0;
+        });
+        return cmd;
+    }
+
+    private Command BuildCalibrationCommand()
+    {
+        var projectArg = ProjectArgument();
+        var groupArg = new Argument<string?>("group") { Description = "Only the lights group whose name holds this; every lights group if left out.", Arity = ArgumentArity.ZeroOrOne };
+        var cmd = new Command("calibration",
+            "Which calibration masters each lights group takes and why: the dark, the flat, the flat's own offset (a bias or dark flat) and the bias that scales a dark of another exposure, "
+            + "each with the reasons in words (temperature, gain, exposure, filter, days from the lights), whether it is built when the stack runs or already in the project's masters folder, "
+            + "and what the group goes without with what fixes it. A light whose CALSTAT says a correction was already applied takes none. The choice is the resolver's own; nothing is built or written.")
+        {
+            Arguments = { projectArg, groupArg },
+        };
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var done = await CalibrationInspector.InspectAsync(parseResult.Required(projectArg), parseResult.GetValue(groupArg), ct);
+            if (done.Refusal is { } refusal || done.Inspection is null)
+            {
+                consoleHost.WriteError($"[workbench] {done.Refusal}");
+                return 1;
+            }
+
+            foreach (var line in done.Inspection.Describe())
+            {
+                consoleHost.WriteScrollable(line.StartsWith("  ", StringComparison.Ordinal) ? line : $"[workbench] {line}");
             }
 
             return 0;
