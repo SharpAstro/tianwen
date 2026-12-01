@@ -51,7 +51,8 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         if (state.Inspecting && inspection.IsEmpty)
         {
-            top.Add(Words("Reading the lights: each is graded once, a second or so a frame.", palette.DimText, FlowRoom.Panel, small));
+            // The ask walks the lights' headers and the project, never a pixel: the numbers before a stack are the grading run's.
+            top.Add(Words("Reading the lights' headers.", palette.DimText, FlowRoom.Panel, small));
         }
         else if (inspection.Length > 0)
         {
@@ -59,6 +60,14 @@ public sealed partial class WorkbenchScreen<TSurface>
                 : inspection.Any(static each => each.Basis == InspectionBasis.AfterStacking) ? "Before stacking from the grading, after it from what the stack recorded."
                 : "Before stacking, from the grading.";
             top.Add(Words(basis, palette.DimText, FlowRoom.Panel, small));
+        }
+
+        // Before a stack the numbers are the window's one grading run's readings, which come when it ends: while it goes, the panel says how
+        // far it is (a light it has not reached reads "grading…"), and the line goes with the run. A group the stack answered for waits on nothing.
+        if (WorkbenchInspectTable.GradingLine(state.Grading) is { } gradingLine
+            && (inspection.IsEmpty || inspection.Any(static each => each.Basis == InspectionBasis.BeforeStacking)))
+        {
+            top.Add(Words(gradingLine, palette.DimText, FlowRoom.Panel, small));
         }
 
         if (state.InspectRefusal is { } refusal)
@@ -203,11 +212,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         // A light in the stack is the default and reads in body text (the Success green fell under 4.5 to 1 on the Light panel's fill); what goes wrong
         // wears the warning colour. The words say which either way, so colour never carries it alone.
         var outcomeInk = row.Outcome == InspectedOutcome.Unmeasured ? palette.DimText : left ? palette.Warn : palette.BodyText;
-        var why = WorkbenchInspectTable.WhyWords(row);
+        // A light the running grading has not reached says so, never "not measured": its numbers come when the run ends.
+        var gradingUnderWay = group.Basis == InspectionBasis.BeforeStacking && WorkbenchInspectTable.GradingUnderWay(state.Grading);
+        var why = WorkbenchInspectTable.OutcomeHover(row, gradingUnderWay);
         // The marker of the light on the canvas has a place of its own in every row, so the name is the whole shown text and its hover says the whole place.
         var marker = Layout.Builder.Text(current ? "▶" : string.Empty, BaseFontSize * 0.85f, palette.BodyText, TextAlign.Near).WFixed(InspectMarkerWidth);
         var name = Layout.Builder.Text(shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(row.Place);
-        var outcome = Layout.Builder.Text(WorkbenchInspectTable.OutcomeWords(row), BaseFontSize * 0.85f, outcomeInk, TextAlign.Far, trim: TextTrim.End).WAuto().WithTooltip(why);
+        var outcome = Layout.Builder.Text(WorkbenchInspectTable.OutcomeCell(row, gradingUnderWay), BaseFontSize * 0.85f, outcomeInk, TextAlign.Far, trim: TextTrim.End).WAuto().WithTooltip(why);
         var cells = InspectColumns.Select(each =>
         {
             var past = WorkbenchInspectTable.PastTheLine(row, each.Column);

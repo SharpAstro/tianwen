@@ -454,7 +454,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         // The grade is this panel's: lights are graded in the background, and the line says how far that is.
         if (group.Name == "Lights" && state.Grading is { Total: > 0 } grading && grading.Done < grading.Total)
         {
-            rows.Add(Words($"Grading in the background: {grading.Done} of {grading.Total} lights", palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));
+            rows.Add(Words(WorkbenchInspectTable.GradingProgress(grading), palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));
         }
 
         // Which lights groups take these calibration frames and why (Calibrate's inspection).
@@ -484,7 +484,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             // The grade is a short word on the file's row, dim when the file was not graded, as the Import table has it.
             var graded = file.Grade is { } g && (g.Causes != GradeCause.None || g.Share > 0f);
             var gradingNow = group.Name == "Lights" && state.Grading is { Total: > 0 } run && run.Done < run.Total;
-            var gradeWord = file.Grade is { } given ? GradeWords(given) : gradingNow ? "grading…" : "not graded";
+            var gradeWord = file.Grade is { } given ? GradeWords(given) : gradingNow ? WorkbenchInspectTable.GradingWord : "not graded";
             var gradeInk = file.Grade is { Causes: GradeCause.None, Share: > 0f } ? palette.Success
                 : graded ? palette.Warn : palette.DimText;
             // The name without what every file of the group starts with; the whole path is on hover.

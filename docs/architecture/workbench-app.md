@@ -443,7 +443,11 @@ state none), the grade, the gate's reasons, the person's hand state and what bec
   readings from one run) and hands the readings to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no
   pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). The lines are drawn by `FrameQualityFilter.Filter`, the
   stack's own routine, over the graded lights not left out by hand. A light not graded reads unmeasured, never good; a light the grading
-  found no stars on is left out by registration, where no keep reaches.
+  found no stars on is left out by registration, where no keep reaches. A light of a group the stack does not stack (under
+  `StackCalibration.MinSubGroupFrames`, 4) reads "left out: a group needs 4 or more lights" (`InspectedOutcome.GroupTooSmall`), graded or
+  not, sets no line and is not offered Restore: `InspectAsync` asks the stack's own plan (`StackCalibration.PlanLightGroups` over the
+  header scan), the one Calibrate's inspection reads for its "left out of the stack" line, which says it in the same words
+  (`InspectedLight.GroupTooSmallWords`). Inspect never says "stacked" of a light Calibrate says is left out.
 - **After a stack** the rows are what the stack recorded: `StackManifest` carries each frame's `Metrics`, `Guiding`, `RejectReasons`,
   `Background` and the run's `GateLimits`, all optional (a manifest written before still reads, each absent). Nothing is measured again.
   `Background` is recorded only by a run that judged cloud (`rejectCloud`), which reads the sky anyway; after any other stack the Sky
@@ -460,7 +464,9 @@ state none), the grade, the gate's reasons, the person's hand state and what bec
 - **Which stack edit** is one rule, `ProjectStackEdits`: the capture is the one the first switched-on stack (or comet stack) edit stacks;
   Inspect and Calibrate read that edit's settings, and a hand edit is written into every stack edit of that capture, on or off.
 - **The reference** is never a light left out by hand when the score picks it; one pinned by the manifest or `referenceFrame` stays
-  (the canvas is theirs to name) and the log says it is left out.
+  (the canvas is theirs to name) and the log says it is left out. A group whose every light is left out by hand is skipped: "no reference
+  frame could be picked". Tests: `WorkbenchRejectRestoreTests` (the reference, and one press on two lights over an enabled and a
+  disabled stack edit, where a refused second file writes nothing).
 - A workflow switch does not yet carry the hand lists over as it does the reassignments.
 
 ### The Inspect panel (#1644)
@@ -477,7 +483,13 @@ it, the words for outcome and why); the screen only draws them and the actions (
 - **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
   value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`).
 - **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
-  generation counter, and a refusal is said in the panel.
+  generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
+  for that instant); it grades nothing.
+- **While the grading runs.** Before a stack the numbers are the window's one grading run's readings, which come when it ends
+  (`WorkbenchState.LightReadings`; its end asks again). Until then the panel says "Grading in the background: N of M lights. The numbers
+  come when the grading ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
+  has not reached reads "grading…" where its outcome stands (`OutcomeCell`, hover `OutcomeHover`), never "not measured". The line goes
+  with the run; a group the stack already answered for waits on nothing and shows none of it.
 - **Blink.** Previous and Next (Left and Right, `.WithShortcut`) step through the shown order, wrapping, and show the light on the canvas
   through `ShowFrameFile` (the capture's own file, never written). Play steps every `BlinkInterval` (700 ms) on `ITimeProvider.SleepAsync`
   under a linked token: Stop, choosing another group or step (`EndInspect`), the app ending or `BlinkMostTime` (10 min,
@@ -489,7 +501,8 @@ it, the words for outcome and why); the screen only draws them and the actions (
 - Tests: `WorkbenchInspectPanelTests` (the headless host on the fake clock at DPI 1 and 1.5; captures at 1280x800 and 2000x1100 at DPI 1
   and 1280x800 at DPI 1.5 in Light, Dark and Night with 135 lights and long names, asserting nothing is cut without its whole text on
   hover and that every text of the panel, the header, the warned cells, the outcome words, the dim cells, the selected rows and a hovered
-  row, meets contrast against the pixel it is drawn on: 4.5 to 1, Night 3 to 1). Mockup: `Main.dc.html`, changed first.
+  row, meets contrast against the pixel it is drawn on: 4.5 to 1, Night 3 to 1; and the loading state: mid-run with no readings the
+  progress line and "grading…" on every row, at the run's end neither). Mockup: `Main.dc.html`, changed first.
 
 ## Calibration: what the lights take, and why (#1644)
 

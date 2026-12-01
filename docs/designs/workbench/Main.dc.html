@@ -121,13 +121,17 @@ button{font:inherit}
     </div>
 
     <!-- A frame group's files, when a group is selected -->
-    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". -->
+    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. -->
     <sc-if value="{{isInspect}}" hint-placeholder-val="{{ false }}">
     <div style="background: #14181e; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
       <div style="padding: 12px 16px; border-bottom: 1px solid #2a3039">
         <div style="font-size: 16px; font-weight: 600">Inspect: Lights</div>
         <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
         <div class="dim" style="margin-top: 4px; font-size: 11px">Before stacking, from the grading. {{inspect.gate}}</div>
+        <!-- LOADING: the window grades the lights once, in the background, and Inspect draws from that run's readings (it never grades for itself). While the run goes, the line says how far it is and that the numbers come when it ends, and a light not graded yet reads "grading…" where its outcome stands, never "not measured". The line goes when the run ends. -->
+        <sc-if value="{{inspect.grading}}" hint-placeholder-val="{{ false }}">
+        <div class="dim" style="margin-top: 4px; font-size: 11px">Grading in the background: 42 of 135 lights. The numbers come when the grading ends.</div>
+        </sc-if>
       </div>
       <!-- CALIBRATION (#1644): what the lights take for calibration and why, as the STACK takes it (never the dataset bake's choice): a dark is never scaled, a bias stands in only where no dark fits, a flat of another filter is taken with a fix. A row is the role, the master and its state; its reasons are dim words under it; a correction the lights go without, or one that is not their own, is said in the warning colour with what fixes it. A step builds its masters again each run, so none reads as already built. -->
       <div style="padding: 8px 16px; border-bottom: 1px solid #2a3039; display: flex; flex-direction: column; gap: 6px">
@@ -389,6 +393,7 @@ class Component extends DCLogic {
     const usedBy = { title: usedByText[this.state.grp][0], words: usedByText[this.state.grp][1] };
     const inspect = {
       gate: 'Gate: HFD over 3.10 px, ellipticity over 0.280, under 40 stars, guide peak over 1.40 arcsec.',
+      grading: false,
       rows: inspectRows.map((r, i) => {
         const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
         const mk = (b) => b ? ' ▲' : '';

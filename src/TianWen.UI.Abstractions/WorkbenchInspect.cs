@@ -133,6 +133,37 @@ public static class WorkbenchInspectTable
     /// <summary>What becomes of the light, in words that say who decided: the Lib's (<see cref="InspectedLight.OutcomeWords"/>), one wording for the verb and the panel.</summary>
     public static string OutcomeWords(InspectedLight row) => row.OutcomeWords;
 
+    /// <summary>What a light not graded yet reads where its outcome stands while the window's grading still runs (the frames panel's grade cell says the same).</summary>
+    public const string GradingWord = "grading…";
+
+    /// <summary>
+    /// The outcome cell of <paramref name="row"/>: the Lib's words, except that a light not measured reads <see cref="GradingWord"/> while
+    /// <paramref name="gradingUnderWay"/> (the window's one grading run, whose readings Inspect draws from, has not reached its end), since its
+    /// numbers come when that run ends and "not measured" would say they never will.
+    /// </summary>
+    public static string OutcomeCell(InspectedLight row, bool gradingUnderWay)
+        => WaitsOnGrading(row, gradingUnderWay) ? GradingWord : OutcomeWords(row);
+
+    /// <summary>The hover of <paramref name="row"/>'s outcome cell: <see cref="WhyWords"/>, or, for a light the running grading has not reached, that its numbers come when it ends.</summary>
+    public static string OutcomeHover(InspectedLight row, bool gradingUnderWay)
+        => WaitsOnGrading(row, gradingUnderWay) ? "Not graded yet: its numbers come when the grading in the background ends" : WhyWords(row);
+
+    private static bool WaitsOnGrading(InspectedLight row, bool gradingUnderWay) => gradingUnderWay && row.Outcome == InspectedOutcome.Unmeasured;
+
+    /// <summary>True while the window's grading run has started and not reached its total (<see cref="WorkbenchState.Grading"/>).</summary>
+    public static bool GradingUnderWay((int Done, int Total) grading) => grading is { Total: > 0 } && grading.Done < grading.Total;
+
+    /// <summary>
+    /// The line Inspect shows while the window's grading runs, or null once it has ended or none was started: how far it is, and that the
+    /// numbers come when it ends, since Inspect draws from that run's readings and never grades for itself.
+    /// </summary>
+    public static string? GradingLine((int Done, int Total) grading)
+        => GradingUnderWay(grading) ? $"{GradingProgress(grading)}. The numbers come when the grading ends." : null;
+
+    /// <summary>How far the window's grading run is, in the words the frames panel and Inspect both use.</summary>
+    public static string GradingProgress((int Done, int Total) grading)
+        => $"Grading in the background: {grading.Done} of {grading.Total} lights";
+
     /// <summary>Why the row left out (or kept) says so, for its hover: the gate's reasons in words.</summary>
     public static string WhyWords(InspectedLight row)
     {

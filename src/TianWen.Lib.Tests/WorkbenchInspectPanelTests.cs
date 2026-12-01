@@ -32,12 +32,12 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
 
     private static WorkbenchRunner Runner() => new(Catalog());
 
-    // Three lights and a dark, made into a project whose capture folder is the one above its workdir.
+    // Four lights (the fewest a stack stacks as a group) and a dark, made into a project whose capture folder is the one above its workdir.
     private async Task<(string Capture, string Workdir)> ProjectAsync()
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
-        for (var i = 1; i <= 3; i++)
+        for (var i = 1; i <= 4; i++)
         {
             WorkbenchSettingsEditTests.WriteFrame(capture, $"light_{i:0000}.fits", FrameType.Light, 60);
         }
@@ -146,6 +146,70 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         names.ShouldBe(["0001.fits", "0003.fits", "0002.fits"]);
     }
 
+    // The panel's words in reading order; a sentence is a flow of words, one leaf each, so they are joined by single spaces.
+    private static string PanelWords(WorkbenchE2E e2e) => System.Text.RegularExpressions.Regex.Replace(e2e.PanelText(), @"\s+", " ");
+
+    // The window grades the lights once, in the background, and Inspect draws from that run's readings, which come when it ends. While it
+    // runs, the panel says how far it is and that the numbers come at its end, and each light it has not reached reads "grading…"; at the
+    // end the line goes and the lights have their numbers. The loading state the UI rules ask to try, through the Lib's own answer, at
+    // every size, DPI and palette, cutting nothing silently, and kept (to PILOT_TEST_CAPTURE when set) to be looked at.
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task WhileTheGradingRunsInspectSaysHowFarAndThatTheNumbersComeWhenItEndsAndTheLineGoesWithIt(uint width, uint height, float dpi, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, workdir) = await ProjectAsync();
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await WhileTheGradingRunsAsync(width, height, dpi, theme, workdir, ct);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    private static async Task WhileTheGradingRunsAsync(uint width, uint height, float dpi, UiThemeState theme, string workdir, CancellationToken ct)
+    {
+        await using var e2e = await OpenLightsAsync(dpi, workdir, ct, width, height);
+        // The window's own grading of the three lights ends first, with the inspection it asks at its end, so nothing of it lands over what
+        // the test sets.
+        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: 4, Done: 4 } && e2e.State.LightReadings.Count == 4 && !e2e.State.Inspecting,
+            "the grading and the inspection asked at its end", ct);
+        var readings = e2e.State.LightReadings;
+
+        // Mid-run: one light of four graded and no readings yet, and the panel asks the Lib as the first look at the Lights does.
+        e2e.State.Grading = (1, 4);
+        e2e.State.LightReadings = readings.Clear();
+        e2e.Actions.RequestInspection();
+        await e2e.PumpUntilAsync(() => !e2e.State.Inspecting, "the inspection with no readings", ct);
+        e2e.State.Inspection.ShouldHaveSingleItem().Rows.ShouldAllBe(static row => row.Outcome == InspectedOutcome.Unmeasured);
+        var words = PanelWords(e2e);
+        words.ShouldContain("Grading in the background: 1 of 4 lights. The numbers come when the grading ends.", Case.Sensitive, $"the panel said: {words}");
+        // Every row in view (at 1280x800 and DPI 1.5 the list scrolls) says so, by its name's row.
+        var rowsShown = e2e.Texts().Count(static t => t.Text.Trim() is "0001.fits" or "0002.fits" or "0003.fits" or "0004.fits");
+        rowsShown.ShouldBeGreaterThan(0, $"the panel said: {words}");
+        e2e.Texts().Count(static t => t.Text.Trim() == WorkbenchInspectTable.GradingWord).ShouldBe(rowsShown, $"each light the run has not reached says so; the panel said: {words}");
+        words.ShouldNotContain("not measured", Case.Sensitive, "a light the run has not reached yet will be measured");
+        words.ShouldNotContain("graded once", Case.Sensitive, "Inspect grades nothing itself");
+        AssertNothingCutSilently(e2e);
+        Keep(e2e, $"workbench-inspect-grading-{width}x{height}-dpi{dpi:0.0}-{theme}");
+
+        // The run's end: its readings, and the ask it makes. The line goes and every light has its numbers.
+        e2e.State.Grading = (4, 4);
+        e2e.State.LightReadings = readings;
+        e2e.Actions.RequestInspection();
+        await e2e.PumpUntilAsync(() => !e2e.State.Inspecting, "the inspection with the readings", ct);
+        e2e.State.Inspection.ShouldHaveSingleItem().Rows.ShouldAllBe(static row => row.Measured);
+        words = PanelWords(e2e);
+        words.ShouldNotContain("Grading in the background", Case.Sensitive, $"the run has ended; the panel said: {words}");
+        words.ShouldNotContain("The numbers come", Case.Sensitive);
+        e2e.Texts().ShouldNotContain(static t => t.Text.Trim() == WorkbenchInspectTable.GradingWord, "every light has its numbers");
+        AssertNothingCutSilently(e2e);
+        Keep(e2e, $"workbench-inspect-graded-{width}x{height}-dpi{dpi:0.0}-{theme}");
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task TheBlinkStepsByKeyAndWrapsAndShowsTheCurrentLightOnTheCanvas()
     {
@@ -153,7 +217,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         var (capture, workdir) = await ProjectAsync();
         await using var e2e = await OpenLightsAsync(1f, workdir, ct);
         var order = e2e.Actions.InspectedInOrder().Select(static row => row.Place).ToArray();
-        order.Length.ShouldBe(3);
+        order.Length.ShouldBe(4);
 
         e2e.Host.HandleKeyDown(new InputEvent.KeyDown(InputKey.Right, InputModifier.None));
         e2e.Frame();
@@ -162,9 +226,9 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         e2e.State.InspectCurrent.ShouldBe(order[1]);
         e2e.Host.HandleKeyDown(new InputEvent.KeyDown(InputKey.Left, InputModifier.None));
         e2e.Host.HandleKeyDown(new InputEvent.KeyDown(InputKey.Left, InputModifier.None));
-        e2e.State.InspectCurrent.ShouldBe(order[2], "back from the first wraps to the last");
-        e2e.State.InspectSelected.ShouldBe([order[2]]);
-        e2e.State.PreviewFrame.ShouldNotBeNull().ShouldEndWith(order[2]);
+        e2e.State.InspectCurrent.ShouldBe(order[^1], "back from the first wraps to the last");
+        e2e.State.InspectSelected.ShouldBe([order[^1]]);
+        e2e.State.PreviewFrame.ShouldNotBeNull().ShouldEndWith(order[^1]);
         Path.GetDirectoryName(e2e.State.PreviewFrame).ShouldBe(capture, "the canvas shows the capture's own file, which is never written");
     }
 
@@ -300,8 +364,10 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         var regions = e2e.Regions();
         foreach (var (full, shown, bounds) in e2e.Host.Screen.CutTexts())
         {
-            var (cx, cy) = (bounds.X + (bounds.Width / 2f), bounds.Y + (bounds.Height / 2f));
-            regions.Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
+            // At the text's middle across, anywhere down it: a row on the list's edge is clipped by the scroll, its hover region with it, so
+            // the part of the text the pointer can reach is what must say the whole text.
+            var cx = bounds.X + (bounds.Width / 2f);
+            regions.Where(r => cx >= r.X && cx <= r.X + r.Width && r.Y < bounds.Y + bounds.Height && r.Y + r.Height > bounds.Y && r.Tooltip is not null)
                 .ShouldContain(r => r.Tooltip!.Contains(full, StringComparison.Ordinal), $"'{full}' is shown as '{shown}' in {bounds} and carries its whole text on hover");
         }
     }
@@ -357,7 +423,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             WorkbenchCaptureTests.Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(floor, $"{when}, {theme}: '{text}' against the fill it is drawn on ({fill})");
             kinds.Add(text.Trim() switch
             {
-                "-" or "unknown" or "not measured" => "dim",
+                "-" or "unknown" or "not measured" or WorkbenchInspectTable.GradingWord => "dim",
                 "HFD" or "FWHM" or "Stars" or "Sky" or "Guiding" or "Grade" or "Outcome" or "File" => "header",
                 var t when t.StartsWith("left out", StringComparison.Ordinal) || t is "stacked" || t.StartsWith("put back", StringComparison.Ordinal) => "outcome",
                 var t when t.Contains('▲') => "warned",
