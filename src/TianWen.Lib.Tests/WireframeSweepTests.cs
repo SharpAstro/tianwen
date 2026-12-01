@@ -218,6 +218,23 @@ public class WireframeSweepTests
             PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "RemoveOta0" }, () => tab.Render(app, content));
             return Task.CompletedTask;
         },
+        // An OTA being edited: Save in Edit's place, the property fields under the header.
+        ["equipment, an OTA being edited"] = (renderer, content, scale) =>
+        {
+            var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var app = LongNamedRig();
+            tab.State.BeginEditingOta(0, app.ActiveProfile!.Data!.OTAs[0]);
+            tab.Render(app, content);
+            return Task.CompletedTask;
+        },
+        // An OTA with a device the node holds connected: Remove stays, dimmed, with its reason.
+        ["equipment, an OTA with a device connected"] = (renderer, content, scale) =>
+        {
+            var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var app = CooledCameraRig(tab);
+            tab.Render(app, content);
+            return Task.CompletedTask;
+        },
         // The Sun's Goto pressed: the question in the Goto row's place.
         ["sky map, the Sun's goto asks"] = SkyMap(
             (tab, _, _) => tab.State.Search.InfoPanel = SkyMapInfoPanelData.FromPosition("Sun", 6.0, 23.0, 45.0, -75.0, Now, default) with { Index = CatalogIndex.Sol },
