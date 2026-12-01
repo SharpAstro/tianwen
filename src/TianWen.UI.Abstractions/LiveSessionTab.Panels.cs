@@ -70,12 +70,16 @@ namespace TianWen.UI.Abstractions
         /// section at this width (an Auto strip), so the height can never disagree with the rows it holds. Left out
         /// when it would eat more than 65% of the height.
         /// </summary>
-        private Layout.Node DockMountSection(Layout.Node columns, Layout.Node mount, RectF32 rect)
+        private Layout.Node DockMountSection(Layout.Node columns, Layout.Node mount, RectF32 rect, bool columnsMustFit = false)
         {
             // The one measure beside the tree: "drop the strip if it would eat the panel" is a decision about whether to
             // build the dock at all, which the engine has no declaration for; the strip's own height is still the engine's.
             var measuredH = MeasureLayout(mount, new Layout.Size<float>(rect.Width, float.MaxValue)).Height;
-            return rect.Height - measuredH > rect.Height * 0.35f
+            // The Preview's columns hold buttons a button tall that must not run into the strip: with no room for both, the
+            // columns win, never a button drawn over the strip.
+            var columnsFit = !columnsMustFit
+                || MeasureLayout(columns, new Layout.Size<float>(rect.Width, float.MaxValue)).Height <= rect.Height - measuredH;
+            return columnsFit && rect.Height - measuredH > rect.Height * 0.35f
                 ? Layout.Builder.Dock(columns, new Layout.DockChild(Layout.DockSide.Bottom, mount, Layout.Sizing.Auto))
                 : columns;
         }

@@ -68,7 +68,7 @@ public class SkyMapModeSwitchTests
         altAz.X.ShouldBeLessThan(equatorial.X);
         altAz.Y.ShouldBeGreaterThan(content.Height * 0.85f, "in the status strip along the bottom");
         altAz.X.ShouldBeLessThan(content.Width * 0.25f, "at its left");
-        altAz.Height.ShouldBe(24f * dpiScale, 1f, "as tall as the strip it sits in");
+        altAz.Height.ShouldBe(MathF.Max(24f, GuiTheme.Metrics.ButtonHeight) * dpiScale, 1f, "as tall as the strip it sits in");
         var firstTimeControl = tab.GetRegisteredRegions()
             .Where(r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("SkyTimeStep:", StringComparison.Ordinal))
             .Min(r => r.X);

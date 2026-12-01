@@ -136,7 +136,7 @@ namespace TianWen.UI.Abstractions
             var columnsRow = Layout.Builder.HStack([.. columns]);
 
             // Mount section pinned to the bottom, its height the engine's measurement of its own rows.
-            var tree = DockMountSection(columnsRow, BuildPreviewMountSection(state), rect);
+            var tree = DockMountSection(columnsRow, BuildPreviewMountSection(state), rect, columnsMustFit: true);
 
             PushClip(rect.X, rect.Y, rect.Width, rect.Height);
             var arranged = ArrangeLayout(tree, rect);
@@ -226,6 +226,7 @@ namespace TianWen.UI.Abstractions
             float fontSize, ITimeProvider timeProvider)
         {
             var rows = new List<Layout.Node>();
+            var buttonRowH = MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight);
             var isCapturing = otaIndex < state.PreviewCapturing.Length && state.PreviewCapturing[otaIndex];
 
             if (isCapturing)
@@ -248,10 +249,9 @@ namespace TianWen.UI.Abstractions
 
                 // A body that sends no picture leaves this bar up for as long as the node's job lasts: a way out that is not
                 // the window's quit.
-                rows.Add(Layout.Builder.Text("Stop", BaseFontSize * 0.85f, BrightText, TextAlign.Center, TextAlign.Center)
-                    .HStar().Bg(GuiTheme.DangerButtonBg).BgHover(GuiTheme.Hover(GuiTheme.DangerButtonBg))
-                    .Clickable(new HitResult.ButtonHit($"PreviewStop{otaIndex}"), _ => PostSignal(new StopPreviewSignal(otaIndex)))
-                    .RowH(BaseRowHeight));
+                rows.Add(Layout.Builder.Button("Stop", Layout.ButtonKind.Destructive,
+                    () => PostSignal(new StopPreviewSignal(otaIndex)), GuiTheme.Theme,
+                    hit: new HitResult.ButtonHit($"PreviewStop{otaIndex}")).RowH(buttonRowH));
                 return Layout.Builder.VStack([.. rows]).WStar();
             }
 
@@ -281,23 +281,18 @@ namespace TianWen.UI.Abstractions
             // [Capture] -- disabled while polar alignment is running so a manual exposure can't interleave
             // with the PolarAlignmentSession's own captures (different frame settings, breaks the solve cadence).
             var polarActive = state.Mode == LiveSessionMode.PolarAlign;
-            var captureBtnColor = polarActive
-                ? GuiTheme.NeutralButtonBg
-                : GuiTheme.GoButtonBg;
-            var captureBtnText = polarActive ? DimText : GuiTheme.GoButtonInk;
-            var captureBtn = Layout.Builder.Text("Capture", BaseFontSize * 0.85f, captureBtnText, TextAlign.Center, TextAlign.Center)
-                .WFixed(72f).HStar().Bg(captureBtnColor)
-                .Clickable(new HitResult.ButtonHit($"PreviewCapture{otaIndex}"), polarActive ? null : _ =>
+            var captureBtn = Layout.Builder.Button("Capture", Layout.ButtonKind.Accent, () =>
                 {
                     var exp = otaIndex < state.PreviewExposureSeconds.Length
                         ? state.PreviewExposureSeconds[otaIndex] : 5.0;
                     PostSignal(new TakePreviewSignal(otaIndex, exp,
                         otaIndex < state.PreviewGain.Length ? state.PreviewGain[otaIndex] : null,
                         otaIndex < state.PreviewBinning.Length ? state.PreviewBinning[otaIndex] : (short)1));
-                });
-            if (!polarActive) captureBtn = captureBtn.BgHover(GuiTheme.Hover(captureBtnColor));
+                }, GuiTheme.Theme,
+                disabledReason: polarActive ? "Polar alignment is taking the exposures" : null,
+                hit: new HitResult.ButtonHit($"PreviewCapture{otaIndex}")).WAuto();
             rows.Add(Layout.Builder.HStack(expCtrl.Stretch(), captureBtn)
-                .WithGap(4f).RowH(BaseRowHeight));
+                .WithGap(4f).RowH(buttonRowH));
 
             // [Live]: a live view of this camera in the pane (#1111), lit while it runs, with the camera's rate beside it.
             // Pressed again it stops; [Capture] ends it and takes the still.
@@ -349,10 +344,10 @@ namespace TianWen.UI.Abstractions
             if (hasImage)
             {
                 rows.Add(Layout.Builder.HStack(
-                        Layout.Builder.Text("Save", BaseFontSize * 0.85f, GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center)
-                            .WStar().HStar().Bg(GuiTheme.GoButtonBg).BgHover(GuiTheme.Hover(GuiTheme.GoButtonBg))
-                            .Clickable(new HitResult.ButtonHit($"PreviewSave{otaIndex}"), _ => PostSignal(new SaveSnapshotSignal(otaIndex))))
-                    .RowH(BaseRowHeight * 0.9f));
+                        Layout.Builder.Button("Save", Layout.ButtonKind.Standard,
+                            () => PostSignal(new SaveSnapshotSignal(otaIndex)), GuiTheme.Theme,
+                            hit: new HitResult.ButtonHit($"PreviewSave{otaIndex}")).WAuto())
+                    .RowH(buttonRowH));
             }
 
             return Layout.Builder.VStack([.. rows]).WStar();
@@ -368,10 +363,7 @@ namespace TianWen.UI.Abstractions
             var live = LiveView;
             var isLive = live?.LiveOta == otaIndex;
             var enabled = live is not null && !polarActive;
-            var bg = isLive ? GuiTheme.PrimaryButtonBg : GuiTheme.NeutralButtonBg;
-            var button = Layout.Builder.Text("Live", BaseFontSize * 0.85f, enabled ? BrightText : DimText, TextAlign.Center, TextAlign.Center)
-                .WFixed(72f).HStar().Bg(bg)
-                .Clickable(new HitResult.ButtonHit($"PreviewLive{otaIndex}"), !enabled ? null : _ =>
+            var button = Layout.Builder.Button("Live", isLive ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () =>
                 {
                     if (isLive)
                     {
@@ -382,11 +374,9 @@ namespace TianWen.UI.Abstractions
                     PostSignal(new StartLiveViewSignal(otaIndex, exp,
                         otaIndex < state.PreviewGain.Length ? state.PreviewGain[otaIndex] : null,
                         otaIndex < state.PreviewBinning.Length ? state.PreviewBinning[otaIndex] : (short)1));
-                });
-            if (enabled)
-            {
-                button = button.BgHover(GuiTheme.Hover(bg));
-            }
+                }, GuiTheme.Theme,
+                disabledReason: live is null ? "No live view on this node" : polarActive ? "Polar alignment is taking the exposures" : null,
+                hit: new HitResult.ButtonHit($"PreviewLive{otaIndex}")).WAuto();
 
             var status = live?.State is not { } s || s.OtaIndex != otaIndex ? ""
                 : isLive ? s.FramesPerSecond is { } fps && s.Width > 0
@@ -394,7 +384,7 @@ namespace TianWen.UI.Abstractions
                     : "Starting…"
                 : s.FailureReason ?? "";
             return Layout.Builder.HStack(button, Layout.Builder.Text(status, BaseFontSize * 0.8f, DimText).WStar().HStar())
-                .WithGap(4f).RowH(BaseRowHeight);
+                .WithGap(4f).RowH(MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight));
         }
 
         /// <summary>

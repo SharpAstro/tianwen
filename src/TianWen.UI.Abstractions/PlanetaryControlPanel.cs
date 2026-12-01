@@ -210,10 +210,7 @@ public sealed class PlanetaryControlPanel
         _scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
 
         // --- Capture section ---
-        var captureFill = capturing ? StopBg : StartBg;
-        var startStop = Layout.Builder.Text(capturing ? "Stop" : "Start", PanelFontSize, GuiTheme.InkOn(captureFill), TextAlign.Center, TextAlign.Center)
-            .Bg(captureFill).BgHover(GuiTheme.Hover(captureFill)).RowH(BaseRowHeight)
-            .Clickable(new HitResult.ButtonHit("PlanetaryCaptureToggle"), _ =>
+        var startStop = Layout.Builder.Button(capturing ? "Stop" : "Start", capturing ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Accent, () =>
             {
                 if (capturing)
                 {
@@ -229,7 +226,7 @@ public sealed class PlanetaryControlPanel
                         BitDepth: _bitDepth,
                         HighSpeed: telemetry.CanFastReadout ? _highSpeed : null));
                 }
-            });
+            }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PlanetaryCaptureToggle")).RowH(ButtonRowH);
 
         var exposureMs = ExposurePresetsMs[_exposureIdx];
 
@@ -309,9 +306,9 @@ public sealed class PlanetaryControlPanel
             rows.Add(Layout.Builder.Text($"Drag the window on the frame: {p.Width}x{p.Height} at ({p.X}, {p.Y})", PanelFontSize * 0.8f,
                 DimText, TextAlign.Near, TextAlign.Center).RowH(BaseRowHeight));
             rows.Add(Layout.Builder.HStack(
-                    PanelButton("Move window", "ReframeCommit", StartBg, () => bus?.Post(new CommitReframeSignal())).WStar().HStar(),
-                    PanelButton("Cancel", "ReframeCancel", StepBtnBg, () => bus?.Post(new CancelReframeSignal())).WStar().HStar())
-                .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+                    PanelButton("Move window", "ReframeCommit", Layout.ButtonKind.Accent, () => bus?.Post(new CommitReframeSignal())).WStar(),
+                    PanelButton("Cancel", "ReframeCancel", Layout.ButtonKind.Standard, () => bus?.Post(new CancelReframeSignal())).WStar())
+                .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
         }
         else
         {
@@ -321,12 +318,12 @@ public sealed class PlanetaryControlPanel
                     RoiPanButton("▶", "RoiPanRight", 1, 0, capture, capturing),
                     RoiPanButton("▲", "RoiPanUp", 0, -1, capture, capturing),
                     RoiPanButton("▼", "RoiPanDown", 0, 1, capture, capturing))
-                .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+                .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
             // The whole sensor while a capture runs, to reframe on (#1033): it replaced "Show ROI on image", whose outline on a
             // stream that IS the window was the whole image and said nothing.
             if (capturing)
             {
-                rows.Add(PanelButton("Full frame", "TakeFullFrame", StepBtnBg, () => bus?.Post(new TakeFullFrameSignal())).RowH(BaseRowHeight));
+                rows.Add(PanelButton("Full frame", "TakeFullFrame", Layout.ButtonKind.Standard, () => bus?.Post(new TakeFullFrameSignal())).RowH(ButtonRowH));
             }
         }
 
@@ -428,7 +425,7 @@ public sealed class PlanetaryControlPanel
                     JogButton("‹", "FocFineIn", -10, bus),
                     JogButton("›", "FocFineOut", 10, bus),
                     JogButton("»", "FocCoarseOut", 100, bus))
-                .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+                .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
             rows.Add(Layout.Builder.Text("fine 10  /  coarse 100", PanelFontSize * 0.8f, DimText, TextAlign.Center, TextAlign.Center)
                 .RowH(BaseRowHeight * 0.7f));
         }
@@ -505,32 +502,32 @@ public sealed class PlanetaryControlPanel
             var light = PlanetaryTurn.LightFor(turn);
             var turnText = double.IsFinite(turn) ? $"{turn:0.0} px" : "turn ?";
             rows.Add(Layout.Builder.HStack(
-                    PanelButton($"{index + 1}. {filter}", $"SeqFilter{index}", StepBtnBg, () => draft.NextFilter(index, slots.Length)).WFixed(64f).HStar(),
+                    PanelButton($"{index + 1}. {filter}", $"SeqFilter{index}", Layout.ButtonKind.Standard, () => draft.NextFilter(index, slots.Length)).WAuto(),
                     Layout.Builder.Text($"{step.ExposureMs:0.##} ms g{step.Gain}", PanelFontSize * 0.8f, DimText, TextAlign.Near, TextAlign.Center).WStar().HStar(),
                     Layout.Builder.Text(turnText, PanelFontSize * 0.8f, LightColour(light), TextAlign.Far, TextAlign.Center).WFixed(52f).HStar(),
-                    PanelButton("Drop", $"SeqDrop{index}", StepBtnBg, () => draft.Remove(index)).WFixed(40f).HStar())
-                .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+                    PanelButton("Drop", $"SeqDrop{index}", Layout.ButtonKind.Standard, () => draft.Remove(index)).WAuto())
+                .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
             rows.Add(Layout.Builder.HStack(
                     Stepper("  Len", step.ByFrames ? $"{step.Frames} fr" : $"{step.Seconds} s", $"SeqLen{index}",
                         () => draft.StepLength(index, -1), () => draft.StepLength(index, 1)).WStar().HStar(),
-                    PanelButton(step.ByFrames ? "frames" : "time", $"SeqUnit{index}", StepBtnBg, () => draft.ToggleLength(index)).WFixed(52f).HStar())
-                .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+                    PanelButton(step.ByFrames ? "frames" : "time", $"SeqUnit{index}", Layout.ButtonKind.Standard, () => draft.ToggleLength(index)).WAuto())
+                .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
         }
 
         rows.Add(Layout.Builder.HStack(
-                PanelButton("Add step", "SeqAdd", StepBtnBg, () => draft.Add(slots.Length, ExposurePresetsMs[_exposureIdx], (short)_gain)).WStar().HStar(),
+                PanelButton("Add step", "SeqAdd", Layout.ButtonKind.Standard, () => draft.Add(slots.Length, ExposurePresetsMs[_exposureIdx], (short)_gain)).WStar(),
                 Stepper("Sets", draft.Sets.ToString(System.Globalization.CultureInfo.InvariantCulture), "SeqSets",
                     () => draft.StepSets(-1), () => draft.StepSets(1), alignedLabel: false).WStar().HStar())
-            .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+            .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
 
         if (running)
         {
-            rows.Add(PanelButton("Stop sequence", "SeqStop", StopBg, () => bus?.Post(new StopPlanetarySequenceSignal())).RowH(BaseRowHeight));
+            rows.Add(PanelButton("Stop sequence", "SeqStop", Layout.ButtonKind.Destructive, () => bus?.Post(new StopPlanetarySequenceSignal())).RowH(ButtonRowH));
         }
         else if (capturing && !draft.Steps.IsEmpty)
         {
-            rows.Add(PanelButton("Start sequence", "SeqStart", StartBg, () => bus?.Post(new StartPlanetarySequenceSignal(draft.ToRequest())))
-                .RowH(BaseRowHeight));
+            rows.Add(PanelButton("Start sequence", "SeqStart", Layout.ButtonKind.Accent, () => bus?.Post(new StartPlanetarySequenceSignal(draft.ToRequest())))
+                .RowH(ButtonRowH));
         }
         if (capture.Sequence is { } shown)
         {
@@ -567,8 +564,8 @@ public sealed class PlanetaryControlPanel
                 Stepper("Exp", $"{exposure:0.#} s", "FindExposure",
                     () => _findExposureIdx = Math.Max(0, _findExposureIdx - 1),
                     () => _findExposureIdx = Math.Min(FindExposurePresetsS.Length - 1, _findExposureIdx + 1)).WStar().HStar(),
-                PanelButton("Find", "FindPlanet", StepBtnBg, () => bus?.Post(new FindPlanetSignal(exposure, planet))).WFixed(52f).HStar())
-            .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f));
+                PanelButton("Find", "FindPlanet", Layout.ButtonKind.Standard, () => bus?.Post(new FindPlanetSignal(exposure, planet))).WAuto())
+            .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
 
         if (capture.Find is not { } found)
         {
@@ -580,13 +577,13 @@ public sealed class PlanetaryControlPanel
         }
         if (found.FocalLengthToOffer is { } offer)
         {
-            rows.Add(PanelButton($"Use {offer} mm in the profile", "FindUseFocalLength", StepBtnBg,
-                () => bus?.Post(new UseMeasuredFocalLengthSignal(PlanetaryOtaIndex, offer))).RowH(BaseRowHeight));
+            rows.Add(PanelButton($"Use {offer} mm in the profile", "FindUseFocalLength", Layout.ButtonKind.Standard,
+                () => bus?.Post(new UseMeasuredFocalLengthSignal(PlanetaryOtaIndex, offer))).RowH(ButtonRowH));
         }
         var target = planet ?? found.Planet;
         rows.Add(found.PlanetInField || target is null
-            ? PanelButton("Sync the mount here", "FindSync", StartBg, () => bus?.Post(new FindPlanetGoSignal(target, SyncOnly: true))).RowH(BaseRowHeight)
-            : PanelButton($"Sync, go to {target}", "FindGo", StartBg, () => bus?.Post(new FindPlanetGoSignal(target, SyncOnly: false))).RowH(BaseRowHeight));
+            ? PanelButton("Sync the mount here", "FindSync", Layout.ButtonKind.Accent, () => bus?.Post(new FindPlanetGoSignal(target, SyncOnly: true))).RowH(ButtonRowH)
+            : PanelButton($"Sync, go to {target}", "FindGo", Layout.ButtonKind.Accent, () => bus?.Post(new FindPlanetGoSignal(target, SyncOnly: false))).RowH(ButtonRowH));
     }
 
     /// <summary>A find's result as the panel's short lines: where it solved, how far the mount was off, where the planet is.</summary>
@@ -639,10 +636,11 @@ public sealed class PlanetaryControlPanel
     };
 
     // A labelled button of the panel's: its fill lit under the pointer, a press runs the action.
-    private static Layout.Node PanelButton(string label, string id, RGBAColor32 fill, Action onClick)
-        => Layout.Builder.Text(label, PanelFontSize, GuiTheme.InkOn(fill), TextAlign.Center, TextAlign.Center)
-            .Bg(fill).BgHover(GuiTheme.Hover(fill))
-            .Clickable(new HitResult.ButtonHit(id), _ => onClick());
+    private static Layout.Node PanelButton(string label, string id, Layout.ButtonKind kind, Action onClick)
+        => Layout.Builder.Button(label, kind, onClick, GuiTheme.Theme, hit: new HitResult.ButtonHit(id));
+
+    /// <summary>A row that holds a button: at least a button tall, so the button is never cropped.</summary>
+    private static float ButtonRowH => MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight);
 
     /// <summary>The widest label a row of the panel carries, which sizes every row's label column alike.</summary>
     internal const string LabelWidthSample = "Deadband";
@@ -672,7 +670,7 @@ public sealed class PlanetaryControlPanel
                 dec,
                 Layout.Builder.Text(value, PanelFontSize, HeaderText, TextAlign.Center, TextAlign.Center).WStar().HStar(),
                 inc)
-            .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f);
+            .RowH(ButtonRowH).WithGap(BaseGap * 0.6f);
     }
 
     // The stream's depth, one segment per depth the camera streams in; a change while capturing restarts its stream in it.
@@ -695,7 +693,7 @@ public sealed class PlanetaryControlPanel
                         capture.SetBitDepth(depth);
                     }
                 }, style, PanelFontSize * 0.9f).Stretch())
-            .RowH(BaseRowHeight).WithGap(BaseGap * 0.6f);
+            .RowH(ButtonRowH).WithGap(BaseGap * 0.6f);
     }
 
     private static Layout.Node JogButton(string glyph, string id, int steps, SignalBus? bus)

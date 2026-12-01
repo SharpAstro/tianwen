@@ -78,7 +78,23 @@ public class PlanetaryRecordControlTests
     private static void Press(Panel panel, SignalBus bus, float scale)
     {
         var region = Toggle(panel).ShouldNotBeNull("the button offers a press");
-        region.Height.ShouldBe(26f * scale, 0.5f, "the button fills its row, the row's design height at the scale painted");
+        region.Height.ShouldBe(MathF.Max(26f, GuiTheme.Metrics.ButtonHeight) * scale, 0.5f,
+            "the button fills its row, at least a button tall, at the scale painted");
+        PressRegion(panel, bus, region);
+    }
+
+    /// <summary>A disabled button still shows (with its reason); a press on it posts nothing.</summary>
+    private static void PressesNothing(Panel panel, SignalBus bus, List<object> posted)
+    {
+        if (Toggle(panel) is { } region)
+        {
+            PressRegion(panel, bus, region);
+        }
+        posted.ShouldBeEmpty("a disabled Record or Stop sends nothing");
+    }
+
+    private static void PressRegion(Panel panel, SignalBus bus, ClickableRegion region)
+    {
         var (x, y) = (region.X + region.Width / 2f, region.Y + region.Height / 2f);
         var router = new InputRouter(panel.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [panel] };
         router.Handle(new InputEvent.MouseDown(x, y));
@@ -123,9 +139,9 @@ public class PlanetaryRecordControlTests
     public void WithNoCaptureGoingOnRecordOffersNoPressAndSaysWhy(float scale)
     {
         using var renderer = Surface(scale);
-        var (panel, _, _) = Paint(renderer, scale, new PlanetaryRecordControl(), recording: null, capturing: false);
+        var (panel, posted, bus) = Paint(renderer, scale, new PlanetaryRecordControl(), recording: null, capturing: false);
 
-        Toggle(panel).ShouldBeNull("a recording is of the capture going on");
+        PressesNothing(panel, bus, posted);
         Texts(new PlanetaryRecordControl(), recording: null, capturing: false).ShouldContain("Start the capture to record it");
     }
 
@@ -139,9 +155,9 @@ public class PlanetaryRecordControlTests
     public void WithNoCaptureOnShowNeitherRecordNorStopIsOffered(float scale)
     {
         using var renderer = Surface(scale);
-        var (panel, _, _) = Paint(renderer, scale, new PlanetaryRecordControl(), Recording(recording: true), capturing: false);
+        var (panel, posted, bus) = Paint(renderer, scale, new PlanetaryRecordControl(), Recording(recording: true), capturing: false);
 
-        Toggle(panel).ShouldBeNull("there is no capture's node to send a stop to");
+        PressesNothing(panel, bus, posted);
     }
 
     /// <summary>
@@ -156,9 +172,9 @@ public class PlanetaryRecordControlTests
         using var renderer = Surface(scale);
         var ended = Recording(recording: false, written: 11760, dropped: 0, endReason: "the capture ended", whole: true);
 
-        var (panel, _, _) = Paint(renderer, scale, new PlanetaryRecordControl(), ended, capturing: false);
+        var (panel, posted, bus) = Paint(renderer, scale, new PlanetaryRecordControl(), ended, capturing: false);
 
-        Toggle(panel).ShouldBeNull("a recording is of the capture going on");
+        PressesNothing(panel, bus, posted);
         Texts(new PlanetaryRecordControl(), ended, capturing: false).ShouldBe(["Secs", "Record", "Start the capture to record again",
             "Jupiter_Red_2026-10-16T213000Z.ser", "Ended because the capture ended", "11760 written   0 dropped"]);
     }
@@ -175,10 +191,10 @@ public class PlanetaryRecordControlTests
         var control = new PlanetaryRecordControl();
         control.DurationInput.Text = text;
 
-        var (panel, _, _) = Paint(renderer, scale, control, recording: null, capturing: true);
+        var (panel, posted, bus) = Paint(renderer, scale, control, recording: null, capturing: true);
 
         control.Duration.ShouldBeNull();
-        Toggle(panel).ShouldBeNull();
+        PressesNothing(panel, bus, posted);
         Texts(control, recording: null, capturing: true).ShouldContain("Seconds, above 0 and up to a day");
     }
 

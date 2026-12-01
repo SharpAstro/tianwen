@@ -188,10 +188,7 @@ namespace TianWen.UI.Abstractions
 
             // The first button ends whichever is going on: a guiding run (the node then puts the loop back) or the loop itself.
             var stoppable = running || runGoing;
-            var button = Layout.Builder.Text(stoppable ? "Stop" : "Loop", BaseFontSize * 0.9f, stoppable ? BodyText : GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center)
-                .WFixed(72f).HStar().Bg(stoppable ? GuiTheme.DangerButtonBg : GuiTheme.GoButtonBg)
-                .BgHover(GuiTheme.Hover(stoppable ? GuiTheme.DangerButtonBg : GuiTheme.GoButtonBg))
-                .Clickable(new HitResult.ButtonHit("GuideLoopToggle"), _ =>
+            var button = Layout.Builder.Button(stoppable ? "Stop" : "Loop", stoppable ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Accent, () =>
                 {
                     if (runGoing)
                     {
@@ -205,22 +202,18 @@ namespace TianWen.UI.Abstractions
                     {
                         PostSignal(new StartGuideLoopSignal(loop.ExposureSeconds, loop.Gain));
                     }
-                });
+                }, GuiTheme.Theme, hit: new HitResult.ButtonHit("GuideLoopToggle")).WAuto();
 
             // Calibrate and Guide take the star chosen on the loop (the guider's own choice with none) at the loop's exposure and
             // gain, and are offered only while looping with no run going on: the node's run replaces the loop.
             var canStart = running && !runGoing;
-            Layout.Node GuideAction(string label, float width, string id, GuideRunMode mode)
-            {
-                var node = Layout.Builder.Text(label, BaseFontSize * 0.9f, canStart ? BodyText : DimText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(width).HStar().Bg(GuiTheme.NeutralButtonBg);
-                return canStart
-                    ? node.BgHover(GuiTheme.Hover(GuiTheme.NeutralButtonBg)).Clickable(new HitResult.ButtonHit(id), _ =>
-                        PostSignal(new StartGuidingSignal(mode, loop.ExposureSeconds, loop.Gain, State.Selection?.X, State.Selection?.Y)))
-                    : node;
-            }
-            var calibrate = GuideAction("Calibrate", 80f, "GuideCalibrate", GuideRunMode.Calibrate);
-            var guide = GuideAction("Guide", 56f, "GuideStart", GuideRunMode.Guide);
+            Layout.Node GuideAction(string label, string id, GuideRunMode mode)
+                => Layout.Builder.Button(label, Layout.ButtonKind.Standard,
+                    () => PostSignal(new StartGuidingSignal(mode, loop.ExposureSeconds, loop.Gain, State.Selection?.X, State.Selection?.Y)),
+                    GuiTheme.Theme, disabledReason: canStart ? null : runGoing ? "A guiding run is going on" : "Start the loop first",
+                    hit: new HitResult.ButtonHit(id)).WAuto();
+            var calibrate = GuideAction("Calibrate", "GuideCalibrate", GuideRunMode.Calibrate);
+            var guide = GuideAction("Guide", "GuideStart", GuideRunMode.Guide);
             var exposure = FormRowLayout.StepperControl(LoopStepperStyle,
                 "-", "GuideLoopExpDec", _ => loop.StepExposure(-1),
                 "+", "GuideLoopExpInc", _ => loop.StepExposure(+1),
@@ -235,24 +228,19 @@ namespace TianWen.UI.Abstractions
             var darks = loop.Darks;
             var darksGoing = darks.IsRunning;
             var canTakeDarks = !stoppable && !darksGoing;
-            var darksButton = Layout.Builder.Text(darksGoing ? "Stop darks" : "Darks", BaseFontSize * 0.9f, darksGoing || canTakeDarks ? BodyText : DimText,
-                    TextAlign.Center, TextAlign.Center, widthSample: "Stop darks")
-                .PadX(BasePadding).HStar().Bg(darksGoing ? GuiTheme.DangerButtonBg : GuiTheme.NeutralButtonBg);
-            if (darksGoing || canTakeDarks)
-            {
-                darksButton = darksButton.BgHover(GuiTheme.Hover(darksGoing ? GuiTheme.DangerButtonBg : GuiTheme.NeutralButtonBg))
-                    .Clickable(new HitResult.ButtonHit("GuideDarks"), _ =>
+            var darksButton = Layout.Builder.Button(darksGoing ? "Stop darks" : "Darks",
+                darksGoing ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Standard, () =>
+                {
+                    if (darksGoing)
                     {
-                        if (darksGoing)
-                        {
-                            PostSignal(new StopGuideDarksSignal());
-                        }
-                        else
-                        {
-                            PostSignal(new StartGuideDarksSignal(loop.ExposureSeconds, loop.Gain));
-                        }
-                    });
-            }
+                        PostSignal(new StopGuideDarksSignal());
+                    }
+                    else
+                    {
+                        PostSignal(new StartGuideDarksSignal(loop.ExposureSeconds, loop.Gain));
+                    }
+                }, GuiTheme.Theme, disabledReason: darksGoing || canTakeDarks ? null : "Stop the loop and the run first",
+                hit: new HitResult.ButtonHit("GuideDarks")).WAuto();
             var darkCount = FormRowLayout.StepperControl(LoopStepperStyle,
                 "-", "GuideDarksCountDec", _ => darks.StepCount(-1),
                 "+", "GuideDarksCountInc", _ => darks.StepCount(+1),
@@ -272,12 +260,11 @@ namespace TianWen.UI.Abstractions
                 status = darksStatus;
             }
             // Auto picks the brightest unsaturated isolated star, which a click on the frame overrides; Clear drops the choice.
-            var auto = Layout.Builder.Text("Auto", BaseFontSize * 0.9f, BodyText, TextAlign.Center, TextAlign.Center)
-                .WFixed(56f).HStar().Bg(GuiTheme.NeutralButtonBg).BgHover(GuiTheme.Hover(GuiTheme.NeutralButtonBg))
-                .Clickable(new HitResult.ButtonHit("GuideStarAuto"), _ => State.SelectAutoStar());
-            var clear = Layout.Builder.Text("Clear", BaseFontSize * 0.9f, State.Selection is null ? DimText : BodyText, TextAlign.Center, TextAlign.Center)
-                .WFixed(56f).HStar().Bg(GuiTheme.NeutralButtonBg).BgHover(GuiTheme.Hover(GuiTheme.NeutralButtonBg))
-                .Clickable(new HitResult.ButtonHit("GuideStarClear"), _ => State.ClearSelection());
+            var auto = Layout.Builder.Button("Auto", Layout.ButtonKind.Standard, () => State.SelectAutoStar(), GuiTheme.Theme,
+                hit: new HitResult.ButtonHit("GuideStarAuto")).WAuto();
+            var clear = Layout.Builder.Button("Clear", Layout.ButtonKind.Standard, () => State.ClearSelection(), GuiTheme.Theme,
+                disabledReason: State.Selection is null ? "No star is chosen" : null,
+                hit: new HitResult.ButtonHit("GuideStarClear")).WAuto();
 
             var controls = Layout.Builder.HStack(button, calibrate, guide, exposure.WFixed(150f), gain.WFixed(150f), darksButton, darkCount.WFixed(120f), auto, clear,
                     Layout.Builder.Text(quiet ?? status, BaseFontSize * 0.85f, DimText).Stretch())
@@ -325,7 +312,7 @@ namespace TianWen.UI.Abstractions
             // The guide graph, as a session's tab draws it, once the run has steps to draw: a fifth of what the header leaves, at
             // least 80, split by the engine's star weights and never by arithmetic on the pixel rect.
             var drawsGraph = State.GuideSamples.Length >= 2;
-            var rows = new List<Layout.Node> { controls.RowH(BaseHeaderHeight), drawsGraph ? body.WStar().HStar(4f) : body.Stretch() };
+            var rows = new List<Layout.Node> { controls.RowH(MathF.Max(BaseHeaderHeight, GuiTheme.Metrics.ButtonHeight + BasePadding * 2f)), drawsGraph ? body.WStar().HStar(4f) : body.Stretch() };
             if (drawsGraph)
             {
                 rows.Add(Layout.Builder.Fill(key: GraphFillKey).WStar().HStar(1f, min: 80f));

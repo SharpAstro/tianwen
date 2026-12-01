@@ -294,19 +294,17 @@ namespace TianWen.UI.Abstractions
             // and loses its ordinary go-coloured Continue. Answering one asserts that somebody did something at the rig --
             // if nobody did, the session proceeds on a false premise, and for flats it only survives because the
             // exposure solver fails the metering. A dark-frame prompt would have no such backstop. So the UI must not
-            // present Continue as the obvious default: the warning's colour, not the go button's, since the go colour
-            // reads as "the safe, expected choice", exactly the wrong signal for a claim the person clicking may not be
-            // in a position to make. The go button is the accent since #2125, an orange beside this amber, so the
-            // caution line above the buttons carries the difference as well as the hue.
+            // present Continue as the obvious default: it is a Destructive button (the warning's colour), not the go button's, since the
+            // go colour reads as "the safe, expected choice", exactly the wrong signal for a claim the person clicking may not be
+            // in a position to make. The caution line above the buttons carries the difference as well as the hue.
             var warning = PhysicalPresenceWarning(prompt);
-            var continueBg = warning is null ? GuiTheme.GoButtonBg : GuiTheme.Palette.Warn;
 
             // [Cancel] left, [Continue] right (primary in the muscle-memory spot).
             RenderQuestionCard(contentRect, "SessionPromptBackdrop", prompt.Title, prompt.Message,
                 warning is null ? null : (warning, StatusSlewing),
-                QuestionButton(prompt.CancelLabel, GuiTheme.NeutralButtonBg, BodyText, "SessionPromptCancel",
+                QuestionButton(prompt.CancelLabel, Layout.ButtonKind.Standard, "SessionPromptCancel",
                     () => PostSignal(new RespondSessionPromptSignal(false))),
-                QuestionButton(prompt.ContinueLabel, continueBg, GuiTheme.InkOn(continueBg), "SessionPromptContinue",
+                QuestionButton(prompt.ContinueLabel, warning is null ? Layout.ButtonKind.Accent : Layout.ButtonKind.Destructive, "SessionPromptContinue",
                     () => PostSignal(new RespondSessionPromptSignal(true))));
         }
 
@@ -317,26 +315,26 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void RenderQuitDialog(RectF32 contentRect, QuitDialog dialog)
         {
-            var otherBg = dialog.Other is QuitAction.StopTheRig ? GuiTheme.Palette.Warn : GuiTheme.NeutralButtonBg;
+            var otherKind = dialog.Other is QuitAction.StopTheRig ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Standard;
             RenderQuestionCard(contentRect, "QuitBackdrop", dialog.Title, dialog.Message, (dialog.KeyHint, BodyText),
-                QuestionButton(QuitDialog.LabelOf(dialog.Other), otherBg, BrightText, "QuitOther",
+                QuestionButton(QuitDialog.LabelOf(dialog.Other), otherKind, "QuitOther",
                     () => PostSignal(new AnswerQuitSignal(dialog.Other))),
-                QuestionButton(QuitDialog.LabelOf(dialog.Default), GuiTheme.GoButtonBg, GuiTheme.GoButtonInk, "QuitDefault",
+                QuestionButton(QuitDialog.LabelOf(dialog.Default), Layout.ButtonKind.Accent, "QuitDefault",
                     () => PostSignal(new AnswerQuitSignal(dialog.Default))));
         }
 
         /// <summary>
         /// A request for control of this computer's rig (P6b, <see cref="ControlRequestQuestion"/>): a centred card over
-        /// everything but the quit's question, Decline the default on the right, Allow amber on the left, since it hands
-        /// the rig to another computer. Enter declines, A allows and Escape answers later (handled in <c>.Input</c>).
+        /// everything but the quit's question, Decline the default on the right, Allow a standard button on the left, so
+        /// handing the rig to another computer is never the default. Enter declines, A allows and Escape answers later (handled in <c>.Input</c>).
         /// </summary>
         private void RenderControlRequest(RectF32 contentRect, PendingControlRequestDto request)
         {
             RenderQuestionCard(contentRect, "ControlRequestBackdrop", ControlRequestQuestion.Title,
                 ControlRequestQuestion.Message(request), (ControlRequestQuestion.KeyHint, BodyText),
-                QuestionButton("Allow", GuiTheme.Palette.Warn, BrightText, "ControlRequestAllow",
+                QuestionButton("Allow", Layout.ButtonKind.Standard, "ControlRequestAllow",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true))),
-                QuestionButton("Decline", GuiTheme.NeutralButtonBg, BrightText, "ControlRequestDecline",
+                QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false))));
         }
 
@@ -367,7 +365,7 @@ namespace TianWen.UI.Abstractions
                 lines.Add(Layout.Builder.Text(noteText, BaseFontSize * 0.92f, noteColor).HFixed(BaseRowHeight));
             }
             lines.Add(Layout.Builder.Spacer().HFixed(BasePadding));
-            lines.Add(Layout.Builder.HStack(left, right).WithGap(BasePadding).RowH(BaseRowHeight * 1.3f));
+            lines.Add(Layout.Builder.HStack(left, right).WithGap(BasePadding).RowH(MathF.Max(BaseRowHeight * 1.3f, GuiTheme.Metrics.ButtonHeight)));
 
             var card = Layout.Builder.VStack(
                     Layout.Builder.Spacer().RowH(2f).Bg(StatusSlewing), // accent bar
@@ -379,10 +377,8 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>One answer on a question's card: half the card's width, lit on hover, and a press that answers.</summary>
-        private static Layout.Node QuestionButton(string label, RGBAColor32 bg, RGBAColor32 ink, string hit, Action answer)
-            => Layout.Builder.Text(label, BaseFontSize, ink, TextAlign.Center, TextAlign.Center)
-                .WStar().HStar().Bg(bg).BgHover(GuiTheme.Hover(bg))
-                .Clickable(new HitResult.ButtonHit(hit), _ => answer());
+        private static Layout.Node QuestionButton(string label, Layout.ButtonKind kind, string hit, Action answer)
+            => Layout.Builder.Button(label, kind, answer, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit)).WStar();
 
         /// <summary>
         /// The caution line for a prompt that gates a physical act, or null when none is needed.

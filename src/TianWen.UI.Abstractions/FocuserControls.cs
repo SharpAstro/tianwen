@@ -100,16 +100,14 @@ public static class FocuserControls
 
             rows.Add(Layout.Builder.HStack(
                     Layout.Builder.TextInput(gotoInput, baseFontSize * 0.85f).Stretch(),
-                    Layout.Builder.Text("Go", baseFontSize * 0.85f, body, TextAlign.Center, TextAlign.Center)
-                        .WFixed(32f).HStar().Bg(buttonBg).BgHover(GuiTheme.Hover(buttonBg))
-                        .Clickable(new HitResult.ButtonHit($"FocGoto{idSuffix}"), _ =>
+                    Layout.Builder.Button("Go", Layout.ButtonKind.Standard, () =>
                         {
                             if (int.TryParse(gotoInput.Text, out var pos))
                             {
                                 goTo(pos);
                             }
-                        }))
-                .WithGap(4f).RowH(rowHeight));
+                        }, GuiTheme.Theme, hit: new HitResult.ButtonHit($"FocGoto{idSuffix}")).WAuto())
+                .WithGap(4f).RowH(MathF.Max(rowHeight, GuiTheme.Metrics.ButtonHeight)));
         }
 
         return rows;
