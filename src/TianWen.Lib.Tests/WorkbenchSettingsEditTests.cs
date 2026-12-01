@@ -310,7 +310,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
     // A light holds a sky with a gentle gradient and a few stars, so a stretch has something to show on the canvas; a
     // calibration frame is the flat field it would be. The cards agree with what a capture's file name says: name a file
     // with the gain and the target this writes (gain 100; 10P/Tempel 2 for a light unless objectName says otherwise).
-    internal static void WriteFrame(string folder, string name, FrameType type, double exposure, string objectName = "10P/Tempel 2", short gain = 100)
+    internal static void WriteFrame(string folder, string name, FrameType type, double exposure, string objectName = "10P/Tempel 2", short gain = 100, float temperature = -5f)
     {
         Directory.CreateDirectory(folder);
         const int width = 96, height = 64;
@@ -348,7 +348,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
             FocalLength = 1000,
             BinX = 1,
             BinY = 1,
-            CCDTemperature = -5f,
+            CCDTemperature = temperature,
             SensorType = SensorType.RGGB,
             ObjectName = type == FrameType.Light ? objectName : string.Empty,
             Gain = gain,

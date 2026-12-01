@@ -221,7 +221,9 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         for (var i = 1; i <= 4; i++)
         {
             WorkbenchSettingsEditTests.WriteFrame(capture, $"m31_{i:0000}.fits", FrameType.Light, 60, "M31");
-            WorkbenchSettingsEditTests.WriteFrame(capture, $"m42_{i:0000}.fits", FrameType.Light, 60, "M42");
+            // The M42 lights sit 1.5 degrees apart: one group within a tolerance of 2, two groups of two at 0. The dropped group is told per light
+            // under the first and as a whole under the second, so a key made per light would show here and not on equal temperatures.
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"m42_{i:0000}.fits", FrameType.Light, 60, "M42", temperature: i <= 2 ? -5f : -6.5f);
         }
 
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
@@ -249,7 +251,46 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
 
         var calibration = (await CalibrationInspector.InspectAsync(workdir, null, ct)).Inspection.ShouldNotBeNull();
         calibration.Groups.ShouldHaveSingleItem();
-        calibration.LeftOut.ShouldHaveSingleItem().ShouldContain("4 light(s), left out of the stack: " + InspectedLight.GroupFilteredOutWords);
+        // Tolerance 0 splits M42 by temperature into two groups, so two lines of two lights; at 2.0 they are the one line of four.
+        var leftOut = calibration.LeftOut;
+        if (temperatureTolerance > 0)
+        {
+            leftOut.ShouldHaveSingleItem().ShouldContain("4 light(s), left out of the stack: " + InspectedLight.GroupFilteredOutWords);
+        }
+        else
+        {
+            leftOut.Length.ShouldBe(2);
+            leftOut.ShouldAllBe(static line => line.Contains("2 light(s), left out of the stack: " + InspectedLight.GroupFilteredOutWords, StringComparison.Ordinal));
+        }
+    }
+
+    // The lights Inspect hands on from the detection and a rescan of the headers (taken where the stack takes suspected cloud) name the same places
+    // left out, so the two branches of the unstacked-places read agree on one capture.
+    [Fact(Timeout = 120_000)]
+    public async Task TheHandedThroughLightsAndARescanLeaveOutTheSamePlaces()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (capture, workdir) = await ProjectAsync();
+        var grading = await CaptureDetection.GradeWithReadingsAsync(await CaptureDetection.DetectAsync(capture, cancellationToken: ct), cancellationToken: ct);
+
+        async Task<string[]> LeftOutAsync(bool suspectedCloud)
+        {
+            var changed = await WorkbenchWorkflows.ChangeProjectAsync(workdir, current =>
+            {
+                var image = current.Images.Single();
+                var (refusal, withSettings) = WorkbenchWorkflows.WithSettings(Catalog(), image.Edits.Single(),
+                    [("includeMaybeCloud", System.Text.Json.Nodes.JsonValue.Create(suspectedCloud))]);
+                return withSettings is null ? (refusal, null) : (null, current with { Images = [image with { Edits = [withSettings] }] });
+            }, ct);
+            changed.Refusal.ShouldBeNull();
+            var inspected = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: false, grading.Readings, cancellationToken: ct);
+            return [.. inspected.Groups.SelectMany(static group => group.Rows).Where(static row => row.Outcome == InspectedOutcome.GroupTooSmall).Select(static row => row.Place).Order()];
+        }
+
+        var handedThrough = await LeftOutAsync(suspectedCloud: false);
+        var rescanned = await LeftOutAsync(suspectedCloud: true);
+        handedThrough.Length.ShouldBe(3);
+        rescanned.ShouldBe(handedThrough);
     }
 
     [Fact(Timeout = 120_000)]
