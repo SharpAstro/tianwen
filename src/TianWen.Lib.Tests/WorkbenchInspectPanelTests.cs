@@ -365,7 +365,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             });
         }
 
-        kinds.ShouldBeSupersetOf(["dim", "header", "outcome", "warned"], $"{when}: every kind of cell was measured");
+        new[] { "dim", "header", "outcome", "warned" }.Where(kind => !kinds.Contains(kind)).ShouldBeEmpty($"{when}: every kind of cell was measured");
     }
 
     // 135 lights with long names in every palette at both sizes and at DPI 1.5: nothing is cut without its whole text on hover, and
