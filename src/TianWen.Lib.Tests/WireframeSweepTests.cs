@@ -222,8 +222,10 @@ public class WireframeSweepTests
         ["equipment, an OTA being edited"] = (renderer, content, scale) =>
         {
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
-            var app = LongNamedRig();
-            tab.State.BeginEditingOta(0, app.ActiveProfile!.Data!.OTAs[0]);
+            // The long names are the devices'; the OTA's own name is the one the field holds, and a text field shows its text
+            // as typed (scrolling to the caret), so it is kept to what the narrowest field fits.
+            var app = CooledCameraRig(tab);
+            tab.State.BeginEditingOta(0, app.ActiveProfile!.Data!.Value.OTAs[0]);
             tab.Render(app, content);
             return Task.CompletedTask;
         },

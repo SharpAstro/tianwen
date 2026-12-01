@@ -20,7 +20,7 @@ public class OtaHeaderButtonsTests
     private const uint Width = 1000;
     private const uint Height = 900;
 
-    private enum Rest { AtRest, Editing, Connected }
+    public enum Rest { AtRest, Editing, Connected }
 
     private static readonly Uri Camera = new("Camera://FakeDevice/FakeCamera1#ZWO ASI2600MM Pro");
 

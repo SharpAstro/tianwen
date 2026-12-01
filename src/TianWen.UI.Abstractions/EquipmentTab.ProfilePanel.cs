@@ -729,11 +729,14 @@ namespace TianWen.UI.Abstractions
             var dpiScale = DpiScale;
             var fontPath = FontPath;
             float fieldH = BaseItemHeight * 1.1f;
-            const float labelW = 80f;
 
+            // The label sits over its field, so the field has the panel's whole width: beside a label the field was
+            // narrower than the name it held in a narrow window, and the name was cut (the wireframe sweep, #2611).
             Layout.Node InputRow(string label, TextInputState input)
-                => FormRowLayout.LabeledInputRow(label, labelW, fieldH, 0f, BaseFontSize * 0.85f, DimText,
-                    input, inputFontSize: BaseFontSize * 0.9f);
+                => Layout.Builder.VStack(
+                        Layout.Builder.Text(label.Trim(), BaseFontSize * 0.85f, DimText).WStar().RowH(BaseItemHeight * 0.8f),
+                        Layout.Builder.TextInput(input, BaseFontSize * 0.9f).WStar().RowH(fieldH))
+                    .WStar();
 
             var capturedIdx = otaIndex;
             var designLabel = $"  Design: {ota.OpticalDesign}";
