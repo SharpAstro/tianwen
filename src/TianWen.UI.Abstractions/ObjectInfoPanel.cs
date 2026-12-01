@@ -54,7 +54,7 @@ namespace TianWen.UI.Abstractions
         public const float DesignSparklineHeight = 30f;
 
         /// <summary>Design height of an action button.</summary>
-        public const float DesignButtonHeight = 28f;
+        public static float DesignButtonHeight => MathF.Max(28f, GuiTheme.Metrics.ButtonHeight);
 
         /// <summary>Design size of the square close affordance at the top right.</summary>
         public const float DesignCloseSize = 20f;
@@ -946,24 +946,14 @@ namespace TianWen.UI.Abstractions
 
             if (actions.Orrery is { } orrery)
             {
-                Add(Layout.Builder
-                    .Text("Orrery", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center)
-                    .PadX(MeasuredPadX).HStar()
-                    .Bg(palette.ViewBg)
-                    .BgHover(ButtonHover(palette.ViewBg, in palette))
-                    .Clickable(new HitResult.ButtonHit(OrreryAction), _ => orrery())
-                    .WithTooltip("The solar system in 3D, at this instant"));
+                Add(Layout.Builder.Button("Orrery", Layout.ButtonKind.Standard, orrery, GuiTheme.Theme,
+                    tooltip: "The solar system in 3D, at this instant", hit: new HitResult.ButtonHit(OrreryAction)).WAuto());
             }
 
             if (actions.Centre is { } centre)
             {
-                Add(Layout.Builder
-                    .Text("Centre", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center)
-                    .PadX(MeasuredPadX).HStar()
-                    .Bg(palette.ViewBg)
-                    .BgHover(ButtonHover(palette.ViewBg, in palette))
-                    .Clickable(new HitResult.ButtonHit(CentreAction), _ => centre())
-                    .WithTooltip("Centre the orrery on it, and see the others from it"));
+                Add(Layout.Builder.Button("Centre", Layout.ButtonKind.Standard, centre, GuiTheme.Theme,
+                    tooltip: "Centre the orrery on it, and see the others from it", hit: new HitResult.ButtonHit(CentreAction)).WAuto());
             }
 
             parts.Add(Layout.Builder.Spacer().WFixed(RowMargin).HStar());

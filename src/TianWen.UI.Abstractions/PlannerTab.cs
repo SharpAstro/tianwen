@@ -761,11 +761,9 @@ namespace TianWen.UI.Abstractions
                     Layout.Builder.Spacer().RowH(DetailsButtonTopMargin),
                     Layout.Builder.HStack(
                         Layout.Builder.Spacer().WStar(),
-                        Layout.Builder.Text("Show in atlas", BaseFontSize * 0.9f, FilterBtnText, TextAlign.Center, TextAlign.Center)
-                            .Pad(8f, 3f)
-                            .Bg(FilterBtnBg).BgHover(GuiTheme.Hover(FilterBtnBg))
-                            .Clickable(new HitResult.ButtonHit(ShowInAtlasAction), _ => PostSignal(
-                                new ViewInSkyMapSignal(shown.Name, shown.RA, shown.Dec, shown.CatalogIndex, shownType))),
+                        Layout.Builder.Button("Show in atlas", Layout.ButtonKind.Standard, () => PostSignal(
+                                new ViewInSkyMapSignal(shown.Name, shown.RA, shown.Dec, shown.CatalogIndex, shownType)), GuiTheme.Theme,
+                            hit: new HitResult.ButtonHit(ShowInAtlasAction)).WAuto(),
                         Layout.Builder.Spacer().WFixed(BasePadding))
                         .WStar().HAuto(),
                     Layout.Builder.Spacer().HStar())

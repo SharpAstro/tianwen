@@ -25,9 +25,8 @@ namespace TianWen.Lib.Tests;
 /// (character-cell rows, there is no Builder.Button there).
 /// </para>
 /// <para>
-/// Two lists, and both can only shrink. <c>NotAButton</c> holds what issue #2611 item 5 leaves alone, each entry
-/// with the reason it is not a button. <c>NotYetConverted</c> is this flight's worklist of real buttons still
-/// made by hand, each tagged with the leg that converts it; it is removed when empty.
+/// One list, and it can only shrink: <c>NotAButton</c> holds what is not a text button (a list row, a cycle cell,
+/// a glyph mark, a cell of a device-pixel strip), each entry with the reason. A new hand-made text button fails the check.
 /// </para>
 /// </summary>
 [Trait("Category", "Invariant")]
@@ -38,9 +37,6 @@ public class EveryTextButtonIsABuilderButtonTests
         "TianWen.UI.Abstractions", "TianWen.UI.Shared", "TianWen.UI.Gui",
         "TianWen.UI.FitsViewer", "TianWen.UI.Workbench",
     ];
-
-    private const string SessionButtons = "session-buttons";
-    private const string AtlasViewerWorkbenchButtons = "atlas-viewer-workbench-buttons";
 
     /// <summary>
     /// What issue #2611 item 5 leaves alone, as (file, ButtonHit argument as written, why it is not a button). A
@@ -64,32 +60,16 @@ public class EveryTextButtonIsABuilderButtonTests
         ("SkyMapTab.Orrery.cs", "OrreryScaleAction", "a toggle whose label names the mode in force (Distances: auto or true): it steps a value"),
         ("WorkbenchScreen.NewProject.cs", "KindHitPrefix + place", "the compact kind cell of a file row: dim text that opens the kind menu, a dropdown row"),
         ("WorkbenchScreen.Tree.cs", "\"Frame:\" + file.Place", "the name cell of a file row in the tree: a list row that shows the frame"),
-    ];
-
-    /// <summary>
-    /// #2611's worklist: real text buttons still made by hand, as (file, ButtonHit argument as written, the leg that
-    /// converts it). Only ever deleted from.
-    /// </summary>
-    private static readonly (string File, string Hit, string Leg)[] NotYetConvertedSites =
-    [
-        ("HomeBoardLayout.cs", "hit", AtlasViewerWorkbenchButtons),
-        ("NightCalendarPopover.cs", "\"CalendarTonight\"", AtlasViewerWorkbenchButtons),
-        ("NotificationsTab.cs", "\"NotificationsClear\"", AtlasViewerWorkbenchButtons),
-        ("ObjectInfoPanel.cs", "\"ObjectInfoClose\"", AtlasViewerWorkbenchButtons),
-        ("ObjectInfoPanel.cs", "CentreAction", AtlasViewerWorkbenchButtons),
-        ("ObjectInfoPanel.cs", "OrreryAction", AtlasViewerWorkbenchButtons),
-        ("PlannerTab.cs", "ShowInAtlasAction", AtlasViewerWorkbenchButtons),
-        ("SkyMapTab.Orrery.cs", "\"OrreryPlay\"", AtlasViewerWorkbenchButtons),
-        ("SkyMapTab.Orrery.cs", "action", AtlasViewerWorkbenchButtons),
-        ("SkyMapTab.Search.cs", "\"SearchClose\"", AtlasViewerWorkbenchButtons),
-        ("SkyMapTab.TimeControls.cs", "\"SkyTimeNow\"", AtlasViewerWorkbenchButtons),
-        ("SkyMapTab.TimeControls.cs", "\"SkyTimeStep:\" + step.Label", AtlasViewerWorkbenchButtons),
-        ("WorkbenchScreen.Tree.cs", "PlayHitPrefix + $\"{image}:{index}\"", AtlasViewerWorkbenchButtons),
+        ("ObjectInfoPanel.cs", "\"ObjectInfoClose\"", "the close X mark in the panel's corner, a glyph with no label, not a text button"),
+        ("SkyMapTab.Search.cs", "\"SearchClose\"", "the close X mark of the search window's title bar, a glyph with no label, not a text button"),
+        ("SkyMapTab.Orrery.cs", "\"OrreryPlay\"", "a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
+        ("SkyMapTab.Orrery.cs", "action", "Sky, the strip's Back cell: a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
+        ("SkyMapTab.TimeControls.cs", "\"SkyTimeNow\"", "a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
+        ("SkyMapTab.TimeControls.cs", "\"SkyTimeStep:\" + step.Label", "a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
+        ("WorkbenchScreen.Tree.cs", "PlayHitPrefix + $\"{image}:{index}\"", "the run mark of a step row, a glyph shown only on the selected or hovered row inside a list row, not a labelled button"),
     ];
 
     private static readonly Dictionary<string, int> NotAButton = Tally(NotAButtonSites.Select(e => (e.File, e.Hit)));
-
-    private static readonly Dictionary<string, int> NotYetConverted = Tally(NotYetConvertedSites.Select(e => (e.File, e.Hit)));
 
     private static Dictionary<string, int> Tally(IEnumerable<(string File, string Hit)> entries)
     {
@@ -370,7 +350,7 @@ public class EveryTextButtonIsABuilderButtonTests
         var report = new StringBuilder();
         foreach (var (key, count) in counts.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            var allowed = NotAButton.GetValueOrDefault(key) + NotYetConverted.GetValueOrDefault(key);
+            var allowed = NotAButton.GetValueOrDefault(key);
             if (count > allowed)
             {
                 report.AppendLine($"[\"{key.Replace("\"", "\\\"")}\"] = {count} (listed {allowed})");
@@ -391,10 +371,9 @@ public class EveryTextButtonIsABuilderButtonTests
         }
 
         var counts = CountSites(root);
-        var stale = NotAButton.Select(kv => (kv.Key, kv.Value, List: nameof(NotAButton)))
-            .Concat(NotYetConverted.Select(kv => (kv.Key, kv.Value, List: nameof(NotYetConverted))))
+        var stale = NotAButton
             .Where(e => counts.GetValueOrDefault(e.Key) < e.Value)
-            .Select(e => $"{e.List}: {e.Key} lists {e.Value}, the scan finds {counts.GetValueOrDefault(e.Key)}")
+            .Select(e => $"NotAButton: {e.Key} lists {e.Value}, the scan finds {counts.GetValueOrDefault(e.Key)}")
             .ToArray();
 
         stale.ShouldBeEmpty("lower or delete these entries: the work they stood for is done, and the list may only shrink");
@@ -403,9 +382,7 @@ public class EveryTextButtonIsABuilderButtonTests
     [Fact]
     public void AnEntryIsOnOneListOnlyAndSaysWhy()
     {
-        NotAButton.Keys.Intersect(NotYetConverted.Keys).ShouldBeEmpty();
         NotAButtonSites.Where(e => e.Why.Length < 12).ShouldBeEmpty("every NotAButton entry says why it is not a button");
-        NotYetConvertedSites.Where(e => e.Leg is not (SessionButtons or AtlasViewerWorkbenchButtons)).ShouldBeEmpty();
     }
 
     [Fact]
