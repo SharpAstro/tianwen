@@ -1189,7 +1189,7 @@ namespace TianWen.UI.Abstractions
                     FilterButton(compactFilter),
                     Layout.Builder.Text("Drag to orbit, wheel to zoom", fontSize, ink, TextAlign.Near, TextAlign.Center).PadX(padX).WStar().HStar(),
                     // Direct children of the strip, so the time (a content-capped Star) gives way here as the labels do.
-                    .. BuildTimeControls(timeText, isTimeShifted ? palette.Accent : ink, fontSize, 1f, fill, ink, stepsPerSide: steps).AsSpan(),
+                    .. BuildTimeControls(timeText, isTimeShifted ? palette.Accent : ink, fontSize, fill, ink, stepsPerSide: steps).AsSpan(),
                 ])
                 // The time controls' own gap on the sky strip (TimeControlsGroup). At 4 the thirteen gaps took 78 px of a 900 px
                 // strip at 1.5x, and in the app's own face (DejaVu Sans) the time kept 23 px past its date and time.
@@ -1227,6 +1227,9 @@ namespace TianWen.UI.Abstractions
 
             ImmutableArray<Layout.ArrangedNode<float>> arranged = [];
             // The long forms keep their words while time steps can be shed; only then do the labels go compact.
+            // Cost: at most a dozen arrangements of one short strip per frame, and only at widths too narrow for the first; the
+            // first fits at any ordinary window width. Bounded and cheap here, but not a pattern for a hotter path, where the
+            // chosen form would be kept per width instead.
             var done = false;
             foreach (var longForms in (ReadOnlySpan<bool>)[true, false])
             {

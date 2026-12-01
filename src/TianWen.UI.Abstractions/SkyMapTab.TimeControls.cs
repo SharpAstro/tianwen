@@ -119,12 +119,12 @@ public partial class SkyMapTab<TSurface>
     /// Night spends no blue there.</remarks>
     /// <param name="stepsPerSide">How many of the steps either side of the time are shown: all three, the hour alone (1), or
     /// none (0), for a strip too narrow for them. The arrow keys take every step whatever is shown.</param>
-    private ImmutableArray<Layout.Node> BuildTimeControls(string timeText, RGBAColor32 timeColor, float fontSize, float dpiScale,
+    private ImmutableArray<Layout.Node> BuildTimeControls(string timeText, RGBAColor32 timeColor, float fontSize,
         RGBAColor32? fillColour = null, RGBAColor32? inkColour = null, int stepsPerSide = 3)
     {
         var fill = fillColour ?? InfoPanelBg;
         var ink = inkColour ?? InfoText;
-        var padX = 6f * dpiScale;
+        var padX = 6f;
 
         Layout.Node Step((string Label, TimeSpan Delta) step)
             => Layout.Builder.Button(step.Label, Layout.ButtonKind.Subtle, () => StepTime(step.Delta), GuiTheme.Theme,
@@ -152,7 +152,7 @@ public partial class SkyMapTab<TSurface>
                 Layout.Builder.Text(timeText, fontSize, timeColor, TextAlign.Center, TextAlign.Center, TextTrim.End, widthSample: TimeTextWidthSample)
                     .WStarUpToContent(),
                 FormRowLayout.StepMark("▲", fontSize, timeColor))
-            .WithGap(4f * dpiScale)
+            .WithGap(4f)
             .CrossCenter()
             .PadX(padX)
             .WStarUpToContent(TimeLabelWeight, min: TimeLabelMinEm * fontSize)
@@ -194,17 +194,17 @@ public partial class SkyMapTab<TSurface>
     internal const float TimeLabelWeight = 6f;
 
     /// <summary>
-    /// The gap between the time controls, in units the caller scales by its DPI: the sky strip's group and the orrery strip's whole
+    /// The gap between the time controls, in design units: the sky strip's group and the orrery strip's whole
     /// row both space their buttons by it.
     /// </summary>
     internal const float TimeControlGapUnits = 2f;
 
     /// <summary>The time controls (<see cref="BuildTimeControls"/>) as one group, for a strip that arranges them as a unit.</summary>
-    private static Layout.Node TimeControlsGroup(ImmutableArray<Layout.Node> controls, float dpiScale)
+    private static Layout.Node TimeControlsGroup(ImmutableArray<Layout.Node> controls)
         // The strip's full height, so each button's text centres in the strip as the info text beside it
         // does, and its hover fill is the strip's height. Auto, the group measured to one line of text and
         // sat at the strip's top (a stack places a child at the cross-axis START).
-        => Layout.Builder.HStack(controls.AsSpan()).WithGap(TimeControlGapUnits * dpiScale).CrossCenter().HStar();
+        => Layout.Builder.HStack(controls.AsSpan()).WithGap(TimeControlGapUnits).CrossCenter().HStar();
 
     // Where the strip last laid the time (and the orrery's speed) out, device pixels: the drop-up opens above it. Remembered as
     // the strip paints, every frame, because a press handler is not handed its node's arranged rect.

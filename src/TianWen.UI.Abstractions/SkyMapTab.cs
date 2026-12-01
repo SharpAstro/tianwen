@@ -1742,7 +1742,7 @@ namespace TianWen.UI.Abstractions
                             BuildModeSwitch(stripFont / dpiScale),
                             Layout.Builder.Spacer().WFixed(8f),
                             Layout.Builder.Fill(key: InfoStripTextKey).WStar(),
-                            TimeControlsGroup(BuildTimeControls(timeText, timeColor, stripFont / dpiScale, 1f, stepsPerSide: fit.Steps), 1f))
+                            TimeControlsGroup(BuildTimeControls(timeText, timeColor, stripFont / dpiScale, stepsPerSide: fit.Steps)))
                             .CrossCenter(),
                         stripRect));
                 RememberTimeButton(arranged);
@@ -1802,7 +1802,7 @@ namespace TianWen.UI.Abstractions
                 var row = Layout.Builder.HStack(
                         BuildModeSwitch(stripFont / dpiScale),
                         Layout.Builder.Spacer().WFixed(8f),
-                        TimeControlsGroup(BuildTimeControls(TimeTextWidthSample, timeColor, stripFont / dpiScale, 1f, stepsPerSide: steps), 1f)
+                        TimeControlsGroup(BuildTimeControls(TimeTextWidthSample, timeColor, stripFont / dpiScale, stepsPerSide: steps))
                             .WAuto())
                     .CrossCenter().WAuto();
                 width = Layout.Engine.Measure(

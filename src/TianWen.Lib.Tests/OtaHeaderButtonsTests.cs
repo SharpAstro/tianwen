@@ -83,9 +83,10 @@ public class OtaHeaderButtonsTests
         // Whole inside the header row and the profile panel, not just the surface: a row shorter than a button crops it (#2611).
         var arranged = tab.ProfilePanelLayoutForTest;
         var title = arranged.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("Telescope #0", StringComparison.Ordinal));
+        // The row is found by the title alone, never by the buttons: a row shorter than a button does not contain its
+        // (centred, overflowing) buttons, so choosing by them would pick the panel's stack and prove nothing.
         var row = arranged
-            .Where(n => n.Node is not Layout.Node.Leaf
-                && Contains(n.Bounds, title.Bounds) && Contains(n.Bounds, remove) && Contains(n.Bounds, edit))
+            .Where(n => n.Node is not Layout.Node.Leaf && Contains(n.Bounds, title.Bounds))
             .OrderBy(n => n.Bounds.Width * n.Bounds.Height)
             .First();
         foreach (var r in new[] { remove, edit })

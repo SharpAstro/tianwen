@@ -325,8 +325,8 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// A request for control of this computer's rig (P6b, <see cref="ControlRequestQuestion"/>): a centred card over
-        /// everything but the quit's question, Decline the default on the right, Allow amber on the left, since it hands
-        /// the rig to another computer. Enter declines, A allows and Escape answers later (handled in <c>.Input</c>).
+        /// everything but the quit's question, Decline the default on the right, Allow a standard button on the left, so
+        /// handing the rig to another computer is never the default. Enter declines, A allows and Escape answers later (handled in <c>.Input</c>).
         /// </summary>
         private void RenderControlRequest(RectF32 contentRect, PendingControlRequestDto request)
         {
