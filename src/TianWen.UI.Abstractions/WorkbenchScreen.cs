@@ -289,9 +289,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 Layout.Builder.Fill(key: CanvasKey).WStar().HStar(),
                 RunBar(state, actions).WStar())
             .WStar().HStar();
+        _panelWidth = actions.SelectedFrameGroup is { } shownGroup && ShowsInspect(shownGroup, actions) ? InspectPanelWidth : PanelWidth;
         var body = Layout.Builder.HStack(
                 Tree(state, actions).WFixed(TreeWidth).HStar(),
-                Panel(state, actions).WFixed(PanelWidth).HStar(),
+                Panel(state, actions).WFixed(_panelWidth).HStar(),
                 canvasColumn)
             .WStar().HStar();
         var rows = new List<Layout.Node> { TopBar(state, actions).WStar().HFixed(TopBarHeight) };

@@ -143,6 +143,7 @@ public sealed partial class WorkbenchActions
     {
         state.SelectedFrames = null;
         state.PreviewFrame = null;
+        EndInspect();
         if (state.View is not { } view)
         {
             return;
@@ -202,11 +203,18 @@ public sealed partial class WorkbenchActions
     {
         state.SelectedFrames = name;
         state.PreviewFrame = null;
+        state.InspectCurrent = null;
         state.NeedsRedraw = true;
         // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
+        // Inspect, the Lights panel, reads the same lights through the Lib; any other group ends a Play.
         if (name == "Lights")
         {
             StartGrading();
+            RequestInspection();
+        }
+        else
+        {
+            EndInspect();
         }
     }
 

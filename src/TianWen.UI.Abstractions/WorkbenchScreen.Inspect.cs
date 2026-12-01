@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using DIR.Lib;
+using TianWen.Lib.Imaging.Workbench;
+
+namespace TianWen.UI.Abstractions;
+
+// Inspect (#1644): the Lights group's panel, as docs/designs/workbench/Main.dc.html draws it. A row is two lines: the light's name with what
+// becomes of it, and under it the metrics in columns that sit under the header's. Every cell is WorkbenchInspectTable's; the gate's line is
+// drawn under the header, and a value past it carries a mark and a word on hover as well as the warning colour.
+public sealed partial class WorkbenchScreen<TSurface>
+{
+    /// <summary>The width of the panel slot while Inspect is on show (the files panel of the other groups is <see cref="PanelWidth"/>).</summary>
+    internal const float InspectPanelWidth = 440f;
+
+    private const float InspectGap = 4f;
+    private const float InspectSortHint = 0.85f;
+
+    private readonly ListScrollController _inspectScroll = new();
+
+    // The metric columns and their widths, in design units; the one table of the header, the line row and every light's row.
+    private static readonly (InspectColumn Column, float Width)[] InspectColumns =
+    [
+        (InspectColumn.Hfd, 56f),
+        (InspectColumn.Fwhm, 52f),
+        (InspectColumn.Ellipticity, 62f),
+        (InspectColumn.Stars, 48f),
+        (InspectColumn.Sky, 52f),
+        (InspectColumn.Guiding, 66f),
+        (InspectColumn.Grade, 44f),
+    ];
+
+    private bool ShowsInspect(WorkbenchFrameGroup group, WorkbenchActions actions) => group.Name == "Lights" && actions.HasCaptureFolder;
+
+    private Layout.Node InspectPanel(WorkbenchFrameGroup group, WorkbenchState state, WorkbenchActions actions)
+    {
+        var palette = GuiTheme.Palette;
+        var small = BaseFontSize * 0.85f;
+        var inspection = state.Inspection;
+        var top = new List<Layout.Node>
+        {
+            Words("Inspect: " + group.Name, palette.BodyText, FlowRoom.Panel, BaseFontSize * 1.15f),
+        };
+        if (group.Detail.Length > 0)
+        {
+            top.Add(Words(group.Detail, palette.DimText));
+        }
+
+        if (state.Inspecting && inspection.IsEmpty)
+        {
+            top.Add(Words("Reading the lights: each is graded once, a second or so a frame.", palette.DimText, FlowRoom.Panel, small));
+        }
+        else if (inspection.Length > 0)
+        {
+            var basis = inspection.All(static each => each.Basis == InspectionBasis.AfterStacking) ? "After stacking, as the stack recorded it."
+                : inspection.Any(static each => each.Basis == InspectionBasis.AfterStacking) ? "Before stacking from the grading, after it from what the stack recorded."
+                : "Before stacking, from the grading.";
+            top.Add(Words(basis, palette.DimText, FlowRoom.Panel, small));
+        }
+
+        if (state.InspectRefusal is { } refusal)
+        {
+            top.Add(Words(refusal, palette.Error, FlowRoom.Panel, small).WithTooltip(refusal));
+        }
+
+        top.Add(InspectControls(state, actions));
+        top.Add(InspectHeader(state, actions));
+
+        var list = new List<Layout.Node>();
+        var order = new List<string>();
+        foreach (var each in inspection)
+        {
+            if (inspection.Length > 1)
+            {
+                list.Add(Words(each.Heading, palette.BodyText, FlowRoom.Panel, small));
+            }
+
+            list.Add(InspectLineRow(each));
+            if (each.FloorTriggered)
+            {
+                list.Add(Words("The gate kept its floor: it would have left out too many lights.", palette.DimText, FlowRoom.Panel, small));
+            }
+
+            var prefix = CommonPrefix([.. each.Rows.Select(static row => row.Place)]);
+            foreach (var row in WorkbenchInspectTable.Sorted(each.Rows, state.InspectSort, state.InspectDescending))
+            {
+                order.Add(row.Place);
+                list.Add(InspectRow(row, each, prefix, state, actions));
+            }
+        }
+
+        if (list.Count == 0 && !state.Inspecting && state.InspectRefusal is null)
+        {
+            list.Add(Words("The capture folder holds no lights.", palette.DimText));
+        }
+
+        // The current light is brought into view when a step or a key moved it, never while the pointer is over the list: a list under the
+        // pointer holds still, so a row is never taken from under it by a blink.
+        if (state.InspectScrollToCurrent)
+        {
+            state.InspectScrollToCurrent = false;
+            if (state.InspectCurrent is { } current && order.FindIndex(place => string.Equals(place, current, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at
+                && !PointerHovers(PanelRect))
+            {
+                _inspectScroll.EnsureVisible(at);
+            }
+        }
+
+        var footer = Words("Click a header to sort, again to turn it round. ▲ marks a value past the gate's line. Click a row to select, Shift or Ctrl to add more. Reject and Restore change the stack step, never the capture folder.",
+            palette.DimText, FlowRoom.Panel, small);
+        return Layout.Builder.VStack(
+                Layout.Builder.VStack([.. top]).WithGap(Gap).Pad(Gap).WStar(),
+                Layout.Builder.VStack([.. list]).WithGap(2f).Pad(Gap / 2, 0f).WithScroll(_inspectScroll).WStar().HStar(),
+                footer.Pad(Gap).WStar())
+            .WithGap(0f).Bg(palette.PanelBg).WStar().HStar();
+    }
+
+    // Previous, Next and Play (or Stop) blink the lights on the canvas in the order shown; Reject and Restore act on the selected rows.
+    private Layout.Node InspectControls(WorkbenchState state, WorkbenchActions actions)
+    {
+        var order = actions.InspectedInOrder();
+        string? none = order.IsEmpty ? "There are no lights to step through" : null;
+        Layout.Node Make(string label, string hit, Action press, string tooltip, string? waits, InputKey? key = null)
+        {
+            var button = Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, GuiTheme.Theme, tooltip: waits ?? tooltip, hit: new HitResult.ButtonHit(hit)).WAuto();
+            if (key is { } shortcut)
+            {
+                button = button.WithShortcut(shortcut);
+            }
+
+            return waits is null ? button : button.Disabled(waits);
+        }
+
+        var previous = Make("‹ Previous", "InspectPrevious", () => actions.StepBlink(-1), "Show the light before this one on the canvas (Left)", none, InputKey.Left);
+        var next = Make("Next ›", "InspectNext", () => actions.StepBlink(1), "Show the next light on the canvas (Right)", none, InputKey.Right);
+        var play = state.BlinkPlaying
+            ? Make("■ Stop", "InspectStop", actions.StopBlink, "Stop the blink", null)
+            : Make("▶ Play", "InspectPlay", actions.PlayBlink, $"Blink through the lights as listed, one every {WorkbenchActions.BlinkInterval.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s", none);
+        var reject = Make("Reject", "InspectReject", actions.RejectSelected, "Leave the selected lights out of the stack; the capture folder is not touched", actions.RejectWaits);
+        var restore = Make("Restore", "InspectRestore", actions.RestoreSelected, "Put the selected lights back into the stack; the capture folder is not touched", actions.RestoreWaits);
+        // The two groups wrap under each other when there is no room, never cut.
+        return Layout.Builder.WrapH(previous, next, play, reject, restore).WithGap(Gap / 2).WStar();
+    }
+
+    // File, then the metric columns, each a header that sorts; the column the table is sorted by wears an arrow and says so on hover.
+    private Layout.Node InspectHeader(WorkbenchState state, WorkbenchActions actions)
+    {
+        var palette = GuiTheme.Palette;
+        Layout.Node Cell(InspectColumn column, float? width)
+        {
+            var sorted = state.InspectSort == column;
+            var arrow = sorted ? (state.InspectDescending ? " ⌄" : " ⌃") : string.Empty;
+            var name = WorkbenchInspectTable.Name(column);
+            var cell = Layout.Builder.Text(name + arrow, BaseFontSize * InspectSortHint, sorted ? palette.BodyText : palette.DimText,
+                column == InspectColumn.File ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End);
+            cell = width is { } w ? cell.WFixed(w) : cell.WStar();
+            return cell.WithTooltip(sorted ? $"Sorted by {name}, {(state.InspectDescending ? "largest first" : "smallest first")}. Press to turn it round" : $"Sort by {name}")
+                .Clickable(new HitResult.ButtonHit("InspectSort:" + column), _ => actions.SortInspect(column), CursorKind.Pointer);
+        }
+
+        var outcome = Layout.Builder.Text("Outcome" + (state.InspectSort == InspectColumn.Outcome ? (state.InspectDescending ? " ⌄" : " ⌃") : string.Empty),
+                BaseFontSize * InspectSortHint, state.InspectSort == InspectColumn.Outcome ? palette.BodyText : palette.DimText, TextAlign.Far, trim: TextTrim.End)
+            .WAuto().WithTooltip("Sort by Outcome").Clickable(new HitResult.ButtonHit("InspectSort:" + InspectColumn.Outcome), _ => actions.SortInspect(InspectColumn.Outcome), CursorKind.Pointer);
+        return Layout.Builder.VStack(
+                Layout.Builder.HStack(Cell(InspectColumn.File, null), outcome).WithGap(InspectGap).CrossCenter().Pad(Gap, 0f).WStar(),
+                Layout.Builder.HStack([.. InspectColumns.Select(each => Cell(each.Column, each.Width))]).WithGap(InspectGap).CrossCenter().Pad(Gap, 0f).WStar())
+            .WithGap(2f).Bg(palette.HeaderBg).WStar();
+    }
+
+    // What the gate drew over each column, under the header: "≤ 3.10" for HFD, "≥ 40" for stars, "-" where the column has none.
+    private Layout.Node InspectLineRow(LightInspection inspection)
+    {
+        var palette = GuiTheme.Palette;
+        var drawn = inspection.Limits.Drawn;
+        var cells = InspectColumns.Select(each => Layout.Builder.Text(WorkbenchInspectTable.Line(inspection.Limits, each.Column), BaseFontSize * 0.85f, palette.DimText, TextAlign.Far)
+            .WFixed(each.Width).WithTooltip(drawn ? $"The gate's line for {WorkbenchInspectTable.Name(each.Column)}" : "The gate drew no line: too few measured lights, or it is off")).ToArray();
+        return Layout.Builder.HStack([Layout.Builder.Text("gate's line", BaseFontSize * 0.85f, palette.DimText).WStar(), .. cells])
+            .WithGap(InspectGap).CrossCenter().Pad(Gap, 0f).WStar();
+    }
+
+    private Layout.Node InspectRow(InspectedLight row, LightInspection group, string prefix, WorkbenchState state, WorkbenchActions actions)
+    {
+        var palette = GuiTheme.Palette;
+        var picked = state.InspectSelected.Contains(row.Place, StringComparer.OrdinalIgnoreCase);
+        var current = string.Equals(state.InspectCurrent, row.Place, StringComparison.OrdinalIgnoreCase);
+        var shown = prefix.Length > 0 && row.Place.Length > prefix.Length ? row.Place[prefix.Length..] : row.Place;
+        var left = row.Outcome is not (InspectedOutcome.Stacked or InspectedOutcome.Unmeasured) && row.Hand != HandState.Kept;
+        var outcomeInk = row.Outcome == InspectedOutcome.Unmeasured ? palette.DimText : left ? palette.Warn : palette.Success;
+        var why = WorkbenchInspectTable.WhyWords(row);
+        var name = Layout.Builder.Text((current ? "▶ " : string.Empty) + shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(row.Place);
+        var outcome = Layout.Builder.Text(WorkbenchInspectTable.OutcomeWords(row), BaseFontSize * 0.85f, outcomeInk, TextAlign.Far, trim: TextTrim.End).WAuto().WithTooltip(why);
+        var cells = InspectColumns.Select(each =>
+        {
+            var past = WorkbenchInspectTable.PastTheLine(row, each.Column);
+            var text = WorkbenchInspectTable.Cell(row, each.Column);
+            var unknown = text is "-" or "unknown";
+            var ink = past ? palette.Warn : unknown ? palette.DimText : palette.BodyText;
+            var node = Layout.Builder.Text(past ? text + " ▲" : text, BaseFontSize * 0.85f, ink, TextAlign.Far, trim: TextTrim.End).WFixed(each.Width);
+            return past ? node.WithTooltip(WorkbenchInspectTable.PastWords(row, each.Column, group.Limits))
+                : each.Column == InspectColumn.Guiding && text == "unknown" ? node.WithTooltip("The light's file states no guiding for its exposure, so the gate cannot judge it by guiding")
+                : node.WithTooltip($"{WorkbenchInspectTable.Name(each.Column)}: {text}");
+        }).ToArray();
+        var lines = Layout.Builder.VStack(
+                Layout.Builder.HStack(name, outcome).WithGap(Gap).CrossCenter().WStar(),
+                Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. cells]).WithGap(InspectGap).CrossCenter().WStar())
+            .WithGap(1f).Pad(Gap / 2, 2f).WStar();
+        return SelectableRow(lines, picked, palette.PanelBg)
+            .Clickable(new HitResult.ButtonHit("Inspect:" + row.Place), modifiers => actions.SelectInspected(row.Place, modifiers), CursorKind.Pointer);
+    }
+}

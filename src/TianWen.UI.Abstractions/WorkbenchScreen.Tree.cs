@@ -43,12 +43,15 @@ public sealed partial class WorkbenchScreen<TSurface>
     private readonly ListScrollController _treeScroll = new();
     private ViewerState? _viewerState;
 
+    // The panel slot is PanelWidth wide, and InspectPanelWidth while the Lights group shows Inspect.
+    private float _panelWidth = PanelWidth;
+
     /// <summary>Where the panel slot was placed by the last frame, in device pixels: between the tree and the canvas.</summary>
     internal RectF32 PanelRect
     {
         get
         {
-            var width = PanelWidth * DpiScale;
+            var width = _panelWidth * DpiScale;
             return new RectF32(CanvasRect.X - width, CanvasRect.Y, width, CanvasRect.Height);
         }
     }
@@ -438,6 +441,11 @@ public sealed partial class WorkbenchScreen<TSurface>
     // through the same Lib routine) and its grade where the lights were graded. The selected file's row is marked.
     private Layout.Node FramesPanel(WorkbenchFrameGroup group, WorkbenchState state, WorkbenchActions actions)
     {
+        if (ShowsInspect(group, actions))
+        {
+            return InspectPanel(group, state, actions);
+        }
+
         var palette = GuiTheme.Palette;
         var rows = new List<Layout.Node>
         {

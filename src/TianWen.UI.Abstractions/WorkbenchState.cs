@@ -117,6 +117,36 @@ public sealed class WorkbenchState
     /// <summary>How far the background grading is: lights looked at, and lights to look at; <c>(0, 0)</c> when none is under way or done.</summary>
     public (int Done, int Total) Grading { get; set; }
 
+    /// <summary>What Inspect shows (#1644): every lights group's inspection, read off the render thread by <see cref="TianWen.Lib.Imaging.Workbench.LightInspector"/> and replaced whole (the frame thread sets it); empty until read.</summary>
+    public System.Collections.Immutable.ImmutableArray<TianWen.Lib.Imaging.Workbench.LightInspection> Inspection { get; set; } = [];
+
+    /// <summary>True while an inspection is being read.</summary>
+    public bool Inspecting { get; set; }
+
+    /// <summary>The Inspect column the table is sorted by.</summary>
+    public InspectColumn InspectSort { get; set; } = InspectColumn.File;
+
+    /// <summary>True when the sort runs from the largest.</summary>
+    public bool InspectDescending { get; set; }
+
+    /// <summary>The lights selected in the Inspect table, by place: Reject and Restore act on these.</summary>
+    public System.Collections.Immutable.ImmutableArray<string> InspectSelected { get; set; } = [];
+
+    /// <summary>The light the last plain click, Shift or Ctrl click was on, where a Shift click's range starts; null for none.</summary>
+    public string? InspectAnchor { get; set; }
+
+    /// <summary>The light the canvas shows through Inspect (a click, or a blink step); null for none.</summary>
+    public string? InspectCurrent { get; set; }
+
+    /// <summary>True while Play blinks through the lights.</summary>
+    public bool BlinkPlaying { get; set; }
+
+    /// <summary>Why the last Reject or Restore, or the inspection itself, was refused, in words; null otherwise.</summary>
+    public string? InspectRefusal { get; set; }
+
+    /// <summary>True when the Inspect list scroll should bring the current light into view once (a blink step or a key moved it; a click does not).</summary>
+    public bool InspectScrollToCurrent { get; set; }
+
     /// <summary>How much the log shows: one line a stage (Normal) or one a frame as well (Detailed). A property of the log and not of a run, so it can change after a run ended; kept per person by <see cref="WorkbenchActions.LogLevelChosen"/>.</summary>
     public TianWen.Lib.Imaging.Workbench.StepLogLevel LogLevel { get; set; }
 
