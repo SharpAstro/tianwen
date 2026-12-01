@@ -13260,13 +13260,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     13.7; broad light, seed 1, 7.33, the judge 5.07), the one-shot-colour one of 2023-08-03 in colour and as
     its channels' mean (9.9 and 7.7 %, 9.3 and 8.2; the judge 3.8 and 3.8; broad light, seed 1, 5.42 and
     8.34), and the dual-band one of 2023-08-09 likewise (40.5 and 41.9 %, 37.1 and 47.6; the judge 43.8 and
-    60.5; broad light, seed 1, 0.57 and 1.22, the judge 0.39 and 0.39); R5's reported rows otherwise, and the rows the registration promised that read worse for R6 than for R5b:
-    Gaia BP 17-19's most crowded cell (the 4,066 stars) leaves 92.1 and 92.7 % removed as trained (R5b 92.6 and
-    95.1, StarXTerminator 99.2); Andromeda's dark flat and the share dug as trained is 43.1 with 54.8 % dug and
-    53.3 with 45.2 (R5b 64.2 with 32.8 and 59.5 with 37.6, R4h 60.4 with 24.7 and 79.0 with 13.0); the
-    two-sided crowded row (#2404) is read in each seed's `judge-band.txt`. Not read for R6 in this entry: the extra
-    cache's objective, the time a whole master takes, and the comparison with StarXTerminator beyond the rows above;
-    no registered guard reads them.
+    60.5; broad light, seed 1, 0.57 and 1.22, the judge 0.39 and 0.39); R5's reported rows otherwise.
   - **Prediction** (from the cue test on the trainer's forward pass and the relation across eighteen models;
     from no training).
     - **The crowded rows** hold within a point of R5b's, 95.2 to 96.5 on the mean: two rows in three are
@@ -13577,10 +13571,25 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       Those are the compact 32. On the 35 clusters R5b's figures were read on, through the chain R6 reads 0.02 and
       0.04 and keeps less than the judge in 27 and 28 of 35 (R5b 0.02 and 0.05, 28 and 26 of 35; the judge 0.32
       on the 35, 0.34 on the 32): as R5b, on one population.
-    - **Route A's seed 11, nebula scene,** the cluster's core as trained, what a seed leaves against the OLD truth
-      (the column R5b's Route A table above is headed with; `cluster_models_band.py`): 6.85 and 8.68 (R4h's
-      seed 0 9.09, R5b's seeds 11.99 and 11.06). Against the new truth the same three read 7.00 and 8.82 for R6
-      and 9.27 for R4h. The other three scenes are not quoted here.
+    - **Route A's four scenes,** the cluster's core as trained, what a seed leaves against the OLD truth (the
+      column R5b's Route A table above is headed with; `cluster_models_band.py`), R6's seeds against R5b's:
+      seed 7 without nebula 3.18 and 3.78 (R5b 2.98 and 4.01), seed 7 with nebula 3.18 and 3.62 (2.91 and 3.25),
+      seed 11 without nebula 5.61 and 7.19 (12.70 and 11.68), seed 11 with nebula 6.85 and 8.68 (11.99 and
+      11.06; R4h's seed 0 9.09). About R5b's on seed 7's sparser core, and less left than R5b on seed 11's dense
+      one. Against the new truth the seed 11 with nebula figures read 7.00 and 8.82 for R6 and 9.27 for R4h.
+    - **Rows that read worse for R6 than for R5b,** in the list "R5's reported rows otherwise":
+      - **Gaia BP 17-19's most crowded cell** (the 4,066 stars at a level of 10 to 20 sky sigma, in the most
+        crowded third), through the chain: 92.1 and 92.7 % removed (R5b 92.6 and 95.1, StarXTerminator 99.2).
+      - **Andromeda's dark flat and the share dug, as trained:** 43.1 with 54.8 % dug and 53.3 with 45.2 (R5b
+        64.2 with 32.8 and 59.5 with 37.6, R4h 60.4 with 24.7 and 79.0 with 13.0). Through the chain, where the
+        guard reads it, both seeds stand at 98.3 with 1.1 % dug: the dig-fill step closes what the net digs, and
+        R6 digs more of Andromeda's dark sky than R5b before it.
+    - **The two-sided crowded row** (#2404, each seed's `judge-band.txt`), on the Tarantula's 49 cells through
+      the chain: the flat cells' median band 2.69 and 3.01 (R5b 2.94 and 2.89, R4h 3.25, the judge 1.49), and of
+      the 31 cells where the judge holds structure, the share within 0.8 to 1.25 of the judge's band 54.8 and
+      54.8 % (R5b 45.2 and 48.4, R4h 45.2). On the Lagoon's 7 structure cells 100 % on both seeds (R5b 85.7 and 100).
+    - **Not read for R6 in this entry:** the extra cache's held-out objective, the time a whole master takes, and
+      a comparison with StarXTerminator beyond the rows above. No registered guard reads them.
     - **The planted stars with the other two stamps** on the same master and spots: the master's mean star 63.3
       and 57.2 % left (R5b 47.8 and 54.4), a real star's patch 52.2 and 52.2 % (R5b 46.2 and 53.8). Read one star
       at a time (findings of 2026-12-01, made after the registration, no row): the half point on the bright
