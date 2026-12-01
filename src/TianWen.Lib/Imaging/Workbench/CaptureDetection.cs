@@ -74,6 +74,7 @@ public readonly record struct DetectedGrade(float Share, GradeCause Causes);
 /// <param name="KindUnknown">The cards and the folder's name leave the kind open and the pixels were not read: <see cref="Kind"/> is
 /// <see cref="FrameType.None"/> until the person sets it (or asks for the pixels, <see cref="CaptureDetectionOptions.GuessKindFromPixels"/>).</param>
 /// <param name="Cfa">The Bayer pattern as the sensor type and offsets give it (<c>RGGB</c>, <c>GRBG</c>, <c>GBRG</c>, <c>BGGR</c>); empty for a mono, direct-colour or unknown sensor.</param>
+/// <param name="Guiding">The guiding of this file's own exposure as its cards state it (GUIDERMS, GUIDEPK, GUIDEN); null where it states none.</param>
 public sealed record DetectedFile(
     string Place,
     string FullPath,
@@ -94,7 +95,8 @@ public sealed record DetectedFile(
     string Cfa = "",
     string ObjectName = "",
     DateOnly? Night = null,
-    bool KindUnknown = false)
+    bool KindUnknown = false,
+    GuidingStats? Guiding = null)
 {
     /// <summary>A person should look at this file: its kind is a guess, or it has a note.</summary>
     public bool NeedsALook => Unsure || Note is not null;
@@ -260,7 +262,7 @@ public static class CaptureDetection
                 meta.ExposureDuration.TotalSeconds,
                 meta.Filter.IdentityKey.Length > 0 ? meta.Filter.RawName ?? meta.Filter.DisplayName : string.Empty,
                 meta.CCDTemperature, meta.Gain, meta.Instrument ?? string.Empty,
-                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned,
+                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned, Guiding: meta.Guiding,
                 Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true },
                 Cfa: meta.SensorType == SensorType.RGGB ? (meta.BayerOffsetX & 1, meta.BayerOffsetY & 1) switch { (0, 0) => "RGGB", (1, 0) => "GRBG", (0, 1) => "GBRG", _ => "BGGR" } : string.Empty)));
         }
@@ -673,6 +675,26 @@ public static class CaptureDetection
     /// and at the end, with the verdicts so far by place.
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, DetectedGrade>> GradeAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+        => VerdictsByGroup(await GradeEachAsync(capture, options, cancellationToken));
+
+    /// <summary>
+    /// The same grading run as <see cref="GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/>, answering each graded light's
+    /// whole <see cref="LightGrade"/> (its frame metrics and sky level among them) by place, so an inspection (<see cref="LightInspection"/>)
+    /// reads the numbers the grading already found and never reads a frame's pixels a second time. A light that could not be graded is left out.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, LightGrade>> ReadGradesAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var graded = await GradeEachAsync(capture, options, cancellationToken);
+        var byPlace = new Dictionary<string, LightGrade>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (_, place, grade) in graded)
+        {
+            byPlace[place] = grade;
+        }
+
+        return byPlace;
+    }
+
+    private static async Task<(string Group, string Place, LightGrade Grade)[]> GradeEachAsync(DetectedCapture capture, CaptureGradingOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(capture);
         options ??= new CaptureGradingOptions();
@@ -696,7 +718,7 @@ public static class CaptureDetection
                 progress.Report(new CaptureGradeProgress(now, work.Count, VerdictsByGroup(graded.ToArray())));
             }
         });
-        return VerdictsByGroup(graded.ToArray());
+        return graded.ToArray();
     }
 
     /// <summary>The indices of at most <paramref name="max"/> of <paramref name="count"/> items, evenly through them, the first always among them.</summary>

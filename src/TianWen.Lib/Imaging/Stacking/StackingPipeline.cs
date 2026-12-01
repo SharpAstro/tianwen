@@ -1248,6 +1248,9 @@ public sealed class StackingPipeline(
         // whole point (see StackManifest: "considered and rejected" and "never offered" differ).
         var manifestFates = new List<(FrameInfo Frame, FrameFate Fate, Matrix3x2? Star)>(frameCandidates.Count);
         var skipCount = 0;
+        // What the manifest records beside a frame's fate: its measured metrics and the reasons the quality gate named, by path.
+        var frameExtras = new Dictionary<string, (FrameMetrics Metrics, FrameRejectReason Reasons)>(StringComparer.OrdinalIgnoreCase);
+        ManifestGateLimits? recordedLimits = null;
         foreach (var candidate in frameCandidates)
         {
             ct.ThrowIfCancellationRequested();
@@ -1331,6 +1334,8 @@ public sealed class StackingPipeline(
                         break;
                 }
             }
+            frameExtras[candidate.Frame.Path] = (frameMetrics, FrameRejectReason.Kept);
+
             // Comet tracking: re-reference this frame onto the MOVING target. The star solution put it
             // on the reference's star grid; subtracting the target's drift since the reference epoch
             // pins the target instead. Composed AFTER the star solution so it acts in canvas space,
@@ -1401,6 +1406,42 @@ public sealed class StackingPipeline(
         // floor in FrameQualityFilter). One log line per dropped frame
         // so the audit is per-frame, not just a count.
         var leftOutForQuality = 0;
+
+        // The person's own word (#1644): a light left out by hand goes before the gate draws its lines, so it sets no baseline, and
+        // a light kept by hand is never left out by the gate or the cloud judge below.
+        var handRejected = new HashSet<string>(options.RejectedByHand.IsDefaultOrEmpty ? [] : options.RejectedByHand.Select(FrameReassignment.Normalise), StringComparer.OrdinalIgnoreCase);
+        var keptByHand = new HashSet<string>(options.KeptByHand.IsDefaultOrEmpty ? [] : options.KeptByHand.Select(FrameReassignment.Normalise), StringComparer.OrdinalIgnoreCase);
+        string PlaceOfLight(FrameInfo light) => FrameReassignment.PlaceOf(options.DataRoot, light.Path) ?? Path.GetFileName(light.Path);
+        if (handRejected.Count > 0)
+        {
+            var remaining = new List<(FrameInfo Light, FrameInfo? Starless, Matrix3x2 Transform, Matrix3x2 StarTransform, FrameMetrics Metrics)>(matched.Count);
+            foreach (var m in matched)
+            {
+                if (!handRejected.Contains(PlaceOfLight(m.Light)))
+                {
+                    remaining.Add(m);
+                    continue;
+                }
+
+                var handName = Path.GetFileNameWithoutExtension(m.Light.Path);
+                logger.LogInformation("  [hand] reject {Name}: left out by hand", handName);
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+                {
+                    Item = $"{handName}: left out by hand",
+                });
+                for (var f = 0; f < manifestFates.Count; f++)
+                {
+                    if (ReferenceEquals(manifestFates[f].Frame, m.Light))
+                    {
+                        manifestFates[f] = (manifestFates[f].Frame, FrameFate.SkippedHandReject, manifestFates[f].Star);
+                        break;
+                    }
+                }
+            }
+
+            matched = remaining;
+        }
+
         if (options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
@@ -1408,13 +1449,39 @@ public sealed class StackingPipeline(
             var guidingArr = new GuidingStats?[matched.Count];
             for (var i = 0; i < matched.Count; i++) guidingArr[i] = matched[i].Light.Meta.Guiding;
             var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma, guiding: guidingArr);
-            if (filterResult.KeptCount < matched.Count)
+            recordedLimits = new ManifestGateLimits
+            {
+                HfdAbove = filterResult.Limits.HfdAbove,
+                EllipticityAbove = filterResult.Limits.EllipticityAbove,
+                StarsBelow = filterResult.Limits.StarsBelow,
+                GuidingAbove = filterResult.Limits.GuidingAbove,
+                GuidingIsPeak = filterResult.Limits.GuidingIsPeak,
+                FloorTriggered = filterResult.FloorTriggered,
+            };
+            var gateKept = 0;
+            for (var i = 0; i < matched.Count; i++)
+            {
+                var drawn = filterResult.Reasons[i];
+                frameExtras[matched[i].Light.Path] = (matched[i].Metrics, drawn);
+                if (drawn != FrameRejectReason.Kept && matched[i].Metrics.StarCount > 0 && keptByHand.Contains(PlaceOfLight(matched[i].Light)))
+                {
+                    logger.LogInformation("  [quality] keep {Name} by hand: the gate would have left it out ({Reason})", Path.GetFileNameWithoutExtension(matched[i].Light.Path), drawn);
+                    filterResult.Reasons[i] = FrameRejectReason.Kept;
+                }
+
+                if (filterResult.Reasons[i] == FrameRejectReason.Kept)
+                {
+                    gateKept++;
+                }
+            }
+
+            if (gateKept < matched.Count)
             {
                 if (filterResult.FloorTriggered)
                 {
                     logger.LogInformation(
                         "  [quality] sigma={Sigma:F2} -- FLOOR triggered: MAD threshold would over-cut, capped to worst {N}/{Total} by severity; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars, {GuideKind} over {Guide:F2} arcsec",
-                        qSigma, matched.Count - filterResult.KeptCount, matched.Count,
+                        qSigma, matched.Count - gateKept, matched.Count,
                         filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow,
                         filterResult.Limits.GuidingIsPeak ? "guide peak" : "guide RMS", filterResult.Limits.GuidingAbove);
                 }
@@ -1422,7 +1489,7 @@ public sealed class StackingPipeline(
                 {
                     logger.LogInformation(
                         "  [quality] sigma={Sigma:F2}: rejecting {N}/{Total} frames; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars, {GuideKind} over {Guide:F2} arcsec",
-                        qSigma, matched.Count - filterResult.KeptCount, matched.Count,
+                        qSigma, matched.Count - gateKept, matched.Count,
                         filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow,
                         filterResult.Limits.GuidingIsPeak ? "guide peak" : "guide RMS", filterResult.Limits.GuidingAbove);
                 }
@@ -1432,7 +1499,7 @@ public sealed class StackingPipeline(
                 // OLD cache[K+]'s pixels -- the wrong calibrated frame under the right transform,
                 // visible as chromatic speckle on SoL pier-side drizzle masters. The producers load
                 // frames themselves when integration streams, indexed off the final matched list.
-                var filtered = new List<(FrameInfo Light, FrameInfo? Starless, Matrix3x2 Transform, Matrix3x2 StarTransform, FrameMetrics Metrics)>(filterResult.KeptCount);
+                var filtered = new List<(FrameInfo Light, FrameInfo? Starless, Matrix3x2 Transform, Matrix3x2 StarTransform, FrameMetrics Metrics)>(gateKept);
                 for (var i = 0; i < matched.Count; i++)
                 {
                     var reason = filterResult.Reasons[i];
@@ -1490,6 +1557,13 @@ public sealed class StackingPipeline(
             {
                 if (!rejected.TryGetValue(m.Light.Path, out var verdict))
                 {
+                    kept.Add(m);
+                    continue;
+                }
+
+                if (keptByHand.Contains(PlaceOfLight(m.Light)))
+                {
+                    logger.LogInformation("  [cloud] keep {Name} by hand: the cloud judge would have left it out ({Why})", Path.GetFileNameWithoutExtension(m.Light.Path), CloudRejection.InWords(verdict));
                     kept.Add(m);
                     continue;
                 }
@@ -2524,7 +2598,17 @@ public sealed class StackingPipeline(
                         ? ManifestFrame.OffsetsFrom(
                             mosaicShifts,
                             demosaicedShifts is not null && demosaicedShifts.TryGetValue(frame.Path, out var demosaiced) ? demosaiced : null)
-                        : null);
+                        : null,
+                    // What the frame measured and what the gate said of it (#1644), so an inspection after the stack reads what the
+                    // stack read and never measures again.
+                    frameExtras.TryGetValue(frame.Path, out var extra)
+                        ? new ManifestMetrics { Hfd = extra.Metrics.MedianHfd, Fwhm = extra.Metrics.MedianFwhm, Ellipticity = extra.Metrics.MedianEllipticity, Stars = extra.Metrics.StarCount }
+                        : null,
+                    frame.Meta.Guiding is { } guided
+                        ? new ManifestGuiding { RmsTotal = guided.RmsTotal, Peak = guided.Peak, Samples = guided.SampleCount }
+                        : null,
+                    frameExtras.TryGetValue(frame.Path, out var drawnFor) && drawnFor.Reasons != FrameRejectReason.Kept ? drawnFor.Reasons.ToString() : null,
+                    cloudGrades is not null && cloudGrades.TryGetValue(frame.Path, out var gradeOf) ? gradeOf.SkyLevel : float.NaN);
             }
             var referenceDigest = "";
             for (var i = 0; i < manifestFates.Count; i++)
@@ -2544,7 +2628,8 @@ public sealed class StackingPipeline(
                 referenceDigest,
                 options.SnrMin,
                 options.MinStars,
-                manifestEntries);
+                manifestEntries,
+                recordedLimits);
             await writtenManifest.WriteAsync(writtenManifestPath, ct);
             logger.LogInformation(
                 "  wrote {Path} ({Matched} matched / {Total} frames, reference {Ref}, digests in {ElapsedMs} ms)",

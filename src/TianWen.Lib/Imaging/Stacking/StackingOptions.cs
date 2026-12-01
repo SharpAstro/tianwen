@@ -327,6 +327,19 @@ public sealed record StackingOptions(
     public ImmutableArray<FrameReassignment> Reassigned { get; init; } = ImmutableArray<FrameReassignment>.Empty;
 
     /// <summary>
+    /// Lights the person left out by hand, each as its place inside <see cref="DataRoot"/> (forward slashes, as
+    /// <see cref="FrameReassignment.Path"/> names a file). The stack leaves each out before the quality gate draws its lines, so a
+    /// hand-rejected light sets no baseline, and records it as <see cref="FrameFate.SkippedHandReject"/>.
+    /// </summary>
+    public ImmutableArray<string> RejectedByHand { get; init; } = ImmutableArray<string>.Empty;
+
+    /// <summary>
+    /// Lights the person kept by hand, each as its place inside <see cref="DataRoot"/>: a light on this list is never left out by the
+    /// quality gate or the cloud judge (the log says so), which is how a light the gate dropped is put back. A hand reject wins over it.
+    /// </summary>
+    public ImmutableArray<string> KeptByHand { get; init; } = ImmutableArray<string>.Empty;
+
+    /// <summary>
     /// Judge cloud against the clear nights this computer keeps (<c>LightGradeReferenceStore</c>, #1976), where the
     /// host hands the pipeline its data folder. ON by default. Off judges on the group's own baselines alone, so the
     /// masters follow from the frames and the options: what a workbench step runs with (#2467), and the verb's

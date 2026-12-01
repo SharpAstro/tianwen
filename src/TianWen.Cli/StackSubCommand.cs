@@ -299,6 +299,16 @@ internal sealed class StackSubCommand(
             // One value for each use, so a path with a space in it needs no splitting.
             AllowMultipleArgumentsPerToken = false,
         };
+        var rejectOpt = new Option<string[]>("--reject")
+        {
+            Description = "Leave a light out by hand: its place inside the frames folder. The stack leaves it out before its quality gate draws its lines, and records it as left out by hand. Repeatable, once for each light. What a project records when a light is rejected in the processing app (workbench reject).",
+            AllowMultipleArgumentsPerToken = false,
+        };
+        var keepOpt = new Option<string[]>("--keep")
+        {
+            Description = "Keep a light by hand: its place inside the frames folder. The quality gate and the cloud judge never leave it out (the log says so), which puts back a light they dropped. A light also given to --reject is left out. Repeatable, once for each light (workbench restore).",
+            AllowMultipleArgumentsPerToken = false,
+        };
         var noClearNightReferencesOpt = new Option<bool>("--no-clear-night-references")
         {
             Description = "Judge cloud on each group's own baselines alone, never against the clear nights the FITS viewer recorded on this computer. By default --reject-cloud reads them, so a run cloudy from first light to last is judged against a clear one. With this flag the masters follow from the frames and the options alone, which is what a workbench step runs with.",
@@ -384,7 +394,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -438,6 +448,8 @@ internal sealed class StackSubCommand(
             var settings = new StackSettings
             {
                 Reassign = FrameReassignment.Sorted(reassigned),
+                Reject = StackOperation.SortedPlaces(parseResult.GetValue(rejectOpt) ?? []),
+                Keep = StackOperation.SortedPlaces(parseResult.GetValue(keepOpt) ?? []),
                 GroupFilter = parseResult.GetValue(groupFilterOpt) is { Length: > 0 } groupFilter ? groupFilter : null,
                 GroupExclude = parseResult.GetValue(groupExcludeOpt) is { Length: > 0 } groupExclude ? groupExclude : null,
                 GroupTemperatureTolerance = parseResult.GetValue(groupTempToleranceOpt),
