@@ -102,6 +102,17 @@ public sealed record InspectedLight(
     public bool CanRestore => Hand == HandState.Rejected
         || (Hand == HandState.None && (Outcome == InspectedOutcome.LeftOutByGate || Fate == FrameFate.SkippedCloud));
 
+    /// <summary>
+    /// The light is (or, after the stack runs again, will be) left out, as <see cref="OutcomeWords"/> says: by hand, by the gate, or by the stack
+    /// where no keep reaches. A light put back, stacked or not measured is not.
+    /// </summary>
+    public bool IsLeftOut => Hand switch
+    {
+        HandState.Rejected => true,
+        HandState.Kept => LeftOutPastAKeep,
+        _ => Outcome is InspectedOutcome.LeftOutByGate or InspectedOutcome.LeftOutOtherwise,
+    };
+
     // What a keep cannot overrule: a fate the stack decides before the gate, or no stars found before a stack.
     private bool LeftOutPastAKeep => Outcome == InspectedOutcome.LeftOutOtherwise && Fate != FrameFate.SkippedCloud;
 

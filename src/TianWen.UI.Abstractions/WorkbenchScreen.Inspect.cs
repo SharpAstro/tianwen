@@ -199,8 +199,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         var picked = state.InspectSelected.Contains(row.Place, StringComparer.OrdinalIgnoreCase);
         var current = string.Equals(state.InspectCurrent, row.Place, StringComparison.OrdinalIgnoreCase);
         var shown = prefix.Length > 0 && row.Place.Length > prefix.Length ? row.Place[prefix.Length..] : row.Place;
-        var left = row.Outcome is not (InspectedOutcome.Stacked or InspectedOutcome.Unmeasured) && row.Hand != HandState.Kept;
-        var outcomeInk = row.Outcome == InspectedOutcome.Unmeasured ? palette.DimText : left ? palette.Warn : palette.Success;
+        var left = row.IsLeftOut;
+        // A light in the stack is the default and reads in body text (the Success green fell under 4.5 to 1 on the Light panel's fill); what goes wrong
+        // wears the warning colour. The words say which either way, so colour never carries it alone.
+        var outcomeInk = row.Outcome == InspectedOutcome.Unmeasured ? palette.DimText : left ? palette.Warn : palette.BodyText;
         var why = WorkbenchInspectTable.WhyWords(row);
         // The marker of the light on the canvas has a place of its own in every row, so the name is the whole shown text and its hover says the whole place.
         var marker = Layout.Builder.Text(current ? "▶" : string.Empty, BaseFontSize * 0.85f, palette.BodyText, TextAlign.Near).WFixed(InspectMarkerWidth);

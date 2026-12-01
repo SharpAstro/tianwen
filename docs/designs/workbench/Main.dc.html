@@ -392,7 +392,7 @@ class Component extends DCLogic {
       rows: inspectRows.map((r, i) => {
         const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
         const mk = (b) => b ? ' ▲' : '';
-        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: r.out, outStyle: 'font-size:12px;color:' + (r.out === 'stacked' ? '#4cc38a' : '#e0a64b') };
+        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: r.out, outStyle: 'font-size:12px;color:' + (r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
       })
     };
     const tree = [

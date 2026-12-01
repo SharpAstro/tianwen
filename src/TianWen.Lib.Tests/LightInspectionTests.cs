@@ -177,9 +177,9 @@ public sealed class LightInspectionTests
             Recorded("gate", FrameFate.SkippedQualityReject), Recorded("cloud", FrameFate.SkippedCloud), Recorded("hand", FrameFate.SkippedHandReject),
             Recorded("stars", FrameFate.SkippedTooFewStars, stars: 0), Recorded("fit", FrameFate.SkippedNoQuadFit), Recorded("in", FrameFate.Matched));
 
-        var can = after.Rows.ToDictionary(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place), static row => row.CanRestore);
+        var can = after.Rows.Where(static row => row.CanRestore).Select(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place)).Order(StringComparer.Ordinal).ToArray();
 
-        can.ShouldBe(new Dictionary<string, bool> { ["gate"] = true, ["cloud"] = true, ["hand"] = false, ["stars"] = false, ["fit"] = false, ["in"] = false },
+        can.ShouldBe(["cloud", "gate"],
             "a keep overrules only the gate and the cloud judge; the hand reject recorded is the person's to take back, which their reject list says");
         AfterOf(new StackSettings { Reject = ["Lights/hand.fits"] }, Recorded("hand", FrameFate.SkippedHandReject)).Rows[0].CanRestore.ShouldBeTrue();
 
@@ -206,6 +206,8 @@ public sealed class LightInspectionTests
         words["gate"].ShouldBe("put back by you");
         words["cloud"].ShouldBe("put back by you");
         words["fit"].ShouldBe("left out: no fit to the reference");
+        // The warning colour follows the words: left out where no keep reaches, not where the keep puts the light back.
+        after.Rows.Where(static row => row.IsLeftOut).Select(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place)).Order(StringComparer.Ordinal).ShouldBe(["fit", "stars"]);
         string.Join('\n', after.Describe()).ShouldContain("kept by you, but left out: too few stars");
 
         // Before a stack the same: a keep of a light with no stars is said not to reach it.

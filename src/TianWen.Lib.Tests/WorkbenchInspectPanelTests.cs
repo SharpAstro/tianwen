@@ -392,7 +392,8 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             // Every text of the panel against the pixel it is drawn on: the header cells on the header's fill, the warned cells and the
             // outcome words, the dim "-" and "unknown" cells, the selected rows, and a row under the pointer.
             PanelTextsMeetContrast(e2e, theme, "at rest");
-            var hovered = e2e.Region("Inspect:night_1/10PTempel2_ASI2600MC_IDAS-LPS-D3_light_60s_gain100_-5C_0006.fits");
+            // The first row, never selected here and always in view at every size.
+            var hovered = e2e.Region("Inspect:night_1/10PTempel2_ASI2600MC_IDAS-LPS-D3_light_60s_gain100_-5C_0001.fits");
             e2e.Host.HandlePointer(new InputEvent.MouseMove(hovered.X + (hovered.Width / 2f), hovered.Y + (hovered.Height / 2f)));
             e2e.Frame();
             PanelTextsMeetContrast(e2e, theme, "a row hovered");

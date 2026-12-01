@@ -243,10 +243,11 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
             else
             {
                 await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder read", ct);
-                e2e.Click(e2e.Region("Frames:Lights"));
-                await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Lights").Details.Length == 6, "the lights", ct);
+                // The Darks: the Lights group's panel is Inspect (#1644, its own captures in WorkbenchInspectPanelTests); a file list is any other group's.
+                e2e.Click(e2e.Region("Frames:Darks"));
+                await e2e.PumpUntilAsync(() => e2e.State.Frames?.Groups.First(static g => g.Name == "Darks").Details.Length == 2, "the darks", ct);
                 e2e.Frame();
-                var first = e2e.State.Frames!.Groups.First(static g => g.Name == "Lights").Details[0];
+                var first = e2e.State.Frames!.Groups.First(static g => g.Name == "Darks").Details[0];
                 e2e.Click(e2e.Region("Frame:" + first.Place));
                 await e2e.PumpUntilAsync(() => e2e.Controller.Document is not null, "the file shown", ct);
                 // The picture is painted on the frame after the document arrives, so the capture is of that frame.
