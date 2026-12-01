@@ -17,6 +17,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     private const float InspectGap = 4f;
     private const float InspectSortHint = 0.85f;
+    private const float InspectMarkerWidth = 12f;
 
     private readonly ListScrollController _inspectScroll = new();
 
@@ -176,8 +177,11 @@ public sealed partial class WorkbenchScreen<TSurface>
         var drawn = inspection.Limits.Drawn;
         var cells = InspectColumns.Select(each => Layout.Builder.Text(WorkbenchInspectTable.Line(inspection.Limits, each.Column), BaseFontSize * 0.85f, palette.DimText, TextAlign.Far)
             .WFixed(each.Width).WithTooltip(drawn ? $"The gate's line for {WorkbenchInspectTable.Name(each.Column)}" : "The gate drew no line: too few measured lights, or it is off")).ToArray();
-        return Layout.Builder.HStack([Layout.Builder.Text("gate's line", BaseFontSize * 0.85f, palette.DimText).WStar(), .. cells])
-            .WithGap(InspectGap).CrossCenter().Pad(Gap, 0f).WStar();
+        // Two lines like a light's row, so the columns sit under the header's and the label has the whole width (beside the columns it had six units).
+        return Layout.Builder.VStack(
+                Layout.Builder.Text("gate's line", BaseFontSize * 0.85f, palette.DimText).WStar(),
+                Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. cells]).WithGap(InspectGap).CrossCenter().WStar())
+            .WithGap(1f).Pad(Gap, 0f).WStar();
     }
 
     private Layout.Node InspectRow(InspectedLight row, LightInspection group, string prefix, WorkbenchState state, WorkbenchActions actions)
@@ -189,7 +193,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         var left = row.Outcome is not (InspectedOutcome.Stacked or InspectedOutcome.Unmeasured) && row.Hand != HandState.Kept;
         var outcomeInk = row.Outcome == InspectedOutcome.Unmeasured ? palette.DimText : left ? palette.Warn : palette.Success;
         var why = WorkbenchInspectTable.WhyWords(row);
-        var name = Layout.Builder.Text((current ? "▶ " : string.Empty) + shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(row.Place);
+        // The marker of the light on the canvas has a place of its own in every row, so the name is the whole shown text and its hover says the whole place.
+        var marker = Layout.Builder.Text(current ? "▶" : string.Empty, BaseFontSize * 0.85f, palette.BodyText, TextAlign.Near).WFixed(InspectMarkerWidth);
+        var name = Layout.Builder.Text(shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(row.Place);
         var outcome = Layout.Builder.Text(WorkbenchInspectTable.OutcomeWords(row), BaseFontSize * 0.85f, outcomeInk, TextAlign.Far, trim: TextTrim.End).WAuto().WithTooltip(why);
         var cells = InspectColumns.Select(each =>
         {
@@ -203,7 +209,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 : node.WithTooltip($"{WorkbenchInspectTable.Name(each.Column)}: {text}");
         }).ToArray();
         var lines = Layout.Builder.VStack(
-                Layout.Builder.HStack(name, outcome).WithGap(Gap).CrossCenter().WStar(),
+                Layout.Builder.HStack(marker, name, outcome).WithGap(Gap).CrossCenter().WStar(),
                 Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. cells]).WithGap(InspectGap).CrossCenter().WStar())
             .WithGap(1f).Pad(Gap / 2, 2f).WStar();
         return SelectableRow(lines, picked, palette.PanelBg)
