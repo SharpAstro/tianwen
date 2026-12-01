@@ -252,6 +252,25 @@ public sealed class CaptureDetectionTests : IDisposable
         detected.Files.Select(file => file.Place).ShouldBe(["light_0.fits"]);
     }
 
+    [Theory(Timeout = 60_000)]
+    [InlineData("")]
+    [InlineData("/")]
+    public async Task AFolderWhoseNameBeginsWithTheOutputFoldersIsStillScanned(string trailing)
+    {
+        // The stack of 2026-12-01: -o .../sculptor-0912-1017 beside the data in .../sculptor-0912-1017-src scanned 0 FITS
+        // and integrated nothing, since every frame's path began with the output folder's.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        Write(folder, "light_0", FrameType.Light, 60, 300, stars: true);
+        Write(Path.Combine(folder, "M42-src"), "light_1", FrameType.Light, 60, 300, stars: true);
+        Write(Path.Combine(folder, "M42"), "master_M42", FrameType.Light, 60, 300, stars: true);
+
+        var scan = await StackingPipeline.ScanFramesAsync(folder, outputDir: Path.Combine(folder, "M42") + trailing, includeIntegrations: false,
+            includeSuspectedCloud: false, reassigned: default, ct);
+
+        scan.Frames.Select(frame => Path.GetFileName(frame.Path)).Order().ShouldBe(["light_0.fits", "light_1.fits"]);
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task AReassignmentIsSavedChangesTheStackKeyAndIsTakenByTheScan()
     {

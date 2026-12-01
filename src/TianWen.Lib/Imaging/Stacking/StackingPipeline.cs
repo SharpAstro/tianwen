@@ -2837,18 +2837,21 @@ public sealed class StackingPipeline(
         };
         var kinds = FrameReassignment.LookupOf(reassigned);
         var allFrames = new List<FrameInfo>();
-        var outputDirNormalised = outputDir is null ? null : Path.GetFullPath(outputDir);
+        // The output folder with one separator on its end, as FitsFolderFrameSource holds its excluded folder: without it a
+        // folder beside the output whose name begins with the output's (-o D:/M42 beside D:/M42-src) reads as inside it,
+        // and every frame of that folder was dropped without a word.
+        var outputDirWithSeparator = outputDir is null
+            ? null
+            : Path.GetFullPath(outputDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var integrationSkipped = 0;
         var rejectionMapSkipped = 0;
         var integrationKept = 0;
         var masterSkipped = 0;
         await foreach (var frame in source.EnumerateAsync(ct))
         {
-            // Skip anything under outputDir -- masters and previous-run
-            // outputs would otherwise be ingested as fresh lights.
-            // Path.GetFullPath normalises separators / case so the
-            // StartsWith check is reliable on Windows.
-            if (outputDirNormalised is not null && Path.GetFullPath(frame.Path).StartsWith(outputDirNormalised, StringComparison.OrdinalIgnoreCase))
+            // Skip anything under outputDir: masters and previous runs' outputs would otherwise be ingested as fresh
+            // lights. Path.GetFullPath normalises separators, so the StartsWith check is reliable on Windows.
+            if (outputDirWithSeparator is not null && Path.GetFullPath(frame.Path).StartsWith(outputDirWithSeparator, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
