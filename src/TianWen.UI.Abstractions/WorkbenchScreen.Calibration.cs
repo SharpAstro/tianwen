@@ -14,7 +14,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     private static bool IsCalibrationGroup(WorkbenchFrameGroup group) => group.Name is "Darks" or "Flats" or "Bias" or "Flat darks";
 
     // The Lights panel's block: for each lights group a title line with what it takes, then each role it takes or goes without, its reasons dim under it.
-    private List<Layout.Node> CalibrationBlock(WorkbenchState state)
+    private List<Layout.Node> CalibrationBlock(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
         var small = BaseFontSize * 0.85f;
@@ -35,7 +35,17 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         foreach (var group in inspection.Groups)
         {
-            nodes.Add(Words(inspection.Groups.Length > 1 ? $"Calibration of {group.Heading}: {group.Summary}" : $"Calibration: {group.Summary}", palette.BodyText, FlowRoom.Panel, BaseFontSize * 0.95f));
+            // The line is the control: a press shows the masters and why, or folds them back. A group that goes without something says so in the warning colour even folded.
+            var open = state.CalibrationOpen;
+            var title = (open ? "▾ " : "▸ ") + (inspection.Groups.Length > 1 ? $"Calibration of {group.Heading}: {group.Summary}" : $"Calibration: {group.Summary}");
+            nodes.Add(Words(title, group.Missing.IsEmpty ? palette.BodyText : palette.Warn, FlowRoom.Panel, BaseFontSize * 0.95f)
+                .WithTooltip(open ? "Fold the calibration back to one line" : "Show which masters the lights take and why")
+                .Clickable(new HitResult.ButtonHit("Calibration:toggle"), _ => actions.ToggleCalibration(), CursorKind.Pointer));
+            if (!open)
+            {
+                continue;
+            }
+
             foreach (var pick in group.Picks.Where(static pick => pick.State != CalibrationState.NotNeeded))
             {
                 var ink = pick.IsMissing ? palette.Warn : pick.State == CalibrationState.PreCalibrated ? palette.DimText : palette.BodyText;

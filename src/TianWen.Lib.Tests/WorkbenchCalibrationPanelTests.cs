@@ -91,14 +91,21 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
         await ShowAsync(e2e, "Lights", ct);
 
+        // Folded, the panel says what the lights take in one line, and the table keeps its room.
+        var folded = Joined(e2e);
+        Has(folded, "Calibration: takes dark, flat, flat offset");
+        folded.Contains("because", StringComparison.Ordinal).ShouldBeFalse("the reasons are shown only once the line is pressed");
+
+        e2e.Click(e2e.Region("Calibration:toggle"));
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
         var text = Joined(e2e);
-        text.ShouldContain("Calibration:");
-        Has(text, "takes dark, flat, flat offset");
-        text.ShouldContain("Dark:");
-        text.ShouldContain("gain 100 as the lights");
+        Has(text, "Calibration: takes dark, flat, flat offset");
+        Has(text, "Dark:");
+        Has(text, "gain 100 as the lights");
         // The bias is there, so the flat's offset comes from it, and the dark is the lights' exposure so no dark bias is wanted.
         e2e.State.Calibration.ShouldNotBeNull().Groups.ShouldHaveSingleItem().Of(CalibrationRole.FlatPedestal).IsChosen.ShouldBeTrue();
-        text.ShouldContain("Flat offset:");
+        Has(text, "Flat offset:");
     }
 
     [Theory(Timeout = 120_000)]
@@ -229,6 +236,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             await using var e2e = await OpenAsync(dpi, await ProjectAsync(), ct, width, height);
             await ShowAsync(e2e, "Lights", ct);
             e2e.State.Calibration = LongInspection();
+            e2e.Actions.ToggleCalibration();
             e2e.State.NeedsRedraw = true;
             e2e.Frame();
             Keep(e2e, $"workbench-calibration-lights-{width}x{height}-dpi{dpi:0.0}-{theme}");

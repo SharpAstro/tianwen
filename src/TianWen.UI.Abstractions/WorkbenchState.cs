@@ -123,6 +123,9 @@ public sealed class WorkbenchState
     /// <summary>What the frame group panels say of calibration (#1644): which masters each lights group takes and why, read off the render thread by <see cref="TianWen.Lib.Imaging.Workbench.CalibrationInspector"/> and replaced whole; null until read.</summary>
     public TianWen.Lib.Imaging.Workbench.CalibrationInspection? Calibration { get; set; }
 
+    /// <summary>The Lights panel shows the reasons of each master its lights take (open), or only what each group takes (closed, the default, so the metrics table keeps its room).</summary>
+    public bool CalibrationOpen { get; set; }
+
     /// <summary>True while the calibration is being read.</summary>
     public bool Calibrating { get; set; }
 
