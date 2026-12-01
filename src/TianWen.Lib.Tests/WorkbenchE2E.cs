@@ -132,7 +132,17 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                throw new TimeoutException($"gave up waiting for {what}; status: '{ViewerState.StatusMessage}'; the viewer holds "
+                var stage = State.Stage;
+                var import = State.Import;
+                var newProjectRefusal = State.NewProjectRefusal;
+                var asks = FolderDialogAsks;
+                var importWords = import is null
+                    ? "none"
+                    : $"folder '{import.Folder}', detecting: {import.Detecting}, reassigning: {import.Reassigning}, applying: {import.Applying}, "
+                        + $"refusal '{import.Refusal}', header progress: {import.HeaderProgress.Read} of {import.HeaderProgress.Total}, "
+                        + $"capture: {(import.Capture is { } capture ? $"{capture.Groups.Length} groups" : "null")}";
+                throw new TimeoutException($"gave up waiting for {what}; New project: stage {stage}, import [{importWords}], "
+                    + $"NewProjectRefusal '{newProjectRefusal}', folder dialog asked {asks} times; status: '{ViewerState.StatusMessage}'; the viewer holds "
                     + $"'{Controller.Document?.FilePath}', is asked for '{ViewerState.RequestedFilePath}', loading: {Controller.IsLoadPending}, "
                     + $"texture update pending: {ViewerState.NeedsTextureUpdate}; the screen wants {Actions.Wanted()}; reading: {State.IsReading}, "
                     + $"view shown: {State.View is not null} (refusal '{State.View?.Refusal}'), host busy: {Host.IsBusy}, tail waiting: {Actions.HasTailForFrame}, "
@@ -304,13 +314,18 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         return Regions().Single(r => r.Result is HitResult.ButtonHit && cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height);
     }
 
+    private int _folderDialogAsks;
+
+    /// <summary>How many times the folder dialog was asked since <see cref="FakeFolderPicks"/>, those past the picks included.</summary>
+    internal int FolderDialogAsks => Volatile.Read(ref _folderDialogAsks);
+
     /// <summary>Answers the next folder dialogs in order: a path is a pick, null is a cancel. Further asks are cancelled.</summary>
     internal void FakeFolderPicks(params string?[] picks)
     {
-        var next = 0;
         FileDialog.OpenFolderAsync(default!, default).ReturnsForAnyArgs(_ =>
         {
-            var pick = next < picks.Length ? picks[next++] : null;
+            var ask = Interlocked.Increment(ref _folderDialogAsks);
+            var pick = ask <= picks.Length ? picks[ask - 1] : null;
             return Task.FromResult(pick is null ? new FileDialogResult() : new FileDialogResult { Paths = [pick] });
         });
     }

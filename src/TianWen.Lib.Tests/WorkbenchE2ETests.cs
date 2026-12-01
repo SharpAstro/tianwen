@@ -53,6 +53,21 @@ public sealed class WorkbenchE2ETests : IDisposable
         return (folder, master);
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task AGivenUpWaitNamesWhereNewProjectStands()
+    {
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var ex = await Should.ThrowAsync<TimeoutException>(() => e2e.PumpUntilAsync(static () => false, "never", cancelled.Token));
+
+        ex.Message.ShouldContain("stage ");
+        ex.Message.ShouldContain("detecting: ");
+        ex.Message.ShouldContain("NewProjectRefusal ");
+        ex.Message.ShouldContain("folder dialog asked 0 times");
+    }
+
     private static ImageReport Image(WorkbenchReport report) => report.Images.Single();
 
     [Theory(Timeout = 120_000)]
