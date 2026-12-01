@@ -687,8 +687,9 @@ def star_layer_planes(plane, mono_rows):
     """The plane the star-layer readers (star_layer_sigmas: --bright-weight, --crowd-weight, --speckle-weight, --flux-loss)
     divide by. A mono-as-rgb cell stores the plane the runner gives three equal channels, the one-channel sigma over the
     root of three (mono_plane_as_rgb), and that is what the net is conditioned on. But the cell's star layer is one
-    channel's, which carries the full sigma, so the readers take the stored plane scaled back up by the root of three, the
-    sigma its colour twin's channel mean would be read against. `mono_rows` is a bool array [B] (None or all False leaves
+    channel's, which carries the full sigma (three identical channels average to one channel, not to a root of three
+    lower), so the readers take the stored plane scaled back up by the root of three: one channel's full sigma. The
+    ratio of that to the conditioning plane, the root of three, is the one grey_rows keeps for a colour row. `mono_rows` is a bool array [B] (None or all False leaves
     `plane` as it is, the object itself); rows it marks come back as float32."""
     if plane is None or mono_rows is None or not np.any(mono_rows):
         return plane

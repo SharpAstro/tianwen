@@ -12,10 +12,20 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 
 import numpy as np
 
 import n2n_smoke as S
+
+try:
+    import torch
+except ImportError:  # pragma: no cover - a machine with no torch wheel
+    torch = None
+
+if torch is not None:
+    # Outside the try above: with torch present, a missing or broken helper module is a failure, never a skip.
+    from test_n2n_save_best import ENV, build_cache, command, same, weights
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLOUR = [f"synthetic-cluster|m|c{n:04d}|measured" for n in range(1, 5)]
@@ -165,6 +175,7 @@ class PrepareTests(unittest.TestCase):
         self.assertIn("--mono-as-rgb with --bake", r.stdout + r.stderr)
 
 
+@unittest.skipIf(torch is None, "needs torch")
 class StarLayerPlaneTests(unittest.TestCase):
     def test_a_mono_rows_star_layer_is_read_against_the_full_sigma(self):
         stored = np.full((3, 4, 4), 0.02, dtype=np.float16)
@@ -184,8 +195,7 @@ class StarLayerPlaneTests(unittest.TestCase):
         self.assertEqual(S.mono_cell_flags(meta).tolist(), [False, True, False])
         self.assertFalse(S.mono_cell_flags({"keys": meta["keys"]}).any())
 
-    def test_a_mono_star_layer_reads_the_same_sigmas_as_its_colour_twin(self):
-        import torch
+    def test_a_mono_star_layer_reads_one_channels_full_sigma(self):
         s = 0.02
         scene = torch.zeros(1, 1, 8, 8)
         scene[0, 0, 3, 3] = 0.5                                   # one channel's star layer carries the full sigma
@@ -193,6 +203,73 @@ class StarLayerPlaneTests(unittest.TestCase):
         stored = np.full((1, 8, 8), s / np.sqrt(3.0), dtype=np.float16) * S.PLANE_SCALE
         z = S.star_layer_sigmas(x, y, torch.from_numpy(S.star_layer_planes(stored, np.array([True]))))
         self.assertAlmostEqual(float(z[0, 0, 3, 3]), 0.5 / s, delta=0.5 / s * 2e-3)
+
+
+@unittest.skipIf(torch is None, "needs torch")
+class MonoCacheTrainingTests(unittest.TestCase):
+    """The trainer itself on a cache whose meta marks sessions as --mono-as-rgb held (the training step and the held-out
+    score hand the star-layer readers the plane star_layer_planes gives)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = tempfile.TemporaryDirectory()
+        cls.cache_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.cache = cls.cache_dir.name
+        done = build_cache(cls.root.name, cls.cache)
+        if done.returncode != 0:
+            raise AssertionError(done.stdout + done.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cache_dir.cleanup()
+        cls.root.cleanup()
+
+    def train(self, out, steps, *extra):
+        done = subprocess.run(command(self.cache, out, steps, 0, *extra), capture_output=True, text=True, cwd=HERE, env=ENV)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done
+
+    def saved(self, name):
+        return weights(os.path.join(self.cache, name))[1]
+
+    @staticmethod
+    def held_out(done):
+        return [line for line in done.stdout.splitlines() if "held-out" in line]
+
+    def test_the_star_layer_options_read_a_marked_cells_full_sigma(self):
+        # The floor stands over every pixel's star layer read against the stored plane scaled up by the root of three (what
+        # a marked cell is read against), and under some training pixels' read against the stored plane itself. So on a
+        # cache marked mono --bright-weight weighs no pixel, in the training step or the held-out score, and two weights
+        # train to the same weights and log the same held-out lines; the unmarked cache, same floor, is the control and
+        # parts. Deleting the star-layer wiring of either place makes the marked runs part.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)   # open_cache leaves its meta.json to the collector
+            mm, meta = S.open_cache(self.cache)
+            sigma, _ = S.open_sigma(self.cache, meta)
+        cells = np.arange(meta["cells"])
+        y = torch.from_numpy(np.ascontiguousarray(mm[cells, 0])).float()
+        x = torch.from_numpy(np.ascontiguousarray(mm[cells, 1])).float()
+        z = S.star_layer_sigmas(x, y, torch.from_numpy(np.ascontiguousarray(sigma[cells, 1])))
+        inner = z[:meta["train_cells"], :, S.BORDER:-S.BORDER, S.BORDER:-S.BORDER]
+        over_marked, under_stored = float(z.max()) / np.sqrt(3.0), float(inner.max())
+        self.assertLess(over_marked * 1.2, under_stored, "the cache leaves room for a floor between the two readings")
+        floor = f"{(over_marked + under_stored) / 2:.4f}"
+
+        control = {w: self.train(f"plain{w}.pt", 10, "--bright-weight", w, "--bright-sigma", floor) for w in ("2", "50")}
+        self.assertFalse(same(self.saved("plain2.pt"), self.saved("plain50.pt")), "unmarked, the floor weighs pixels")
+
+        meta_path = os.path.join(self.cache, "meta.json")
+        with open(meta_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw["mono_as_rgb_sessions"] = sorted({k[0] for k in raw["keys"]})
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+        marked = {w: self.train(f"marked{w}.pt", 10, "--bright-weight", w, "--bright-sigma", floor) for w in ("2", "50")}
+        self.assertTrue(same(self.saved("marked2.pt"), self.saved("marked50.pt")),
+                        "no pixel of a marked cell reaches the floor against its full sigma, so the weight is idle")
+        self.assertTrue(self.held_out(marked["2"]))
+        self.assertEqual(self.held_out(marked["2"]), self.held_out(marked["50"]))
+        self.assertNotEqual(self.held_out(control["2"]), self.held_out(control["50"]))
 
 
 if __name__ == "__main__":
