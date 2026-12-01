@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -98,6 +99,57 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         rejected.Kept.IsEmpty.ShouldBeTrue();
     }
 
+    // A press on several lights is one write of the project, and it reaches every stack edit of the capture, on or off, so the words stay in
+    // step if the edit that is off is switched on later. A file refused anywhere in the press writes nothing at all.
+    [Fact(Timeout = 120_000)]
+    public async Task APressOnSeveralLightsWritesBothListsOfEveryStackEditOfTheCaptureOnceAndARefusalOnTheSecondFileWritesNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, workdir) = await ProjectAsync();
+        // A second image of the same capture whose stack edit is switched off.
+        var (made, _) = await WorkbenchProjectFile.ReadAsync(workdir, ct);
+        var first = made.ShouldNotBeNull().Images.ShouldHaveSingleItem();
+        var stack = first.Edits.Single(static edit => edit.Operation == StackOperation.Id);
+        var off = first with { Name = first.Name + " (off)", Edits = [stack with { Enabled = false, Settings = stack.Settings?.DeepClone().AsObject() }] };
+        await WorkbenchProjectFile.WriteAsync(workdir, made with { Images = [first, off] }, ct);
+
+        async Task<(ImmutableArray<string> Rejected, ImmutableArray<string> Kept)[]> ListsAsync()
+        {
+            var (project, _) = await WorkbenchProjectFile.ReadAsync(workdir, ct);
+            return [.. project.ShouldNotBeNull().Images.SelectMany(static image => image.Edits).Where(static edit => edit.Operation == StackOperation.Id)
+                .Select(static edit => (LightHandEdits.ListOf(edit, "reject"), LightHandEdits.ListOf(edit, "keep")))];
+        }
+
+        static void BothAre((ImmutableArray<string> Rejected, ImmutableArray<string> Kept)[] lists, string[] rejected, string[] kept, string when)
+        {
+            lists.Length.ShouldBe(2, "the switched-on stack edit and the one switched off");
+            foreach (var (nowRejected, nowKept) in lists)
+            {
+                nowRejected.ToArray().ShouldBe(rejected, $"{when}: the reject list of each stack edit");
+                nowKept.ToArray().ShouldBe(kept, $"{when}: the keep list of each stack edit");
+            }
+        }
+
+        var rejected = await LightHandEdits.RejectAsync(workdir, Catalog(), ["light_0003.fits", "light_0001.fits"], ct);
+        rejected.Refusal.ShouldBeNull();
+        rejected.Rejected.ToArray().ShouldBe(["light_0001.fits", "light_0003.fits"]);
+        BothAre(await ListsAsync(), ["light_0001.fits", "light_0003.fits"], [], "after rejecting two");
+
+        // Restore takes the hand reject of one back and keeps the other past the gate, in the same press.
+        var restored = await LightHandEdits.RestoreAsync(workdir, Catalog(), ["light_0001.fits", "light_0002.fits"], ct);
+        restored.Refusal.ShouldBeNull();
+        restored.Rejected.ToArray().ShouldBe(["light_0003.fits"]);
+        restored.Kept.ToArray().ShouldBe(["light_0002.fits"]);
+        BothAre(await ListsAsync(), ["light_0003.fits"], ["light_0002.fits"], "after restoring two");
+
+        // The second file of the press is none of the capture's: nothing is written, the first file's word included.
+        var before = await File.ReadAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), ct);
+        var refused = await LightHandEdits.RejectAsync(workdir, Catalog(), ["light_0002.fits", "nothing.fits"], ct);
+        refused.Refusal.ShouldNotBeNull().ShouldContain("nothing.fits is not a file of the capture");
+        (await File.ReadAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), ct)).ShouldBe(before, "a refused press writes nothing");
+        BothAre(await ListsAsync(), ["light_0003.fits"], ["light_0002.fits"], "after a refused press");
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task InspectDrawsFromTheGradingsReadingsAndReadsNoPixelAcrossAReject()
     {
@@ -129,6 +181,31 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         // Without the readings the same inspection grades for itself: the reads the window saves.
         await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: true, null, counting, ct);
         reads.ShouldBe(6);
+    }
+
+    // Three lights make a group the stack does not stack (a group needs StackCalibration.MinSubGroupFrames): Inspect reads each left out for it,
+    // from the stack's own plan, as Calibrate's inspection says of the group, never "stacked". A fourth light makes it a group the stack stacks.
+    [Fact(Timeout = 120_000)]
+    public async Task InspectReadsTheLightsOfAGroupTooSmallToStackAsLeftOutForItAsCalibrateSays()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (capture, workdir) = await ProjectAsync();
+        var grading = await CaptureDetection.GradeWithReadingsAsync(await CaptureDetection.DetectAsync(capture, cancellationToken: ct), cancellationToken: ct);
+
+        var small = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: false, grading.Readings, cancellationToken: ct);
+
+        var rows = small.Groups.ShouldHaveSingleItem().Rows;
+        rows.Length.ShouldBe(3);
+        rows.ShouldAllBe(static row => row.Measured && row.Outcome == InspectedOutcome.GroupTooSmall && !row.CanRestore);
+        rows[0].OutcomeWords.ShouldBe("left out: " + InspectedLight.GroupTooSmallWords);
+        var calibration = (await CalibrationInspector.InspectAsync(workdir, null, ct)).Inspection.ShouldNotBeNull();
+        calibration.LeftOut.ShouldHaveSingleItem().ShouldContain("3 light(s), left out of the stack: " + InspectedLight.GroupTooSmallWords);
+
+        WorkbenchSettingsEditTests.WriteFrame(capture, "light_0004.fits", FrameType.Light, 60);
+        var regraded = await CaptureDetection.GradeWithReadingsAsync(await CaptureDetection.DetectAsync(capture, cancellationToken: ct), cancellationToken: ct);
+        var stacked = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: false, regraded.Readings, cancellationToken: ct);
+        stacked.Groups.ShouldHaveSingleItem().Rows.ShouldAllBe(static row => row.Outcome != InspectedOutcome.GroupTooSmall);
+        (await CalibrationInspector.InspectAsync(workdir, null, ct)).Inspection.ShouldNotBeNull().LeftOut.ShouldBeEmpty();
     }
 
     [Fact(Timeout = 120_000)]
@@ -174,9 +251,8 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         }
     }
 
-    private async Task<(GroupResult Group, StackManifest Manifest)> StackAsync(TempStackingWorkspace workspace, StackingOptions with)
+    private async Task<(GroupResult Group, StackManifest Manifest)> StackAsync(TempStackingWorkspace workspace, StackingOptions with, CancellationToken ct)
     {
-        var ct = TestContext.Current.CancellationToken;
         var pipeline = new StackingPipeline(with with { DataRoot = workspace.RootDir, OutputDir = workspace.OutputDir }, new XunitLogger(output), catalogDb: null);
         GroupResult? group = null;
         await foreach (var result in pipeline.RunAsync(ct))
@@ -197,7 +273,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         using var workspace = new TempStackingWorkspace();
         WriteFrames(workspace.LightsDir);
 
-        var (group, manifest) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty) { RejectedByHand = ["LIGHT/frame_02.fits"] });
+        var (group, manifest) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty) { RejectedByHand = ["LIGHT/frame_02.fits"] }, TestContext.Current.CancellationToken);
 
         var rejected = Of(manifest, 2);
         rejected.Fate.ShouldBe(FrameFate.SkippedHandReject, "a hand reject has a fate of its own, not a gate's");
@@ -238,6 +314,59 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
             .ShouldHaveSingleItem("only the gust is judged on its guiding");
     }
 
+    // The reference is the canvas every kept light is registered onto, so the score never picks a light left out by hand: with the best light
+    // rejected, the log's reference line names another. A reference pinned by name stays, and the log says it is left out. A group whose every
+    // light is rejected is skipped for want of a reference.
+    [Fact(Timeout = 240_000)]
+    public async Task TheScoreNeverPicksALightLeftOutByHandAsTheReferenceAndAGroupWithEveryLightRejectedIsSkipped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        WriteFrames(workspace.LightsDir);
+
+        async Task<(GroupResult Group, RecordingLogger Log)> RunAsync(StackingOptions with)
+        {
+            var log = new RecordingLogger();
+            GroupResult? group = null;
+            await foreach (var result in new StackingPipeline(with with { DataRoot = workspace.RootDir, OutputDir = workspace.OutputDir }, log, catalogDb: null).RunAsync(ct))
+            {
+                group = result;
+            }
+
+            return (group.ShouldNotBeNull(), log);
+        }
+
+        // The file the run's "reference: <file> (stars=...)" line names.
+        static string ReferenceOf(RecordingLogger log)
+            => System.Text.RegularExpressions.Regex.Match(log.Messages.Where(static message => message.TrimStart().StartsWith("reference: ", StringComparison.Ordinal)).ShouldHaveSingleItem().Trim(),
+                @"^reference: (\S+) \(").Groups[1].Value;
+
+        var (plain, plainLog) = await RunAsync(new StackingOptions(string.Empty, string.Empty));
+        plain.SkipReason.ShouldBeEmpty();
+        var best = ReferenceOf(plainLog);
+        best.ShouldStartWith("frame_");
+
+        var (rejected, rejectedLog) = await RunAsync(new StackingOptions(string.Empty, string.Empty) { RejectedByHand = ["LIGHT/" + best] });
+        rejected.SkipReason.ShouldBeEmpty("the other lights stack onto another reference");
+        var other = ReferenceOf(rejectedLog);
+        other.ShouldStartWith("frame_");
+        other.ShouldNotBe(best, "the score's pick is never a light left out by hand");
+        var manifest = (await StackManifest.TryReadAsync(StackManifest.PathFor(rejected.MasterFitsPath.ShouldNotBeNull()), ct)).ShouldNotBeNull();
+        manifest.Frames.Single(each => each.Path.EndsWith(best, StringComparison.Ordinal)).Fate.ShouldBe(FrameFate.SkippedHandReject);
+
+        var (pinned, pinnedLog) = await RunAsync(new StackingOptions(string.Empty, string.Empty) { RejectedByHand = ["LIGHT/" + best], ReferenceFrameHint = best });
+        pinned.SkipReason.ShouldBeEmpty();
+        ReferenceOf(pinnedLog).ShouldBe(best, "a reference pinned by name stays: the canvas is the person's to name");
+        var warned = $"reference {best} is left out by hand, but it was pinned";
+        pinnedLog.Entries.Where(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message.Contains(warned, StringComparison.Ordinal))
+            .ShouldHaveSingleItem("the log says the pinned reference is left out by hand");
+
+        var (none, noneLog) = await RunAsync(new StackingOptions(string.Empty, string.Empty) { RejectedByHand = [.. Enumerable.Range(0, FrameCount).Select(static i => $"LIGHT/frame_{i:D2}.fits")] });
+        none.SkipReason.ShouldBe("no reference frame could be picked");
+        none.MasterFitsPath.ShouldBeNull();
+        noneLog.Messages.ShouldNotContain(static message => message.TrimStart().StartsWith("reference: ", StringComparison.Ordinal));
+    }
+
     [Fact(Timeout = 240_000)]
     public async Task AGateRejectKeptByHandIsStackedAndStillRecordsWhatTheGateSaid()
     {
@@ -245,18 +374,18 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
         WriteFrames(workspace.LightsDir);
         var place = $"LIGHT/frame_{Outlier:D2}.fits";
 
-        var (plain, plainManifest) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty));
+        var (plain, plainManifest) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty), TestContext.Current.CancellationToken);
         Of(plainManifest, Outlier).Fate.ShouldBe(FrameFate.SkippedQualityReject, "the out-of-focus light is the gate's to drop");
         Of(plainManifest, Outlier).RejectReasons.ShouldNotBeNullOrEmpty();
 
-        var (kept, keptManifest) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty) { KeptByHand = [place] });
+        var (kept, keptManifest) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty) { KeptByHand = [place] }, TestContext.Current.CancellationToken);
 
         Of(keptManifest, Outlier).Fate.ShouldBe(FrameFate.Matched, "a light kept by hand is never left out by the gate");
         Of(keptManifest, Outlier).RejectReasons.ShouldBe(Of(plainManifest, Outlier).RejectReasons, "what the gate would have said is still recorded");
         kept.FramesMatched.ShouldBe(plain.FramesMatched + 1);
 
         // A hand reject wins over a keep.
-        var (_, both) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty) { KeptByHand = [place], RejectedByHand = [place] });
+        var (_, both) = await StackAsync(workspace, new StackingOptions(string.Empty, string.Empty) { KeptByHand = [place], RejectedByHand = [place] }, TestContext.Current.CancellationToken);
         Of(both, Outlier).Fate.ShouldBe(FrameFate.SkippedHandReject);
     }
 }

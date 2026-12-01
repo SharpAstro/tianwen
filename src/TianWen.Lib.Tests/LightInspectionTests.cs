@@ -82,6 +82,29 @@ public sealed class LightInspectionTests
         string.Join('\n', none.Describe()).ShouldContain("not measured");
     }
 
+    // The stack stacks no group under StackCalibration.MinSubGroupFrames lights: a light of such a group reads left out for it, graded or not,
+    // sets no line, and no keep reaches it; a hand reject is still the person's word.
+    [Fact]
+    public void ALightOfAGroupTooSmallToStackIsLeftOutForItAndNoKeepReachesIt()
+    {
+        var files = Enumerable.Range(0, 3).Select(i => File($"Lights/s_{i:D2}.fits")).ToArray();
+        var grades = new Dictionary<string, LightGrade>(StringComparer.OrdinalIgnoreCase) { [files[0].Place] = Graded(2.0f), [files[1].Place] = Graded(2.1f) };
+        var tooSmall = files.Select(static f => f.Place).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var inspection = LightInspection.Before(GroupOf(files), grades, new StackSettings { Keep = ["Lights/s_01.fits"], Reject = ["Lights/s_02.fits"] }, tooSmall);
+
+        inspection.Limits.Drawn.ShouldBeFalse("the stack's gate never sees a group it does not stack");
+        var (graded, kept, rejected) = (inspection.Rows[0], inspection.Rows[1], inspection.Rows[2]);
+        (graded.Measured, graded.Outcome, graded.IsLeftOut, graded.CanRestore).ShouldBe((true, InspectedOutcome.GroupTooSmall, true, false));
+        graded.OutcomeWords.ShouldBe($"left out: a group needs {StackCalibration.MinSubGroupFrames} or more lights");
+        (kept.IsLeftOut, kept.OutcomeWords).ShouldBe((true, $"kept by you, but left out: a group needs {StackCalibration.MinSubGroupFrames} or more lights"));
+        (rejected.Outcome, rejected.OutcomeWords).ShouldBe((InspectedOutcome.LeftOutByHand, "left out by you"));
+        // A light the grading has not reached is left out with its group all the same.
+        LightInspection.Before(GroupOf(files), new Dictionary<string, LightGrade>(), new StackSettings(), tooSmall).Rows
+            .ShouldAllBe(static row => row.Outcome == InspectedOutcome.GroupTooSmall);
+        string.Join('\n', inspection.Describe()).ShouldContain("a group needs");
+    }
+
     [Fact]
     public void GuidingIsThatOfTheLightsOwnExposureAndUnknownWhereItsCardsStateNone()
     {

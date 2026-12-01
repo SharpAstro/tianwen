@@ -234,7 +234,7 @@ public static class CalibrationInspector
         }
 
         var leftOut = plan.Ghosts.Select(static ghost =>
-            $"{HeadingOf(ghost.Frames)} ({ghost.Slug}): {ghost.Frames.Count} light(s), left out of the stack: a group needs {StackCalibration.MinSubGroupFrames} or more");
+            $"{HeadingOf(ghost.Frames)} ({ghost.Slug}): {ghost.Frames.Count} light(s), left out of the stack: {InspectedLight.GroupTooSmallWords}");
         return new CalibrationInspection(groups.ToImmutable(), [.. leftOut]);
     }
 
