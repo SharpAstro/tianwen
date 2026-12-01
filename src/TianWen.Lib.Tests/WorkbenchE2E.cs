@@ -316,16 +316,17 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
 
     private int _folderDialogAsks;
 
-    /// <summary>How many times the folder dialog was asked since <see cref="FakeFolderPicks"/>, those past the picks included.</summary>
+    /// <summary>How many times the folder dialog was asked in all, across every <see cref="FakeFolderPicks"/> call, those past the picks included.</summary>
     internal int FolderDialogAsks => Volatile.Read(ref _folderDialogAsks);
 
     /// <summary>Answers the next folder dialogs in order: a path is a pick, null is a cancel. Further asks are cancelled.</summary>
     internal void FakeFolderPicks(params string?[] picks)
     {
+        var next = 0;
         FileDialog.OpenFolderAsync(default!, default).ReturnsForAnyArgs(_ =>
         {
-            var ask = Interlocked.Increment(ref _folderDialogAsks);
-            var pick = ask <= picks.Length ? picks[ask - 1] : null;
+            Interlocked.Increment(ref _folderDialogAsks);
+            var pick = next < picks.Length ? picks[next++] : null;
             return Task.FromResult(pick is null ? new FileDialogResult() : new FileDialogResult { Paths = [pick] });
         });
     }
