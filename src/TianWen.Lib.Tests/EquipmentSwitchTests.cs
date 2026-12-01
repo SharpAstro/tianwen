@@ -311,9 +311,8 @@ public class EquipmentSwitchTests
     }
 
     /// <summary>
-    /// Two OTAs whose cameras are both connected and cooled, painted through the tab: it builds one camera section per OTA each
-    /// frame, and the second's build must not end the question the first's Cooler Off opened. Once the asking camera is no
-    /// longer connected, the next paint ends the question and clears the pending field the TUI reads.
+    /// The telemetry cooler-off question's strip, painted through the tab on a tall window: its row is as tall as its choices,
+    /// so none is squeezed to nothing, none rides up over the controls row it sits under, and none lies over another.
     /// </summary>
     [Fact]
     public void TheCoolerOffQuestionsRowIsAsTallAsItsChoicesAndKeepsClearOfTheControlsAbove()
@@ -362,6 +361,11 @@ public class EquipmentSwitchTests
         }
     }
 
+    /// <summary>
+    /// Two OTAs whose cameras are both connected and cooled, painted through the tab: it builds one camera section per OTA each
+    /// frame, and the second's build must not end the question the first's Cooler Off opened. Once the asking camera is no
+    /// longer connected, the next paint ends the question and clears the pending field the TUI reads.
+    /// </summary>
     [Fact]
     public void AnotherConnectedCamerasSectionDoesNotCancelTheCoolerOffQuestion()
     {
