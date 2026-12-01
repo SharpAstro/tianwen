@@ -64,8 +64,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         // Before a stack the numbers are the window's one grading run's readings, which come when it ends: while it goes, the panel says how
         // far it is (a light it has not reached reads "grading…"), and the line goes with the run. A group the stack answered for waits on nothing.
-        if (WorkbenchInspectTable.GradingLine(state.Grading) is { } gradingLine
-            && (inspection.IsEmpty || inspection.Any(static each => each.Basis == InspectionBasis.BeforeStacking)))
+        if (WorkbenchInspectTable.GradingLineFor(state.Grading, inspection, state.InspectRefusal) is { } gradingLine)
         {
             top.Add(Words(gradingLine, palette.DimText, FlowRoom.Panel, small));
         }

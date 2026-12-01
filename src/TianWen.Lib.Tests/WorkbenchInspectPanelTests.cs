@@ -210,6 +210,25 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         Keep(e2e, $"workbench-inspect-graded-{width}x{height}-dpi{dpi:0.0}-{theme}");
     }
 
+    // R3.6: the grading line is drawn only where it is true: not beside a refusal that leaves the table empty, and not for groups that wait on no grading
+    // (one the stack answered for, one left out whole as a ghost group is, which has no manifest and so reads before a stack).
+    [Fact]
+    public void TheGradingLineIsNotDrawnBesideARefusalOrForGroupsThatWaitOnNoGrading()
+    {
+        (int Done, int Total) running = (1, 4);
+        static InspectedLight Light(InspectedOutcome outcome)
+            => new("a.fits", outcome != InspectedOutcome.Unmeasured, 2f, 2f, 0.1f, 100, 300f, null, 1f, GradeCause.None, FrameRejectReason.Kept, null, HandState.None, outcome);
+        static LightInspection Group(InspectionBasis basis, InspectedOutcome outcome)
+            => new("g", "g", basis, [Light(outcome)], FrameGateLimits.None, false);
+
+        WorkbenchInspectTable.GradingLineFor(running, [], null).ShouldNotBeNull("nothing is shown yet and nothing says why");
+        WorkbenchInspectTable.GradingLineFor(running, [], "the capture folder is gone").ShouldBeNull("a refusal says why the table is empty");
+        WorkbenchInspectTable.GradingLineFor(running, [Group(InspectionBasis.BeforeStacking, InspectedOutcome.Unmeasured)], null).ShouldNotBeNull();
+        WorkbenchInspectTable.GradingLineFor(running, [Group(InspectionBasis.BeforeStacking, InspectedOutcome.GroupTooSmall)], null).ShouldBeNull("a ghost group waits on no grading");
+        WorkbenchInspectTable.GradingLineFor(running, [Group(InspectionBasis.AfterStacking, InspectedOutcome.Stacked)], null).ShouldBeNull();
+        WorkbenchInspectTable.GradingLineFor((4, 4), [Group(InspectionBasis.BeforeStacking, InspectedOutcome.Unmeasured)], null).ShouldBeNull("the run has ended");
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task TheBlinkStepsByKeyAndWrapsAndShowsTheCurrentLightOnTheCanvas()
     {

@@ -105,6 +105,24 @@ public sealed class LightInspectionTests
         string.Join('\n', inspection.Describe()).ShouldContain("a group needs");
     }
 
+    // R3.5: a group the stack's group filter drops is never stacked either, so it reads left out for the filter, never "stacked".
+    [Fact]
+    public void ALightOfAGroupTheGroupFilterLeavesOutIsLeftOutForItAndNoKeepReachesIt()
+    {
+        var files = Enumerable.Range(0, 5).Select(i => File($"Lights/s_{i:D2}.fits")).ToArray();
+        var grades = files.ToDictionary(static f => f.Place, static _ => Graded(2.0f), StringComparer.OrdinalIgnoreCase);
+        var filteredOut = files.Select(static f => f.Place).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var inspection = LightInspection.Before(GroupOf(files), grades, new StackSettings { Keep = ["Lights/s_01.fits"] }, filteredOut: filteredOut);
+
+        inspection.Limits.Drawn.ShouldBeFalse("the stack's gate never sees a group it does not stack");
+        var graded = inspection.Rows[0];
+        (graded.Outcome, graded.IsLeftOut, graded.CanRestore, graded.OutcomeWords).ShouldBe((InspectedOutcome.GroupFilteredOut, true, false, "left out: " + InspectedLight.GroupFilteredOutWords));
+        inspection.Rows[1].OutcomeWords.ShouldBe("kept by you, but left out: " + InspectedLight.GroupFilteredOutWords);
+        LightInspection.Before(GroupOf(files), new Dictionary<string, LightGrade>(), new StackSettings(), filteredOut: filteredOut).Rows
+            .ShouldAllBe(static row => row.Outcome == InspectedOutcome.GroupFilteredOut);
+    }
+
     [Fact]
     public void GuidingIsThatOfTheLightsOwnExposureAndUnknownWhereItsCardsStateNone()
     {

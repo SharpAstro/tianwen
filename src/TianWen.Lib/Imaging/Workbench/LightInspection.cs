@@ -62,6 +62,12 @@ public enum InspectedOutcome
     /// small (its own plan, <see cref="StackCalibration.PlanLightGroups"/>, as Calibrate's inspection says), and no keep puts it in.
     /// </summary>
     GroupTooSmall,
+
+    /// <summary>
+    /// Left out with the whole of its group, which the stack's group include or exclude filter (<see cref="StackSettings"/>) does not take: no keep
+    /// puts it in.
+    /// </summary>
+    GroupFilteredOut,
 }
 
 /// <summary>
@@ -101,6 +107,9 @@ public sealed record InspectedLight(
     /// <summary>Why a light of a group too small to stack is left out, in the words Calibrate's inspection says it of the group.</summary>
     public static readonly string GroupTooSmallWords = $"a group needs {StackCalibration.MinSubGroupFrames} or more lights";
 
+    /// <summary>Why a light of a group the stack's group filter leaves out is left out.</summary>
+    public const string GroupFilteredOutWords = "the group is left out by the stack's group filter";
+
     /// <summary>Reject can act on this light: it is not already left out by hand.</summary>
     public bool CanReject => Hand != HandState.Rejected;
 
@@ -119,11 +128,11 @@ public sealed record InspectedLight(
     {
         HandState.Rejected => true,
         HandState.Kept => LeftOutPastAKeep,
-        _ => Outcome is InspectedOutcome.LeftOutByGate or InspectedOutcome.LeftOutOtherwise or InspectedOutcome.GroupTooSmall,
+        _ => Outcome is InspectedOutcome.LeftOutByGate or InspectedOutcome.LeftOutOtherwise or InspectedOutcome.GroupTooSmall or InspectedOutcome.GroupFilteredOut,
     };
 
     // What a keep cannot overrule: a fate the stack decides before the gate, no stars found before a stack, or a group too small to stack.
-    private bool LeftOutPastAKeep => (Outcome == InspectedOutcome.LeftOutOtherwise && Fate != FrameFate.SkippedCloud) || Outcome == InspectedOutcome.GroupTooSmall;
+    private bool LeftOutPastAKeep => (Outcome == InspectedOutcome.LeftOutOtherwise && Fate != FrameFate.SkippedCloud) || Outcome is InspectedOutcome.GroupTooSmall or InspectedOutcome.GroupFilteredOut;
 
     /// <summary>
     /// What becomes of the light, in words that say who decided: the person's word first, unless the stack left the light out where no word
@@ -145,7 +154,7 @@ public sealed record InspectedLight(
         },
     };
 
-    private string LeftOutWords => Outcome == InspectedOutcome.GroupTooSmall ? GroupTooSmallWords : Fate switch
+    private string LeftOutWords => Outcome == InspectedOutcome.GroupTooSmall ? GroupTooSmallWords : Outcome == InspectedOutcome.GroupFilteredOut ? GroupFilteredOutWords : Fate switch
     {
         FrameFate.SkippedTooFewStars => "too few stars",
         FrameFate.SkippedNoQuadFit => "no fit to the reference",
@@ -174,7 +183,9 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
     /// <param name="settings">The stack step's settings: the gate's sigma, the hand lists.</param>
     /// <param name="tooSmall">The places of the lights the stack's plan leaves out with a group under <see cref="StackCalibration.MinSubGroupFrames"/>
     /// lights (<see cref="StackCalibration.PlanLightGroups"/>); each reads <see cref="InspectedOutcome.GroupTooSmall"/>. Null where none is.</param>
-    public static LightInspection Before(DetectedGroup group, IReadOnlyDictionary<string, LightGrade> grades, StackSettings settings, IReadOnlySet<string>? tooSmall = null)
+    /// <param name="filteredOut">The places of the lights the plan leaves out by the group include or exclude filter; each reads <see cref="InspectedOutcome.GroupFilteredOut"/>. Null where none is.</param>
+    public static LightInspection Before(DetectedGroup group, IReadOnlyDictionary<string, LightGrade> grades, StackSettings settings, IReadOnlySet<string>? tooSmall = null,
+        IReadOnlySet<string>? filteredOut = null)
     {
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(grades);
@@ -182,7 +193,9 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
         var rejected = PlacesOf(settings.Reject);
         var kept = PlacesOf(settings.Keep);
         var files = group.Files.OrderBy(static file => file.Place, StringComparer.OrdinalIgnoreCase).ToList();
-        bool Small(string place) => tooSmall is not null && tooSmall.Contains(place);
+        // Too small to stack or filtered out of the stack: either way the stack never takes the light, whatever is said of it.
+        bool Small(string place) => (tooSmall is not null && tooSmall.Contains(place)) || (filteredOut is not null && filteredOut.Contains(place));
+        InspectedOutcome Unstacked(string place) => filteredOut is not null && filteredOut.Contains(place) ? InspectedOutcome.GroupFilteredOut : InspectedOutcome.GroupTooSmall;
 
         // The lines are drawn over the lights that are graded, not left out by hand and in a group the stack stacks: the stack's gate sees those.
         var judged = files.Where(file => grades.ContainsKey(file.Place) && !rejected.Contains(file.Place) && !Small(file.Place)).ToList();
@@ -206,7 +219,7 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
             {
                 rows.Add(new InspectedLight(file.Place, false, float.NaN, float.NaN, float.NaN, 0, float.NaN, file.Guiding, float.NaN, GradeCause.None,
                     FrameRejectReason.Kept, null, hand,
-                    hand == HandState.Rejected ? InspectedOutcome.LeftOutByHand : Small(file.Place) ? InspectedOutcome.GroupTooSmall : InspectedOutcome.Unmeasured));
+                    hand == HandState.Rejected ? InspectedOutcome.LeftOutByHand : Small(file.Place) ? Unstacked(file.Place) : InspectedOutcome.Unmeasured));
                 continue;
             }
 
@@ -215,7 +228,7 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
             // A light with no stars is left out by registration before the gate draws, and no keep puts it in (the stack's keep needs stars).
             // A group too small to stack is left out whole, before anything is measured, and no keep puts it in.
             var outcome = hand == HandState.Rejected ? InspectedOutcome.LeftOutByHand
-                : Small(file.Place) ? InspectedOutcome.GroupTooSmall
+                : Small(file.Place) ? Unstacked(file.Place)
                 : grade.Metrics.StarCount <= 0 ? InspectedOutcome.LeftOutOtherwise
                 : reasons == FrameRejectReason.Kept ? InspectedOutcome.Stacked
                 : hand == HandState.Kept ? InspectedOutcome.KeptByHand
@@ -415,25 +428,42 @@ public static class LightInspector
 
         // The stack stacks no group under StackCalibration.MinSubGroupFrames lights. Its own plan says which lights those are, over the header
         // scan the stack and Calibrate's inspection read, so they read so here and never "stacked".
-        var tooSmall = before.Count == 0 ? null : await TooSmallToStackAsync(frames, settings, cancellationToken);
+        var (tooSmall, filteredOut) = before.Count == 0 ? (null, null) : await UnstackedPlacesAsync(capture, frames, settings, cancellationToken);
         var inspected = ImmutableArray.CreateBuilder<LightInspection>(lights.Count);
         foreach (var each in lights)
         {
             inspected.Add(manifests.TryGetValue(each.Slug, out var manifest)
                 ? LightInspection.After(each, frames, manifest, settings)
-                : LightInspection.Before(each, grades, settings, tooSmall));
+                : LightInspection.Before(each, grades, settings, tooSmall, filteredOut));
         }
 
         return new InspectResult(inspected.ToImmutable(), null);
     }
 
-    // The places of the lights the stack's plan (StackCalibration.PlanLightGroups) leaves out with a group too small to stack.
-    private static async Task<HashSet<string>> TooSmallToStackAsync(string frames, StackSettings settings, CancellationToken cancellationToken)
+    // The places of the lights the stack's plan (StackCalibration.PlanLightGroups) leaves out: with a group too small to stack, and by the group filter.
+    // The lights are the detection's own scan, handed on; the headers are read again only where the stack's options take a scan the detection did not
+    // make (integrations, suspected cloud), or the capture carries none.
+    private static async Task<(HashSet<string> TooSmall, HashSet<string> FilteredOut)> UnstackedPlacesAsync(DetectedCapture capture, string frames, StackSettings settings,
+        CancellationToken cancellationToken)
     {
         var options = StackOperation.OptionsOf(settings, frames, string.Empty);
-        var scan = await StackingPipeline.ScanFramesAsync(frames, outputDir: null, options.IncludeIntegrations, options.IncludeSuspectedCloud, options.Reassigned, cancellationToken);
-        var plan = StackCalibration.PlanLightGroups([.. scan.Frames.Where(static frame => frame.FrameType == FrameType.Light)], options);
-        return new HashSet<string>(plan.Ghosts.SelectMany(static ghost => ghost.Frames).Select(frame => FrameReassignment.PlaceOf(frames, frame.Path) ?? Path.GetFileName(frame.Path)),
-            StringComparer.OrdinalIgnoreCase);
+        ImmutableArray<FrameInfo> lights;
+        if (!capture.LightFrames.IsDefault && !options.IncludeIntegrations && !options.IncludeSuspectedCloud)
+        {
+            lights = capture.LightFrames;
+        }
+        else
+        {
+            var scan = await StackingPipeline.ScanFramesAsync(frames, outputDir: null, options.IncludeIntegrations, options.IncludeSuspectedCloud, options.Reassigned, cancellationToken);
+            lights = [.. scan.Frames.Where(static frame => frame.FrameType == FrameType.Light)];
+        }
+
+        string PlaceOf(FrameInfo frame) => FrameReassignment.PlaceOf(frames, frame.Path) ?? Path.GetFileName(frame.Path);
+        var plan = StackCalibration.PlanLightGroups(lights, options);
+        var tooSmall = new HashSet<string>(plan.Ghosts.SelectMany(static ghost => ghost.Frames).Select(PlaceOf), StringComparer.OrdinalIgnoreCase);
+        // A light in neither the stacked groups nor the too-small ones belongs to a group the filter dropped.
+        var kept = new HashSet<string>(plan.SubGroups.SelectMany(static sub => sub.Frames).Select(PlaceOf), StringComparer.OrdinalIgnoreCase);
+        var filteredOut = new HashSet<string>(lights.Select(PlaceOf).Where(place => !kept.Contains(place) && !tooSmall.Contains(place)), StringComparer.OrdinalIgnoreCase);
+        return (tooSmall, filteredOut);
     }
 }

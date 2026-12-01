@@ -235,7 +235,11 @@ public static class CalibrationInspector
 
         var leftOut = plan.Ghosts.Select(static ghost =>
             $"{HeadingOf(ghost.Frames)} ({ghost.Slug}): {ghost.Frames.Count} light(s), left out of the stack: {InspectedLight.GroupTooSmallWords}");
-        return new CalibrationInspection(groups.ToImmutable(), [.. leftOut]);
+        // The groups the stack's group include or exclude filter drops: in neither the stacked groups nor the too-small ones.
+        var planned = new HashSet<string>(plan.SubGroups.Concat(plan.Ghosts).SelectMany(static sub => sub.Frames).Select(static frame => frame.Path), StringComparer.OrdinalIgnoreCase);
+        var filtered = lights.Where(frame => !planned.Contains(frame.Path)).GroupBy(frame => LightGroupKey.Assign([frame], options.LightGroupTemperatureToleranceC)[frame].Slug())
+            .Select(static group => $"{HeadingOf([.. group])} ({group.Key}): {group.Count()} light(s), left out of the stack: {InspectedLight.GroupFilteredOutWords}");
+        return new CalibrationInspection(groups.ToImmutable(), [.. leftOut, .. filtered]);
     }
 
     private static Library LibraryOf(Dictionary<FrameType, List<FrameInfo>> byType)

@@ -160,6 +160,24 @@ public static class WorkbenchInspectTable
     public static string? GradingLine((int Done, int Total) grading)
         => GradingUnderWay(grading) ? $"{GradingProgress(grading)}. The numbers come when the grading ends." : null;
 
+    /// <summary>
+    /// The grading line of an Inspect panel showing <paramref name="inspection"/> beside <paramref name="refusal"/>, or null where it would say nothing true:
+    /// the line is <see cref="GradingLine"/> while some light it waits for is shown (a light before a stack not yet measured), or while nothing is shown yet and
+    /// no refusal explains why. A group the stack answered for, and a group left out whole (too small, filtered), wait on no grading, and a refusal
+    /// says why the table is empty, so the line is not drawn beside either.
+    /// </summary>
+    public static string? GradingLineFor((int Done, int Total) grading, ImmutableArray<LightInspection> inspection, string? refusal)
+    {
+        if (GradingLine(grading) is not { } line)
+        {
+            return null;
+        }
+
+        return inspection.IsDefaultOrEmpty
+            ? refusal is null ? line : null
+            : inspection.Any(static group => group.Basis == InspectionBasis.BeforeStacking && group.Rows.Any(static row => row.Outcome == InspectedOutcome.Unmeasured)) ? line : null;
+    }
+
     /// <summary>How far the window's grading run is, in the words the frames panel and Inspect both use.</summary>
     public static string GradingProgress((int Done, int Total) grading)
         => $"Grading in the background: {grading.Done} of {grading.Total} lights";

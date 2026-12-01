@@ -128,7 +128,7 @@ button{font:inherit}
         <div style="font-size: 16px; font-weight: 600">Inspect: Lights</div>
         <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
         <div class="dim" style="margin-top: 4px; font-size: 11px">Before stacking, from the grading. {{inspect.gate}}</div>
-        <!-- LOADING: the window grades the lights once, in the background, and Inspect draws from that run's readings (it never grades for itself). While the run goes, the line says how far it is and that the numbers come when it ends, and a light not graded yet reads "grading…" where its outcome stands, never "not measured". The line goes when the run ends. -->
+        <!-- LOADING: the window grades the lights once, in the background, and Inspect draws from that run's readings (it never grades for itself). While the run goes, the line says how far it is and that the numbers come when it ends, and a light not graded yet reads "grading…" where its outcome stands, never "not measured". The line goes when the run ends. Open this page with #grading to see the state. -->
         <sc-if value="{{inspect.grading}}" hint-placeholder-val="{{ false }}">
         <div class="dim" style="margin-top: 4px; font-size: 11px">Grading in the background: 42 of 135 lights. The numbers come when the grading ends.</div>
         </sc-if>
@@ -335,6 +335,8 @@ class Component extends DCLogic {
     this.opening = typeof location !== 'undefined' && location.hash === '#opening';
     // #running shows a step being worked on: its row and its panel say running, and the row offers no play button.
     this.running = typeof location !== 'undefined' && location.hash === '#running';
+    // #grading shows Inspect while the window's grading run goes: the loading line, and a light not graded yet reading "grading…" where its outcome stands.
+    this.grading = typeof location !== 'undefined' && location.hash === '#grading';
   }
   renderVals() {
     const S = (kind, title, does, state, input, out, runs, gives, served) => ({ kind, title, does, state, input, out, runs, gives, served });
@@ -393,11 +395,11 @@ class Component extends DCLogic {
     const usedBy = { title: usedByText[this.state.grp][0], words: usedByText[this.state.grp][1] };
     const inspect = {
       gate: 'Gate: HFD over 3.10 px, ellipticity over 0.280, under 40 stars, guide peak over 1.40 arcsec.',
-      grading: false,
+      grading: this.grading,
       rows: inspectRows.map((r, i) => {
         const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
         const mk = (b) => b ? ' ▲' : '';
-        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: r.out, outStyle: 'font-size:12px;color:' + (r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
+        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: this.grading && i >= 4 ? 'grading…' : r.out, outStyle: 'font-size:12px;color:' + (this.grading && i >= 4 || r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
       })
     };
     const tree = [

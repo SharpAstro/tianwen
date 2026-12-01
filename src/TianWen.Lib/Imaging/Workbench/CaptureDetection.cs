@@ -121,7 +121,9 @@ public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string 
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">The groups found, lights first, then the calibration, the comet track, what needs a look, what is not stacked.</param>
 /// <param name="Notes">What the scan left out, in words (an integration, a map, a master calibration frame).</param>
-public sealed record DetectedCapture(string Folder, ImmutableArray<DetectedGroup> Groups, ImmutableArray<string> Notes)
+/// <param name="LightFrames">The lights the scan read, with the person's reassignments laid over them (default where the capture was not scanned): handed on so Inspect plans
+/// the stack's groups without reading every header again.</param>
+public sealed record DetectedCapture(string Folder, ImmutableArray<DetectedGroup> Groups, ImmutableArray<string> Notes, ImmutableArray<FrameInfo> LightFrames = default)
 {
     /// <summary>Every file once, in the order of its place, with the kind it is taken for.</summary>
     public ImmutableArray<DetectedFile> Files => [.. Groups
@@ -351,7 +353,7 @@ public static class CaptureDetection
             groups.Add(new DetectedGroup(DetectedGroupKind.NotStacked, "Not stacked", string.Empty, notStacked));
         }
 
-        return new DetectedCapture(root, [.. groups], notes);
+        return new DetectedCapture(root, [.. groups], notes, [.. lights.Select(static each => each.Frame)]);
     }
 
     /// <summary>The detection answered in words, one line for a group and one for each file: the form the verb prints.</summary>
