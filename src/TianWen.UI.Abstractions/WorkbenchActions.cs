@@ -122,7 +122,8 @@ public sealed partial class WorkbenchActions(
             StartRead(state, runner, tracker, logger, appToken, settled.Folder, settled.Image, "Read the workbench project after a run");
         });
 
-    // The one handover from a job to the frame. The frame is the only writer of the selection, of View and of IsReading, as the
+    // The one handover from a job to the frame. The frame is the only writer of the selection, of View and of IsReading, and of the
+    // New project pages' state (Import, Stage, NewProjectRefusal; #2616), as the
     // runner's status already arrives through TryCollect between frames; so what a job would write after an await (and the open
     // that starts a read) is queued here, lock-free, and TryAdoptStatus applies it at the top of the next frame, before it
     // collects the status slot. A job never writes those from its own thread.
@@ -385,11 +386,7 @@ public sealed partial class WorkbenchActions(
             // The project is made in the capture's workdir and the folder detected; the Import page then the Workflow page follow (#2553).
             await StartImportAsync(captureFolder, ct);
         }, appToken, logger, "Make a workbench project from a capture folder",
-            onError: ex =>
-            {
-                state.NewProjectRefusal = $"No project was created: {ex.Message}";
-                state.NeedsRedraw = true;
-            });
+            onError: ex => HandToFrame(() => state.NewProjectRefusal = $"No project was created: {ex.Message}"));
     }
 
     /// <summary>Shows another image of the project. Refused while <see cref="ChoiceWaits"/> says why not, as <see cref="OpenProject"/> is.</summary>

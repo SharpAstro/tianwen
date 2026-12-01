@@ -14,6 +14,7 @@ using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.Lib.IO;
+using TianWen.UI.Abstractions;
 using Xunit;
 using Scaling = TianWen.Lib.Tests.WorkbenchEnhanceParityTests.Scaling;
 
@@ -128,6 +129,32 @@ public sealed class WorkbenchNewProjectTests : IDisposable
 
             said.ShouldContain($"  {template.Title}: {template.Summary}");
         }
+    }
+
+    /// <summary>
+    /// #2616: the detection ends on the pool, and the page's state is the frame's alone, so what the pool finished waits as a tail
+    /// until a frame runs (a pool write of Detecting = false could be overwritten by the frame's header-progress copy of the page).
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheImportPageIsWrittenOnTheFrameAndNotWhenTheDetectionEnds()
+    {
+        var (catalog, runner, _) = Registered();
+        var capture = Capture("a");
+        await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
+        e2e.FakeFolderPicks(capture);
+
+        e2e.Actions.NewProject();
+        await e2e.Tracker.DrainAsync();
+
+        e2e.Actions.HasTailForFrame.ShouldBeTrue("the detection's answer waits for the frame");
+        e2e.State.Import.ShouldBeNull("the pool wrote no page");
+        e2e.State.Stage.ShouldBe(WorkbenchStage.Workbench, "the stage is the frame's to set");
+
+        e2e.Frame();
+
+        e2e.Actions.HasTailForFrame.ShouldBeFalse();
+        e2e.State.Stage.ShouldBe(WorkbenchStage.Import);
+        e2e.State.Import.ShouldNotBeNull().Detecting.ShouldBeFalse("one frame applies the page and then the detection's answer, in order");
     }
 
     [Fact(Timeout = 60_000)]
