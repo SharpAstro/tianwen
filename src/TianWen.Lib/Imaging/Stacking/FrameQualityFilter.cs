@@ -51,6 +51,9 @@ public enum FrameRejectReason : byte
     /// Catches haze / clouds / dew which reduce transparency without
     /// necessarily widening HFD on the few stars that do detect.</summary>
     StarCountTooLow = 1 << 2,
+    /// <summary>The light's own guiding (peak excursion, else total RMS, over its exposure) above the
+    /// session-wide threshold (right tail). Never set for a light with no guiding cards.</summary>
+    GuidingTooPoor = 1 << 3,
 }
 
 /// <summary>
@@ -80,9 +83,15 @@ public readonly record struct FrameQualityFilterResult(
 /// ABOVE the first two, or its star count BELOW the third. NaN when the gate drew none (fewer than four
 /// measurable frames, or the gate switched off), which <see cref="Drawn"/> says.
 /// </summary>
-public readonly record struct FrameGateLimits(float HfdAbove, float EllipticityAbove, float StarsBelow)
+/// <param name="GuidingAbove">The guiding line in arcseconds (a frame's GUIDEPK, or GUIDERMS when the session
+/// carries no peaks), above which a light is dropped; NaN when the session was not guided enough to draw one.</param>
+/// <param name="GuidingIsPeak">True when <paramref name="GuidingAbove"/> is on the peak excursion, false when on the total RMS.</param>
+public readonly record struct FrameGateLimits(float HfdAbove, float EllipticityAbove, float StarsBelow, float GuidingAbove = float.NaN, bool GuidingIsPeak = false)
 {
     public static FrameGateLimits None { get; } = new(float.NaN, float.NaN, float.NaN);
+
+    /// <summary>True when the gate drew a guiding line.</summary>
+    public bool GuidingDrawn => float.IsFinite(GuidingAbove);
 
     public bool Drawn => float.IsFinite(HfdAbove);
 }
@@ -146,6 +155,21 @@ internal static class FrameQualityFilter
     private const int MinFramesForFilter = 4;
 
     /// <summary>
+    /// A light whose guiding statistics rest on fewer samples than this (GUIDEN) is not judged on guiding:
+    /// an RMS or peak over two samples says nothing about the exposure (a short sub or a slow guide camera).
+    /// A light that states no count at all (GUIDEN 0, the card absent) is judged on what it states.
+    /// </summary>
+    internal const int MinGuideSamples = 5;
+
+    /// <summary>The value the guiding line is drawn on for one light, or NaN when it is unknown or not judged.</summary>
+    private static float GuidingValue(GuidingStats? g, bool peak)
+    {
+        if (g is not { } v || (v.SampleCount > 0 && v.SampleCount < MinGuideSamples)) return float.NaN;
+        var x = peak ? v.Peak : v.RmsTotal;
+        return float.IsFinite(x) ? x : float.NaN;
+    }
+
+    /// <summary>
     /// Filter the input <paramref name="metrics"/> at the given
     /// <paramref name="sigma"/> threshold. See class doc for the
     /// algorithm. <paramref name="maxRejectFraction"/> caps how many frames
@@ -154,7 +178,9 @@ internal static class FrameQualityFilter
     /// yield-preserving value; the dataset builder passes a higher fraction
     /// because it favours purity over yield).
     /// </summary>
-    public static FrameQualityFilterResult Filter(ReadOnlySpan<FrameMetrics> metrics, float sigma, float maxRejectFraction = DefaultMaxRejectFraction)
+    /// <param name="guiding">Each frame's own guiding (<see cref="ImageMeta.Guiding"/>, null when its cards are absent),
+    /// indexed as <paramref name="metrics"/>, or empty for a caller with none. An absent entry is unknown: never rejected for guiding.</param>
+    public static FrameQualityFilterResult Filter(ReadOnlySpan<FrameMetrics> metrics, float sigma, float maxRejectFraction = DefaultMaxRejectFraction, ReadOnlySpan<GuidingStats?> guiding = default)
     {
         var n = metrics.Length;
         var reasons = new FrameRejectReason[n];
@@ -210,6 +236,36 @@ internal static class FrameQualityFilter
         var eccThreshold = eccMedian + sigma * MadToStdDev * eccMad;
         var starThreshold = starMedian - sigma * MadToStdDev * starMad;
 
+        // The guiding line: on the peak when at least a gate's worth of lights state one, else on the total
+        // RMS, one choice per session so every light is judged on the same quantity. Lights with no cards
+        // (or too few samples) are unknown and take no part in the statistics or the verdict.
+        var guidingThreshold = float.NaN;
+        var guidingMedian = 0f;
+        var guidingMad = 0f;
+        var guidingIsPeak = false;
+        var guidingValues = new float[n];
+        Array.Fill(guidingValues, float.NaN);
+        if (guiding.Length == n)
+        {
+            for (var pass = 0; pass < 2 && !float.IsFinite(guidingThreshold); pass++)
+            {
+                var usePeak = pass == 0;
+                var count = 0;
+                for (var j = 0; j < measurable; j++)
+                {
+                    var i = indices[j];
+                    var x = GuidingValue(guiding[i], usePeak);
+                    guidingValues[i] = x;
+                    if (float.IsFinite(x)) scratch[count++] = x;
+                }
+                if (count < MinFramesForFilter) continue;
+                (guidingMedian, guidingMad) = StatisticsHelper.UpperMedianAndMad(scratch[..count]);
+                guidingThreshold = guidingMedian + sigma * MadToStdDev * guidingMad;
+                guidingIsPeak = usePeak;
+            }
+            if (!float.IsFinite(guidingThreshold)) Array.Fill(guidingValues, float.NaN);
+        }
+
         // First pass: mark all frames that fail any metric. severity[i]
         // is the worst per-metric breach in σ units so the floor
         // fallback can rank without a second pass.
@@ -222,6 +278,7 @@ internal static class FrameQualityFilter
             if (metrics[i].MedianHfd > hfdThreshold) reason |= FrameRejectReason.HfdTooBroad;
             if (metrics[i].MedianEllipticity > eccThreshold) reason |= FrameRejectReason.EllipticityTooHigh;
             if (metrics[i].StarCount < starThreshold) reason |= FrameRejectReason.StarCountTooLow;
+            if (float.IsFinite(guidingValues[i]) && guidingValues[i] > guidingThreshold) reason |= FrameRejectReason.GuidingTooPoor;
             reasons[i] = reason;
             if (reason != FrameRejectReason.Kept) flaggedCount++;
 
@@ -234,7 +291,8 @@ internal static class FrameQualityFilter
             // Star count breach is in the OTHER direction: severity is
             // how many σ BELOW the median we are.
             var starSigma = starMad > 1e-6f ? (starMedian - metrics[i].StarCount) / (MadToStdDev * starMad) : 0f;
-            severity[i] = MathF.Max(MathF.Max(hfdSigma, eccSigma), starSigma);
+            var guideSigma = float.IsFinite(guidingValues[i]) && guidingMad > 1e-6f ? (guidingValues[i] - guidingMedian) / (MadToStdDev * guidingMad) : 0f;
+            severity[i] = MathF.Max(MathF.Max(MathF.Max(hfdSigma, eccSigma), starSigma), guideSigma);
         }
 
         // The keep floor: at most maxRejectFraction of the MEASURABLE frames may end up rejected by
@@ -276,6 +334,6 @@ internal static class FrameQualityFilter
         {
             if (reasons[i] == FrameRejectReason.Kept) keptCount++;
         }
-        return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, new FrameGateLimits(hfdThreshold, eccThreshold, starThreshold));
+        return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, new FrameGateLimits(hfdThreshold, eccThreshold, starThreshold, guidingThreshold, guidingIsPeak));
     }
 }

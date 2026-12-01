@@ -258,6 +258,14 @@ public sealed class StackingPipeline(
     /// <paramref name="slug"/>, or when an earlier group already took it, the slug with the first free <c>_2</c>, <c>_3</c>...
     /// suffix: every group of a run writes under a name of its own.
     /// </summary>
+    /// <summary>A light's guiding as the reject log line names it: the value the gate judged (peak or RMS) in arcseconds, or "unknown".</summary>
+    internal static string GuidingText(GuidingStats? guiding, bool peak)
+    {
+        if (guiding is not { } g) return "unknown";
+        var x = peak && float.IsFinite(g.Peak) ? g.Peak : g.RmsTotal;
+        return $"{x:F2} arcsec {(peak && float.IsFinite(g.Peak) ? "peak" : "RMS")} over {g.SampleCount} samples";
+    }
+
     internal static string UniqueSlug(string slug, IEnumerable<string> taken)
     {
         var used = taken.ToHashSet(StringComparer.Ordinal);
@@ -1397,22 +1405,26 @@ public sealed class StackingPipeline(
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
-            var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma);
+            var guidingArr = new GuidingStats?[matched.Count];
+            for (var i = 0; i < matched.Count; i++) guidingArr[i] = matched[i].Light.Meta.Guiding;
+            var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma, guiding: guidingArr);
             if (filterResult.KeptCount < matched.Count)
             {
                 if (filterResult.FloorTriggered)
                 {
                     logger.LogInformation(
-                        "  [quality] sigma={Sigma:F2} -- FLOOR triggered: MAD threshold would over-cut, capped to worst {N}/{Total} by severity; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars",
+                        "  [quality] sigma={Sigma:F2} -- FLOOR triggered: MAD threshold would over-cut, capped to worst {N}/{Total} by severity; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars, {GuideKind} over {Guide:F2} arcsec",
                         qSigma, matched.Count - filterResult.KeptCount, matched.Count,
-                        filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow);
+                        filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow,
+                        filterResult.Limits.GuidingIsPeak ? "guide peak" : "guide RMS", filterResult.Limits.GuidingAbove);
                 }
                 else
                 {
                     logger.LogInformation(
-                        "  [quality] sigma={Sigma:F2}: rejecting {N}/{Total} frames; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars",
+                        "  [quality] sigma={Sigma:F2}: rejecting {N}/{Total} frames; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars, {GuideKind} over {Guide:F2} arcsec",
                         qSigma, matched.Count - filterResult.KeptCount, matched.Count,
-                        filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow);
+                        filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow,
+                        filterResult.Limits.GuidingIsPeak ? "guide peak" : "guide RMS", filterResult.Limits.GuidingAbove);
                 }
                 // No calibrated-frame cache rides alongside matched any more, which retires a whole
                 // failure class by construction: the index-keyed cache used to need rebuilding here
@@ -1433,8 +1445,9 @@ public sealed class StackingPipeline(
                         var m = matched[i].Metrics;
                         var rejName = Path.GetFileNameWithoutExtension(matched[i].Light.Path);
                         logger.LogInformation(
-                            "  [quality] reject {Name} reason={Reason} hfd={Hfd:F2} ecc={Ecc:F3} stars={Stars}",
-                            rejName, reason, m.MedianHfd, m.MedianEllipticity, m.StarCount);
+                            "  [quality] reject {Name} reason={Reason} hfd={Hfd:F2} ecc={Ecc:F3} stars={Stars} guide={Guide}",
+                            rejName, reason, m.MedianHfd, m.MedianEllipticity, m.StarCount,
+                            GuidingText(matched[i].Light.Meta.Guiding, filterResult.Limits.GuidingIsPeak));
                         progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
                         {
                             Item = $"{rejName}: left out for quality ({reason}), HFD {m.MedianHfd:0.00} px, ellipticity {m.MedianEllipticity:0.000}, {m.StarCount} stars",
