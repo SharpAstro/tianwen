@@ -1,8 +1,9 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
-**Status, 2026-11-30: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
+**Status, 2026-12-01: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
 the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), R6 is registered and its two
-seeds were launched that day (R5b's recipe with a third of the rows shown as a mono frame is run), and NO model
+seeds were launched that day (R5b's recipe with a third of the rows shown as a mono frame is run), R6 is read
+(2026-12-01: NEITHER, every guard held on the mean of its two seeds, the planted stars missed), and NO model
 ships. Read the
 corrections of 2026-11-30 (at the end of this status and in section 6) with every mono figure of the review.**
 `image remove-stars --model` runs weights a caller names, none are in `src/TianWen.AI.Imaging/models/`, and
@@ -151,6 +152,10 @@ The take without colour of seeds of one recipe stands up to four times apart, wh
 planted stars have no such order. Both failed rows also move with the scorecard master's one darkest pixel, as the
 reads of 2026-11-21 found for R4d: at twice its depth the baseline R4h fails the guard too (3.15 against 2.67), and
 R5b fails it at every depth read.
+**R6's read (2026-12-01, section 6): neither.** Every guard held on the mean of its two seeds (the Lagoon's broad
+light 0.875 against at most 2.67, the Tarantula's standing peaks 16 of 77 against at least 11), both crowded rows
+met (94.95 and BP 17-19 95.75), the planted stars missed (59.0 % left against at most 45.0). Not killed, not
+cleared; adoption and the next change are the owner's.
 **R6 is registered (2026-11-30, "R6, pre-registered" in section 6), at the owner's go of that day for this arm
 alone:** R5b's recipe with one change, a third of each batch's rows shown as a mono frame is run (the trainer's
 `--grey-share 0.33`: the channels' mean in every channel, with the plane the runner gives such a frame). It is
@@ -13255,7 +13260,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     13.7; broad light, seed 1, 7.33, the judge 5.07), the one-shot-colour one of 2023-08-03 in colour and as
     its channels' mean (9.9 and 7.7 %, 9.3 and 8.2; the judge 3.8 and 3.8; broad light, seed 1, 5.42 and
     8.34), and the dual-band one of 2023-08-09 likewise (40.5 and 41.9 %, 37.1 and 47.6; the judge 43.8 and
-    60.5; broad light, seed 1, 0.57 and 1.22, the judge 0.39 and 0.39); R5's reported rows otherwise.
+    60.5; broad light, seed 1, 0.57 and 1.22, the judge 0.39 and 0.39); R5's reported rows otherwise, and the rows the registration promised that read worse for R6 than for R5b:
+    Gaia BP 17-19's most crowded cell (the 4,066 stars) leaves 92.1 and 92.7 % removed as trained (R5b 92.6 and
+    95.1, StarXTerminator 99.2); Andromeda's dark flat and the share dug as trained is 43.1 with 54.8 % dug and
+    53.3 with 45.2 (R5b 64.2 with 32.8 and 59.5 with 37.6, R4h 60.4 with 24.7 and 79.0 with 13.0); the
+    two-sided crowded row (#2404) is read in each seed's `judge-band.txt`. Not read for R6 in this entry: the extra
+    cache's objective, the time a whole master takes, and the comparison with StarXTerminator beyond the rows above;
+    no registered guard reads them.
   - **Prediction** (from the cue test on the trainer's forward pass and the relation across eighteen models;
     from no training).
     - **The crowded rows** hold within a point of R5b's, 95.2 to 96.5 on the mean: two rows in three are
@@ -13563,7 +13574,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       (the teacher 5) and 2 and 5 stars the judge takes are left.
     - **The compact clusters' kept share** (median): 0.08 and 0.10 as trained, 0.03 and 0.05 through the chain,
       against the judge's 0.34; less than the judge in 24 to 26 of 32, as R5b (0.02 and 0.05 through the chain).
-    - **Route A's four scenes,** what a seed leaves against the new truth: 6.85 and 8.68 (R4h's seed 0 9.09).
+      Those are the compact 32. On the 35 clusters R5b's figures were read on, through the chain R6 reads 0.02 and
+      0.04 and keeps less than the judge in 27 and 28 of 35 (R5b 0.02 and 0.05, 28 and 26 of 35; the judge 0.32
+      on the 35, 0.34 on the 32): as R5b, on one population.
+    - **Route A's seed 11, nebula scene,** the cluster's core as trained, what a seed leaves against the OLD truth
+      (the column R5b's Route A table above is headed with; `cluster_models_band.py`): 6.85 and 8.68 (R4h's
+      seed 0 9.09, R5b's seeds 11.99 and 11.06). Against the new truth the same three read 7.00 and 8.82 for R6
+      and 9.27 for R4h. The other three scenes are not quoted here.
     - **The planted stars with the other two stamps** on the same master and spots: the master's mean star 63.3
       and 57.2 % left (R5b 47.8 and 54.4), a real star's patch 52.2 and 52.2 % (R5b 46.2 and 53.8). Read one star
       at a time (findings of 2026-12-01, made after the registration, no row): the half point on the bright
@@ -13587,7 +13604,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       A mono run no longer costs the broad light on any of them (on the two colour frames R6 reads 0.64 to 1.13
       times its colour reading as mono, R5b's seed 1 1.54 and 2.14), and on the mono camera's frame the broad
       light stands near the judge's. The planted stars are mixed: 11 points better than R5b on the mono
-      camera's frame, 6 to 13 points worse on the two colour frames, in colour and as mono alike. So the gain on
+      camera's frame, 4 to 13 points worse on the two colour frames, in colour and as mono alike (on the means +6.3 and +4.2 on the one-shot-colour frame, +4.5 and +13.4 on the dual-band one; not the "6 to 13" withdrawn in the corrections of 2026-11-30, which was a different figure). So the gain on
       the scorecard's mono master is not a general gain on the planted stars.
   - **What this says about the next change.** The registration's "if it clears or ends neither with the guard
     held: the bright cores drawn more often is the next change" was written before the planted row was read one
