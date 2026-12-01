@@ -466,21 +466,9 @@ public class WireframeSweepTests
             frame => tab.StartsWith("sky map", StringComparison.Ordinal)
                 ? SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? [], panelMayCoverTheBar: PanelTallerThanTheShortestMap.Contains(tab))
                 : null,
-            MustShow.TryGetValue(tab, out var shown) ? shown : null,
-            NarrowestHeld.TryGetValue(tab, out var floor) ? floor : 0f);
+            MustShow.TryGetValue(tab, out var shown) ? shown : null);
         report.ShouldBeEmpty();
     }
-
-    // The tab width, in design units, from which a scenario is swept, where narrower is a known limit and not this layout.
-    // DIR.Lib's ConfirmChoices and ConfirmStrip give their question only what their buttons leave, and have no form for a room
-    // narrower than the buttons themselves: the cooled camera's three choices (about 300 units) in the device list at its
-    // 220-unit floor, and Remove's question in the profile panel at its 200-unit floor. Tracked as SharpAstro/DIR.Lib#345
-    // (a narrow form for both strips); remove an entry when the package that carries it is pinned.
-    private static readonly Dictionary<string, float> NarrowestHeld = new(StringComparer.Ordinal)
-    {
-        ["equipment, an unsafe off asks"] = 850f,
-        ["equipment, remove asks"] = 450f,
-    };
 
     // A solar-system body's info panel (the Sun's) is a couple of units taller than the map's content at the shortest
     // window and 1.5 (325 against 323). There SkyMapTab's documented clamp keeps the object's name and gives up the panel's
@@ -492,7 +480,7 @@ public class WireframeSweepTests
     // swept content size (a tab's is the content; the window chrome's is the content plus the sidebar and the top bar).
     private static async Task<string> Sweep(string name,
         Func<uint, uint, float, (uint Width, uint Height)> surface, Draw draw,
-        Func<WireframeFrame, WireframeOptions?> options, string[]? shown, float narrowestDesignWidth = 0f)
+        Func<WireframeFrame, WireframeOptions?> options, string[]? shown)
     {
         var ct = TestContext.Current.CancellationToken;
         // Set to a folder, every frame is also painted and saved there, to look at what a finding names.
@@ -507,11 +495,6 @@ public class WireframeSweepTests
             {
                 foreach (var width in Widths)
                 {
-                    if (width / scale < narrowestDesignWidth)
-                    {
-                        continue;
-                    }
-
                     var (surfaceW, surfaceH) = surface(width, height, scale);
                     using var renderer = new WireframeRenderer(surfaceW, surfaceH, paint: pictures is not null);
                     renderer.Begin();
