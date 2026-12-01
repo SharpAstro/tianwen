@@ -57,7 +57,7 @@ public sealed class WorkbenchE2ETests : IDisposable
     public async Task AGivenUpWaitNamesWhereNewProjectStands()
     {
         await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
-        using var cancelled = new CancellationTokenSource();
+        using var cancelled = new System.Threading.CancellationTokenSource();
         await cancelled.CancelAsync();
 
         var ex = await Should.ThrowAsync<TimeoutException>(() => e2e.PumpUntilAsync(static () => false, "never", cancelled.Token));
