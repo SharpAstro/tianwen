@@ -73,6 +73,33 @@ public class StretchedNoiseTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A mono master served as three equal channels (<c>--mono-as-rgb</c>) reads a plane a root of three lower than the
+    /// same frame as one channel: the root of the summed squares over the count. training/denoise/n2n_smoke.py's
+    /// <c>mono_plane_as_rgb</c> (a cache prepared with <c>--mono-as-rgb</c>) is this rule, and cites this test.
+    /// </summary>
+    [Fact]
+    public void ThreeEqualChannelsReadThePlaneOfOneOverTheRootOfThree()
+    {
+        const int size = 64;
+        var stretch = new StretchedNoise.ChannelStretch(0.08, 0.001);
+        var calibration = new LinearDegradation.NoiseCalibration(0.0, 0.02, 0.004, 1);
+        var stretched = new float[size * size];
+        for (var i = 0; i < stretched.Length; i++)
+        {
+            stretched[i] = 0.05f + (0.8f * i / stretched.Length);
+        }
+
+        var one = StretchedNoise.Plane([stretched], size, size, [stretch], [calibration], 1.0);
+        var three = StretchedNoise.Plane([stretched, stretched, stretched], size, size,
+            [stretch, stretch, stretch], [calibration, calibration, calibration], 1.0);
+
+        for (var i = 0; i < one.Length; i++)
+        {
+            three[i].ShouldBe(one[i] / MathF.Sqrt(3f), one[i] * 1e-4f);
+        }
+    }
+
+    /// <summary>
     /// E16c: the fine-scale estimator's ratio for uncorrelated noise is Starck and Murtagh's, so it has to be the sigma
     /// <see cref="ATrousWaveletTransform"/>'s finest scale itself gives unit white noise.
     /// </summary>

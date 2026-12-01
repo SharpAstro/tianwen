@@ -78,6 +78,7 @@ def export_tile(root, session, frame, channels):
 
 class PlaneRuleTests(unittest.TestCase):
     def test_the_plane_is_the_runners_for_a_frame_in_three_equal_channels(self):
+        # Pinned on the C# side by StretchedNoiseTests.ThreeEqualChannelsReadThePlaneOfOneOverTheRootOfThree.
         # StretchedNoise.Plane: PlaneScale * sqrt(sum of the channels' squares) / channels. One channel of noise s reads
         # s; three equal channels read sqrt(3 s^2) / 3. The scale is common to both, so the ratio is what is checked.
         s = np.array([[0.01, 0.02], [0.05, 0.1]], dtype=np.float32)
@@ -155,6 +156,43 @@ class PrepareTests(unittest.TestCase):
             r = prepare(self.root, cache, "--mono-as-rgb", "--channels", "1", lists=MONO_LISTS)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--mono-as-rgb puts a mono tile in three channels", r.stdout + r.stderr)
+
+
+    def test_bake_with_the_switch_is_refused_up_front(self):
+        with tempfile.TemporaryDirectory() as cache:
+            r = prepare(self.root, cache, "--mono-as-rgb", "--bake", self.root, lists=MONO_LISTS)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--mono-as-rgb with --bake", r.stdout + r.stderr)
+
+
+class StarLayerPlaneTests(unittest.TestCase):
+    def test_a_mono_rows_star_layer_is_read_against_the_full_sigma(self):
+        stored = np.full((3, 4, 4), 0.02, dtype=np.float16)
+        mono = np.array([True, False, True])
+        out = S.star_layer_planes(stored, mono)
+        np.testing.assert_allclose(out[0], 0.02 * np.sqrt(3.0), rtol=1e-3)
+        np.testing.assert_allclose(out[2], 0.02 * np.sqrt(3.0), rtol=1e-3)
+        np.testing.assert_allclose(out[1], 0.02, rtol=1e-3)
+
+    def test_no_mono_row_leaves_the_plane_itself(self):
+        stored = np.ones((2, 4, 4), dtype=np.float16)
+        self.assertIs(S.star_layer_planes(stored, None), stored)
+        self.assertIs(S.star_layer_planes(stored, np.zeros(2, dtype=bool)), stored)
+
+    def test_the_mono_cells_come_from_the_meta(self):
+        meta = {"keys": [["a", "x"], ["m", "x"], ["b", "x"]], "mono_as_rgb_sessions": ["m"]}
+        self.assertEqual(S.mono_cell_flags(meta).tolist(), [False, True, False])
+        self.assertFalse(S.mono_cell_flags({"keys": meta["keys"]}).any())
+
+    def test_a_mono_star_layer_reads_the_same_sigmas_as_its_colour_twin(self):
+        import torch
+        s = 0.02
+        scene = torch.zeros(1, 1, 8, 8)
+        scene[0, 0, 3, 3] = 0.5                                   # one channel's star layer carries the full sigma
+        x, y = scene.expand(1, 3, 8, 8), torch.zeros(1, 3, 8, 8)
+        stored = np.full((1, 8, 8), s / np.sqrt(3.0), dtype=np.float16) * S.PLANE_SCALE
+        z = S.star_layer_sigmas(x, y, torch.from_numpy(S.star_layer_planes(stored, np.array([True]))))
+        self.assertAlmostEqual(float(z[0, 0, 3, 3]), 0.5 / s, delta=0.5 / s * 2e-3)
 
 
 if __name__ == "__main__":
