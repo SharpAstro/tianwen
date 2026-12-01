@@ -79,7 +79,7 @@ cancellation, a `SynchronousProgress` into state the frame reads).
 1. **Import**: a folder or a dataset root. The scan groups lights by target, filter, exposure and session, and lists the calibration
    frames it found and what each light would take.
 2. **Inspect**: every sub's metrics (FWHM, HFD, ellipticity, stars, background, the guiding of its own exposure from
-   `ImageMeta.Guiding`, which no stacking code reads today, #450), sortable, with the gate's limits drawn on each column; a blink
+   `ImageMeta.Guiding`, which the stacker's gate now judges as a line of its own, #450), sortable, with the gate's limits drawn on each column; a blink
    through the subs; reject or restore by hand.
 3. **Calibrate**: the masters built or taken from the cache, which master each light takes and why (`CalibrationResolver`'s penalties),
    a pre-calibrated light's `CALSTAT` honoured.
