@@ -463,6 +463,12 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Words($"Grading in the background: {grading.Done} of {grading.Total} lights", palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));
         }
 
+        // Which lights groups take these calibration frames and why (Calibrate's inspection).
+        if (IsCalibrationGroup(group))
+        {
+            rows.AddRange(UsedByBlock(group, state));
+        }
+
         // The columns' header: File, Kind, Grade right-aligned over its column.
         if (!group.Details.IsEmpty)
         {

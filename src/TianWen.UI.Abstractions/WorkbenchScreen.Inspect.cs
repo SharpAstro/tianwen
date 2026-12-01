@@ -66,6 +66,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             top.Add(Words(refusal, palette.Error, FlowRoom.Panel, small).WithTooltip(refusal));
         }
 
+        top.AddRange(CalibrationBlock(state));
         top.Add(InspectControls(state, actions));
         top.Add(InspectHeader(state, actions));
 

@@ -120,6 +120,15 @@ public sealed class WorkbenchState
     /// <summary>What Inspect shows (#1644): every lights group's inspection, read off the render thread by <see cref="TianWen.Lib.Imaging.Workbench.LightInspector"/> and replaced whole (the frame thread sets it); empty until read.</summary>
     public System.Collections.Immutable.ImmutableArray<TianWen.Lib.Imaging.Workbench.LightInspection> Inspection { get; set; } = [];
 
+    /// <summary>What the frame group panels say of calibration (#1644): which masters each lights group takes and why, read off the render thread by <see cref="TianWen.Lib.Imaging.Workbench.CalibrationInspector"/> and replaced whole; null until read.</summary>
+    public TianWen.Lib.Imaging.Workbench.CalibrationInspection? Calibration { get; set; }
+
+    /// <summary>True while the calibration is being read.</summary>
+    public bool Calibrating { get; set; }
+
+    /// <summary>Why the calibration was not inspected, in words; null otherwise.</summary>
+    public string? CalibrationRefusal { get; set; }
+
     /// <summary>True while an inspection is being read.</summary>
     public bool Inspecting { get; set; }
 

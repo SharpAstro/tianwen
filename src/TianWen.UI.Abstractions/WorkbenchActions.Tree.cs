@@ -205,6 +205,7 @@ public sealed partial class WorkbenchActions
         state.PreviewFrame = null;
         state.InspectCurrent = null;
         state.NeedsRedraw = true;
+        RequestCalibration();
         // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
         // Inspect, the Lights panel, reads the same lights through the Lib; any other group ends a Play.
         if (name == "Lights")
