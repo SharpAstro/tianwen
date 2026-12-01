@@ -294,10 +294,9 @@ namespace TianWen.UI.Abstractions
             // and loses its ordinary go-coloured Continue. Answering one asserts that somebody did something at the rig --
             // if nobody did, the session proceeds on a false premise, and for flats it only survives because the
             // exposure solver fails the metering. A dark-frame prompt would have no such backstop. So the UI must not
-            // present Continue as the obvious default: the warning's colour, not the go button's, since the go colour
-            // reads as "the safe, expected choice", exactly the wrong signal for a claim the person clicking may not be
-            // in a position to make. The go button is the accent since #2125, an orange beside this amber, so the
-            // caution line above the buttons carries the difference as well as the hue.
+            // present Continue as the obvious default: it is a Destructive button (the warning's colour), not the go button's, since the
+            // go colour reads as "the safe, expected choice", exactly the wrong signal for a claim the person clicking may not be
+            // in a position to make. The caution line above the buttons carries the difference as well as the hue.
             var warning = PhysicalPresenceWarning(prompt);
 
             // [Cancel] left, [Continue] right (primary in the muscle-memory spot).
@@ -333,7 +332,7 @@ namespace TianWen.UI.Abstractions
         {
             RenderQuestionCard(contentRect, "ControlRequestBackdrop", ControlRequestQuestion.Title,
                 ControlRequestQuestion.Message(request), (ControlRequestQuestion.KeyHint, BodyText),
-                QuestionButton("Allow", Layout.ButtonKind.Accent, "ControlRequestAllow",
+                QuestionButton("Allow", Layout.ButtonKind.Standard, "ControlRequestAllow",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true))),
                 QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false))));
@@ -378,7 +377,7 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>One answer on a question's card: half the card's width, lit on hover, and a press that answers.</summary>
-private static Layout.Node QuestionButton(string label, Layout.ButtonKind kind, string hit, Action answer)
+        private static Layout.Node QuestionButton(string label, Layout.ButtonKind kind, string hit, Action answer)
             => Layout.Builder.Button(label, kind, answer, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit)).WStar();
 
         /// <summary>

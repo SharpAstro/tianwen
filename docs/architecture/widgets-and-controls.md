@@ -414,8 +414,9 @@ the rest (a toolbar or a time step is `Subtle`). A button that cannot be pressed
 its width comes from its label (`.WAuto()`), never `WFixed` or a hand-scaled font. A row that holds a button is at least a button tall
 (`MathF.Max(its height, GuiTheme.Metrics.ButtonHeight)` or `HAuto`), so nothing is cropped at DPI 1 or 1.5.
 `EveryTextButtonIsABuilderButtonTests` guards it: it fails on a hand-made text button outside its `NotAButton` list, whose every entry
-says why it is not a button (a list row, a cycle or step cell, a glyph mark, a cell of a strip arranged in device pixels, whose
-widths are fitted by measurement while `Builder.Button` is in design units). The list only shrinks.
+says why it is not a button (a list row, a cycle or step cell, a glyph mark). A strip is a design-unit tree arranged at the tab's scale
+(the Sky Map's info strip and the orrery's, whose width fitting is measured through the engine at that scale), so its buttons are the
+theme's at any DPI. The list only shrinks.
 
 ## The pointer's appearance is a property of a region, never a host predicate
 

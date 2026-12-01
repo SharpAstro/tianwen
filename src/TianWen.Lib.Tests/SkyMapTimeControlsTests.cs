@@ -120,7 +120,7 @@ public class SkyMapTimeControlsTests
     {
         using var renderer = new RgbaImageRenderer(1000, 600);
         var (tab, _, _, content) = await RenderedAsync(renderer);
-        const float StripH = 24f; // DPI 1
+        var StripH = MathF.Max(24f, GuiTheme.Metrics.ButtonHeight); // DPI 1: a strip is a button tall
         var stripTop = content.Y + content.Height - StripH;
 
         var button = Button(tab, action);

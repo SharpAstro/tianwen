@@ -569,7 +569,7 @@ public sealed class OrreryTests(ITestOutputHelper output)
         {
             var (node, bounds) = rig.Tab.GetCapturedLayout()
                 .Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value == item.Label);
-            bounds.Width.ShouldBeGreaterThanOrEqualTo(rig.Tab.StripContentWidth(node) - 0.5f, $"\"{item.Label}\" overruns its row");
+            bounds.Width.ShouldBeGreaterThanOrEqualTo(rig.Tab.DeviceContentWidth(node) - 0.5f, $"\"{item.Label}\" overruns its row");
         }
         var row = DropUpRow(rig, choice);
         (row.Y + row.Height).ShouldBeLessThanOrEqualTo(speedButton.Y + 0.5f, "a drop-up opens above the strip");
@@ -1476,7 +1476,8 @@ public sealed class OrreryTests(ITestOutputHelper output)
         SideBySide(strip, 0, Width);
         foreach (var rect in strip)
         {
-            rect.Y.ShouldBeGreaterThanOrEqualTo(Height - (24f * dpiScale) - 0.5f);
+            // The strip is a button tall (the theme's ButtonHeight, at least 24), scaled by the DPI.
+            rect.Y.ShouldBeGreaterThanOrEqualTo(Height - (MathF.Max(24f, GuiTheme.Metrics.ButtonHeight) * dpiScale) - 0.5f);
         }
 
         var scaleButton = strip[1];
@@ -1750,7 +1751,15 @@ public sealed class OrreryTests(ITestOutputHelper output)
             }
             else
             {
-                bounds.Width.ShouldBeLessThan(content, $"\"{label}\" did not give way though the strip is short");
+                if (label == "2028-")
+                {
+                    // The time is weighted first and the strip sheds time steps before it trims: it may keep its whole text.
+                    bounds.Width.ShouldBeLessThanOrEqualTo(content + 0.5f, "the time is wider than its content");
+                }
+                else
+                {
+                    bounds.Width.ShouldBeLessThan(content, $"\"{label}\" did not give way though the strip is short");
+                }
                 bounds.X.ShouldBeGreaterThanOrEqualTo(-0.5f, $"\"{label}\" starts left of the view");
                 (bounds.X + bounds.Width).ShouldBeLessThanOrEqualTo(Width + 0.5f, $"\"{label}\" ends right of the view");
             }

@@ -111,7 +111,7 @@ public partial class SkyMapTab<TSurface>
 
     /// <summary>
     /// The strip's right-hand controls: Now while the view is off live, the back steps, the time (a press opens the landmarks),
-    /// and the forward steps. Device-pixel sizes; the caller arranges them, in a group of their own (<see cref="TimeControlsGroup"/>)
+    /// and the forward steps. Design-unit sizes (the font and the gaps are what the strip's scale multiplies); the caller arranges them, in a group of their own (<see cref="TimeControlsGroup"/>)
     /// or as direct children of its strip, which a label that gives way under pressure needs (the time is a content-capped Star:
     /// it reads in full while the strip has room and trims once the buttons have taken it, #1584).
     /// </summary>
@@ -127,22 +127,16 @@ public partial class SkyMapTab<TSurface>
         var padX = 6f * dpiScale;
 
         Layout.Node Step((string Label, TimeSpan Delta) step)
-            => Layout.Builder.Text(step.Label, fontSize, ink, TextAlign.Center, TextAlign.Center)
-                .PadX(padX)
-                .HStar()
-                .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                .Clickable(new HitResult.ButtonHit("SkyTimeStep:" + step.Label), _ => StepTime(step.Delta));
+            => Layout.Builder.Button(step.Label, Layout.ButtonKind.Subtle, () => StepTime(step.Delta), GuiTheme.Theme,
+                hit: new HitResult.ButtonHit("SkyTimeStep:" + step.Label)).WAuto();
 
         var children = ImmutableArray.CreateBuilder<Layout.Node>(BackSteps.Length + ForwardSteps.Length + 2);
         // Now on the LEFT, while the view is off live: the group is right-aligned, so a button appearing at its far end moved
         // every step the next press was aimed at.
         if (State.TimeOffset != TimeSpan.Zero)
         {
-            children.Add(Layout.Builder.Text("Now", fontSize, ink, TextAlign.Center, TextAlign.Center)
-                .PadX(padX)
-                .HStar()
-                .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                .Clickable(new HitResult.ButtonHit("SkyTimeNow"), _ => ResetTimeOffset()));
+            children.Add(Layout.Builder.Button("Now", Layout.ButtonKind.Subtle, ResetTimeOffset, GuiTheme.Theme,
+                hit: new HitResult.ButtonHit("SkyTimeNow")).WAuto());
         }
 
         foreach (var step in ShownSteps(BackSteps, stepsPerSide))
@@ -164,7 +158,7 @@ public partial class SkyMapTab<TSurface>
             .WStarUpToContent(TimeLabelWeight, min: TimeLabelMinEm * fontSize)
             .HStar()
             .Bg(fill).BgHover(GuiTheme.Hover(fill))
-            .Clickable(new HitResult.ButtonHit(TimeMenuAction), _ => OpenTimeMenu(_timeButtonRect, fontSize)));
+            .Clickable(new HitResult.ButtonHit(TimeMenuAction), _ => OpenTimeMenu(_timeButtonRect, fontSize * DpiScale)));
 
         foreach (var step in ShownSteps(ForwardSteps, stepsPerSide))
         {
@@ -210,7 +204,7 @@ public partial class SkyMapTab<TSurface>
         // The strip's full height, so each button's text centres in the strip as the info text beside it
         // does, and its hover fill is the strip's height. Auto, the group measured to one line of text and
         // sat at the strip's top (a stack places a child at the cross-axis START).
-        => Layout.Builder.HStack(controls.AsSpan()).WithGap(TimeControlGapUnits * dpiScale).HStar();
+        => Layout.Builder.HStack(controls.AsSpan()).WithGap(TimeControlGapUnits * dpiScale).CrossCenter().HStar();
 
     // Where the strip last laid the time (and the orrery's speed) out, device pixels: the drop-up opens above it. Remembered as
     // the strip paints, every frame, because a press handler is not handed its node's arranged rect.

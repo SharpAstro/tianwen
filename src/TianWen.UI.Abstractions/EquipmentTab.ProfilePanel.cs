@@ -27,6 +27,11 @@ namespace TianWen.UI.Abstractions
         // Render-thread-only (RenderProfilePanel runs on the paint path), so a plain Dictionary is safe.
         private readonly Dictionary<string, Action<RectF32>> _profilePanelFills = new();
 
+        // The last frame's arranged panel, for a test that reads where a row and its buttons landed.
+        private ImmutableArray<Layout.ArrangedNode<float>> _profilePanelArranged;
+
+        internal ImmutableArray<Layout.ArrangedNode<float>> ProfilePanelLayoutForTest => _profilePanelArranged;
+
         private void DispatchProfilePanelFill(Layout.Content.Fill fill, RectF32 r)
         {
             if (fill.Key is { } k && _profilePanelFills.TryGetValue(k, out var painter)) painter(r);
@@ -88,7 +93,8 @@ namespace TianWen.UI.Abstractions
             // Clip overflow to the panel so a tall profile can't overdraw the neighbouring device list /
             // bottom bar (this replaces the old "draw the Add OTA button only if it fits" cursor check).
             PushClip(rect.X, rect.Y, rect.Width, rect.Height);
-            RenderLayout(tree, rect, drawFill: DispatchProfilePanelFill);
+            _profilePanelArranged = ArrangeLayout(tree, rect);
+            PaintLayout(_profilePanelArranged, drawFill: DispatchProfilePanelFill);
             PopClip();
         }
 

@@ -169,7 +169,9 @@ namespace TianWen.UI.Abstractions
             }
 
             // Cancel (bottom). A terminal phase disables it (nothing left to cancel).
-            var buttonY = rect.Y + rect.Height - rowH * 1.6f - pad * 2;
+            // The button's own height (the theme's, at the tab's scale): a rect taller than that stretches it.
+            var buttonH = GuiTheme.Metrics.ButtonHeight * DpiScale;
+            var buttonY = rect.Y + rect.Height - buttonH - pad * 2;
             var terminal = state.Phase is SessionPhase.Complete or SessionPhase.Aborted or SessionPhase.Failed;
             var cancelInFlight = state.FlatCancelRequested;
             var canCancel = !terminal && !cancelInFlight;
@@ -177,7 +179,7 @@ namespace TianWen.UI.Abstractions
                 () => PostSignal(new CancelFlatsSignal()), GuiTheme.Theme,
                 disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "Nothing left to cancel",
                 hit: new HitResult.ButtonHit("FlatsCancel")).WStar();
-            RenderLayout(cancelNode, new RectF32(x0, buttonY, w, MathF.Max(rowH * 1.6f, GuiTheme.Metrics.ButtonHeight)), scale: DesignScale.One);
+            RenderLayout(cancelNode, new RectF32(x0, buttonY, w, buttonH));
         }
     }
 }

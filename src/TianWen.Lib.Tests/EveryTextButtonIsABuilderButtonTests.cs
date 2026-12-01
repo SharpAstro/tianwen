@@ -62,10 +62,6 @@ public class EveryTextButtonIsABuilderButtonTests
         ("WorkbenchScreen.Tree.cs", "\"Frame:\" + file.Place", "the name cell of a file row in the tree: a list row that shows the frame"),
         ("ObjectInfoPanel.cs", "\"ObjectInfoClose\"", "the close X mark in the panel's corner, a glyph with no label, not a text button"),
         ("SkyMapTab.Search.cs", "\"SearchClose\"", "the close X mark of the search window's title bar, a glyph with no label, not a text button"),
-        ("SkyMapTab.Orrery.cs", "\"OrreryPlay\"", "a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
-        ("SkyMapTab.Orrery.cs", "action", "Sky, the strip's Back cell: a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
-        ("SkyMapTab.TimeControls.cs", "\"SkyTimeNow\"", "a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
-        ("SkyMapTab.TimeControls.cs", "\"SkyTimeStep:\" + step.Label", "a cell of a strip arranged in device pixels at DesignScale.One (24 px tall, its widths fitted by measurement), where Builder.Button's design-unit height and padding would not hold at DPI 1.5"),
         ("WorkbenchScreen.Tree.cs", "PlayHitPrefix + $\"{image}:{index}\"", "the run mark of a step row, a glyph shown only on the selected or hovered row inside a list row, not a labelled button"),
     ];
 
@@ -380,7 +376,7 @@ public class EveryTextButtonIsABuilderButtonTests
     }
 
     [Fact]
-    public void AnEntryIsOnOneListOnlyAndSaysWhy()
+    public void EveryNotAButtonEntrySaysWhy()
     {
         NotAButtonSites.Where(e => e.Why.Length < 12).ShouldBeEmpty("every NotAButton entry says why it is not a button");
     }

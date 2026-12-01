@@ -1615,7 +1615,8 @@ namespace TianWen.UI.Abstractions
         {
             var dpiScale = DpiScale;
             var fontPath = FontPath;
-            var stripH = 24f * dpiScale;
+            // A button tall at least: the strip holds the time controls, which are the theme's buttons.
+            var stripH = MathF.Max(24f, GuiTheme.Metrics.ButtonHeight) * dpiScale;
             var stripY = rect.Y + rect.Height - stripH;
             var backRect = new RectF32(rect.X, stripY, rect.Width, stripH);
             if (!_keptStripBack.TryGet(default, backRect, Scale, fontPath, GuiTheme.PaletteGeneration, out var back))
@@ -1733,21 +1734,20 @@ namespace TianWen.UI.Abstractions
             // it leaves: the tree is the same one until the mode, the time's text or the room changes, so it is kept
             // across the frames of a pan (KeptLayout). The mode is in the key because the switch shows it.
             var stripKey = new InfoStripKey(State.Mode, timeText, timeColor, stripFont, dpiScale, fit.Steps, scrubbed);
-            if (!_keptInfoStrip.TryGet(stripKey, stripRect, DesignScale.One, fontPath, GuiTheme.PaletteGeneration, out var arranged))
+            if (!_keptInfoStrip.TryGet(stripKey, stripRect, Scale, fontPath, GuiTheme.PaletteGeneration, out var arranged))
             {
-                arranged = _keptInfoStrip.Keep(stripKey, stripRect, DesignScale.One, fontPath, GuiTheme.PaletteGeneration,
+                arranged = _keptInfoStrip.Keep(stripKey, stripRect, Scale, fontPath, GuiTheme.PaletteGeneration,
                     ArrangeLayout(
                         Layout.Builder.HStack(
-                            BuildModeSwitch(stripFont, dpiScale),
-                            Layout.Builder.Spacer().WFixed(8f * dpiScale),
+                            BuildModeSwitch(stripFont / dpiScale),
+                            Layout.Builder.Spacer().WFixed(8f),
                             Layout.Builder.Fill(key: InfoStripTextKey).WStar(),
-                            TimeControlsGroup(BuildTimeControls(timeText, timeColor, stripFont, dpiScale, stepsPerSide: fit.Steps), dpiScale)),
-                        stripRect,
-                        // Device pixels, like the rest of the strip.
-                        scale: DesignScale.One));
+                            TimeControlsGroup(BuildTimeControls(timeText, timeColor, stripFont / dpiScale, 1f, stepsPerSide: fit.Steps), 1f))
+                            .CrossCenter(),
+                        stripRect));
                 RememberTimeButton(arranged);
             }
-            PaintLayout(arranged, scale: DesignScale.One);
+            PaintLayout(arranged);
 
             // Clipped to its own slot besides: a readout a digit wider than the one measured ends at the controls, never
             // over them.
@@ -1800,13 +1800,13 @@ namespace TianWen.UI.Abstractions
             if (float.IsNaN(width))
             {
                 var row = Layout.Builder.HStack(
-                        BuildModeSwitch(stripFont, dpiScale),
-                        Layout.Builder.Spacer().WFixed(8f * dpiScale),
-                        TimeControlsGroup(BuildTimeControls(TimeTextWidthSample, timeColor, stripFont, dpiScale, stepsPerSide: steps), dpiScale)
+                        BuildModeSwitch(stripFont / dpiScale),
+                        Layout.Builder.Spacer().WFixed(8f),
+                        TimeControlsGroup(BuildTimeControls(TimeTextWidthSample, timeColor, stripFont / dpiScale, 1f, stepsPerSide: steps), 1f)
                             .WAuto())
-                    .WAuto();
+                    .CrossCenter().WAuto();
                 width = Layout.Engine.Measure(
-                    row, new Layout.Size<float>(float.MaxValue, stripH), MeasureContext(scale: DesignScale.One)).Width;
+                    row, new Layout.Size<float>(float.MaxValue, stripH), MeasureContext()).Width;
             }
 
             return width;
@@ -1852,12 +1852,13 @@ namespace TianWen.UI.Abstractions
         /// (SegmentWidth is fixed or shared), so it is worked out here, as the viewer's transport bar works out its view
         /// switch. That option belongs in DIR.Lib's ButtonGroupStyle, where both would drop their measure.
         /// </remarks>
-        private Layout.Node BuildModeSwitch(float fontSize, float dpiScale)
+        private Layout.Node BuildModeSwitch(float fontSize)
         {
-            var padX = 6f * dpiScale;
+            var padX = 6f;
+            // The engine's measure is in device pixels; the group's segment width is in design units.
             var widest = Layout.Engine.Measure(
                 Layout.Builder.Text("Equatorial", fontSize, trim: TextTrim.None).PadX(padX),
-                new Layout.Size<float>(float.MaxValue, float.MaxValue), MeasureContext(scale: DesignScale.One)).Width;
+                new Layout.Size<float>(float.MaxValue, float.MaxValue), MeasureContext()).Width / DpiScale;
             ReadOnlySpan<Layout.ButtonGroupOption<SkyMapMode>> modes =
             [
                 new(SkyMapMode.Horizon, "Alt/Az") { Hit = new HitResult.ButtonHit(ModeHorizonAction), Tooltip = "Horizon kept level (P)" },
@@ -1865,8 +1866,8 @@ namespace TianWen.UI.Abstractions
             ];
             var style = new Layout.ButtonGroupStyle(ModeSelectedFill, InfoPanelBg, ModeSelectedInk, InfoText, GuiTheme.Hover(InfoPanelBg))
             {
-                Gap = 2f * dpiScale,
-                CornerRadius = 3f * dpiScale,
+                Gap = 2f,
+                CornerRadius = 3f,
                 InsetFraction = 0.8f,
                 SegmentWidth = widest,
             };

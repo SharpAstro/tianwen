@@ -79,7 +79,46 @@ public class OtaHeaderButtonsTests
         }
         // Edit sits right of Remove, on the one row, and the two do not overlap.
         edit.X.ShouldBeGreaterThanOrEqualTo(remove.X + remove.Width - 0.5f);
+
+        // Whole inside the header row and the profile panel, not just the surface: a row shorter than a button crops it (#2611).
+        var arranged = tab.ProfilePanelLayoutForTest;
+        var title = arranged.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("Telescope #0", StringComparison.Ordinal));
+        var row = arranged
+            .Where(n => n.Node is not Layout.Node.Leaf
+                && Contains(n.Bounds, title.Bounds) && Contains(n.Bounds, remove) && Contains(n.Bounds, edit))
+            .OrderBy(n => n.Bounds.Width * n.Bounds.Height)
+            .First();
+        foreach (var r in new[] { remove, edit })
+        {
+            r.Y.ShouldBeGreaterThanOrEqualTo(row.Bounds.Y - 0.5f);
+            (r.Y + r.Height).ShouldBeLessThanOrEqualTo(row.Bounds.Y + row.Bounds.Height + 0.5f);
+        }
+        row.Bounds.Height.ShouldBeGreaterThanOrEqualTo(GuiTheme.Metrics.ButtonHeight * dpiScale - 0.5f);
+        var panel = arranged.OrderByDescending(n => n.Bounds.Width * n.Bounds.Height).First().Bounds;
+        foreach (var r in new[] { remove, edit })
+        {
+            r.X.ShouldBeGreaterThanOrEqualTo(panel.X - 0.5f);
+            r.Y.ShouldBeGreaterThanOrEqualTo(panel.Y - 0.5f);
+            (r.X + r.Width).ShouldBeLessThanOrEqualTo(panel.X + panel.Width + 0.5f);
+            (r.Y + r.Height).ShouldBeLessThanOrEqualTo(panel.Y + panel.Height + 0.5f);
+        }
+
+        // The same text size: each label's arranged leaf carries the font the theme's button sets.
+        static float LabelFont(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> all, string label)
+            => all.Select(n => n.Node).OfType<Layout.Node.Leaf>()
+                .Select(l => l.Content).OfType<Layout.Content.Text>().Single(t => t.Value == label).FontSize;
+        LabelFont(arranged, "Remove").ShouldBe(LabelFont(arranged, state == Rest.Editing ? "Save" : "Edit"), 0.01f);
     }
+
+    private static bool Contains(Rect<float> outer, Rect<float> inner)
+        => Contains(outer, inner.X, inner.Y, inner.Width, inner.Height);
+
+    private static bool Contains(Rect<float> outer, ClickableRegion r)
+        => Contains(outer, r.X, r.Y, r.Width, r.Height);
+
+    private static bool Contains(Rect<float> outer, float x, float y, float w, float h)
+        => x >= outer.X - 0.5f && y >= outer.Y - 0.5f
+            && x + w <= outer.X + outer.Width + 0.5f && y + h <= outer.Y + outer.Height + 0.5f;
 
     // Kept output only (TIANWEN_KEEP_TEST_OUTPUT=1): the tab in each state and palette, in the test's own dated output folder
     // under the original temp, to be looked at.
