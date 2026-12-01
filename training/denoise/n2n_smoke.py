@@ -649,8 +649,37 @@ def has_halves(entry):
     return entry["half_a"] is not None and entry["half_b"] is not None
 
 
-def drop_foreign_channel_sessions(root, cells):
-    """Drop sessions whose tiles are not CH-channel, BEFORE a single tile is read.
+def mono_as_rgb_sessions(root, cells):
+    """--mono-as-rgb (docs/plans/star-remover-training.md, R7): the sessions of `cells` whose tiles are one channel, found
+    the way drop_foreign_channel_sessions finds a foreign session (one stat of a session's first master tile), so a
+    three-channel cache can take them in all three channels. An empty set when the cache is not three-channel."""
+    if CH != 3:
+        return frozenset()
+    one = TILE * TILE * 2
+    first = {}
+    for key in cells:
+        first.setdefault(key[0], key)
+    return frozenset(s for s, key in first.items()
+                     if os.path.getsize(os.path.join(root, cells[key]["master"].replace("/", os.sep))) == one)
+
+
+def mono_tile_as_rgb(raw):
+    """A one-channel tile's bytes as the [3, TILE, TILE] tile the runner makes of a mono master: the one plane in every
+    channel (`image remove-stars --mono-as-rgb`)."""
+    return np.repeat(np.frombuffer(raw, "<f2").reshape(1, TILE, TILE), 3, axis=0)
+
+
+def mono_plane_as_rgb(plane):
+    """A one-channel tile's stored plane [TILE, TILE] as the plane the runner gives the same frame in three equal channels.
+    StretchedNoise.Plane is the root of the channels' summed squares over their count: one channel of noise s reads s,
+    three equal ones read the root of 3 s^2 over 3, s over the root of three (the rule grey_rows applies to a colour
+    row's channel mean)."""
+    return (np.asarray(plane, dtype=np.float32) / np.sqrt(3.0)).astype(np.float16)
+
+
+def drop_foreign_channel_sessions(root, cells, keep=frozenset()):
+    """Drop sessions whose tiles are not CH-channel, BEFORE a single tile is read; a session in `keep` (the one-channel
+    sessions --mono-as-rgb takes, `mono_as_rgb_sessions`) stays.
 
     The dataset carries mono sessions (2 of 67, both ASI1600MM Pro) whose tiles are one channel
     against the OSC three. The 8-session smoke split never met one, so the trainer assumed 3
@@ -662,12 +691,16 @@ def drop_foreign_channel_sessions(root, cells):
     Excluding them rather than mixing them is deliberate: a mono session is a different problem and
     folding it into an OSC model silently would be a confound rather than more data. A mono cache
     (H7, `--prepare --channels 1`) keeps the one-channel sessions and drops the OSC ones the same way.
+    Folding them in as the runner serves a mono master, three equal channels, is a choice an arm states
+    (`--mono-as-rgb`, R7), not a default.
     """
     by_session = defaultdict(list)
     for key in cells:
         by_session[key[0]].append(key)
     dropped = {}
     for session, keys in by_session.items():
+        if session in keep:
+            continue
         rel = cells[keys[0]]["master"]
         size = os.path.getsize(os.path.join(root, rel.replace("/", os.sep)))
         if size != BYTES:
@@ -943,8 +976,12 @@ def read_cell_list(path):
 
 def prepare(args):
     use_channels(args.channels)
+    mono_as_rgb = bool(getattr(args, "mono_as_rgb", False))
+    if mono_as_rgb and CH != 3:
+        raise SystemExit("--mono-as-rgb puts a mono tile in three channels: it is for a three-channel cache (--channels 3)")
     cells = load_cells(args.root, args.manifest)
-    cells = drop_foreign_channel_sessions(args.root, cells)
+    mono = mono_as_rgb_sessions(args.root, cells) if mono_as_rgb else frozenset()
+    cells = drop_foreign_channel_sessions(args.root, cells, keep=mono)
     exclude = read_cell_list(args.exclude_cells)
     extra = read_cell_list(args.extra_cells)
     train_keys, val_keys, train_s, val_s = choose(
@@ -974,6 +1011,14 @@ def prepare(args):
           f"{len(train_keys)} train / {len(val_keys)} val")
     if args.require_halves:
         print("  (restricted to sessions carrying a half-master pair)")
+    # The one-channel sessions this cache actually holds (a session --mono-as-rgb kept but neither split picked is not one).
+    mono_held = sorted({k[0] for k in keys} & mono)
+    if mono_as_rgb:
+        print(f"  --mono-as-rgb: {len(mono_held)} one-channel session(s) held in three equal channels, the plane a root of "
+              f"three lower: {sum(1 for k in train_keys if k[0] in mono)} train / {sum(1 for k in val_keys if k[0] in mono)} "
+              f"val cells")
+        for s in mono_held:
+            print(f"    {s}")
 
     os.makedirs(args.cache, exist_ok=True)
     n = len(keys)
@@ -1000,12 +1045,14 @@ def prepare(args):
     kernel_by_tile = load_kernel_rows(args.root)
     kernels = np.full((n, SUBS_PER_CELL, 6), np.nan, dtype=np.float32)
 
-    def read_tile(rel):
+    def read_tile(rel, as_rgb=False):
+        """A tile as [CH, TILE, TILE]; `as_rgb` (a session --mono-as-rgb holds) reads one channel and puts it in three."""
         with open(os.path.join(args.root, rel.replace("/", os.sep)), "rb") as fh:
             raw = fh.read()
-        if len(raw) != BYTES:
-            raise SystemExit(f"tile {rel} is {len(raw)} bytes, expected {BYTES}")
-        return np.frombuffer(raw, "<f2").reshape(CH, TILE, TILE)
+        want = TILE * TILE * 2 if as_rgb else BYTES
+        if len(raw) != want:
+            raise SystemExit(f"tile {rel} is {len(raw)} bytes, expected {want}")
+        return mono_tile_as_rgb(raw) if as_rgb else np.frombuffer(raw, "<f2").reshape(CH, TILE, TILE)
 
     # E16's per-pixel planes, by the sidecar rule, under --sigma-root (the export root by default). The array is
     # made only when the first cell has one, so a cache of an export from before E16 is byte for byte unchanged.
@@ -1033,12 +1080,12 @@ def prepare(args):
                           shape=(n, slots, TILE, TILE))
         sigma_has = np.zeros((n, slots), dtype=bool)
 
-    def put_sigma(i, slot, rel):
+    def put_sigma(i, slot, rel, as_rgb=False):
         if sigma is None or not rel:
             return
         plane = read_sigma(rel)
         if plane is not None:
-            sigma[i, slot] = plane
+            sigma[i, slot] = mono_plane_as_rgb(plane) if as_rgb else plane
             sigma_has[i, slot] = True
 
     # The E3 operator's session stretch parameters, BEFORE the tile read: the proof against the cache's
@@ -1055,10 +1102,11 @@ def prepare(args):
     t0 = time.perf_counter()
     for i, key in enumerate(keys):
         entry = cells[key]
+        as_rgb = key[0] in mono
         paths = [entry["master"]] + sorted(entry["subs"])[:SUBS_PER_CELL]
         for slot, rel in enumerate(paths):
-            mm[i, slot] = read_tile(rel)
-            put_sigma(i, slot, rel)
+            mm[i, slot] = read_tile(rel, as_rgb)
+            put_sigma(i, slot, rel, as_rgb)
             if slot > 0 and rel in psf01_by_tile:
                 psf01[i, slot - 1] = psf01_by_tile[rel]
             if slot > 0 and rel in kernel_by_tile:
@@ -1066,10 +1114,10 @@ def prepare(args):
         pair = has_halves(entry)
         halves.append(pair)
         if pair:
-            mm[i, SLOT_HALF_A] = read_tile(entry["half_a"])
-            mm[i, SLOT_HALF_B] = read_tile(entry["half_b"])
-            put_sigma(i, SLOT_HALF_A, entry["half_a"])
-            put_sigma(i, SLOT_HALF_B, entry["half_b"])
+            mm[i, SLOT_HALF_A] = read_tile(entry["half_a"], as_rgb)
+            mm[i, SLOT_HALF_B] = read_tile(entry["half_b"], as_rgb)
+            put_sigma(i, SLOT_HALF_A, entry["half_a"], as_rgb)
+            put_sigma(i, SLOT_HALF_B, entry["half_b"], as_rgb)
         if (i + 1) % 100 == 0:
             done = i + 1
             rate = done / (time.perf_counter() - t0)
@@ -1158,6 +1206,9 @@ def prepare(args):
         "sigma_planes": sigma_planes,
         "keys": [[k[0], k[1], k[2]] for k in keys],
     }
+    # Written only when the switch is on, so a cache prepared without it is the file it always was.
+    if mono_as_rgb:
+        meta["mono_as_rgb_sessions"] = mono_held
     # The black point the export's stretch was written with (#2309), kept only when it is not the minimum, so a cache of
     # an older export is the file it always was. n2n_export.py states it in the model's contract.
     black_point = load_black_point_sigma(args.root)
@@ -3008,6 +3059,11 @@ if __name__ == "__main__":
                    help="prepare: the tile channel count this cache holds; sessions of another are dropped. 1 is H7's "
                         "mono cache; the count is written to meta.json and every checkpoint trained on it, so readers "
                         "and the net follow the cache")
+    p.add_argument("--mono-as-rgb", action="store_true",
+                   help="prepare, with --channels 3: keep the one-channel (mono) sessions too, each tile in all three "
+                        "channels and its plane a root of three lower, as the runner gives a mono master "
+                        "(image remove-stars --mono-as-rgb; StretchedNoise.Plane). Without it they are dropped. The "
+                        "sessions it admitted are written to meta.json (mono_as_rgb_sessions)")
     p.add_argument("--val-from-list", default=None,
                    help="pin the val sessions BY NAME to a list file, one name per line. The "
                         "companion to --train-from-list, for when sessions must be EXCLUDED from "
