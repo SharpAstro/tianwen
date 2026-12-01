@@ -76,7 +76,8 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
     // Says what the panel showed when the words are not there, which Shouldly would cut.
     private static void Has(string text, string words) => text.Contains(words, StringComparison.Ordinal).ShouldBeTrue($"'{words}' not in the panel's words: {text}");
 
-    private static string Joined(WorkbenchE2E e2e) => string.Join(' ', e2e.Texts().Select(static t => t.Text));
+    // A sentence is a flow of words, one leaf each, so the words are joined by single spaces whatever the leaves' own padding.
+    private static string Joined(WorkbenchE2E e2e) => System.Text.RegularExpressions.Regex.Replace(string.Join(' ', e2e.Texts().Select(static t => t.Text)), @"\s+", " ");
 
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]

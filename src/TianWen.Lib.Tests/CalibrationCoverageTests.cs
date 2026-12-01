@@ -82,7 +82,7 @@ public sealed class CalibrationCoverageTests : IDisposable
         dark.Reasons.ShouldContain("exposure 60 s as the lights");
         dark.Reasons.ShouldContain(static reason => reason.StartsWith("shot ", StringComparison.Ordinal));
         dark.Summary.ShouldContain("built when the stack runs");
-        group.Of(CalibrationRole.Flat).Reasons.ShouldContain("filter Luminance as the lights");
+        group.Of(CalibrationRole.Flat).Reasons.ShouldContain(static reason => reason.StartsWith("filter L", StringComparison.Ordinal) && reason.EndsWith(" as the lights", StringComparison.Ordinal));
         group.Of(CalibrationRole.DarkBias).State.ShouldBe(CalibrationState.NotNeeded);
     }
 

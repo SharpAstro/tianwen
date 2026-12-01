@@ -401,7 +401,7 @@ public static class CalibrationInspector
         var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lightFrame);
         var days = CalibrationResolver.DaysFromEpoch(flat, start);
         var filter = flat.Key.SameFilterAs(light)
-            ? light.FilterIdentity.Length > 0 ? $"filter {light.FilterIdentity} as the lights" : "no filter on either side"
+            ? light.FilterIdentity.Length > 0 ? $"filter {FilterWords(lightFrame)} as the lights" : "no filter on either side"
             : flat.Key.FilterIdentity.Length > 0 && light.FilterIdentity.Length == 0
                 ? $"filter {flat.Key.FilterIdentity}: the lights state none, and the flat was shot in their campaign"
                 : "the lights' filter is not stated on one side, so it is taken to match";
@@ -414,6 +414,9 @@ public static class CalibrationInspector
             days is { } d ? "shot " + Days(d) : "shot on a date the cards do not state",
             flat.IsMaster ? "a master file" : $"{flat.Frames.Length} frames in {RunsOf(flat)}");
     }
+
+    // The filter as the file names it, as the file list shows it, never the identity key.
+    private static string FilterWords(FrameInfo frame) => frame.Meta.Filter.RawName ?? frame.Meta.Filter.DisplayName;
 
     private static string RunsOf(CalibrationResolver.CalGroup flat)
     {
@@ -449,7 +452,7 @@ public static class CalibrationInspector
 
     private static (string What, string Fix) FlatMissing(List<CalibrationResolver.CalGroup>? flats, MasterGroupKey light, FrameInfo lightFrame, DateTimeOffset start)
     {
-        var filter = light.FilterIdentity.Length > 0 ? " for " + light.FilterIdentity : string.Empty;
+        var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
         var present = flats is { Count: > 0 }
             ? "none of the " + flats.Count + " flat set(s) fits this optical train" + filter + " (" + string.Join("; ", flats.Take(3).Select(NameOf)) + (flats.Count > 3 ? "; …" : string.Empty) + ")"
             : "no flats were shot";
