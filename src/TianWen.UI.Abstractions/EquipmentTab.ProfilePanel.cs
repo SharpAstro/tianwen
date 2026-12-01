@@ -592,8 +592,8 @@ namespace TianWen.UI.Abstractions
                     width: ask.IsAsking ? _profilePanelDesignWidth - 2f * BasePadding : null);
                 if (ask.IsAsking)
                 {
-                    // A button's height, which the strip is: at the header's item height its buttons hung past it.
-                    return Layout.Builder.HStack(removeLeaf).RowH(MathF.Max(BaseItemHeight, BaseButtonHeight)).Bg(OtaHeaderBg);
+                    // The row is the strip's own height: in the narrow form (the question wrapped above the buttons) it is taller than a button.
+                    return Layout.Builder.HStack(removeLeaf).HAuto().Bg(OtaHeaderBg);
                 }
             }
 

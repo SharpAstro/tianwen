@@ -322,8 +322,10 @@ namespace TianWen.UI.Abstractions
                     new Layout.ConfirmChoice("Off now", Layout.ConfirmChoiceLook.Outlined,
                         () => PostSignal(new ForceDisconnectDeviceSignal(capUri))),
                 ]);
-            var stripH = GuiTheme.Metrics.ButtonHeight * ChoicesStripRatio * DpiScale;
-            RenderLayout(node, new RectF32(below.X + padding, below.Y, below.Width - padding * 2f, stripH));
+            // The strip is as tall as the engine measures it at its width: DIR.Lib's narrow form wraps the question above the buttons.
+            var stripW = below.Width - padding * 2f;
+            var stripH = Layout.Engine.Measure(node, new Layout.Size<float>(stripW, float.MaxValue), MeasureContext()).Height;
+            RenderLayout(node, new RectF32(below.X + padding, below.Y, stripW, stripH));
         }
     }
 }
