@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Shouldly;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Workbench;
+using TianWen.UI.Abstractions;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// Calibrate's inspection in the frame group panels (#1644), through <see cref="WorkbenchE2E"/> at DPI 1 and 1.5 on the fake clock: the Lights panel says what
+/// the lights take and why and what they go without, the Darks and Bias panels say which lights take them or that none does, and the panels are captured
+/// in every palette at both sizes with nothing cut silently.
+/// </summary>
+/// <remarks>In the theme collection: the captures apply a palette, which is process-wide state.</remarks>
+[Collection(ThemeCollection.Name)]
+public sealed class WorkbenchCalibrationPanelTests : IDisposable
+{
+    private readonly TempFolders _folders = new();
+
+    public void Dispose() => _folders.Dispose();
+
+    private static OperationCatalog Catalog() => new([new StackOperation()]);
+
+    private static WorkbenchRunner Runner() => new(Catalog());
+
+    // Three lights, three darks of their exposure, three flats and one bias: no flat offset is missing, and the bias is taken by no one.
+    private async Task<string> ProjectAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
+        for (var i = 1; i <= 3; i++)
+        {
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"light_{i:0000}.fits", FrameType.Light, 60);
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"dark_{i:0000}.fits", FrameType.Dark, 60);
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"flat_{i:0000}.fits", FrameType.Flat, 2);
+        }
+
+        WorkbenchSettingsEditTests.WriteFrame(capture, "bias_0001.fits", FrameType.Bias, 0);
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        return WorkbenchProjects.WorkdirOf(capture);
+    }
+
+    private static async Task<WorkbenchE2E> OpenAsync(float dpi, string workdir, CancellationToken ct, uint width = 1600, uint height = 1000)
+    {
+        var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), width, height);
+        try
+        {
+            await e2e.OpenProjectAsync(workdir, ct);
+            await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder read", ct);
+            return e2e;
+        }
+        catch
+        {
+            await e2e.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task ShowAsync(WorkbenchE2E e2e, string group, CancellationToken ct)
+    {
+        e2e.State.Calibration = null;
+        e2e.Click(e2e.Region("Frames:" + group));
+        await e2e.PumpUntilAsync(() => e2e.State is { Calibrating: false, Calibration: not null }, "the calibration inspected", ct);
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+    }
+
+    private static string Joined(WorkbenchE2E e2e) => string.Join(' ', e2e.Texts().Select(static t => t.Text));
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheLightsPanelSaysWhatTheLightsTakeAndWhatTheyGoWithout(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = await OpenAsync(dpi, await ProjectAsync(), ct);
+
+        await ShowAsync(e2e, "Lights", ct);
+
+        var text = Joined(e2e);
+        text.ShouldContain("Calibration:");
+        text.ShouldContain("takes dark, flat");
+        text.ShouldContain("Dark:");
+        text.ShouldContain("gain 100 as the lights");
+        // The bias is there, so the flat's offset comes from it, and the dark is the lights' exposure so no dark bias is wanted.
+        e2e.State.Calibration.ShouldNotBeNull().Groups.ShouldHaveSingleItem().Of(CalibrationRole.FlatPedestal).IsChosen.ShouldBeTrue();
+        text.ShouldContain("Flat offset:");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheDarksPanelSaysWhichLightsTakeThemAndTheBiasPanelSaysItIsTakenByTheFlat(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = await OpenAsync(dpi, await ProjectAsync(), ct);
+
+        await ShowAsync(e2e, "Darks", ct);
+        var darks = Joined(e2e);
+        darks.ShouldContain("Taken as the dark by");
+        darks.ShouldContain("3 of 3 files here");
+
+        await ShowAsync(e2e, "Bias", ct);
+        Joined(e2e).ShouldContain("Taken as the flat offset by");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ADarkNoLightsGroupTakesIsSaidToBeTakenByNone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Path.Combine(_folders.Create("capture-").FullName, "night");
+        for (var i = 1; i <= 3; i++)
+        {
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"light_{i:0000}.fits", FrameType.Light, 60);
+            // 600 s against 60 s lights is outside the band a dark is scaled from.
+            WorkbenchSettingsEditTests.WriteFrame(capture, $"dark_{i:0000}.fits", FrameType.Dark, 600);
+        }
+
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        await using var e2e = await OpenAsync(1f, WorkbenchProjects.WorkdirOf(capture), ct);
+
+        await ShowAsync(e2e, "Darks", ct);
+
+        Joined(e2e).ShouldContain("Taken by no lights group");
+        e2e.State.Calibration.ShouldNotBeNull().Groups.ShouldHaveSingleItem().Of(CalibrationRole.Dark).IsMissing.ShouldBeTrue();
+    }
+
+    private static FrameInfo Synth(FrameType type, string folder, int index, double exposure, string objectName, string filter, int gain = 100, string calStat = "", int days = 0)
+    {
+        var meta = new ImageMeta(
+            Instrument: "ZWO ASI2600MC Pro",
+            ExposureStartTime: new DateTimeOffset(2026, 11, 20, 21, 0, 0, TimeSpan.Zero).AddDays(days).AddMinutes(index),
+            ExposureDuration: TimeSpan.FromSeconds(exposure),
+            FrameType: type,
+            Telescope: "Askar FRA400 f/5.6 quintuplet apochromatic astrograph",
+            PixelSizeX: 3.76f,
+            PixelSizeY: 3.76f,
+            FocalLength: 400,
+            FocusPos: FocuserPositions.None,
+            Filter: filter.Length == 0 ? Filter.None : Filter.HydrogenAlpha,
+            BinX: 1,
+            BinY: 1,
+            CCDTemperature: -5,
+            SensorType: SensorType.Monochrome,
+            BayerOffsetX: 0,
+            BayerOffsetY: 0,
+            RowOrder: RowOrder.TopDown,
+            Latitude: float.NaN,
+            Longitude: float.NaN)
+        { Gain = (short)gain, ObjectName = objectName, PreCalibrated = PreCalibration.Parse(calStat) };
+        return new FrameInfo($"C:/capture/{folder}/{type}_{index:00}.fits", 100, 100, 1, BitDepth.Float32, meta);
+    }
+
+    // Two lights groups: one takes a dark of another exposure scaled with no bias and has no flat, the other arrives calibrated.
+    private static CalibrationInspection LongInspection()
+    {
+        var frames = new List<FrameInfo>();
+        frames.AddRange(Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights", i, 60, "10P/Tempel 2", "Ha")));
+        frames.AddRange(Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights calibrated by the telescope's own software", i, 120, "NGC 7000, the North America nebula", "Ha", calStat: "BDF")));
+        frames.AddRange(Enumerable.Range(0, 5).Select(i => Synth(FrameType.Dark, "Darks 120 s", i, 120, "", "")));
+        return CalibrationInspector.Inspect(frames);
+    }
+
+    public static TheoryData<uint, uint, float, UiThemeState> CaptureCases
+    {
+        get
+        {
+            var data = new TheoryData<uint, uint, float, UiThemeState>();
+            foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
+            {
+                data.Add(1280, 800, 1f, theme);
+                data.Add(2000, 1100, 1f, theme);
+                data.Add(1280, 800, 1.5f, theme);
+            }
+
+            return data;
+        }
+    }
+
+    private static void Keep(WorkbenchE2E e2e, string name)
+    {
+        var to = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE");
+        if (string.IsNullOrEmpty(to) && Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") != "1")
+        {
+            return;
+        }
+
+        var surface = e2e.Renderer.Surface;
+        var folder = string.IsNullOrEmpty(to) ? AppContext.BaseDirectory : to;
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, name + ".png"), Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
+    }
+
+    private static void AssertNothingCutSilently(WorkbenchE2E e2e)
+    {
+        var regions = e2e.Regions();
+        foreach (var (full, shown, bounds) in e2e.Host.Screen.CutTexts())
+        {
+            var (cx, cy) = (bounds.X + (bounds.Width / 2f), bounds.Y + (bounds.Height / 2f));
+            regions.Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
+                .ShouldContain(r => r.Tooltip!.Contains(full, StringComparison.Ordinal), $"'{full}' is shown as '{shown}' in {bounds} and carries its whole text on hover");
+        }
+    }
+
+    // The Lights panel with two long lights groups (a missing flat and a dark scaled with no bias, one group calibrated already), and the
+    // Darks and Bias panels of a real capture, in every palette at both sizes and at DPI 1.5. Kept to PILOT_TEST_CAPTURE when set, to be looked at.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task ThePanelsAreCapturedInEveryPaletteAndCutNothingSilently(uint width, uint height, float dpi, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = await OpenAsync(dpi, await ProjectAsync(), ct, width, height);
+            await ShowAsync(e2e, "Lights", ct);
+            e2e.State.Calibration = LongInspection();
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            Keep(e2e, $"workbench-calibration-lights-{width}x{height}-dpi{dpi:0.0}-{theme}");
+            AssertNothingCutSilently(e2e);
+            var lights = Joined(e2e);
+            lights.ShouldContain("no flat");
+            lights.ShouldContain("goes on unscaled");
+            lights.ShouldContain("To fix:");
+            lights.ShouldContain("lights already calibrated (BDF)");
+
+            await ShowAsync(e2e, "Darks", ct);
+            Keep(e2e, $"workbench-calibration-darks-{width}x{height}-dpi{dpi:0.0}-{theme}");
+            AssertNothingCutSilently(e2e);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+}
