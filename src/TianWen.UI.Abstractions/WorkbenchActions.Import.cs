@@ -40,8 +40,7 @@ public sealed partial class WorkbenchActions
         var made = await WorkbenchProjects.NewAsync(captureFolder, ct);
         if (made.Refusal is { } refusal)
         {
-            state.NewProjectRefusal = $"No project was created: {refusal}";
-            state.NeedsRedraw = true;
+            HandToFrame(() => state.NewProjectRefusal = $"No project was created: {refusal}");
             return;
         }
 
@@ -50,16 +49,19 @@ public sealed partial class WorkbenchActions
         {
             var workdir = WorkbenchProjects.WorkdirOf(captureFolder);
             logger.LogInformation("{Folder} was created but not shown: {Why}", workdir, why);
-            state.NewProjectRefusal = $"The project was created in {workdir} but not opened: {why}. Use Open project to show it.";
-            state.NeedsRedraw = true;
+            HandToFrame(() => state.NewProjectRefusal = $"The project was created in {workdir} but not opened: {why}. Use Open project to show it.");
             return;
         }
 
-        state.NewProjectRefusal = null;
-        state.Import = new WorkbenchImport(Path.GetFullPath(captureFolder)) { Detecting = true, MadeProject = true };
-        state.Stage = WorkbenchStage.Import;
-        state.NeedsRedraw = true;
-        await ReadInventoryAsync(Path.GetFullPath(captureFolder), selectKind: null, ct);
+        // The frame writes the page (#2616): the detection's own updates queue behind this one, so they find the page.
+        var folder = Path.GetFullPath(captureFolder);
+        HandToFrame(() =>
+        {
+            state.NewProjectRefusal = null;
+            state.Import = new WorkbenchImport(folder) { Detecting = true, MadeProject = true };
+            state.Stage = WorkbenchStage.Import;
+        });
+        await ReadInventoryAsync(folder, selectKind: null, pixels: false, ct);
     }
 
     // The reading Cancel stops at once: it is the app's token linked to one of its own, which the Import page's Cancel cancels.
@@ -69,13 +71,13 @@ public sealed partial class WorkbenchActions
     private CancellationTokenSource? _applying;
 
     // Reads the folder's inventory under a token Cancel can end. A cancel by the person ends the read quietly; the app's own ends it loudly.
-    private async Task ReadInventoryAsync(string folder, string? selectKind, CancellationToken ct)
+    private async Task ReadInventoryAsync(string folder, string? selectKind, bool pixels, CancellationToken ct)
     {
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _reading = reading;
         try
         {
-            await DetectAsync(folder, selectKind, reading.Token);
+            await DetectAsync(folder, selectKind, pixels, reading.Token);
         }
         catch (OperationCanceledException) when (reading.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -90,12 +92,11 @@ public sealed partial class WorkbenchActions
     // Detects the folder with the reassignments the project holds and replaces the page's capture with the answer. The page's detection is an
     // inventory: the FITS headers and the folder's names, never a grade and never the pixels, unless the person asked for those of the files
     // left open. The walk tells how far it is, so the page says so.
-    private async Task DetectAsync(string folder, string? selectKind, CancellationToken ct)
+    private async Task DetectAsync(string folder, string? selectKind, bool pixels, CancellationToken ct)
     {
         try
         {
             var reassigned = await WorkbenchProjects.ReassignmentsAsync(folder, ct);
-            var pixels = state.Import is { } current && string.Equals(current.Folder, folder, StringComparison.Ordinal) && current.PixelsAsked;
             var capture = await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions
             {
                 Reassigned = reassigned,
@@ -114,7 +115,7 @@ public sealed partial class WorkbenchActions
                             Volatile.Write(ref _headerHandedOver, 0);
                             var count = Volatile.Read(ref _headerCount);
                             var (read, total) = ((int)(count >> 32), (int)(count & 0xFFFFFFFF));
-                            Update(folder, import =>
+                            UpdateOnFrame(folder, import =>
                                 import.HeaderProgress.Read > read && import.HeaderProgress.Total == total ? import : import with { HeaderProgress = (read, total) });
                         });
                     }
@@ -171,8 +172,14 @@ public sealed partial class WorkbenchActions
         => [.. BuiltInWorkflows.Answer(facts).Select(answer => new WorkflowChoice(answer,
             WorkbenchWorkflows.Tree(new WorkbenchProject { Images = answer.Template.Build(facts) }, catalog, branchHeadings: true)))];
 
-    // Replaces the page's value whole, when it is still the folder's.
+    // Replaces the page's value whole, when it is still the folder's. The frame is the only writer of the Import page's state (#2616):
+    // a change asked from a pool thread is queued, so the frame reads the value that is current when it applies it and a stale copy
+    // is never written back over a newer one.
     private void Update(string folder, Func<WorkbenchImport, WorkbenchImport> change)
+        => HandToFrame(() => UpdateOnFrame(folder, change));
+
+    // The same, on the frame's own thread (a handed-over callback).
+    private void UpdateOnFrame(string folder, Func<WorkbenchImport, WorkbenchImport> change)
     {
         if (state.Import is { } import && string.Equals(import.Folder, folder, StringComparison.Ordinal))
         {
@@ -203,7 +210,7 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        var (folder, heading) = (import.Folder, import.Group?.Heading);
+        var (folder, heading, pixels) = (import.Folder, import.Group?.Heading, import.PixelsAsked);
         state.Import = import with { Reassigning = true, Refusal = null };
         state.NeedsRedraw = true;
         tracker.RunGuarded(async ct =>
@@ -215,7 +222,7 @@ public sealed partial class WorkbenchActions
                 return;
             }
 
-            await DetectAsync(folder, heading, ct);
+            await DetectAsync(folder, heading, pixels, ct);
         }, appToken, logger, "Reassign a frame of the capture",
             onError: ex => Update(folder, current => current with { Reassigning = false, Refusal = $"{place} was not changed: {ex.Message}" }),
             onFinally: () => state.NeedsRedraw = true);
@@ -235,7 +242,7 @@ public sealed partial class WorkbenchActions
         var (folder, heading) = (import.Folder, import.Group?.Heading);
         state.Import = import with { Detecting = true, PixelsAsked = true, Refusal = null, HeaderProgress = (0, 0) };
         state.NeedsRedraw = true;
-        tracker.RunGuarded(ct => ReadInventoryAsync(folder, heading, ct), appToken, logger, "Read the pixels of the files of unknown kind",
+        tracker.RunGuarded(ct => ReadInventoryAsync(folder, heading, pixels: true, ct), appToken, logger, "Read the pixels of the files of unknown kind",
             onError: ex => Update(folder, current => current with { Detecting = false, Refusal = $"The pixels could not be read: {ex.Message}" }),
             onFinally: () => state.NeedsRedraw = true);
     }

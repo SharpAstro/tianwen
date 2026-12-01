@@ -359,6 +359,11 @@ existing project (`Open project`, a project argument) is always the workbench an
 The older one-step behaviour below (the stack step selected on opening) is what Use selected workflow does with the Quick look
 or Empty workflow; the dialog and refusal rules are unchanged.
 
+- **The frame is the only writer of the pages' state** (#2616): `state.Import`, `state.Stage` and `state.NewProjectRefusal` are
+  written on the frame's thread. Whatever the pool finishes after an await (the project's made, the detection's answer, the
+  header count, a refusal, an `onError`) goes through `HandToFrame`, and `Update` queues its change so the frame reads the
+  page as it is when it applies it. A pool write of `Detecting = false` once raced the frame's header-progress copy and was
+  written back as `Detecting = true`, so the page waited for ever. A test that reads these after an action pumps a frame first.
 - **One folder dialog**, through `IFileDialogs.OpenFolderAsync`: "New project: choose the folder of the capture to stack" (it
   opens where the current project is). The project and every result are kept in **`<capture>\workdir\`** (`project.json`
   and the step store); the frames are read, never written, and the stack's scan never reads anything under `workdir`
