@@ -132,7 +132,9 @@ public sealed class ContainedStepWorkerLauncher(ITimeProvider? timeProvider = nu
         });
         try
         {
-            await contained.Process.WaitForExitAsync(cancellationToken);
+            // ContainedProcess's own wait, never contained.Process.WaitForExitAsync: on Windows that races the launch's exit
+            // watchers for Process.Exited, whose handlers the BCL adds without a lock, so it could miss the exit for good (Node.Lib#11).
+            await contained.WaitForExitAsync(cancellationToken);
             await Task.WhenAll(stdout, stderr);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -153,7 +155,7 @@ public sealed class ContainedStepWorkerLauncher(ITimeProvider? timeProvider = nu
             using var grace = _clock.CancelAfter(StopGrace);
             try
             {
-                await contained.Process.WaitForExitAsync(grace.Token);
+                await contained.WaitForExitAsync(grace.Token);
                 await Task.WhenAll(stdout, stderr).WaitAsync(grace.Token);
             }
             catch (OperationCanceledException)
