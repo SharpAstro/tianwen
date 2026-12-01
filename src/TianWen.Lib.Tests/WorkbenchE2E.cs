@@ -67,6 +67,28 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         return e2e;
     }
 
+    /// <summary>
+    /// <see cref="Start"/>, then the Home screen's first load settled. The first frame starts that load, and it hands its list to the
+    /// frame through the tail queue whenever its file read ends, which can be after a test's own next frame (#2619). A test that
+    /// reads the queue itself (<see cref="WorkbenchActions.HasTailForFrame"/>, <see cref="WorkbenchState.TailsForFrame"/>) starts
+    /// here, so the only tails in it are the ones the test is about.
+    /// </summary>
+    internal static async Task<WorkbenchE2E> StartSettledAsync(float dpiScale, WorkbenchRunner runner, OperationCatalog catalog, CancellationToken ct)
+    {
+        var e2e = Start(dpiScale, runner, catalog);
+        try
+        {
+            // Not HomeLoading, which also reads true when no load was started at all: a Home the first frame did not load is settled.
+            await e2e.PumpUntilAsync(() => e2e.State.Home is not { Loading: true }, "the Home screen's first load", ct);
+            return e2e;
+        }
+        catch
+        {
+            await e2e.DisposeAsync();
+            throw;
+        }
+    }
+
     private readonly TempFolders _ownFolders = new();
 
     /// <summary>Where the recent-projects list is kept (AppData): the test's own when it gave one, else a folder of the harness's.</summary>
