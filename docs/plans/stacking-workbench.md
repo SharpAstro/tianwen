@@ -502,7 +502,7 @@ later is not decided.
 | W1 | The operation contract, the edit list, the step store and the project, headless | W0 | #1641 |
 | W2 | The app's shell: the guided view's step bar, the views, jobs | W1, and W9 for a workflow with gates | #1642 |
 | W3 | The planetary steps | W2 | #1643 |
-| W4 | Deep sky: import, inspect, calibrate | W2 | #1644 |
+| W4 | Deep sky: import, inspect, calibrate | W2 | #1644 (done 2026-12-02) |
 | W5 | Deep sky: register and integrate | W4 | #1645 |
 | W6 | Processing and colour, both kinds | W3, W5 | #1646 |
 | W7 | Saved workflows and batches | W6, W9 | #1647 |
@@ -712,8 +712,14 @@ Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
 **Inspect is the Lights group's panel (#1644, 2026-12-01).** The metrics table with the gate's line under each column, sortable by a header,
 a blink through the subs on the canvas (Previous and Next by key, Play on the app's clock) and Reject and Restore by hand through
 `LightHandEdits`, which change the stack step's settings so it goes stale and fresh and never touch the capture folder. The mockup
-(`Main.dc.html`) changed first. Details and the tests: `docs/architecture/workbench-app.md`, "The Inspect panel". Calibration inspection (the
-masters and what each light takes) is still open in this section.
+(`Main.dc.html`) changed first. Details and the tests: `docs/architecture/workbench-app.md`, "The Inspect panel". 
+
+**Calibrate's inspection is in (#1644, 2026-12-02), which closes W4.** `CalibrationInspector` answers per lights group the dark, the flat, the
+flat's offset and the dark bias that `CalibrationResolver.Choose` takes (never a second matcher), with the reasons in words, whether each
+master is built when the stack runs or already in the masters folder, what the group goes without and what fixes it, and what its lights'
+CALSTAT already applied. Verb `workbench calibration`; the Lights panel carries a folded Calibration line, and the Darks, Flats, Bias and Flat
+darks panels say which lights take them. Mockup first, tests and captures in every palette. Details: `docs/architecture/workbench-app.md`,
+"Calibration: what the lights take, and why". Calibrate as a step of its own stays with #2567.
 
 ### W5 Deep sky: register and integrate
 

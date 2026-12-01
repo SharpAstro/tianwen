@@ -473,6 +473,36 @@ it, the words for outcome and why); the screen only draws them and the actions (
   and 1280x800 at DPI 1.5 in Light, Dark and Night with 135 lights and long names, asserting nothing is cut without its whole text on
   hover). Mockup: `Main.dc.html`, changed first.
 
+## Calibration: what the lights take, and why (#1644)
+
+`CalibrationInspector.Inspect` (verb `workbench calibration <project> [group]`) answers, per lights group, the four masters it takes
+(`CalibrationRole`: the dark, the flat, the flat's own offset, and the bias that scales a dark of another exposure), each as a
+`CalibrationPick`: the master's set in words, its frame count and paths, the reasons in words (temperature, gain, exposure and the scale
+it implies, filter, the optics the cards prove or the days that admitted it, and how far the capture date is), and its state
+(`CalibrationState`): built when the stack runs, already in the project's masters folder, a master file taken as it is, already applied
+(the lights' CALSTAT), missing, or not needed.
+
+- **The choice is `CalibrationResolver.Choose`'s, never a second matcher**: the inspector builds an `ImagingSession` per lights group
+  (the detection's grouping, `CaptureDetection.LightGroupKeyOf`) and asks `Choose`, so the CALSTAT read guard, the strict gain gate, the
+  filter refusal and the penalties apply as in the dataset bake. It adds only the words and the cache probe.
+- **Cached** is the stack's own check: `workdir/masters/master_<slug><suffix><epoch>.fits` exists and its input-set fingerprint card names
+  these frames (`MasterFrameBuilder.ReadInputSet`). The stack of a workbench project writes its masters into the folder it runs in, which
+  the step store does not keep, so most answers read "built when the stack runs".
+- **A missing master says what is missing and what fixes it** (shoot darks at the lights' exposure, gain and temperature; flats for the
+  lights' filter on this optical train; a bias or darks at the flat's exposure). A raw bias or dark set of one frame builds no master, so it
+  is taken by none, and the Bias panel says so.
+- **Kinds are the detection's** (the person's reassignments laid over the cards and the folder names), applied to the stack's own scan.
+- **In the window**: the Lights panel carries a Calibration line per lights group (`WorkbenchScreen.Calibration.cs`), folded to one line
+  (`takes dark, flat; no dark bias`, in the warning colour when something is missing) so the metrics table keeps its room; a press shows each
+  master with its reasons and the fix. The Darks, Flats, Bias and Flat darks panels say which lights groups take their files and in which role,
+  or that none does and why a set can go untaken. The inspection is read off the render thread (`RequestCalibration`) when a group is
+  selected and when a file is reassigned. Mockup `Main.dc.html`, changed first.
+- Tests: `CalibrationCoverageTests` (synthetic headers in memory: the resolver's own pick with its reasons, a scaled dark with and
+  without a bias, a missing flat and dark, the flat's offset, a cached master only for the same frames, CALSTAT) and
+  `WorkbenchCalibrationPanelTests` (the headless host at DPI 1 and 1.5; captures at 1280x800 and 2000x1100 at DPI 1 and 1280x800 at
+  DPI 1.5 in Light, Dark and Night, nothing cut without its whole text on hover).
+- Calibrate as a step of its own (a calibrated light kept in the store, #2567) is not part of this.
+
 ## Choosing a workflow, and editing the steps
 
 `BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds six fixed templates, each an edit list and a fit rule, in the order the best
