@@ -175,7 +175,6 @@ class PrepareTests(unittest.TestCase):
         self.assertIn("--mono-as-rgb with --bake", r.stdout + r.stderr)
 
 
-@unittest.skipIf(torch is None, "needs torch")
 class StarLayerPlaneTests(unittest.TestCase):
     def test_a_mono_rows_star_layer_is_read_against_the_full_sigma(self):
         stored = np.full((3, 4, 4), 0.02, dtype=np.float16)
@@ -195,6 +194,7 @@ class StarLayerPlaneTests(unittest.TestCase):
         self.assertEqual(S.mono_cell_flags(meta).tolist(), [False, True, False])
         self.assertFalse(S.mono_cell_flags({"keys": meta["keys"]}).any())
 
+    @unittest.skipIf(torch is None, "needs torch")
     def test_a_mono_star_layer_reads_one_channels_full_sigma(self):
         s = 0.02
         scene = torch.zeros(1, 1, 8, 8)
@@ -270,6 +270,76 @@ class MonoCacheTrainingTests(unittest.TestCase):
         self.assertTrue(self.held_out(marked["2"]))
         self.assertEqual(self.held_out(marked["2"]), self.held_out(marked["50"]))
         self.assertNotEqual(self.held_out(control["2"]), self.held_out(control["50"]))
+
+    def mark_every_cell(self):
+        meta_path = os.path.join(self.cache, "meta.json")
+        with open(meta_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw["mono_as_rgb_sessions"] = sorted({k[0] for k in raw["keys"]})
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+    def unmark(self):
+        meta_path = os.path.join(self.cache, "meta.json")
+        with open(meta_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw.pop("mono_as_rgb_sessions", None)
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+    @staticmethod
+    def as_mono_pairs(done):
+        """(held-out, held-out as mono) of every validation step, the two numbers a step logs on adjacent lines."""
+        pairs, last = [], None
+        for line in done.stdout.splitlines():
+            parts = line.split()
+            if "held-out" in parts and "window" in parts:
+                last = parts[parts.index("held-out") + 1]
+            elif "as" in parts and "mono" in parts and last is not None:
+                pairs.append((last, parts[parts.index("mono") + 1]))
+        return pairs
+
+    def test_grey_share_leaves_a_marked_cell_alone_in_the_held_out_score(self):
+        # A marked cell is a mono frame already, so the held-out score of "every cell shown as a mono frame" must be the
+        # plain score on a cache marked throughout (grey_rows marks no row), and a different number on the unmarked one.
+        self.unmark()
+        control = self.as_mono_pairs(self.train("grey-plain.pt", 10, "--grey-share", "1.0"))
+        self.assertTrue(control)
+        self.assertTrue(any(a != b for a, b in control), "unmarked, showing every cell as mono moves the score")
+        self.mark_every_cell()
+        try:
+            marked = self.as_mono_pairs(self.train("grey-marked.pt", 10, "--grey-share", "1.0"))
+        finally:
+            self.unmark()
+        self.assertTrue(marked)
+        for plain, as_mono in marked:
+            self.assertEqual(plain, as_mono)
+
+    def test_an_extra_cache_row_is_never_read_as_a_marked_cell(self):
+        # Main cells are all marked and idle against the floor (their star layer reads the full sigma); an extra cache's
+        # rows are not marked, so their pixels still reach the floor and the weight still trains something. Treating an
+        # extra row as marked would lift its plane too and idle the weight (two weights train to the same weights).
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            mm, meta = S.open_cache(self.cache)
+            sigma, _ = S.open_sigma(self.cache, meta)
+        cells = np.arange(meta["cells"])
+        y = torch.from_numpy(np.ascontiguousarray(mm[cells, 0])).float()
+        x = torch.from_numpy(np.ascontiguousarray(mm[cells, 1])).float()
+        z = S.star_layer_sigmas(x, y, torch.from_numpy(np.ascontiguousarray(sigma[cells, 1])))
+        inner = z[:meta["train_cells"], :, S.BORDER:-S.BORDER, S.BORDER:-S.BORDER]
+        floor = f"{(float(z.max()) / np.sqrt(3.0) + float(inner.max())) / 2:.4f}"
+        with tempfile.TemporaryDirectory() as extra_root, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as extra:
+            done = build_cache(extra_root, extra)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.mark_every_cell()
+            try:
+                runs = {w: self.train(f"extra{w}.pt", 10, "--extra-cache", extra, "--bright-weight", w,
+                                      "--bright-sigma", floor) for w in ("2", "50")}
+            finally:
+                self.unmark()
+        self.assertFalse(same(self.saved("extra2.pt"), self.saved("extra50.pt")), "an extra row's pixels reach the floor")
+        self.assertTrue(runs["2"].stdout)
 
 
 if __name__ == "__main__":
