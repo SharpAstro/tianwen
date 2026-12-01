@@ -315,6 +315,25 @@ class MonoCacheTrainingTests(unittest.TestCase):
         for plain, as_mono in marked:
             self.assertEqual(plain, as_mono)
 
+    def test_grey_share_leaves_a_marked_cell_alone_in_the_training_step(self):
+        # The training step's guard (grey & ~mono_rows). rng.random(batch) is drawn for any --grey-share above 0, so a
+        # share of 1.0 and one of 1e-12 consume the same stream, and 1e-12 marks no row. On a cache marked throughout the
+        # guard leaves every row unmarked at 1.0 as well, so the two runs train to the same weights; without it 1.0 would
+        # lower a marked row's plane a second time and the weights would part. The unmarked cache, same two shares, is the
+        # control and parts (a share of 1.0 greys every row there).
+        self.unmark()
+        self.train("gs-plain-1.pt", 10, "--grey-share", "1.0")
+        self.train("gs-plain-0.pt", 10, "--grey-share", "1e-12")
+        self.assertFalse(same(self.saved("gs-plain-1.pt"), self.saved("gs-plain-0.pt")), "unmarked, a share of 1 greys rows")
+        self.mark_every_cell()
+        try:
+            self.train("gs-marked-1.pt", 10, "--grey-share", "1.0")
+            self.train("gs-marked-0.pt", 10, "--grey-share", "1e-12")
+        finally:
+            self.unmark()
+        self.assertTrue(same(self.saved("gs-marked-1.pt"), self.saved("gs-marked-0.pt")),
+                        "a marked row is a mono frame already and is never greyed again")
+
     def test_an_extra_cache_row_is_never_read_as_a_marked_cell(self):
         # Main cells are all marked and idle against the floor (their star layer reads the full sigma); an extra cache's
         # rows are not marked, so their pixels still reach the floor and the weight still trains something. Treating an
