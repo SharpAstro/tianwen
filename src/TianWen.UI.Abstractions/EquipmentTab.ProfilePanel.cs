@@ -186,24 +186,22 @@ namespace TianWen.UI.Abstractions
             var wordNodes = new Layout.Node[words.Length];
             for (var i = 0; i < words.Length; i++)
             {
-                wordNodes[i] = Layout.Builder.Text(words[i], fontSize, BodyText, TextAlign.Near, TextAlign.Center);
+                wordNodes[i] = Layout.Builder.Text(words[i], fontSize / dpiScale, BodyText, TextAlign.Near, TextAlign.Center);
             }
-            var spaceW = Renderer.MeasureText(" ".AsSpan(), fontPath, fontSize).Width;
+            var spaceW = Renderer.MeasureText(" ".AsSpan(), fontPath, fontSize).Width / dpiScale;
 
             var card = Layout.Builder.VStack(
-                    Layout.Builder.Text("Cannot switch profile", fontSize * 1.1f, HeaderText, TextAlign.Near, TextAlign.Center)
-                        .RowH(rowH),
+                    Layout.Builder.Text("Cannot switch profile", fontSize / dpiScale * 1.1f, HeaderText, TextAlign.Near, TextAlign.Center)
+                        .RowH(BaseItemHeight),
                     Layout.Builder.WrapH(wordNodes).WithGap(spaceW).Stretch(),
                     Layout.Builder.HStack(
                             Layout.Builder.Spacer().WStar(),
-                            Layout.Builder.Text("OK", fontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                                .WFixed(100f * dpiScale).HStar().Bg(ConfirmCancelBg).BgHover(GuiTheme.Hover(ConfirmCancelBg))
-                                .Clickable(new HitResult.ButtonHit("ProfileSwitchBlockedOk"),
-                                    _ => State.ProfileSwitchBlocked = null))
-                        .RowH(rowH * 1.3f))
-                .Pad(pad);
+                            TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null))
+                        .RowH(MathF.Max(BaseItemHeight * 1.3f, BaseButtonHeight)))
+                .Pad(BasePadding);
 
-            RenderLayout(card, new RectF32(cardX, cardY, cardW, cardH), scale: DesignScale.One);
+            // Built in design units, so the button is the theme's button at any DPI scale.
+            RenderLayout(card, new RectF32(cardX, cardY, cardW, cardH));
         }
 
         /// <summary>A 1px separator line at the top of a <see cref="BasePadding"/>-tall band -- the
@@ -311,22 +309,17 @@ namespace TianWen.UI.Abstractions
         private Layout.Node BuildHeldSite(SiteCoordinates held)
         {
             var hemisphere = held.Latitude >= 0 ? "northern" : "southern";
-            Layout.Node Button(string label, string hit, RGBAColor32 fill, Action press)
-                => Layout.Builder.Text(label, BaseFontSize * 0.9f, BodyText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(120f).HStar().Bg(fill).BgHover(GuiTheme.Hover(fill))
-                    .Clickable(new HitResult.ButtonHit(hit), _ => press());
-
             var home = State.HeldSiteMountParked
-                ? Button("Unpark + home", "HeldSiteUnparkHome", CreateButton, () => PostSignal(new MountPositionSignal(MountPositionCommand.UnparkThenHome)))
-                : Button("Go home", "HeldSiteHome", CreateButton, () => PostSignal(new MountPositionSignal(MountPositionCommand.Home)));
+                ? TextButton("Unpark + home", Layout.ButtonKind.Standard, "HeldSiteUnparkHome", () => PostSignal(new MountPositionSignal(MountPositionCommand.UnparkThenHome)))
+                : TextButton("Go home", Layout.ButtonKind.Standard, "HeldSiteHome", () => PostSignal(new MountPositionSignal(MountPositionCommand.Home)));
 
             return Layout.Builder.VStack(
                     Layout.Builder.Text($"  The {hemisphere} site needs the mount at home first;", BaseFontSize * 0.85f, BodyText).RowH(BaseItemHeight),
                     Layout.Builder.Text("  away from home it would read the mirror of where it points.", BaseFontSize * 0.85f, DimText).RowH(BaseItemHeight),
                     Layout.Builder.HStack(
                             home,
-                            Button("Save anyway", "HeldSiteSaveAnyway", GuiTheme.CautionButtonBg, () => PostSignal(new HeldSiteSignal(HeldSiteChoice.SaveAnyway))),
-                            Button("Cancel", "HeldSiteCancel", ConfirmCancelBg, () => PostSignal(new HeldSiteSignal(HeldSiteChoice.Cancel))),
+                            TextButton("Save anyway", Layout.ButtonKind.Destructive, "HeldSiteSaveAnyway", () => PostSignal(new HeldSiteSignal(HeldSiteChoice.SaveAnyway))),
+                            TextButton("Cancel", Layout.ButtonKind.Subtle, "HeldSiteCancel", () => PostSignal(new HeldSiteSignal(HeldSiteChoice.Cancel))),
                             Layout.Builder.Spacer().Stretch())
                         .WithGap(4f).RowH(BaseButtonHeight))
                 .WithGap(2f).WStar();
@@ -367,13 +360,9 @@ namespace TianWen.UI.Abstractions
                     .RowH(BaseButtonHeight);
 
                 var saveRow = Layout.Builder.HStack(
-                        Layout.Builder.Text("Save Site", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                            .WFixed(72f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                            .Clickable(new HitResult.ButtonHit("SaveSite"), _ => State.LatitudeInput.OnCommit?.Invoke(State.LatitudeInput.Text)),
+                        TextButton("Save Site", Layout.ButtonKind.Accent, "SaveSite", () => State.LatitudeInput.OnCommit?.Invoke(State.LatitudeInput.Text)),
                         // Leaves the editor as Escape does: the fields share one cancel, which drops a held site too.
-                        Layout.Builder.Text("Cancel", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                            .WFixed(72f).HStar().Bg(ConfirmCancelBg).BgHover(GuiTheme.Hover(ConfirmCancelBg))
-                            .Clickable(new HitResult.ButtonHit("CancelSite"), _ => State.LatitudeInput.OnCancel?.Invoke()),
+                        TextButton("Cancel", Layout.ButtonKind.Subtle, "CancelSite", () => State.LatitudeInput.OnCancel?.Invoke()),
                         Layout.Builder.Spacer().Stretch())
                     .WithGap(4f).RowH(BaseButtonHeight);
 
@@ -407,9 +396,7 @@ namespace TianWen.UI.Abstractions
 
             // No site configured -- show "Set Site" button
             return Layout.Builder.HStack(
-                    Layout.Builder.Text("Set Site", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(64f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                        .Clickable(new HitResult.ButtonHit("EditSite"), _ => PostSignal(new EditSiteSignal())),
+                    TextButton("Set Site", Layout.ButtonKind.Standard, "EditSite", () => PostSignal(new EditSiteSignal())),
                     Layout.Builder.Spacer().Stretch())
                 .RowH(BaseButtonHeight);
         }
@@ -462,13 +449,9 @@ namespace TianWen.UI.Abstractions
                 var onRow = CycleRow("  Limits:", state.LimitEnabledPending ? "Yes" : "No", "CycleLimitsEnabled",
                     () => state.LimitEnabledPending = !state.LimitEnabledPending);
                 var saveRow = Layout.Builder.HStack(
-                        Layout.Builder.Text("Save Limits", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                            .WFixed(88f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                            .Clickable(new HitResult.ButtonHit("SaveMountLimits"), _ => State.LimitMeridianWarnInput.OnCommit?.Invoke(State.LimitMeridianWarnInput.Text)),
+                        TextButton("Save Limits", Layout.ButtonKind.Accent, "SaveMountLimits", () => State.LimitMeridianWarnInput.OnCommit?.Invoke(State.LimitMeridianWarnInput.Text)),
                         Gap(),
-                        Layout.Builder.Text("Cancel", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                            .WFixed(60f).HStar().Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
-                            .Clickable(new HitResult.ButtonHit("CancelMountLimits"), _ => State.LimitMeridianWarnInput.OnCancel?.Invoke()),
+                        TextButton("Cancel", Layout.ButtonKind.Subtle, "CancelMountLimits", () => State.LimitMeridianWarnInput.OnCancel?.Invoke()),
                         Layout.Builder.Spacer().Stretch())
                     .RowH(BaseButtonHeight);
                 return Layout.Builder.VStack(
@@ -556,23 +539,20 @@ namespace TianWen.UI.Abstractions
             var isEditingOta = State.EditingOtaIndex == index;
             var capturedI = index;
 
-            var node = appState.LocalNode;
             bool OtaDeviceConnected(Uri? u) =>
-                u is not null && u != NoneDevice.Instance.DeviceUri && node?.IsConnected(u) == true;
+                u is not null && u != NoneDevice.Instance.DeviceUri && IsConnectedOnNode(appState, u);
             var otaHasConnectedDevice = OtaDeviceConnected(ota.Camera) || OtaDeviceConnected(ota.Focuser)
                 || OtaDeviceConnected(ota.FilterWheel) || OtaDeviceConnected(ota.Cover);
 
             // Title leaf (left, takes remaining width after the two buttons)
             var titleLeaf = Layout.Builder.Text($"Telescope #{index}: {ota.Name}", BaseFontSize, HeaderText).Stretch();
 
-            // [Remove] button leaf -- disabled grey when a device is connected; armed/normal otherwise
+            // [Remove] button: a real button whether or not a device holds the OTA; with one connected it stays put, dimmed, and says why.
             Layout.Node removeLeaf;
             if (otaHasConnectedDevice)
             {
-                removeLeaf = Layout.Builder.Text("Remove", BaseFontSize * 0.85f, DimmedText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(74f).HStar()
-                    .Bg(SegmentDisabled);
-                    // No Hit, no OnClick -- disabled
+                removeLeaf = Layout.Builder.Button("Remove", Layout.ButtonKind.Destructive, () => { }, GuiTheme.Theme,
+                    disabledReason: "Disconnect its devices first", hit: new HitResult.ButtonHit($"RemoveOta{index}")).WAuto();
             }
             else
             {
@@ -599,10 +579,8 @@ namespace TianWen.UI.Abstractions
 
             // [Edit]/[Save] toggle button leaf
             var editLabel = isEditingOta ? "Save" : "Edit";
-            var editLeaf = Layout.Builder.Text(editLabel, BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
-                .WFixed(50f).HStar()
-                .Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
-                .Clickable(new HitResult.ButtonHit($"EditOta{index}"), _ =>
+            var editLeaf = Layout.Builder.Button(editLabel, isEditingOta ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard,
+                () =>
                 {
                     if (isEditingOta)
                     {
@@ -622,22 +600,20 @@ namespace TianWen.UI.Abstractions
                     {
                         State.BeginEditingOta(capturedI, ota);
                     }
-                });
+                }, GuiTheme.Theme, hit: new HitResult.ButtonHit($"EditOta{index}")).WAuto();
 
             return Layout.Builder.HStack(
                     titleLeaf,
                     removeLeaf,
                     Layout.Builder.Spacer().WFixed(4f).HStar(),
                     editLeaf)
-                .RowH(BaseItemHeight).Bg(OtaHeaderBg);
+                .RowH(MathF.Max(BaseItemHeight, BaseButtonHeight)).CrossCenter().Bg(OtaHeaderBg);
         }
 
         /// <summary>Add-OTA action row. "Connect All" lives in the app chrome (top bar), not here.</summary>
         private Layout.Node BuildAddOtaSection() =>
             Layout.Builder.HStack(
-                    Layout.Builder.Text("+ Add OTA", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(120f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                        .Clickable(new HitResult.ButtonHit("AddOta"), _ => PostSignal(new AddOtaSignal())),
+                    TextButton("+ Add OTA", Layout.ButtonKind.Standard, "AddOta", () => PostSignal(new AddOtaSignal())),
                     Layout.Builder.Spacer().Stretch())
                 .RowH(BaseButtonHeight);
 

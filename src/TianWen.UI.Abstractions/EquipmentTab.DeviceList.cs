@@ -191,9 +191,7 @@ namespace TianWen.UI.Abstractions
             var bottomRow = new List<Layout.Node> { discover.WStar() };
             if (State.ActiveAssignment?.ExpectedDeviceType == DeviceType.CoverCalibrator)
             {
-                bottomRow.Add(Layout.Builder.Text("+ Manual Light Panel", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                    .PadX(BasePadding * 2f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                    .Clickable(new HitResult.ButtonHit("AddManualCover"), _ => PostSignal(new AssignManualCoverSignal())));
+                bottomRow.Add(TextButton("+ Manual Light Panel", Layout.ButtonKind.Standard, "AddManualCover", () => PostSignal(new AssignManualCoverSignal())));
             }
             RenderLayout(Layout.Builder.HStack([.. bottomRow]).WithGap(BasePadding),
                 new RectF32(x + padding, y + h - buttonH - padding, w - padding * 2f, buttonH));

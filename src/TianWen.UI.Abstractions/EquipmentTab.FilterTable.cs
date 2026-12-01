@@ -170,14 +170,10 @@ namespace TianWen.UI.Abstractions
             // Save / Cancel buttons (only shown when dirty), left-aligned under the rows.
             if (State.FiltersDirty)
             {
-                Layout.Node ActionBtn(string label, RGBAColor32 bg, string action, Action<InputModifier> onClick) =>
-                    Layout.Builder.Text(label, BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(60f).HStar().Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(new HitResult.ButtonHit(action), onClick);
-
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Spacer().WFixed(BasePadding * 2f).HStar(),
-                        ActionBtn("Save", CreateButton, $"SaveFilters{otaIndex}",
-                            _ =>
+                        TextButton("Save", Layout.ButtonKind.Accent, $"SaveFilters{otaIndex}",
+                            () =>
                             {
                                 if (appState.ActiveProfile is { } prof && prof.Data is { } data && State.EditingFilters is { } editFilters)
                                 {
@@ -187,10 +183,10 @@ namespace TianWen.UI.Abstractions
                                 }
                             }),
                         Layout.Builder.Spacer().WFixed(BasePadding).HStar(),
-                        ActionBtn("Cancel", EditButtonBg, $"CancelFilters{otaIndex}",
-                            _ => State.BeginEditingFilters(savedFilters)),
+                        TextButton("Cancel", Layout.ButtonKind.Subtle, $"CancelFilters{otaIndex}",
+                            () => State.BeginEditingFilters(savedFilters)),
                         Layout.Builder.Spacer().Stretch())
-                    .RowH(BaseButtonHeight * 0.85f));
+                    .RowH(BaseButtonHeight));
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding * 0.5f));
             }
 
