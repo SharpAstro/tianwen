@@ -13629,6 +13629,82 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     goes on it is the owner's: the planted row is still the open question, and the Tarantula's dimmer knot is a
     thing to watch on the next arm's sheets.
   - **Nothing is adopted;** adoption is the owner's.
+- **R7, pre-registered 2026-12-01 before any training of it, at the owner's go of that day: R6's recipe with one
+  change, the main cache holding the export's real mono sessions as three equal channels (`r2-synth32m`).**
+  - **In plain words.** R6 learned to keep bright nebula on a mono frame from rows that were a colour tile's
+    channel mean. That held the Lagoon's guard with room, but the planted stars on the scorecard's mono master stayed
+    at 59 % left, and a channel mean is not a mono camera's frame: its noise is a colour camera's and its stars carry
+    the demosaic's blur. On the one real mono camera's Lagoon R6 already left 11 points fewer planted stars than R5b.
+    R7 adds the real thing: twelve mono sessions that synth32's export has held since November and every cache step
+    dropped (`drop_foreign_channel_sessions`).
+  - **The trainer copy** (`C:/temp/e2/r7-run`): R6's frozen copy (`r6-run`) with only the `n2n_smoke.py` hunks of
+    "Trainer: --prepare --mono-as-rgb, a three-channel cache takes the export's mono sessions as the runner serves a
+    mono master" (#2612) applied; every other file is R6's copy's, byte for byte. Checked on 2026-12-01 with R6's
+    command line, sixty steps on the GTX 1070 (`C:/temp/e2/r7/r7-check.sh`; the file's line endings were restored to
+    LF after that check, the copy having been made with CRLF, and its diff to R6's is the same 120 added and 23 removed
+    lines either way): on R6's own cache, which holds no mono
+    cell, the copy ends on R6's copy's weights to the bit, the last step's and the best step's, and prints the same
+    validation lines; on R7's cache it trains on 5,000 cells, prints the teacher's share at 17.4 % (18.9 on R6's
+    cache) and the mono held-out line, and ends on other weights; the contract it exports is R6's but for the model's
+    name and hash.
+  - **The cache** (`r2-synth32m`, prepared 2026-12-01 by `--prepare --mono-as-rgb` from synth32's export with #2612's
+    final code): R6's main cache cell for cell (all 4,840, identical tiles and planes on a 60-cell sample) plus 480
+    training cells of twelve mono sessions, 40 each, as every colour session has. Each mono tile is in all three
+    channels and its plane a root of three lower, the plane the runner gives a mono master; the trainer reads such a
+    cell's star layer against the full sigma and never shows it as a mono frame a second time (#2612). The validation
+    sessions are R6's eight, unchanged: the twelve mono sessions are 480 training cells and no validation cell, so
+    **the arm's selection is blind to real mono by design.** The plateau schedule, the best-step choice, the stall rule
+    and the "held-out as mono" line see colour cells only (the last shown as mono); no held-out cell is a real mono
+    frame, and a later read must not assume otherwise. A mono session is not held out because it would cost 40 of the
+    480 cells, and the real-mono readings are the reported rows below, made on whole masters.
+  - **The twelve sessions:** eta Carinae three times (SII 2024-03-02, QHY183M SII 2024-03-07, ASI1600MM Pro Ha
+    2025-02-06), M42 (QHY178M L 2022-12-03), the Helix (QHY178M L 2024-08-12), the Running Chicken (QHY178M L), Vela
+    twice (QHY178M L 2022-12-03, ASI294MM L 2022-03-12), the Rosette (ASI183MM Ha 2021-12-31), Centaurus A (ASI294MM L)
+    and the LMC twice (ASI294MM L 2021-12-11 and 2021-12-29). Four are narrowband. **Left out:** the mono Lagoon of
+    2022-06-28 (a reported master), and two sessions on a held-out frame's night: the ASI294MM M42 of 2021-11-28
+    (that night's colour M42 is a validation session) and the ASI294MM Rim Nebula of 2022-06-28 (the mono Lagoon's
+    camera and night).
+  - **The share, and what comes with it.** The mono cells are 480 of 5,000 main training cells (9.6 %). The trainer
+    gives the teacher's cache (`r2-teach1`, 4,200 cells of one draw) its share of the draw by tile count
+    (`extra_share`), so the main cache goes from 81.1 to 82.6 % of the draw and the teacher's rows from 18.9 to
+    17.4 %: a second, smaller change that comes with the first, accepted by the owner. About 7.9 % of all rows are
+    real mono frames. `--grey-share 0.33` still marks the colour rows. Set before any arm and fitted to nothing: every
+    mono session the export holds, at the cells a session every session has.
+  - **The training, the seeds, the scoring, the question, the guards, the kill and the reported rows:** R6's, word
+    for word, with R6's command line on `--cache r2-synth32m`; models `r7b_synth32twgm_s0` and `_s1`, jobs `r7baz0` and
+    `r7baz1` on low-priority T4s, 48 hours at most. Read first, as R6: each seed's take without colour from its
+    weights, predicted under 15 on both seeds.
+  - **Reported, no bar, besides R6's:** the planted stars and the broad light on the mono camera's Lagoon of
+    2022-06-28 (R6's mean 20.2 % and 5.66, R5b's 31.6 %, the judge 13.7 % and 5.07): the arm's own question in a mono
+    camera's terms. **Read with a caveat:** that master is an ASI294MM, and four of R7's twelve sessions are that
+    camera on other nights (Vela and Centaurus A, the LMC twice: 160 of the 480 mono cells), so a gain there is a mono
+    gain or a same-sensor gain and the row cannot tell them apart; the read is by night, as for every colour session,
+    and only the Rim Nebula of that camera and night is left out. And the held-out masters stacked on 2026-12-01 from nights never baked, read as trained and
+    through the chain against the judge at 1:1: the Sculptor galaxy (SV605CC, 2026-10-17); NGC 1365 and the Fornax
+    field (QHY294, 2026-10-17), where every R5b and R6 seed takes the nucleus and the bar, also through the chain (core
+    protection finds "no extended source bright enough to protect") and the judge keeps them; the Helix (QHY294,
+    2026-09-10 and 12); and the LMC with 30 Doradus (QHY294, 2026-09-12), where R5b turns the core yellow-green and R6
+    keeps it white. These masters are never training data; their objects are, from other cameras and nights.
+    **Where those findings were read** (first look of 2026-12-01, after R6's read, no registration then): the notes
+    `C:/temp/e2/r6/new-test-masters.md` name the masters (`D:/temp/tianwen-scratch/sculptor-2026-10-17-dark`,
+    `stack-ngc1365-1017`, `stack-helix-lmc-0910-0912`; the last two stacked by
+    `C:/temp/e2/stack-e-nights/stack-night.ps1`, the Sculptor one not: that script never names it; its `stack.log` is beside the master and its input is
+    `D:/temp/tianwen-scratch/sculptor-1017-src`, but neither records the command line, which is unrecorded, and the
+    notes say only "library 120 s darks"), the
+    plates as trained (one view, no core protection, no dig fill; the judge with `--no-protect-cores`) under
+    `D:/temp/tianwen-scratch/sculptor-plates` and `newmasters-plates/<master>/`, and the light taken from a 400 px box
+    as a share of the box's light above sky (NGC 1365: judge 0.297, R5b 0.439 / 0.418, R6 0.422 / 0.415), a crude first
+    measure; the chain read is the default `remove-stars` on R6 s0 and R5b s0. After R7 the same masters are
+    re-read the same way.
+  - **Prediction** (from no training). The crowded rows hold within a point of R6's (94.95 and 95.75): nine rows in
+    ten are R6's own. The Lagoon's guard holds (R6 0.875). The take without colour stays under 15 on both seeds. The
+    planted stars on the scorecard's mono master: better than R6's 59.0 by a few points, not to 45 (the row is a
+    detection threshold, and real mono rows are under a twelfth of the draw). On the mono camera's Lagoon a few points
+    better than R6's 20.2. NGC 1365's nucleus: not kept, since nothing in the change aims at a compact bright galaxy.
+    What speaks for more: the mono rows carry the noise and the star shapes the scorecard's master has. What speaks
+    against: 480 cells of twelve sessions, four of them narrowband, and no data change so far has moved the planted
+    row past a seed's spread.
+  - **Nothing is adopted;** adoption is the owner's.
 
 #### R4n closed (2026-11-30)
 
