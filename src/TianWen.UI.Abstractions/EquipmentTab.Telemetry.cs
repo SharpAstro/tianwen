@@ -145,10 +145,11 @@ namespace TianWen.UI.Abstractions
                     .WithGap(4f).RowH(rowH).Bg(FilterRowAlt));
             }
 
-            // Cooler-off choices under the controls row (the same ConfirmChoices form as an unsafe device Off).
+            // Cooler-off choices under the controls row (the same ConfirmChoices form as an unsafe device Off). In this narrow panel
+            // the strip takes DIR.Lib's narrow form, taller than one row, so the row is the strip's own height, never a sum of constants.
             if (DeviceBase.SameDevice(State.PendingCoolerOffConfirm, cameraUri))
             {
-                rows.Add(BuildCoolerOffChoices(cameraUri).RowH(rowH * ChoicesStripRatio));
+                rows.Add(BuildCoolerOffChoices(cameraUri).HAuto());
             }
 
             // ---- Sparkline graph (keyed Fill leaf; raster painter draws the graph or the sampling hint) ----
