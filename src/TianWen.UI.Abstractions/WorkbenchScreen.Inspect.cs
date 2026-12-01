@@ -68,10 +68,11 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         top.AddRange(CalibrationBlock(state, actions));
         top.Add(InspectControls(state, actions));
-        top.Add(InspectHeader(state, actions));
 
         var list = new List<Layout.Node>();
-        var order = new List<string>();
+        // Each light's place, with where its row stands in the scrolled list (headings, the gate's line and notes stand there too), so the
+        // scroll is asked for the row itself: one count of what the list holds.
+        var order = new List<(string Place, int Atom)>();
         foreach (var each in inspection)
         {
             if (inspection.Length > 1)
@@ -88,7 +89,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             var prefix = CommonPrefix([.. each.Rows.Select(static row => row.Place)]);
             foreach (var row in WorkbenchInspectTable.Sorted(each.Rows, state.InspectSort, state.InspectDescending))
             {
-                order.Add(row.Place);
+                order.Add((row.Place, list.Count));
                 list.Add(InspectRow(row, each, prefix, state, actions));
             }
         }
@@ -103,10 +104,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (state.InspectScrollToCurrent)
         {
             state.InspectScrollToCurrent = false;
-            if (state.InspectCurrent is { } current && order.FindIndex(place => string.Equals(place, current, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at
+            if (state.InspectCurrent is { } current && order.FindIndex(each => string.Equals(each.Place, current, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at
                 && !PointerHovers(PanelRect))
             {
-                _inspectScroll.EnsureVisible(at);
+                _inspectScroll.EnsureVisible(order[at].Atom);
             }
         }
 
@@ -114,7 +115,10 @@ public sealed partial class WorkbenchScreen<TSurface>
             palette.DimText, FlowRoom.Panel, small);
         return Layout.Builder.VStack(
                 Layout.Builder.VStack([.. top]).WithGap(Gap).Pad(Gap).WStar(),
-                Layout.Builder.VStack([.. list]).WithGap(2f).Pad(Gap / 2, 0f).WithScroll(_inspectScroll).WStar().HStar(),
+                // The header and the list share one inset (InspectInset outside, InspectInset inside each row), so a column's header, its
+                // gate's line and its cells end at one edge.
+                InspectHeader(state, actions).Pad(InspectInset, 0f).WStar(),
+                Layout.Builder.VStack([.. list]).WithGap(2f).Pad(InspectInset, 0f).WithScroll(_inspectScroll).WStar().HStar(),
                 footer.Pad(Gap).WStar())
             .WithGap(0f).Bg(palette.PanelBg).WStar().HStar();
     }
@@ -146,6 +150,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.WrapH(previous, next, play, reject, restore).WithGap(Gap / 2).WStar();
     }
 
+    // Half a gap: the inset of the table outside its rows, and of each row's content inside it.
+    private const float InspectInset = Gap / 2;
+
     // File, then the metric columns, each a header that sorts; the column the table is sorted by wears an arrow and says so on hover.
     private Layout.Node InspectHeader(WorkbenchState state, WorkbenchActions actions)
     {
@@ -166,9 +173,10 @@ public sealed partial class WorkbenchScreen<TSurface>
                 BaseFontSize * InspectSortHint, state.InspectSort == InspectColumn.Outcome ? palette.BodyText : palette.DimText, TextAlign.Far, trim: TextTrim.End)
             .WAuto().WithTooltip("Sort by Outcome").Clickable(new HitResult.ButtonHit("InspectSort:" + InspectColumn.Outcome), _ => actions.SortInspect(InspectColumn.Outcome), CursorKind.Pointer);
         return Layout.Builder.VStack(
-                Layout.Builder.HStack(Cell(InspectColumn.File, null), outcome).WithGap(InspectGap).CrossCenter().Pad(Gap, 0f).WStar(),
-                Layout.Builder.HStack([.. InspectColumns.Select(each => Cell(each.Column, each.Width))]).WithGap(InspectGap).CrossCenter().Pad(Gap, 0f).WStar())
-            .WithGap(2f).Bg(palette.HeaderBg).WStar();
+                Layout.Builder.HStack(Cell(InspectColumn.File, null), outcome).WithGap(InspectGap).CrossCenter().WStar(),
+                // Right-packed behind a spacer, as each row's cells are.
+                Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. InspectColumns.Select(each => Cell(each.Column, each.Width))]).WithGap(InspectGap).CrossCenter().WStar())
+            .WithGap(2f).Pad(InspectInset, 2f).Bg(palette.HeaderBg).WStar();
     }
 
     // What the gate drew over each column, under the header: "≤ 3.10" for HFD, "≥ 40" for stars, "-" where the column has none.
@@ -182,7 +190,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.VStack(
                 Layout.Builder.Text("gate's line", BaseFontSize * 0.85f, palette.DimText).WStar(),
                 Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. cells]).WithGap(InspectGap).CrossCenter().WStar())
-            .WithGap(1f).Pad(Gap, 0f).WStar();
+            .WithGap(1f).Pad(InspectInset, 0f).WStar();
     }
 
     private Layout.Node InspectRow(InspectedLight row, LightInspection group, string prefix, WorkbenchState state, WorkbenchActions actions)
@@ -212,7 +220,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var lines = Layout.Builder.VStack(
                 Layout.Builder.HStack(marker, name, outcome).WithGap(Gap).CrossCenter().WStar(),
                 Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. cells]).WithGap(InspectGap).CrossCenter().WStar())
-            .WithGap(1f).Pad(Gap / 2, 2f).WStar();
+            .WithGap(1f).Pad(InspectInset, 2f).WStar();
         return SelectableRow(lines, picked, palette.PanelBg)
             .Clickable(new HitResult.ButtonHit("Inspect:" + row.Place), modifiers => actions.SelectInspected(row.Place, modifiers), CursorKind.Pointer);
     }
