@@ -74,7 +74,7 @@ button{font:inherit}
   </div>
 
   <!-- Body: workflow tree | step settings | output canvas -->
-  <div style="display: grid; grid-template-columns: 300px 320px 1fr; min-height: 0">
+  <div style="display: grid; grid-template-columns: 300px {{panelW}} 1fr; min-height: 0">
 
     <!-- Workflow tree -->
     <div style="background: #171b22; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
@@ -121,6 +121,41 @@ button{font:inherit}
     </div>
 
     <!-- A frame group's files, when a group is selected -->
+    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". -->
+    <sc-if value="{{isInspect}}" hint-placeholder-val="{{ false }}">
+    <div style="background: #14181e; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
+      <div style="padding: 12px 16px; border-bottom: 1px solid #2a3039">
+        <div style="font-size: 16px; font-weight: 600">Inspect: Lights</div>
+        <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
+        <div class="dim" style="margin-top: 4px; font-size: 11px">Before stacking, from the grading. {{inspect.gate}}</div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 8px 16px; align-items: center; border-bottom: 1px solid #2a3039">
+        <button class="btn" title="Show the light before this one (Left)">‹ Previous</button>
+        <button class="btn" title="Show the next light (Right)">Next ›</button>
+        <button class="btn" title="Blink through the lights as listed">▶ Play</button>
+        <span style="flex: 1"></span>
+        <button class="btn" title="Leave the selected lights out of the stack">Reject</button>
+        <button class="btn" title="Put the selected lights back in the stack">Restore</button>
+      </div>
+      <div style="display: flex; gap: 8px; padding: 6px 16px; font-size: 11px; font-weight: 600; color: #8b939f; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #2a3039">
+        <span style="flex: 1">File</span><span style="width: 52px; text-align: right">HFD ▲</span><span style="width: 52px; text-align: right">FWHM</span><span style="width: 52px; text-align: right">Ell</span><span style="width: 44px; text-align: right">Stars</span><span style="width: 56px; text-align: right">Sky</span><span style="width: 64px; text-align: right">Guide</span><span style="width: 150px">Outcome</span>
+      </div>
+      <div style="display: flex; gap: 8px; padding: 4px 16px; font-size: 11px; color: #8b939f; border-bottom: 1px solid #2a3039">
+        <span style="flex: 1">gate line</span><span style="width: 52px; text-align: right">≤ 3.10</span><span style="width: 52px; text-align: right">-</span><span style="width: 52px; text-align: right">≤ 0.280</span><span style="width: 44px; text-align: right">≥ 40</span><span style="width: 56px; text-align: right">-</span><span style="width: 64px; text-align: right">≤ 1.40</span><span style="width: 150px"></span>
+      </div>
+      <div style="overflow: auto; flex: 1; padding: 4px 6px">
+        <sc-for list="{{inspect.rows}}" as="r" hint-placeholder-count="8">
+          <div class="{{r.cls}}" style="padding-left: 10px; gap: 8px">
+            <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap" title="{{r.name}}">{{r.short}}</span>
+            <span style="{{r.hfdStyle}}">{{r.hfd}}</span><span style="width: 52px; text-align: right; font-size: 12px">{{r.fwhm}}</span><span style="{{r.ellStyle}}">{{r.ell}}</span><span style="{{r.starsStyle}}">{{r.stars}}</span><span style="width: 56px; text-align: right; font-size: 12px">{{r.sky}}</span><span style="{{r.guideStyle}}">{{r.guide}}</span>
+            <span style="{{r.outStyle}}">{{r.outcome}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div class="dim" style="padding: 8px 16px; border-top: 1px solid #2a3039; font-size: 11px">Click a header to sort; ▲ marks a value past its line. Click a row to select, Shift or Ctrl to add more. Reject and Restore change the stack step, never the capture folder.</div>
+    </div>
+    </sc-if>
+
     <sc-if value="{{isGroup}}" hint-placeholder-val="{{ false }}">
     <div style="background: #14181e; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
       <div style="padding: 14px 16px; border-bottom: 1px solid #2a3039">
@@ -322,6 +357,19 @@ class Component extends DCLogic {
     const grp = groupList.find((g) => g.id === this.state.grp);
     const file = grp.files[Math.min(this.state.file, grp.files.length - 1)];
     const gradeColor = (g) => g === 'good' ? 'color:#4cc38a' : 'color:#ccac18';
+    const isLightsGroup = this.state.grp === 'lights';
+    // Sample rows of the Inspect table: a mark and a word beside the colour, unknown guiding said as unknown.
+    const I = (n, hfd, fwhm, ell, stars, sky, guide, out) => ({ n, hfd, fwhm, ell, stars, sky, guide, out });
+    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'stacked'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'stacked'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the gate'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'stacked'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'stacked'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'kept by you past the gate')];
+    const gaugeStyle = (bad, w) => 'width:' + w + 'px;text-align:right;font-size:12px' + (bad ? ';color:#e0a64b;font-weight:600' : '');
+    const inspect = {
+      gate: 'Gate: HFD over 3.10 px, ellipticity over 0.280, under 40 stars, guide peak over 1.40 arcsec.',
+      rows: inspectRows.map((r, i) => {
+        const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
+        const mk = (b) => b ? ' ▲' : '';
+        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 52), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 52), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 44), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 64) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), outcome: r.out, outStyle: 'width:150px;font-size:12px;color:' + (r.out === 'stacked' ? '#4cc38a' : '#e0a64b') };
+      })
+    };
     const tree = [
       node('calibrate', 0), node('stack', 0, 'master'),
       node('crop', 1), node('gradient', 1), node('deblur', 1), node('remove-stars', 1, 'splits'),
@@ -346,7 +394,10 @@ class Component extends DCLogic {
       runsText: opening ? 'Cannot run yet: the project is being opened' : s.runs,
       tree,
       isStep,
-      isGroup: !isStep,
+      isGroup: !isStep && !isLightsGroup,
+      isInspect: !isStep && isLightsGroup,
+      panelW: isLightsGroup && !isStep ? '600px' : '320px',
+      inspect,
       groups: opening ? [] : groupList.map((g) => ({ ...g, cls: 'node' + (!isStep && this.state.grp === g.id ? ' sel' : ''), markStyle: 'color:' + g.c + ';width:14px;text-align:center', pick: () => this.setState({ mode: 'group', grp: g.id, file: 0 }) })),
       group: grp,
       files: grp.files.map((f, i) => ({ ...f, short: f.name.replace('10PTempel2_light_', ''), cls: 'node' + (this.state.file === i ? ' sel' : ''), gradeStyle: gradeColor(f.grade) + ';width:78px;text-align:right;font-size:12px', pick: () => this.setState({ file: i }) })),
