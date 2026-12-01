@@ -105,7 +105,9 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         text.ShouldContain("≤ 3.10");
         text.ShouldContain("≥ 40");
         text.ShouldContain("≤ 1.40");
-        e2e.Texts().Count(static t => t.Text.EndsWith('▲')).ShouldBe(4, "HFD of light 2, and ellipticity, stars and guiding of light 3, and nothing else, as the gate's reasons say");
+        // The past-the-line mark is a drawn caret beside the cell, never a glyph in a cell (the footer's legend names the mark in prose); the sort arrow in the header is the same icon above the rows.
+        var rowsTop = e2e.Texts().First(static t => t.Text == "gate's line").Bounds.Y;
+        e2e.Icons().Count(i => i.Kind == Layout.IconKind.CaretUp && i.Bounds.Y > rowsTop).ShouldBe(4, "HFD of light 2, and ellipticity, stars and guiding of light 3, and nothing else, as the gate's reasons say");
         text.ShouldContain("unknown");
         text.ShouldContain("left out by the gate");
         text.ShouldContain("stacked");
@@ -445,7 +447,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
                 "-" or "unknown" or "not measured" or WorkbenchInspectTable.GradingWord => "dim",
                 "HFD" or "FWHM" or "Stars" or "Sky" or "Guiding" or "Grade" or "Outcome" or "File" => "header",
                 var t when t.StartsWith("left out", StringComparison.Ordinal) || t is "stacked" || t.StartsWith("put back", StringComparison.Ordinal) => "outcome",
-                var t when t.Contains('▲') => "warned",
+                _ when ink == GuiTheme.Palette.Warn => "warned",
                 _ => "other",
             });
         }
@@ -472,7 +474,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             e2e.Frame();
             Keep(e2e, $"workbench-inspect-{width}x{height}-dpi{dpi:0.0}-{theme}");
             AssertNothingCutSilently(e2e);
-            Joined(e2e).ShouldContain("▲");
+            e2e.Icons().ShouldContain(static i => i.Kind == Layout.IconKind.CaretUp, "the past-the-line mark is a drawn caret");
 
             // Every text of the panel against the pixel it is drawn on: the header cells on the header's fill, the warned cells and the
             // outcome words, the dim "-" and "unknown" cells, the selected rows, and a row under the pointer.

@@ -168,23 +168,31 @@ public sealed partial class WorkbenchScreen<TSurface>
         Layout.Node Cell(InspectColumn column, float? width)
         {
             var sorted = state.InspectSort == column;
-            var arrow = sorted ? (state.InspectDescending ? " ⌄" : " ⌃") : string.Empty;
             var name = WorkbenchInspectTable.Name(column);
-            var cell = Layout.Builder.Text(name + arrow, BaseFontSize * InspectSortHint, sorted ? palette.BodyText : palette.DimText,
-                column == InspectColumn.File ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End);
+            var cell = SortHeaderCell(name, sorted ? state.InspectDescending : null, palette, column == InspectColumn.File ? TextAlign.Near : TextAlign.Far);
             cell = width is { } w ? cell.WFixed(w) : cell.WStar();
             return cell.WithTooltip(sorted ? $"Sorted by {name}, {(state.InspectDescending ? "largest first" : "smallest first")}. Press to turn it round" : $"Sort by {name}")
                 .Clickable(new HitResult.ButtonHit("InspectSort:" + column), _ => actions.SortInspect(column), CursorKind.Pointer);
         }
 
-        var outcome = Layout.Builder.Text("Outcome" + (state.InspectSort == InspectColumn.Outcome ? (state.InspectDescending ? " ⌄" : " ⌃") : string.Empty),
-                BaseFontSize * InspectSortHint, state.InspectSort == InspectColumn.Outcome ? palette.BodyText : palette.DimText, TextAlign.Far, trim: TextTrim.End)
+        var outcome = SortHeaderCell("Outcome", state.InspectSort == InspectColumn.Outcome ? state.InspectDescending : null, palette, TextAlign.Far)
             .WAuto().WithTooltip("Sort by Outcome").Clickable(new HitResult.ButtonHit("InspectSort:" + InspectColumn.Outcome), _ => actions.SortInspect(InspectColumn.Outcome), CursorKind.Pointer);
         return Layout.Builder.VStack(
                 Layout.Builder.HStack(Cell(InspectColumn.File, null), outcome).WithGap(InspectGap).CrossCenter().WStar(),
                 // Right-packed behind a spacer, as each row's cells are.
                 Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. InspectColumns.Select(each => Cell(each.Column, each.Width))]).WithGap(InspectGap).CrossCenter().WStar())
             .WithGap(2f).Pad(InspectInset, 2f).Bg(palette.HeaderBg).WStar();
+    }
+
+    // A header's name, then a caret icon when the table is sorted by it (down for largest first, up for smallest first); no glyph is appended to the text.
+    private static Layout.Node SortHeaderCell(string name, bool? descending, UiPalette palette, TextAlign align)
+    {
+        var ink = descending is null ? palette.DimText : palette.BodyText;
+        var size = BaseFontSize * InspectSortHint;
+        var text = Layout.Builder.Text(name, size, ink, align, trim: TextTrim.End).WStar();
+        return descending is { } down
+            ? Layout.Builder.HStack(text, Layout.Builder.Icon(down ? Layout.IconKind.CaretDown : Layout.IconKind.CaretUp, size * Layout.Content.Icon.TextSizeRatio, ink)).WithGap(2f).CrossCenter()
+            : Layout.Builder.HStack(text).CrossCenter();
     }
 
     // What the gate drew over each column, under the header: "≤ 3.10" for HFD, "≥ 40" for stars, "-" where the column has none.
@@ -215,7 +223,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         var gradingUnderWay = group.Basis == InspectionBasis.BeforeStacking && WorkbenchInspectTable.GradingUnderWay(state.Grading);
         var why = WorkbenchInspectTable.OutcomeHover(row, gradingUnderWay);
         // The marker of the light on the canvas has a place of its own in every row, so the name is the whole shown text and its hover says the whole place.
-        var marker = Layout.Builder.Text(current ? "▶" : string.Empty, BaseFontSize * 0.85f, palette.BodyText, TextAlign.Near).WFixed(InspectMarkerWidth);
+        var marker = current
+            ? Layout.Builder.Icon(Layout.IconKind.CaretRight, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, palette.BodyText).WFixed(InspectMarkerWidth)
+            : Layout.Builder.Spacer().WFixed(InspectMarkerWidth);
         var name = Layout.Builder.Text(shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(row.Place);
         var outcome = Layout.Builder.Text(WorkbenchInspectTable.OutcomeCell(row, gradingUnderWay), BaseFontSize * 0.85f, outcomeInk, TextAlign.Far, trim: TextTrim.End).WAuto().WithTooltip(why);
         var cells = InspectColumns.Select(each =>
@@ -224,7 +234,11 @@ public sealed partial class WorkbenchScreen<TSurface>
             var text = WorkbenchInspectTable.Cell(row, each.Column);
             var unknown = text is "-" or "unknown";
             var ink = past ? palette.Warn : unknown ? palette.DimText : palette.BodyText;
-            var node = Layout.Builder.Text(past ? text + " ▲" : text, BaseFontSize * 0.85f, ink, TextAlign.Far, trim: TextTrim.End).WFixed(each.Width);
+            // The mark is an icon beside the text; the words on hover say it too, so colour and the mark never carry it alone.
+            var cellText = Layout.Builder.Text(text, BaseFontSize * 0.85f, ink, TextAlign.Far, trim: TextTrim.End);
+            var node = past
+                ? Layout.Builder.HStack(cellText.WStar(), Layout.Builder.Icon(Layout.IconKind.CaretUp, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, ink)).WithGap(2f).CrossCenter().WFixed(each.Width)
+                : cellText.WFixed(each.Width);
             return past ? node.WithTooltip(WorkbenchInspectTable.PastWords(row, each.Column, group.Limits))
                 : each.Column == InspectColumn.Guiding && text == "unknown" ? node.WithTooltip("The light's file states no guiding for its exposure, so the gate cannot judge it by guiding")
                 : node.WithTooltip($"{WorkbenchInspectTable.Name(each.Column)}: {text}");

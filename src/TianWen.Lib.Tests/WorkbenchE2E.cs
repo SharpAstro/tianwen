@@ -390,6 +390,19 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
             })];
     }
 
+    /// <summary>Every icon leaf the last frame painted, with its kind, where it was arranged and its colour.</summary>
+    internal ImmutableArray<(Layout.IconKind Kind, RectF32 Bounds, RGBAColor32 Ink)> Icons()
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        Host.Screen.CollectPaintedNodes(nodes);
+        return [.. nodes.Where(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Icon })
+            .Select(static n =>
+            {
+                var icon = (Layout.Content.Icon)((Layout.Node.Leaf)n.Node).Content;
+                return (icon.Kind, new RectF32(n.Bounds.X, n.Bounds.Y, n.Bounds.Width, n.Bounds.Height), icon.Color);
+            })];
+    }
+
     /// <summary>The painted pixel at (<paramref name="x"/>, <paramref name="y"/>) of the last frame, opaque.</summary>
     internal RGBAColor32 PixelAt(float x, float y)
     {
