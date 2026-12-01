@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home: recent and unfinished projects</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#101318}
+button{font:inherit}
+.btn{height:30px;padding:0 14px;border-radius:4px;border:1px solid #3c444f;background:#262c36;color:#e2e6ec;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:13px;text-decoration:none}
+.btn:hover{background:#2f3642}
+.btn-accent{background:#ff5e00;border-color:#ff5e00;color:#101318;font-weight:600}
+.btn-accent:hover{background:#ff7a2e}
+.btn-subtle{background:transparent;border-color:transparent;color:#c9ced6}
+.btn-subtle:hover{background:#262c36}
+.dim{color:#8b939f}
+.label{font-size:11px;font-weight:600;letter-spacing:.04em;color:#8b939f;text-transform:uppercase}
+.card{display:grid;grid-template-columns:96px 1fr auto;gap:14px;align-items:center;padding:12px;border-radius:6px;border:1px solid #2a3039;background:#171b22;min-width:0}
+.card:hover{background:#1e232c}
+.card.missing{border-style:dashed;background:#14171d}
+.thumb{width:96px;height:64px;border-radius:4px;background:#0b0d11;border:1px solid #2a3039;display:flex;align-items:center;justify-content:center;color:#5a626c;font-size:11px}
+.title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path{font-size:12px;color:#8b939f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.state .mark{width:16px;text-align:center}
+/* A state is a mark plus words, never colour alone. #ccac18 on #171b22 is 8.3:1, #e5484d is 4.6:1 (>= 4.5), #4cc38a is 8.9:1. */
+.s-ok .mark{color:#4cc38a}
+.s-open .mark{color:#ccac18}
+.s-fail .mark{color:#ff6b70}
+.s-missing .mark{color:#c9ced6}
+.wrap{display:grid;grid-template-rows:40px 1fr;background:#101318;color:#e2e6ec;font-family:Inter,system-ui,sans-serif;font-size:13px;overflow:hidden}
+.bar{display:flex;align-items:center;gap:12px;padding:0 12px;background:#1e232c;border-bottom:1px solid #2a3039}
+.body{padding:32px 40px;overflow:auto;display:flex;flex-direction:column;gap:20px}
+.narrow .body{padding:20px 16px}
+.narrow .card{grid-template-columns:1fr;gap:8px}
+.narrow .thumb{display:none}
+.narrow .actions{display:flex;flex-wrap:wrap}
+.actions{display:flex;gap:8px;align-items:center}
+.sample{margin:0 0 16px;font-size:11px;color:#8b939f;font-family:Inter,system-ui,sans-serif}
+/* Light is designed, not inverted: the accent stays the one orange (#c24a00 on #ffffff is 4.9:1 for its text-free fill, dark text on it 5.1:1). */
+.wrap.light{background:#f4f5f7;color:#1b1f26}
+.light .bar{background:#e6e8ec;border-bottom-color:#cfd3da}
+.light .dim,.light .path,.light .label{color:#59616d}
+.light .btn{background:#ffffff;border-color:#9aa1ac;color:#1b1f26}
+.light .btn:hover{background:#eceef2}
+.light .btn-accent{background:#ff5e00;border-color:#ff5e00;color:#101318}
+.light .btn-subtle{background:transparent;border-color:transparent}
+.light .card{background:#ffffff;border-color:#cfd3da}
+.light .card.missing{background:#eceef2}
+.light .thumb{background:#e6e8ec;border-color:#cfd3da;color:#59616d}
+.light .s-ok .mark{color:#1f7a4d}
+.light .s-open .mark{color:#8a6d00}
+.light .s-fail .mark{color:#b3261e}
+</style>
+</helmet>
+
+<!-- The same screen at four sizes and both themes, as the other mockups are read. The first is the wide Dark one. -->
+<div style="display:flex;flex-direction:column;gap:32px;background:#000;padding:16px">
+
+<!-- Wide, dark, projects present -->
+<div>
+<div class="sample">Wide, dark: projects present (newest first)</div>
+<div class="wrap" style="width:1440px;height:900px">
+  <div class="bar">
+    <span class="dim" style="font-size:12px">Workbench</span>
+    <div style="flex:1"></div>
+    <a href="Import.dc.html" class="btn btn-subtle">New project</a>
+    <button class="btn btn-subtle">Open… <span class="dim">›</span></button>
+  </div>
+  <div class="body">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="font-size:20px;font-weight:600">Home</div>
+      <div style="flex:1"></div>
+      <a href="Import.dc.html" class="btn btn-accent">New project from a capture folder</a>
+      <button class="btn">Open a project…</button>
+    </div>
+    <div class="label">Recent projects</div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+      <sc-for list="{{cards}}" as="c" hint-placeholder-count="6">
+        <div class="{{c.cls}}">
+          <div class="thumb">{{c.thumb}}</div>
+          <div style="min-width:0;display:flex;flex-direction:column;gap:4px">
+            <div class="title" title="{{c.target}}">{{c.target}}</div>
+            <div class="path" title="{{c.folder}}">{{c.folder}}</div>
+            <div class="dim" style="font-size:12px">{{c.workflow}} · opened {{c.opened}}</div>
+            <div class="{{c.stateCls}}" title="{{c.words}}"><span class="mark">{{c.mark}}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px">{{c.words}}</span></div>
+          </div>
+          <div class="actions">
+            <button class="{{c.openCls}}">{{c.openLabel}}</button>
+            <button class="btn btn-subtle" title="Take it off this list. The folder and its files are not touched.">Forget</button>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+    <div class="dim" style="font-size:12px">Forget only takes a project off this list; its folder and every result stay where they are.</div>
+  </div>
+</div>
+</div>
+
+<!-- Narrow, light, long content -->
+<div>
+<div class="sample">Narrow, light: long names and paths wrap or end in an ellipsis with the whole text on hover</div>
+<div class="wrap narrow light" style="width:420px;height:900px">
+  <div class="bar">
+    <span class="dim" style="font-size:12px">Workbench</span>
+    <div style="flex:1"></div>
+    <button class="btn btn-subtle">Open… <span class="dim">›</span></button>
+  </div>
+  <div class="body">
+    <div style="font-size:20px;font-weight:600">Home</div>
+    <div class="actions">
+      <a href="Import.dc.html" class="btn btn-accent">New project from a capture folder</a>
+      <button class="btn">Open a project…</button>
+    </div>
+    <div class="label">Recent projects</div>
+    <sc-for list="{{narrowCards}}" as="c" hint-placeholder-count="3">
+      <div class="{{c.cls}}">
+        <div style="min-width:0;display:flex;flex-direction:column;gap:4px">
+          <div class="title" title="{{c.target}}">{{c.target}}</div>
+          <div class="path" title="{{c.folder}}">{{c.folder}}</div>
+          <div class="dim" style="font-size:12px">{{c.workflow}} · opened {{c.opened}}</div>
+          <div class="{{c.stateCls}}" title="{{c.words}}"><span class="mark">{{c.mark}}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{c.words}}</span></div>
+        </div>
+        <div class="actions">
+          <button class="{{c.openCls}}">{{c.openLabel}}</button>
+          <button class="btn btn-subtle">Forget</button>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</div>
+
+<!-- Wide, light, first start: nothing to list -->
+<div>
+<div class="sample">Wide, light: first start (no recent projects)</div>
+<div class="wrap light" style="width:1440px;height:500px">
+  <div class="bar">
+    <span class="dim" style="font-size:12px">Workbench</span>
+    <div style="flex:1"></div>
+    <a href="Import.dc.html" class="btn btn-subtle">New project</a>
+    <button class="btn btn-subtle">Open… <span class="dim">›</span></button>
+  </div>
+  <div class="body" style="align-items:center;justify-content:center;text-align:center">
+    <div style="font-size:20px;font-weight:600">Home</div>
+    <div class="actions">
+      <a href="Import.dc.html" class="btn btn-accent">New project from a capture folder</a>
+      <button class="btn">Open a project…</button>
+    </div>
+    <div class="dim" style="max-width:460px;line-height:1.5">A project is a folder of your captured frames plus the steps that process them. Your frames are read, never written; every result is kept beside the project.</div>
+  </div>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // state: ok = finished, open = unfinished, fail = failed step, missing = folder gone. Each is a mark plus words.
+    const projects = [
+      { target: '10P/Tempel 2', folder: 'C:\\temp\\10p_tempel', workflow: 'Quick look', opened: '2026-11-21 21:14', state: 'open', words: '2 of 8 steps up to date' },
+      { target: 'M 31', folder: 'D:\\Astro-Organized\\M31\\2026-11-06', workflow: 'Deep sky, one filter', opened: '2026-11-20 19:02', state: 'fail', words: 'Stack failed: no dark matches -2 °C' },
+      { target: 'NGC 7000, North America Nebula, with the whole of the Pelican', folder: 'D:\\Astro-Organized\\Cygnus\\NGC7000\\2026-10-18\\a-very-long-folder-name-for-the-capture', workflow: 'Narrowband colour', opened: '2026-11-18 22:40', state: 'ok', words: 'Finished' },
+      { target: 'Jupiter', folder: 'E:\\captures\\jupiter-2026-09-12', workflow: 'Planetary', opened: '2026-11-07 20:15', state: 'missing', words: 'Folder not found: E:\\captures\\jupiter-2026-09-12' }
+    ];
+    const marks = { ok: '✓', open: '◐', fail: '✕', missing: '⚠' };
+    const make = (p) => ({
+      ...p,
+      cls: p.state === 'missing' ? 'card missing' : 'card',
+      stateCls: 'state s-' + p.state,
+      mark: marks[p.state],
+      thumb: p.state === 'missing' ? 'no preview' : 'preview',
+      // A missing folder cannot be opened: the card says so and offers Forget alone beside it.
+      openLabel: p.state === 'missing' ? 'Locate folder…' : (p.state === 'ok' ? 'Open' : 'Continue'),
+      // The only accent on the screen is New project; a card's open button is a plain button.
+      openCls: 'btn'
+    });
+    return { cards: projects.map(make), narrowCards: projects.slice(0, 3).map(make) };
+  }
+}
+</script>
+</body>
+</html>

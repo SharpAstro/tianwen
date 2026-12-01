@@ -201,7 +201,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         rows.Add(SectionLabel("FRAMES"));
         if (frames is null)
         {
-            rows.Add(Words(actions.Opening is { } opening ? $"The frames of {opening.Name} are listed when the project is open." : state.View is null ? "Open a project to see its frames." : actions.HasCaptureFolder ? "Reading the capture folder." : "This project has no capture folder, so there are no frames to list.", palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
+            rows.Add(Words(actions.Opening is { } opening ? $"The frames of {opening.Name} are listed when the project is open." : actions.HasCaptureFolder ? "Reading the capture folder." : "This project has no capture folder, so there are no frames to list.", palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
         }
         else if (frames.Groups.IsEmpty)
         {
@@ -246,7 +246,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         if (items.IsEmpty && actions.Opening is null)
         {
-            rows.Add(Words(state.View is { Refusal: { } refusal } ? refusal : state.View is null ? "No project is open." : "This project has no steps yet.",
+            rows.Add(Words(state.View is { Refusal: { } refusal } ? refusal : "This project has no steps yet.",
                 palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
         }
 
@@ -321,12 +321,12 @@ public sealed partial class WorkbenchScreen<TSurface>
             ? titleText.BgHover(GuiTheme.Hover(palette.PanelBg)).Radius(4f)
                 .WithTooltip($"{actions.WorkflowTitle} ⌄ (the workflow this project's steps came from; choose another to switch to it)")
                 .Clickable(new HitResult.ButtonHit(WorkflowChoiceHit), _ => _workflowMenu.Popover.Toggle(), CursorKind.Pointer)
-            : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "no project is open"})");
+            : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "the project is being opened or could not be read"})");
         var rows = new List<Layout.Node>
         {
             Layout.Builder.HStack(
                     title,
-                    waits is not null || !hasProject ? add.Disabled(waits ?? (actions.Opening is { } opening ? "The project is being opened: steps can be added when the answer is in" : "No project is open")) : add,
+                    waits is not null || !hasProject ? add.Disabled(waits ?? (actions.Opening is { } opening ? "The project is being opened: steps can be added when the answer is in" : "The project could not be read: steps cannot be added")) : add,
                     waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove)
                 .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar(),
         };

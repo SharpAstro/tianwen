@@ -85,6 +85,21 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
         _pictures.Draw(_renderer, image, rect);
     }
 
+    private VkRasterPictures? _rasters;
+
+    /// <inheritdoc />
+    public override void DrawRaster(string key, ThumbnailRaster raster, RectF32 rect)
+    {
+        _rasters ??= new VkRasterPictures(_renderer.Context, () =>
+        {
+            if (CurrentViewerState is { } state)
+            {
+                state.NeedsRedraw = true;
+            }
+        });
+        _rasters.Draw(_renderer, key, in raster, rect);
+    }
+
     protected override void OnResize(uint width, uint height)
     {
         _renderer.Resize(width, height);
@@ -514,5 +529,6 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
     {
         _fitsPipeline.Dispose();
         _pictures?.Dispose();
+        _rasters?.Dispose();
     }
 }

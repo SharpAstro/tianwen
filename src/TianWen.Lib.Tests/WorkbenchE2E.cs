@@ -31,13 +31,15 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     private readonly RgbaImageRenderer _renderer;
     private readonly CancellationTokenSource _appCts = new();
 
-    private WorkbenchE2E(uint width, uint height, float dpiScale, WorkbenchRunner runner, OperationCatalog catalog)
+    private WorkbenchE2E(uint width, uint height, float dpiScale, WorkbenchRunner runner, OperationCatalog catalog, IExternal? external)
     {
+        Clock = new FakeTimeProviderWrapper();
+        // The recent-projects list is kept in AppData: a test that gives none gets a folder of its own, taken away with the harness.
+        External = external ?? new FakeExternal(Substitute.For<Xunit.ITestOutputHelper>(), Clock, _ownFolders.Create("workbench-e2e-"));
         _renderer = new RgbaImageRenderer(width, height);
         Bus = new SignalBus();
         ViewerState = new ViewerState();
         Tracker = new BackgroundTaskTracker();
-        Clock = new FakeTimeProviderWrapper();
         FileDialog = Substitute.For<IFileDialogs>();
         Controller = new ViewerController(ViewerState, new DocumentCache(), FileDialog, Substitute.For<IPlateSolverFactory>(),
             Clock, Tracker, NullLogger<ViewerController>.Instance, external: null);
@@ -50,7 +52,7 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         Viewer.EmojiFontPath = File.Exists(emoji) ? emoji : string.Empty;
         Viewer.FontFallback = FontFallbackResolver.FromRoles(face, emojiFontPath: File.Exists(emoji) ? emoji : null, scriptFontPaths: []);
         State = new WorkbenchState();
-        Actions = new WorkbenchActions(State, runner, catalog, Tracker, FileDialog, Clipboard.Add,
+        Actions = new WorkbenchActions(State, runner, catalog, Tracker, FileDialog, External, Clock, Clipboard.Add,
             NullLogger.Instance, _appCts.Token);
         Host = new WorkbenchHost<RgbaImage>(_renderer, Viewer, ViewerState, Controller, State, Actions, Tracker, Bus,
             NullLogger.Instance, _appCts.Token);
@@ -58,12 +60,17 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     }
 
     /// <summary>A window the size of an ordinary one at the given DPI scale, with no project open.</summary>
-    internal static WorkbenchE2E Start(float dpiScale, WorkbenchRunner runner, OperationCatalog catalog, uint width = 1600, uint height = 1000)
+    internal static WorkbenchE2E Start(float dpiScale, WorkbenchRunner runner, OperationCatalog catalog, uint width = 1600, uint height = 1000, IExternal? external = null)
     {
-        var e2e = new WorkbenchE2E(width, height, dpiScale, runner, catalog);
+        var e2e = new WorkbenchE2E(width, height, dpiScale, runner, catalog, external);
         e2e.Frame();
         return e2e;
     }
+
+    private readonly TempFolders _ownFolders = new();
+
+    /// <summary>Where the recent-projects list is kept (AppData): the test's own when it gave one, else a folder of the harness's.</summary>
+    internal IExternal External { get; }
 
     internal WorkbenchHost<RgbaImage> Host { get; }
 
@@ -385,5 +392,6 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         await Controller.ShutdownAsync();
         _appCts.Dispose();
         _renderer.Dispose();
+        _ownFolders.Dispose();
     }
 }

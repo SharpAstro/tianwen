@@ -124,9 +124,10 @@ var imageRenderer = gpu.Top;
 
 using var cts = new CancellationTokenSource();
 var workbenchState = new WorkbenchState();
+var external = sp.GetRequiredService<IExternal>();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
-    text => SetClipboardText(text), logger, cts.Token);
+    external, sp.GetRequiredService<ITimeProvider>(), text => SetClipboardText(text), logger, cts.Token);
 // Where a step runs is decided once, here: in the contained worker (the tianwen CLI beside this program, told a share of the RAM
 // measured now) where it is there, else in this process. The choice's note says which and why.
 var execution = WorkbenchExecutionChoice.Choose(AppContext.BaseDirectory, MemoryBudget.Unstated.TotalBytes, canStartProcesses: true, File.Exists);
@@ -156,7 +157,6 @@ actions.RevealFile = path =>
     }
 };
 // The log's level is the person's own, kept between starts.
-var external = sp.GetRequiredService<IExternal>();
 workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
 actions.LogLevelChosen = level => tracker.RunGuarded(
     async ct => await WorkbenchLogLevelSettings.SaveAsync(external, level, ct),

@@ -27,7 +27,7 @@ namespace TianWen.Lib.Tests;
 /// In the theme collection: it applies a palette, which is process-wide state (<c>ThemeCollectionSourceTests</c>).
 /// </remarks>
 [Collection(ThemeCollection.Name)]
-public sealed class WorkbenchCaptureTests : IDisposable
+public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();
     private readonly AddOperation _add = new("add");
@@ -485,6 +485,159 @@ public sealed class WorkbenchCaptureTests : IDisposable
                 // The pixel just left of the text, never one of its glyphs.
                 var fill = PixelAt(e2e, Math.Max(0, (int)bounds.X - 3), (int)(bounds.Y + (bounds.Height / 2f)));
                 Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(floor, $"'{text}' against the fill it is drawn on");
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    public static TheoryData<uint, uint, float, UiThemeState, string> HomeCases => new()
+    {
+        { 1280, 800, 1f, UiThemeState.Light, "empty" },
+        { 1280, 800, 1f, UiThemeState.Dark, "empty" },
+        { 1280, 800, 1f, UiThemeState.Night, "empty" },
+        { 2000, 1100, 1f, UiThemeState.Dark, "empty" },
+        { 1280, 800, 1f, UiThemeState.Light, "projects" },
+        { 1280, 800, 1f, UiThemeState.Dark, "projects" },
+        { 1280, 800, 1f, UiThemeState.Night, "projects" },
+        { 2000, 1100, 1f, UiThemeState.Light, "projects" },
+        { 2000, 1100, 1f, UiThemeState.Dark, "projects" },
+        { 2000, 1100, 1f, UiThemeState.Night, "projects" },
+        { 1280, 800, 1.5f, UiThemeState.Light, "projects" },
+        { 1280, 800, 1.5f, UiThemeState.Dark, "projects" },
+        { 1280, 800, 1.5f, UiThemeState.Night, "projects" },
+        { 700, 800, 1f, UiThemeState.Dark, "projects" },
+        { 700, 800, 1f, UiThemeState.Light, "projects" },
+        { 700, 800, 1f, UiThemeState.Night, "projects" },
+    };
+
+    // Home (#2581): the empty list, and five projects (two unfinished, one with a very long target and a 120-character capture path, one
+    // that cannot be read, one whose folder is gone), at the sizes and palettes above; the narrow 700 stacks each card's buttons.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(HomeCases))]
+    public async Task HomeCutsNothingSilentlyMeetsContrastAndKeepsOneHeightAndOneMiddle(
+        uint width, uint height, float dpi, UiThemeState theme, string scenario)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var external = new FakeExternal(output, _folders.Create("home-capture-appdata-"));
+        var catalog = new OperationCatalog([_add, _addBlack]);
+        if (scenario == "projects")
+        {
+            var longPath = new string('x', 8);
+            var deep = _folders.Create("astrophotography-projects-for-the-winter-season-and-its-long-nights-").FullName;
+            while (deep.Length < 120)
+            {
+                deep = Directory.CreateDirectory(Path.Combine(deep, "andromeda-galaxy-narrowband-reprocessing-" + longPath)).FullName;
+            }
+
+            async Task<string> Make(string where, string target, params ProjectEdit[] edits)
+            {
+                Directory.CreateDirectory(where);
+                var master = WorkbenchFixtures.WriteMaster(where, "master", WorkbenchFixtures.Master(seed: 1));
+                await WorkbenchProjectFile.WriteAsync(where, WorkbenchFixtures.Project(WorkbenchFixtures.Picture(target, master, edits)), ct);
+                return where;
+            }
+
+            var a = await Make(_folders.Create("home-a-").FullName, "Tempel 2", WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add-black", Amount(2)));
+            var b = await Make(deep, "Messier 31 Andromeda Galaxy HaLRGB mosaic panel 3 of 4 with an unusually long target name", WorkbenchFixtures.Edit("add", Amount(1)));
+            var c = await Make(_folders.Create("home-c-").FullName, "NGC 7000 North America", WorkbenchFixtures.Edit("from-a-newer-version"));
+            var gone = Path.Combine(_folders.Create("home-gone-").FullName, "capture-that-was-deleted");
+            var d = await Make(_folders.Create("home-d-").FullName, "Jupiter", WorkbenchFixtures.Edit("add", Amount(3)));
+            var stamp = new DateTimeOffset(2026, 11, 20, 20, 0, 0, TimeSpan.Zero);
+            var entries = new[] { (a, "Tempel 2"), (b, "Messier 31 Andromeda Galaxy HaLRGB mosaic panel 3 of 4 with an unusually long target name"),
+                (c, "NGC 7000 North America"), (gone, "Saturn"), (d, "Jupiter") };
+            for (var i = 0; i < entries.Length; i++)
+            {
+                await WorkbenchRecentProjects.RecordAsync(external, new RecentProject
+                {
+                    Folder = entries[i].Item1, Target = entries[i].Item2, Workflow = "quick-look", LastOpened = stamp.AddMinutes(i),
+                }, ct);
+            }
+        }
+
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(catalog), catalog, width, height, external);
+            await e2e.PumpUntilAsync(() => !e2e.Actions.HomeLoading
+                && e2e.Actions.HomeProjects.All(static p => p.State != RecentProjectState.Unknown), "Home's cards refreshed", ct);
+            e2e.Actions.HomeProjects.Length.ShouldBe(scenario == "projects" ? 5 : 0);
+            Keep(e2e, $"workbench-home-{scenario}-{width}x{height}-{theme}-dpi{dpi:0.0}");
+
+            var regions = e2e.Regions();
+            foreach (var (full, shown, bounds) in e2e.Host.Screen.CutTexts())
+            {
+                var (cx, cy) = (bounds.X + (bounds.Width / 2f), bounds.Y + (bounds.Height / 2f));
+                regions.Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
+                    .ShouldContain(r => r.Tooltip!.Contains(full, StringComparison.Ordinal), $"'{full}' is shown as '{shown}' and carries its whole text on hover");
+            }
+
+            var floor = theme == UiThemeState.Night ? 3.0 : 4.5;
+            void Contrasts(string when)
+            {
+                var buttons = e2e.Regions().Where(static r => r.Result is HitResult.ButtonHit).Select(static r => new RectF32(r.X, r.Y, r.Width, r.Height)).ToArray();
+                foreach (var (text, bounds, ink) in e2e.TextInks().Where(static t => t.Text.Length > 0 && t.Bounds.Width > 0))
+                {
+                    if (buttons.Any(b => Inside(b, bounds) && b.Height < 60f * e2e.Host.Screen.DpiScale && text is "Open" or "Continue" or "Forget" or "Locate folder…" or "New project from a capture folder" or "Open a project…" or "Close project" or "Open… ›" or "New project"))
+                    {
+                        continue; // a button's own label is the theme's pair for its fill, checked by the theme's tests
+                    }
+
+                    var (fx, fy) = (Math.Max(0, (int)bounds.X - 3), (int)(bounds.Y + (bounds.Height / 2f)));
+                    if (fy < 0 || fy >= (int)e2e.Renderer.Surface.Height || fx >= (int)e2e.Renderer.Surface.Width)
+                    {
+                        continue; // a card scrolled out of the window is not drawn, so there is no fill to judge
+                    }
+
+                    var fill = PixelAt(e2e, fx, fy);
+                    Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(floor, $"{when}: '{text}' against the fill it is drawn on");
+                }
+            }
+
+            Contrasts("at rest");
+            var buttonRegions = e2e.Regions().Where(static r => r.Result is HitResult.ButtonHit).ToArray();
+            var cards = buttonRegions.Where(static r => r.Result is HitResult.ButtonHit h && h.Action.EndsWith(":card", StringComparison.Ordinal)).ToArray();
+            if (scenario == "projects")
+            {
+                // The missing card is inert; a narrow window stacks the cards so the last may lie below the window edge, and at DPI 1.5 the window holds fewer design units.
+                cards.Length.ShouldBeGreaterThanOrEqualTo(dpi > 1f ? 2 : width < 760 ? 3 : 4, "the cards that are on screen open on a click");
+                // Hover the first card's words: its fill changes and its texts still meet the floor on it.
+                var hover = cards[0];
+                e2e.Host.HandlePointer(new InputEvent.MouseMove(hover.X + (hover.Width / 2f), hover.Y + (hover.Height / 2f)));
+                e2e.Frame();
+                Contrasts("hovered");
+                e2e.Host.HandlePointer(new InputEvent.MouseMove(1f, 1f));
+                e2e.Frame();
+
+                // A card's controls share one height and one middle: Open or Continue and Forget of every card.
+                foreach (var forget in buttonRegions.Where(static r => ((HitResult.ButtonHit)r.Result).Action.StartsWith(WorkbenchScreen<RgbaImage>.HomeForgetHitPrefix, StringComparison.Ordinal)))
+                {
+                    // Its mate is the Open (or Locate) button of the same project: the cards stand side by side in two columns.
+                    var folder = ((HitResult.ButtonHit)forget.Result).Action[WorkbenchScreen<RgbaImage>.HomeForgetHitPrefix.Length..];
+                    var mate = buttonRegions.Single(r => ((HitResult.ButtonHit)r.Result).Action is { } action
+                        && (action == WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix + folder || action == WorkbenchScreen<RgbaImage>.HomeOpenHitPrefix + folder + ":locate")
+                        && Math.Abs(r.Y - forget.Y) < forget.Height * 2f);
+                    mate.Height.ShouldBe(forget.Height, 1f, "one height on a card's controls");
+                    if (width >= 760)
+                    {
+                        (mate.Y + (mate.Height / 2f)).ShouldBe(forget.Y + (forget.Height / 2f), 1f, "one middle on a card's controls");
+                    }
+                }
+            }
+
+            // The page's own two actions share one height (and one middle when they sit on one line).
+            var (fresh, open) = (e2e.RegionOfLabel("New project from a capture folder"), e2e.RegionOfLabel("Open a project…"));
+            fresh.Height.ShouldBe(open.Height, 1f, "one height");
+            if (Math.Abs(fresh.Y - open.Y) < 1f)
+            {
+                (fresh.Y + (fresh.Height / 2f)).ShouldBe(open.Y + (open.Height / 2f), 1f, "one middle");
+            }
+
+            foreach (var r in buttonRegions)
+            {
+                (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"a control lies inside the window: {r}");
             }
         }
         finally

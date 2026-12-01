@@ -670,6 +670,11 @@ Left, for the issues that own them: a state per result (#2570), the Calibrate st
 slider (DIR.Lib#330), bold text for the workflow's name (the engine has none; it is body ink in a subtle button), and the
 issues #2569, #2571 and #2285 for what the mockup shows that the Lib cannot yet say.
 
+**Home, #2581, built (2026-12-01):** with no project open the window is Home, as `docs/designs/workbench/Home.dc.html` draws it: the
+two actions, the recent projects as cards (each refreshed from its project in the background), Forget, a missing folder said so
+and offered Locate, an open recorded and Close project back to Home. It is captured at 1280x800 and 2000x1100 (DPI 1) and
+1280x800 at DPI 1.5, and at a narrow 700, in Light, Dark and Night. How it works: [workbench-app.md](../architecture/workbench-app.md), "Home".
+
 ### W3 The planetary steps
 
 Tracked as #1643. Import to Export for planetary, at parity with the viewer's Full view (the same master to the bit for the same capture and options),

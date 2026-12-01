@@ -42,6 +42,51 @@ details. The layout lives in `WorkbenchScreen.cs` (frame, top bar, panel),
 `WorkbenchScreen.Tree.cs` (toolbar, tree, canvas empty state, run bar, pixel strip) and `WorkbenchScreen.NewProject.cs` (the two
 pages); the actions for the tree are `WorkbenchActions.Tree.cs`.
 
+### Home (#2581)
+
+With no project on show and none being opened the window is **Home**, drawn as `docs/designs/workbench/Home.dc.html`: the top bar
+(New project, Open and, once a project is open, Close project), then the page: the two actions (**New project from a capture
+folder**, the accent, and **Open a project...**), the recent projects as cards, newest first, and one line on what a project is
+when the list is empty. There is no toolbar, tree, panel, canvas or viewer switch on it, and no empty state on the workbench.
+`WorkbenchActions.OnHome` is that fact (`View` is null, no `Opening`, the workbench stage); Home is deliberately not a
+`WorkbenchStage`, which would be a second source of truth for it. The code is `WorkbenchScreen.Home.cs` and `WorkbenchActions.Home.cs`.
+
+- **The list** is `WorkbenchRecentProjects` (the CLI's workbench verbs write it too). The frame that first shows Home reads it and
+  refreshes each entry from its project in the background (`StartHomeLoadIfNeeded`), handing each answer to the frame through
+  `HandToFrame`; a card is replaced where it stands, so the list never reorders while shown. A card carries the target, the capture
+  folder (ellipsised at the start, whole path on hover), the workflow, when it was last opened (local time, `yyyy-MM-dd HH:mm`, as the
+  mockup's samples show it), and its state as a mark plus words (finished, unfinished, failed, folder not found). At 1200 design
+  units and wider the cards stand in two columns (a grid), below 760 a card drops its picture and stacks its buttons under its words;
+  a missing folder is a card with a dashed border and offers Locate folder instead of Open. With an empty list the first-start block
+  is centred in the window, and its line on what a project is is drawn while the list is still read too, so the block keeps its height
+  and the buttons do not move when an empty list comes in. Locate folder (`LocateRecent`) opens the project found and takes the missing
+  entry off the list, so the project is listed once, at its new place. The missing entry is noted only once the picked folder is handed
+  to the open, and only that folder's answer forgets it: a cancelled dialog, a refused open, any other open and Close project leave the
+  card listed.
+- **Forget** takes the entry off the list only (`ForgetRecent`); the folder is not touched.
+- **Recording**: every open of a project that is not the one on show (a card, Open, New project's finish) sets `RecordNextView`; another image of the open project does not, and when the answer is
+  adopted and is not refused the project is recorded off the render thread (`RecordOpened`).
+- **Close project** (`CloseProject`) is refused with `ChoiceWaits` while a run holds the project; otherwise the project on show is
+  let go and Home reads the list afresh. Everything of the project goes with it: a running light grading is cancelled and its verdicts
+  forgotten, a pending workflow switch, a pending run or selection and the command line are cleared, so the next project starts clean.
+  Each visit to Home has its own load token, cancelled when Home is left: when a project's answer is adopted with none on show before
+  (`TryAdoptStatus`, which also drops the list so the next visit reads it afresh), on Close project and on the next visit. The viewer's last picture stays in its renderer until the next project replaces it.
+- **The picture** in a card's 96x64 slot is the project's last kept result, a CPU render of the kept FITS (`ThumbnailRenderer`, read by
+  `WorkbenchRecentProjects.ReadAsync` beside the refresh, off the render thread) held on `WorkbenchHome.Pictures`. The screen paints it
+  into a keyed leaf through `ImageRendererBase.DrawRaster`; the Vulkan viewer uploads it once per project (`VkRasterPictures`, queued
+  upload, drawn from the frame after), other hosts draw nothing and keep the slot's frame. A project with no kept result says
+  "no preview" in the slot. A finding, an unreadable file or one the renderer cannot draw is passed over for the next older result,
+  and nothing but a cancellation escapes, so a card keeps its status. A picture is made once per kept file (keyed by its path, length
+  and time; the store writes a result once under its key) and kept across visits, bounded at twice the list's cap.
+- **Tests**: `WorkbenchHomeTests` drives the behaviour (the empty list, a card opening on a click, Forget, a missing folder, a
+  recorded open, Close project, no reorder, a cancelled Locate that leaves the missing card, a kept result's picture in the slot,
+  opening a project ends Home's load); `WorkbenchRecentProjectsTests` checks which result becomes the picture. `WorkbenchCaptureTests.HomeCutsNothingSilentlyMeetsContrastAndKeepsOneHeightAndOneMiddle`
+  renders Home with an empty list and with five projects (unfinished, failed, missing, a 120-character path, a long target name) at
+  1280x800 and 2000x1100 (DPI 1), 1280x800 at DPI 1.5 and a narrow 700, in Light, Dark and Night, and asserts that every cut text
+  carries its whole text on hover, that words and marks meet 4.5:1 (Night 3.0) on the fill they are drawn on, a hovered card
+  included (its fill moves toward the page fill, away from the words' ink), and that a card's controls share one height and middle.
+  `TIANWEN_KEEP_TEST_OUTPUT=1` keeps the PNGs for a look.
+
 ### The toolbar
 
 One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hover, while no run can start), **■ Stop**, the
@@ -100,8 +145,7 @@ left-out file is not stacked."
 
 The canvas shows Output, Input or both. A step with no output (and Output or Before and after chosen) says so, says what a
 run will do and which steps are kept ("Runs Remove stars, then Denoise. Steps 1 to 5 are kept."; `EmptyStateWords`, from
-the runner's plan through the step) and offers its ▶. With no project open the canvas holds the one line that says to open
-or make one. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
+the runner's plan through the step) and offers its ▶. With no project open the window is Home (below), not an empty workbench. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
 file) is top left and the zoom ("Fit · 22 %") top right, each on a small tag of its own; nothing is drawn across the picture
 and an empty text draws no tag. A before/after split has an "Input · ..." and an "Output · ..." tag at its two sides. The
 run bar under the canvas shows the last run (its words, a bar, "9 of 13 up to date" for the whole project) and the log behind a

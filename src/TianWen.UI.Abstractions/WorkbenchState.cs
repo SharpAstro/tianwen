@@ -129,6 +129,22 @@ public sealed class WorkbenchState
     /// <summary>Why the last add, remove or switch of steps was refused, in words; null otherwise.</summary>
     public string? TreeRefusal { get; set; }
 
+    private WorkbenchHome? _home;
+
+    /// <summary>
+    /// What the Home screen lists (#2581): the remembered projects, newest first, each refreshed in place from its project. Null until
+    /// the screen is first shown (or shown again after a project was closed), which is the frame's cue to load it. Replaced whole,
+    /// written on the frame thread only (a job hands its answer over through <c>HandToFrame</c>).
+    /// </summary>
+    public WorkbenchHome? Home
+    {
+        get => Volatile.Read(ref _home);
+        set => Volatile.Write(ref _home, value);
+    }
+
+    /// <summary>True from an open that asked to be remembered until the frame adopts its answer and records the project (#2581).</summary>
+    internal bool RecordNextView { get; set; }
+
     private int _stage;
 
     /// <summary>The page on show: the workbench, or one of the two pages of New project. Opening a project is always the workbench.</summary>
@@ -276,6 +292,15 @@ public sealed class WorkbenchState
 
     /// <summary>The step to select once the next status is in (after a run that stopped at it), or -1 for none.</summary>
     public int SelectAfterStatus { get; set; } = -1;
+}
+
+/// <summary>What the Home screen shows: the remembered projects, and whether the list is still being read.</summary>
+/// <param name="Projects">The projects, newest first; a card is replaced in place when its refresh answers, so the list never reorders while shown.</param>
+/// <param name="Loading">True until the list itself has been read from the file.</param>
+public sealed record WorkbenchHome(ImmutableArray<TianWen.Lib.Imaging.Workbench.RecentProject> Projects, bool Loading)
+{
+    /// <summary>Each project's last result as a small picture, by its normalised folder; a project with none has no entry. Read from the project, never kept in the list's file.</summary>
+    public ImmutableDictionary<string, TianWen.Lib.Imaging.ThumbnailRaster> Pictures { get; init; } = ImmutableDictionary<string, TianWen.Lib.Imaging.ThumbnailRaster>.Empty;
 }
 
 /// <summary>One group of the capture the tree's Frames section lists.</summary>

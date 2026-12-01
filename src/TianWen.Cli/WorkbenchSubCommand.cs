@@ -19,8 +19,44 @@ namespace TianWen.Cli;
 /// This verb is a host and nothing more: it reads the options, calls <see cref="WorkbenchRunner"/> and prints what it
 /// answers. Which steps run is the runner's to decide, from each step's key.
 /// </remarks>
-internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCatalog operations, WorkbenchRunner runner, TextWriter? stepOutput = null)
+internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCatalog operations, WorkbenchRunner runner, TextWriter? stepOutput = null, TianWen.Lib.Devices.IExternal? external = null, TianWen.Lib.Devices.ITimeProvider? time = null)
 {
+    /// <summary>
+    /// Remembers a project the verb made or ran for the Home screen (#2581); a host with no external keeps none. Only a folder that holds a
+    /// readable project is recorded, and its workflow is the project's own, so a <c>run</c> never loses the one <c>apply</c> or <c>new</c>
+    /// recorded. A failed write never fails the verb.
+    /// </summary>
+    private async Task RememberAsync(string projectFolder, CancellationToken ct)
+    {
+        if (external is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var read = await WorkbenchProjectFile.ReadAsync(projectFolder, ct);
+            if (read.Project is not { } project)
+            {
+                return;
+            }
+
+            var report = await runner.StatusAsync(projectFolder, image: null, ct);
+            var entry = new RecentProject
+            {
+                Folder = projectFolder,
+                Target = project.Images.Length > 0 ? project.Images[0].Name : string.Empty,
+                Workflow = project.Workflow ?? string.Empty,
+                LastOpened = time?.GetUtcNow() ?? DateTimeOffset.UtcNow,
+            };
+            await WorkbenchRecentProjects.RecordAsync(external, WorkbenchRecentProjects.Describe(entry, report), ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            consoleHost.WriteError($"[workbench] could not remember the project for the Home screen: {ex.Message}");
+        }
+    }
+
     public Command Build() => new("workbench",
         "Run a project's edit lists without a window: a folder holding project.json (the original files and the edits made to each) "
         + "beside the step store. A step whose result is in the store is not run again.")
@@ -198,6 +234,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 return 1;
             }
 
+            await RememberAsync(WorkbenchProjects.WorkdirOf(frames), ct);
             consoleHost.WriteScrollable($"[workbench] applied {project.Workflow} to {WorkbenchProjects.WorkdirOf(frames)}: {project.Images.Sum(static image => image.Edits.Length)} step(s) in {project.Images.Length} image(s)"
                 + (done.Replaced > 0 ? $"; {done.Replaced} change(s) of yours replaced" : string.Empty));
             foreach (var row in WorkbenchWorkflows.Tree(project, operations))
@@ -304,6 +341,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             }
 
             var image = project.Images[0];
+            await RememberAsync(Path.GetFullPath(folder), ct);
             consoleHost.WriteScrollable($"[workbench] made {Path.GetFullPath(folder)}: {image.Name} from {image.Path}, one step: {image.Edits[0].Operation}");
             return 0;
         });
@@ -436,6 +474,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 },
                 ct);
             var exit = Print(report, commandLines: false);
+            await RememberAsync(Path.GetFullPath(parseResult.Required(projectArg)), ct);
             if (report.Exported is { } exported)
             {
                 consoleHost.WriteScrollable($"[workbench] exported {exported}");
