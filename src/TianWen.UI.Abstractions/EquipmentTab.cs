@@ -110,9 +110,6 @@ namespace TianWen.UI.Abstractions
         private DisconnectSafety _disconnectAskSafety;
         private bool _askClosersHooked;
 
-        /// <summary>The height of a <c>ConfirmChoices</c> strip as a multiple of the control height it sits under (one named number for both places that ask).</summary>
-        private const float ChoicesStripRatio = 52f / 28f;
-
         private void HookAskClosers()
         {
             if (_askClosersHooked) return;
