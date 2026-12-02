@@ -230,7 +230,7 @@ public sealed partial class WorkbenchActions
         var target = view.ImageNames.IsDefaultOrEmpty ? WorkbenchOpening.NameOf(folder) : view.ImageNames[0];
         tracker.RunGuarded(async ct =>
         {
-            var entry = new RecentProject { Folder = folder, Target = target, Workflow = workflow, LastOpened = time.GetUtcNow() };
+            var entry = new RecentProject { Folder = folder, Target = target, Workflow = workflow, LastOpened = timeProvider.GetUtcNow() };
             await WorkbenchRecentProjects.RecordAsync(external, entry, ct);
             if (located is not null && !SameFolder(located, folder) && !System.IO.File.Exists(WorkbenchProjectFile.PathIn(located)))
             {

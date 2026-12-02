@@ -79,7 +79,7 @@ cancellation, a `SynchronousProgress` into state the frame reads).
 1. **Import**: a folder or a dataset root. The scan groups lights by target, filter, exposure and session, and lists the calibration
    frames it found and what each light would take.
 2. **Inspect**: every sub's metrics (FWHM, HFD, ellipticity, stars, background, the guiding of its own exposure from
-   `ImageMeta.Guiding`, which no stacking code reads today, #450), sortable, with the gate's limits drawn on each column; a blink
+   `ImageMeta.Guiding`, which the stacker's gate now judges as a line of its own, #450), sortable, with the gate's limits drawn on each column; a blink
    through the subs; reject or restore by hand.
 3. **Calibrate**: the masters built or taken from the cache, which master each light takes and why (`CalibrationResolver`'s penalties),
    a pre-calibrated light's `CALSTAT` honoured.
@@ -502,7 +502,7 @@ later is not decided.
 | W1 | The operation contract, the edit list, the step store and the project, headless | W0 | #1641 |
 | W2 | The app's shell: the guided view's step bar, the views, jobs | W1, and W9 for a workflow with gates | #1642 |
 | W3 | The planetary steps | W2 | #1643 |
-| W4 | Deep sky: import, inspect, calibrate | W2 | #1644 |
+| W4 | Deep sky: import, inspect, calibrate | W2 | #1644 (done 2026-12-02) |
 | W5 | Deep sky: register and integrate | W4 | #1645 |
 | W6 | Processing and colour, both kinds | W3, W5 | #1646 |
 | W7 | Saved workflows and batches | W6, W9 | #1647 |
@@ -708,6 +708,20 @@ itself still never asks the network (the owner's call of 2026-11-25, #2489). The
 failure (offline, Horizons refuses, a site the frames do not give) is said in the top bar with the `tianwen comet track` command line for this
 folder; the project still opens, with the comet stack refused in place ("its file is not there") until a track is at the named path.
 Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
+
+**Inspect is the Lights group's panel (#1644, 2026-12-01).** The metrics table with the gate's line under each column, sortable by a header,
+a blink through the subs on the canvas (Previous and Next by key, Play on the app's clock) and Reject and Restore by hand through
+`LightHandEdits`, which change the stack step's settings so it goes stale and fresh and never touch the capture folder. The mockup
+(`Main.dc.html`) changed first. Details and the tests: `docs/architecture/workbench-app.md`, "The Inspect panel". 
+
+**Calibrate's inspection is in (#1644, 2026-12-02), which closes W4.** `CalibrationInspector` answers per lights group the dark, the flat, the
+flat's offset and the bias standing in for a missing dark that the stack itself takes: the stack's choice is lifted into `StackCalibration`,
+which `StackingPipeline` runs on and the inspector reads (never a second matcher, and not the dataset bake's `Choose`: the stack never
+scales a dark and takes another filter's flat where none of the lights' own fits). With the reasons in words, whether each master is built
+when the stack runs or already in the masters folder, what the group goes without and what fixes it, and what its lights' CALSTAT already
+applied. Verb `workbench calibration`; the Lights panel carries a folded Calibration line, and the Darks, Flats, Bias and Flat
+darks panels say which lights take them. Mockup first, tests and captures in every palette. Details: `docs/architecture/workbench-app.md`,
+"Calibration: what the lights take, and why". Calibrate as a step of its own stays with #2567.
 
 ### W5 Deep sky: register and integrate
 

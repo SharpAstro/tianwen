@@ -130,7 +130,13 @@ public static class SessionFrameAnalyzer
         {
             metrics[i] = frames[i].Metrics;
         }
-        var result = FrameQualityFilter.Filter(metrics, sigma, maxRejectFraction);
+        // Each light's own guiding rides in its already parsed Meta: no second header read.
+        var guiding = new GuidingStats?[frames.Count];
+        for (var i = 0; i < frames.Count; i++)
+        {
+            guiding[i] = frames[i].Frame.Meta.Guiding;
+        }
+        var result = FrameQualityFilter.Filter(metrics, sigma, maxRejectFraction, guiding);
 
         var kept = ImmutableArray.CreateBuilder<AnalyzedFrame>(result.KeptCount);
         var rejected = ImmutableArray.CreateBuilder<(AnalyzedFrame, FrameRejectReason)>();

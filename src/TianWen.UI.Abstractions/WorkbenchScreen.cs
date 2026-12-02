@@ -23,6 +23,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// <summary>The key of the fill the viewer is embedded in.</summary>
     internal const string CanvasKey = "WorkbenchCanvas";
 
+    /// <summary>The key of the fill under the frame group panel, which says where the engine placed the panel's slot.</summary>
+    internal const string PanelKey = "WorkbenchPanel";
+
     private static float BaseFontSize => GuiTheme.Metrics.BaseFontSize;
     internal const float PanelWidth = 340f;
     private const float Gap = 8f;
@@ -94,6 +97,35 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         return cut.ToImmutable();
     }
 
+    /// <summary>
+    /// Where each text leaf of the last frame puts its glyphs across: the shown text (after its trim) measured, placed in its slot by its
+    /// alignment. A slot narrower than its glyphs overflows, so this, not the slot, says whether another node is drawn over the words.
+    /// </summary>
+    internal ImmutableArray<(string Text, RectF32 Glyphs)> TextGlyphExtents()
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        CollectPaintedNodes(nodes);
+        var ctx = MeasureContext();
+        var extents = ImmutableArray.CreateBuilder<(string, RectF32)>();
+        foreach (var node in nodes)
+        {
+            if (node.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value.Length > 0)
+            {
+                var shown = TextFit.ForWidth(Renderer, text.Value, ctx.FontPath, ctx.Fallback, text.FontSize * ctx.FontScale, node.Bounds.Width, text.Trim).Text;
+                var width = Width(shown, ctx, text.FontSize);
+                var x = text.HAlign switch
+                {
+                    TextAlign.Far => node.Bounds.X + node.Bounds.Width - width,
+                    TextAlign.Center => node.Bounds.X + ((node.Bounds.Width - width) / 2f),
+                    _ => node.Bounds.X,
+                };
+                extents.Add((text.Value, new RectF32(x, node.Bounds.Y, width, node.Bounds.Height)));
+            }
+        }
+
+        return extents.ToImmutable();
+    }
+
     /// <summary>Paints the screen and the viewer in its canvas.</summary>
     public void Render(WorkbenchState state, WorkbenchActions actions, ViewerState viewerState, IPreviewSource? source, float width, float height)
     {
@@ -129,6 +161,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             // The pages of New project hold no canvas: the viewer is not drawn, and the only overlay is a file's kind menu.
             CanvasRect = default;
+            PanelRect = default;
             if (!onHome)
             {
                 RenderKindMenu(arranged, width, height);
@@ -138,6 +171,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
 
         CanvasRect = ArrangedFills.RectOf(arranged, CanvasKey);
+        PanelRect = ArrangedFills.RectOf(arranged, PanelKey);
 
         var drewPicture = false;
         var listView = false;
@@ -155,7 +189,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             {
                 RenderLayout(Layout.Builder.VStack(
                         Layout.Builder.Text("Click a file in the list to see it here.", BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
-                            .WStar().HStar())
+                            .WStar().HStar().WithTooltip("Click a file in the list to see it here."))
                     .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Log)
@@ -289,9 +323,11 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 Layout.Builder.Fill(key: CanvasKey).WStar().HStar(),
                 RunBar(state, actions).WStar())
             .WStar().HStar();
+        var panelWidth = actions.SelectedFrameGroup is { } shownGroup && ShowsInspect(shownGroup, actions) ? InspectPanelWidth : PanelWidth;
         var body = Layout.Builder.HStack(
                 Tree(state, actions).WFixed(TreeWidth).HStar(),
-                Panel(state, actions).WFixed(PanelWidth).HStar(),
+                // The keyed fill under the panel is how PanelRect asks the engine where the slot went.
+                Layout.Builder.Overlay(Layout.Builder.Fill(key: PanelKey).WStar().HStar(), Panel(state, actions).WStar().HStar()).WFixed(panelWidth).HStar(),
                 canvasColumn)
             .WStar().HStar();
         var rows = new List<Layout.Node> { TopBar(state, actions).WStar().HFixed(TopBarHeight) };

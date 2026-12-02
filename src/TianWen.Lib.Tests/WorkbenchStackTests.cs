@@ -128,6 +128,8 @@ public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
             DrizzlePixfrac = 0.7f,
             DrizzleMinFrames = 12,
             Reassign = [new FrameReassignment { Path = "Lights/a b.fits", Kind = FrameType.Dark }, new FrameReassignment { Path = "x.fits", Kind = FrameType.None }],
+            Reject = ["Lights/b.fits", "Lights/a.fits"],
+            Keep = ["Lights/c.fits"],
         };
         // A stated strategy that is no drizzle, and the choice of a drizzle switched off.
         var noDrizzle = new StackSettings { Strategy = IntegrationStrategyKind.InRamAllFrames, BayerDrizzle = false, QualityRejectSigma = 2.5f };
@@ -157,7 +159,10 @@ public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
             // The reassignments are an array a record compares by reference: held to the settings' own, in order, apart.
             var options = resolved.ShouldNotBeNull(name);
             options.Reassigned.Select(static each => each.Format()).ShouldBe(FrameReassignment.Sorted(settings.Reassign).Select(static each => each.Format()), name);
-            (options with { EnhanceOptions = null, Reassigned = [] }).ShouldBe(StackOperation.OptionsOf(settings, frames, into) with { Reassigned = [] }, name);
+            // The hand lists are arrays too: held to the settings' own, in the one order the step's key has them.
+            options.RejectedByHand.ToArray().ShouldBe(StackOperation.SortedPlaces(settings.Reject).ToArray(), name);
+            options.KeptByHand.ToArray().ShouldBe(StackOperation.SortedPlaces(settings.Keep).ToArray(), name);
+            (options with { EnhanceOptions = null, Reassigned = [], RejectedByHand = [], KeptByHand = [] }).ShouldBe(StackOperation.OptionsOf(settings, frames, into) with { Reassigned = [], RejectedByHand = [], KeptByHand = [] }, name);
         }
 
         operation.CommandLine(new StackSettings(), [frames], into).Length.ShouldBe(10,"settings at their defaults put nothing on the line");

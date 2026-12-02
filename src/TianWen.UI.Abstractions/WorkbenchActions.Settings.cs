@@ -232,6 +232,7 @@ public sealed partial class WorkbenchActions
                 // The lights may have changed kind: they are graded again once the inventory is in.
                 ForgetGrades();
                 RequestFrames(view, force: true);
+                RequestCalibration();
                 OpenProjectNow(view.Folder, view.ImageName);
             });
         }, appToken, logger, "Reassign a frame of the capture",

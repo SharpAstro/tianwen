@@ -74,6 +74,7 @@ public readonly record struct DetectedGrade(float Share, GradeCause Causes);
 /// <param name="KindUnknown">The cards and the folder's name leave the kind open and the pixels were not read: <see cref="Kind"/> is
 /// <see cref="FrameType.None"/> until the person sets it (or asks for the pixels, <see cref="CaptureDetectionOptions.GuessKindFromPixels"/>).</param>
 /// <param name="Cfa">The Bayer pattern as the sensor type and offsets give it (<c>RGGB</c>, <c>GRBG</c>, <c>GBRG</c>, <c>BGGR</c>); empty for a mono, direct-colour or unknown sensor.</param>
+/// <param name="Guiding">The guiding of this file's own exposure as its cards state it (GUIDERMS, GUIDEPK, GUIDEN); null where it states none.</param>
 public sealed record DetectedFile(
     string Place,
     string FullPath,
@@ -94,7 +95,8 @@ public sealed record DetectedFile(
     string Cfa = "",
     string ObjectName = "",
     DateOnly? Night = null,
-    bool KindUnknown = false)
+    bool KindUnknown = false,
+    GuidingStats? Guiding = null)
 {
     /// <summary>A person should look at this file: its kind is a guess, or it has a note.</summary>
     public bool NeedsALook => Unsure || Note is not null;
@@ -119,7 +121,9 @@ public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string 
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">The groups found, lights first, then the calibration, the comet track, what needs a look, what is not stacked.</param>
 /// <param name="Notes">What the scan left out, in words (an integration, a map, a master calibration frame).</param>
-public sealed record DetectedCapture(string Folder, ImmutableArray<DetectedGroup> Groups, ImmutableArray<string> Notes)
+/// <param name="LightFrames">The lights the scan read, with the person's reassignments laid over them (default where the capture was not scanned): handed on so Inspect plans
+/// the stack's groups without reading every header again.</param>
+public sealed record DetectedCapture(string Folder, ImmutableArray<DetectedGroup> Groups, ImmutableArray<string> Notes, ImmutableArray<FrameInfo> LightFrames = default)
 {
     /// <summary>Every file once, in the order of its place, with the kind it is taken for.</summary>
     public ImmutableArray<DetectedFile> Files => [.. Groups
@@ -138,6 +142,11 @@ public readonly record struct CaptureReadProgress(int Read, int Total);
 /// <param name="Total">Lights the run will look at.</param>
 /// <param name="Grades">The verdict of each light graded so far, by place, read against the lights graded so far of its group.</param>
 public readonly record struct CaptureGradeProgress(int Done, int Total, IReadOnlyDictionary<string, DetectedGrade> Grades);
+
+/// <summary>A grading run's answer (<see cref="CaptureDetection.GradeWithReadingsAsync"/>): the verdicts, and the readings they were made from.</summary>
+/// <param name="Verdicts">Each graded light's verdict, by place.</param>
+/// <param name="Readings">Each graded light's whole reading (its frame metrics and sky level), by place: what Inspect draws from.</param>
+public sealed record CaptureGrading(IReadOnlyDictionary<string, DetectedGrade> Verdicts, ImmutableDictionary<string, LightGrade> Readings);
 
 /// <summary>How <see cref="CaptureDetection.GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/> runs.</summary>
 public sealed record CaptureGradingOptions
@@ -260,7 +269,7 @@ public static class CaptureDetection
                 meta.ExposureDuration.TotalSeconds,
                 meta.Filter.IdentityKey.Length > 0 ? meta.Filter.RawName ?? meta.Filter.DisplayName : string.Empty,
                 meta.CCDTemperature, meta.Gain, meta.Instrument ?? string.Empty,
-                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned,
+                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned, Guiding: meta.Guiding,
                 Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true },
                 Cfa: meta.SensorType == SensorType.RGGB ? (meta.BayerOffsetX & 1, meta.BayerOffsetY & 1) switch { (0, 0) => "RGGB", (1, 0) => "GRBG", (0, 1) => "GBRG", _ => "BGGR" } : string.Empty)));
         }
@@ -308,9 +317,7 @@ public static class CaptureDetection
             var first = setFrames[0].Meta;
             var nights = members.Select(static member => member.Night).Where(static night => night is not null).Distinct().Count();
             var isComet = IsCometObject(first.ObjectName);
-            groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", Join(
-                isComet ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
-                nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty), members,
+            groups.Add(new DetectedGroup(DetectedGroupKind.Lights, "Lights", LightsDetail(first, nights), members,
                 Calibration.LightGroupKey.FromFrame(setFrames[0]).Slug(), first.ObjectName.Trim(), nights, isComet));
         }
 
@@ -346,7 +353,7 @@ public static class CaptureDetection
             groups.Add(new DetectedGroup(DetectedGroupKind.NotStacked, "Not stacked", string.Empty, notStacked));
         }
 
-        return new DetectedCapture(root, [.. groups], notes);
+        return new DetectedCapture(root, [.. groups], notes, [.. lights.Select(static each => each.Frame)]);
     }
 
     /// <summary>The detection answered in words, one line for a group and one for each file: the form the verb prints.</summary>
@@ -378,6 +385,14 @@ public static class CaptureDetection
     /// <summary>The night a frame belongs to: <see cref="LightGrading.NightOf"/>, the one rule (the site's mean solar time, the timestamp's offset where the site is unknown); none for a frame that says no sensible time.</summary>
     internal static DateOnly? NightOf(in ImageMeta meta)
         => meta.ExposureStartTime.Year < 1990 ? null : LightGrading.NightOf(meta);
+
+    /// <summary>What sets a lights group apart, in words: <c>10P/Tempel 2, a comet · 60 s · IDAS LPS-D3 · gain 1600 · 2 nights</c>. The one wording, so the calibration inspection names a group as the file list does.</summary>
+    internal static string LightsDetail(in ImageMeta first, int nights) => Join(
+        IsCometObject(first.ObjectName) ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
+        nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty);
+
+    /// <summary>The key the lights of one group share (target, set, camera): the one grouping, used by the detection and the calibration inspection.</summary>
+    internal static string LightGroupKeyOf(FrameInfo frame) => LightGroupKey(frame);
 
     private static string NameOf(FrameType kind) => kind == FrameType.None ? "none" : kind.ToString();
 
@@ -673,6 +688,39 @@ public static class CaptureDetection
     /// and at the end, with the verdicts so far by place.
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, DetectedGrade>> GradeAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+        => VerdictsByGroup(await GradeEachAsync(capture, options, cancellationToken));
+
+    /// <summary>
+    /// The same grading run as <see cref="GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/>, answering each graded light's
+    /// whole <see cref="LightGrade"/> (its frame metrics and sky level among them) by place, so an inspection (<see cref="LightInspection"/>)
+    /// reads the numbers the grading already found and never reads a frame's pixels a second time. A light that could not be graded is left out.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, LightGrade>> ReadGradesAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var graded = await GradeEachAsync(capture, options, cancellationToken);
+        var byPlace = new Dictionary<string, LightGrade>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (_, place, grade) in graded)
+        {
+            byPlace[place] = grade;
+        }
+
+        return byPlace;
+    }
+
+    /// <summary>
+    /// One grading run answering both: each light's verdict (<see cref="GradeAsync(DetectedCapture, CaptureGradingOptions?, CancellationToken)"/>)
+    /// and its whole reading (<see cref="ReadGradesAsync"/>), by place. The window grades once with this and hands the readings to Inspect, so a
+    /// look at the lights or a reject never reads a frame's pixels again.
+    /// </summary>
+    public static async Task<CaptureGrading> GradeWithReadingsAsync(DetectedCapture capture, CaptureGradingOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var graded = await GradeEachAsync(capture, options, cancellationToken);
+        return new CaptureGrading(
+            VerdictsByGroup(graded),
+            graded.ToImmutableDictionary(static each => each.Place, static each => each.Grade, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static async Task<(string Group, string Place, LightGrade Grade)[]> GradeEachAsync(DetectedCapture capture, CaptureGradingOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(capture);
         options ??= new CaptureGradingOptions();
@@ -696,7 +744,7 @@ public static class CaptureDetection
                 progress.Report(new CaptureGradeProgress(now, work.Count, VerdictsByGroup(graded.ToArray())));
             }
         });
-        return VerdictsByGroup(graded.ToArray());
+        return graded.ToArray();
     }
 
     /// <summary>The indices of at most <paramref name="max"/> of <paramref name="count"/> items, evenly through them, the first always among them.</summary>

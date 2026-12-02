@@ -143,6 +143,7 @@ public sealed partial class WorkbenchActions
     {
         state.SelectedFrames = null;
         state.PreviewFrame = null;
+        EndInspect();
         if (state.View is not { } view)
         {
             return;
@@ -202,11 +203,19 @@ public sealed partial class WorkbenchActions
     {
         state.SelectedFrames = name;
         state.PreviewFrame = null;
+        state.InspectCurrent = null;
         state.NeedsRedraw = true;
+        RequestCalibration();
         // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
+        // Inspect, the Lights panel, reads the same lights through the Lib; any other group ends a Play.
         if (name == "Lights")
         {
             StartGrading();
+            RequestInspection();
+        }
+        else
+        {
+            EndInspect();
         }
     }
 
@@ -237,8 +246,20 @@ public sealed partial class WorkbenchActions
         tracker.RunGuarded(async ct =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, own.Token);
-            var grades = await CaptureDetection.GradeAsync(capture, new CaptureGradingOptions { Progress = progress }, linked.Token);
-            HandToFrame(() => ApplyGrades(folder, total, total, grades));
+            // One run answers the verdicts and the readings they came from, which Inspect draws from (it never grades again).
+            var grading = await CaptureDetection.GradeWithReadingsAsync(capture, new CaptureGradingOptions { Progress = progress }, linked.Token);
+            HandToFrame(() =>
+            {
+                ApplyGrades(folder, total, total, grading.Verdicts);
+                if (string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
+                {
+                    state.LightReadings = grading.Readings;
+                    if (state.SelectedFrames == "Lights")
+                    {
+                        RequestInspection();
+                    }
+                }
+            });
         }, appToken, logger, "Grade the lights of the capture in the background",
             onError: ex => HandToFrame(() =>
             {
@@ -293,6 +314,7 @@ public sealed partial class WorkbenchActions
         _gradeCts = null;
         state.LightsGraded = false;
         state.LightGrades = ImmutableDictionary<string, DetectedGrade>.Empty;
+        state.LightReadings = state.LightReadings.Clear();
         state.Grading = (0, 0);
     }
 

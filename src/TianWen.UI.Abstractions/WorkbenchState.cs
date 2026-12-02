@@ -114,8 +114,57 @@ public sealed class WorkbenchState
     /// <summary>The verdict of each light graded so far, by place (<see cref="TianWen.Lib.Imaging.Workbench.CaptureDetection.GradeAsync(TianWen.Lib.Imaging.Workbench.DetectedCapture, TianWen.Lib.Imaging.Workbench.CaptureGradingOptions?, System.Threading.CancellationToken)"/>); the frames panel shows them.</summary>
     public System.Collections.Generic.IReadOnlyDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade> LightGrades { get; set; } = System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Workbench.DetectedGrade>.Empty;
 
+    /// <summary>
+    /// What the background grading read of each light (its frame metrics and sky level), by place, once the run ends
+    /// (<see cref="TianWen.Lib.Imaging.Workbench.CaptureDetection.GradeWithReadingsAsync"/>): Inspect draws from these, so a look at the lights or a
+    /// Reject or Restore never reads a pixel again. Empty until the run ends.
+    /// </summary>
+    public System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Grading.LightGrade> LightReadings { get; set; } = System.Collections.Immutable.ImmutableDictionary<string, TianWen.Lib.Imaging.Grading.LightGrade>.Empty;
+
     /// <summary>How far the background grading is: lights looked at, and lights to look at; <c>(0, 0)</c> when none is under way or done.</summary>
     public (int Done, int Total) Grading { get; set; }
+
+    /// <summary>What Inspect shows (#1644): every lights group's inspection, read off the render thread by <see cref="TianWen.Lib.Imaging.Workbench.LightInspector"/> and replaced whole (the frame thread sets it); empty until read.</summary>
+    public System.Collections.Immutable.ImmutableArray<TianWen.Lib.Imaging.Workbench.LightInspection> Inspection { get; set; } = [];
+
+    /// <summary>What the frame group panels say of calibration (#1644): which masters each lights group takes and why, read off the render thread by <see cref="TianWen.Lib.Imaging.Workbench.CalibrationInspector"/> and replaced whole; null until read.</summary>
+    public TianWen.Lib.Imaging.Workbench.CalibrationInspection? Calibration { get; set; }
+
+    /// <summary>The Lights panel shows the reasons of each master its lights take (open), or only what each group takes (closed, the default, so the metrics table keeps its room).</summary>
+    public bool CalibrationOpen { get; set; }
+
+    /// <summary>True while the calibration is being read.</summary>
+    public bool Calibrating { get; set; }
+
+    /// <summary>Why the calibration was not inspected, in words; null otherwise.</summary>
+    public string? CalibrationRefusal { get; set; }
+
+    /// <summary>True while an inspection is being read.</summary>
+    public bool Inspecting { get; set; }
+
+    /// <summary>The Inspect column the table is sorted by.</summary>
+    public InspectColumn InspectSort { get; set; } = InspectColumn.File;
+
+    /// <summary>True when the sort runs from the largest.</summary>
+    public bool InspectDescending { get; set; }
+
+    /// <summary>The lights selected in the Inspect table, by place: Reject and Restore act on these.</summary>
+    public System.Collections.Immutable.ImmutableArray<string> InspectSelected { get; set; } = [];
+
+    /// <summary>The light the last plain click, Shift or Ctrl click was on, where a Shift click's range starts; null for none.</summary>
+    public string? InspectAnchor { get; set; }
+
+    /// <summary>The light the canvas shows through Inspect (a click, or a blink step); null for none.</summary>
+    public string? InspectCurrent { get; set; }
+
+    /// <summary>True while Play blinks through the lights.</summary>
+    public bool BlinkPlaying { get; set; }
+
+    /// <summary>Why the last Reject or Restore, or the inspection itself, was refused, in words; null otherwise.</summary>
+    public string? InspectRefusal { get; set; }
+
+    /// <summary>True when the Inspect list scroll should bring the current light into view once (a blink step or a key moved it; a click does not).</summary>
+    public bool InspectScrollToCurrent { get; set; }
 
     /// <summary>How much the log shows: one line a stage (Normal) or one a frame as well (Detailed). A property of the log and not of a run, so it can change after a run ended; kept per person by <see cref="WorkbenchActions.LogLevelChosen"/>.</summary>
     public TianWen.Lib.Imaging.Workbench.StepLogLevel LogLevel { get; set; }

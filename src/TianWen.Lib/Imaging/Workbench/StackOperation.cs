@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
@@ -109,6 +110,16 @@ public record StackSettings
     /// #2553): the scan sets each one's kind before any group is made, so a dark taken for a light is stacked as the dark it
     /// is. The step's key holds them, so a reassignment makes the stack run again.</summary>
     public ImmutableArray<FrameReassignment> Reassign { get; set; } = [];
+
+    /// <summary>Lights the person left out by hand (<c>--reject place</c>, #1644), each as its place inside the folder, as
+    /// <see cref="Reassign"/> names a file. The stack leaves each out with its own fate (<see cref="FrameFate.SkippedHandReject"/>) before
+    /// the quality gate draws its lines. The step's key holds them, so a reject makes the stack run again.</summary>
+    public ImmutableArray<string> Reject { get; set; } = [];
+
+    /// <summary>Lights the person kept by hand (<c>--keep place</c>), each as its place inside the folder: a light on this list is never
+    /// left out by the quality gate or the cloud judge, which is how a light the gate dropped is put back. A light also on
+    /// <see cref="Reject"/> is left out.</summary>
+    public ImmutableArray<string> Keep { get; set; } = [];
 }
 
 /// <summary>
@@ -189,6 +200,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             new OperationSetting("drizzleMinFrames", "The least matched frames a drizzle runs on."),
             new OperationSetting("bayerDrizzle", "Let the stack choose a drizzle where the frames allow one."),
             new OperationSetting("reassign", "Files the person says are another kind of frame than the scan took them for, each as a place inside the folder and a kind (light, dark, flat, bias, darkflat, or ignore to leave the file out)."),
+            new OperationSetting("reject", "Lights left out by hand, each as its place inside the folder; the stack leaves them out before its quality gate draws its lines."),
+            new OperationSetting("keep", "Lights kept by hand, each as its place inside the folder: never left out by the quality gate or the cloud judge, which puts a light the gate dropped back."),
         ];
 
     /// <inheritdoc/>
@@ -205,6 +218,11 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         if (FrameReassignment.RefusalOf(settings.Reassign) is { } reassignment)
         {
             return reassignment;
+        }
+
+        if (HandListRefusalOf(settings) is { } hand)
+        {
+            return hand;
         }
 
         // Each thing is said one way: a filter that filters nothing is left out, not written empty.
@@ -287,6 +305,45 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             : null;
     }
 
+    /// <summary>The places of a hand list written the one way: forward slashes, no leading <c>./</c>, ordered by place, none twice, so the
+    /// same lights are one step key whatever order they were named in.</summary>
+    public static ImmutableArray<string> SortedPlaces(IEnumerable<string> places)
+    {
+        var sorted = places.Select(FrameReassignment.Normalise).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static place => place, StringComparer.OrdinalIgnoreCase).ToImmutableArray();
+        // The shared empty array, so a bare stack line equals the options' defaults (see FrameReassignment.Sorted).
+        return sorted.IsEmpty ? ImmutableArray<string>.Empty : sorted;
+    }
+
+    // A place a hand list names must be a file inside the folder: never empty, never above it.
+    private static string? HandListRefusalOf(StackSettings settings)
+    {
+        foreach (var (name, places) in new[] { ("reject", settings.Reject), ("keep", settings.Keep) })
+        {
+            if (places.IsDefaultOrEmpty)
+            {
+                continue;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var place in places)
+            {
+                var normal = FrameReassignment.Normalise(place ?? string.Empty);
+                if (normal.Length == 0 || normal.StartsWith("../", StringComparison.Ordinal))
+                {
+                    return $"{name} names a file as its place inside the folder, never empty and never above it";
+                }
+
+                if (!seen.Add(normal))
+                {
+                    return $"{name} names {normal} twice: name a light once";
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>True where the strategy is stated and is no drizzle, so the two drizzle settings change nothing.</summary>
     public static bool IgnoresDrizzle(StackSettings settings)
     {
@@ -338,6 +395,9 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         {
             // The kinds the person set, taken by the scan before any group is made.
             Reassigned = FrameReassignment.Sorted(settings.Reassign),
+            // The lights the person left out and kept by hand, in the one order the step's key has them.
+            RejectedByHand = SortedPlaces(settings.Reject),
+            KeptByHand = SortedPlaces(settings.Keep),
             // Never the clear nights this computer keeps: a step follows from its frames and its settings.
             ClearNightReferences = false,
             // The strategy by the frames alone, never by this computer's free memory.
@@ -524,6 +584,16 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         foreach (var each in FrameReassignment.Sorted(settings.Reassign))
         {
             line.AddRange("--reassign", each.Format());
+        }
+
+        foreach (var place in SortedPlaces(settings.Reject))
+        {
+            line.AddRange("--reject", place);
+        }
+
+        foreach (var place in SortedPlaces(settings.Keep))
+        {
+            line.AddRange("--keep", place);
         }
 
         if (!settings.BayerDrizzle)

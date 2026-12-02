@@ -767,7 +767,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             Keep(e2e, $"workbench-import-needs-a-look-{width}x{height}-{theme}");
             AssertNothingCutSilently(e2e);
 
-            e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+            e2e.Actions.UseWorkflow(BuiltInWorkflows.QuickLook);
             await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "the project", ct);
             await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "the frames", ct);
             e2e.Actions.SelectFrames("Lights");
@@ -776,10 +776,18 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             e2e.Frame();
             Keep(e2e, $"workbench-frames-graded-{width}x{height}-{theme}");
             // Mid-run, as the panel shows it while it works.
+            // The line is Inspect's and is drawn only while a light waits for the run, so the lights are unmeasured as they are mid-run:
+            // no readings yet, and the panel asks the Lib as the first look at the Lights does.
+            await e2e.PumpUntilAsync(() => !e2e.State.Inspecting, "the inspection asked at the grading's end", ct);
             e2e.State.Grading = (3, 8);
+            e2e.State.LightReadings = e2e.State.LightReadings.Clear();
+            e2e.Actions.RequestInspection();
+            await e2e.PumpUntilAsync(() => !e2e.State.Inspecting, "the inspection with no readings", ct);
             e2e.State.NeedsRedraw = true;
             e2e.Frame();
-            string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Grading in the background: 3 of 8 lights");
+            // The line wraps in the panel, so it is read as the panel's words with the runs of spaces closed up.
+            var panelWords = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            panelWords.ShouldContain("Grading in the background: 3 of 8 lights", Case.Insensitive, $"the panel said: {panelWords}; inspection rows: {e2e.State.Inspection.Length}, inspecting: {e2e.State.Inspecting}");
             Keep(e2e, $"workbench-frames-grading-{width}x{height}-{theme}");
         }
         finally

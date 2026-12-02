@@ -433,6 +433,122 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
   `workdir` deeper down); how many files it held is said in the scan's notes and the stack's log ("left out N file(s) under workdir").
 - Tests: `CaptureDetectionTests` on synthetic FITS folders.
 
+## Inspecting the lights, and rejecting by hand (headless, #1644)
+
+`LightInspector.InspectAsync` (verb `workbench inspect <project> [group] [--grade]`) answers, per lights group, a row for each light
+(`LightInspection`, `InspectedLight`): HFD, FWHM, ellipticity, stars, background, the guiding of its own exposure (unknown where its cards
+state none), the grade, the gate's reasons, the person's hand state and what becomes of the light, with the group's `FrameGateLimits`.
+
+- **Before a stack** the numbers are the grading's: the window grades once (`CaptureDetection.GradeWithReadingsAsync`, verdicts and
+  readings from one run) and hands the readings to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no
+  pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). The lines are drawn by `FrameQualityFilter.Filter`, the
+  stack's own routine, over the graded lights not left out by hand. A light not graded reads unmeasured, never good; a light the grading
+  found no stars on is left out by registration, where no keep reaches. A light of a group the stack does not stack (under
+  `StackCalibration.MinSubGroupFrames`, 4) reads "left out: a group needs 4 or more lights" (`InspectedOutcome.GroupTooSmall`), graded or
+  not, sets no line and is not offered Restore: `InspectAsync` asks the stack's own plan (`StackCalibration.PlanLightGroups` over the
+  header scan), the one Calibrate's inspection reads for its "left out of the stack" line, which says it in the same words
+  (`InspectedLight.GroupTooSmallWords`). Inspect never says "stacked" of a light Calibrate says is left out. A light of a group the stack's
+  group include or exclude filter drops reads "left out: the group is left out by the stack's group filter"
+  (`InspectedOutcome.GroupFilteredOut`, `InspectedLight.GroupFilteredOutWords`), is not offered Restore, and Calibrate's inspection says it in the same words.
+- **After a stack** the rows are what the stack recorded: `StackManifest` carries each frame's `Metrics`, `Guiding`, `RejectReasons`,
+  `Background` and the run's `GateLimits`, all optional (a manifest written before still reads, each absent). Nothing is measured again.
+  `Background` is recorded only by a run that judged cloud (`rejectCloud`), which reads the sky anyway; after any other stack the Sky
+  column reads `-` rather than the run paying a pass over every frame for it.
+- **Reject and restore** are settings of the stack step, `reject` and `keep` (places, as `reassign` names a file), written through
+  `WorkbenchWorkflows.WithSettings` by `LightHandEdits` (verbs `workbench reject` and `workbench restore`), so the step's key changes
+  and the capture folder is never written. `tianwen stack --reject place --keep place` takes the same. The stack leaves a rejected light
+  out before the gate draws its lines, with its own fate (`SkippedHandReject`); a light on the keep list is never left out by the gate or the
+  cloud judge (the log says so). Restore takes a hand reject back; for a light the gate or the cloud judge left out it puts it on the keep
+  list. A light left out for too few stars or no fit to the reference is not offered Restore (`InspectedLight.CanRestore`): no keep puts
+  it in. After a stack, a keep the stack could not honour reads from its fate, "kept by you, but left out: too few stars"
+  (`InspectedLight.OutcomeWords`, the verb's and the panel's one wording). Reject wins over keep. Any number of lights is one write of
+  the project, both lists of every stack edit of the capture at once (`WorkbenchWorkflows.ChangeProjectAsync`).
+- **Which stack edit** is one rule, `ProjectStackEdits`: the capture is the one the first switched-on stack (or comet stack) edit stacks;
+  Inspect and Calibrate read that edit's settings, and a hand edit is written into every stack edit of that capture, on or off.
+- **The reference** is never a light left out by hand when the score picks it; one pinned by the manifest or `referenceFrame` stays
+  (the canvas is theirs to name) and the log says it is left out. A group whose every light is left out by hand is skipped: "no reference
+  frame could be picked". Tests: `WorkbenchRejectRestoreTests` (the reference, and one press on two lights over an enabled and a
+  disabled stack edit, where a refused second file writes nothing).
+- A workflow switch does not yet carry the hand lists over as it does the reassignments.
+
+### The Inspect panel (#1644)
+
+The Lights group's panel is Inspect (`WorkbenchScreen.Inspect.cs`, 440 units wide: `InspectPanelWidth`; the other groups keep their
+files panel). Every value and verdict is the Lib's through `WorkbenchInspectTable` (cells, the gate's line per column, which values are past
+it, the words for outcome and why); the screen only draws them and the actions (`WorkbenchActions.Inspect.cs`) only route to the Lib.
+
+- **The table.** A row is two lines (a width that holds nine columns on one line would cut text): the file and its outcome, then HFD, FWHM,
+  ellipticity, stars, sky, guiding and grade in columns that sit under the header's second line. The gate's line is its own row under the
+  header (`≤ 3.10`, `≥ 40`, `-` where a column has none). A value past the line carries `▲` and the warning colour, and its hover says
+  which line; the marks come from the gate's own `GateReasons`, so they match the stack's gate to the light. Guiding the file does not
+  state reads "unknown", never zero. The file column drops the prefix every light shares; the whole place is the hover.
+- **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
+  value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`). The caret is an icon
+  beside the name in its own room (`SortHeaderCell`): a star-wide name in the auto-wide Outcome cell once had no room and the caret was
+  drawn over its last letter, and File's caret once sat at the far end of its wide cell, by "Outcome". A test sorts by every column both
+  ways and asserts the caret clears every header glyph and sits just after its own name.
+- **A visible gap inside a file name at DPI 1.5** ("ASI2 600MC" in the 1280x800 Night capture) is the text renderer's glyph advance at
+  that scale, not a space or a break: the name is one text leaf, and at DPI 1 the same name draws without it.
+- **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
+  generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
+  for that instant); it grades nothing.
+- **While the grading runs.** Before a stack the numbers are the window's one grading run's readings, which come when it ends
+  (`WorkbenchState.LightReadings`; its end asks again). Until then the panel says "Grading in the background: N of M lights. The numbers
+  come when the grading ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
+  has not reached reads "grading…" where its outcome stands (`OutcomeCell`, hover `OutcomeHover`), never "not measured". The line goes
+  with the run; a group the stack already answered for waits on nothing and shows none of it.
+- **Blink.** Previous and Next (Left and Right, `.WithShortcut`) step through the shown order, wrapping, and show the light on the canvas
+  through `ShowFrameFile` (the capture's own file, never written). Play steps every `BlinkInterval` (700 ms) on `ITimeProvider.SleepAsync`
+  under a linked token: Stop, choosing another group or step (`EndInspect`), the app ending or `BlinkMostTime` (10 min,
+  `time.CancelAfter`) ends it. The current light is scrolled into view only while the pointer is off the list, so a list under the
+  pointer holds still.
+- **Reject and Restore** act on the selected rows (click selects one; Shift extends from the last pressed row, Ctrl adds or takes off) and
+  call `LightHandEdits` once for the selection, one write a press. The project is then read again, so the stack step shows stale on reject and fresh again on restore; the
+  buttons say why they wait (nothing selected, a run under way, nothing in the selection to change).
+- Tests: `WorkbenchInspectPanelTests` (the headless host on the fake clock at DPI 1 and 1.5; captures at 1280x800 and 2000x1100 at DPI 1
+  and 1280x800 at DPI 1.5 in Light, Dark and Night with 135 lights and long names, asserting nothing is cut without its whole text on
+  hover and that every text of the panel, the header, the warned cells, the outcome words, the dim cells, the selected rows and a hovered
+  row, meets contrast against the pixel it is drawn on: 4.5 to 1, Night 3 to 1; and the loading state: mid-run with no readings the
+  progress line and "grading…" on every row, at the run's end neither). Mockup: `Main.dc.html`, changed first.
+
+## Calibration: what the lights take, and why (#1644)
+
+`CalibrationInspector.Inspect` (verb `workbench calibration <project> [group]`) answers, per lights group the stack stacks, the four
+masters it takes (`CalibrationRole`: the dark, the flat, the flat's own offset, and the bias that stands in where no dark fits), each as a
+`CalibrationPick`: the master's set in words and its key (`MasterSlug`, as the stack's log names it), its frame count and paths, the
+reasons in words (temperature, gain, offset, exposure, filter, how far the capture date is), and its state (`CalibrationState`): built
+when the stack runs, already in the masters folder, already applied (the lights' CALSTAT), missing, or not needed.
+
+- **The choice is the stack's own, never a second matcher.** `StackCalibration` holds what `StackingPipeline` runs on: the master sets it
+  builds (`PlanMasters`: one a calibration set of two frames or more, the flat's pedestal suffix), the lights groups it stacks
+  (`PlanLightGroups`: per rounded degree unless a temperature tolerance joins them, the include and exclude filters, the pier-side split,
+  groups under four lights left out as ghosts), and per group the dark, flat and bias it takes (`ChooseFor` over `Match`: the CALSTAT read
+  guard first, then the resolver's gates and penalties as the stack adds them). The inspector reads the same routines. It is not the
+  dataset bake (`CalibrationResolver.Choose`): **the stack never scales a dark**, so a dark inside the exposure band goes on as it is and
+  the reasons say how far its dark current is off; **a bias stands in only where no dark fits**, to take the offset out before the flat
+  divides; **a flat of another filter is priced, not refused**, so a group with none of its own filter takes another's, said with its fix
+  (`CalibrationPick.NeedsAttention`).
+- **Cached** is the stack's own check (`MasterSet.IsBuiltIn`): the master's file in the masters folder declares these very frames. A
+  workbench step builds its masters in the folder it writes into, which the store does not keep, so `InspectAsync` asks with no masters
+  folder and every master reads "built when the stack runs".
+- **A missing master says what is missing and what fixes it** (shoot darks at the lights' exposure, gain and temperature; flats for the
+  lights' filter on this optical train; a bias or darks at the flat's exposure; darks or a bias when neither takes the offset out). A set of
+  one frame builds no master, so it is taken by none. Groups too small to stack, and groups the stack's group filter drops, are said once each (`CalibrationInspection.LeftOut`).
+- **Kinds are the stack's scan's**, the person's reassignments laid over, with the stack step's grouping settings
+  (`StackOperation.OptionsOf`).
+- **In the window**: the Lights panel carries a Calibration line per lights group (`WorkbenchScreen.Calibration.cs`), folded to one line
+  (`takes dark, flat; no flat offset`, in the warning colour when something is missing or not the lights' own) so the metrics table keeps
+  its room; a press shows each master with its reasons and the fix. The Darks, Flats, Bias and Flat darks panels say which lights groups
+  take their files and in which role, or that none does and why a set can go untaken (it loses to another set, does not fit, makes no set
+  of two, or is a correction the lights' CALSTAT already applied). The inspection is read off the render thread (`RequestCalibration`)
+  when a group is selected and when a file is reassigned. Mockup `Main.dc.html`, changed first.
+- Tests: `CalibrationCoverageTests` (synthetic headers in memory for the words; and the real pipeline on small FITS captures where the
+  stack's rule and the bake's differ, another filter's flat, a warm flat of the night against a cold one weeks old, a 30 s dark on 60 s
+  lights, lights at two temperatures, no dark with a bias, asserting the inspection names the masters the stack's log names, and that the
+  masters it built read as cached) and `WorkbenchCalibrationPanelTests` (the headless host at DPI 1 and 1.5; captures at 1280x800 and
+  2000x1100 at DPI 1 and 1280x800 at DPI 1.5 in Light, Dark and Night, nothing cut without its whole text on hover).
+- Calibrate as a step of its own (a calibrated light kept in the store, #2567) is not part of this.
+
 ## Choosing a workflow, and editing the steps
 
 `BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds six fixed templates, each an edit list and a fit rule, in the order the best

@@ -43,15 +43,12 @@ public sealed partial class WorkbenchScreen<TSurface>
     private readonly ListScrollController _treeScroll = new();
     private ViewerState? _viewerState;
 
-    /// <summary>Where the panel slot was placed by the last frame, in device pixels: between the tree and the canvas.</summary>
-    internal RectF32 PanelRect
-    {
-        get
-        {
-            var width = PanelWidth * DpiScale;
-            return new RectF32(CanvasRect.X - width, CanvasRect.Y, width, CanvasRect.Height);
-        }
-    }
+    /// <summary>
+    /// Where the panel slot was placed by the last frame, in device pixels: the engine's arrangement of the keyed fill under the panel
+    /// (<see cref="PanelKey"/>), read as <see cref="CanvasRect"/> is. Its width (PanelWidth, or InspectPanelWidth while the Lights group shows
+    /// Inspect) is stated once, in <c>Build</c>.
+    /// </summary>
+    internal RectF32 PanelRect { get; private set; }
 
     // The closed box of a menu: its label and the small chevron at the text's size on the control fill, one control tall. A press toggles
     // the menu, as the engine's own box does (whose caret is a filled triangle).
@@ -438,6 +435,11 @@ public sealed partial class WorkbenchScreen<TSurface>
     // through the same Lib routine) and its grade where the lights were graded. The selected file's row is marked.
     private Layout.Node FramesPanel(WorkbenchFrameGroup group, WorkbenchState state, WorkbenchActions actions)
     {
+        if (ShowsInspect(group, actions))
+        {
+            return InspectPanel(group, state, actions);
+        }
+
         var palette = GuiTheme.Palette;
         var rows = new List<Layout.Node>
         {
@@ -452,7 +454,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         // The grade is this panel's: lights are graded in the background, and the line says how far that is.
         if (group.Name == "Lights" && state.Grading is { Total: > 0 } grading && grading.Done < grading.Total)
         {
-            rows.Add(Words($"Grading in the background: {grading.Done} of {grading.Total} lights", palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));
+            rows.Add(Words(WorkbenchInspectTable.GradingProgress(grading), palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));
+        }
+
+        // Which lights groups take these calibration frames and why (Calibrate's inspection).
+        if (IsCalibrationGroup(group))
+        {
+            rows.AddRange(UsedByBlock(group, state));
         }
 
         // The columns' header: File, Kind, Grade right-aligned over its column.
@@ -476,7 +484,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             // The grade is a short word on the file's row, dim when the file was not graded, as the Import table has it.
             var graded = file.Grade is { } g && (g.Causes != GradeCause.None || g.Share > 0f);
             var gradingNow = group.Name == "Lights" && state.Grading is { Total: > 0 } run && run.Done < run.Total;
-            var gradeWord = file.Grade is { } given ? GradeWords(given) : gradingNow ? "grading…" : "not graded";
+            var gradeWord = file.Grade is { } given ? GradeWords(given) : gradingNow ? WorkbenchInspectTable.GradingWord : "not graded";
             var gradeInk = file.Grade is { Causes: GradeCause.None, Share: > 0f } ? palette.Success
                 : graded ? palette.Warn : palette.DimText;
             // The name without what every file of the group starts with; the whole path is on hover.

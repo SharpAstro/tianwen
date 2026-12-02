@@ -23,6 +23,40 @@ namespace TianWen.Lib.Imaging.Stacking
         SkippedQualityReject,
         // Left out by StackingOptions.RejectCloud: the viewer's grade called it cloud or twilight (#1981).
         SkippedCloud,
+        // Left out by hand (StackingOptions.RejectedByHand): the person's own word, not a gate's.
+        SkippedHandReject,
+    }
+
+    /// <summary>What the stack measured on one light (the registration's detection), as a manifest records it. A plain class so the
+    /// JSON never holds a nullable struct; a value the run did not read is NaN, written as a named literal.</summary>
+    public sealed record ManifestMetrics
+    {
+        public float Hfd { get; set; } = float.NaN;
+        public float Fwhm { get; set; } = float.NaN;
+        public float Ellipticity { get; set; } = float.NaN;
+        public int Stars { get; set; }
+    }
+
+    /// <summary>A light's own guiding (<see cref="GuidingStats"/>) as a manifest records it; absent when the light stated none.</summary>
+    public sealed record ManifestGuiding
+    {
+        public float RmsTotal { get; set; } = float.NaN;
+        public float Peak { get; set; } = float.NaN;
+        public int Samples { get; set; }
+    }
+
+    /// <summary>The lines the run's quality gate drew over one group (<see cref="FrameGateLimits"/>), as a manifest records them. A line
+    /// the gate did not draw is NaN.</summary>
+    public sealed record ManifestGateLimits
+    {
+        public float HfdAbove { get; set; } = float.NaN;
+        public float EllipticityAbove { get; set; } = float.NaN;
+        public float StarsBelow { get; set; } = float.NaN;
+        public float GuidingAbove { get; set; } = float.NaN;
+        public bool GuidingIsPeak { get; set; }
+        public bool FloorTriggered { get; set; }
+
+        public FrameGateLimits ToLimits() => new(HfdAbove, EllipticityAbove, StarsBelow, GuidingAbove, GuidingIsPeak);
     }
 
     /// <param name="Path">Frame path as this run saw it. For legibility in a log; NEVER identity.</param>
@@ -37,13 +71,20 @@ namespace TianWen.Lib.Imaging.Stacking
     /// off) and for a manifest written before colour alignment existed: a run reading <c>null</c> measures that frame on its own
     /// plate, as it always did. Recorded because a starless plate has no stars to measure on, so a layer built from this manifest
     /// takes the offsets of the frame it was derived from, the way it takes the star transform.</param>
+    /// <param name="Background">The star-masked sky level of the raw frame in its counts, as the cloud judge read it. Recorded only by a run
+    /// that judged cloud (<see cref="StackingOptions.RejectCloud"/>), which reads it anyway; any other run leaves it NaN rather than pay a
+    /// pass over every frame for it, so Inspect's Sky column after such a stack reads <c>-</c>.</param>
     public sealed record ManifestFrame(
         string Path,
         string DataDigest,
         FrameFate Fate,
         DateTimeOffset ExposureStartUtc,
         float[]? StarTransform,
-        float[]? ColourOffsets = null)
+        float[]? ColourOffsets = null,
+        ManifestMetrics? Metrics = null,
+        ManifestGuiding? Guiding = null,
+        string? RejectReasons = null,
+        float Background = float.NaN)
     {
         public Matrix3x2? AsMatrix() => StarTransform is { Length: 6 } t
             ? new Matrix3x2(t[0], t[1], t[2], t[3], t[4], t[5])
@@ -128,7 +169,8 @@ namespace TianWen.Lib.Imaging.Stacking
         string ReferenceDigest,
         float SnrMin,
         int MinStars,
-        ManifestFrame[] Frames)
+        ManifestFrame[] Frames,
+        ManifestGateLimits? GateLimits = null)
     {
         public const int CurrentSchemaVersion = 1;
 
@@ -241,7 +283,9 @@ namespace TianWen.Lib.Imaging.Stacking
     [JsonSourceGenerationOptions(
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        UseStringEnumConverter = true)]
+        UseStringEnumConverter = true,
+        // A metric a run did not read is NaN (a light with no stars has no HFD); the file says so by name.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals)]
     [JsonSerializable(typeof(StackManifest))]
     public sealed partial class StackManifestJsonContext : JsonSerializerContext
     {

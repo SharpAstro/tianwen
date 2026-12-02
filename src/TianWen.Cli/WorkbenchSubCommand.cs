@@ -61,7 +61,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         "Run a project's edit lists without a window: a folder holding project.json (the original files and the edits made to each) "
         + "beside the step store. A step whose result is in the store is not run again.")
     {
-        Subcommands = { BuildStatusCommand(), BuildRunCommand(), BuildOperationsCommand(), BuildChainCommand(), BuildNewCommand(), BuildDetectedCommand(), BuildReassignCommand(), BuildWorkflowsCommand(), BuildApplyCommand(), BuildProcessCommand(), BuildStepCommand() },
+        Subcommands = { BuildStatusCommand(), BuildRunCommand(), BuildOperationsCommand(), BuildChainCommand(), BuildNewCommand(), BuildDetectedCommand(), BuildReassignCommand(), BuildInspectCommand(), BuildCalibrationCommand(), BuildRejectCommand(restore: false), BuildRejectCommand(restore: true), BuildWorkflowsCommand(), BuildApplyCommand(), BuildProcessCommand(), BuildStepCommand() },
     };
 
     // The worker's verb: one step from a request file, its lines on stdout as NDJSON. Hidden, since a person has no use for it:
@@ -282,6 +282,105 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             }
 
             consoleHost.WriteScrollable($"[workbench] {done.Reassigned.Length} file(s) reassigned{(done.Reassigned.IsEmpty ? string.Empty : ": " + string.Join(", ", done.Reassigned.Select(static each => each.Format())))}");
+            return 0;
+        });
+        return cmd;
+    }
+
+    private Command BuildInspectCommand()
+    {
+        var projectArg = ProjectArgument();
+        var groupArg = new Argument<string?>("group") { Description = "Only the lights group whose name holds this; every lights group if left out.", Arity = ArgumentArity.ZeroOrOne };
+        var gradeOpt = new Option<bool>("--grade") { Description = "Grade the lights of a group the stack has not run, to read their metrics (finds the stars of each light, a second or so a frame). Without it such a light reads unmeasured." };
+        var cmd = new Command("inspect",
+            "Every light of a lights group with its metrics (HFD, FWHM, ellipticity, stars, background), the guiding of its own exposure (unknown where its cards state none), "
+            + "its grade, the lines the stack's quality gate draws and what becomes of it. Before a stack the numbers are the grading's (--grade), and a light not graded reads "
+            + "unmeasured; after one they are what the stack recorded in its manifest. A light rejected or kept by hand (workbench reject, workbench restore) is marked.")
+        {
+            Arguments = { projectArg, groupArg },
+            Options = { gradeOpt },
+        };
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var done = await LightInspector.InspectAsync(parseResult.Required(projectArg), runner, parseResult.GetValue(groupArg), parseResult.GetValue(gradeOpt), cancellationToken: ct);
+            if (done.Refusal is { } refusal)
+            {
+                consoleHost.WriteError($"[workbench] {refusal}");
+                return 1;
+            }
+
+            foreach (var inspection in done.Groups)
+            {
+                foreach (var line in inspection.Describe())
+                {
+                    consoleHost.WriteScrollable(line.StartsWith("  ", StringComparison.Ordinal) ? line : $"[workbench] {line}");
+                }
+            }
+
+            return 0;
+        });
+        return cmd;
+    }
+
+    private Command BuildCalibrationCommand()
+    {
+        var projectArg = ProjectArgument();
+        var groupArg = new Argument<string?>("group") { Description = "Only the lights group whose name holds this; every lights group if left out.", Arity = ArgumentArity.ZeroOrOne };
+        var cmd = new Command("calibration",
+            "Which calibration masters each lights group the stack stacks takes and why: the dark, the flat, the flat's own offset (a bias or dark flat) and, where no dark fits, the bias that takes the lights' offset out, "
+            + "each with the reasons in words (temperature, gain, exposure, filter, days from the lights), and what the group goes without with what fixes it. "
+            + "The stack never scales a dark, and a flat of another filter is taken where none of the lights' own fits, which is said with its fix. "
+            + "A light whose CALSTAT says a correction was already applied takes none. A stack step builds its masters again each run, so each is said to be built when the stack runs. "
+            + "The choice is the stack's own; nothing is built or written.")
+        {
+            Arguments = { projectArg, groupArg },
+        };
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var done = await CalibrationInspector.InspectAsync(parseResult.Required(projectArg), parseResult.GetValue(groupArg), ct);
+            if (done.Refusal is { } refusal || done.Inspection is null)
+            {
+                consoleHost.WriteError($"[workbench] {done.Refusal}");
+                return 1;
+            }
+
+            foreach (var line in done.Inspection.Describe())
+            {
+                consoleHost.WriteScrollable(line.StartsWith("  ", StringComparison.Ordinal) ? line : $"[workbench] {line}");
+            }
+
+            return 0;
+        });
+        return cmd;
+    }
+
+    private Command BuildRejectCommand(bool restore)
+    {
+        var projectArg = ProjectArgument();
+        var fileArg = new Argument<string>("file") { Description = "The light: its place inside the capture folder, or its path." };
+        var cmd = new Command(restore ? "restore" : "reject",
+            restore
+                ? "Put a light back: one left out by hand is taken off the reject list, and one the quality gate or the cloud judge left out goes on the keep list, which they never overrule. "
+                    + "Recorded in the stack step's settings, so its key changes and the stack runs again; the capture folder is never written."
+                : "Leave a light out of the stack by hand. Recorded in the stack step's settings (reject), so its key changes and the stack runs again, with the light left out before the quality gate draws its lines; "
+                    + "the capture folder is never written. workbench restore takes it back.")
+        {
+            Arguments = { projectArg, fileArg },
+        };
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var project = parseResult.Required(projectArg);
+            var done = restore
+                ? await LightHandEdits.RestoreAsync(project, operations, parseResult.Required(fileArg), ct)
+                : await LightHandEdits.RejectAsync(project, operations, parseResult.Required(fileArg), ct);
+            if (done.Refusal is { } refusal)
+            {
+                consoleHost.WriteError($"[workbench] {refusal}");
+                return 1;
+            }
+
+            consoleHost.WriteScrollable($"[workbench] {done.Rejected.Length} light(s) left out by hand{(done.Rejected.IsEmpty ? string.Empty : ": " + string.Join(", ", done.Rejected))}; "
+                + $"{done.Kept.Length} kept by hand{(done.Kept.IsEmpty ? string.Empty : ": " + string.Join(", ", done.Kept))}");
             return 0;
         });
         return cmd;

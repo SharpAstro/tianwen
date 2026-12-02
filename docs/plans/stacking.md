@@ -1278,3 +1278,14 @@ plus the master `StackingEndToEndManualTest` for real-dataset validation
 
 Benchmarks: `src/TianWen.UI.Benchmarks/PartialFitsReaderBenchmarks.cs`
 (synthetic int16 FITS fixture written at `[GlobalSetup]`).
+
+### P. The frame gate judges the guiding of each light's own exposure
+
+Done for #450. `FrameQualityFilter.Filter` takes each light's `ImageMeta.Guiding` (already parsed with the frame, no second
+header read) and draws a guiding line beside its HFD, ellipticity and star lines: median plus sigma times the MAD, under the
+same keep floor, with `FrameRejectReason.GuidingTooPoor` as its own flag. The line is on `GUIDEPK` when at least four lights
+state a peak, else on `GUIDERMS`, one choice per session so every light is judged on the same quantity;
+`FrameGateLimits.GuidingAbove` carries it (NaN when not drawn) and `GuidingIsPeak` says which. A light with no guiding cards is
+unknown: it takes no part in the line and is never rejected for guiding. A light whose `GUIDEN` is under
+`FrameQualityFilter.MinGuideSamples` is not judged either. The stack's reject log names the guiding value (peak or RMS, and its
+sample count) and the line. `SessionFrameAnalyzer.ApplyGate` passes the guiding too. Tests: `GuidingGateTests`.

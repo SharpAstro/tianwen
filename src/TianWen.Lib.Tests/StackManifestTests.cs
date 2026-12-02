@@ -146,6 +146,71 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>
+        /// A manifest written before the inspection fields (#1644: each frame's metrics, guiding, gate reasons and sky level, the run's gate lines)
+        /// still reads, every one of them absent, and a manifest that records them reads them back, a value not read as NaN.
+        /// </summary>
+        [Fact]
+        public async Task AManifestWrittenBeforeTheInspectionFieldsStillReadsAndOneWithThemRoundTrips()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var path = Path.Combine(Path.GetTempPath(), $"tw-manifest-{Guid.NewGuid():N}.json");
+            try
+            {
+                // What the manifest of the colour-alignment release wrote: no metrics, guiding, reasons, background or limits.
+                await File.WriteAllTextAsync(path, """
+                    {
+                      "SchemaVersion": 1, "Slug": "g", "CreatedBy": "old", "CreatedUtc": "2026-08-25T20:45:00+00:00",
+                      "ReferencePath": "C:/x/ref.fits", "ReferenceDigest": "AA", "SnrMin": 5, "MinStars": 100,
+                      "Frames": [
+                        { "Path": "C:/x/ref.fits", "DataDigest": "AA", "Fate": "Matched", "ExposureStartUtc": "2026-08-16T13:49:24+00:00", "StarTransform": [1,0,0,1,0,0] },
+                        { "Path": "C:/x/b.fits", "DataDigest": "BB", "Fate": "SkippedQualityReject", "ExposureStartUtc": "2026-08-16T13:50:24+00:00" }
+                      ]
+                    }
+                    """, ct);
+
+                var old = await StackManifest.TryReadAsync(path, ct);
+
+                old.ShouldNotBeNull();
+                old.GateLimits.ShouldBeNull();
+                old.Frames.Length.ShouldBe(2);
+                foreach (var frame in old.Frames)
+                {
+                    (frame.Metrics, frame.Guiding, frame.RejectReasons).ShouldBe((null, null, null));
+                    float.IsNaN(frame.Background).ShouldBeTrue("a sky level not recorded is unknown, never zero");
+                }
+
+                var recorded = Sample() with
+                {
+                    GateLimits = new ManifestGateLimits { HfdAbove = 2.5f, EllipticityAbove = 0.2f, StarsBelow = 40f, FloorTriggered = true },
+                    Frames =
+                    [
+                        new ManifestFrame("C:/x/a.fits", "AA", FrameFate.SkippedHandReject, DateTimeOffset.UnixEpoch, null,
+                            Metrics: new ManifestMetrics { Hfd = 2.1f, Fwhm = float.NaN, Ellipticity = 0.1f, Stars = 90 },
+                            Guiding: new ManifestGuiding { RmsTotal = 0.4f, Peak = 1.2f, Samples = 33 },
+                            RejectReasons: "HfdTooBroad, GuidingTooPoor", Background: 301f),
+                    ],
+                };
+                await recorded.WriteAsync(path, ct);
+
+                var read = await StackManifest.TryReadAsync(path, ct);
+
+                var frameRead = read.ShouldNotBeNull().Frames.ShouldHaveSingleItem();
+                frameRead.Fate.ShouldBe(FrameFate.SkippedHandReject);
+                frameRead.Metrics.ShouldNotBeNull().Hfd.ShouldBe(2.1f);
+                float.IsNaN(frameRead.Metrics.Fwhm).ShouldBeTrue();
+                frameRead.Metrics.Stars.ShouldBe(90);
+                frameRead.Guiding.ShouldNotBeNull().Peak.ShouldBe(1.2f);
+                (frameRead.RejectReasons, frameRead.Background).ShouldBe(("HfdTooBroad, GuidingTooPoor", 301f));
+                read.GateLimits.ShouldNotBeNull().ToLimits().ShouldBe(new FrameGateLimits(2.5f, 0.2f, 40f));
+                read.GateLimits.FloorTriggered.ShouldBeTrue();
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
+
         /// <summary>A frame that did not match carries no transform, and must not be silently handed
         /// an identity one: identity is a real answer (it is what the reference gets) and would stack
         /// an unregistered frame at the canvas origin.</summary>
