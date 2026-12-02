@@ -1500,7 +1500,8 @@ public partial class Image
 
     /// <summary>
     /// CPU mirror of the GLSL Luma stretch path (<c>stretchMode == 3</c>). Per-channel pedestal
-    /// subtract + WB -> weighted luma -> MTF -> scale all channels by Y'/Y. Matches the GLSL
+    /// subtract + WB -> weighted luma -> MTF -> scale all channels by Y'/Y, and where that takes a channel past 1, keep the
+    /// luminance and pull the colour toward grey until the largest channel is 1 (#2627). Matches the GLSL
     /// exactly, including the omission of background neutralization (which is only applied in
     /// the per-channel Linked/Unlinked path). Weights come from <see cref="StretchUniforms.LumaWeights"/>
     /// so Rec.709 / Rec.601 / Rec.2020 selections flow through without code changes.
@@ -1528,12 +1529,26 @@ public partial class Image
         var ag = MathF.Max(prg - shadow, 0f);
         var ab = MathF.Max(prb - shadow, 0f);
         var scale = yAbove > 1e-7f ? yPrime / yAbove : 0f;
-        var maxCh = MathF.Max(ar, MathF.Max(ag, ab));
-        if (scale > 0f && maxCh > 1e-7f) scale = MathF.Min(scale, 1f / maxCh);
+        var cr = ar * scale;
+        var cg = ag * scale;
+        var cb = ab * scale;
+        // Past the top the colour cannot be kept at this brightness. Holding the hue there (one scale capped at 1 / the largest
+        // channel) drew the pixel at Y / max, a figure of its colour alone, so a star core bluer than its rim drew darker than
+        // the rim: a donut, in grey too (#2627). The luminance is kept instead, and the colour is pulled toward the grey of that
+        // luminance until its largest channel is 1; a core past white is white.
+        var maxC = MathF.Max(cr, MathF.Max(cg, cb));
+        if (maxC > 1f)
+        {
+            var grey = MathF.Min(u.LumaWeights.R * cr + u.LumaWeights.G * cg + u.LumaWeights.B * cb, 1f);
+            var toward = maxC - grey > 1e-7f ? MathF.Max((1f - grey) / (maxC - grey), 0f) : 0f;
+            cr = grey + ((cr - grey) * toward);
+            cg = grey + ((cg - grey) * toward);
+            cb = grey + ((cb - grey) * toward);
+        }
         return (
-            Math.Clamp(ar * scale, 0f, 1f),
-            Math.Clamp(ag * scale, 0f, 1f),
-            Math.Clamp(ab * scale, 0f, 1f));
+            Math.Clamp(cr, 0f, 1f),
+            Math.Clamp(cg, 0f, 1f),
+            Math.Clamp(cb, 0f, 1f));
     }
 
     /// <summary>

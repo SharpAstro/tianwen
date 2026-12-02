@@ -760,11 +760,19 @@ void main() {
         float ag = max(prg - lumaShadow, 0.0);
         float ab = max(prb - lumaShadow, 0.0);
         float scale = yAbove > 1e-7 ? Yp / yAbove : 0.0;
-        float maxCh = max(ar, max(ag, ab));
-        if (scale > 0.0 && maxCh > 1e-7) scale = min(scale, 1.0 / maxCh);
-        float lumaR = clamp(ar * scale, 0.0, 1.0);
-        float lumaG = clamp(ag * scale, 0.0, 1.0);
-        float lumaB = clamp(ab * scale, 0.0, 1.0);
+        vec3 lumaC = vec3(ar, ag, ab) * scale;
+        // Past the top the colour cannot be kept at this brightness: the luminance is kept and the colour pulled toward the
+        // grey of that luminance until its largest channel is 1. Capping one scale at 1 / max drew a core at Y / max, a
+        // figure of its colour alone, so a core bluer than its rim drew darker than the rim (#2627).
+        float maxC = max(lumaC.r, max(lumaC.g, lumaC.b));
+        if (maxC > 1.0) {
+            float grey = min(ubo.lumaWeights.x * lumaC.r + ubo.lumaWeights.y * lumaC.g + ubo.lumaWeights.z * lumaC.b, 1.0);
+            float toward = maxC - grey > 1e-7 ? max((1.0 - grey) / (maxC - grey), 0.0) : 0.0;
+            lumaC = vec3(grey) + (lumaC - vec3(grey)) * toward;
+        }
+        float lumaR = clamp(lumaC.r, 0.0, 1.0);
+        float lumaG = clamp(lumaC.g, 0.0, 1.0);
+        float lumaB = clamp(lumaC.b, 0.0, 1.0);
 
         // Optional blend with the per-channel linked branch. ubo.shadows/midtones/rescale
         // hold the per-channel linked params in Luma mode (the producer always populates

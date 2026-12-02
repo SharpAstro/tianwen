@@ -20,7 +20,10 @@ same `StretchUniforms`:
 
 Pipeline order in both: pedestal subtract -> bg neutralization -> WB -> shadow/rescale -> MTF ->
 luma blend -> background reduce -> curves (LUT or boost) -> HDR knee -> finish -> normalize -> clamp. Per-channel for
-Linked/Unlinked, luma-Y'/Y for Luma.
+Linked/Unlinked, luma-Y'/Y for Luma. Where Y'/Y would take a channel past 1, Luma keeps the pixel's luminance and pulls its
+colour toward the grey of it until the largest channel is 1 (#2627): holding the hue there instead (one scale capped at 1 over
+the largest channel) drew a pixel at Y over its largest channel, a figure of its colour alone, so a star core bluer than its
+rim drew darker than the rim.
 
 **The finish is the Affinity masked contrast boost and saturation, as ONE stage of the stretch**
 (`StretchUniforms.FinishContrast` 0 to 1, `FinishSaturation` 1 = off; `Image.ApplyFinish` and the shader's
