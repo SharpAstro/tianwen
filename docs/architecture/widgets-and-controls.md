@@ -408,6 +408,16 @@ no code in tianwen. These are the rules for using them, and the places that do.
   none. `tianwen-fits`, `tianwen-edit` and the web host paint none of the busy buttons (their info panels never set a
   goto or solve state), so none of them sets the clock; a host that starts to paint one wires it the same way.
 
+Every text button is `Layout.Builder.Button`, never a `Builder.Text` leaf made clickable with a `HitResult.ButtonHit` (#2611). Its
+kind says what it does: `Accent` for a page's one primary action, `Destructive` for one that destroys, `Standard` or `Subtle` for
+the rest (a toolbar or a time step is `Subtle`). A button that cannot be pressed now takes `disabledReason`, never a dimmed leaf, and
+its width comes from its label (`.WAuto()`), never `WFixed` or a hand-scaled font. A row that holds a button is at least a button tall
+(`MathF.Max(its height, GuiTheme.Metrics.ButtonHeight)` or `HAuto`), so nothing is cropped at DPI 1 or 1.5.
+`EveryTextButtonIsABuilderButtonTests` guards it: it fails on a hand-made text button outside its `NotAButton` list, whose every entry
+says why it is not a button (a list row, a cycle or step cell, a glyph mark). A strip is a design-unit tree arranged at the tab's scale
+(the Sky Map's info strip and the orrery's, whose width fitting is measured through the engine at that scale), so its buttons are the
+theme's at any DPI. The list only shrinks.
+
 ## The pointer's appearance is a property of a region, never a host predicate
 
 `CursorKind` + `ClickableRegion.Cursor` + `RegisterCursor` / `HitTestCursor` (DIR.Lib 7.22), mapped

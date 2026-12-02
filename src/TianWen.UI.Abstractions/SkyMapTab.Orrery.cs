@@ -1072,10 +1072,12 @@ namespace TianWen.UI.Abstractions
         private void DrawOrreryStrip(RectF32 rect, DateTimeOffset viewingTime, TimeSpan siteTimeZone, bool isTimeShifted)
         {
             var dpiScale = DpiScale;
-            var fontSize = BaseFontSize * dpiScale * 0.85f;
-            var stripH = 24f * dpiScale;
+            var devFontSize = BaseFontSize * dpiScale * 0.85f;
+            // The strip is a design-unit tree arranged and painted at the tab's scale, so the theme's buttons are the theme's height.
+            var fontSize = BaseFontSize * 0.85f;
+            var stripH = MathF.Max(24f, GuiTheme.Metrics.ButtonHeight);
             var orrery = State.Orrery;
-            var padX = 6f * dpiScale;
+            var padX = 6f;
             var palette = GuiTheme.Palette;
             var fill = palette.PanelBg;
             var ink = palette.BodyText;
@@ -1088,12 +1090,8 @@ namespace TianWen.UI.Abstractions
             }
 
             Layout.Node Button(string label, string action, Action onClick, string tooltip)
-                => Layout.Builder.Text(label, fontSize, ink, TextAlign.Center, TextAlign.Center)
-                    .PadX(padX)
-                    .HStar()
-                    .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                    .Clickable(new HitResult.ButtonHit(action), _ => onClick())
-                    .WithTooltip(tooltip);
+                => Layout.Builder.Button(label, Layout.ButtonKind.Subtle, onClick, GuiTheme.Theme, hit: new HitResult.ButtonHit(action))
+                    .WAuto().WithTooltip(tooltip);
 
             // The labels give way to the buttons, never the other way round: each is a content-capped Star, read in full while the
             // strip has room (the hint takes the slack) and trimming its end toward this floor once the buttons have taken the row,
@@ -1147,12 +1145,12 @@ namespace TianWen.UI.Abstractions
                 // time at 1.5x in the app's face.
                 var button = (compact
                         ? Layout.Builder.HStack(text)
-                        : Layout.Builder.HStack(text, FormRowLayout.StepMark("▲", fontSize, ink)).WithGap(4f * dpiScale))
+                        : Layout.Builder.HStack(text, FormRowLayout.StepMark("▲", fontSize, ink)).WithGap(4f))
                     .CrossCenter()
                     .PadX(compact ? padX / 2 : padX);
                 return (compact ? button : button.WStarUpToContent(min: labelMin)).HStar()
                     .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                    .Clickable(new HitResult.ButtonHit(OrrerySpeedAction), _ => OpenSpeedMenu(_speedButtonRect, fontSize))
+                    .Clickable(new HitResult.ButtonHit(OrrerySpeedAction), _ => OpenSpeedMenu(_speedButtonRect, devFontSize))
                     .WithTooltip($"How fast Play runs: a second is {speedName} on the atlas's clock");
             }
 
@@ -1170,55 +1168,99 @@ namespace TianWen.UI.Abstractions
                         widthSample: WidestOf(fontSize, CometFilterLabel) + "0").WStarUpToContent();
                 var button = (compact
                         ? Layout.Builder.HStack(text)
-                        : Layout.Builder.HStack(text, FormRowLayout.StepMark("▲", fontSize, ink)).WithGap(4f * dpiScale))
+                        : Layout.Builder.HStack(text, FormRowLayout.StepMark("▲", fontSize, ink)).WithGap(4f))
                     .CrossCenter()
                     .PadX(compact ? padX / 2 : padX);
                 return (compact ? button : button.WStarUpToContent(min: labelMin)).HStar()
                     .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                    .Clickable(new HitResult.ButtonHit(OrreryCometFilterAction), _ => OpenCometFilterMenu(_cometFilterButtonRect, fontSize))
+                    .Clickable(new HitResult.ButtonHit(OrreryCometFilterAction), _ => OpenCometFilterMenu(_cometFilterButtonRect, devFontSize))
                     .WithTooltip(CometFilterTooltip(filter));
             }
 
             // ONE tree over the whole rect: the strip is the bottom row of it, its fill and its content one arranged box.
-            Layout.Node Strip(bool compactSpeed, bool compactFilter) => Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), Layout.Builder.HStack(
+            Layout.Node Strip(bool compactSpeed, bool compactFilter, int steps) => Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), Layout.Builder.HStack(
                 [
                     Button("Sky", "OrreryClose", CloseOrrery, "Back to the sky"),
                     scaleToggle,
                     .. centreToggle is { } centre ? (ReadOnlySpan<Layout.Node>)[centre] : [],
                     // The wider label sized once, so Play and Pause do not move what follows.
-                    Layout.Builder.Text(orrery.Playing ? "Pause" : "Play", fontSize, ink, TextAlign.Center, TextAlign.Center, widthSample: "Pause")
-                        .PadX(padX).HStar()
-                        .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                        .Clickable(new HitResult.ButtonHit("OrreryPlay"), _ => ToggleOrreryPlay())
-                        .WithTooltip($"Run time at {speedName} a second"),
+                    Button(orrery.Playing ? "Pause" : "Play", "OrreryPlay", ToggleOrreryPlay, $"Run time at {speedName} a second"),
                     SpeedButton(compactSpeed),
                     FilterButton(compactFilter),
                     Layout.Builder.Text("Drag to orbit, wheel to zoom", fontSize, ink, TextAlign.Near, TextAlign.Center).PadX(padX).WStar().HStar(),
                     // Direct children of the strip, so the time (a content-capped Star) gives way here as the labels do.
-                    .. BuildTimeControls(timeText, isTimeShifted ? palette.Accent : ink, fontSize, dpiScale, fill, ink).AsSpan(),
+                    .. BuildTimeControls(timeText, isTimeShifted ? palette.Accent : ink, fontSize, fill, ink, stepsPerSide: steps).AsSpan(),
                 ])
                 // The time controls' own gap on the sky strip (TimeControlsGroup). At 4 the thirteen gaps took 78 px of a 900 px
                 // strip at 1.5x, and in the app's own face (DejaVu Sans) the time kept 23 px past its date and time.
-                .WithGap(TimeControlGapUnits * dpiScale)
-                .PadX(8f * dpiScale)
+                .WithGap(TimeControlGapUnits)
+                .PadX(8f)
                 .Bg(fill)
-                .RowH(stripH));
+                .CrossCenter().RowH(stripH));
 
             // Arranged with the long forms first; the engine's answer decides the forms, and only the winner is painted: the filter
             // gives way to its compact form first, then the speed with it. The strip is short when ANY of its labels is left short of
             // its width, not only the two with a compact form: at 1x in DejaVu Sans Mono (Linux's face) the filter and the speed read
             // whole while "Distances: auto" took the squeeze, 100 px of its 102. Device pixels, like the sky's strip.
-            var arranged = ArrangeLayout(Strip(compactSpeed: false, compactFilter: false), rect, scale: DesignScale.One);
-            if (!ReadsWhole(arranged, filterLabel) || !ReadsWhole(arranged, speedLabel) || !ReadsWhole(arranged, scaleLabel)
-                || (centreLabel is not null && !ReadsWhole(arranged, centreLabel)))
+            // The theme's buttons are a button wide as well as tall, so a narrow strip gives up the time's steps as the sky's does
+            // (all three either side, the hour alone, none) before it gives up a label: the first count whose row keeps the time's
+            // date and time and two ems besides, and every button inside the view, is the one drawn.
+            var dateTime = timeText[..Math.Min(16, timeText.Length)];
+            var timeFloor = StripContentWidth(Layout.Builder.Text(dateTime, fontSize, trim: TextTrim.None)) + (2f * devFontSize);
+            bool Fits(ImmutableArray<Layout.ArrangedNode<float>> row)
             {
-                arranged = ArrangeLayout(Strip(compactSpeed: false, compactFilter: true), rect, scale: DesignScale.One);
-                if (!ReadsWhole(arranged, speedLabel))
+                var right = 0f;
+                var timeWidth = float.MaxValue;
+                foreach (var node in row)
                 {
-                    arranged = ArrangeLayout(Strip(compactSpeed: true, compactFilter: true), rect, scale: DesignScale.One);
+                    if (node.Node.Hit is HitResult.ButtonHit)
+                    {
+                        right = MathF.Max(right, node.Bounds.X + node.Bounds.Width);
+                    }
+                    if (node.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value == timeText)
+                    {
+                        timeWidth = node.Bounds.Width;
+                    }
+                }
+                return right <= rect.X + rect.Width + 0.5f && timeWidth >= timeFloor - 0.5f;
+            }
+
+            ImmutableArray<Layout.ArrangedNode<float>> arranged = [];
+            // The long forms keep their words while time steps can be shed; only then do the labels go compact.
+            // Cost: at most a dozen arrangements of one short strip per frame, and only at widths too narrow for the first; the
+            // first fits at any ordinary window width. Bounded and cheap here, but not a pattern for a hotter path, where the
+            // chosen form would be kept per width instead.
+            var done = false;
+            foreach (var longForms in (ReadOnlySpan<bool>)[true, false])
+            {
+                foreach (var steps in (ReadOnlySpan<int>)[3, 1, 0])
+                {
+                    arranged = ArrangeLayout(Strip(compactSpeed: false, compactFilter: false, steps), rect);
+                    if (!longForms || !ReadsWhole(arranged, filterLabel) || !ReadsWhole(arranged, speedLabel) || !ReadsWhole(arranged, scaleLabel)
+                        || (centreLabel is not null && !ReadsWhole(arranged, centreLabel)))
+                    {
+                        if (longForms)
+                        {
+                            continue;
+                        }
+                        arranged = ArrangeLayout(Strip(compactSpeed: false, compactFilter: true, steps), rect);
+                        if (!ReadsWhole(arranged, speedLabel))
+                        {
+                            arranged = ArrangeLayout(Strip(compactSpeed: true, compactFilter: true, steps), rect);
+                        }
+                    }
+                    if (Fits(arranged))
+                    {
+                        done = true;
+                        break;
+                    }
+                }
+                if (done)
+                {
+                    break;
                 }
             }
-            PaintLayout(arranged, scale: DesignScale.One);
+            PaintLayout(arranged);
             RememberTimeButton(arranged);
         }
 
@@ -1348,7 +1390,7 @@ namespace TianWen.UI.Abstractions
             var width = anchor.Width;
             foreach (var item in items)
             {
-                var row = StripContentWidth(Layout.Builder.Text(item.Label, fontSize).PadX(fontSize * 0.5f));
+                var row = StripContentWidth(Layout.Builder.Text(item.Label, fontSize / DpiScale).PadX(fontSize / DpiScale * 0.5f));
                 width = MathF.Max(width, row + ListScrollController.ScrollBarBaseWidthPx);
             }
             return width;
@@ -1390,6 +1432,11 @@ namespace TianWen.UI.Abstractions
         /// content-capped Star): the tab's own measure context, so a test reads a label's content without building one, and the
         /// strip decides the speed button's form by it (<see cref="ReadsWhole"/>).</summary>
         internal float StripContentWidth(Layout.Node node)
+            => Layout.Engine.Measure(node, new Layout.Size<float>(float.MaxValue, float.MaxValue), MeasureContext()).Width;
+
+        /// <summary>How wide a node of a DEVICE-PIXEL tree (a drop-up's rows, which the dropdown builds at the scale it was opened at)
+        /// measures: <see cref="StripContentWidth"/> reads design units.</summary>
+        internal float DeviceContentWidth(Layout.Node node)
             => Layout.Engine.Measure(node, new Layout.Size<float>(float.MaxValue, float.MaxValue), MeasureContext(scale: DesignScale.One)).Width;
 
         /// <summary>The text a strip leaf shows in its arranged width: what the painter's own fit (its <see cref="TextTrim"/>) makes of
@@ -1400,7 +1447,7 @@ namespace TianWen.UI.Abstractions
             {
                 return "";
             }
-            var ctx = MeasureContext(scale: DesignScale.One);
+            var ctx = MeasureContext();
             return TextFit.ForWidth(Renderer, text.Value, ctx.FontPath, ctx.Fallback, text.FontSize * ctx.FontScale, arranged.Bounds.Width, text.Trim).Text;
         }
 

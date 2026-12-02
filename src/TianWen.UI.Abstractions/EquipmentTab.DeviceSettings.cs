@@ -217,14 +217,10 @@ namespace TianWen.UI.Abstractions
             // Save / Cancel buttons (only when dirty), right-aligned.
             if (State.DeviceSettingsDirty)
             {
-                Layout.Node ActionBtn(string label, RGBAColor32 bg, RGBAColor32 textColor, string action, Action<InputModifier> onClick) =>
-                    Layout.Builder.Text(label, BaseFontSize * 0.85f, textColor, TextAlign.Center, TextAlign.Center)
-                        .WFixed(60f).HStar().Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(new HitResult.ButtonHit(action), onClick);
-
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Spacer().Stretch(),
-                        ActionBtn("Save", CreateButton, BodyText, $"SaveSettings_{deviceKey}",
-                            _ =>
+                        TextButton("Save", Layout.ButtonKind.Accent, $"SaveSettings_{deviceKey}",
+                            () =>
                             {
                                 if (appState.ActiveProfile is { Data: { } data } && State.EditingDeviceUri is { } newUri)
                                 {
@@ -234,10 +230,10 @@ namespace TianWen.UI.Abstractions
                                 }
                             }),
                         Layout.Builder.Spacer().WFixed(BasePadding).HStar(),
-                        ActionBtn("Cancel", EditButtonBg, DimText, $"CancelSettings_{deviceKey}",
-                            _ => State.BeginEditingDeviceSettings(savedDeviceUri)),
+                        TextButton("Cancel", Layout.ButtonKind.Subtle, $"CancelSettings_{deviceKey}",
+                            () => State.BeginEditingDeviceSettings(savedDeviceUri)),
                         Layout.Builder.Spacer().WFixed(BasePadding).HStar())
-                    .RowH(rowH));
+                    .RowH(MathF.Max(rowH, BaseButtonHeight)).CrossCenter());
             }
 
             return Layout.Builder.VStack([.. rows]).WStar();

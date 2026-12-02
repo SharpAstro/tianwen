@@ -121,7 +121,7 @@ namespace TianWen.UI.Abstractions
 
         // One header row's height, design units. The controls on it fill what its vertical padding leaves, so they share one
         // height and one middle; a header that wraps (narrow) is two of these.
-        private static float HeaderRowHeight => GuiTheme.Metrics.HeaderHeight;
+        private static float HeaderRowHeight => MathF.Max(GuiTheme.Metrics.HeaderHeight, GuiTheme.Metrics.ButtonHeight + 6f);
 
         // Room a segment of the alert choice keeps around its word, design units.
         private const float AlertSegmentSlack = 8f;
@@ -265,15 +265,11 @@ namespace TianWen.UI.Abstractions
             Layout.Node? clear = null;
             if (feed.IsLocal && !feed.Entries.IsEmpty)
             {
-                clear = Layout.Builder.Text("Clear", BaseFontSize * 0.95f, BodyText, TextAlign.Center, TextAlign.Center)
-                    .PadX(12f).HStar()
-                    .Bg(HeaderControlFill).BgHover(GuiTheme.Hover(HeaderControlFill))
-                    .Border(HeaderControlEdge, GuiTheme.Metrics.ControlEdgeWidth, GuiTheme.Metrics.ControlRadius)
-                    .Clickable(new HitResult.ButtonHit("NotificationsClear"), _ =>
+                clear = Layout.Builder.Button("Clear", Layout.ButtonKind.Standard, () =>
                     {
                         appState.ClearNotifications();
                         appState.NeedsRedraw = true;
-                    });
+                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("NotificationsClear")).WAuto();
             }
 
             var oneRow = new List<Layout.Node> { Heading(), Layout.Builder.Spacer().WStar() };

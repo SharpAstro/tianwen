@@ -27,6 +27,10 @@ namespace TianWen.UI.Abstractions
         private static readonly float BasePadding      = GuiTheme.Metrics.Padding;
         private static readonly float BaseHeaderHeight = GuiTheme.Metrics.HeaderHeight;
         private static readonly float BaseButtonHeight = GuiTheme.Metrics.ButtonHeight;
+
+        /// <summary>One text button of the tab: the engine's button (the theme's height, font and padding), as wide as its label, keeping the hit it is found by.</summary>
+        private static Layout.Node TextButton(string label, Layout.ButtonKind kind, string hit, Action press)
+            => Layout.Builder.Button(label, kind, press, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit)).WAuto();
         private const float BaseBadgeWidth        = 68f;
         /// <summary>The device row width, design units, below which a row draws no type badge (DSN-1 v4's row, a narrow list).</summary>
         private const float BadgeRowFloor         = 330f;
@@ -372,9 +376,7 @@ namespace TianWen.UI.Abstractions
                     Layout.Builder.Spacer().RowH(BasePadding),
                     Layout.Builder.HStack(
                             Layout.Builder.Spacer().WStar(),
-                            Layout.Builder.Text("Create Profile", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                                .WFixed(buttonW).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                                .Clickable(new HitResult.ButtonHit("CreateProfile"), _ => PostSignal(new CreateProfileSignal())),
+                            TextButton("Create Profile", Layout.ButtonKind.Accent, "CreateProfile", () => PostSignal(new CreateProfileSignal())),
                             Layout.Builder.Spacer().WStar())
                         .RowH(BaseButtonHeight),
                     .. pickerRows,
@@ -407,9 +409,7 @@ namespace TianWen.UI.Abstractions
                         .RowH(BaseItemHeight * 1.4f),
                     Layout.Builder.Spacer().RowH(BasePadding),
                     Layout.Builder.HStack(
-                            Layout.Builder.Text("Create", BaseFontSize, BodyText, TextAlign.Center, TextAlign.Center)
-                                .WFixed(120f).HStar().Bg(CreateButton).BgHover(GuiTheme.Hover(CreateButton))
-                                .Clickable(new HitResult.ButtonHit("CreateProfile"), _ =>
+                            TextButton("Create", Layout.ButtonKind.Accent, "CreateProfile", () =>
                                 {
                                     if (State.ProfileNameInput.Text.Length > 0)
                                         State.ProfileNameInput.OnCommit?.Invoke(State.ProfileNameInput.Text);

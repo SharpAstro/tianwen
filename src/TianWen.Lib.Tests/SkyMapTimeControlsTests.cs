@@ -24,7 +24,7 @@ public class SkyMapTimeControlsTests
         RenderedAsync(RgbaImageRenderer renderer, float dpiScale = 1f)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
-        var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), DpiScale = dpiScale };
+        var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text, DpiScale = dpiScale };
         var planner = new PlannerState
         {
             ObjectDb = db,
@@ -53,27 +53,33 @@ public class SkyMapTimeControlsTests
     /// <summary>
     /// A step leaves every step button where it was: Now, which appears once the view is off live, comes in on the group's LEFT,
     /// and the time is sized for a scrubbed date with its offset, so neither the new button nor the longer text moves a button
-    /// the next press is aimed at (reported by the owner: Now on the right moved them all).
+    /// the next press is aimed at (reported by the owner: Now on the right moved them all). Nor does Now take a step away: the
+    /// strip chooses its steps with Now's room kept, so a 1000 px strip at 1.5x, which holds every step but not Now as well,
+    /// shows the hour steps live and scrubbed alike (it showed all six live and lost the outer four at the press, #2611).
+    /// Measured in the app's face, so Windows sees what Linux CI sees.
     /// </summary>
     [Theory]
-    [InlineData(1f)]
-    [InlineData(1.5f)]
-    public async Task AStepLeavesEveryStepButtonWhereItWas(float dpiScale)
+    [InlineData(1f, 3)]
+    [InlineData(1.5f, 1)]
+    public async Task AStepLeavesEveryStepButtonWhereItWas(float dpiScale, int stepsPerSide)
     {
         using var renderer = new RgbaImageRenderer(1000, 600);
         var (tab, planner, clock, content) = await RenderedAsync(renderer, dpiScale);
         string[] steps = ["SkyTimeStep:-1d", "SkyTimeStep:-1h", "SkyTimeStep:-10m", "SkyTimeStep:+10m", "SkyTimeStep:+1h", "SkyTimeStep:+1d"];
-        var before = steps.Select(s => Button(tab, s).X).ToArray();
+        var shown = steps.Where(s => HasButton(tab, s)).ToArray();
+        shown.Length.ShouldBe(2 * stepsPerSide, $"steps shown live: {string.Join(", ", shown)}");
+        var before = shown.Select(s => Button(tab, s).X).ToArray();
 
-        Press(Button(tab, "SkyTimeStep:+1d"));
-        Press(Button(tab, "SkyTimeStep:+1d"));
+        Press(Button(tab, shown[^1]));
+        Press(Button(tab, shown[^1]));
         tab.Render(planner, content, clock);
         HasButton(tab, "SkyTimeNow").ShouldBeTrue();
-        var after = steps.Select(s => Button(tab, s).X).ToArray();
+        steps.Where(s => HasButton(tab, s)).ShouldBe(shown, "the steps shown changed at the press");
+        var after = shown.Select(s => Button(tab, s).X).ToArray();
 
-        for (var i = 0; i < steps.Length; i++)
+        for (var i = 0; i < shown.Length; i++)
         {
-            after[i].ShouldBe(before[i], 0.5f, $"{steps[i]} moved");
+            after[i].ShouldBe(before[i], 0.5f, $"{shown[i]} moved");
         }
         Button(tab, "SkyTimeNow").X.ShouldBeLessThan(after[0], "Now is not left of the steps");
     }
@@ -89,7 +95,7 @@ public class SkyMapTimeControlsTests
     public void TheTimesWidthSampleHoldsEveryOffsetWithinAYear(float fontSize)
     {
         using var renderer = new RgbaImageRenderer(1000, 600);
-        var context = new PixelMeasureContext<RgbaImage>(renderer, FontResolver.ResolveSystemFont());
+        var context = new PixelMeasureContext<RgbaImage>(renderer, AppFace.Text);
         float Width(string text) => Layout.Engine.Measure(Layout.Builder.Text(text, fontSize, trim: TextTrim.None),
             new Layout.Size<float>(float.MaxValue, float.MaxValue), context).Width;
 
@@ -120,7 +126,7 @@ public class SkyMapTimeControlsTests
     {
         using var renderer = new RgbaImageRenderer(1000, 600);
         var (tab, _, _, content) = await RenderedAsync(renderer);
-        const float StripH = 24f; // DPI 1
+        var StripH = MathF.Max(24f, GuiTheme.Metrics.ButtonHeight); // DPI 1: a strip is a button tall
         var stripTop = content.Y + content.Height - StripH;
 
         var button = Button(tab, action);

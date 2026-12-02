@@ -396,18 +396,16 @@ namespace TianWen.UI.Abstractions
             if (plannerState.Proposals.Length > 0)
             {
                 var isTonight = !plannerState.PlanningDate.HasValue;
-                var btnNode = State.IsSessionRunning
-                    ? Layout.Builder.Text("Session running\u2026", BaseFontSize, DisabledBtnText, TextAlign.Center, TextAlign.Center).Bg(DisabledBtnBg)
-                    : isTonight
-                        ? Layout.Builder.Text("\u25B6 Start Session", BaseFontSize, StartBtnText, TextAlign.Center, TextAlign.Center)
-                            .Bg(StartBtnBg).BgHover(GuiTheme.Hover(StartBtnBg))
-                            .Clickable(new HitResult.ButtonHit("StartSession"), _ => PostSignal(new StartSessionSignal()))
-                        : Layout.Builder.Text("Start (tonight only)", BaseFontSize, DisabledBtnText, TextAlign.Center, TextAlign.Center).Bg(DisabledBtnBg);
+                var btnNode = Layout.Builder.Button(
+                    State.IsSessionRunning ? "Session running…" : isTonight ? "▶ Start Session" : "Start (tonight only)",
+                    Layout.ButtonKind.Accent, () => PostSignal(new StartSessionSignal()), GuiTheme.Theme,
+                    disabledReason: State.IsSessionRunning ? "A session is already running" : isTonight ? null : "A session can only start for tonight",
+                    hit: new HitResult.ButtonHit("StartSession"));
 
                 // A plain star above the button takes what the list leaves, so the button rests at the foot of a
                 // tall panel as it did when it was docked there.
                 bands.Add(Layout.Builder.Spacer().HStar());
-                bands.Add(Layout.Builder.VStack(btnNode.RowH(BaseStartButtonHeight)).Pad(BasePadding).WStar());
+                bands.Add(Layout.Builder.VStack(btnNode.RowH(MathF.Max(BaseStartButtonHeight, GuiTheme.Metrics.ButtonHeight))).Pad(BasePadding).WStar());
             }
 
             return Layout.Builder.VStack([.. bands]).Bg(PanelBg);

@@ -87,6 +87,9 @@ namespace TianWen.Lib.Tests
             return tab;
         }
 
+        /// <summary>The loop bar holds buttons, so it is at least a button and its padding tall.</summary>
+        private static readonly float LoopHeaderHeight = MathF.Max(32f, GuiTheme.Metrics.ButtonHeight + GuiTheme.Metrics.Padding * 2f);
+
         [Fact]
         public void Guiding_ArrangesTheShippedFrame()
         {
@@ -243,7 +246,10 @@ namespace TianWen.Lib.Tests
             // With the loop running there is nothing to press: the node refuses darks while the camera loops.
             loop.View.Began(0, null);
             Draw();
-            Regions("GuideDarks").ShouldBeEmpty();
+            var greyed = Regions("GuideDarks").ShouldHaveSingleItem();
+            UiRouting.RoutePress(tab, greyed.X + (greyed.Width / 2f), greyed.Y + (greyed.Height / 2f));
+            bus.ProcessPending();
+            starts.Count.ShouldBe(1, "a greyed Darks sends nothing");
         }
 
         private static GuiderTab<RgbaImage> LoopTab(RgbaImageRenderer renderer, SignalBus bus, float dpiScale = 1f)
@@ -413,8 +419,9 @@ namespace TianWen.Lib.Tests
 
             // Not looping: nothing to calibrate on.
             Draw();
-            Has("GuideCalibrate").ShouldBeFalse();
-            Has("GuideStart").ShouldBeFalse();
+            Click("GuideCalibrate");
+            Click("GuideStart");
+            starts.ShouldBeEmpty("greyed, they send nothing");
 
             // Looping, with no star chosen: both are offered and leave the star to the guider.
             loop.View.Began(0, null);
@@ -436,8 +443,10 @@ namespace TianWen.Lib.Tests
             // A run going on: both are dimmed, and the first button, Stop, ends the run and not the loop.
             loop.Run.Publish(RunState(running: true, GuidingPhase.Calibrating));
             Draw();
-            Has("GuideCalibrate").ShouldBeFalse();
-            Has("GuideStart").ShouldBeFalse();
+            var before = starts.Count;
+            Click("GuideCalibrate");
+            Click("GuideStart");
+            starts.Count.ShouldBe(before, "greyed, they send nothing");
             Click("GuideLoopToggle");
             (runStops, loopStops).ShouldBe((1, 0));
 
@@ -482,7 +491,7 @@ namespace TianWen.Lib.Tests
             tab.State.LastGuideStats.ShouldNotBeNull().TotalRMS.ShouldBe(0.82, 1e-9);
             tab.State.CalibrationOverlay.ShouldNotBeNull().RaSteps.Length.ShouldBe(1);
             tab.GraphRect.Width.ShouldBe(width, 0.5f);
-            tab.GraphRect.Height.ShouldBe(MathF.Max((800f - 32f) * 0.2f, 80f) * dpiScale, 1f);
+            tab.GraphRect.Height.ShouldBe(MathF.Max((800f - LoopHeaderHeight) * 0.2f, 80f) * dpiScale, 1f);
             (tab.GraphRect.Y + tab.GraphRect.Height).ShouldBe(height, 1f);
             GuiderActions.GuidingStatus(loop.Run.View).ShouldBe("Guiding  0.82\" RMS");
 

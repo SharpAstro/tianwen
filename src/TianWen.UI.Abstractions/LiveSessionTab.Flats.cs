@@ -85,13 +85,7 @@ namespace TianWen.UI.Abstractions
                     .WFixed(24f).HStar().Bg(GuiTheme.NeutralButtonBg).BgHover(GuiTheme.Hover(GuiTheme.NeutralButtonBg))
                     .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); });
 
-            Layout.Node Button(string label, string action, float rowScale, RGBAColor32 bg, RGBAColor32 fg, Action<InputModifier> onClick, bool enabled = true)
-            {
-                var node = Layout.Builder.Text(label, BaseFontSize * (rowScale > 1.4f ? 1f : 0.85f), fg, TextAlign.Center, TextAlign.Center)
-                    .RowH(BaseRowHeight * rowScale).Bg(bg)
-                    .Clickable(new HitResult.ButtonHit(action), onClick);
-                return enabled ? node.BgHover(GuiTheme.Hover(bg)) : node;
-            }
+            var buttonRowH = MathF.Max(BaseRowHeight * 1.2f, GuiTheme.Metrics.ButtonHeight);
 
             var content = Layout.Builder.VStack(
                 Layout.Builder.Text("Flat Capture", BaseFontSize, HeaderText).RowH(BaseRowHeight),
@@ -118,18 +112,15 @@ namespace TianWen.UI.Abstractions
                 Layout.Builder.Text(hint, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Near).RowH(BaseRowHeight * 3f));
 
             var buttons = Layout.Builder.VStack(
-                Button("Cancel", "FlatsSetupBack", 1.2f, GuiTheme.NeutralButtonBg, DimText,
-                    _ => { state.Mode = LiveSessionMode.Preview; state.FlatStatusMessage = ""; state.NeedsRedraw = true; }),
-                Button("Start", "FlatsSetupStart", 1.6f,
-                    canStart ? GuiTheme.GoButtonBg : GuiTheme.NeutralButtonBg,
-                    canStart ? GuiTheme.GoButtonInk : DimText,
-                    _ =>
-                    {
-                        if (!canStart) { state.FlatStatusMessage = reason; state.NeedsRedraw = true; return; }
-                        PostSignal(new StartFlatsSignal(state.FlatSetupSource, state.FlatSetupPerFilter));
-                    }, enabled: canStart)).WithGap(BasePadding);
+                Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard,
+                    () => { state.Mode = LiveSessionMode.Preview; state.FlatStatusMessage = ""; state.NeedsRedraw = true; },
+                    GuiTheme.Theme, hit: new HitResult.ButtonHit("FlatsSetupBack")).WStar().RowH(buttonRowH),
+                Layout.Builder.Button("Start", Layout.ButtonKind.Accent,
+                    () => PostSignal(new StartFlatsSignal(state.FlatSetupSource, state.FlatSetupPerFilter)),
+                    GuiTheme.Theme, disabledReason: canStart ? null : reason,
+                    hit: new HitResult.ButtonHit("FlatsSetupStart")).WStar().RowH(buttonRowH)).WithGap(BasePadding);
 
-            var bottomH = BaseRowHeight * 1.2f + BasePadding + BaseRowHeight * 1.6f;
+            var bottomH = buttonRowH * 2f + BasePadding;
             var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
             RenderLayout(tree, rect);
         }
@@ -178,21 +169,17 @@ namespace TianWen.UI.Abstractions
             }
 
             // Cancel (bottom). A terminal phase disables it (nothing left to cancel).
-            var buttonY = rect.Y + rect.Height - rowH * 1.6f - pad * 2;
+            // The button's own height (the theme's, at the tab's scale): a rect taller than that stretches it.
+            var buttonH = GuiTheme.Metrics.ButtonHeight * DpiScale;
+            var buttonY = rect.Y + rect.Height - buttonH - pad * 2;
             var terminal = state.Phase is SessionPhase.Complete or SessionPhase.Aborted or SessionPhase.Failed;
             var cancelInFlight = state.FlatCancelRequested;
             var canCancel = !terminal && !cancelInFlight;
-            var cancellingBg = GuiTheme.Palette.Warn;
-            var (cancelLabel, cancelBg, cancelFg) = cancelInFlight
-                ? ("Cancelling…", cancellingBg, BrightText)
-                : canCancel
-                    ? ("Cancel", AbortBg, AbortText)
-                    : ("Cancel", GuiTheme.NeutralButtonBg, DimText);
-            var cancelNode = Layout.Builder.Text(cancelLabel, fontSize * 0.9f, cancelFg, TextAlign.Center, TextAlign.Center)
-                .Stretch().Bg(cancelBg)
-                .Clickable(new HitResult.ButtonHit("FlatsCancel"), _ => { if (canCancel) PostSignal(new CancelFlatsSignal()); });
-            if (canCancel) cancelNode = cancelNode.BgHover(GuiTheme.Hover(cancelBg));
-            RenderLayout(cancelNode, new RectF32(x0, buttonY, w, rowH * 1.6f), scale: DesignScale.One);
+            var cancelNode = Layout.Builder.Button(cancelInFlight ? "Cancelling…" : "Cancel", Layout.ButtonKind.Destructive,
+                () => PostSignal(new CancelFlatsSignal()), GuiTheme.Theme,
+                disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "Nothing left to cancel",
+                hit: new HitResult.ButtonHit("FlatsCancel")).WStar();
+            RenderLayout(cancelNode, new RectF32(x0, buttonY, w, buttonH));
         }
     }
 }

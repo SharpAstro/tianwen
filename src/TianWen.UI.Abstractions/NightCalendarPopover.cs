@@ -193,13 +193,11 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         var title = Layout.Builder.Text(month.ToString("MMMM yyyy", CultureInfo.CurrentCulture), FontSize,
                 palette.BodyText, TextAlign.Center, TextAlign.Center, widthSample: "September 0000")
             .WAuto().HStar();
-        var tonightButton = Layout.Builder.Text("Tonight", FontSize * 0.9f, palette.BodyText, TextAlign.Center,
-                TextAlign.Center)
-            .WAuto().HStar().PadX(8f).Bg(headerBg).BgHover(GuiTheme.Hover(headerBg))
-            .Clickable(new HitResult.ButtonHit("CalendarTonight"),
-                _ => NightCalendarActions.PickNight(state, tonight, timeProvider, skyMap));
+        var tonightButton = Layout.Builder.Button("Tonight", Layout.ButtonKind.Subtle,
+            () => NightCalendarActions.PickNight(state, tonight, timeProvider, skyMap), GuiTheme.Theme,
+            hit: new HitResult.ButtonHit("CalendarTonight")).WAuto();
         var header = Layout.Builder.HStack(prev, title, next, Layout.Builder.Spacer().WStar(), tonightButton)
-            .RowH(26f).WithGap(Gap * 2f);
+            .RowH(MathF.Max(26f, GuiTheme.Metrics.ButtonHeight)).WithGap(Gap * 2f);
 
         // Weekday names, starting where the user's week starts.
         var firstDay = NightCalendarActions.FirstDayOfWeek;

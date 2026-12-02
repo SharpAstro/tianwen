@@ -318,7 +318,8 @@ namespace TianWen.UI.Abstractions
         // Sharing (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021)
         // -----------------------------------------------------------------------------------------------------------------
 
-        private const float SharingRowHeight = 20f;
+        /// <summary>A Sharing row holds buttons, so it is at least a button tall.</summary>
+        private static float SharingRowHeight => MathF.Max(20f, GuiTheme.Metrics.ButtonHeight);
         private const float SharingRowGap = 3f;
 
         /// <summary>At most this many entries (requests, grants, apps, hosts, refusals) in the panel; the rest are counted.</summary>
@@ -460,17 +461,10 @@ namespace TianWen.UI.Abstractions
 
         private static string AddressAndHost(string address, string? host) => host is { } name ? $"{address} ({name})" : address;
 
-        /// <summary>A Sharing action: a word on a pill sized to it, amber where it lets someone command the rig.</summary>
+        /// <summary>A Sharing action: the engine's button sized to its word, standard where it lets someone command the rig, subtle otherwise.</summary>
         private static Layout.Node SharingButton(string label, string hit, HomeBoardStyle style, Action post, bool warn = false)
-        {
-            var fill = warn ? style.PromptBg : style.ViewedCardBg;
-            return Layout.Builder.Text(label, BaseFontSize * 0.85f, warn ? style.PromptText : style.BodyText, TextAlign.Center, TextAlign.Center)
-                .PadX(8f)
-                .HStar()
-                .Radius(4f)
-                .Bg(fill).BgHover(GuiTheme.Hover(fill))
-                .Clickable(new HitResult.ButtonHit(hit), _ => post());
-        }
+            => Layout.Builder.Button(label, warn ? Layout.ButtonKind.Standard : Layout.ButtonKind.Subtle, post, GuiTheme.Theme,
+                hit: new HitResult.ButtonHit(hit)).WAuto();
 
         /// <summary>
         /// How many columns fit in <paramref name="availableWidthDesignUnits"/> (the content width less
@@ -1091,7 +1085,7 @@ namespace TianWen.UI.Abstractions
                                 ? () => bus.Post(new CancelControlAskSignal(card.BindingId))
                                 : () => bus.Post(new AskForControlSignal(card.BindingId))))
                         .WithGap(6f)
-                    : line, DetailRowHeight);
+                    : line, bus is not null && !sharing.MayCommand && card.IsOnline ? MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight) : DetailRowHeight);
             }
 
             if (card.Prompt is { } prompt)
