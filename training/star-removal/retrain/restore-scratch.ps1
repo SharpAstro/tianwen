@@ -1,0 +1,62 @@
+# Puts R7's drivers back at the scratch paths they call each other by (C:/temp/e2/..., C:/temp/tianwen-scratch/...), and
+# rebuilds the two frozen trainer folders from the repo's training/denoise plus their frozen n2n_smoke.py. A DRY RUN
+# unless -Apply: it prints what it would copy. It never overwrites a file that exists and differs, unless -Overwrite.
+# The copies read the checkout from TIANWEN_REPO (set it before running them), which this script also sets for the
+# current process only. See README.md beside this file and docs/architecture/star-remover-retrain.md.
+#   pwsh -NoProfile -File restore-scratch.ps1 [-Apply] [-Overwrite]
+param([switch]$Apply, [switch]$Overwrite)
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$repo = (Resolve-Path "$here/../../..").Path
+$sr = "$repo/training/star-removal"
+$e2 = 'C:/temp/e2'
+$map = [ordered]@{}
+foreach ($n in 'r4h1-step.sh', 'pcs-run.sh', 'pcs_check.py', 'floor5-chain.sh', 'audit_bp.py', 'seeds_look.py', 'arm_look.py', 'pc_zoom.py',
+    'r4j-plant.sh', 'r4j-plant-stamps.sh', 'plant-run.sh') { $map["$here/scoring/$n"] = "$e2/explore/$n" }
+$map["$here/scoring/r7-score.ps1"] = "$e2/r7/r7-score.ps1"
+$map["$here/scoring/r5a-reported.sh"] = "$e2/h4/r5a-reported.sh"
+$map["$here/scoring/r5-look.sh"] = "$e2/h4/r5-look.sh"
+$map["$here/scoring/knots.py"] = "$e2/union/knots.py"
+foreach ($n in 'mono_test2.py', 'mono_plant.py', 'true_mono_plant.py', 'neb_curve.py', 'star_take.py', 'core_cover.py') { $map["$here/review/$n"] = "$e2/h4/review/$n" }
+foreach ($n in 'r7_other_lagoons.py', 'r7_heldout.py', 'stall_rule.py', 'crop_cols.py', 'r7-train.txt', 'r7-train.README.txt', 'r7az-launch.ps1',
+    'r7-upload.ps1', 'r7-check.sh', 'watch-r7-seeds.ps1') { $map["$here/r7/$n"] = "$e2/r7/$n" }
+foreach ($n in 'night-synth32.ps1', 'night-synth32-train.ps1') { $map["$here/data-chain/$n"] = "$e2/$n" }
+$map["$here/heldout/stack-night.ps1"] = "$e2/stack-e-nights/stack-night.ps1"
+foreach ($n in 'export-synth.ps1', 'synth-sessions.txt') { $map["$sr/$n"] = "$e2/r4hi/$n" }   # the repo's own, byte for byte on 2026-12-03
+foreach ($n in 'r5-export.ps1', 'r5-prepare.ps1', 'teacher-plates8.sh', 'restart-generator8.ps1', 'rules4.txt', 'sessions.txt', 'train.txt',
+    'val.txt', 'teacher_combine.py') { $map["$here/teacher/$n"] = "$e2/h4/$n" }
+# The frozen scorer variants, and beside them the files of their folders that were identical to the repo's on 2026-12-03.
+$map["$here/frozen/r3g-src/score_whole.py"] = 'C:/temp/tianwen-scratch/r3g-src/training/star-removal/score_whole.py'
+foreach ($n in 'glow_ring.py', 'm31_nucleus.py', 'profiles.py', 'remover_check2.py', 'gaia_remover_check.py') {
+    $map["$sr/$n"] = "C:/temp/tianwen-scratch/r3g-src/training/star-removal/$n" }
+$map["$here/frozen/explore-reg/nebula_rows.py"] = "$e2/explore/reg/nebula_rows.py"
+$map["$here/frozen/explore-frozen/nebula_stars_row.py"] = "$e2/explore/frozen/star-removal/nebula_stars_row.py"
+foreach ($n in 'gaia_compact.py', 'bright_star_sheet.py') { $map["$sr/$n"] = "$e2/explore/frozen/star-removal/$n" }
+$map["$repo/training/denoise/gaia_vizier.py"] = "$e2/explore/frozen/denoise/gaia_vizier.py"
+$map["$here/frozen/explore/plant_stars.py"] = "$e2/explore/plant_stars.py"
+# The two frozen trainer folders: the repo's training/denoise (equal to them on 2026-12-03 but for n2n_smoke.py and one
+# test file) with the frozen n2n_smoke.py over it.
+foreach ($run in 'r7-run', 'r4hi-run') {
+    Get-ChildItem "$repo/training/denoise" -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } | ForEach-Object {
+        $rel = $_.FullName.Substring((Resolve-Path "$repo/training/denoise").Path.Length).TrimStart('\', '/')
+        $map[$_.FullName] = "$e2/$run/$rel" }
+    $map["$here/frozen/$run/n2n_smoke.py"] = "$e2/$run/n2n_smoke.py"
+}
+$map["$here/frozen/r7-run/FROZEN-AT.txt"] = "$e2/r7-run/FROZEN-AT.txt"
+
+$copied = $skipped = $same = 0
+foreach ($src in $map.Keys) {
+    $dst = $map[$src]
+    if (Test-Path $dst) {
+        if ((Get-FileHash $src).Hash -eq (Get-FileHash $dst).Hash) { $same++; continue }
+        if (-not $Overwrite) { "DIFFERS, kept: $dst"; $skipped++; continue }
+    }
+    if ($Apply) {
+        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+        Copy-Item $src $dst -Force
+    }
+    "$(if ($Apply) { 'copied' } else { 'would copy' }): $dst"
+    $copied++
+}
+"$copied $(if ($Apply) { 'copied' } else { 'to copy' }), $same already the same, $skipped kept because they differ (-Overwrite replaces them)"
+if ($Apply) { $env:TIANWEN_REPO = $repo; "TIANWEN_REPO=$repo for this process; set it in the shell that runs the drivers" }

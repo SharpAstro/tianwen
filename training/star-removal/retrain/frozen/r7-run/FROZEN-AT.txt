@@ -1,0 +1,31 @@
+frozen from feat/injector-noise-scale at 2b5e299a1, 'feat(training): --oversample-sessions draws a listed set of sessions' cells more often (#1947)', 2026-11-01T15:39:27+11:00
+2026-11-21 (r4f1-run): a copy of C:/temp/e2/r3h-run plus --save-best only (the n2n_smoke.py part of branch feat/trainer-save-best).
+2026-11-21 20:30 (r4hi-run, for R4h and R4i, plan PR #2387): a copy of C:/temp/e2/r4f1-run plus the n2n_smoke.py and n2n_export.py parts of
+'The star remover's black point can be set by sky noise: export, contract and runner (#2309) (#2328)' (C:/temp/e2/r4hi/blackpoint-2328.patch;
+three of its four n2n_smoke.py hunks applied by patch, the fourth, the black_point argument of the ExtraCache.open call, by hand, since this
+copy's call has no R4g mask argument). Nothing else differs from r4f1-run: 48 changed lines in n2n_smoke.py, 23 in n2n_export.py.
+Checked 2026-11-21 20:33 (C:/temp/e2/r4hi-check.sh, output r4hi-check.out, D:/temp/tianwen-scratch/r4hi-check), on the two-session preflight
+exports: the cache prepared from the export without a depth is r4f1-run's, every file the same bytes; sixty steps with the arm's switches end on
+the same weights as r4f1-run's (ece788f46b9d9fb4, the last step's and the best step's); prepare records stretch_black_point_sigma 40 for the
+export at 40 sigma and nothing without; the exported contract states stretchBlackPointSigma 40 for the one and nothing for the other.
+2026-11-30 00:20 (r6-run, for the HELD mono arm; nothing registered, nothing trained): a copy of C:/temp/e2/r4hi-run, the copy R5a and R5b
+trained from, plus the n2n_smoke.py part of branch feat/trainer-grey-share (local commit 'Trainer: --grey-share shows a share of the draw as a
+mono frame is run'; C:/temp/e2/r6/grey-share.patch: eight of its ten hunks applied by patch, the checkpoint fingerprint's two lines
+and the start-up check with its printed line by hand). 59 added and 7 removed lines in n2n_smoke.py, as the branch's diff; no other file
+differs from r4hi-run. The check against the parent's copy: C:/temp/e2/r6/r6-check.sh (its output beside it once run).
+Checked 2026-11-30 01:09 (C:/temp/e2/r6/r6-check.sh, output CHECK-2026-11-30.txt beside this note; logs in D:/temp/tianwen-scratch/r6-check, the
+check's weights removed), on the real caches (r2-synth32 with r2-teach1 as the extra cache) with R5b's command line, sixty steps: with the
+switch off this copy ends on r4hi-run's weights to the bit (db992e0018ab0ece, the last step's and the best step's) and its validation lines
+are the same; with --grey-share 0.33 it trains to other weights (e25e4db66ed022a3) and logs the held-out objective as mono at each check;
+the contract it exports is the same but for the model's name and hash. The switch's eight tests pass against this copy.
+2026-11-30 10:10 (after pilot's review of PR #2587, first finding): the review's correction applied to n2n_smoke.py by patch
+(C:/temp/e2/r6/grey-share-review.patch, seven hunks, all placed by patch; one docstring line by hand): the plane grey_rows
+hands back goes to with_plane only (cond_now in the training step, cond_v in score()); bright_weights, crowd_weights,
+add_speckle and flux_footprints read the stored plane again, their lines the parent's. The copy as first checked is kept as
+C:/temp/e2/r6/n2n_smoke.first-check.py. Against r4hi-run the copy now holds 66 added and 6 removed lines, and they are the
+branch's changed lines against main, line for line (diff of the two change lists: empty). No other file differs from r4hi-run.
+Checked again 10:08 (r6-check.sh, CHECK-2026-11-30-b.txt beside this note; logs in D:/temp/tianwen-scratch/r6-check, the first
+check's in r6-check-first): switch off, the parent's weights to the bit (db992e0018ab0ece) and the same validation lines; with
+--grey-share 0.33 the SAME weights as the first check (e25e4db66ed022a3) and the same nine validation lines, so R6's line
+computes what it did before the correction (it turns none of the four star-layer options on). The switch's twelve tests pass
+against this copy (with test_n2n_save_best.py and test_n2n_init_from.py of the branch beside it).

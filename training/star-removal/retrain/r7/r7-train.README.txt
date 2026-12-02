@@ -1,0 +1,5 @@
+r7-train.txt: R6's training list (C:/temp/e2/r6-run/arms/r2-train.txt, 113 sessions) plus 12 mono sessions of synth32's
+export, held as three equal channels by --prepare --mono-as-rgb (PR #2612). Left out (2026-12-01): the mono Lagoon
+2022-06-28 (a held-out test master), and two sessions on a held-out frame's night: ASI294MM M42 2021-11-28 (the colour
+M42 of that night is an R6 validation session) and ASI294MM Rim Nebula 2022-06-28 (the mono Lagoon test master's
+camera and night). The owner's to confirm at R7's registration. Val list: R6's r2-val.txt unchanged.

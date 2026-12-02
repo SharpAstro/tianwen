@@ -1,0 +1,73 @@
+# R7's scratch drivers and frozen code, kept in the repo
+
+What a retrain and a re-score of the star remover need, stage by stage, is in
+[`docs/architecture/star-remover-retrain.md`](../../../docs/architecture/star-remover-retrain.md). This folder holds the
+code side of it: every script R7's training data, training, scoring and read ran from scratch folders outside the repo
+(`C:/temp/e2`, `C:/temp/tianwen-scratch`), copied here on 2026-12-03 so that losing those folders loses no code.
+
+**The copies are the scratch files as they ran, with three changes and nothing else:**
+- **The checkout's path is a variable.** Where a script named the tianwen checkout by its home-directory path, it now
+  reads `TIANWEN_REPO` (bash `${TIANWEN_REPO:?...}`, Python `os.environ["TIANWEN_REPO"]`, PowerShell
+  `$env:TIANWEN_REPO`). Set it to the checkout's root before running any of them.
+- **`r7/r7_heldout.py` writes its sheets to `R7_SHEETS`.** It defaults to `C:/temp/e2/r7/r7-heldout`; the run of
+  2026-12-03 wrote them to the session's scratchpad.
+- **Line endings are LF.** `teacher/train.txt` and `teacher/val.txt` were CRLF.
+
+**The scripts still call each other at their scratch paths** (for example `r7-score.ps1` runs
+`C:/temp/e2/explore/r4h1-step.sh`), and they read and write the scratch data roots (`D:/temp/tianwen-scratch`,
+`C:/temp/tianwen-scratch`) as documented defaults. To run them, put them back first:
+
+```
+pwsh -NoProfile -File training/star-removal/retrain/restore-scratch.ps1            # dry run: what would be copied
+pwsh -NoProfile -File training/star-removal/retrain/restore-scratch.ps1 -Apply     # copy; a file that differs is kept
+```
+
+`restore-scratch.ps1` also rebuilds the two frozen trainer folders (`C:/temp/e2/r7-run`, `C:/temp/e2/r4hi-run`) from
+the repo's `training/denoise` with the frozen `n2n_smoke.py` over it, and puts back the files of the frozen scorer
+folders that were the repo's own on 2026-12-03. It compares by hash, so a file that differs from its scratch twin only
+in line endings shows as "kept".
+
+## Where each file came from
+
+| repo copy | scratch path | what it is |
+|---|---|---|
+| `scoring/r7-score.ps1` | `C:/temp/e2/r7/r7-score.ps1` | R7's registered scoring: each model through `r4h1-step.sh`, then the planted rows |
+| `scoring/r4h1-step.sh` | `C:/temp/e2/explore/r4h1-step.sh` | One model: ONNX export with the frozen R4h trainer, the contract check, the scoring masters as trained, the rows, the chain, the bright stars, the faint stars on nebula |
+| `scoring/pcs-run.sh`, `pcs_check.py`, `pc_zoom.py` | `C:/temp/e2/explore/` | The chain's protect-cores step (bin-floor5) and its look |
+| `scoring/floor5-chain.sh` | `C:/temp/e2/explore/floor5-chain.sh` | The chain's floor5 dig fill and its rows (the registered chain rows) |
+| `scoring/audit_bp.py` | `C:/temp/e2/explore/audit_bp.py` | The faint-star audit on the real masters |
+| `scoring/arm_look.py`, `seeds_look.py` | `C:/temp/e2/explore/` | The 1:1 sheets read before any row |
+| `scoring/r4j-plant.sh`, `r4j-plant-stamps.sh` | `C:/temp/e2/explore/` | The planted rows on the Lagoon master's three stamp sets, and the two-sided crowded row |
+| `scoring/plant-run.sh` | `C:/temp/e2/explore/plant-run.sh` | The planted-star test's runs of 2026-11-23 (the judge and older models on the planted frames) |
+| `scoring/r5a-reported.sh` | `C:/temp/e2/h4/r5a-reported.sh` | The reported rows (Gaia BP 17-19 by level, the Lagoon's real faint stars, the Tarantula's peaks, compact clusters, route A) |
+| `scoring/r5-look.sh` | `C:/temp/e2/h4/r5-look.sh` | The two-seed sheets |
+| `scoring/knots.py` | `C:/temp/e2/union/knots.py` | The Tarantula's peaks against the judge's, peak by peak |
+| `review/mono_test2.py`, `mono_plant.py`, `true_mono_plant.py`, `neb_curve.py`, `star_take.py`, `core_cover.py` | `C:/temp/e2/h4/review/` | The three more Lagoon masters (planted stars, broad light by level) and the level curve |
+| `r7/r7_other_lagoons.py` | `C:/temp/e2/r7/` | The three more Lagoon masters for R7, rebuilt from R6's log (R6's command lines were not recorded) |
+| `r7/r7_heldout.py` | `C:/temp/e2/r7/` | The held-out masters (Sculptor, NGC 1365, Helix, LMC), rebuilt from the first look's own commands |
+| `r7/stall_rule.py` | `C:/temp/e2/r7/` | The stall rule on a trainer log (it reads the log's WINDOW column) |
+| `r7/crop_cols.py` | `C:/temp/e2/r7/` | 1:1 cuts of a sheet's columns |
+| `r7/r7-train.txt`, `r7-train.README.txt` | `C:/temp/e2/r7/` | R7's training session list (R6's 113 plus 12 mono sessions) and why three were left out |
+| `r7/r7az-launch.ps1`, `r7-upload.ps1`, `r7-check.sh`, `watch-r7-seeds.ps1` | `C:/temp/e2/r7/` | R7's launch on Azure Batch, the cache upload, the pre-launch check, the watcher |
+| `heldout/stack-night.ps1` | `C:/temp/e2/stack-e-nights/stack-night.ps1` | Stacked the held-out NGC 1365, Helix and LMC masters from E: nights (the Sculptor master's command is in `command.txt` beside it) |
+| `data-chain/night-synth32.ps1` | `C:/temp/e2/night-synth32.ps1` | synth32's export (the repo's `export-synth.ps1` with bh-bin12) |
+| `data-chain/night-synth32-train.ps1` | `C:/temp/e2/night-synth32-train.ps1` | The r2-synth32 cache's prepare and its checks |
+| `teacher/teacher-plates8.sh`, `restart-generator8.ps1`, `rules4.txt`, `sessions.txt` | `C:/temp/e2/h4/` | The teacher's plates: ten member nets on the bake's masters, combined, then the dig fill |
+| `teacher/teacher_combine.py` | `C:/temp/e2/h4/teacher_combine.py` | The combiner as it ran; the repo's `training/star-removal/teacher_combine.py` later added absent-ring handling |
+| `teacher/r5-export.ps1`, `r5-prepare.ps1`, `train.txt`, `val.txt` | `C:/temp/e2/h4/` | The teacher's real-tile export (teach1) and its cache r2-teach1 |
+| `frozen/r3g-src/score_whole.py` | `C:/temp/tianwen-scratch/r3g-src/training/star-removal/` | The scorer frozen at R3f's registration; differs from the repo's |
+| `frozen/explore-reg/nebula_rows.py` | `C:/temp/e2/explore/reg/` | The nebula rows as scored; differs from the repo's |
+| `frozen/explore-frozen/nebula_stars_row.py` | `C:/temp/e2/explore/frozen/star-removal/` | The faint stars on nebula as `r4h1-step.sh` reads them; differs from the repo's (`r5a-reported.sh` uses the repo's) |
+| `frozen/explore/plant_stars.py` | `C:/temp/e2/explore/plant_stars.py` | An older planter with no `--stamp`. NOT what made the planted frames in plant-neb2: the repo's `plant_stars.py --stamp` did (command lines not recorded) |
+| `frozen/r7-run/n2n_smoke.py`, `FROZEN-AT.txt` | `C:/temp/e2/r7-run/` | R7's trainer: R6's frozen copy with #2612's hunks. No commit holds this file |
+| `frozen/r4hi-run/n2n_smoke.py` | `C:/temp/e2/r4hi-run/` | The trainer the ONNX export imports (R4h's frozen copy). No commit holds this file |
+
+**Not copied, and why.**
+- **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `glow_ring.py`, `m31_nucleus.py`,
+  `profiles.py`, `remover_check2.py`, `gaia_remover_check.py`; the frozen `gaia_compact.py`, `bright_star_sheet.py` and
+  `gaia_vizier.py`; `export-synth.ps1` and `synth-sessions.txt`). The restore script takes them from the repo.
+- **The rest of the frozen trainer folders.** They equalled the repo's `training/denoise` but for `n2n_smoke.py` and
+  one test file.
+- **Azure's job records** (`job.json`, `task.shown.json`). They name account resources, which stay out of this public
+  repo; the trainer's command line is in the plan and in each run's log.
+- **Data.** Caches, plates, masters and weights stay where they are; the doc says where each lives and what keeps it.
