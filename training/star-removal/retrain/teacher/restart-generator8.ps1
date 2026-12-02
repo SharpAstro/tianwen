@@ -7,7 +7,11 @@ param([Parameter(Mandatory)] [int]$OldPid)
 $log = 'C:/temp/e2/h4/restart-generator.log'
 function Say([string]$m) { "$(Get-Date -Format o) $m" | Add-Content $log }
 Say "waiting for pid $OldPid"
-while (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 10 }
+$deadline = (Get-Date).AddHours(6)
+while (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) {
+    if ((Get-Date) -gt $deadline) { Say "pid $OldPid still running after 6 hours; giving up"; return }
+    Start-Sleep -Seconds 10
+}
 Remove-Item 'C:/temp/e2/h4/teacher.stop' -ErrorAction SilentlyContinue
 $p = Start-Process -FilePath 'C:\Program Files\Git\bin\bash.exe' -ArgumentList 'C:/temp/e2/h4/teacher-plates8.sh' -NoNewWindow -PassThru `
     -RedirectStandardOutput 'C:/temp/e2/h4/teacher-plates8.out' -RedirectStandardError 'C:/temp/e2/h4/teacher-plates8.err'

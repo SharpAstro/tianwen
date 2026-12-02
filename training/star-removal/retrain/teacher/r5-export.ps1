@@ -16,7 +16,9 @@ $out = 'D:/temp/tianwen-scratch/r3-train-teach1/teach1'
 $sessions = Get-Content 'C:/temp/e2/h4/sessions.txt' | Where-Object { $_.Trim() -ne '' }
 try {
     Say "waiting for the teacher's plates ($($sessions.Count) sessions)"
+    $deadline = (Get-Date).AddHours(48)
     while (-not (Test-Path 'C:/temp/e2/h4/teacher.done')) {
+        if ((Get-Date) -gt $deadline) { throw "the teacher's plates were not done within 48 hours" }
         if (Test-Path 'C:/temp/e2/h4/export.stop') { Say 'stopped'; return }
         Start-Sleep -Seconds 60
     }

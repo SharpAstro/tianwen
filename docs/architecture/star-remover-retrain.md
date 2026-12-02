@@ -19,11 +19,11 @@ commit out and publish it again to rebuild the binary. The publish command itsel
 
 | folder | build | how known | used for |
 |---|---|---|---|
-| `D:/temp/tianwen-scratch/bh-bin12` | 10.1.0 at `4aada46c8` (main, #2377) | `HEAD.txt` beside it; the export logs print `tianwen 10.1.0+4aada46c` | the synth32 export |
-| `D:/temp/tianwen-scratch/bh-bin14` | 10.1.0 at `b330770b5` (main, #2472) | the plan names it; no file beside it | every plate as trained, the planted rows, the teacher's plates, the held-out stacks and plates |
-| `D:/temp/tianwen-scratch/bh-bin15` | 10.1.0 at `0e6deffa3` (main, #2509) | `BUILD.txt` beside it | the teacher's real-tile export (teach1) |
-| `D:/temp/tianwen-scratch/bin-floor5` | 10.1.0 at `a0ddcd97b`, a merge of main into the branch `fix/dig-fill-level-gate` | the build's version string; on GitHub (checked 2026-12-03), no note beside it | protect-cores in the chain rows |
-| `C:/temp/e2/sr-cli` | 9.0.0 at `40e0ecd8c` (R2n's registration commit), built 2026-10-18 | the build's version string; on GitHub (checked 2026-12-03), no note beside it | `image sources` inside `score_whole.py`'s source check |
+| `D:/temp/tianwen-scratch/bh-bin12` | 10.1.0 built from main at "Black point tests: the re-run is shown to skip its sessions, and the comment points at the tests that pin where the two rules part (#2350)" (#2377) | `HEAD.txt` beside it holds the commit; the export logs print the build's version string | the synth32 export |
+| `D:/temp/tianwen-scratch/bh-bin14` | 10.1.0 built from main at "Stacking workbench W1: eight colour steps as operations, their verbs calling them" (#2472) | the plan names it; no file beside it | every plate as trained, the planted rows, the teacher's plates, the held-out stacks and plates |
+| `D:/temp/tianwen-scratch/bh-bin15` | 10.1.0 built from main at "Star remover: real pairs, an export of a master's own cells against its starless plate, each with its loss mask" (#2509) | `BUILD.txt` beside it holds the commit | the teacher's real-tile export (teach1) |
+| `D:/temp/tianwen-scratch/bin-floor5` | 10.1.0 from a merge of main into the branch `fix/dig-fill-level-gate` (no PR number; the commit is in the build's version string) | the build's version string; on GitHub (checked 2026-12-03), no note beside it | protect-cores in the chain rows |
+| `C:/temp/e2/sr-cli` | 9.0.0 built from R2n's registration commit (no PR number; the commit is in the build's version string), built 2026-10-18 | the build's version string; on GitHub (checked 2026-12-03), no note beside it | `image sources` inside `score_whole.py`'s source check |
 
 The trainer, the exporter and the scorers are Python. Locally they run in the environment of
 `training/requirements.txt`; on Azure Batch `training/azure/batch/task.sh` pins torch 2.5.1 with CUDA 12.4 and leaves
@@ -45,7 +45,7 @@ numpy and scipy unpinned.
 
 - **What it holds:** `session-masters/` (201 masters, 34 GB), `tiles/` with `tiles-manifest.jsonl`, `masters/`,
   `stats/`, `test-sessions.txt`. Its `--split-from` was the bake of 2026-09-29.
-- **Build:** `bake-provenance.json` names the commit `ebe75b3fd` (on main), Lanczos3Clamped, `--site` and
+- **Build:** `bake-provenance.json` names the commit of "docs(training): R2g's read, every prediction holds; the length past the cap went to the bright stars" (#1338, on main), Lanczos3Clamped, `--site` and
   `--split-from`.
 - **Not recorded any more:** the `parameters` file the provenance names (a `dataset-parameters.json` outside the repo)
   no longer exists, and the bake's own stdout and stderr logs are gone. The repo's `dataset-parameters.json` changed
@@ -131,8 +131,13 @@ numpy and scipy unpinned.
     a PR.
   - **The trainer:** `C:/temp/e2/r7-run`, R6's frozen copy with #2612's `n2n_smoke.py` hunks.
     - No commit holds that `n2n_smoke.py`; its copy is `retrain/frozen/r7-run/n2n_smoke.py`.
-    - The rest of the folder equals the repo's `training/denoise` as of 2026-12-03, but for one test file.
-    - `restore-scratch.ps1` rebuilds the folder.
+    - The rest of the folder is the repo's `training/denoise` as of 2026-12-03 with these differences: it lacks eight
+      files the repo has later (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`,
+      `test_n2n_flux.py`, `test_n2n_grey_share.py`, `test_n2n_init_from.py`, `test_n2n_mono_as_rgb.py`,
+      `test_n2n_save_best.py`); its `test_n2n_extra_cache.py` is the older one (no `ExtraRowsMaskAlone`); and it holds
+      `FROZEN-AT.txt`, `CHECK-*.txt` (the evidence for the frozen copy) and `low-beta-sessions.txt`.
+    - `restore-scratch.ps1` rebuilds the folder: it skips those eight files and takes the other differing files from
+      `retrain/frozen/r7-run/`.
 - **The trainer's command line**, from each run's own log (the cache and extra-cache paths are the Batch node's):
 
   ```
@@ -202,7 +207,7 @@ numpy and scipy unpinned.
 
 - **The reported list:** `retrain/scoring/r5a-reported.sh`.
   - Its route A scenes are in `D:/temp/tianwen-scratch/nograin` (1.3 GB). They came from the build 10.1.0 at
-    `49e89d83` (on main); the build's folder and the command were not recorded.
+    main at "Star remover: R4k's mask count inside the trainer's 16 px rim, counted (41,700 stars)" (#2540); the build's folder and the command were not recorded.
 - **The three more Lagoon masters:** `retrain/r7/r7_other_lagoons.py`, rebuilt from R6's log, with the review
   scripts in `retrain/review/`. Its frames and plates are in `D:/temp/tianwen-scratch/h4-review` (32 GB).
 - **The take without colour:** the repo's `heldout_cues.py`, on the cache r2-synth32.

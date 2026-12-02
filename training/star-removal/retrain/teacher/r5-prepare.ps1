@@ -12,7 +12,9 @@ $cache = 'D:/temp/tianwen-scratch/r2-teach1'
 $run = 'C:/temp/e2/r4hi-run'
 try {
     Say 'waiting for the export'
+    $deadline = (Get-Date).AddHours(48)
     while (-not (Test-Path 'C:/temp/e2/h4/export.done')) {
+        if ((Get-Date) -gt $deadline) { throw 'the export was not done within 48 hours' }
         if (Test-Path 'C:/temp/e2/h4/prepare.stop') { Say 'stopped'; return }
         $d = Get-Process -Id $ExportDriverPid -ErrorAction SilentlyContinue
         if (-not $d) { Start-Sleep -Seconds 5; if (-not (Test-Path 'C:/temp/e2/h4/export.done')) { throw 'the export driver ended without export.done; see export.log' } }

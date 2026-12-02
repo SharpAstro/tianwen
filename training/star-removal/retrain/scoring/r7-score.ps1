@@ -23,7 +23,9 @@ $cache = 'D:/temp/tianwen-scratch/r2-synth32'
 $peek = 'C:/temp/e2/r7/batch-peek'
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
 function TrainerOnGpu { Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'n2n_smoke\.py --train' } }
+$deadline = (Get-Date).AddHours(72)
 while (TrainerOnGpu) {
+    if ((Get-Date) -gt $deadline) { Say 'a trainer still holds the 1070 after 72 hours; giving up'; return }
     if (Test-Path $stop) { Say 'stopped by the stop file while waiting for the 1070'; return }
     Start-Sleep -Seconds 120
 }

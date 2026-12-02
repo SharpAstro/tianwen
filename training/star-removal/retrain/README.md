@@ -5,12 +5,17 @@ What a retrain and a re-score of the star remover need, stage by stage, is in
 code side of it: every script R7's training data, training, scoring and read ran from scratch folders outside the repo
 (`C:/temp/e2`, `C:/temp/tianwen-scratch`), copied here on 2026-12-03 so that losing those folders loses no code.
 
-**The copies are the scratch files as they ran, with three changes and nothing else:**
+**The copies are the scratch files as they ran, with four changes and nothing else:**
 - **The checkout's path is a variable.** Where a script named the tianwen checkout by its home-directory path, it now
   reads `TIANWEN_REPO` (bash `${TIANWEN_REPO:?...}`, Python `os.environ["TIANWEN_REPO"]`, PowerShell
   `$env:TIANWEN_REPO`). Set it to the checkout's root before running any of them.
 - **`r7/r7_heldout.py` writes its sheets to `R7_SHEETS`.** It defaults to `C:/temp/e2/r7/r7-heldout`; the run of
   2026-12-03 wrote them to the session's scratchpad.
+- **Every waiting loop has a deadline.** `scoring/plant-run.sh` (3 hours), `data-chain/night-synth32-train.ps1`,
+  `teacher/r5-export.ps1` and `r5-prepare.ps1` (48 hours each), `scoring/r7-score.ps1` (72 hours) and
+  `teacher/restart-generator8.ps1` (6 hours) used to end only on their marker, a stop file or the watched pid dying;
+  each now also gives up (logging or throwing) at its deadline. `data-chain/night-synth32-train.ps1` reads
+  `training/azure/upload-cache.ps1` from `$env:TIANWEN_REPO` (it called a scratch git worktree).
 - **Line endings are LF.** `teacher/train.txt` and `teacher/val.txt` were CRLF.
 
 **The scripts still call each other at their scratch paths** (for example `r7-score.ps1` runs
@@ -23,7 +28,8 @@ pwsh -NoProfile -File training/star-removal/retrain/restore-scratch.ps1 -Apply  
 ```
 
 `restore-scratch.ps1` also rebuilds the two frozen trainer folders (`C:/temp/e2/r7-run`, `C:/temp/e2/r4hi-run`) from
-the repo's `training/denoise` with the frozen `n2n_smoke.py` over it, and puts back the files of the frozen scorer
+the repo's `training/denoise` with the frozen files (`n2n_smoke.py`, the older `test_n2n_extra_cache.py`, `FROZEN-AT.txt`,
+`CHECK-*.txt`, `low-beta-sessions.txt`) over it, and puts back the files of the frozen scorer
 folders that were the repo's own on 2026-12-03. It compares by hash, so a file that differs from its scratch twin only
 in line endings shows as "kept".
 
@@ -59,15 +65,17 @@ in line endings shows as "kept".
 | `frozen/explore-reg/nebula_rows.py` | `C:/temp/e2/explore/reg/` | The nebula rows as scored; differs from the repo's |
 | `frozen/explore-frozen/nebula_stars_row.py` | `C:/temp/e2/explore/frozen/star-removal/` | The faint stars on nebula as `r4h1-step.sh` reads them; differs from the repo's (`r5a-reported.sh` uses the repo's) |
 | `frozen/explore/plant_stars.py` | `C:/temp/e2/explore/plant_stars.py` | An older planter with no `--stamp`. NOT what made the planted frames in plant-neb2: the repo's `plant_stars.py --stamp` did (command lines not recorded) |
-| `frozen/r7-run/n2n_smoke.py`, `FROZEN-AT.txt` | `C:/temp/e2/r7-run/` | R7's trainer: R6's frozen copy with #2612's hunks. No commit holds this file |
-| `frozen/r4hi-run/n2n_smoke.py` | `C:/temp/e2/r4hi-run/` | The trainer the ONNX export imports (R4h's frozen copy). No commit holds this file |
+| `frozen/r7-run/` (`n2n_smoke.py`, `test_n2n_extra_cache.py`, `FROZEN-AT.txt`, `CHECK-*.txt`, `low-beta-sessions.txt`) | `C:/temp/e2/r7-run/` | R7's trainer: R6's frozen copy with #2612's hunks. No commit holds this file |
+| `frozen/r4hi-run/` (`n2n_smoke.py`, `FROZEN-AT.txt`, `CHECK-2026-11-21.txt`, `low-beta-sessions.txt`) | `C:/temp/e2/r4hi-run/` | The trainer the ONNX export imports (R4h's frozen copy). No commit holds this file |
 
 **Not copied, and why.**
 - **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `glow_ring.py`, `m31_nucleus.py`,
   `profiles.py`, `remover_check2.py`, `gaia_remover_check.py`; the frozen `gaia_compact.py`, `bright_star_sheet.py` and
   `gaia_vizier.py`; `export-synth.ps1` and `synth-sessions.txt`). The restore script takes them from the repo.
-- **The rest of the frozen trainer folders.** They equalled the repo's `training/denoise` but for `n2n_smoke.py` and
-  one test file.
+- **The rest of the frozen trainer folders.** They are the repo's `training/denoise` of 2026-12-03 minus eight files the repo
+  has gained since (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`, `test_n2n_flux.py`,
+  `test_n2n_grey_share.py`, `test_n2n_init_from.py`, `test_n2n_mono_as_rgb.py`, `test_n2n_save_best.py`; the restore
+  skips them), with the differing files kept under `frozen/`.
 - **Azure's job records** (`job.json`, `task.shown.json`). They name account resources, which stay out of this public
   repo; the trainer's command line is in the plan and in each run's log.
 - **Data.** Caches, plates, masters and weights stay where they are; the doc says where each lives and what keeps it.

@@ -10,7 +10,7 @@
 #      asked for at once; the Batch account's low-priority quota is 350 cores, a T4 node takes 4).
 # Every step skips itself when its output exists. Stop it with C:/temp/e2/night-synth32-train.stop.
 $ErrorActionPreference = 'Stop'
-$azure = 'D:/temp/tianwen-scratch/wt-savebest/training/azure'
+$azure = "$env:TIANWEN_REPO/training/azure"
 $log = 'C:/temp/e2/night-synth32-train.log'
 $stop = 'C:/temp/e2/night-synth32-train.stop'
 $root = 'D:/temp/tianwen-scratch/r3-train-synth32'
@@ -43,7 +43,9 @@ function Send([string]$source, [string]$blob) {
 try {
     if (Test-Path $stop) { return }
     Say 'waiting for synth32 to finish exporting'
+    $deadline = (Get-Date).AddHours(48)
     while (-not (Test-Path "$root/export.done")) {
+        if ((Get-Date) -gt $deadline) { throw 'synth32 did not finish exporting within 48 hours' }
         if (Test-Path $stop) { return }
         if (Test-Path 'C:/temp/e2/night-synth32.stop') { throw 'the synth32 export chain was stopped' }
         if (Test-Path "$root/export.stop") { throw "the export stopped itself; see $root/export-chain.log" }

@@ -10,7 +10,11 @@ P=D:/temp/tianwen-scratch/plant-neb2
 READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/plant_read.py
 LOG=$P/run.log
 : > $LOG
-while ! grep -q "r4i_synth33_s0 done" D:/temp/tianwen-scratch/plant-neb/psf/models.log; do sleep 10; done
+for _ in $(seq 1 1080); do   # at most three hours of 10 s passes, then give up
+  grep -q "r4i_synth33_s0 done" D:/temp/tianwen-scratch/plant-neb/psf/models.log 2>/dev/null && break
+  sleep 10
+done
+grep -q "r4i_synth33_s0 done" D:/temp/tianwen-scratch/plant-neb/psf/models.log 2>/dev/null || { echo "the first sweep never finished; see models.log" >> $LOG; exit 1; }
 echo "$(date +%H:%M:%S) start" >> $LOG
 
 ours() {   # ours <model> <src> <out>

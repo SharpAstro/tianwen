@@ -1,5 +1,5 @@
 # Puts R7's drivers back at the scratch paths they call each other by (C:/temp/e2/..., C:/temp/tianwen-scratch/...), and
-# rebuilds the two frozen trainer folders from the repo's training/denoise plus their frozen n2n_smoke.py. A DRY RUN
+# rebuilds the two frozen trainer folders from the repo's training/denoise (minus eight files they never held) plus their frozen files. A DRY RUN
 # unless -Apply: it prints what it would copy. It never overwrites a file that exists and differs, unless -Overwrite.
 # The copies read the checkout from TIANWEN_REPO (set it before running them), which this script also sets for the
 # current process only. See README.md beside this file and docs/architecture/star-remover-retrain.md.
@@ -34,19 +34,32 @@ $map["$here/frozen/explore-frozen/nebula_stars_row.py"] = "$e2/explore/frozen/st
 foreach ($n in 'gaia_compact.py', 'bright_star_sheet.py') { $map["$sr/$n"] = "$e2/explore/frozen/star-removal/$n" }
 $map["$repo/training/denoise/gaia_vizier.py"] = "$e2/explore/frozen/denoise/gaia_vizier.py"
 $map["$here/frozen/explore/plant_stars.py"] = "$e2/explore/plant_stars.py"
-# The two frozen trainer folders: the repo's training/denoise (equal to them on 2026-12-03 but for n2n_smoke.py and one
-# test file) with the frozen n2n_smoke.py over it.
+# The two frozen trainer folders: the repo's training/denoise as of 2026-12-03, with the frozen files over it. Keyed by
+# DESTINATION (both folders take the same repo sources, so a map keyed by source lost the first folder). The repo has
+# since gained eight files the folders never held, which a restore must not add; the folders' test_n2n_extra_cache.py is
+# the older one (no ExtraRowsMaskAlone), frozen once under frozen/r7-run and the same in both.
+$notInTheFolders = 'crowd_weight_share.py', 'test_n2n_black_point.py', 'test_n2n_crowd_weight.py', 'test_n2n_flux.py',
+    'test_n2n_grey_share.py', 'test_n2n_init_from.py', 'test_n2n_mono_as_rgb.py', 'test_n2n_save_best.py'
+$denoise = (Resolve-Path "$repo/training/denoise").Path
+$frozenFiles = @{
+    'r7-run' = 'n2n_smoke.py', 'test_n2n_extra_cache.py', 'FROZEN-AT.txt', 'CHECK-2026-11-21.txt', 'CHECK-2026-11-30.txt',
+        'CHECK-2026-11-30-b.txt', 'low-beta-sessions.txt'
+    'r4hi-run' = 'n2n_smoke.py', 'test_n2n_extra_cache.py', 'FROZEN-AT.txt', 'CHECK-2026-11-21.txt', 'low-beta-sessions.txt' }
+$dstMap = [ordered]@{}
 foreach ($run in 'r7-run', 'r4hi-run') {
-    Get-ChildItem "$repo/training/denoise" -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } | ForEach-Object {
-        $rel = $_.FullName.Substring((Resolve-Path "$repo/training/denoise").Path.Length).TrimStart('\', '/')
-        $map[$_.FullName] = "$e2/$run/$rel" }
-    $map["$here/frozen/$run/n2n_smoke.py"] = "$e2/$run/n2n_smoke.py"
+    Get-ChildItem $denoise -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $notInTheFolders -notcontains $_.Name } | ForEach-Object {
+        $rel = $_.FullName.Substring($denoise.Length).TrimStart('\', '/')
+        $dstMap["$e2/$run/$rel"] = $_.FullName }
+    foreach ($n in $frozenFiles[$run]) {
+        $from = if ($n -eq 'test_n2n_extra_cache.py') { "$here/frozen/r7-run/$n" } else { "$here/frozen/$run/$n" }
+        $dstMap["$e2/$run/$n"] = $from }
 }
-$map["$here/frozen/r7-run/FROZEN-AT.txt"] = "$e2/r7-run/FROZEN-AT.txt"
+$pairs = @(foreach ($k in $map.Keys) { [pscustomobject]@{ Src = $k; Dst = $map[$k] } }) +
+    @(foreach ($d in $dstMap.Keys) { [pscustomobject]@{ Src = $dstMap[$d]; Dst = $d } })
 
 $copied = $skipped = $same = 0
-foreach ($src in $map.Keys) {
-    $dst = $map[$src]
+foreach ($pair in $pairs) {
+    $src = $pair.Src; $dst = $pair.Dst
     if (Test-Path $dst) {
         if ((Get-FileHash $src).Hash -eq (Get-FileHash $dst).Hash) { $same++; continue }
         if (-not $Overwrite) { "DIFFERS, kept: $dst"; $skipped++; continue }

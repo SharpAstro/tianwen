@@ -1,0 +1,19 @@
+== 1. sixty steps of R5b's line, the parent's copy against the new copy with the switch off
+  parent copy:        t_parent.pt selected at step 60 weights db992e0018ab0ece
+  parent copy:        t_parent.best.pt selected at step 60 weights db992e0018ab0ece
+  parent copy:        resume checkpoint left behind: False
+  new copy, off:      t_off.pt selected at step 60 weights db992e0018ab0ece
+  new copy, off:      t_off.best.pt selected at step 60 weights db992e0018ab0ece
+  new copy, off:      resume checkpoint left behind: False
+  the two logs' validation lines differ in: 0 lines
+== 2. the same sixty steps with --grey-share 0.33
+  new copy, 0.33:     t_on.pt selected at step 60 weights e25e4db66ed022a3
+  new copy, 0.33:     t_on.best.pt selected at step 60 weights e25e4db66ed022a3
+  new copy, 0.33:     resume checkpoint left behind: False
+  training draw: 33.0 % of each batch's rows shown as a mono frame is run, their channels' mean in every channel and the plane a root of three lower (--grey-share)
+    val      20   held-out as mono 1.630957e-03   (the main cache's held-out cells shown as a mono frame is run; logged, the schedule does not read it)
+    val      40   held-out as mono 1.318894e-03   (the main cache's held-out cells shown as a mono frame is run; logged, the schedule does not read it)
+    val      60   held-out as mono 7.022418e-04   (the main cache's held-out cells shown as a mono frame is run; logged, the schedule does not read it)
+== 3. the contracts the new copy exports for the two
+  contracts: the same but for ['model', 'onnxSha256'] | keys: ['contractVersion', 'domain', 'inputs', 'model', 'onnxSha256', 'output', 'stretchMedianTarget']
+check done 10:08
