@@ -1500,7 +1500,8 @@ public partial class Image
 
     /// <summary>
     /// CPU mirror of the GLSL Luma stretch path (<c>stretchMode == 3</c>). Per-channel pedestal
-    /// subtract + WB -> weighted luma -> MTF -> scale all channels by Y'/Y. Matches the GLSL
+    /// subtract + WB -> weighted luma -> MTF -> scale all channels by Y'/Y, and where that takes a channel past 1, keep the
+    /// luminance and pull the colour toward grey until the largest channel is 1 (#2627). Matches the GLSL
     /// exactly, including the omission of background neutralization (which is only applied in
     /// the per-channel Linked/Unlinked path). Weights come from <see cref="StretchUniforms.LumaWeights"/>
     /// so Rec.709 / Rec.601 / Rec.2020 selections flow through without code changes.
@@ -1528,12 +1529,43 @@ public partial class Image
         var ag = MathF.Max(prg - shadow, 0f);
         var ab = MathF.Max(prb - shadow, 0f);
         var scale = yAbove > 1e-7f ? yPrime / yAbove : 0f;
-        var maxCh = MathF.Max(ar, MathF.Max(ag, ab));
-        if (scale > 0f && maxCh > 1e-7f) scale = MathF.Min(scale, 1f / maxCh);
+        var (cr, cg, cb) = ClipKeepingLuminance(ar * scale, ag * scale, ab * scale, u.LumaWeights);
         return (
-            Math.Clamp(ar * scale, 0f, 1f),
-            Math.Clamp(ag * scale, 0f, 1f),
-            Math.Clamp(ab * scale, 0f, 1f));
+            Math.Clamp(cr, 0f, 1f),
+            Math.Clamp(cg, 0f, 1f),
+            Math.Clamp(cb, 0f, 1f));
+    }
+
+    /// <summary>
+    /// A pixel drawn at its own luminance (read with <paramref name="weights"/>), its colour pulled toward the grey of that
+    /// luminance only as far as it takes to bring every channel into [0, 1]; a pixel past white is white, one at or below black
+    /// is black. A pixel already in range is returned as it is. The Luma stretch and a star split's screened stars both clip
+    /// through it, as the shader's <c>clipKeepingLuminance</c> does.
+    /// </summary>
+    /// <remarks>
+    /// <para>Holding the hue instead, the whole pixel scaled down by its largest channel, drew a pixel at its luminance over its
+    /// largest channel: a figure of its colour alone, so a star core bluer than its rim drew darker than the rim, a donut, in
+    /// grey too (#2627). A bright core now goes whiter rather than darker, the owner's choice of 2026-12-02.</para>
+    /// <para>A channel the stars' saturation pushed below 0 is brought up the same way, toward the grey, not set to 0: zeroing
+    /// it raised the pixel's luminance above its curve's (a bright pure red core drew at 0.75 where its asinh gave 0.51).</para>
+    /// </remarks>
+    public static (float R, float G, float B) ClipKeepingLuminance(float r, float g, float b, (float R, float G, float B) weights)
+    {
+        var grey = (weights.R * r) + (weights.G * g) + (weights.B * b);
+        if (grey >= 1f)
+        {
+            return (1f, 1f, 1f);
+        }
+        if (!(grey > 0f))
+        {
+            return (0f, 0f, 0f);
+        }
+        var toward = Toward(b, grey, Toward(g, grey, Toward(r, grey, 1f)));
+        return toward >= 1f ? (r, g, b) : (grey + ((r - grey) * toward), grey + ((g - grey) * toward), grey + ((b - grey) * toward));
+
+        // How far toward its own value a channel may go from the grey and stay in [0, 1], the least of the channels so far.
+        static float Toward(float c, float grey, float least)
+            => c > 1f ? MathF.Min(least, (1f - grey) / (c - grey)) : c < 0f ? MathF.Min(least, grey / (grey - c)) : least;
     }
 
     /// <summary>

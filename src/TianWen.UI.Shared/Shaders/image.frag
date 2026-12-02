@@ -65,6 +65,23 @@ float mtf(float m, float v) {
     return (m - 1.0) * v / ((2.0 * m - 1.0) * v - m);
 }
 
+// A pixel at its own luminance (weights w), its colour pulled toward the grey of it only as far as it takes to bring every
+// channel into [0, 1]; past white is white, at or below black is black, a pixel in range is as it was. The Luma branch and
+// the star screen both clip through it (Image.ClipKeepingLuminance). Scaling the whole pixel down by its largest channel kept
+// the hue but drew a core bluer than its rim darker than the rim, a donut (#2627); zeroing a channel the saturation pushed
+// below 0 raised the pixel's luminance above its curve's.
+vec3 clipKeepingLuminance(vec3 c, vec3 w) {
+    float grey = dot(w, c);
+    if (grey >= 1.0) return vec3(1.0);
+    if (!(grey > 0.0)) return vec3(0.0);
+    float toward = 1.0;
+    for (int i = 0; i < 3; i++) {
+        if (c[i] > 1.0) toward = min(toward, (1.0 - grey) / (c[i] - grey));
+        else if (c[i] < 0.0) toward = min(toward, grey / (grey - c[i]));
+    }
+    return vec3(grey) + (c - vec3(grey)) * toward;
+}
+
 float stretchChannel(float raw, int ch) {
     float norm = raw * ubo.normFactor - ubo.pedestal[ch];
     // Background neutralization: out = norm * g + (1-g)
@@ -760,11 +777,11 @@ void main() {
         float ag = max(prg - lumaShadow, 0.0);
         float ab = max(prb - lumaShadow, 0.0);
         float scale = yAbove > 1e-7 ? Yp / yAbove : 0.0;
-        float maxCh = max(ar, max(ag, ab));
-        if (scale > 0.0 && maxCh > 1e-7) scale = min(scale, 1.0 / maxCh);
-        float lumaR = clamp(ar * scale, 0.0, 1.0);
-        float lumaG = clamp(ag * scale, 0.0, 1.0);
-        float lumaB = clamp(ab * scale, 0.0, 1.0);
+        // Past the top the colour cannot be kept at this brightness: the luminance is kept (clipKeepingLuminance, #2627).
+        vec3 lumaC = clipKeepingLuminance(vec3(ar, ag, ab) * scale, ubo.lumaWeights.xyz);
+        float lumaR = clamp(lumaC.r, 0.0, 1.0);
+        float lumaG = clamp(lumaC.g, 0.0, 1.0);
+        float lumaB = clamp(lumaC.b, 0.0, 1.0);
 
         // Optional blend with the per-channel linked branch. ubo.shadows/midtones/rescale
         // hold the per-channel linked params in Luma mode (the producer always populates
@@ -831,9 +848,9 @@ void main() {
 
     // The star split, as ScreenedStars.Display: magenta out (green up to the lesser of red and blue), the CLI's colour
     // asinh (every channel times the one factor its Rec.709 luminance gives, Image.AsinhLumaScale), the stars' own
-    // saturation about their luminance, and a clip that scales the whole pixel down by its largest channel so a core keeps
-    // its hue; then screened over everything the starless picture took, 1 - (1 - a)(1 - s), as the CLI's --dual-stretch
-    // recombines (Image.ScreenStars).
+    // saturation about their luminance, and a clip that keeps a core's luminance (clipKeepingLuminance, #2627); then screened
+    // over everything the starless picture took, 1 - (1 - a)(1 - s), as the CLI's --dual-stretch recombines
+    // (Image.ScreenStars).
     if (ubo.finishParams.z > 0.0) {
         const vec3 starLuma = vec3(0.2126, 0.7152, 0.0722);
         float beta = ubo.finishParams.z;
@@ -850,9 +867,7 @@ void main() {
             st = lin * k;
         }
         float sy = dot(starLuma, st);
-        st = max(vec3(sy) + (st - vec3(sy)) * ubo.lumaStretch.w, vec3(0.0));
-        float sm = max(st.r, max(st.g, st.b));
-        vec3 s = sm > 1.0 ? st / sm : st;
+        vec3 s = clipKeepingLuminance(vec3(sy) + (st - vec3(sy)) * ubo.lumaStretch.w, starLuma);
         vec3 a = clamp(vec3(r, g, b), 0.0, 1.0);
         vec3 c = a + s * (vec3(1.0) - a);
         r = c.r; g = c.g; b = c.b;

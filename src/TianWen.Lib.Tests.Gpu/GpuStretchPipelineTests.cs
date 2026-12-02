@@ -700,6 +700,87 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         AssertCpuGpuParity(cpuRgba, gpuRgba, label);
     }
 
+    /// <summary>
+    /// GPU/CPU parity where Luma's Y'/Y takes a channel past 1, so the shader's <c>clipKeepingLuminance</c> runs (#2627): the
+    /// Vela cases need not reach it. Synthetic stars, faint to bright, each bluer at its core than its rim; the CPU render is
+    /// first checked to hold pixels at the top with colour left in them.
+    /// </summary>
+    [Fact]
+    public async Task GpuMatchesCpuForLumaPastTheTop()
+    {
+        if (!_gpu.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available ({_gpu.UnavailableReason})");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var doc = await AstroImageDocument.AdoptImageAsync(BlueCoredStars(), DebayerAlgorithm.None, cancellationToken: ct);
+        var uniforms = doc.ComputeStretchUniforms(StretchMode.Luma, new StretchParameters(0.1, -2.8));
+        var img = doc.UnstretchedImage;
+        var w = img.Width;
+        var h = img.Height;
+
+        var cpuRgba = new byte[w * h * 4];
+        img.RenderStretchedRgba(uniforms, cpuRgba);
+        var pastTheTop = 0;
+        for (var i = 0; i < cpuRgba.Length; i += 4)
+        {
+            var max = Math.Max(cpuRgba[i], Math.Max(cpuRgba[i + 1], cpuRgba[i + 2]));
+            var min = Math.Min(cpuRgba[i], Math.Min(cpuRgba[i + 1], cpuRgba[i + 2]));
+            if (max == 255 && min < 250)
+            {
+                pastTheTop++;
+            }
+        }
+        pastTheTop.ShouldBeGreaterThan(20, "the brighter stars' cores are past the top, coloured, so the clip runs");
+
+        var gpuRgba = await _gpu.InvokeAsync(() => RenderViaOffscreenGpu(img, uniforms, w, h, default, 0f), ct);
+        foreach (var line in _formatDiagBag) output.WriteLine(line);
+        _formatDiagBag.Clear();
+
+        AssertCpuGpuParity(cpuRgba, gpuRgba, "30_gpu_luma_past_the_top");
+    }
+
+    /// <summary>Eight stars on a grey sky, faint to bright, each white at its rim and blue at its core (blue 1.6, green 0.85,
+    /// red 0.55 of the rim's at the peak).</summary>
+    private static Image BlueCoredStars()
+    {
+        const int W = 256, H = 48;
+        var planes = new float[3][,];
+        var rng = new Random(7);
+        for (var c = 0; c < 3; c++)
+        {
+            planes[c] = new float[H, W];
+            for (var y = 0; y < H; y++)
+            {
+                for (var x = 0; x < W; x++)
+                {
+                    planes[c][y, x] = 0.01f + ((float)(rng.NextDouble() - 0.5) * 6e-4f);
+                }
+            }
+        }
+        float[] core = [0.55f, 0.85f, 1.6f];
+        for (var s = 0; s < 8; s++)
+        {
+            var amp = 0.01f * MathF.Pow(1.6f, s);
+            var sx = 16 + (s * 32);
+            for (var y = 0; y < H; y++)
+            {
+                for (var x = 0; x < W; x++)
+                {
+                    var r2 = ((x - sx) * (x - sx)) + ((y - 24) * (y - 24));
+                    var g = MathF.Exp(-r2 / (2f * 2.2f * 2.2f));
+                    for (var c = 0; c < 3; c++)
+                    {
+                        planes[c][y, x] += amp * g * (1f + ((core[c] - 1f) * g));
+                    }
+                }
+            }
+        }
+        return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
+    }
+
     [Fact]
     public async Task GpuMatchesCpuForHdrNormalize()
     {

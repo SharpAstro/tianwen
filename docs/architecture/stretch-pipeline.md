@@ -20,7 +20,11 @@ same `StretchUniforms`:
 
 Pipeline order in both: pedestal subtract -> bg neutralization -> WB -> shadow/rescale -> MTF ->
 luma blend -> background reduce -> curves (LUT or boost) -> HDR knee -> finish -> normalize -> clamp. Per-channel for
-Linked/Unlinked, luma-Y'/Y for Luma.
+Linked/Unlinked, luma-Y'/Y for Luma. Where Y'/Y would take a channel past 1, Luma keeps the pixel's luminance and pulls its
+colour toward the grey of it until the largest channel is 1 (`Image.ClipKeepingLuminance`, the shader's
+`clipKeepingLuminance`, #2627): holding the hue there instead (one scale capped at 1 over the largest channel) drew a pixel at
+Y over its largest channel, a figure of its colour alone, so a star core bluer than its rim drew darker than the rim. A star
+split's screened stars clip the same way.
 
 **The finish is the Affinity masked contrast boost and saturation, as ONE stage of the stretch**
 (`StretchUniforms.FinishContrast` 0 to 1, `FinishSaturation` 1 = off; `Image.ApplyFinish` and the shader's
@@ -86,8 +90,9 @@ uniform pipeline, not a mess of if else"):
   (`ScreenedStars.CurveParameter`: the beta, or `3^amount`). Either way the magenta is taken out first (`ScreenedStars.Demagenta`,
   green up to the lesser of red and blue: SCNR maximum-neutral on the inverted pixel, #1777), saturated about its
   luminance by the Stars section's Colour dial (`ViewerState.StarSaturation`, default `StarSplit.StarSaturation`, 1.6,
-  `lumaStretch.w` in the shader) and clipped by scaling the whole pixel down by its largest channel
-  (`ScreenedStars.ClipKeepingHue`, which keeps a bright core's hue where a per-channel clamp whitened it), then screened
+  `lumaStretch.w` in the shader) and clipped keeping its luminance (`Image.ClipKeepingLuminance`, the shader's
+  `clipKeepingLuminance`, the same clip as Luma's: a core past the top gives up only as much colour as it must, where scaling
+  the whole pixel down by its largest channel drew a core bluer than its rim darker than the rim, #2627), then screened
   over the stretched result after the
   normalise (`ScreenedStars.Display`, `Image.ScreenStars`, `a + s(1 - a)`; the shader samples the
   plate from descriptor set 2, a 1x1 placeholder when a frame has none, with `finishParams.z` the beta, 0 for no split,

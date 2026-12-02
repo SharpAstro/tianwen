@@ -24,7 +24,9 @@ public sealed record StarSplit(Image Starless, Image Stars)
 
     /// <summary>
     /// The stars' default saturation, the owner's choice on the enhanced Sculptor master against 1 and 2.2: with the hue kept,
-    /// the colour asinh still left its stars pale (red/green and blue/green only 1.1 to 1.4 in the plate).
+    /// the colour asinh still left its stars pale (red/green and blue/green only 1.1 to 1.4 in the plate). That was judged under the
+    /// earlier hue-keeping clip; the stars now clip keeping their luminance (<see cref="Image.ClipKeepingLuminance"/>), under which more
+    /// saturation past the top means a whiter core, so the 1.6 has not been looked at again on the Sculptor master under it.
     /// </summary>
     public const float StarSaturation = 1.6f;
 

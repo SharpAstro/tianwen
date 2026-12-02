@@ -203,10 +203,27 @@ def luma(R, G, B):
     return LUMA[0] * R + LUMA[1] * G + LUMA[2] * B
 
 
+def clip_keeping_luminance(v):
+    """Image.ClipKeepingLuminance: a pixel at its own luminance, its colour pulled toward that grey only as far as it
+    takes to bring every channel into [0, 1]; past white is white, at or below black is black."""
+    r, g, b = v
+    grey = luma(r, g, b)
+    toward = np.ones_like(grey)
+    for c in (r, g, b):
+        with np.errstate(divide='ignore', invalid='ignore'):
+            hi = (1.0 - grey) / (c - grey)
+            lo = grey / (grey - c)
+        toward = np.where(c > 1.0, np.minimum(toward, hi), np.where(c < 0.0, np.minimum(toward, lo), toward))
+    out = [grey + (c - grey) * toward for c in (r, g, b)]
+    white, black = grey >= 1.0, ~(grey > 0.0)
+    return [np.where(white, 1.0, np.where(black, 0.0, o)) for o in out]
+
+
 class Stretch:
     """The colour asinh of the shipped star render, its black point per channel and its white taken ONCE from
     the BEFORE frame and applied to before and after alike: every channel times the one factor its
-    luminance gives, then scaled down as a whole when it passes 1, so a core keeps its hue."""
+    luminance gives, then clipped keeping its luminance (Image.ClipKeepingLuminance): a pixel past 1 goes toward the grey of
+    its luminance only as far as it takes to bring every channel into [0, 1], so a core past the top goes whiter, not darker."""
 
     def __init__(self, planes, sel_sky, valid, soft_sigma, rms_sky):
         self.black = [float(np.median(p[sel_sky & valid])) if (sel_sky & valid).any() else 0.0 for p in planes]
@@ -223,8 +240,7 @@ class Stretch:
         y = luma(*v)
         factor = np.where(y > 0, np.arcsinh(y / self.soft) / self.norm / np.maximum(y, 1e-30), 0.0)
         v = [c * factor for c in v]
-        top = np.maximum(np.maximum(v[0], v[1]), np.maximum(v[2], 1.0))
-        return np.stack([c / top for c in v], axis=-1)
+        return np.stack(clip_keeping_luminance(v), axis=-1)
 
 
 def best_block(score, ok_mask, sizes, min_fraction):
