@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
@@ -139,6 +140,49 @@ namespace TianWen.Lib.Tests
             var lines = InfoPanelData.GetMetadataLines(document);
 
             lines.ShouldContain("Filter: IDAS LPS-D3");
+        }
+
+        /// <summary>
+        /// The date the frame was taken, which the panel never said (2026-12-02): DATE-OBS in the civil time of the site its own
+        /// header states, daylight saving included, under the object's name. The two instants are the owner's Sculptor nights
+        /// near Melbourne: September is standard time (UTC+10), mid-October is daylight time (UTC+11), and the second crosses
+        /// midnight into the next day.
+        /// </summary>
+        [Theory]
+        [InlineData("2026-09-12T11:55:08Z", "Date: Sat 12 Sep 2026 21:55:08 site time")]
+        [InlineData("2026-10-17T14:14:39Z", "Date: Sun 18 Oct 2026 01:14:39 site time")]
+        public async Task TheDateIsTheSitesCivilTimeUnderTheObject(string utc, string expected)
+        {
+            var document = await NewDocumentAsync(Meta() with
+            {
+                ObjectName = "Sculptor Galaxy",
+                ExposureStartTime = DateTimeOffset.Parse(utc, CultureInfo.InvariantCulture),
+                Latitude = -37.876945f,
+                Longitude = 145.1775f,
+            });
+
+            var lines = InfoPanelData.GetMetadataLines(document);
+
+            lines.IndexOf(expected).ShouldBe(lines.IndexOf("Object: Sculptor Galaxy") + 1);
+        }
+
+        [Fact]
+        public async Task WithNoSiteTheDateIsUtcAndSaysSo()
+        {
+            var document = await NewDocumentAsync(Meta() with { ExposureStartTime = new DateTimeOffset(2026, 5, 11, 11, 22, 54, TimeSpan.Zero) });
+
+            InfoPanelData.GetMetadataLines(document).ShouldContain("Date: Mon 11 May 2026 11:22:54 UTC");
+        }
+
+        /// <summary>A file with no DATE-OBS reads as year 1, and one that claims a time before digital capture is no time either.</summary>
+        [Theory]
+        [InlineData(1)]
+        [InlineData(1970)]
+        public async Task AFrameThatStatesNoTimeHasNoDateRow(int year)
+        {
+            var document = await NewDocumentAsync(Meta() with { ExposureStartTime = new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero) });
+
+            InfoPanelData.GetMetadataLines(document).ShouldNotContain(l => l.StartsWith("Date:", StringComparison.Ordinal));
         }
 
         private static Task<AstroImageDocument> NewDocumentAsync(ImageMeta meta)

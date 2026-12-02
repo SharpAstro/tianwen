@@ -353,14 +353,13 @@ partial class ImageRendererBase<TSurface>
             new(StarStretchMethod.Arcsinh, "Arcsinh") { Hit = new HitResult.ButtonHit("StarsArcsinh") },
             new(StarStretchMethod.StarStretch, "Star Stretch") { Hit = new HitResult.ButtonHit("StarsStarStretch") },
         ];
-        rows.Add(Layout.Builder.ButtonGroup(starMethods, state.StarMethod,
-                chosen =>
-                {
-                    state.StarMethod = chosen;
-                    state.NeedsRedraw = true;
-                },
-                PlanetaryChoiceStyle, BaseFontSize)
-            .WStar());
+        rows.Add(PopoverChoice(starMethods, state.StarMethod,
+            chosen =>
+            {
+                state.StarMethod = chosen;
+                state.NeedsRedraw = true;
+            },
+            "tone-star-method"));
         rows.Add(state.StarMethod is StarStretchMethod.StarStretch
             ? ToneDialRow("Amount", _toneStarAmountSlider, state.StarAmount.ToString("0.00"), ToneStarsFill)
             : ToneDialRow("Stretch", _toneStarsSlider, state.StarStretch.ToString("0"), ToneStarsFill));
@@ -379,7 +378,6 @@ partial class ImageRendererBase<TSurface>
         var (lookShown, lookReason) = PlanetaryLookReach(state);
         if (lookShown)
         {
-            var lookStyle = PlanetaryChoiceStyle;
             ReadOnlySpan<Layout.ButtonGroupOption<ColourLook?>> looks =
             [
                 new(null, "True colour") { Hit = new HitResult.ButtonHit("LookTrueColour") },
@@ -387,16 +385,15 @@ partial class ImageRendererBase<TSurface>
                 new(ColourLook.Posted, "Posted") { Hit = new HitResult.ButtonHit("LookPosted") },
             ];
             rows.Add(Layout.Builder.Text(PlanetaryLookHeading, small, ViewerTheme.Palette.DimText).WStar());
-            rows.Add(Layout.Builder.ButtonGroup(looks, state.PlanetaryLook,
-                    chosen =>
-                    {
-                        state.PlanetaryLook = chosen;
-                        // The live stacked view takes it with the dials; a master on show, between frames (TickPlanetaryLook).
-                        state.WaveletDirty = true;
-                        state.NeedsRedraw = true;
-                    },
-                    lookStyle, BaseFontSize)
-                .WStar());
+            rows.Add(PopoverChoice(looks, state.PlanetaryLook,
+                chosen =>
+                {
+                    state.PlanetaryLook = chosen;
+                    // The live stacked view takes it with the dials; a master on show, between frames (TickPlanetaryLook).
+                    state.WaveletDirty = true;
+                    state.NeedsRedraw = true;
+                },
+                "tone-colour-look"));
             if (lookReason is not null)
             {
                 rows.Add(ToneReasonRow(lookReason, small));

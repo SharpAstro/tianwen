@@ -80,14 +80,13 @@ namespace TianWen.UI.Abstractions
             var rows = new System.Collections.Generic.List<Layout.Node>
             {
                 Caption(PlanetCaption()),
-                Layout.Builder.ButtonGroup(planets, state.PlanetaryBody,
-                        chosenPlanet =>
-                        {
-                            state.PlanetaryBody = chosenPlanet;
-                            state.NeedsRedraw = true;
-                        },
-                        style, BaseFontSize)
-                    .WStar(),
+                PopoverChoice(planets, state.PlanetaryBody,
+                    chosenPlanet =>
+                    {
+                        state.PlanetaryBody = chosenPlanet;
+                        state.NeedsRedraw = true;
+                    },
+                    "best-stack-planet"),
             };
 
             if (mono)
@@ -133,15 +132,14 @@ namespace TianWen.UI.Abstractions
                 new(BestStackDesigns[1].Design, BestStackDesigns[1].Label) { Hit = new HitResult.ButtonHit("DesignSct") },
                 new(BestStackDesigns[2].Design, BestStackDesigns[2].Label) { Hit = new HitResult.ButtonHit("DesignRefractor") },
             ];
-            rows.Add(Layout.Builder.ButtonGroup(designs, state.PlanetaryDesign,
-                    chosen =>
-                    {
-                        state.PlanetaryDesign = chosen;
-                        (state.PlanetaryTelescopeChanged, state.PlanetaryTelescopeSetHere) = (true, true);
-                        state.NeedsRedraw = true;
-                    },
-                    style, BaseFontSize)
-                .WStar());
+            rows.Add(PopoverChoice(designs, state.PlanetaryDesign,
+                chosen =>
+                {
+                    state.PlanetaryDesign = chosen;
+                    (state.PlanetaryTelescopeChanged, state.PlanetaryTelescopeSetHere) = (true, true);
+                    state.NeedsRedraw = true;
+                },
+                "best-stack-design"));
 
             AddStrength(rows);
             AddBalanceSaturation(rows);
@@ -154,9 +152,7 @@ namespace TianWen.UI.Abstractions
                 into.Add(Caption(state.PlanetaryStrength == 1
                     ? "Sharpening: to the truth"
                     : string.Create(inv, $"Sharpening: {state.PlanetaryStrength:0.#} times the truth in the mid scales")));
-                into.Add(Layout.Builder.ButtonGroup(StrengthOptions, state.PlanetaryStrength, state.ChooseStrength,
-                        style, BaseFontSize)
-                    .WStar());
+                into.Add(PopoverChoice<double>(StrengthOptions, state.PlanetaryStrength, state.ChooseStrength, "best-stack-strength"));
             }
 
             // The balance's saturation (#1880): the stops, the measured one named; dim with its reason on a mono source. Like the strength
@@ -171,9 +167,8 @@ namespace TianWen.UI.Abstractions
                 into.Add(Caption(state.PlanetaryColourSaturation == PlanetaryColourBalance.EyeSaturation
                     ? "Colour saturation: 1.4, the eye's look; 1.1 is the measured one"
                     : "Colour saturation: 1.1, the measured one (the colour contrast the blur took); 1.4 is the eye's look"));
-                into.Add(Layout.Builder.ButtonGroup(BalanceSaturationOptions, state.PlanetaryColourSaturation,
-                        state.ChooseColourSaturation, style, BaseFontSize)
-                    .WStar());
+                into.Add(PopoverChoice<double>(BalanceSaturationOptions, state.PlanetaryColourSaturation,
+                    state.ChooseColourSaturation, "best-stack-saturation"));
             }
 
             // Every line here wraps rather than clips (a caption's planet or telescope can run past the panel's width).

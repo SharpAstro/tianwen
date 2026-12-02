@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Grading;
 using TianWen.Lib.Imaging;
@@ -77,6 +78,10 @@ public static class InfoPanelData
         if (identity is null && !string.IsNullOrEmpty(meta.ObjectName))
         {
             lines.Add($"Object: {meta.ObjectName}");
+        }
+        if (DateLine(meta) is { } date)
+        {
+            lines.Add(date);
         }
 
         lines.Add(size);
@@ -166,6 +171,44 @@ public static class InfoPanelData
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// When the frame was taken (<c>DATE-OBS</c>, <see cref="ImageMeta.ExposureStartTime"/>) in the site's civil time, the zone the
+    /// header's own site falls in at that instant, daylight saving included; in UTC, and said so, where the header states no site.
+    /// Null where the file states no time (<see cref="FrameSiteResolver.CapturedAt"/>). A master carries the time of the first frame
+    /// its stacker read, so on a master this is when the run's first light was taken.
+    /// </summary>
+    internal static string? DateLine(in ImageMeta meta)
+    {
+        if (FrameSiteResolver.CapturedAt(meta) is not { } taken)
+        {
+            return null;
+        }
+
+        var site = FrameSiteResolver.FromHeader(meta);
+        return site.IsKnown && SiteOffset(site.LatitudeDeg, site.LongitudeDeg, taken) is { } offset
+            ? "Date: " + taken.ToOffset(offset).ToString(DateFormat, CultureInfo.InvariantCulture) + " site time"
+            : "Date: " + taken.ToUniversalTime().ToString(DateFormat, CultureInfo.InvariantCulture) + " UTC";
+    }
+
+    private const string DateFormat = "ddd d MMM yyyy HH:mm:ss";
+
+    /// <summary>The last site zone asked for, so a frame on show is looked up once and not on every paint.</summary>
+    private sealed record SiteOffsetMemo(double Latitude, double Longitude, DateTimeOffset Instant, TimeSpan? Offset);
+
+    private static SiteOffsetMemo? s_siteOffset;
+
+    private static TimeSpan? SiteOffset(double latitude, double longitude, DateTimeOffset instant)
+    {
+        if (s_siteOffset is { } memo && memo.Latitude == latitude && memo.Longitude == longitude && memo.Instant == instant)
+        {
+            return memo.Offset;
+        }
+
+        TimeSpan? offset = Transform.TryGetUtcOffset(latitude, longitude, instant.UtcDateTime, out var found) ? found : null;
+        s_siteOffset = new SiteOffsetMemo(latitude, longitude, instant, offset);
+        return offset;
     }
 
     /// <summary>

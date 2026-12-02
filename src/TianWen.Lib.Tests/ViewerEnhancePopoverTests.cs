@@ -239,7 +239,7 @@ namespace TianWen.Lib.Tests
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
-        public async Task TheServingBackendsAreAButtonGroupAndChoosingOneSetsThePreference(float dpiScale)
+        public async Task TheServingBackendsAreASegmentedChoiceAndChoosingOneSetsThePreference(float dpiScale)
         {
             var ct = TestContext.Current.CancellationToken;
             using var renderer = NewRenderer(dpiScale);
@@ -275,7 +275,7 @@ namespace TianWen.Lib.Tests
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
-        public async Task WhileRunningTheRowIsCancelWithTheProgressAndRunIsGone(float dpiScale)
+        public async Task WhileRunningItIsABusyButtonWhoseStopCancelsAndRunIsGone(float dpiScale)
         {
             var ct = TestContext.Current.CancellationToken;
             using var renderer = NewRenderer(dpiScale);
@@ -285,9 +285,13 @@ namespace TianWen.Lib.Tests
                 s.EnhanceProgressPct = 42f;
             });
 
+            // DSN-1's busy button: the spinner and the verb in progress in the button's place, the progress to its left.
+            var painted = PaintedTexts(viewer);
+            painted.ShouldContain("Enhancing…");
+            painted.ShouldContain("42%");
             var hits = HitsBelowTheBar(viewer);
-            hits.Keys.ShouldContain("EnhanceCancel");
-            hits.Keys.ShouldNotContain("EnhanceRun");
+            hits.Keys.ShouldContain("EnhanceCancel", "the Stop segment, out of the button's left edge");
+            hits.Keys.ShouldNotContain("EnhanceRun", "the busy part takes no press");
             Press(viewer, hits["EnhanceCancel"].X, hits["EnhanceCancel"].Y);
             presses.ShouldBe([(ToolbarAction.Enhance, MouseButton.None)]);
         }
@@ -295,20 +299,98 @@ namespace TianWen.Lib.Tests
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
-        public async Task WhileEnhancedOffRevertsAndRunDoesNothing(float dpiScale)
+        public async Task OnceCancelledTheStopFoldsAwayUntilTheRunLetsGo(float dpiScale)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = NewRenderer(dpiScale);
+            var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, s =>
+            {
+                s.IsEnhancing = true;
+                s.IsCancellingEnhance = true;
+            });
+
+            PaintedTexts(viewer).ShouldContain("Cancelling…");
+            HitsBelowTheBar(viewer).Keys.ShouldNotContain("EnhanceCancel", "a second Stop would ask for what is already asked");
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public async Task WhileEnhancedTheButtonSaysEnhancedAndOnlyOffActs(float dpiScale)
         {
             var ct = TestContext.Current.CancellationToken;
             using var renderer = NewRenderer(dpiScale);
             var (viewer, _, presses) = await OpenAsync(renderer, dpiScale, ct, s => s.IsEnhanced = true);
 
+            // The done look holds while the frame on show is the enhanced one: no Run to press, which would stack a second pass.
+            PaintedTexts(viewer).ShouldContain("Enhanced");
             var hits = HitsBelowTheBar(viewer);
-            // Registered even when it cannot act, so a press lands on it and does not fall through to the backdrop.
-            Press(viewer, hits["EnhanceRun"].X, hits["EnhanceRun"].Y);
-            presses.ShouldBeEmpty("a second run would stack a pass on the first one's output");
+            hits.Keys.ShouldNotContain("EnhanceRun");
+            var done = DoneRect(viewer);
+            Press(viewer, done.X + (done.Width / 2f), done.Y + (done.Height / 2f));
+            presses.ShouldBeEmpty("a press on the done button lands on the popover and runs nothing");
 
             Press(viewer, hits["EnhanceOff"].X, hits["EnhanceOff"].Y);
             presses.ShouldBe([(ToolbarAction.Enhance, MouseButton.None)]);
         }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public async Task AtRestOffIsDisabledAndPressingItDoesNothing(float dpiScale)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = NewRenderer(dpiScale);
+            var (viewer, state, presses) = await OpenAsync(renderer, dpiScale, ct);
+
+            // Registered while it cannot act, so the press stops on it rather than falling through and closing the popover.
+            var off = HitsBelowTheBar(viewer)["EnhanceOff"];
+            Press(viewer, off.X, off.Y);
+            presses.ShouldBeEmpty("nothing is enhanced, so there is nothing to turn off");
+            state.EnhancePopover.IsOpen.ShouldBeTrue();
+        }
+
+        /// <summary>
+        /// Each state's label is painted inside the run control's own painted rect, at DPI 1 and 1.5: the busy button's one width
+        /// holds the widest of its states, so no label spills past the button. Read off what was arranged and painted, never measured
+        /// here.
+        /// </summary>
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public async Task EveryStateOfTheRunButtonPaintsItsLabelInsideTheButton(float dpiScale)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            foreach (var (arrange, label) in new (Action<ViewerState>, string)[]
+            {
+                (_ => { }, "Run"),
+                (s => { s.IsEnhancing = true; s.EnhanceProgressPct = 100f; }, "Enhancing…"),
+                (s => { s.IsEnhancing = true; s.IsCancellingEnhance = true; }, "Cancelling…"),
+                (s => s.IsEnhanced = true, "Enhanced"),
+            })
+            {
+                using var renderer = NewRenderer(dpiScale);
+                var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, arrange);
+                var run = viewer.EnhanceRunRectForTest.ShouldNotBeNull($"'{label}': the run control was painted");
+                var leaf = viewer.EnhanceLayoutForTest
+                    .Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v == label).Bounds;
+                leaf.Width.ShouldBeGreaterThan(0f, $"'{label}' was given room");
+                leaf.X.ShouldBeGreaterThanOrEqualTo(run.X - 0.5f, $"'{label}' starts inside the button");
+                (leaf.X + leaf.Width).ShouldBeLessThanOrEqualTo(run.Right + 0.5f, $"'{label}' ends inside the button");
+            }
+        }
+
+        private static List<string> PaintedTexts(PopoverViewer viewer) => viewer.EnhanceLayoutForTest
+            .Select(n => n.Node)
+            .OfType<Layout.Node.Leaf>()
+            .Select(l => l.Content)
+            .OfType<Layout.Content.Text>()
+            .Select(t => t.Value)
+            .ToList();
+
+        /// <summary>The done label's leaf, the middle of the done button, read off the arranged popover.</summary>
+        private static Rect<float> DoneRect(PopoverViewer viewer)
+            => viewer.EnhanceLayoutForTest.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Enhanced" } }).Bounds;
 
         [Theory]
         [InlineData(1f)]
