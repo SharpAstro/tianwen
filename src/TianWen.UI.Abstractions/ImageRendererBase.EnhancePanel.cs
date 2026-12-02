@@ -27,7 +27,12 @@ namespace TianWen.UI.Abstractions
         /// The run button's one width, design units, at rest, busy and done alike (a busy button keeps its place): room for the
         /// spinner and the widest of "Enhancing…", "Cancelling…" and the done tick with "Enhanced" at the viewer's 18-unit font.
         /// </summary>
-        internal const float EnhanceRunWidth = 168f;
+        /// <remarks>
+        /// Hand-fitted, because <see cref="Layout.Builder.BusyButton"/> takes one width and does not measure its labels; it goes
+        /// once the button sizes itself from the widest of them (SharpAstro/DIR.Lib#352).
+        /// </remarks>
+        private const float EnhanceRunWidth = 168f;
+
         /// <summary>
         /// The popover's widest, in design units (#1878): about its choice rows' own width. A sentence in it (the derivation's note)
         /// WRAPS at this width, and the dials take it, rather than the unwrapped sentence setting the popover's width.
@@ -153,8 +158,9 @@ namespace TianWen.UI.Abstractions
                 : state.IsEnhanced ? Layout.BusyState.Done() : Layout.BusyState.Rest;
             var runHit = new HitResult.ButtonHit("EnhanceRun");
 
-            // Rest with nothing it could run: a disabled button of the same name and the same width, which takes the press and
-            // says why. A busy button has no disabled rest of its own.
+            // Rest with nothing it could run: a disabled button of the same name, which takes the press and says why. It is as wide
+            // as its label, not EnhanceRunWidth: a busy button has no disabled rest of its own and Builder.Button takes no width
+            // (SharpAstro/DIR.Lib#352). Right-aligned like the busy button, so its right edge is where Run's is.
             var run = busy.Phase == Layout.BusyPhase.Rest && !IsToolbarButtonEnabled(ToolbarAction.Enhance, _document)
                 ? Layout.Builder.HStack(Layout.Builder.Spacer().WStar(),
                         Layout.Builder.Button("Run", Layout.ButtonKind.Standard, static () => { }, theme,
@@ -188,6 +194,9 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>Where the run control was painted this frame, device pixels; null while the popover is shut or holds no run row.</summary>
         private RectF32? _enhanceRunRect;
+
+        /// <summary>Test seam: the run control's painted rect this frame, read off the arranged popover.</summary>
+        internal RectF32? EnhanceRunRectForTest => _enhanceRunRect;
 
         /// <summary>
         /// The damage of a frame drawn only because something painted moves (<see cref="WindowUiSettings.IsMoving"/>), which a host

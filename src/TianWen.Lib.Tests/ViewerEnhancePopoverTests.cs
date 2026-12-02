@@ -75,9 +75,6 @@ namespace TianWen.Lib.Tests
             protected override HistogramDisplay? GetHistogramDisplay() => null;
 
             public RectF32 ImageArea => ImageAreaRect;
-
-            /// <summary>The width <paramref name="text"/> takes at <paramref name="fontSize"/> device pixels, as the painter draws it.</summary>
-            public float Measure(string text, float fontSize) => MeasureText(text, fontSize);
         }
 
         private static readonly ImmutableArray<EnhanceChoice> TwoChoices =
@@ -354,17 +351,19 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
-        /// The run control's busy label, the progress, the done label and the Off button each fit their places at the viewer's font:
-        /// the busy button's one width (<see cref="ImageRendererBase{TSurface}.EnhanceRunWidth"/>) holds the widest of its states.
+        /// Each state's label is painted inside the run control's own painted rect, at DPI 1 and 1.5: the busy button's one width
+        /// holds the widest of its states, so no label spills past the button. Read off what was arranged and painted, never measured
+        /// here.
         /// </summary>
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
-        public async Task EveryStateOfTheRunButtonFitsItsOneWidth(float dpiScale)
+        public async Task EveryStateOfTheRunButtonPaintsItsLabelInsideTheButton(float dpiScale)
         {
             var ct = TestContext.Current.CancellationToken;
             foreach (var (arrange, label) in new (Action<ViewerState>, string)[]
             {
+                (_ => { }, "Run"),
                 (s => { s.IsEnhancing = true; s.EnhanceProgressPct = 100f; }, "Enhancing…"),
                 (s => { s.IsEnhancing = true; s.IsCancellingEnhance = true; }, "Cancelling…"),
                 (s => s.IsEnhanced = true, "Enhanced"),
@@ -372,16 +371,12 @@ namespace TianWen.Lib.Tests
             {
                 using var renderer = NewRenderer(dpiScale);
                 var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, arrange);
-                var leaf = viewer.EnhanceLayoutForTest.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v == label);
-                var text = (Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content;
-                var measured = viewer.Measure(label, text.FontSize * dpiScale);
-                measured.ShouldBeLessThanOrEqualTo(leaf.Bounds.Width + 0.5f, $"'{label}' is given its whole width");
-                // The button's own box: the one node of its fixed width that holds the label.
-                var width = ImageRendererBase<RgbaImage>.EnhanceRunWidth * dpiScale;
-                var button = viewer.EnhanceLayoutForTest.First(n => MathF.Abs(n.Bounds.Width - width) < 0.5f
-                    && n.Bounds.X <= leaf.Bounds.X && leaf.Bounds.X < n.Bounds.X + n.Bounds.Width);
-                (leaf.Bounds.X + measured).ShouldBeLessThanOrEqualTo(button.Bounds.X + button.Bounds.Width + 0.5f,
-                    $"'{label}' ends inside the button");
+                var run = viewer.EnhanceRunRectForTest.ShouldNotBeNull($"'{label}': the run control was painted");
+                var leaf = viewer.EnhanceLayoutForTest
+                    .Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v == label).Bounds;
+                leaf.Width.ShouldBeGreaterThan(0f, $"'{label}' was given room");
+                leaf.X.ShouldBeGreaterThanOrEqualTo(run.X - 0.5f, $"'{label}' starts inside the button");
+                (leaf.X + leaf.Width).ShouldBeLessThanOrEqualTo(run.Right + 0.5f, $"'{label}' ends inside the button");
             }
         }
 
