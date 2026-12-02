@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
 using Shouldly;
@@ -51,7 +52,7 @@ public class ViewerEnhanceSpinnerTests
     [Theory]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task ARunningEnhanceTurnsItsSpinnerTwentyTimesASecondOverItsOwnRect(float dpiScale)
+    public async Task ARunningEnhanceTurnsItsSpinnersTwentyTimesASecondOverTheirOwnRects(float dpiScale)
     {
         await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
         e2e.Host.WantsFrame().ShouldBeFalse("its frame for this instant was drawn");
@@ -59,14 +60,23 @@ public class ViewerEnhanceSpinnerTests
 
         e2e.Host.WantsFrame().ShouldBeTrue("a painted spinner owes the frame that turns it");
         var damage = new List<RectF32>();
-        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue("the frame repaints the button, not the whole window");
-        var rect = damage.ShouldHaveSingleItem();
+        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue("the frame repaints the spinners, not the whole window");
+        damage.Count.ShouldBe(2, "the busy button's spinner and the running step's");
         e2e.Viewer.TryGetPaintedToolbarRect(ToolbarAction.Enhance, out var bar).ShouldBeTrue();
-        rect.Y.ShouldBeGreaterThanOrEqualTo(bar.Bottom, "the rect is the popover's run row, under the bar");
-        rect.Height.ShouldBeLessThan(80f * dpiScale, "one row of the popover");
+        var run = e2e.Viewer.EnhanceRunRectForTest.ShouldNotBeNull();
+        damage.ShouldContain(run, "the run control's rect");
         var stop = StopCentre(e2e.Viewer);
-        (stop.X >= rect.X && stop.X <= rect.X + rect.Width && stop.Y >= rect.Y && stop.Y <= rect.Y + rect.Height)
-            .ShouldBeTrue("the Stop segment, joined to the spinner, is inside the rect");
+        (stop.X >= run.X && stop.X <= run.X + run.Width && stop.Y >= run.Y && stop.Y <= run.Y + run.Height)
+            .ShouldBeTrue("the Stop segment, joined to the spinner, is inside the run control's rect");
+        var steps = damage.Single(r => r != run);
+        steps.Y.ShouldBeGreaterThanOrEqualTo(bar.Bottom, "the step list is in the popover, under the bar");
+        (steps.Y + steps.Height).ShouldBeLessThanOrEqualTo(run.Y + 0.5f, "the step list sits above the run row");
+        steps.Height.ShouldBeLessThan(80f * dpiScale, "one step's row: the program here is one step");
+        foreach (var rect in damage)
+        {
+            rect.Width.ShouldBeLessThanOrEqualTo(ImageRendererBase<RgbaImage>.EnhancePopoverMaxWidth * dpiScale,
+                "a rect inside the popover, never the picture beside it");
+        }
 
         e2e.Host.WantsFrame().ShouldBeFalse("no second spinner frame within 50 ms");
         e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
@@ -111,13 +121,13 @@ public class ViewerEnhanceSpinnerTests
     }
 
     /// <summary>
-    /// Minimised, the loop asks every 50 ms and draws nothing, so nothing takes the damage; the spinner's rect is declared once, not
+    /// Minimised, the loop asks every 50 ms and draws nothing, so nothing takes the damage; each spinner's rect is declared once, not
     /// once an ask.
     /// </summary>
     [Theory]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task AWindowThatDrawsNothingGathersTheSpinnersRectOnce(float dpiScale)
+    public async Task AWindowThatDrawsNothingGathersEachSpinnersRectOnce(float dpiScale)
     {
         await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
         for (var i = 0; i < 20; i++)
@@ -128,7 +138,7 @@ public class ViewerEnhanceSpinnerTests
 
         var damage = new List<RectF32>();
         e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue();
-        damage.ShouldHaveSingleItem("twenty asks with no frame between them leave one rect");
+        damage.Count.ShouldBe(2, "twenty asks with no frame between them leave the two spinners' rects, once each");
     }
 
     [Theory]

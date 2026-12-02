@@ -51,6 +51,7 @@ namespace TianWen.UI.Abstractions
         private Layout.Node BuildEnhanceTree(ViewerState state)
         {
             _enhanceRunNode = null;
+            _enhanceMovingNodes.Clear();
             var rows = ImmutableArray.CreateBuilder<Layout.Node>();
             var small = BaseFontSize * 0.85f;
 
@@ -118,7 +119,8 @@ namespace TianWen.UI.Abstractions
                     },
                     "enhance-backend"));
 
-                // The program as the canonical one would run it from what serves, one step to a row.
+                // The program as the canonical one would run it from what serves, one step to a row. A run going or done lists its
+                // own steps (the same rows, EnhanceChoices.Rows), so a backend chosen meanwhile does not relabel what is running.
                 var selected = choices[0];
                 foreach (var choice in choices)
                 {
@@ -127,13 +129,40 @@ namespace TianWen.UI.Abstractions
                         selected = choice;
                     }
                 }
-                for (var i = 0; i < selected.Steps.Length; i++)
+                var running = state.IsEnhancing;
+                var steps = (running || state.IsEnhanced) && !state.EnhanceRunSteps.IsDefaultOrEmpty ? state.EnhanceRunSteps : selected.Steps;
+                var list = Layout.Builder.StepList(EnhanceStepItems(steps, running, state.IsEnhanced, state.EnhanceStepsDone, state.IsCancellingEnhance),
+                    ViewerTheme.Theme, small);
+                if (running)
                 {
-                    rows.Add(Layout.Builder.Text($"{i + 1}. {selected.Steps[i]}", small, ViewerTheme.Palette.DimText).WStar());
+                    // The running step's spinner turns inside the list, so a frame drawn for it repaints the list.
+                    _enhanceMovingNodes.Add(list);
                 }
+                rows.Add(list);
             }
 
             rows.Add(BuildEnhanceRunRow(state));
+        }
+
+        /// <summary>
+        /// Where each step of the program is, for DIR.Lib's step list: no mark at rest (the program a run would make, its marks' room
+        /// kept); in a run, a tick on each step finished, the spinner on the one running (dimmed while the run is being cancelled) and
+        /// the empty ring on each still to come; a tick on every step while the frame on show is the enhanced one.
+        /// </summary>
+        internal static Layout.StepListItem[] EnhanceStepItems(ImmutableArray<string> steps, bool running, bool enhanced, int done, bool cancelling)
+        {
+            var items = new Layout.StepListItem[steps.Length];
+            for (var i = 0; i < steps.Length; i++)
+            {
+                var phase = running
+                    ? i < done ? Layout.StepPhase.Done
+                        : i == done ? (cancelling ? Layout.StepPhase.Stopping : Layout.StepPhase.Running)
+                        : Layout.StepPhase.Pending
+                    : enhanced ? Layout.StepPhase.Done
+                    : Layout.StepPhase.None;
+                items[i] = new Layout.StepListItem(steps[i], phase);
+            }
+            return items;
         }
 
         /// <summary>
@@ -186,45 +215,58 @@ namespace TianWen.UI.Abstractions
                 .HFixed(theme.Metrics.ButtonHeight);
 
             _enhanceRunNode = run = run.WAuto();
+            _enhanceMovingNodes.Add(run);
             return Layout.Builder.HStack(off, Layout.Builder.Spacer().WStar(), progress, run).WithGap(WbGap).CrossCenter().WStar();
         }
 
         /// <summary>The run control this frame built, matched by reference to its arranged rect after the popover is arranged.</summary>
         private Layout.Node? _enhanceRunNode;
 
+        /// <summary>
+        /// What this frame built that can move: the run control (its spinner, while busy) and the running step's mark. Matched by
+        /// reference to their arranged rects after the popover is arranged.
+        /// </summary>
+        private readonly System.Collections.Generic.List<Layout.Node> _enhanceMovingNodes = new(2);
+
         /// <summary>Where the run control was painted this frame, device pixels; null while the popover is shut or holds no run row.</summary>
         private RectF32? _enhanceRunRect;
+
+        /// <summary>Where <see cref="_enhanceMovingNodes"/> were painted this frame, device pixels; empty while the popover is shut.</summary>
+        private readonly System.Collections.Generic.List<RectF32> _enhanceMotionRects = new(2);
 
         /// <summary>Test seam: the run control's painted rect this frame, read off the arranged popover.</summary>
         internal RectF32? EnhanceRunRectForTest => _enhanceRunRect;
 
         /// <summary>
         /// The damage of a frame drawn only because something painted moves (<see cref="WindowUiSettings.IsMoving"/>), which a host
-        /// declares instead of a full frame. The one control the viewer paints that moves is the Enhance popover's busy button (its
-        /// spinner), so a motion frame repaints that button's rect; with no button painted the whole surface repaints, as every
-        /// undescribed frame does. A host calls it only for a frame nothing else asked for: another reason's change lies outside
-        /// the rect.
+        /// declares instead of a full frame. What the viewer paints that moves is in the Enhance popover: its busy button's spinner
+        /// and the running step's, so a motion frame repaints those two rects; with neither painted the whole surface repaints, as
+        /// every undescribed frame does. A host calls it only for a frame nothing else asked for: another reason's change lies
+        /// outside the rects.
         /// </summary>
         internal void RequestMotionDamage()
         {
-            if (_enhanceRunRect is { } rect)
+            if (_enhanceMotionRects.Count == 0)
+            {
+                RequestFullFrameDamage();
+                return;
+            }
+
+            foreach (var rect in _enhanceMotionRects)
             {
                 // Once per drawn frame: while the window is minimised the loop still asks, every 50 ms, but draws nothing, so the
-                // same rect would otherwise pile up until the restore.
+                // same rects would otherwise pile up until the restore.
                 if (!_damage.Contains(rect))
                 {
                     RequestDamage(rect);
                 }
-            }
-            else
-            {
-                RequestFullFrameDamage();
             }
         }
 
         private void RenderEnhancePanel(ViewerState state)
         {
             _enhanceRunRect = null;
+            _enhanceMotionRects.Clear();
             // The engine paints nothing for a closed popover; this is the measure the frame does not pay for.
             if (!state.EnhancePopover.IsOpen)
             {
@@ -249,10 +291,18 @@ namespace TianWen.UI.Abstractions
             _enhanceArranged = ArrangeLayout(tree, new RectF32(0f, 0f, Width, Height), ctx);
             foreach (var arranged in _enhanceArranged)
             {
-                if (ReferenceEquals(arranged.Node, _enhanceRunNode))
+                // By reference: a node is a record, so two equal declarations would otherwise match each other's rects.
+                foreach (var moving in _enhanceMovingNodes)
                 {
-                    _enhanceRunRect = new RectF32(arranged.Bounds.X, arranged.Bounds.Y, arranged.Bounds.Width, arranged.Bounds.Height);
-                    break;
+                    if (ReferenceEquals(arranged.Node, moving))
+                    {
+                        var rect = new RectF32(arranged.Bounds.X, arranged.Bounds.Y, arranged.Bounds.Width, arranged.Bounds.Height);
+                        _enhanceMotionRects.Add(rect);
+                        if (ReferenceEquals(moving, _enhanceRunNode))
+                        {
+                            _enhanceRunRect = rect;
+                        }
+                    }
                 }
             }
             PaintLayout(_enhanceArranged, ctx);

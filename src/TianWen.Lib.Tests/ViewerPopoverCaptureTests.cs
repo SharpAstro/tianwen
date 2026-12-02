@@ -62,10 +62,19 @@ public class ViewerPopoverCaptureTests
                 e2e.Frame();
             }
 
+            // A run's own steps, three of them finished: the ticks, the spinner on the fourth and the rings ahead.
+            var runSteps = e2e.State.EnhanceChoices[0].Steps;
             Shot("enhance-rest", e2e.State.EnhancePopover, _ => { });
-            Shot("enhance-running", e2e.State.EnhancePopover, s => { s.IsEnhancing = true; s.EnhanceProgressPct = 58f; });
-            Shot("enhance-cancelling", e2e.State.EnhancePopover, s => { s.IsEnhancing = true; s.IsCancellingEnhance = true; s.EnhanceProgressPct = 58f; });
-            Shot("enhance-enhanced", e2e.State.EnhancePopover, s => s.IsEnhanced = true);
+            Shot("enhance-running", e2e.State.EnhancePopover, s => { s.IsEnhancing = true; s.EnhanceProgressPct = 58f; s.EnhanceRunSteps = runSteps; s.EnhanceStepsDone = 3; });
+            Shot("enhance-cancelling", e2e.State.EnhancePopover, s =>
+            {
+                s.IsEnhancing = true;
+                s.IsCancellingEnhance = true;
+                s.EnhanceProgressPct = 58f;
+                s.EnhanceRunSteps = runSteps;
+                s.EnhanceStepsDone = 3;
+            });
+            Shot("enhance-enhanced", e2e.State.EnhancePopover, s => { s.IsEnhanced = true; s.EnhanceRunSteps = runSteps; });
             Shot("tone", e2e.State.TonePopover, _ => { });
             Shot("background", e2e.State.BackgroundPopover, _ => { });
             TestContext.Current.TestOutputHelper?.WriteLine($"captures in {dir}");

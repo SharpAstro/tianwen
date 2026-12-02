@@ -350,6 +350,76 @@ namespace TianWen.Lib.Tests
             state.EnhancePopover.IsOpen.ShouldBeTrue();
         }
 
+        private static readonly ImmutableArray<string> FourSteps = ["deblur", "gradient-correction", "remove-stars", "denoise-starless"];
+
+        /// <summary>
+        /// Each step's row as the popover paints it, at DPI 1 and 1.5: no mark at rest; in a run a tick behind it, the spinner on the
+        /// step running (dimmed while cancelling) and the empty ring ahead of it; a tick on every step while the frame is the enhanced
+        /// one. A run lists its own steps, the choice's until it has shaped its program. The names stand where they stood at rest.
+        /// </summary>
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public async Task EachStepIsMarkedWhereTheRunIsAndTheNamesStandStill(float dpiScale)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            string[] numbered = ["1. deblur", "2. gradient-correction", "3. remove-stars", "4. denoise-starless"];
+
+            var rest = await StepRowsAsync(dpiScale, _ => { }, ct);
+            rest.Select(r => r.Name).ShouldBe(numbered);
+            rest.Select(r => r.Mark).ShouldBe(["none", "none", "none", "none"], "at rest the program is listed, not run");
+
+            var running = await StepRowsAsync(dpiScale, s => { s.IsEnhancing = true; s.EnhanceRunSteps = FourSteps; s.EnhanceStepsDone = 2; }, ct);
+            running.Select(r => r.Mark).ShouldBe(["tick", "tick", "spinner", "ring"]);
+            running.Select(r => r.Bounds).ShouldBe(rest.Select(r => r.Bounds), "the marks' room is kept at rest, so no name moves");
+
+            (await StepRowsAsync(dpiScale, s => { s.IsEnhancing = true; s.IsCancellingEnhance = true; s.EnhanceRunSteps = FourSteps; s.EnhanceStepsDone = 2; }, ct))
+                .Select(r => r.Mark).ShouldBe(["tick", "tick", "dim spinner", "ring"]);
+            (await StepRowsAsync(dpiScale, s => { s.IsEnhanced = true; s.EnhanceRunSteps = FourSteps; }, ct))
+                .Select(r => r.Mark).ShouldBe(["tick", "tick", "tick", "tick"]);
+            (await StepRowsAsync(dpiScale, s => s.IsEnhancing = true, ct))
+                .Select(r => r.Mark).ShouldBe(["spinner", "ring", "ring", "ring"], "pressed, the run has not shaped its program yet: the choice's rows");
+            (await StepRowsAsync(dpiScale, s => { s.IsEnhancing = true; s.EnhanceRunSteps = ["deblur", "remove-stars"]; s.EnhanceStepsDone = 1; }, ct))
+                .Select(r => r.Name).ShouldBe(["1. deblur", "2. remove-stars"], "a run lists what it runs, whatever is chosen meanwhile");
+        }
+
+        /// <summary>The program's rows as painted, each with the mark painted before its name on its row.</summary>
+        private static async Task<List<(string Name, Rect<float> Bounds, string Mark)>> StepRowsAsync(float dpiScale, Action<ViewerState> arrange, CancellationToken ct)
+        {
+            using var renderer = NewRenderer(dpiScale);
+            var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, s =>
+            {
+                s.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, "Auto", FourSteps)];
+                arrange(s);
+            });
+            var arranged = viewer.EnhanceLayoutForTest;
+            var rows = new List<(string, Rect<float>, string)>();
+            foreach (var node in arranged)
+            {
+                if (node.Node is not Layout.Node.Leaf { Content: Layout.Content.Text { Value: var name } } || name.Length < 3 || !char.IsDigit(name[0]) || !name.Contains(". "))
+                {
+                    continue;
+                }
+                var text = node.Bounds;
+                var middle = text.Y + (text.Height / 2f);
+                bool BeforeItOnItsRow(Rect<float> r) => r.X + r.Width <= text.X + 0.5f && r.Y <= middle && r.Y + r.Height >= middle && r.Width <= text.Height * 2f;
+                var icon = arranged
+                    .Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon } && BeforeItOnItsRow(a.Bounds))
+                    .Select(a => (Layout.Content.Icon)((Layout.Node.Leaf)a.Node).Content)
+                    .SingleOrDefault();
+                var ring = arranged.Any(a => a.Node.BorderStyle?.Color == ViewerTheme.Palette.SeparatorStrong && BeforeItOnItsRow(a.Bounds));
+                var mark = icon switch
+                {
+                    { Kind: Layout.IconKind.Spinner } spinner => spinner.Color == ViewerTheme.Palette.Accent ? "spinner" : "dim spinner",
+                    { Kind: Layout.IconKind.Check } => "tick",
+                    null => ring ? "ring" : "none",
+                    _ => icon.Kind.ToString(),
+                };
+                rows.Add((name, text, mark));
+            }
+            return rows;
+        }
+
         /// <summary>
         /// Each state's label is painted inside the run control's own painted rect, at DPI 1 and 1.5: the busy button's one width
         /// holds the widest of its states, so no label spills past the button. Read off what was arranged and painted, never measured
@@ -702,6 +772,43 @@ namespace TianWen.Lib.Tests
 
             choices.Select(c => c.Backend).ShouldBe([EnhanceBackend.Auto], "no role serves under another backend either");
             choices[0].Steps.ShouldBe(["gradient-correction"], "the program is what CanonicalProgram builds from what serves");
+        }
+
+        /// <summary>
+        /// A run multiplies the frame's balance in first, a step its choice's program does not hold: it is no row, so a run lists its
+        /// choice's rows, and the rows it has finished are counted past it.
+        /// </summary>
+        [Fact]
+        public void ARunListsItsChoicesRowsAndItsWhiteBalanceIsNoRow()
+        {
+            var program = LinearEnhanceProgram.For(EnhanceCapabilities.AllRoles(deblur: true));
+            var choiceRows = EnhanceChoices.Rows(program.ToSteps());
+            var run = (program with { WhiteBalance = new ColourCalibration(1.52f, 1f, 1.78f, ColourCalibrationSource.Spcc) }).ToSteps();
+            run[0].ShouldBeOfType<WhiteBalanceStep>();
+
+            EnhanceChoices.Rows(run).ShouldBe(choiceRows);
+            EnhanceChoices.RowsBefore(run, 0).ShouldBe(0);
+            EnhanceChoices.RowsBefore(run, 1).ShouldBe(0, "the balance done is no row done: the first row is the one running");
+            EnhanceChoices.RowsBefore(run, 3).ShouldBe(2);
+            EnhanceChoices.RowsBefore(run, run.Length).ShouldBe(choiceRows.Length);
+        }
+
+        [Fact]
+        public void EachStepsPhaseFollowsTheRun()
+        {
+            ImmutableArray<string> steps = ["deblur", "remove-stars", "denoise-starless"];
+            static Layout.StepPhase[] Phases(Layout.StepListItem[] items) => [.. items.Select(i => i.Phase)];
+
+            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: false, enhanced: false, done: 0, cancelling: false))
+                .ShouldAllBe(p => p == Layout.StepPhase.None, "at rest the program is listed, not run");
+            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: true, enhanced: false, done: 1, cancelling: false))
+                .ShouldBe([Layout.StepPhase.Done, Layout.StepPhase.Running, Layout.StepPhase.Pending]);
+            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: true, enhanced: false, done: 1, cancelling: true))
+                .ShouldBe([Layout.StepPhase.Done, Layout.StepPhase.Stopping, Layout.StepPhase.Pending]);
+            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: false, enhanced: true, done: 0, cancelling: false))
+                .ShouldAllBe(p => p == Layout.StepPhase.Done, "the frame on show went through every step");
+            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: true, enhanced: true, done: 3, cancelling: false))
+                .ShouldAllBe(p => p == Layout.StepPhase.Done, "the last step finished and the result not yet taken");
         }
 
         private sealed class PassThrough : IGradientCorrector

@@ -99,6 +99,8 @@ public static class EnhanceActions
         // whole-frame program, so no star split and no Stars dial, and it used to say only "whole frame".
         var refusals = pipeline.RefusalsFor(options);
         var request = new SharpenRequest(input, program.ToSteps());
+        // The popover's rows are the run's own steps from here, each marked done or running as the progress below moves.
+        state.EnhanceRunSteps = EnhanceChoices.Rows(request.Steps);
 
         // Per-step progress -> viewer status line. Runs on the background thread; these scalar
         // writes to ViewerState are the only writers during the run and the render thread reads
@@ -112,6 +114,7 @@ public static class EnhanceActions
                 ? (p.StepIndex + Math.Clamp(p.StepPercent, 0f, 1f)) / p.StepCount * 100f
                 : 0f;
             state.EnhanceProgressPct = overall;
+            state.EnhanceStepsDone = EnhanceChoices.RowsBefore(request.Steps, p.StepIndex);
             state.StatusMessage = $"Enhancing: {p.StepName} ({overall:F0}%)";
             state.NeedsRedraw = true;
         });

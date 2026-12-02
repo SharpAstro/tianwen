@@ -43,5 +43,32 @@ public static class EnhanceChoices
     }
 
     private static EnhanceChoice Choice(EnhanceBackend backend, string label, EnhanceCapabilities capabilities)
-        => new(backend, label, [.. LinearEnhanceProgram.For(capabilities).ToSteps().Select(SharpenPipeline.StepDisplayName)]);
+        => new(backend, label, Rows(LinearEnhanceProgram.For(capabilities).ToSteps()));
+
+    /// <summary>
+    /// The rows the Enhance popover lists for a program, in order, by display name: every step but the white balance. That one
+    /// is the colour a run starts from (a multiply, the first thing a run does when the frame has a photometric balance), not an
+    /// enhancement, and a choice's program does not hold it, so a run's rows are its choice's rows.
+    /// </summary>
+    public static ImmutableArray<string> Rows(ImmutableArray<SharpenStep> steps)
+        => [.. steps.Where(IsListed).Select(SharpenPipeline.StepDisplayName)];
+
+    /// <summary>
+    /// How many of <see cref="Rows"/> come before the run's step at <paramref name="stepIndex"/> (an index into
+    /// <paramref name="steps"/>, as <see cref="EnhanceProgress.StepIndex"/> counts them): the rows a run at that step has finished.
+    /// </summary>
+    public static int RowsBefore(ImmutableArray<SharpenStep> steps, int stepIndex)
+    {
+        var rows = 0;
+        for (var i = 0; i < stepIndex && i < steps.Length; i++)
+        {
+            if (IsListed(steps[i]))
+            {
+                rows++;
+            }
+        }
+        return rows;
+    }
+
+    private static bool IsListed(SharpenStep step) => step is not WhiteBalanceStep;
 }

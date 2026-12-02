@@ -1146,6 +1146,9 @@ public sealed class ViewerController(
                 {
                     state.IsEnhancing = true;
                     state.EnhanceProgressPct = 0f;
+                    // The last run's steps are not this one's: until the run has shaped its program, the popover lists the choice's.
+                    state.EnhanceRunSteps = [];
+                    state.EnhanceStepsDone = 0;
                     state.StatusMessage = "Enhancing...";
                     state.NeedsRedraw = true;
                     // Snapshot the backend preference into immutable options per click (no global).
