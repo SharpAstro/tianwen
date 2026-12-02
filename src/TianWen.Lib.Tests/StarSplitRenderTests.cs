@@ -33,9 +33,15 @@ public class StarSplitRenderTests
         var rgba = new byte[4 * 4 * 4];
         starless.RenderStretchedRgba(u, rgba, starScreen: screened);
 
-        var (red, _, _) = screened.Display(0.002f, 0f, 0f);
+        // Each channel is the star as drawn screened over the picture's. This red star is lifted past the top, so it is drawn
+        // at its luminance with some green and blue (Image.ClipKeepingLuminance), and those screen over the picture too.
+        var (red, green, blue) = screened.Display(0.002f, 0f, 0f);
         rgba[0].ShouldBe((byte)(Image.ScreenStars(0.2f, red) * 255f));
-        rgba[1].ShouldBe((byte)(0.2f * 255f), "a channel with no star is the picture's");
+        rgba[1].ShouldBe((byte)(Image.ScreenStars(0.2f, green) * 255f));
+        rgba[2].ShouldBe((byte)(Image.ScreenStars(0.2f, blue) * 255f));
+        var (faintRed, faintGreen, _) = screened.Display(0.00002f, 0f, 0f);
+        faintRed.ShouldBeLessThan(1f, "a faint red star stays under the top");
+        faintGreen.ShouldBe(0f, 1e-6f, "and adds no green");
     }
 
     [Fact]
@@ -61,15 +67,41 @@ public class StarSplitRenderTests
     }
 
     [Fact]
-    public void ABrightCoreKeepsItsHueWhereAPerChannelClampWhitenedIt()
+    public void ABrightCoreKeepsItsLuminanceAndGivesUpOnlyTheColourItMust()
     {
-        // A bright blue star the asinh lifts past 1: the whole pixel is scaled down by its largest channel, so blue stays
-        // the largest and the ratios hold, where clamping each channel to 1 would have left it near white.
-        var (r, g, b) = new ScreenedStars(Uniform(0f), DefaultBeta, 1f).Display(0.30f, 0.35f, 0.50f);
+        // A bright blue star the asinh lifts past 1. Its luminance is the asinh's, and its colour is pulled toward that grey
+        // only until blue, the largest, is at 1: still blue, its channels in their order, neither darkened to its hue's share
+        // of white (#2627) nor clamped a channel at a time to near white.
+        var stars = new ScreenedStars(Uniform(0f), DefaultBeta, 1f);
+        var (r, g, b) = stars.Display(0.30f, 0.35f, 0.50f);
+        var scale = Image.AsinhLumaScale(Luma((0.30f, 0.35f, 0.50f)), DefaultBeta, 1f / (float)System.Math.Asinh(DefaultBeta));
 
-        b.ShouldBe(1f, 1e-6f);
-        (b / r).ShouldBe(0.50f / 0.30f, 1e-4f);
-        (g / r).ShouldBe(0.35f / 0.30f, 1e-4f);
+        b.ShouldBe(1f, 1e-5f);
+        Luma((r, g, b)).ShouldBe(Luma((0.30f * scale, 0.35f * scale, 0.50f * scale)), 1e-4f, "the asinh's luminance is kept");
+        r.ShouldBeLessThan(g);
+        g.ShouldBeLessThan(b, "still blue");
+    }
+
+    /// <summary>
+    /// A star whose light turns bluer toward its core, through the screen's display: drawn no darker at any step toward the
+    /// core, so the star layer draws no donut either (#2627).
+    /// </summary>
+    [Fact]
+    public void AStarBluerAtItsCoreIsDrawnBrighterAllTheWayIn()
+    {
+        var stars = new ScreenedStars(Uniform(0f), DefaultBeta, StarSplit.StarSaturation);
+        var drawn = new float[11];
+        for (var i = 0; i <= 10; i++)
+        {
+            var t = i / 10f;
+            var height = 0.002f + (0.4f * t);
+            drawn[i] = Luma(stars.Display(height * (1f - (0.45f * t)), height * (1f - (0.15f * t)), height * (1f + (0.6f * t))));
+        }
+
+        for (var i = 1; i < drawn.Length; i++)
+        {
+            drawn[i].ShouldBeGreaterThanOrEqualTo(drawn[i - 1] - 1e-4f, $"step {i} toward the core is drawn no darker ({string.Join(", ", drawn)})");
+        }
     }
 
     [Fact]

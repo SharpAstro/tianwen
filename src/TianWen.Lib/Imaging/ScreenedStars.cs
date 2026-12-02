@@ -22,13 +22,15 @@ public enum StarStretchMethod
 /// A stars plate as a render screens it over the stretched picture (<see cref="Image.ScreenStars"/>): the LINEAR plate,
 /// its magenta taken out, through the CLI's colour asinh stretch (<see cref="Image.AsinhStretch"/>, Rec.709 luminance, no
 /// black point) at <paramref name="Beta"/> or SETI's Star Stretch (<see cref="StarStretchMethod"/>), saturated by
-/// <paramref name="Saturation"/> and clipped with its hue kept. Applied
+/// <paramref name="Saturation"/> and clipped with its luminance kept. Applied
 /// per pixel, as the shader's star screen does, so both dials are uniforms and the plate is held once, unstretched.
 /// </summary>
 /// <remarks>
-/// <para><b>Every step keeps a star's colour, because a per-channel step whitened it.</b> The asinh scales every channel of a
-/// pixel by the one factor its luminance gives; a core it lifts past 1 is scaled down as a whole (<see cref="ClipKeepingHue"/>),
-/// where clamping each channel to 1 left every bright core white.</para>
+/// <para><b>The curve keeps a star's colour, because a per-channel step whitened it.</b> The asinh scales every channel of a
+/// pixel by the one factor its luminance gives. A core it lifts past 1 keeps its luminance and gives up only as much colour as
+/// it must (<see cref="Image.ClipKeepingLuminance"/>): scaling the whole pixel down by its largest channel kept the hue but
+/// drew a core bluer than its rim darker than the rim, a donut (#2627), and clamping each channel to 1 whitened every bright
+/// core outright.</para>
 /// <para><b>Magenta is taken out first</b>, green raised to the lesser of red and blue where both exceed it
 /// (<see cref="Demagenta"/>, PixInsight's inverted SCNR with maximum neutral): an APO not fully corrected leaves magenta
 /// cores (#1777), and stars, which sit on the blackbody's red-to-blue line, carry no real magenta.</para>
@@ -57,7 +59,7 @@ public sealed record ScreenedStars(Image Stars, float Beta, float Saturation,
     /// <summary>The luminance weights the factor and the saturation are read with, the CLI's <c>--asinh-luma</c> default.</summary>
     public static readonly (float R, float G, float B) LumaWeights = LumaWeighting.Rec709.Weights;
 
-    /// <summary>One linear star pixel as screened: magenta out, the asinh, the saturation, the hue-keeping clip. Each
+    /// <summary>One linear star pixel as screened: magenta out, the asinh, the saturation, the luminance-keeping clip. Each
     /// channel in [0, 1].</summary>
     public (float R, float G, float B) Display(float r, float g, float b)
     {
@@ -78,7 +80,7 @@ public sealed record ScreenedStars(Image Stars, float Beta, float Saturation,
         }
         var y = Luma(r, g, b);
         (r, g, b) = (y + ((r - y) * Saturation), y + ((g - y) * Saturation), y + ((b - y) * Saturation));
-        return ClipKeepingHue(r, g, b);
+        return Image.ClipKeepingLuminance(r, g, b, LumaWeights);
     }
 
     /// <summary>SETI's Star Stretch on one channel at slope <paramref name="k"/> (<c>3^amount</c>), negatives at 0.</summary>
@@ -91,15 +93,6 @@ public sealed record ScreenedStars(Image Stars, float Beta, float Saturation,
     /// <summary>Green raised to the lesser of red and blue: <c>max(G, min(R, B))</c>, which is SCNR's maximum neutral on the
     /// inverted pixel. Only a pixel whose red and blue BOTH exceed its green moves.</summary>
     public static float Demagenta(float r, float g, float b) => MathF.Max(g, MathF.Min(r, b));
-
-    /// <summary>Negative channels to zero, then the whole pixel scaled down by its largest channel when that passes 1, so
-    /// a core keeps its hue where a per-channel clamp would whiten it.</summary>
-    public static (float R, float G, float B) ClipKeepingHue(float r, float g, float b)
-    {
-        (r, g, b) = (MathF.Max(r, 0f), MathF.Max(g, 0f), MathF.Max(b, 0f));
-        var max = MathF.Max(r, MathF.Max(g, b));
-        return max > 1f ? (r / max, g / max, b / max) : (r, g, b);
-    }
 
     private static float Luma(float r, float g, float b) => (LumaWeights.R * r) + (LumaWeights.G * g) + (LumaWeights.B * b);
 }
