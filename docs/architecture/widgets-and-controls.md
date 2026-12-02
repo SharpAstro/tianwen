@@ -392,6 +392,15 @@ no code in tianwen. These are the rules for using them, and the places that do.
   sky-map panel's Goto (Slewing…, after the Sun's confirm too), Solve & Sync (Solving…) and the Equipment tab's Discover
   (Discovering…). The viewer toolbar's plate solve keeps its compact tri-state mark, since a toolbar slot cannot hold a
   busy button with its Stop and estimate.
+  - **The viewer's Enhance popover runs its program through one** (`ImageRendererBase.BuildEnhanceRunRow`, 2026-12-02): Run
+    at rest; running, Enhancing… with a Stop segment, since the run CAN be stopped (the pipeline kills the vendor's process,
+    the press E makes); Cancelling… (`ViewerState.IsCancellingEnhance`) until the run lets go. The progress is the row's own
+    text left of the button with its room kept at rest ("100%"), not the button's estimate, a star leaf the popover does not
+    widen for (it was cut to "5…"). While the frame on show IS the enhanced one the button holds its Done look, Enhanced with
+    the tick, for as long as that lasts rather than three seconds: resting as Run would offer the press that reverts under the
+    name of the one that runs. Off is a plain `Builder.Button`, disabled with its reason when there is nothing to revert. A
+    failure stays in the status line. The popover's deep-sky half has one width (`EnhancePopoverMaxWidth`), as the planetary
+    half has, so the Stop segment growing at a run's start cannot widen it and slide the button from under the pointer.
   - **The outcome is `BusyOutcome`**, kept on a state class (`SkyMapState.GotoOutcome`, `SolveOutcome`,
     `EquipmentTabState.DiscoverOutcome`) and stamped by the handler that ends the task from its `ITimeProvider`
     (`BusyOutcome.Done` / `Failed`), never by a state class holding a clock. The painting tab reads the same clock back from
@@ -402,10 +411,21 @@ no code in tianwen. These are the rules for using them, and the places that do.
 - **A choice of a few is `Segmented`**: the planetary capture panel's recenter mode and the home board's theme selector
   (and the workbench's view selector, which took the restyle through the package). An on/off pair is a switch, never a
   two-segment control. Groups of more than three or four stay `ButtonGroup`.
+  - **The viewer's popovers take one through `ImageRendererBase.PopoverChoice`** (2026-12-02), in the viewer's theme
+    (`ViewerTheme.Theme`, one instance per palette): the Enhance popover's backend, the planet, the telescope's design and the
+    colour saturation, the tone popover's star stretch and colour look, and the background popover's neutralisation. Each
+    option keeps its own hit. The segments share the row unless their words differ much in length (`equalSegments: false`,
+    the neutralisation's Off and Green pivot): an equal share does not make room for a long word. The planetary filter (six)
+    and the sharpening strength stops stay `ButtonGroup`.
 - **A host that paints a moving control sets the motion clock and owes frames while `IsMoving`.** `tianwen-gui` sets
   `Ui.MotionMilliseconds` once a frame from its `ITimeProvider` (`MotionClock.MillisecondsAt`) and passes
   `GuiFrameInputs.Moving`; a spinner or a sliding knob is a full frame for as long as it moves, and an idle window costs
-  none. `tianwen-fits`, `tianwen-edit` and the web host paint none of the busy buttons (their info panels never set a
+  none. `tianwen-fits` paints the Enhance popover's busy button, so its host sets the clock too
+  (`StandaloneViewerHost.BeforeFrame`, off the controller's `ITimeProvider`) and asks for a frame while `IsMoving`, but twenty
+  a second (`MotionFrameMilliseconds`), not the display's rate, since the enhance runs on the GPU the window draws with, and
+  over the button's rect alone (`ImageRendererBase.RequestMotionDamage`); it asks only when nothing else wants the frame, and
+  a frame whose state changed after the ask (a progress report from the pool) repaints whole. `tianwen-edit` and the web host
+  paint none of the busy buttons (their info panels never set a
   goto or solve state), so none of them sets the clock; a host that starts to paint one wires it the same way.
 
 Every text button is `Layout.Builder.Button`, never a `Builder.Text` leaf made clickable with a `HitResult.ButtonHit` (#2611). Its

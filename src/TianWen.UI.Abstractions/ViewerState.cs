@@ -292,6 +292,12 @@ public sealed class ViewerState
     public bool IsEnhancing { get; set; }
 
     /// <summary>
+    /// Cancel was pressed on the running enhance and the run has not let go yet: the Enhance popover's busy button folds its Stop
+    /// away and reads Cancelling…. Set by the press that cancels, cleared with <see cref="IsEnhancing"/> when the run ends.
+    /// </summary>
+    public bool IsCancellingEnhance { get; set; }
+
+    /// <summary>
     /// Whether an enhanced result is currently being displayed, so the Enhance button is a TOGGLE
     /// rather than a one-shot.
     /// </summary>

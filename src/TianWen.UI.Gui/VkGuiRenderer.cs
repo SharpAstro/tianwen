@@ -397,8 +397,8 @@ namespace TianWen.UI.Gui
             var caretPhase = CaretBlink.PhaseAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
             PaintedCaretPhase = caretPhase;
             // The motion clock, once per frame beside the caret's phase, read off the same ITimeProvider (a test turns it).
-            // Only this window moves anything yet: tianwen-fits, tianwen-edit and the web host paint no spinner or sliding
-            // knob, so none of them sets it (and none asks for a frame for it).
+            // tianwen-fits sets it too, for its Enhance popover's spinner (StandaloneViewerHost); tianwen-edit and the web host
+            // paint no spinner or sliding knob, so neither sets it (and neither asks for a frame for it).
             Ui.MotionMilliseconds = MotionClock.MillisecondsAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
             _equipmentTab.CaretPhase = caretPhase;
             _plannerTab.CaretPhase = caretPhase;

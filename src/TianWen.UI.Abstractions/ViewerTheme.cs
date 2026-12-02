@@ -34,8 +34,22 @@ namespace TianWen.UI.Abstractions
             ItemHeight:   24f,   // status bar / list row
             ButtonHeight: 28f);
 
-        /// <summary>The combined viewer theme (palette + viewer metrics).</summary>
-        public static UiTheme Theme => new UiTheme { Palette = Palette, Metrics = Metrics };
+        /// <summary>
+        /// The combined viewer theme (palette + viewer metrics), what the popovers' DIR.Lib controls are drawn from. One instance per
+        /// palette, since a theme derives its control styles once per instance and a popover builds every frame.
+        /// </summary>
+        public static UiTheme Theme
+        {
+            get
+            {
+                var palette = Palette;
+                return _theme is { } theme && ReferenceEquals(theme.Palette, palette)
+                    ? theme
+                    : _theme = new UiTheme { Palette = palette, Metrics = Metrics };
+            }
+        }
+
+        private static UiTheme? _theme;
 
         // Viewer-specific panel fills, alpha-blended over the rendered image. Derived from the
         // shared roles at a stated alpha rather than hardcoded, so they follow the theme; the alpha

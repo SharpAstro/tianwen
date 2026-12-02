@@ -74,6 +74,9 @@ public sealed class ViewerController(
     // to be started on the app token alone, which meant the only way to stop an enhance was to quit.
     private CancellationTokenSource? _enhanceCts;
 
+    /// <summary>The clock this controller runs on, which its host reads the motion clock from.</summary>
+    internal ITimeProvider TimeProvider => timeProvider;
+
     // The pre-enhance document, kept only when EnhanceRevertPolicy says it is worth the memory. Null
     // while Enhance is off, and null when the policy chose to re-read the file on revert instead.
     private AstroImageDocument? _preEnhanceDocument;
@@ -1122,6 +1125,7 @@ public sealed class ViewerController(
                 if (state.IsEnhancing || _enhanceTask is not null)
                 {
                     _enhanceCts?.Cancel();
+                    state.IsCancellingEnhance = true;
                     state.StatusMessage = "Cancelling enhance...";
                     state.NeedsRedraw = true;
                     break;
@@ -1951,6 +1955,7 @@ public sealed class ViewerController(
         }
         _enhanceTask = null;
         state.IsEnhancing = false;
+        state.IsCancellingEnhance = false;
         _enhanceCts?.Dispose();
         _enhanceCts = null;
 

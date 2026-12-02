@@ -385,12 +385,38 @@ namespace TianWen.UI.Abstractions
         private static RGBAColor32 ChoiceFill => GuiTheme.Hover(ViewerTheme.Palette.PanelBg);
 
         /// <summary>
-        /// The style of every choice group of the viewer's chrome: the Enhance popover's backend and planetary choices, the tone popover's
-        /// colour look and the transport's Raw / Stack / Auto switch. Fills, text and hover all come from the palette, read per paint
-        /// since the palette changes with the theme.
+        /// The style of the viewer's choice groups of MORE than four (the planetary filter, the sharpening strength stops) and the
+        /// transport's Raw / Stack / Auto switch. A choice of four or fewer is a <see cref="PopoverChoice{T}"/>. Fills, text and hover
+        /// all come from the palette, read per paint since the palette changes with the theme.
         /// </summary>
         private static Layout.ButtonGroupStyle PlanetaryChoiceStyle => new Layout.ButtonGroupStyle(ViewerTheme.Palette.Selection, ChoiceFill,
             ViewerTheme.Palette.BodyText, ViewerTheme.Palette.BodyText, GuiTheme.Hover(ChoiceFill));
+
+        /// <summary>
+        /// A choice of four or fewer in a viewer popover: DSN-1's segmented control (<see cref="Layout.Builder.Segmented{T}(ReadOnlySpan{Layout.ButtonGroupOption{T}}, T, Action{T}?, UiTheme, ListCursor, string, string?, bool, float)"/>)
+        /// in the viewer's theme, the chosen option a raised neutral pill, the segments sharing the row's width. The Enhance popover's
+        /// backend, the planet, the telescope's design and the colour saturation, the tone popover's star stretch and colour look, and
+        /// the background popover's neutralisation. Each option keeps its own hit, which tests and the inspector press it by.
+        /// </summary>
+        /// <param name="listId">The control's declared list, one per control; its keyboard place is kept here under that id.</param>
+        /// <param name="equalSegments">The segments share the row equally, for options whose words are of a length; false sizes each
+        /// segment to its word and the track to them, for words of very different lengths (an equal share gives "Green pivot" less
+        /// room than it needs while "Off" sits in empty space).</param>
+        private Layout.Node PopoverChoice<T>(ReadOnlySpan<Layout.ButtonGroupOption<T>> options, T selected, Action<T> onSelect, string listId,
+            bool equalSegments = true)
+        {
+            if (!_choiceCursors.TryGetValue(listId, out var cursor))
+            {
+                cursor = new ListCursor();
+                _choiceCursors[listId] = cursor;
+            }
+            var choice = Layout.Builder.Segmented(options, selected, onSelect, ViewerTheme.Theme, cursor, listId, lockedReason: null,
+                fillTrack: equalSegments, BaseFontSize);
+            return equalSegments ? choice.WStar() : choice;
+        }
+
+        /// <summary>Each popover choice's keyboard place, by its list id (<see cref="PopoverChoice{T}"/>).</summary>
+        private readonly Dictionary<string, ListCursor> _choiceCursors = new(StringComparer.Ordinal);
         private static readonly RGBAColor32 TransportHandle = RGBAColor32.FromFloat(0.85f, 0.85f, 0.90f, 1f);
         // Shared chrome for every track slider (WB / wavelet / scrub) -- identical at all call sites; the
         // DrawTrackSlider control lives in DIR.Lib PixelWidgetBase and takes these two colours as a param.

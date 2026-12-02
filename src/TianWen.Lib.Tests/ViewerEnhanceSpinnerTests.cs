@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using DIR.Lib;
+using Shouldly;
+using TianWen.Lib.Imaging.Enhancement;
+using TianWen.UI.Abstractions;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// The Enhance popover's busy button turns a spinner, the one thing tianwen-fits paints that moves. Its host sets the motion
+/// clock each frame and asks for a frame while the spinner is painted: twenty a second, not the display's rate (the enhance runs
+/// on the GPU the window draws with), and each one repaints the button's rect alone, never the picture under it.
+/// </summary>
+/// <remarks>
+/// Driven through <see cref="ViewerE2E"/>, the host the window runs, on an open frame (with none the Enhance button is dim and the
+/// popover has nothing to hang from). The open's own work (the load, the star detection) is let finish first, so no other reason
+/// asks for a frame and every answer below is the spinner's.
+/// </remarks>
+[Collection("Viewer")]
+public class ViewerEnhanceSpinnerTests
+{
+    private static async Task<ViewerE2E> RunningWithThePopoverOpenAsync(float dpiScale, bool popoverOpen = true)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var e2e = ViewerE2E.Start(dpiScale);
+        await e2e.OpenAsync(e2e.WriteColourFits("frame.fits"), ct);
+        await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Stars is not null, "the opened frame's star detection", ct);
+        e2e.State.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, "Auto", ["gradient-correction"])];
+        if (popoverOpen)
+        {
+            e2e.State.EnhancePopover.Open();
+        }
+        e2e.State.IsEnhancing = true;
+        e2e.State.EnhanceProgressPct = 42f;
+
+        // Frames until the host wants none: the popover's first frame asks for one more (its pointer claim settles), then it is
+        // quiet. The clock stands still meanwhile, so a spinner's frame, once drawn, is not owed again until a test moves it on.
+        e2e.Frame();
+        for (var i = 0; e2e.Host.WantsFrame(); i++)
+        {
+            i.ShouldBeLessThan(50, "the viewer settles once the open's work is done");
+            e2e.Frame();
+        }
+        e2e.Viewer.TryTakeFrameDamage([]);
+        return e2e;
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task ARunningEnhanceTurnsItsSpinnerTwentyTimesASecondOverItsOwnRect(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
+        e2e.Host.WantsFrame().ShouldBeFalse("its frame for this instant was drawn");
+        e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+
+        e2e.Host.WantsFrame().ShouldBeTrue("a painted spinner owes the frame that turns it");
+        var damage = new List<RectF32>();
+        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue("the frame repaints the button, not the whole window");
+        var rect = damage.ShouldHaveSingleItem();
+        e2e.Viewer.TryGetPaintedToolbarRect(ToolbarAction.Enhance, out var bar).ShouldBeTrue();
+        rect.Y.ShouldBeGreaterThanOrEqualTo(bar.Bottom, "the rect is the popover's run row, under the bar");
+        rect.Height.ShouldBeLessThan(80f * dpiScale, "one row of the popover");
+        var stop = StopCentre(e2e.Viewer);
+        (stop.X >= rect.X && stop.X <= rect.X + rect.Width && stop.Y >= rect.Y && stop.Y <= rect.Y + rect.Height)
+            .ShouldBeTrue("the Stop segment, joined to the spinner, is inside the rect");
+
+        e2e.Host.WantsFrame().ShouldBeFalse("no second spinner frame within 50 ms");
+        e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+        e2e.Host.WantsFrame().ShouldBeTrue("50 ms on, the next one");
+    }
+
+    /// <summary>
+    /// The enhance reports its progress from the pool, so a report can land after the host asked for a spinner's frame and before
+    /// the frame is drawn: that frame repaints everything, or the new percentage would wait for the next report.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task ProgressThatLandsAfterTheSpinnersAskRepaintsTheWholeFrame(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
+        e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+        e2e.Host.WantsFrame().ShouldBeTrue();
+
+        e2e.State.EnhanceProgressPct = 61f;
+        e2e.State.NeedsRedraw = true;
+        e2e.Host.BeforeFrame();
+
+        e2e.Viewer.TryTakeFrameDamage([]).ShouldBeFalse("the frame repaints everything, the progress included");
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheMotionClockFollowsTheHostsClock(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
+        var before = e2e.Viewer.Ui.MotionMilliseconds;
+
+        e2e.Clock.Advance(TimeSpan.FromMilliseconds(250));
+        e2e.Frame();
+
+        (e2e.Viewer.Ui.MotionMilliseconds - before).ShouldBe(250, "the spinner's angle is read off the clock the host was given");
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task WithThePopoverShutNothingMovesAndNoFrameIsAsked(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale, popoverOpen: false);
+
+        e2e.Viewer.Ui.IsMoving.ShouldBeFalse("the toolbar's percentage is text, not a spinner");
+        e2e.Clock.Advance(TimeSpan.FromSeconds(1));
+        e2e.Host.WantsFrame().ShouldBeFalse("an enhance with its popover shut costs no frames of its own");
+    }
+
+    private static (float X, float Y) StopCentre(ImageRendererBase<RgbaImage> viewer)
+    {
+        foreach (var region in viewer.GetRegisteredRegions())
+        {
+            if (region.Result is HitResult.ButtonHit { Action: "EnhanceCancel" })
+            {
+                return (region.X + (region.Width / 2f), region.Y + (region.Height / 2f));
+            }
+        }
+        throw new InvalidOperationException("no Stop segment was registered");
+    }
+}

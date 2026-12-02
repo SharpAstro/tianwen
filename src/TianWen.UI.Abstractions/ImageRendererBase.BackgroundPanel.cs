@@ -148,11 +148,10 @@ partial class ImageRendererBase<TSurface>
                 new(BackgroundNeutralizationMethod.GreenPivot, "Green pivot") { Hit = new HitResult.ButtonHit("NeutraliseGreen") },
                 new(BackgroundNeutralizationMethod.MinPivot, "Min pivot") { Hit = new HitResult.ButtonHit("NeutraliseMin") },
             ];
-            rows.Add(Layout.Builder.ButtonGroup(methods,
-                    neutraliseOn ? state.BackgroundNeutralizationMethod : null,
-                    chosen => ChooseNeutralisation(state, chosen),
-                    PlanetaryChoiceStyle, BaseFontSize)
-                .WStar());
+            rows.Add(PopoverChoice(methods,
+                neutraliseOn ? state.BackgroundNeutralizationMethod : null,
+                chosen => ChooseNeutralisation(state, chosen),
+                "background-neutralise", equalSegments: false));
             rows.Add(ToneDialRow(BackgroundStrengthLabel, _backgroundStrengthSlider,
                 UiFormat.Percent0(state.BackgroundNeutralizationStrength), BackgroundNeutraliseFill));
             if ((neutraliseOn ? NeutralisedSkyInWords(stretch, inv) : NeutraliseOffReason) is { } said)

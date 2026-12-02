@@ -230,6 +230,53 @@ public sealed class StandaloneViewerHost<TSurface>
         {
             _viewer.RequestFullFrameDamage();
         }
+
+        // A frame asked for only to turn the spinner repaints the spinner's rect, but something else may have changed since the ask
+        // (an enhance's progress lands from the pool, or a step above swapped the document): then it repaints everything.
+        if (_motionOnlyFrame && (_state.NeedsRedraw || _state.NeedsTextureUpdate))
+        {
+            _viewer.RequestFullFrameDamage();
+        }
+        _motionOnlyFrame = false;
+
+        // The motion clock, once a frame, off the controller's own clock (a test turns it): the Enhance popover's busy button
+        // turns its spinner on it. This host paints that button, so it sets the clock as tianwen-gui does.
+        _viewer.Ui.MotionMilliseconds = BusyOutcome.Now(_controller.TimeProvider);
+    }
+
+    /// <summary>The frame about to be drawn was asked for by <see cref="MotionFrameDue"/> alone.</summary>
+    private bool _motionOnlyFrame;
+
+    /// <summary>
+    /// The least time between two frames drawn only because a spinner turns, milliseconds: twenty a second. An enhance is the one
+    /// thing that spins here, and it runs on the GPU the window draws with, so the spinner is not drawn at the display's rate.
+    /// </summary>
+    internal const long MotionFrameMilliseconds = 50;
+
+    private long _lastMotionFrame = long.MinValue / 2;
+
+    /// <summary>
+    /// Whether a frame is owed because something painted moves (<see cref="WindowUiSettings.IsMoving"/>) and the last such frame is
+    /// <see cref="MotionFrameMilliseconds"/> old; it declares that frame's damage, the moving control's rect alone. Asked only when
+    /// nothing else wants the frame, since another reason's change lies outside that rect.
+    /// </summary>
+    private bool MotionFrameDue()
+    {
+        if (!_viewer.Ui.IsMoving)
+        {
+            return false;
+        }
+
+        var now = BusyOutcome.Now(_controller.TimeProvider);
+        if (now - _lastMotionFrame < MotionFrameMilliseconds)
+        {
+            return false;
+        }
+
+        _lastMotionFrame = now;
+        _motionOnlyFrame = true;
+        _viewer.RequestMotionDamage();
+        return true;
     }
 
     /// <summary>Whether this iteration of the loop should draw a frame.</summary>
@@ -253,9 +300,11 @@ public sealed class StandaloneViewerHost<TSurface>
         {
             _viewer.RequestFullFrameDamage();
         }
-        return playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
+        var wanted = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
             || _state.NeedsRedraw || _state.NeedsTextureUpdate || _state.RequestedFilePath is not null
             || _controller.IsLoadPending || _state.PendingMark is { Rename.IsCompleted: true };
+        // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.
+        return wanted || MotionFrameDue();
     }
 
     /// <summary>
