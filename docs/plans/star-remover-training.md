@@ -13708,21 +13708,25 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     row past a seed's spread.
   - **Nothing is adopted;** adoption is the owner's.
 - **R7's read, 2026-12-03: NEITHER, as R6's, with every guard held on the mean of its two seeds and the planted
-  stars missed (55.85 % left against at most 45.0; R6 59.0). On the registered rows that move R7 reads better than
-  R6; on its own question, the real mono camera's Lagoon, it moved the wrong way (21.6 % left against R6's 20.2).**
-  - **In plain words.** R7 is R6 with 480 training cells from twelve real mono sessions added. As a model it reads a
-    little better than R6 almost everywhere the registration measures: fewer planted stars left on the scorecard's
-    mono master, less of the Lagoon's broad light taken, the crowded rows level, the take without colour lower still.
-    But on the one real mono camera's Lagoon, the frame those cells were added for, both seeds leave more planted
-    stars than both of R6's, although a third of the cells came from that very camera on other nights. NGC 1365's
-    nucleus is still taken. By the registration that is "neither" again: the line, not a model that ships.
+  stars missed (55.85 % left against at most 45.0; R6 59.0, a gain carried by one seed and smaller than R7's own
+  seed spread). Where both seeds stand on one side of both of R6's, R7 is better on the take without colour, the
+  Lagoon's broad light and the one-shot-colour Lagoon's planted stars, and worse on its own question, the real mono
+  camera's Lagoon (21.6 % left against R6's 20.2).**
+  - **In plain words.** R7 is R6 with 480 training cells from twelve real mono sessions added. On the registration's
+    rows it reads level with R6 or a little better, and few of those gains hold on both seeds: the Lagoon's broad
+    light taken and the take without colour are lower on both; the planted stars on the scorecard's mono master are
+    fewer on the mean, but that is seed 0's gain; the crowded rows are level. On the one real mono camera's Lagoon,
+    the frame those cells were added for, both seeds leave more planted stars than both of R6's, although a third of
+    the cells came from that very camera on other nights. NGC 1365's nucleus is still taken. By the registration
+    that is "neither" again: the line, not a model that ships.
   - **Read first, before any plate: the take without colour** (`heldout_cues.py`, the frozen copy `r7-run`, the
     240 held-out cells of `r2-synth32`, which R7's cache holds unchanged; the G row's first column): seed 0 1.59 at
     its last step and 1.61 at its best, seed 1 1.22 and 1.47; the mean 1.40 at the last step (R6 3.43, R5b 30.51).
     Predicted under 15 on both seeds: held. With the colour the same cells read 0.81 and 1.18.
   - **The training, by the stall rule: neither seed stalled, and the plateau ended both, not the cap** (raised from
     48 to 72 hours on the owner's ask during the run). Seed 0 halved first at step 50,000; the median of its
-    held-out windows is 3.65e-5 from step 30,000 to there and 1.38e-5 over the next 60,000 steps, a ratio of 0.38,
+    held-out windows is 3.651e-5 from step 30,000 to there and 1.384e-5 over the next 60,000 steps (R6 seed 0's
+    second figure was 1.383e-5: two logs that happen to agree there, each read from its own log), a ratio of 0.38,
     with 18 new bests after that halving; again at 97,500, 146,500 and 187,000; it stopped itself at 209,500 (the
     held-out objective's best 8.43e-6 at 197,500). Seed 1 halved first at 56,500: 2.72e-5 before, 1.25e-5 after, a
     ratio of 0.46, with 16 new bests; again at 137,500, 178,500 and 197,000; stopped itself at 226,000 (best 8.12e-6
@@ -13779,6 +13783,20 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   - **Reported, no bar** (each seed; R6 and the judge where they were read):
     - **The Lagoon's 84 real faint stars on bright nebula** (the repo's `nebula_stars_row.py`), as trained: 20.2
       and 21.4 % left (R6 20.2 on each seed, the teacher 13.1, StarXTerminator 15.5); on dark sky 2.0 and 1.8 %.
+    - **The Lagoon's broad light by the nebula's level**, as trained, in the row's per-pixel units at 20 to 50, 50
+      to 100, 100 to 200 and over 200 sky sigma (`neb_curve.py`, which reads R6's recorded figures again on R6's
+      plates): seed 0 0.61, 0.49, 1.54, 4.32; seed 1 0.65, 0.51, 1.33, 2.44 (R6 0.80, 0.53, 1.45, 4.38 and 0.93,
+      0.45, 1.22, 1.20; the teacher 0.96, 1.98, 4.97, 14.2). Under the teacher at every level, as R6. On 30
+      Doradus's core (over 200) 26.7 and 17.8 against R6's 44.5 and 21.7, the teacher's 25.9 and R5b's 104 and 116.
+      On M31's nucleus (over 200) 24.5 and 9.9 against R6's 24.2 and 7.2 and the teacher's 5.7: seed 0 takes four
+      times the teacher there as trained, as R6's seed 0 did (core protection keeps it: the chain's nucleus row
+      reads 0.0 on both).
+    - **Gaia BP 17-19's most crowded cell** (the 4,066 stars at a level of 10 to 20 sky sigma, in the most crowded
+      third), through the chain: 91.8 and 94.0 % removed (R6 92.1 and 92.7, R5b 92.6 and 95.1, StarXTerminator
+      99.2).
+    - **The take without colour on the 55 training cells that hold a core** (`heldout_cues.py --cores`): 0.13 and
+      0.03 at the last steps, with the colour 0.07 and 0.03 (R6 0.19 and 0.11, with the colour 0.17 and 0.12; R5b
+      1.62 and 0.94).
     - **The Tarantula's peaks against the judge's,** as trained: 108 and 99 of 768 standing, 16 and 18 in the
       brightest tenth (the judge 17, the teacher 16); in that tenth 4 and 4 knots the judge keeps are taken (R6 5
       and 4, the teacher 5) and 3 and 5 stars the judge takes are left.
@@ -13786,9 +13804,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       chain (R6 0.08 and 0.10, 0.03 and 0.05; the judge 0.34).
     - **Route A's four scenes,** the cluster's core as trained, against the old truth: seed 7 without nebula 2.97
       and 3.09 (R6 3.18 and 3.78), seed 7 with nebula 2.79 and 2.91 (3.18 and 3.62), seed 11 without nebula 11.94
-      and 6.23 (5.61 and 7.19), seed 11 with nebula 11.88 and 5.96 (6.85 and 8.68; R4h's seed 0 9.09). On seed 11's
-      dense core with nebula seed 1 leaves the least of any seed read there and seed 0 as much as R5b's seeds: the arm's mean,
-      8.92 on the last scene, is about R6's 7.77. A first read of seed 0 alone took it for the arm's loss.
+      and 6.23 (5.61 and 7.19), seed 11 with nebula 11.88 and 5.96 (6.85 and 8.68; R4h's seed 0 9.09). On seed 7's
+      sparser core R7 leaves a little less than R6 on both seeds. On seed 11's dense core the arm is WORSE than R6:
+      the mean 9.09 against 6.40 without nebula and 8.92 against 7.77 with it, all of it seed 0, which on both seed 11
+      scenes leaves as much as R5b's seeds did (12.70, 11.68, 11.99, 11.06). Seed 1 on the scene with nebula, 5.96, is
+      the least of R4h's, R5b's, R6's and R7's seeds there; R4m's seed 0 read 5.36 on it.
     - **Andromeda's dark flat and the share dug, as trained:** 57.7 with 40.0 % dug and 64.8 with 31.4 (R6 43.1
       with 54.8 and 53.3 with 45.2, R5b 64.2 with 32.8 and 59.5 with 37.6): R7 digs less than R6, about as R5b;
       the chain closes it (98.5 with 0.9 % dug).
@@ -13796,7 +13816,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       2.84 and 2.97 (R6 2.69 and 3.01, the judge 1.49); of the 31 structure cells 51.6 and 51.6 % within 0.8 to
       1.25 of the judge's band (R6 54.8 and 54.8). The Sagittarius master's 7 structure cells: 100 % on both.
     - **The planted stars with the other two stamps:** the master's mean star 50.6 and 55.6 % left (R6 63.3 and
-      57.2), a real star's patch 43.4 and 48.4 % (R6 52.2 and 52.2). On all three stamps R7 leaves fewer than R6.
+      57.2), a real star's patch 43.4 and 48.4 % (R6 52.2 and 52.2). On all three stamps R7 leaves fewer than R6 on
+      the mean, each seed under the R6 seed of its number.
+    - **Not read for R7 in this entry,** as for R6: the extra cache's held-out objective, the time a whole master
+      takes, and a comparison with StarXTerminator beyond the rows above; nor seed 1's best step on Gaia BP 17-19.
+      No registered guard reads them.
     - **The planted stars and the broad light on three more masters of the Lagoon** (R6's method and R6's own
       planted frames, reused, so the rows are on the same plants; the rows are `plant_read.py`'s "planted"
       summary lines, the lines R6's table took; the dual-band night is a training session, per R6's correction):
@@ -13811,8 +13835,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
       The mono camera's frame is the registration's reported row with the caveat that four of R7's twelve mono
       sessions are that camera (ASI294MM) on other nights, 160 of the 480 cells: even so no gain shows there, so
-      neither a mono gain nor a same-sensor one. The gains are on the one-shot-colour frame (4 points in colour,
-      4.4 as mono) and on the scorecard's mono-fed master (3.15).
+      neither a mono gain nor a same-sensor one. On the one-shot-colour frame both R7 seeds leave fewer than both
+      of R6's, in colour (3.85 on the mean, R7's seeds 3.9 apart) and as mono (4.4 on the mean, 2.8 apart); on the
+      scorecard's mono-fed master the 3.15 gain on the mean is seed 0's (seed 1 is 0.5 under R6's better seed) and
+      smaller than R7's own seeds' 4.3 apart.
     - **The held-out masters, re-read as the first look of 2026-12-01** (plates as trained beside the judge's; the
       light taken from a 400 px box as a share of the box's light above sky, stars included, a crude measure):
 
@@ -13833,11 +13859,14 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   - **Where the instruments came from.** The scoring is R6's own script with R7's folders, the planted rows and
     the reported rows R6's scripts. The three more Lagoon masters and the held-out masters had no command line in
     R6's read; they were rebuilt from R6's log and the first look's commands (`r7_other_lagoons.py` and
-    `r7_heldout.py` in `C:/temp/e2/r7`, scratch) and reproduce R6's figures on the same plates. The owner asked on
+    `r7_heldout.py` in `C:/temp/e2/r7`, scratch) and reproduce R6's figures on the same plates, all but NGC 253's
+    box (above). The owner asked on
     2026-12-03 for what a retrain and its scoring need to be written into the repo rather than left in scratch.
-  - **What this says about the next change.** The real mono cells helped the colour Lagoon and the scorecard's
-    mono-fed master, not the real mono camera's frame they were aimed at. So the lever reached rows, but not the
-    frame. The owner asked on 2026-12-03 about more one-shot-colour sessions (earlier years, and the nights stacked
+  - **What this says about the next change.** No R7 gain on the planted stars is past a seed's spread on the
+    scorecard's master, as R7's registration expected of a data change: the mean gain there is one seed's. The gains
+    that hold on both seeds are the Lagoon's broad light, the take without colour and the one-shot-colour Lagoon's
+    planted stars; the real mono camera's frame, the one the mono cells were aimed at, moved the other way on both
+    seeds. So the lever did not reach the frame it was for. The owner asked on 2026-12-03 about more one-shot-colour sessions (earlier years, and the nights stacked
     on 2026-12-01) for more variety; they are being inventoried and nothing is registered.
   - **Nothing is adopted;** adoption is the owner's.
 
