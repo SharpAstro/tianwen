@@ -223,8 +223,8 @@ namespace TianWen.UI.Abstractions
         private Layout.Node? _enhanceRunNode;
 
         /// <summary>
-        /// What this frame built that can move: the run control (its spinner, while busy) and the running step's mark. Matched by
-        /// reference to their arranged rects after the popover is arranged.
+        /// What this frame built that can move: the run control (its spinner, while busy) and, while a run goes, the step list, which
+        /// holds the running step's spinner. Matched by reference to their arranged rects after the popover is arranged.
         /// </summary>
         private readonly System.Collections.Generic.List<Layout.Node> _enhanceMovingNodes = new(2);
 
@@ -240,8 +240,9 @@ namespace TianWen.UI.Abstractions
         /// <summary>
         /// The damage of a frame drawn only because something painted moves (<see cref="WindowUiSettings.IsMoving"/>), which a host
         /// declares instead of a full frame. What the viewer paints that moves is in the Enhance popover: its busy button's spinner
-        /// and the running step's, so a motion frame repaints those two rects; with neither painted the whole surface repaints, as
-        /// every undescribed frame does. A host calls it only for a frame nothing else asked for: another reason's change lies
+        /// and the running step's, so a motion frame repaints the run control's rect and the step list's (the step list is one
+        /// node from DIR.Lib, so its whole rect, a few rows); with neither painted the whole surface repaints, as every
+        /// undescribed frame does. A host calls it only for a frame nothing else asked for: another reason's change lies
         /// outside the rects.
         /// </summary>
         internal void RequestMotionDamage()
