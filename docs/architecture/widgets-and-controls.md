@@ -401,6 +401,14 @@ no code in tianwen. These are the rules for using them, and the places that do.
     name of the one that runs. Off is a plain `Builder.Button`, disabled with its reason when there is nothing to revert. A
     failure stays in the status line. The popover's deep-sky half has one width (`EnhancePopoverMaxWidth`), as the planetary
     half has, so the Stop segment growing at a run's start cannot widen it and slide the button from under the pointer.
+  - **Its program is DIR.Lib's step list** (`Builder.StepList`, `StepMark`, DIR.Lib 11.113): at rest the steps with no
+    mark, their marks' room kept, so no name moves when a run starts; running, a tick on each step finished, the spinner on
+    the one running (dimmed while cancelling) and the spinner's empty ring on each to come, the running step's name in
+    BodyText; a tick on every step while the frame is the enhanced one. A run lists its own steps
+    (`ViewerState.EnhanceRunSteps`, written once the run has shaped its program) and how many it has finished
+    (`EnhanceStepsDone`, from the progress), so a backend chosen meanwhile does not relabel what runs. The frame's white
+    balance, multiplied in first, is no row (`EnhanceChoices.Rows` and `RowsBefore`), as it is not in the choice's program.
+    A list or tree of a task's steps elsewhere (the workbench's) takes `StepMark` for its marks.
   - **The outcome is `BusyOutcome`**, kept on a state class (`SkyMapState.GotoOutcome`, `SolveOutcome`,
     `EquipmentTabState.DiscoverOutcome`) and stamped by the handler that ends the task from its `ITimeProvider`
     (`BusyOutcome.Done` / `Failed`), never by a state class holding a clock. The painting tab reads the same clock back from
@@ -421,11 +429,11 @@ no code in tianwen. These are the rules for using them, and the places that do.
 - **A host that paints a moving control sets the motion clock and owes frames while `IsMoving`.** `tianwen-gui` sets
   `Ui.MotionMilliseconds` once a frame from its `ITimeProvider` (`MotionClock.MillisecondsAt`) and passes
   `GuiFrameInputs.Moving`; a spinner or a sliding knob is a full frame for as long as it moves, and an idle window costs
-  none. `tianwen-fits` paints the Enhance popover's busy button, so its host sets the clock too
+  none. `tianwen-fits` paints the Enhance popover's busy button and its running step's spinner, so its host sets the clock too
   (`StandaloneViewerHost.BeforeFrame`, off the controller's `ITimeProvider`) and asks for a frame while `IsMoving`, but twenty
   a second (`MotionFrameMilliseconds`), not the display's rate, since the enhance runs on the GPU the window draws with, and
-  over the button's rect alone (`ImageRendererBase.RequestMotionDamage`, declared once however often the loop asks without
-  drawing, as it does minimised). It asks only when nothing else wants the frame; a frame whose state changed after the ask
+  over the two spinners' rects alone, the run control's and the step list's (`ImageRendererBase.RequestMotionDamage`, each
+  declared once however often the loop asks without drawing, as it does minimised). It asks only when nothing else wants the frame; a frame whose state changed after the ask
   (a progress report from the pool) repaints whole, and so does one the loop owes for a cause of its own (an expose, a
   restore, a key), which `Program.cs` reads off the loop as it asks (`StandaloneViewerHost.LoopOwesAFrameOfItsOwn`). `tianwen-edit` and the web host
   paint none of the busy buttons (their info panels never set a

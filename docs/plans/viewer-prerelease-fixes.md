@@ -2048,7 +2048,8 @@ false the deep-sky half, and the strip's `ShowsTelescope` / `ShowsWavelets` are 
 - **Deep sky**: the steps `CanonicalProgram` would run from what serves (`SharpenPipeline.CapabilitiesFor`, never
   `is null`), the backend as a `ButtonGroup` of the backends that serve (Auto always first), run / cancel with progress,
   and off. The right-click cycle is gone, and the tooltips no longer mention it. `E` keeps its toggle and never opens the popover.
-  Since 2026-12-02 the backend is DSN-1's `Segmented` and run / cancel / off a busy button with Off beside it
+  Since 2026-12-02 the backend is DSN-1's `Segmented` and run / cancel / off a busy button with Off beside it, and the
+  steps are DIR.Lib's step list, each marked done, running or to come while a run goes
   (`docs/architecture/widgets-and-controls.md`, DSN-1's family).
 - **Planet**: the strip's Planet and telescope section (planet, filter, aperture, design, strength stops, Derive) and the
   Wavelet Sharpen section (dials, Reset) moved whole. The button is enabled on a planet's way, where there is no document.

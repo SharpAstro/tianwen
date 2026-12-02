@@ -313,6 +313,18 @@ public sealed class ViewerState
     /// enhance task via the SharpenPipeline progress sink; only meaningful while <see cref="IsEnhancing"/>.</summary>
     public float EnhanceProgressPct { get; set; }
 
+    /// <summary>
+    /// The steps of the enhance running or last run, as the Enhance popover lists them (<see cref="EnhanceChoices.Rows"/>): empty
+    /// from the press that starts a run until the run has shaped its program. Written by the run's own thread, replaced whole.
+    /// </summary>
+    public ImmutableArray<string> EnhanceRunSteps { get; set; } = [];
+
+    /// <summary>
+    /// How many of <see cref="EnhanceRunSteps"/> the running enhance has finished; the one after them is the step running. Written
+    /// by the run's progress, like <see cref="EnhanceProgressPct"/>; only meaningful while <see cref="IsEnhancing"/>.
+    /// </summary>
+    public int EnhanceStepsDone { get; set; }
+
     /// <summary>Preferred AI enhancer backend for the next enhance, snapshotted into an
     /// <see cref="EnhanceOptions"/> per click. Auto = RC-Astro when present + licensed, else the in-house
     /// model where the role has one.
