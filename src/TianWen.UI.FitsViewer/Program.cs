@@ -583,6 +583,10 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
     OnPostFrame = host.AfterFrame
 };
 
+// The loop's own causes for a frame (an expose, a restore, a key) reach the host, which draws such a frame whole: it narrows
+// a spinner's frames to the spinner, and must not narrow one the loop owes for something it cannot describe.
+host.LoopOwesAFrameOfItsOwn = () => loop is { RedrawPending: true, RedrawPendingForCheckAndPointerMovesAlone: false };
+
 // Signal subscriptions for app-level actions
 bus.Subscribe<RequestExitSignal>(_ => loop.Stop());
 bus.Subscribe<ToggleFullscreenSignal>(_ => sdlWindow.ToggleFullscreen());

@@ -152,9 +152,7 @@ namespace TianWen.UI.Abstractions
                 into.Add(Caption(state.PlanetaryStrength == 1
                     ? "Sharpening: to the truth"
                     : string.Create(inv, $"Sharpening: {state.PlanetaryStrength:0.#} times the truth in the mid scales")));
-                into.Add(Layout.Builder.ButtonGroup(StrengthOptions, state.PlanetaryStrength, state.ChooseStrength,
-                        style, BaseFontSize)
-                    .WStar());
+                into.Add(PopoverChoice<double>(StrengthOptions, state.PlanetaryStrength, state.ChooseStrength, "best-stack-strength"));
             }
 
             // The balance's saturation (#1880): the stops, the measured one named; dim with its reason on a mono source. Like the strength

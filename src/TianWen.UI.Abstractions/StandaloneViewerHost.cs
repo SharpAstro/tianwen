@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using DIR.Lib;
 using Microsoft.Extensions.Logging;
@@ -128,6 +129,14 @@ public sealed class StandaloneViewerHost<TSurface>
 
     /// <summary>The router every key and press goes through.</summary>
     public InputRouter Router { get; }
+
+    /// <summary>
+    /// Whether the window's loop owes a frame for a cause of its own, beyond this host's redraw answers and pointer moves: an
+    /// expose, a restored or resized window, a key, a press. Such a frame is drawn whole (<see cref="WantsFrame"/>), the rule
+    /// SdlVulkan.Renderer states for an app that narrows its frames. <c>Program.cs</c> hands in the loop's own answer; null (a test
+    /// without a window) is never.
+    /// </summary>
+    public Func<bool>? LoopOwesAFrameOfItsOwn { get; set; }
 
     /// <summary>
     /// One pointer event from the platform. A press, a move, a release and the wheel all go through the
@@ -290,6 +299,14 @@ public sealed class StandaloneViewerHost<TSurface>
     /// </remarks>
     public bool WantsFrame()
     {
+        // A frame the loop owes for a cause of its own (an expose, a restored or resized window, a key or a press) is drawn whole:
+        // nothing this host declares can say what it needs. Read here, as the loop asks, because the loop disarms its flag before
+        // the frame step runs. Without it a spinner's narrowed frame that met an expose painted the button and left the rest stale.
+        if (LoopOwesAFrameOfItsOwn?.Invoke() == true)
+        {
+            _viewer.RequestFullFrameDamage();
+        }
+
         var playback = _controller.TickPlayback();
         var blinked = _controller.TickBlink();
         var skyMoved = _viewer.TakeSkyRedrawRequest();

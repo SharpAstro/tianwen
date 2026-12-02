@@ -93,6 +93,44 @@ public class ViewerEnhanceSpinnerTests
         e2e.Viewer.TryTakeFrameDamage([]).ShouldBeFalse("the frame repaints everything, the progress included");
     }
 
+    /// <summary>
+    /// A frame the window's loop owes for a cause of its own (an expose, a restore) is drawn whole even with the spinner turning:
+    /// the spinner's rect is all the host knows of what changed, not what an expose needs.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task AFrameTheLoopOwesForACauseOfItsOwnIsDrawnWholeWithTheSpinnerTurning(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
+        e2e.Host.LoopOwesAFrameOfItsOwn = () => true;
+        e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+
+        e2e.Host.WantsFrame().ShouldBeTrue();
+        e2e.Viewer.TryTakeFrameDamage([]).ShouldBeFalse("an expose's frame repaints everything, the spinner's rect inside it");
+    }
+
+    /// <summary>
+    /// Minimised, the loop asks every 50 ms and draws nothing, so nothing takes the damage; the spinner's rect is declared once, not
+    /// once an ask.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task AWindowThatDrawsNothingGathersTheSpinnersRectOnce(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
+        for (var i = 0; i < 20; i++)
+        {
+            e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+            e2e.Host.WantsFrame().ShouldBeTrue();
+        }
+
+        var damage = new List<RectF32>();
+        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue();
+        damage.ShouldHaveSingleItem("twenty asks with no frame between them leave one rect");
+    }
+
     [Theory]
     [InlineData(1f)]
     [InlineData(1.5f)]

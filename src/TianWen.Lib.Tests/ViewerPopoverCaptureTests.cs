@@ -13,8 +13,10 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// Captures of the viewer's popovers whose controls are DIR.Lib's DSN-1 family (the Enhance popover's busy button and segmented
 /// backend choice, the tone popover's star stretch, the background popover's neutralisation), in every state of the busy button
-/// and in Dark, Light and Night, at the checklist's narrow window (1280). Written to the test's own output folder and kept only
-/// with <c>TIANWEN_KEEP_TEST_OUTPUT=1</c>, for a person to look at; the test itself asks only that each popover painted.
+/// and in Dark, Light and Night, at the checklist's narrow window (1280). Written to the test's own output folder for a person
+/// to look at, and run only with <c>TIANWEN_KEEP_TEST_OUTPUT=1</c>, which keeps them: the test asks nothing of the pictures
+/// beyond each popover staying open, which the popover tests already pin, so on every other run it is a skip rather than three
+/// frames opened, eighteen captures and eighteen PNG encodes in a collection that runs alone.
 /// </summary>
 [Collection(ThemeCollection.Name)]
 public class ViewerPopoverCaptureTests
@@ -28,6 +30,8 @@ public class ViewerPopoverCaptureTests
     [InlineData(UiThemeState.Night)]
     public async Task EveryStateOfTheChangedPopoversIsCaptured(UiThemeState theme)
     {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") == "1",
+            "Captures for a person to look at: set TIANWEN_KEEP_TEST_OUTPUT=1 to write and keep them.");
         var ct = TestContext.Current.CancellationToken;
         try
         {

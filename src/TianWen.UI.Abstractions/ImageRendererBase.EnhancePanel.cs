@@ -209,7 +209,12 @@ namespace TianWen.UI.Abstractions
         {
             if (_enhanceRunRect is { } rect)
             {
-                RequestDamage(rect);
+                // Once per drawn frame: while the window is minimised the loop still asks, every 50 ms, but draws nothing, so the
+                // same rect would otherwise pile up until the restore.
+                if (!_damage.Contains(rect))
+                {
+                    RequestDamage(rect);
+                }
             }
             else
             {
