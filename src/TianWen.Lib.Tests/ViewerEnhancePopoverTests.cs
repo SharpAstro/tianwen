@@ -807,8 +807,10 @@ namespace TianWen.Lib.Tests
                 .ShouldBe([Layout.StepPhase.Done, Layout.StepPhase.Stopping, Layout.StepPhase.Pending]);
             Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: false, enhanced: true, done: 0, cancelling: false))
                 .ShouldAllBe(p => p == Layout.StepPhase.Done, "the frame on show went through every step");
-            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: true, enhanced: true, done: 3, cancelling: false))
-                .ShouldAllBe(p => p == Layout.StepPhase.Done, "the last step finished and the result not yet taken");
+            // The progress never counts the last step done (RowsBefore is at most the rows less one), so it keeps its spinner
+            // until the run ends and the frame on show is the enhanced one.
+            Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: true, enhanced: false, done: 2, cancelling: false))
+                .ShouldBe([Layout.StepPhase.Done, Layout.StepPhase.Done, Layout.StepPhase.Running], "the last step runs until the run ends");
         }
 
         private sealed class PassThrough : IGradientCorrector
