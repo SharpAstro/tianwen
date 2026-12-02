@@ -19,11 +19,11 @@ commit out and publish it again to rebuild the binary. The publish command itsel
 
 | folder | build | how known | used for |
 |---|---|---|---|
-| `D:/temp/tianwen-scratch/bh-bin12` | 10.1.0 built from main at "Black point tests: the re-run is shown to skip its sessions, and the comment points at the tests that pin where the two rules part (#2350)" (#2377) | `HEAD.txt` beside it holds the commit; the export logs print the build's version string | the synth32 export |
+| `D:/temp/tianwen-scratch/bh-bin12` | 10.1.0 built from main at "Black point tests: the re-run is shown to skip its sessions, and the comment points at the tests that pin where the two rules part (#2350)" (#2377) | `HEAD.txt` beside it holds the commit's subject; the hash is in the build's version string, which the export logs print | the synth32 export |
 | `D:/temp/tianwen-scratch/bh-bin14` | 10.1.0 built from main at "Stacking workbench W1: eight colour steps as operations, their verbs calling them" (#2472) | the plan names it; no file beside it | every plate as trained, the planted rows, the teacher's plates, the held-out stacks and plates |
 | `D:/temp/tianwen-scratch/bh-bin15` | 10.1.0 built from main at "Star remover: real pairs, an export of a master's own cells against its starless plate, each with its loss mask" (#2509) | `BUILD.txt` beside it holds the commit | the teacher's real-tile export (teach1) |
-| `D:/temp/tianwen-scratch/bin-floor5` | 10.1.0 from a merge of main into the branch `fix/dig-fill-level-gate` (no PR number; the commit is in the build's version string) | the build's version string; on GitHub (checked 2026-12-03), no note beside it | protect-cores in the chain rows |
-| `C:/temp/e2/sr-cli` | 9.0.0 built from R2n's registration commit (no PR number; the commit is in the build's version string), built 2026-10-18 | the build's version string; on GitHub (checked 2026-12-03), no note beside it | `image sources` inside `score_whole.py`'s source check |
+| `D:/temp/tianwen-scratch/bin-floor5` | 10.1.0 from "Merge remote-tracking branch 'origin/main' into fix/dig-fill-level-gate" of 2026-11-19, on the branch of #2263 (not its squash on main; the hash is in the build's version string) | the build's version string; on GitHub (checked 2026-12-03), no note beside it | protect-cores in the chain rows |
+| `C:/temp/e2/sr-cli` | 9.0.0 from "feat(training): R2n pre-registered, a U-Net four levels deep (`--levels`, `--max-ch`)", on the branch of #1660 (not its squash on main; the hash is in the build's version string), built 2026-10-18 | the build's version string; on GitHub (checked 2026-12-03), no note beside it | `image sources` inside `score_whole.py`'s source check |
 
 The trainer, the exporter and the scorers are Python. Locally they run in the environment of
 `training/requirements.txt`; on Azure Batch `training/azure/batch/task.sh` pins torch 2.5.1 with CUDA 12.4 and leaves
@@ -131,8 +131,8 @@ numpy and scipy unpinned.
     a PR.
   - **The trainer:** `C:/temp/e2/r7-run`, R6's frozen copy with #2612's `n2n_smoke.py` hunks.
     - No commit holds that `n2n_smoke.py`; its copy is `retrain/frozen/r7-run/n2n_smoke.py`.
-    - The rest of the folder is the repo's `training/denoise` as of 2026-12-03 with these differences: it lacks eight
-      files the repo has later (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`,
+    - The rest of the folder is the repo's `training/denoise` as of 2026-12-03 with these differences: it never held
+      eight files the repo has (the frozen copies were built from a branch plus patches) (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`,
       `test_n2n_flux.py`, `test_n2n_grey_share.py`, `test_n2n_init_from.py`, `test_n2n_mono_as_rgb.py`,
       `test_n2n_save_best.py`); its `test_n2n_extra_cache.py` is the older one (no `ExtraRowsMaskAlone`); and it holds
       `FROZEN-AT.txt`, `CHECK-*.txt` (the evidence for the frozen copy) and `low-beta-sessions.txt`.

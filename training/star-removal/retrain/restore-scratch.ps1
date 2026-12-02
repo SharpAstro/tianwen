@@ -20,7 +20,7 @@ $map["$here/scoring/knots.py"] = "$e2/union/knots.py"
 foreach ($n in 'mono_test2.py', 'mono_plant.py', 'true_mono_plant.py', 'neb_curve.py', 'star_take.py', 'core_cover.py') { $map["$here/review/$n"] = "$e2/h4/review/$n" }
 foreach ($n in 'r7_other_lagoons.py', 'r7_heldout.py', 'stall_rule.py', 'crop_cols.py', 'r7-train.txt', 'r7-train.README.txt', 'r7az-launch.ps1',
     'r7-upload.ps1', 'r7-check.sh', 'watch-r7-seeds.ps1') { $map["$here/r7/$n"] = "$e2/r7/$n" }
-foreach ($n in 'night-synth32.ps1', 'night-synth32-train.ps1') { $map["$here/data-chain/$n"] = "$e2/$n" }
+foreach ($n in 'night-synth32.ps1', 'night-synth32-train.ps1', 'r4haz-launch.ps1') { $map["$here/data-chain/$n"] = "$e2/$n" }
 $map["$here/heldout/stack-night.ps1"] = "$e2/stack-e-nights/stack-night.ps1"
 foreach ($n in 'export-synth.ps1', 'synth-sessions.txt') { $map["$sr/$n"] = "$e2/r4hi/$n" }   # the repo's own, byte for byte on 2026-12-03
 foreach ($n in 'r5-export.ps1', 'r5-prepare.ps1', 'teacher-plates8.sh', 'restart-generator8.ps1', 'rules4.txt', 'sessions.txt', 'train.txt',
@@ -36,7 +36,7 @@ $map["$repo/training/denoise/gaia_vizier.py"] = "$e2/explore/frozen/denoise/gaia
 $map["$here/frozen/explore/plant_stars.py"] = "$e2/explore/plant_stars.py"
 # The two frozen trainer folders: the repo's training/denoise as of 2026-12-03, with the frozen files over it. Keyed by
 # DESTINATION (both folders take the same repo sources, so a map keyed by source lost the first folder). The repo has
-# since gained eight files the folders never held, which a restore must not add; the folders' test_n2n_extra_cache.py is
+# eight files the folders never held (they were built from a branch plus patches), which a restore must not add; the folders' test_n2n_extra_cache.py is
 # the older one (no ExtraRowsMaskAlone), frozen once under frozen/r7-run and the same in both.
 $notInTheFolders = 'crowd_weight_share.py', 'test_n2n_black_point.py', 'test_n2n_crowd_weight.py', 'test_n2n_flux.py',
     'test_n2n_grey_share.py', 'test_n2n_init_from.py', 'test_n2n_mono_as_rgb.py', 'test_n2n_save_best.py'

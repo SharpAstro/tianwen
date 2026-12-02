@@ -33,6 +33,12 @@ the repo's `training/denoise` with the frozen files (`n2n_smoke.py`, the older `
 folders that were the repo's own on 2026-12-03. It compares by hash, so a file that differs from its scratch twin only
 in line endings shows as "kept".
 
+**Run the restore from a checkout of main at this folder's merge (2026-12-03).** It takes the repo-side files (the
+trainer folders' `training/denoise`, the scorer folders' unchanged files) from whatever checkout it runs in, and only
+the eight-name exclusion pins the trainer folders; a later edit to one of those repo files, or a new file there, would
+be copied into the "frozen" folders. `git log --diff-filter=A -- training/star-removal/retrain/README.md` names the
+merge to check out.
+
 ## Where each file came from
 
 | repo copy | scratch path | what it is |
@@ -57,7 +63,8 @@ in line endings shows as "kept".
 | `r7/r7az-launch.ps1`, `r7-upload.ps1`, `r7-check.sh`, `watch-r7-seeds.ps1` | `C:/temp/e2/r7/` | R7's launch on Azure Batch, the cache upload, the pre-launch check, the watcher |
 | `heldout/stack-night.ps1` | `C:/temp/e2/stack-e-nights/stack-night.ps1` | Stacked the held-out NGC 1365, Helix and LMC masters from E: nights (the Sculptor master's command is in `command.txt` beside it) |
 | `data-chain/night-synth32.ps1` | `C:/temp/e2/night-synth32.ps1` | synth32's export (the repo's `export-synth.ps1` with bh-bin12) |
-| `data-chain/night-synth32-train.ps1` | `C:/temp/e2/night-synth32-train.ps1` | The r2-synth32 cache's prepare and its checks |
+| `data-chain/night-synth32-train.ps1` | `C:/temp/e2/night-synth32-train.ps1` | The r2-synth32 cache's prepare and its checks; it then launches `r4haz-launch.ps1` |
+| `data-chain/r4haz-launch.ps1` | `C:/temp/e2/r4haz-launch.ps1` | The Batch launch `night-synth32-train.ps1` ends with (R4h's control) |
 | `teacher/teacher-plates8.sh`, `restart-generator8.ps1`, `rules4.txt`, `sessions.txt` | `C:/temp/e2/h4/` | The teacher's plates: ten member nets on the bake's masters, combined, then the dig fill |
 | `teacher/teacher_combine.py` | `C:/temp/e2/h4/teacher_combine.py` | The combiner as it ran; the repo's `training/star-removal/teacher_combine.py` later added absent-ring handling |
 | `teacher/r5-export.ps1`, `r5-prepare.ps1`, `train.txt`, `val.txt` | `C:/temp/e2/h4/` | The teacher's real-tile export (teach1) and its cache r2-teach1 |
@@ -72,8 +79,8 @@ in line endings shows as "kept".
 - **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `glow_ring.py`, `m31_nucleus.py`,
   `profiles.py`, `remover_check2.py`, `gaia_remover_check.py`; the frozen `gaia_compact.py`, `bright_star_sheet.py` and
   `gaia_vizier.py`; `export-synth.ps1` and `synth-sessions.txt`). The restore script takes them from the repo.
-- **The rest of the frozen trainer folders.** They are the repo's `training/denoise` of 2026-12-03 minus eight files the repo
-  has gained since (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`, `test_n2n_flux.py`,
+- **The rest of the frozen trainer folders.** They are the repo's `training/denoise` of 2026-12-03 minus eight files the
+  folders never held, since they were built from a branch plus patches (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`, `test_n2n_flux.py`,
   `test_n2n_grey_share.py`, `test_n2n_init_from.py`, `test_n2n_mono_as_rgb.py`, `test_n2n_save_best.py`; the restore
   skips them), with the differing files kept under `frozen/`.
 - **Azure's job records** (`job.json`, `task.shown.json`). They name account resources, which stay out of this public
