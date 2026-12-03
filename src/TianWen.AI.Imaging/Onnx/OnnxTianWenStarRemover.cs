@@ -81,7 +81,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// docs/plans/star-remover-training.md, "R7's views, its seeds averaged, and StarXTerminator's tile overlap"): on the
     /// scorecard's Lagoon master and its planted copies, 1, 2, 4
     /// and 8 views read the same within a point (planted stars left 55.85, 55.15, 55.6 and 56.05 % on the mean of its
-    /// seeds; the broad light 0.745 to 0.78), and alike at 1:1, while 8 views take four times as long. The windows'
+    /// seeds; the broad light 0.745 to 0.78), and alike at 1:1, while 8 views take about three to four times as long as 2 (31 s against 99 s on the scored master). The windows'
     /// overlap, not the views, is what keeps the tiles' seams out, and it does not change.
     /// </summary>
     public const int DefaultViews = 2;
