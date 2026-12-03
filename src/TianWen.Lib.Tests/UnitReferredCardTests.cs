@@ -144,9 +144,10 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact]
-    public void TheCombineIsVersionThree()
-        => new CombineOperation().Description.Version.ShouldBe(3,
-            "version 2: a combine with deblur keeps its masters' scale; version 3: its colour denoise runs the gated passes");
+    public void TheCombineIsVersionFour()
+        => new CombineOperation().Description.Version.ShouldBe(4,
+            "version 2: a combine with deblur keeps its masters' scale; version 3: its colour denoise runs the gated passes; "
+            + "version 4: its star removal runs StarXTerminator at tile overlap 0.5 and TianWen's remover at two views");
 
     [Fact]
     public void ScaleFloatValuesIntoModelRangeDividesADeclaredImageByItsPeakAndLeavesAnyOther()

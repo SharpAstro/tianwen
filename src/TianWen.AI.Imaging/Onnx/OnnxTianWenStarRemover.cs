@@ -77,9 +77,19 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     public bool TakesDigFill => true;
 
     /// <summary>
+    /// The views a model sees when none are asked for: the tile and its mirror. Measured on R7 (2026-12-03,
+    /// docs/plans/star-remover-training.md, "R7's views, its seeds averaged, and StarXTerminator's tile overlap"): on the
+    /// scorecard's Lagoon master and its planted copies, 1, 2, 4
+    /// and 8 views read the same within a point (planted stars left 55.85, 55.15, 55.6 and 56.05 % on the mean of its
+    /// seeds; the broad light 0.745 to 0.78), and alike at 1:1, while 8 views take about three to four times as long as 2 (31 s against 99 s on the scored master). The windows'
+    /// overlap, not the views, is what keeps the tiles' seams out, and it does not change.
+    /// </summary>
+    public const int DefaultViews = 2;
+
+    /// <summary>
     /// Opens every model against the contract beside it and refuses the set when one does not match, so a run never
     /// starts on a model it cannot finish with. <paramref name="views"/> is how many of a tile's eight flips and quarter
-    /// turns each model sees: 1, 2 (a mirror), 4 (the turns) or 8.
+    /// turns each model sees: 1, 2 (a mirror, <see cref="DefaultViews"/>), 4 (the turns) or 8.
     /// </summary>
     /// <remarks>
     /// <para><b>The stretch's black point is the models' own.</b> Each contract says how its model's tiles were stretched
@@ -90,7 +100,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// state. It exists for measurement (a model trained from the minimum, read at a fixed depth: #2309's reads), is
     /// said in the log, and is no way to use a model.</para>
     /// </remarks>
-    public static OnnxTianWenStarRemover Open(IReadOnlyList<string> modelPaths, int views = 8, bool monoAsRgb = false, ILogger? logger = null,
+    public static OnnxTianWenStarRemover Open(IReadOnlyList<string> modelPaths, int views = DefaultViews, bool monoAsRgb = false, ILogger? logger = null,
         double? blackPointSigma = null)
     {
         if (modelPaths.Count == 0)

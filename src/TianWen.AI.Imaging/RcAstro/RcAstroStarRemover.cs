@@ -19,7 +19,16 @@ namespace TianWen.AI.Imaging.RcAstro
 
         protected override string ProductKey => "sxt";
 
-        // sxt removes stars on its defaults (tile overlap 0.2). We intentionally
+        /// <summary>
+        /// The tile overlap sxt is asked for (its <c>--overlap</c>, 0 to 0.5, default 0.2): the largest. sxt cuts the frame
+        /// into tiles itself and gives each its own background level; at 0.2 its stars layer shows a hard block grid under a
+        /// strong stretch (the owner's LMC master, 2026-12-03), at 0.5 the edges blend, though soft per-tile patches stay,
+        /// for 40 % more time (9.6 s to 13.3 s a 3000 px master on the GTX 1070). PixInsight's "Large overlap" is the same
+        /// setting as far as its users report.
+        /// </summary>
+        internal const string TileOverlap = "0.5";
+
+        // sxt removes stars at the TileOverlap above, on its other defaults. We intentionally
         // do NOT pass --stars: per `sxt --help` that output is defined as
         // "original minus starless" -- exactly the pipeline's own additive split
         // (StarsOnly = max(Source - Starless, 0); both sides clamp negatives),
@@ -28,6 +37,6 @@ namespace TianWen.AI.Imaging.RcAstro
         // round-trip, and the split-mode choice must live in the pipeline where
         // RecombineStep.Mode has to match it. sxt has NO star-mask output --
         // derive a mask from the stars plate instead (Binarize + GaussianBlur).
-        protected override IReadOnlyList<string> BuildArgs(Image input, EnhanceTuning? tuning) => [];
+        protected override IReadOnlyList<string> BuildArgs(Image input, EnhanceTuning? tuning) => ["--overlap", TileOverlap];
     }
 }

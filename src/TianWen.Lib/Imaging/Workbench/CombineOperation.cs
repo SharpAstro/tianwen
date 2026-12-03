@@ -41,10 +41,13 @@ public sealed class CombineOperation(
     /// <remarks>Version 2 (2026-11-26, #2504): with <c>deblur</c>, the deblurred planes say they are on a unit scale
     /// (<c>UNITREF</c>), so the composed colour stays on its masters' scale where it used to be divided by the brightest
     /// star the deblur lifted; the same settings give other pixels, and a version 1 result runs again. Version 3
-    /// (2026-11-26, the enhance retrofit): its colour denoise runs the gated passes of the one denoise.</remarks>
+    /// (2026-11-26, the enhance retrofit): its colour denoise runs the gated passes of the one denoise. Version 4
+    /// (2026-12-03): its star split runs StarXTerminator at its largest tile overlap, 0.5
+    /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
+    /// settings give other pixels.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 3,
+        Version: 4,
         Title: "Combine",
         Verb: "image combine",
         OperationOutputKind.Stored,

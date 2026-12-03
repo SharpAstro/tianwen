@@ -13719,6 +13719,57 @@ rows are not. **The closure does not wait on R6.** Should an R6 seed read the cr
 seeds, the thing to look at is R6's one change, the grey share, since R5b's recipe without it holds both rows; R4n's
 weight is not the remedy for that, and reopening R4n would be the owner's call.
 
+#### R7's views, its seeds averaged, and StarXTerminator's tile overlap (2026-12-03)
+
+After R7's read, at the owner's questions of the same day. Nothing here is an arm; two of the product's defaults changed
+with it (below). The scripts are scratch (`C:/temp/e2/r7`: `r7_views.py`, `r7_pair.py`, `r7-bright-views.sh`, and
+`bench/` with its `README.md`), the rows are here.
+
+- **The views buy R7 nothing on the scorecard's rows.** Read as R5b's eight-view read was (`heldout_teacher.py` part A:
+  the scorecard's Sagittarius master and its three registered planted copies, mono-fed, the raw line, `bh-bin14`), R7's
+  two seeds at 2, 4 and 8 views beside the registered one view:
+
+  | views | planted stars left on bright nebula, seed 0 / 1 (mean) | dark sky | the Lagoon's broad light, seed 0 / 1 | a master took |
+  |---|---|---|---|---|
+  | 1 (registered) | 53.7 / 58.0 (55.85) | 4.9 / 4.4 | 0.80 / 0.75 | about 20 to 27 s (R5b's scoring) |
+  | 2 | 53.2 / 57.1 (55.15) | 4.9 / 4.4 | 0.83 / 0.73 | 31 s |
+  | 4 | 54.6 / 56.6 (55.6) | 4.9 / 4.4 | 0.80 / 0.69 | 52 s |
+  | 8 | 54.1 / 58.0 (56.05) | 4.9 / 4.4 | 0.80 / 0.69 | 99 s |
+
+  R5b's eight views gained 2.45 points on the same row (54.9 against 57.35 % on the mean), R2i's 6.0 on bright stars.
+  At 1:1 the Lagoon's core and an over-stretched dark corner read alike at every count, and where one view and eight
+  differ most (the Hourglass, a bright star on nebula, a cluster on nebula, a fuzzy core) the difference is barely
+  visible.
+- **Nor on bright stars, which R7 does not remove on the raw line.** Seed 0 at 1, 2 and 8 views on the 26 stars of
+  `bright_star_list.tsv` (`bright_star_sheet.py`, the green ring medians less the sky, in the master's pixel sigma):
+  medians 113 / 114 / 64 at 0 to 8, 8 to 22 and 22 to 40 px at one view, 117 / 123 / 64 at two, 118 / 126 / 63 at
+  eight, against StarXTerminator's 5.1 / 5.2 / 4.9. Star by star the least residue goes to eight views on 13, one view
+  on 10 and two on 3. On the brightest saturated Pleiades stars eight views sometimes leave less (Merope of 2022-01-04
+  from 9,040 to 3,632 sigma summed over those rings), but every count leaves thousands of sigma where StarXTerminator
+  leaves under 200: a weakness of the model the views do not cure.
+- **R7's two seeds averaged are their mean.** Both seeds in one run (`--model a b`), one view: planted 55.1 %, broad
+  light 0.77, against 53.7 and 58.0 for the seeds alone. So a distillation of the pair (R2p's route, which the owner
+  asked about) would have a teacher no better than seed 0; it is not registered. R2p's teacher, E5 (R2i's two seeds at
+  eight views each), beat R2i by 6.5 points on bright stars, and R2i's own eight views alone by 6.0 (E2): the gain R2p
+  carried was mostly the views', which R7 no longer has to give.
+- **Where the GPU's time goes** (a standalone ONNX Runtime bench on the GTX 1070 with the product's DirectML session
+  options; `StarRemoverRunner` feeds one tile's views as one batch, model after model): R7 at eight views takes about
+  101 ms a 256 px tile; a 3008 px frame is 784 tiles, 92 s end to end with one model and 175 s with two averaged. The
+  models run one after another and two threads do not overlap them on the card (215 against 202 ms a tile). Moving a
+  batch up and its result back is about 13 ms of the 101. A graph that takes one tile and makes, turns back and averages
+  the views on the GPU gave the same output to the last bit at 88 against 104 ms a tile, 15 % less. Measured, not
+  adopted.
+- **StarXTerminator's tile seams.** TianWen hands `sxt` the whole frame and `sxt` tiles it itself (`--overlap`, 0 to 0.5,
+  default 0.2). On the LMC master of 2026-07-06 its stars layer under a strong stretch shows a hard block grid at 0.2,
+  as in the owner's screenshot; at 0.5 the edges blend though soft per-tile patches remain, in 13.3 s against 9.6.
+  TianWen's own remover shows none at any count of views: its windows, weighted by a triangle and stepped by half their
+  interior, keep the seams out, not the views. The owner (2026-12-03): keep that overlap; "with ours it is a lot better".
+- **What changed with it.** `OnnxTianWenStarRemover.DefaultViews` is 2 (it was 8, and the CLI's `--views` default with
+  it); `RcAstroStarRemover` asks `sxt` for `--overlap 0.5` (`TileOverlap`); the workbench operations whose star
+  removal that changes took a new `Version` (remove stars 3, enhance 3, combine 4, comet stack 3). The judge's plates
+  the scorecard reads stay as they were made (0.2, `bh-bin14`); a judge plate made again by a later build is at 0.5, and
+  a read that uses one must say so.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
