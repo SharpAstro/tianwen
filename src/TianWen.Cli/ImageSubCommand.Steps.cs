@@ -144,8 +144,9 @@ internal sealed partial class ImageSubCommand
         };
         var viewsOpt = new Option<int>("--views")
         {
-            Description = "With --model: how many of a tile's eight flips and quarter turns each model sees, turned back and averaged (1, 2, 4 or 8).",
-            DefaultValueFactory = _ => 8,
+            Description = "With --model: how many of a tile's eight flips and quarter turns each model sees, turned back and averaged (1, 2, 4 or 8). "
+                + "Two by default: on R7, more views read the same and took up to four times as long.",
+            DefaultValueFactory = _ => OnnxTianWenStarRemover.DefaultViews,
         };
         var monoAsRgbOpt = new Option<bool>("--mono-as-rgb") { Description = "With --model: put a mono master in all three channels (the models are one-shot colour and none was measured on mono)." };
         var noProtectCoresOpt = new Option<bool>("--no-protect-cores")

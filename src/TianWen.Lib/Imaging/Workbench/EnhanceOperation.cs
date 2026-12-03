@@ -114,10 +114,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): one routine per step, the single steps' own, as the owner chose:
     /// the deblur keeps a lifted star's light with headroom (its result says it is on a unit scale, #2504), the star removal
     /// is the guarded split (cores protected, the plate held at or under its input) and the denoise the gated passes it
-    /// already ran, now on the plate's own scale. The same settings give other pixels.</remarks>
+    /// already ran, now on the plate's own scale. The same settings give other pixels. Version 3 (2026-12-03): its star
+    /// removal runs StarXTerminator at its largest tile overlap, 0.5 (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's
+    /// own remover at two views where it ran eight; the same settings give other pixels again.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,

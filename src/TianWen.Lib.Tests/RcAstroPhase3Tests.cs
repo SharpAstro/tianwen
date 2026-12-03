@@ -94,6 +94,21 @@ public class RcAstroPhase3Tests : IDisposable
     }
 
     [Fact]
+    public async Task StarXTerminatorIsAskedForItsLargestTileOverlap()
+    {
+        // sxt tiles the frame itself; at its default overlap of 0.2 the stars layer shows a block grid under a strong
+        // stretch (2026-12-03), so the remover always asks for 0.5, the most sxt takes.
+        var cli = new FakeRcAstroCli();
+        var sxt = new RcAstroStarRemover(cli);
+        var src = RcAstroTestSupport.BuildNebula(64, 64, seed: 3);
+
+        await sxt.EnhanceAsync(src, EnhanceOptions.Default, cancellationToken: TestContext.Current.CancellationToken);
+
+        cli.LastProduct.ShouldBe("sxt");
+        cli.LastExtraArgs.ShouldBe(["--overlap", "0.5"]);
+    }
+
+    [Fact]
     public async Task NullTuning_UsesFixedDenoiserDefaults()
     {
         var cli = new FakeRcAstroCli();
