@@ -13918,17 +13918,21 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - NGC 1962 of 2026-08-31: inside the held-out LMC of 2026-09-12, by the same camera.
 
     The LMC of 2026-07-06 is left aside (cloud).
-  - **Nights shared** (the split keeps the owner's masters, not nights, so three held-out nights also train R8):
+  - **Nights shared** (the split keeps the owner's masters, not nights, so four held-out nights also train R8, three of them through the nine):
     - 2026-07-06: the question's Lagoon is held out, and the Lobster and Paw of that night (same ASI533MC, Samyang
       135, L-Quad Enhance, 30 s, the flats of 2026-07-05) is one of the nine;
     - 2026-07-17: the Lagoon with the Trifid and the Helix are held out, RCW 161 of that night trains;
     - 2026-05-11: the comet and HD 115190 are held out, and eta Carinae, HD 115236 and the Rim Nebula of that night
-      train.
+      train;
+    - 2023-09-15: the Helix of 2023-09-15 and 16 is held out, and the LMC of 2023-09-15 (same ASI533MC Pro, Samyang
+      lens, gain 121, 120 s, the same calibration) trains, carried from R7's list. The LMC is in R7's list too, so on
+      that one row the overlap is the same for R7 and R8 and does not move the R8-against-R7 comparison, unlike the
+      three nights the nine add.
 
     R7's registration treated the night as the held-out unit (it left out two sessions on a held-out frame's night);
     this one does not. So a gain on these rows is a new field on a night R8 has seen, and it cannot be told from a
     gain of that night's own seeing, focus and noise arriving through the sibling session. NGC 1962 (2026-08-31) and
-    the Helix's other nights share no night with a training session.
+    the Helix's 2026-08-31 master share no night with a training session.
   - **The data chain.** The bake of 2026-10-12 cannot be repeated (its parameters file and its logs are gone,
     `docs/architecture/star-remover-retrain.md`), so the nine are baked into a store of their own:
     - **the bake:** by the build of 2026-12-03 (10.1.0, its code main's at "Viewer: the Enhance popover marks each
@@ -13969,7 +13973,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - the split's other held-out masters, read as trained and through the chain against the judge at 1:1: the comet's
       head and tail and Omega Centauri's core in HD 115190's field (both of 2026-05-11, a night three training
       sessions share), NGC 1962's clusters (a night of its own), and the Helix (its 2026-07-17 master shares a night
-      with RCW 161; the other two nights are unshared);
+      with RCW 161 and its 2023-09-15 one with the LMC; the 2026-08-31 one is unshared);
     - the bright stars of eta Carinae's and the Lobster and Paw's fields, on `bright_star_sheet.py`'s rings beside
       StarXTerminator, as a check of the bright-star weakness (R7 leaves thousands of sigma where the judge leaves
       under 200). Not a held-out row: those nights train R8.
