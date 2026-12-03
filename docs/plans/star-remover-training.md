@@ -13899,8 +13899,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     What they add is the L-Quad filter (3 of the 138 export sessions, and the filter of the held-out SV605CC
     masters), 30 s subs, fields of bright stars (eta Carinae's: 105 stars under magnitude 8 in the frame; the Lobster
     and Paw's: two under magnitude 4) and a galaxy at 1.58"/px. The owner confirmed the same day which go to training
-    and which stay held out. The question is whether R7's line removes stars better on a held-out L-Quad night of a
-    rig once it has seen that rig's other nights.
+    and which stay held out. The question is whether R7's line removes stars better on a held-out L-Quad master of a
+    rig once it has seen that rig's other sessions, **some of them of the same night** (the split holds out masters,
+    not nights; see "Nights shared" below).
   - **The nine sessions,** 40 cells each as every session has, 360 training cells: eta Carinae, HD 115236 (Centaurus A
     at the field's edge) and the Rim Nebula of 2026-05-11; the Rim Nebula, Virgo, and the Eagle with the Omega Nebula
     of 2026-05-14; the Lobster and Paw of 2026-07-06; RCW 161 of 2026-07-17 (all ASI533MC, L-Quad Enhance, 30 s); and
@@ -13917,6 +13918,17 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - NGC 1962 of 2026-08-31: inside the held-out LMC of 2026-09-12, by the same camera.
 
     The LMC of 2026-07-06 is left aside (cloud).
+  - **Nights shared** (the split keeps the owner's masters, not nights, so three held-out nights also train R8):
+    - 2026-07-06: the question's Lagoon is held out, and the Lobster and Paw of that night (same ASI533MC, Samyang
+      135, L-Quad Enhance, 30 s, the flats of 2026-07-05) is one of the nine;
+    - 2026-07-17: the Lagoon with the Trifid and the Helix are held out, RCW 161 of that night trains;
+    - 2026-05-11: the comet and HD 115190 are held out, and eta Carinae, HD 115236 and the Rim Nebula of that night
+      train.
+
+    R7's registration treated the night as the held-out unit (it left out two sessions on a held-out frame's night);
+    this one does not. So a gain on these rows is a new field on a night R8 has seen, and it cannot be told from a
+    gain of that night's own seeing, focus and noise arriving through the sibling session. NGC 1962 (2026-08-31) and
+    the Helix's other nights share no night with a training session.
   - **The data chain.** The bake of 2026-10-12 cannot be repeated (its parameters file and its logs are gone,
     `docs/architecture/star-remover-retrain.md`), so the nine are baked into a store of their own:
     - **the bake:** by the build of 2026-12-03 (10.1.0, its code main's at "Viewer: the Enhance popover marks each
@@ -13946,14 +13958,18 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     predicted under 15 on both seeds. Read by R7's one test: both R8 seeds on one side of both of R7's, a tie counted
     as level; the guards on the mean of R8's seeds.
   - **The question:** the planted stars left on the held-out L-Quad Lagoon of 2026-07-06 (the master stacked from
-    that night on 2026-12-01), planted and read as the three more Lagoon masters are (`mono_plant.py`, seeds 1 to 3,
+    that night on 2026-12-01; **a night that also trains R8 through the Lobster and Paw**, so a gain is read as
+    possibly the night's), planted and read as the three more Lagoon masters are (`mono_plant.py`, seeds 1 to 3,
     in colour and as the channels' mean, the raw line at one view): R8 against R7 by the one test. R7's two seeds and
     the judge are read on the same planted frames before R8's training starts, and those figures go into the read. No
     bar against the judge: the question is R8 against R7.
   - **Reported, no bar, besides R7's:**
-    - the same planted read on the L-Quad Lagoon with the Trifid of 2026-07-17;
+    - the same planted read on the L-Quad Lagoon with the Trifid of 2026-07-17 (shares its night with the training
+      RCW 161);
     - the split's other held-out masters, read as trained and through the chain against the judge at 1:1: the comet's
-      head and tail, Omega Centauri's core in HD 115190's field, NGC 1962's clusters, and the Helix;
+      head and tail and Omega Centauri's core in HD 115190's field (both of 2026-05-11, a night three training
+      sessions share), NGC 1962's clusters (a night of its own), and the Helix (its 2026-07-17 master shares a night
+      with RCW 161; the other two nights are unshared);
     - the bright stars of eta Carinae's and the Lobster and Paw's fields, on `bright_star_sheet.py`'s rings beside
       StarXTerminator, as a check of the bright-star weakness (R7 leaves thousands of sigma where the judge leaves
       under 200). Not a held-out row: those nights train R8.
@@ -13967,10 +13983,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       45;
     - **the mono camera's Lagoon** stays within a point of R7's 21.6 (it has 40 mono cells fewer);
     - **NGC 1365's nucleus** is still taken;
-    - **bright stars on the training nights:** no change worth the name. The drawn stars are the injector's, so a
+    - **bright stars in the training sessions' fields:** no change worth the name. The drawn stars are the injector's, so a
       session lends its sky, its noise and its measured saturated profiles, not its stars as they are.
 
-    What speaks for the question: the training nights share the question night's camera, lens, filter and sub length.
+    What speaks for the question: the nine training sessions share the question master's camera, lens, filter and sub
+    length, and one of them its night.
     What speaks against: 360 cells are 6.8 % of the main draw; the export redraws a session's finer scales per cell,
     so a session lends its coarse sky and its noise; and no data change so far has moved a planted row past a seed's
     spread.
