@@ -638,6 +638,36 @@ public class DigFillTests
         sxtShare.ShouldBeNull("StarXTerminator's plate is never filled");
     }
 
+    [Fact]
+    public async Task TheSplitAsksTheLicenceOnceSoTheRunAndItsDigFillAreTheSameRemover()
+    {
+        // A refused licence is asked again on every resolution, and here the second ask is granted. A split that resolved
+        // the remover twice would run ours (refused) and then ask for the dig fill of StarXTerminator's lane (granted), so
+        // the plate would go unfilled. It resolves once: ours runs and its plate is filled as it is alone.
+        var (frame, model) = GalaxyAndADugStar();
+        var input = ImageOf(frame);
+        var peak = PeakOf(frame);
+        var ct = TestContext.Current.CancellationToken;
+        var asks = 0;
+        var cli = new RcAstroCli("/fake/rc-astro", (_, _) => asks++ == 0
+            ? new RcAstroCli.LicenseProbe(false, 77, "License check failed")
+            : new RcAstroCli.LicenseProbe(true, 0, "Permanently licensed"));
+        var remover = new DeferredStarRemover(cli,
+            () => new FixedRemover(model, peak, takesDigFill: false), () => new FixedRemover(model, peak, takesDigFill: true));
+
+        var (alone, _, _, aloneShare) = await NarrowbandCombination.SplitStarsAsync(
+            [input], new FixedRemover(model, peak, takesDigFill: true), ExtendedCoreMask.Options.Default, fillDigs: true, ct);
+        aloneShare.ShouldNotBeNull();
+
+        var (starless, _, _, share) = await NarrowbandCombination.SplitStarsAsync([input], remover, ExtendedCoreMask.Options.Default,
+            fillDigs: true, catalogStars: null, holdAtOrUnderPlane: true, EnhanceOptions.Default, progress: null, ct);
+
+        share.ShouldNotBeNull("the run was ours, so its plate is filled");
+        share[0].ShouldBe(aloneShare[0]);
+        ShouldBeBitForBit(starless[0], alone[0]);
+        asks.ShouldBe(1, "the split resolves the remover once");
+    }
+
     // The scatter of one channel under one Gaussian, the plain way: whole planes in double, down the columns and then
     // along the rows, each sum from the centre tap and then the pairs from the farthest in.
     private static double[] PlainGaussian(double[] src, int width, int height, double sigma)
