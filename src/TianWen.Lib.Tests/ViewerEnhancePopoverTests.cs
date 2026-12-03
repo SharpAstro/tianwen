@@ -833,6 +833,30 @@ namespace TianWen.Lib.Tests
                 .ShouldBe([Layout.StepPhase.Done, Layout.StepPhase.Done, Layout.StepPhase.Running], "the last step runs until the run ends");
         }
 
+        private sealed class PassThroughDenoiser : IDenoiseEnhancer
+        {
+            public string Name => "Test/PassThroughDenoiser";
+            public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
+        }
+
+        /// <summary>
+        /// The choice row as production builds it (<see cref="EnhanceChoices.For"/>) labels TianWen's own models Built-in: a role that
+        /// does not state what it serves serves every backend, so a plain denoiser gives Auto then TianWen.
+        /// </summary>
+        [Fact]
+        public async Task TheTianWenChoiceFromForIsLabelledBuiltIn()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var document = await ViewerInfoPanelCollapseTests.NewColourDocumentAsync(ct);
+            var pipeline = new SharpenPipeline(denoiser: new PassThroughDenoiser());
+
+            var choices = EnhanceChoices.For(pipeline, document.UnstretchedImage);
+
+            choices.Select(c => c.Backend).ShouldBe([EnhanceBackend.Auto, EnhanceBackend.TianWen]);
+            choices[0].Label.ShouldBe("Auto");
+            choices[1].Label.ShouldBe("Built-in");
+        }
+
         private sealed class PassThrough : IGradientCorrector
         {
             public string Name => "Test/PassThrough";
