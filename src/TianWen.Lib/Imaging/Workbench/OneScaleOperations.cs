@@ -532,7 +532,7 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     {
         if (starRemover is null)
         {
-            return OperationOutcome.NotServed("no star remover serves here (RC-Astro StarXTerminator).");
+            return OperationOutcome.NotServed("no star remover serves here (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed).");
         }
 
         try

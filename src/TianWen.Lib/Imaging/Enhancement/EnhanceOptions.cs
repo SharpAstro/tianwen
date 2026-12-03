@@ -15,8 +15,8 @@ namespace TianWen.Lib.Imaging.Enhancement;
 public enum EnhanceBackend
 {
     /// <summary>RC-Astro when the CLI is present AND the product is licensed; otherwise the in-house
-    /// TianWen model where the role has one (the denoise role's N2N model, 3-channel input), and
-    /// otherwise the role has no backend and the canonical program leaves it out
+    /// TianWen model where the role has one (the star remover, R7, mono or colour; the denoise role's N2N
+    /// model, 3-channel input), and otherwise the role has no backend and the canonical program leaves it out
     /// (<see cref="SharpenPipeline.CanonicalProgram"/>). The default.</summary>
     Auto = 0,
 
@@ -25,12 +25,11 @@ public enum EnhanceBackend
     /// product is licensed). Falls back to the in-house model only when the binary is absent.</summary>
     ForceRcAstro = 1,
 
-    /// <summary>Prefer the in-house TianWen model for any role that has one -- the DENOISE role (the
-    /// <c>tianwen_denoise_osc_convmapb_s2</c> net) and the whole-frame DEBLUR (E3.4d's deconvolution
-    /// operator, which also needs its kernel stated, <see cref="EnhanceTuning.Deconvolution"/>) -- and
-    /// behave as <see cref="Auto"/> for every other role. Scoped this way because one options record
-    /// threads through every step of a pipeline run, so the star remover sees this value too and
-    /// must keep working. Both models are OSC-only. The deconvolver is served ONLY under this value:
+    /// <summary>Prefer the in-house TianWen model for any role that has one -- the STAR REMOVER (R7's
+    /// seed 0, which serves mono and colour), the DENOISE role (the <c>tianwen_denoise_osc_convmapb_s2</c> net)
+    /// and the whole-frame DEBLUR (E3.4d's deconvolution operator, which also needs its kernel stated,
+    /// <see cref="EnhanceTuning.Deconvolution"/>) -- and behave as <see cref="Auto"/> for every other role.
+    /// The denoise and deblur models are OSC-only. The deconvolver is served ONLY under this value:
     /// <see cref="Auto"/> passes it over until it can find its own kernel and decline a frame with
     /// nothing to remove (#741).</summary>
     TianWen = 3,
