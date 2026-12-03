@@ -2321,8 +2321,8 @@ namespace TianWen.UI.Abstractions
                 ToolbarAction.Enhance => state.PreferredEnhanceBackend switch
                 {
                     EnhanceBackend.ForceRcAstro => "RC",
-                    EnhanceBackend.TianWen => "TianWen",
-                    _ => "Auto",
+                    EnhanceBackend.TianWen => EnhanceChoices.BuiltInLabel,
+                    _ => EnhanceChoices.AutoLabel,
                 },
                 // No ":Pinned" suffix: pinned settings are the DEFAULT comparison, so the activated
                 // highlight already says it. "Before" stays named, because that is a different thing

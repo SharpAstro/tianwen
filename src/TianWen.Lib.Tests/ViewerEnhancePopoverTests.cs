@@ -79,8 +79,8 @@ namespace TianWen.Lib.Tests
 
         private static readonly ImmutableArray<EnhanceChoice> TwoChoices =
         [
-            new(EnhanceBackend.Auto, "Auto", ["gradient-correction", "denoise-starless"]),
-            new(EnhanceBackend.TianWen, "TianWen", ["gradient-correction", "denoise-frame"]),
+            new(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, ["gradient-correction", "denoise-starless"]),
+            new(EnhanceBackend.TianWen, EnhanceChoices.BuiltInLabel, ["gradient-correction", "denoise-frame"]),
         ];
 
         private static RgbaImageRenderer NewRenderer(float dpiScale, uint designHeight = WindowH)
@@ -257,6 +257,26 @@ namespace TianWen.Lib.Tests
             state.EnhancePopover.IsOpen.ShouldBeTrue("choosing a backend leaves the popover open");
         }
 
+        /// <summary>
+        /// TianWen's own models read "Built-in" (the owner, 2026-12-03), in the popover's choice row and on the toolbar button, and
+        /// the other two labels are what they were. Written as literals so a change of wording fails here, not silently everywhere.
+        /// </summary>
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public async Task TianWensOwnModelsReadBuiltInInThePopoverAndOnTheToolbar(float dpiScale)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            EnhanceChoices.BuiltInLabel.ShouldBe("Built-in");
+            EnhanceChoices.AutoLabel.ShouldBe("Auto");
+
+            using var renderer = NewRenderer(dpiScale);
+            var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, s => s.PreferredEnhanceBackend = EnhanceBackend.TianWen);
+
+            PaintedTexts(viewer).ShouldContain("Built-in", "the popover's choice row names the choice");
+            viewer.PaintedToolbarLabel(ToolbarAction.Enhance).ShouldBe("Built-in", "the toolbar button names the preferred backend");
+        }
+
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
@@ -389,7 +409,7 @@ namespace TianWen.Lib.Tests
             using var renderer = NewRenderer(dpiScale);
             var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, s =>
             {
-                s.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, "Auto", FourSteps)];
+                s.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, FourSteps)];
                 arrange(s);
             });
             var arranged = viewer.EnhanceLayoutForTest;
@@ -811,6 +831,30 @@ namespace TianWen.Lib.Tests
             // until the run ends and the frame on show is the enhanced one.
             Phases(ImageRendererBase<RgbaImage>.EnhanceStepItems(steps, running: true, enhanced: false, done: 2, cancelling: false))
                 .ShouldBe([Layout.StepPhase.Done, Layout.StepPhase.Done, Layout.StepPhase.Running], "the last step runs until the run ends");
+        }
+
+        private sealed class PassThroughDenoiser : IDenoiseEnhancer
+        {
+            public string Name => "Test/PassThroughDenoiser";
+            public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
+        }
+
+        /// <summary>
+        /// The choice row as production builds it (<see cref="EnhanceChoices.For"/>) labels TianWen's own models Built-in: a role that
+        /// does not state what it serves serves every backend, so a plain denoiser gives Auto then TianWen.
+        /// </summary>
+        [Fact]
+        public async Task TheTianWenChoiceFromForIsLabelledBuiltIn()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var document = await ViewerInfoPanelCollapseTests.NewColourDocumentAsync(ct);
+            var pipeline = new SharpenPipeline(denoiser: new PassThroughDenoiser());
+
+            var choices = EnhanceChoices.For(pipeline, document.UnstretchedImage);
+
+            choices.Select(c => c.Backend).ShouldBe([EnhanceBackend.Auto, EnhanceBackend.TianWen]);
+            choices[0].Label.ShouldBe("Auto");
+            choices[1].Label.ShouldBe("Built-in");
         }
 
         private sealed class PassThrough : IGradientCorrector

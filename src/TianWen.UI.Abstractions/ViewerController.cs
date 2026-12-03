@@ -1761,7 +1761,7 @@ public sealed class ViewerController(
         if (_enhanceChoicesTask is { IsCompleted: true } done)
         {
             _enhanceChoicesTask = null;
-            var choices = done.IsCompletedSuccessfully ? done.Result : [new EnhanceChoice(EnhanceBackend.Auto, "Auto", [])];
+            var choices = done.IsCompletedSuccessfully ? done.Result : [new EnhanceChoice(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, [])];
             if (ReferenceEquals(_enhanceChoicesDocument, Document) && ReferenceEquals(_enhanceChoicesPipeline, EnhancePipeline))
             {
                 state.EnhanceChoices = choices;
