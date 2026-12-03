@@ -108,7 +108,7 @@ public static class ColourComposition
         }
         if (options.Starless && roles.StarRemover is null)
         {
-            return "--starless needs a star remover (RC-Astro StarXTerminator)";
+            return "--starless needs a star remover (TianWen's own, or RC-Astro StarXTerminator)";
         }
         return null;
     }

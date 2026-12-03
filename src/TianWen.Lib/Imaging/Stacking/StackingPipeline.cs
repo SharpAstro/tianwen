@@ -1617,7 +1617,7 @@ public sealed class StackingPipeline(
             // Asked of what the per-frame path calls, the parameterless EnhanceAsync, whose backend is Auto.
             if (!Enhancement.IEnhancerAvailability.ServesAny(starRemover, Enhancement.EnhanceOptions.Default))
             {
-                var reason = "--remove-stars needs a star remover, and none serves: RC-Astro StarXTerminator is not installed or not licensed, and TianWen has no star-removal model yet";
+                var reason = "--remove-stars needs a star remover, and none serves: RC-Astro StarXTerminator is not installed or not licensed, and TianWen's own remover's weights are not installed";
                 logger.LogError("  [starless] {Reason}", reason);
                 try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
                 return new GroupResult(slug, lightList.Count, matched.Count, Result: null, MasterFitsPath: null,

@@ -226,7 +226,7 @@ internal sealed class StackSubCommand(
                           + "hot pixels and vignetting are out of distribution, and a hot pixel looks like a faint star), and "
                           + "integration is then given a no-op calibrator because the plates are already calibrated. Doing those "
                           + "steps as separate runs is what makes double-calibration possible, and double-calibration is silent. "
-                          + "Needs an IStarRemover (tianwen registers RC-Astro when its CLI is installed and licensed); the run "
+                          + "Needs a star remover that serves (RC-Astro StarXTerminator where licensed, else TianWen's own); the run "
                           + "fails rather than quietly producing a star layer under a comet layer's name. Pair with --manifest so "
                           + "this layer shares the star layer's frames and reference.",
         };
@@ -346,7 +346,7 @@ internal sealed class StackSubCommand(
         // mirrored from `image sharpen` so `stack --enhance` honours the same knobs.
         var aiBackendOpt = new Option<string>("--ai-backend")
         {
-            Description = "AI enhancer backend for the RC-servable roles (star removal / deblur / deconvolution / denoise): 'auto' (RC-Astro when present + licensed, else TianWen's own model where the role has one - default), 'rc' (force RC-Astro whenever the CLI is installed, skipping the license probe), or 'tianwen' (TianWen's own model wherever a role has one, both OSC-only and shipped with the app: the denoise step's, and the deblur's when --deconv-kernel states the blur; other roles behave as auto). 'n2n', the old name of 'tianwen', was removed on 2026-10-09 with no alias. A role nothing serves is left out: with no star remover the master is enhanced whole-frame. No effect on gradient correction, which --gradient chooses. 'sas' was removed on 2026-09-26. Implies --enhance unless 'auto'.",
+            Description = "AI enhancer backend for the RC-servable roles (star removal / deblur / deconvolution / denoise): 'auto' (RC-Astro when present + licensed, else TianWen's own model where the role has one - default), 'rc' (force RC-Astro whenever the CLI is installed, skipping the license probe), or 'tianwen' (TianWen's own model wherever a role has one: the star remover (R7, serves mono and OSC), the denoise step's (OSC-only), and the deblur's when --deconv-kernel states the blur (OSC-only); other roles behave as auto). 'n2n', the old name of 'tianwen', was removed on 2026-10-09 with no alias. A role nothing serves is left out: with no star remover (neither StarXTerminator nor TianWen's own weights) the master is enhanced whole-frame. No effect on gradient correction, which --gradient chooses. 'sas' was removed on 2026-09-26. Implies --enhance unless 'auto'.",
             DefaultValueFactory = _ => "auto",
         };
         var deblurSharpenOpt = new Option<double>("--deblur-sharpen")
@@ -424,8 +424,8 @@ internal sealed class StackSubCommand(
                 && !TianWen.Lib.Imaging.Enhancement.IEnhancerAvailability.ServesAny(starRemover, TianWen.Lib.Imaging.Enhancement.EnhanceOptions.Default))
             {
                 consoleHost.WriteError(
-                    "--remove-stars needs a star remover, and none serves: install the RC-Astro CLI "
-                    + "(StarXTerminator, licensed). TianWen has no star-removal model yet.");
+                    "--remove-stars needs a star remover, and none serves: TianWen's own remover's weights are not installed "
+                    + "(models/" + TianWen.AI.Imaging.Onnx.TianWenStarRemover.ModelFileName + "), and the RC-Astro CLI (StarXTerminator, licensed) is not either.");
                 return 1;
             }
 

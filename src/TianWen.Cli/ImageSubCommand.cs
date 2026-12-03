@@ -371,7 +371,7 @@ internal sealed partial class ImageSubCommand(
         var coreCatalogueOpt = CoreCatalogueOption();
         var starlessOpt = new Option<bool>("--starless")
         {
-            Description = "Remove the stars from every master first (the active star remover, RC-Astro StarXTerminator), add the "
+            Description = "Remove the stars from every master first (the active star remover: RC-Astro StarXTerminator where licensed, else TianWen's own), add the "
                 + "emission to the starless planes, and put the broadband stars back on top.",
         };
         var linearFitOpt = new Option<string>("--linear-fit")
@@ -962,7 +962,7 @@ internal sealed partial class ImageSubCommand(
         // backend-neutral when the n2n lane made them serve more than RC-Astro).
         var aiBackendOpt = new Option<string>("--ai-backend")
         {
-            Description = "AI enhancer backend for the RC-servable roles (star removal / deblur / deconvolution / denoise): 'auto' (RC-Astro when present + licensed, else TianWen's own model where the role has one - default), 'rc' (force RC-Astro whenever the CLI is installed, skipping the license probe), or 'tianwen' (TianWen's own model wherever a role has one, both OSC-only and shipped with the app: the denoise step's, and the deblur's when --deconv-kernel states the blur; other roles behave as auto). 'n2n', the old name of 'tianwen', was removed on 2026-10-09 with no alias. A role nothing serves is left out: with no star remover the program runs whole-frame. No effect on gradient correction, which --gradient chooses. 'sas' was removed on 2026-09-26.",
+            Description = "AI enhancer backend for the RC-servable roles (star removal / deblur / deconvolution / denoise): 'auto' (RC-Astro when present + licensed, else TianWen's own model where the role has one - default), 'rc' (force RC-Astro whenever the CLI is installed, skipping the license probe), or 'tianwen' (TianWen's own model wherever a role has one: the star remover (R7, serves mono and OSC), the denoise step's (OSC-only), and the deblur's when --deconv-kernel states the blur (OSC-only); other roles behave as auto). 'n2n', the old name of 'tianwen', was removed on 2026-10-09 with no alias. A role nothing serves is left out: with no star remover (neither StarXTerminator nor TianWen's own weights) the program runs whole-frame. No effect on gradient correction, which --gradient chooses. 'sas' was removed on 2026-09-26.",
             DefaultValueFactory = _ => "auto",
         };
         var deblurSharpenOpt = new Option<double>("--deblur-sharpen")
@@ -990,7 +990,7 @@ internal sealed partial class ImageSubCommand(
             Description = "An SPCC white balance for this input, as 'R,G,B' (the triple `image render` prints with '(SPCC)'). Put into the linear data before the enhance when the filter is broadband, as `stack --enhance` does; ignored for a line-selective filter. It wins over a balance the input states in its own WB cards, and a log line names both triples when it does.",
         };
 
-        var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel.")
+        var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel.")
         {
             Arguments = { inputArg },
             Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt },
@@ -1242,7 +1242,7 @@ internal sealed partial class ImageSubCommand(
             {
                 consoleHost.WriteError(
                     "--dual-stretch, --star-stretch-mode, --starless-stretch-mode and --no-recombine work on the split star and starless plates, " +
-                    "and no star remover serves this image (star removal is RC-Astro StarXTerminator until TianWen's own ships).");
+                    "and no star remover serves this image (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed).");
                 return 1;
             }
 

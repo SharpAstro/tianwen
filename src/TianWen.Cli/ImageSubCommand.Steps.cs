@@ -138,8 +138,9 @@ internal sealed partial class ImageSubCommand
         var noStarsOpt = new Option<bool>("--no-stars") { Description = "Write the starless plate only, not the stars (the input less its starless plate, written beside the starless output: <input>_stars.fits by default, <name>_stars.fits beside an -o of <name>_starless.fits or <name>.fits)." };
         var modelOpt = new Option<string[]>("--model")
         {
-            Description = "TianWen's own star-remover weights instead of the registered remover: ONNX files of the R2 line, each with its "
-                + "contract beside it, averaged together (docs/plans/star-remover-training.md). None ship; this is the path to try them.",
+            Description = "Star-remover weights of TianWen's own line instead of the registered remover: ONNX files, each with its "
+                + "contract beside it, averaged together (docs/plans/star-remover-training.md). The registered remover is RC-Astro's "
+                + "where licensed, else the one that ships (R7's seed 0); this is the path to try others.",
             AllowMultipleArgumentsPerToken = true,
         };
         var viewsOpt = new Option<int>("--views")
@@ -148,7 +149,7 @@ internal sealed partial class ImageSubCommand
                 + "Two by default: on R7, more views read the same and took up to four times as long.",
             DefaultValueFactory = _ => OnnxTianWenStarRemover.DefaultViews,
         };
-        var monoAsRgbOpt = new Option<bool>("--mono-as-rgb") { Description = "With --model: put a mono master in all three channels (the models are one-shot colour and none was measured on mono)." };
+        var monoAsRgbOpt = new Option<bool>("--mono-as-rgb") { Description = "With --model: put a mono master in all three channels, as R7 was trained on mono (the R2 line before it was one-shot colour only). The shipped remover always does." };
         var noProtectCoresOpt = new Option<bool>("--no-protect-cores")
         {
             Description = "Do not protect cores. By default the brightest part of each galaxy or nebula is kept out of the stars, whichever "
@@ -163,7 +164,7 @@ internal sealed partial class ImageSubCommand
         };
         var noFillDigsOpt = new Option<bool>("--no-fill-digs")
         {
-            Description = "With --model: do not fill the digs. By default the holes TianWen's own models dig under the stars they take are "
+            Description = "Do not fill the digs. By default the holes TianWen's own models dig under the stars they take are "
                 + "filled to the sky around them, and the little light they leave is lowered a little (#2204; image fill-digs is the step "
                 + "alone). RC-Astro's plate is never touched. Give this, with --keep-overshoot, to read the models' own output.",
         };
@@ -180,7 +181,7 @@ internal sealed partial class ImageSubCommand
                 + "contract states it was trained: at that depth, or from each channel's minimum where the contract is silent. "
                 + "This runs a model outside its contract, and the log says so.",
         };
-        var cmd = new Command("remove-stars", "Star removal (RC-Astro StarXTerminator, or TianWen's own weights named with --model): the starless "
+        var cmd = new Command("remove-stars", "Star removal (RC-Astro StarXTerminator where licensed, else TianWen's own R7 that ships; --model names other weights): the starless "
             + "plate and the stars it took out, each on its input's scale, so image add-stars puts them back exactly. Several masters "
             + "go through on one scale, so a scale measured between two of them still holds between their plates.")
         {

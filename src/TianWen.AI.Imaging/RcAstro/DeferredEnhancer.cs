@@ -16,8 +16,8 @@ namespace TianWen.AI.Imaging.RcAstro
     /// </summary>
     /// <remarks>
     /// The choice, in order: RC-Astro when its product is licensed; else TianWen's own model where
-    /// the role has one (<paramref name="inHouseFactory"/>: the denoise role's N2N today, the
-    /// deconvolver's at E7); else <paramref name="declinedFactory"/> where the role has a do-nothing
+    /// the role has one (<paramref name="inHouseFactory"/>: the denoise role's N2N, the star remover's
+    /// R7, the whole-frame deblur's deconvolver); else <paramref name="declinedFactory"/> where the role has a do-nothing
     /// stand-in (the deblurrer's passthrough); else nothing, and the role reports that it cannot
     /// serve, which is what keeps the canonical program from asking for it. There is no SETI Astro
     /// fallback any more: that tier was removed on 2026-09-26 (its model licence allows use only within
@@ -131,11 +131,19 @@ namespace TianWen.AI.Imaging.RcAstro
             => Require(options.Backend).EnhanceAsync(input, options, progress, cancellationToken);
     }
 
-    /// <summary>Deferred sxt -&gt; <see cref="IStarRemover"/> dispatcher. RC-Astro only until TianWen's
-    /// own star remover ships.</summary>
-    internal sealed class DeferredStarRemover(IRcAstroCli cli, Func<IImageEnhancer> rcFactory)
-        : DeferredEnhancer(cli, "sxt", "star removal", rcFactory), IStarRemover
+    /// <summary>Deferred sxt -&gt; <see cref="IStarRemover"/> dispatcher: RC-Astro StarXTerminator where licensed, else
+    /// TianWen's own remover (R7's seed 0, <c>TianWenStarRemover</c>), which <see cref="EnhanceBackend.TianWen"/> chooses
+    /// outright. The split runs the backend this chooses and fills that one's plate (<see cref="ChooseFor"/>).</summary>
+    internal sealed class DeferredStarRemover(IRcAstroCli cli, Func<IImageEnhancer> rcFactory, Func<IImageEnhancer>? inHouseFactory = null)
+        : DeferredEnhancer(cli, "sxt", "star removal", rcFactory, inHouseFactory), IStarRemover
     {
+        /// <summary>
+        /// The backend <paramref name="options"/> choose, from one resolution, for the split to run and to ask about the dig
+        /// fill: TianWen's own takes it, StarXTerminator never does. Under <see cref="EnhanceBackend.Auto"/> the choice is the
+        /// licence's, and a refusal is asked again on every resolution, so the run and its dig fill must share this one.
+        /// Throws, as a run would, when nothing serves.
+        /// </summary>
+        public IStarRemover ChooseFor(EnhanceOptions options) => Require(options.Backend) as IStarRemover ?? this;
     }
 
     /// <summary>Deferred bxt -&gt; <see cref="INonStellarDeconvolver"/> dispatcher. RC-Astro only until

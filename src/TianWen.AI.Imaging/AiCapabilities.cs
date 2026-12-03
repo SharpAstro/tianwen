@@ -51,14 +51,15 @@ public sealed record AiCapabilities(
     /// exactly one of them on a given run, so a missing variant is normal and healthy. Anything
     /// reporting on this must count per ROLE -- a role is available if any of its candidates resolved
     /// -- and never present a raw missing-count as breakage. The roles TianWen has no model for yet
-    /// (star removal, stellar sharpening, starless deconvolution) have no row: they are RC-Astro's, and
-    /// the RC half of the report covers them. The SETI Astro rows went with the SAS tier on 2026-09-26.
+    /// (stellar sharpening, starless deconvolution) have no row: they are RC-Astro's, and the RC half
+    /// of the report covers them. The SETI Astro rows went with the SAS tier on 2026-09-26.
     /// </para>
     /// </summary>
     public static ImmutableArray<(string Capability, string Variant, string FileName)> Requirements =>
     [
         ("Gradient correction (GraXpert)", "", GraXpertBackgroundExtractor.ModelName),
         ("Denoise (in-house N2N, OSC)", "", N2nDenoiser.ModelFileName),
+        ("Star removal (in-house R7)", "", TianWenStarRemover.ModelFileName),
     ];
 
     /// <summary>
@@ -111,12 +112,12 @@ public sealed record AiCapabilities(
         return new AiRcAstroStatus(exe, products.ToImmutable(), Probed: true);
     }
 
-    /// <summary>What an enhance does with no RC-Astro product to call: the canonical program runs
-    /// whole-frame (no star remover), with the in-house denoiser for colour data and gradient
+    /// <summary>What an enhance does with no RC-Astro product to call: TianWen's own models, the star
+    /// split by its remover where its weights are, the in-house denoiser for colour data and gradient
     /// correction always.</summary>
     private const string WithoutRcAstro =
-        "enhance runs whole-frame: gradient correction, and denoise by TianWen's own model on colour data; " +
-        "no star removal or deconvolution";
+        "enhance runs on TianWen's own models: gradient correction, the stars split off by its remover, and denoise " +
+        "on colour data; no deconvolution";
 
     // Indirection so this assembly does not take a compile-time dependency on TianWen.Lib just for
     // one string; AppContext.BaseDirectory is the same value BuildInfo.InstallFolder reports.

@@ -20,9 +20,10 @@ namespace TianWen.AI.Imaging.Onnx;
 /// <summary>
 /// TianWen's own star remover over a whole frame: one or more of the R2 line's ONNX models
 /// (<c>docs/plans/star-remover-training.md</c>), each shown every tile in up to eight flips and quarter turns, their outputs
-/// turned back and averaged, in overlapping windows blended by a triangle. Nothing of the weights ships with it: a caller
-/// names the files, and each loads only against the contract beside it (<see cref="ModelContract"/>), fed exactly as the
-/// shipped denoiser is (<see cref="N2nDenoiser.Feed"/>: the same graph shape, an image and its per-pixel noise plane).
+/// turned back and averaged, in overlapping windows blended by a triangle. A caller names the files (the shipped one is
+/// R7's seed 0, opened by <see cref="TianWenStarRemover"/>), and each loads only against the contract beside it
+/// (<see cref="ModelContract"/>), fed exactly as the shipped denoiser is (<see cref="N2nDenoiser.Feed"/>: the same graph
+/// shape, an image and its per-pixel noise plane).
 /// </summary>
 /// <remarks>
 /// <para><b>Why not <see cref="N2nLinearRunner"/>.</b> The denoiser's runner puts each chunk's median back after the net
@@ -44,9 +45,10 @@ namespace TianWen.AI.Imaging.Onnx;
 /// (<see cref="N2nLinearRunner.ChunkPlane"/>), averaging in the stretched domain where the models were averaged when E6 was
 /// scored, then <see cref="Image.MtfUnstretch"/> back to the input's units. The canvas ring leaves as it came.</para>
 ///
-/// <para><b>Mono.</b> Every training session was one-shot colour, so a mono frame is refused unless the caller asks for it
-/// to be put in all three channels (<c>monoAsRgb</c>), the mean of the three outputs coming back: a distribution no
-/// model here was measured on, said so in the log.</para>
+/// <para><b>Mono.</b> A mono frame is refused unless the caller asks for it to be put in all three channels
+/// (<c>monoAsRgb</c>), the mean of the three outputs coming back. Until R7 every training session was one-shot colour;
+/// R7's cache holds twelve real mono sessions put in all three channels this way (#2612), so the shipped remover asks for
+/// it, and a model of the R2 line run so is outside its training.</para>
 /// </remarks>
 public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
 {
@@ -130,11 +132,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     session.Dispose();
                     throw new NotSupportedException($"{file}: a star remover here takes an image and its noise plane; this graph does not.");
                 }
-                // The one field of the feed taken FROM the contract: this runner serves models of either black-point
-                // rule and stretches as each was trained, so here the comparison is with itself. The same field refuses
-                // such a model in a runner that cannot follow it (the denoiser's, whose feed leaves it unset).
-                var feed = N2nDenoiser.Feed(planeConditioned: true) with { StretchBlackPointSigma = contract.StretchBlackPointSigma };
-                var problems = contract.Check(path, feed, ModelGraph.From(session));
+                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma), ModelGraph.From(session));
                 if (problems.Length > 0)
                 {
                     session.Dispose();
@@ -178,6 +176,16 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         return new OnnxTianWenStarRemover(models.MoveToImmutable(), views, monoAsRgb, blackPointSigma ?? trained, logger);
     }
 
+    /// <summary>
+    /// What this runner feeds a model whose contract states <paramref name="blackPointSigma"/>: the shipped denoiser's feed
+    /// (<see cref="N2nDenoiser.Feed"/>, an image and its plane) with that black point. It is the one field taken FROM the
+    /// contract: this runner serves models of either black-point rule and stretches as each was trained, so there the
+    /// comparison is with itself. The same field refuses such a model in a runner that cannot follow it (the denoiser's,
+    /// whose feed leaves it unset).
+    /// </summary>
+    internal static ModelFeed Feed(double? blackPointSigma)
+        => N2nDenoiser.Feed(planeConditioned: true) with { StretchBlackPointSigma = blackPointSigma };
+
     public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         => Task.Run(() => Remove(input, cancellationToken), cancellationToken);
 
@@ -194,7 +202,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
             case 3:
                 return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _logger, ct);
             case 1 when _monoAsRgb:
-                _logger?.LogWarning("{Name}: a mono frame put in all three channels; no model here was trained or measured on one", Name);
+                _logger?.LogInformation("{Name}: a mono frame put in all three channels, the mean of the three taken back (R7 was trained so; the R2 line was not)", Name);
                 var (_, w, h) = input.Shape;
                 var grey = input.GetChannelSpan(0);
                 var rgb = new float[3][,];

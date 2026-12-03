@@ -795,6 +795,24 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// TianWen's own star remover (R7, 2026-12-03) is a role of the Built-in choice: where it is the one role of ours that
+        /// serves (as on a mono frame, which the denoiser declines), the choice is still offered, with its star split.
+        /// </summary>
+        [Fact]
+        public async Task TheBuiltInChoiceIsOfferedWhereOnlyOurStarRemoverServesUnderIt()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var document = await ViewerInfoPanelCollapseTests.NewColourDocumentAsync(ct);
+            var pipeline = new SharpenPipeline(gradientCorrector: new PassThrough(), starRemover: new OursUnderTianWenOnly());
+
+            var choices = EnhanceChoices.For(pipeline, document.UnstretchedImage);
+
+            choices.Select(c => c.Backend).ShouldBe([EnhanceBackend.Auto, EnhanceBackend.TianWen]);
+            choices[1].Steps.ShouldBe(["gradient-correction", "remove-stars", "recombine"], "the star split is the Built-in program's");
+            choices[0].Steps.ShouldBe(["gradient-correction"], "under Auto no star remover serves here");
+        }
+
+        /// <summary>
         /// A run multiplies the frame's balance in first, a step its choice's program does not hold: it is no row, so a run lists its
         /// choice's rows, and the rows it has finished are counted past it.
         /// </summary>
@@ -860,6 +878,15 @@ namespace TianWen.Lib.Tests
         private sealed class PassThrough : IGradientCorrector
         {
             public string Name => "Test/PassThrough";
+            public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
+        }
+
+        /// <summary>A star remover that serves under the TianWen backend alone, so a choice offered for it is offered for its star
+        /// removal and nothing else.</summary>
+        private sealed class OursUnderTianWenOnly : IStarRemover, IEnhancerAvailability
+        {
+            public string Name => "Test/ours";
+            public bool CanServe(int channelCount, EnhanceOptions options) => options.Backend is EnhanceBackend.TianWen;
             public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
         }
     }

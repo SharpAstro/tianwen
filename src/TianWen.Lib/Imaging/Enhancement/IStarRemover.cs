@@ -29,4 +29,13 @@ public interface IStarRemover : IImageEnhancer
     /// for TianWen's own remover, whose model digs under the stars it takes. RC-Astro's plate is never touched by it.
     /// </summary>
     bool TakesDigFill => false;
+
+    /// <summary>
+    /// The remover <paramref name="options"/> run, chosen ONCE: this one for a remover that is one model; for a dispatcher
+    /// that chooses its backend per run (StarXTerminator where it serves, else TianWen's own), that backend. The split
+    /// (<c>NarrowbandCombination.SplitStarsAsync</c>) runs what this returns and asks the same remover whether its plate
+    /// takes the dig fill (<see cref="TakesDigFill"/>), so TianWen's plate is filled behind a dispatcher and RC-Astro's is
+    /// not. Asking the dispatcher twice could answer twice: a refused licence is asked again each time.
+    /// </summary>
+    IStarRemover ChooseFor(EnhanceOptions options) => this;
 }
