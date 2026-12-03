@@ -13713,11 +13713,14 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   colour, the Lagoon's broad light taken (the guard), the planted stars on the scorecard's master (on the registered
   stamp narrowly: seed 1 leaves 0.5 fewer than R6's better seed) and on the one-shot-colour Lagoon; worse on its own
   question, the real mono camera's Lagoon (21.6 % left against R6's 20.2); level on the other rows of the question
-  and guard tables, bar the glow's green median on Andromeda and the whole frame's field light, where both R7 seeds
-  stand under both of R6's and inside the bars. The other reported rows below, the other broad-light figures among
-  them, are figures given without a verdict.**
+  and guard tables and on the dual-band frame's planted stars, in colour and as its channels' mean, bar two table
+  rows where both R7 seeds stand under both of R6's and inside the bars: the glow's green median on Andromeda and
+  the Tarantula field's light taken over the whole frame. The other reported rows below, the other broad-light
+  figures among them, are figures given without a verdict.**
   - **In plain words.** R7 is R6 with 480 training cells from twelve real mono sessions added. On the registration's
-    rows it reads level with R6 or a little better. Where both R7 seeds beat both of R6's: the Lagoon's broad light
+    rows it reads level with R6 or a little better, bar two: its own question, below, and the glow's green median on
+    Andromeda, further from zero on both seeds (-188 and -103 against R6's -54 and -92), though well inside the 450
+    allowed. Where both R7 seeds beat both of R6's: the Lagoon's broad light
     taken and the take without colour are lower, and so are the planted stars left on the scorecard's mono master,
     narrowly (seed 1 by 0.5 against R6's better seed), and on the one-shot-colour Lagoon; the crowded rows are level.
     On the one real mono camera's Lagoon,
