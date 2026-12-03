@@ -13708,15 +13708,17 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     row past a seed's spread.
   - **Nothing is adopted;** adoption is the owner's.
 - **R7's read, 2026-12-03: NEITHER, as R6's, with every guard held on the mean of its two seeds and the planted
-  stars missed (55.85 % left against at most 45.0; R6 59.0). Read by one test throughout, both R7 seeds on one side
-  of both of R6's: better on the take without colour, the Lagoon's broad light, the planted stars on the scorecard's
-  master (on the registered stamp narrowly: seed 1 leaves 0.5 fewer than R6's better seed) and on the one-shot-colour
-  Lagoon; worse on its own question, the real mono camera's Lagoon (21.6 % left against R6's 20.2); level on the
-  rest.**
+  stars missed (55.85 % left against at most 45.0; R6 59.0). Read by one test, both R7 seeds on one side of both of
+  R6's, on the registered rows and the planted-star and broad-light rows: better on the take without colour, the
+  Lagoon's broad light, the planted stars on the scorecard's master (on the registered stamp narrowly: seed 1 leaves
+  0.5 fewer than R6's better seed) and on the one-shot-colour Lagoon; worse on its own question, the real mono
+  camera's Lagoon (21.6 % left against R6's 20.2); level on the other registered rows. The other reported rows below
+  are figures given without a verdict.**
   - **In plain words.** R7 is R6 with 480 training cells from twelve real mono sessions added. On the registration's
     rows it reads level with R6 or a little better. Where both R7 seeds beat both of R6's: the Lagoon's broad light
     taken and the take without colour are lower, and so are the planted stars left on the scorecard's mono master,
-    narrowly (seed 1 by 0.5 against R6's better seed); the crowded rows are level. On the one real mono camera's Lagoon,
+    narrowly (seed 1 by 0.5 against R6's better seed), and on the one-shot-colour Lagoon; the crowded rows are level.
+    On the one real mono camera's Lagoon,
     the frame those cells were added for, both seeds leave more planted stars than both of R6's, although a third of
     the cells came from that very camera on other nights. NGC 1365's nucleus is still taken. By the registration
     that is "neither" again: the line, not a model that ships.
@@ -13808,10 +13810,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     - **Route A's four scenes,** the cluster's core as trained, against the old truth: seed 7 without nebula 2.97
       and 3.09 (R6 3.18 and 3.78), seed 7 with nebula 2.79 and 2.91 (3.18 and 3.62), seed 11 without nebula 11.94
       and 6.23 (5.61 and 7.19), seed 11 with nebula 11.88 and 5.96 (6.85 and 8.68; R4h's seed 0 9.09). On seed 7's
-      sparser core R7 leaves a little less than R6 on both seeds. On seed 11's dense core the arm is WORSE than R6:
-      the mean 9.09 against 6.40 without nebula and 8.92 against 7.77 with it, all of it seed 0, which on both seed 11
-      scenes leaves as much as R5b's seeds did (12.70, 11.68, 11.99, 11.06). Seed 1 on the scene with nebula, 5.96, is
-      the least of R4h's, R5b's, R6's and R7's seeds there; R4m's seed 0 read 5.36 on it.
+      sparser core R7 leaves a little less than R6 on both seeds. On seed 11's dense core the two seeds part: seed 0
+      leaves as much as R5b's seeds did on both scenes (12.70, 11.68, 11.99, 11.06), seed 1 less than both of R6's on
+      the scene with nebula, where its 5.96 is the least of R4h's, R5b's, R6's and R7's seeds (R4m's seed 0 read 5.36
+      on it).
     - **Andromeda's dark flat and the share dug, as trained:** 57.7 with 40.0 % dug and 64.8 with 31.4 (R6 43.1
       with 54.8 and 53.3 with 45.2, R5b 64.2 with 32.8 and 59.5 with 37.6): R7 digs less than R6, about as R5b;
       the chain closes it (98.5 with 0.9 % dug).
