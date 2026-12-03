@@ -79,7 +79,7 @@ namespace TianWen.Lib.Tests
 
         private static readonly ImmutableArray<EnhanceChoice> TwoChoices =
         [
-            new(EnhanceBackend.Auto, "Auto", ["gradient-correction", "denoise-starless"]),
+            new(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, ["gradient-correction", "denoise-starless"]),
             new(EnhanceBackend.TianWen, EnhanceChoices.BuiltInLabel, ["gradient-correction", "denoise-frame"]),
         ];
 
@@ -257,6 +257,26 @@ namespace TianWen.Lib.Tests
             state.EnhancePopover.IsOpen.ShouldBeTrue("choosing a backend leaves the popover open");
         }
 
+        /// <summary>
+        /// TianWen's own models read "Built-in" (the owner, 2026-12-03), in the popover's choice row and on the toolbar button, and
+        /// the other two labels are what they were. Written as literals so a change of wording fails here, not silently everywhere.
+        /// </summary>
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public async Task TianWensOwnModelsReadBuiltInInThePopoverAndOnTheToolbar(float dpiScale)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            EnhanceChoices.BuiltInLabel.ShouldBe("Built-in");
+            EnhanceChoices.AutoLabel.ShouldBe("Auto");
+
+            using var renderer = NewRenderer(dpiScale);
+            var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, s => s.PreferredEnhanceBackend = EnhanceBackend.TianWen);
+
+            PaintedTexts(viewer).ShouldContain("Built-in", "the popover's choice row names the choice");
+            viewer.PaintedToolbarLabel(ToolbarAction.Enhance).ShouldBe("Built-in", "the toolbar button names the preferred backend");
+        }
+
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
@@ -389,7 +409,7 @@ namespace TianWen.Lib.Tests
             using var renderer = NewRenderer(dpiScale);
             var (viewer, _, _) = await OpenAsync(renderer, dpiScale, ct, s =>
             {
-                s.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, "Auto", FourSteps)];
+                s.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, FourSteps)];
                 arrange(s);
             });
             var arranged = viewer.EnhanceLayoutForTest;

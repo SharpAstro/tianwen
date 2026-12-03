@@ -29,7 +29,7 @@ public class ViewerEnhanceSpinnerTests
         var e2e = ViewerE2E.Start(dpiScale);
         await e2e.OpenAsync(e2e.WriteColourFits("frame.fits"), ct);
         await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Stars is not null, "the opened frame's star detection", ct);
-        e2e.State.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, "Auto", ["gradient-correction"])];
+        e2e.State.EnhanceChoices = [new EnhanceChoice(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, ["gradient-correction"])];
         if (popoverOpen)
         {
             e2e.State.EnhancePopover.Open();
