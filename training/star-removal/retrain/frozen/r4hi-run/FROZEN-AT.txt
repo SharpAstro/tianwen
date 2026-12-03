@@ -1,0 +1,10 @@
+frozen from feat/injector-noise-scale at 2b5e299a1, 'feat(training): --oversample-sessions draws a listed set of sessions' cells more often (#1947)', 2026-11-01T15:39:27+11:00
+2026-11-21 (r4f1-run): a copy of C:/temp/e2/r3h-run plus --save-best only (the n2n_smoke.py part of branch feat/trainer-save-best).
+2026-11-21 20:30 (r4hi-run, for R4h and R4i, plan PR #2387): a copy of C:/temp/e2/r4f1-run plus the n2n_smoke.py and n2n_export.py parts of
+'The star remover's black point can be set by sky noise: export, contract and runner (#2309) (#2328)' (C:/temp/e2/r4hi/blackpoint-2328.patch;
+three of its four n2n_smoke.py hunks applied by patch, the fourth, the black_point argument of the ExtraCache.open call, by hand, since this
+copy's call has no R4g mask argument). Nothing else differs from r4f1-run: 48 changed lines in n2n_smoke.py, 23 in n2n_export.py.
+Checked 2026-11-21 20:33 (C:/temp/e2/r4hi-check.sh, output r4hi-check.out, D:/temp/tianwen-scratch/r4hi-check), on the two-session preflight
+exports: the cache prepared from the export without a depth is r4f1-run's, every file the same bytes; sixty steps with the arm's switches end on
+the same weights as r4f1-run's (ece788f46b9d9fb4, the last step's and the best step's); prepare records stretch_black_point_sigma 40 for the
+export at 40 sigma and nothing without; the exported contract states stretchBlackPointSigma 40 for the one and nothing for the other.

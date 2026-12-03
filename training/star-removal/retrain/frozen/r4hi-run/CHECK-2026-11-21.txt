@@ -1,0 +1,28 @@
+== 1. the caches prepared from the export without a depth, old copy against new
+  empty.npy: the same bytes (41088 and 41088 bytes)
+  meta.json: the same bytes (16269 and 16269 bytes)
+  sigma.f16: the same bytes (115343360 and 115343360 bytes)
+  sigma_has.npy: the same bytes (1008 and 1008 bytes)
+  stars.json: the same bytes (439 and 439 bytes)
+  stars.npy: the same bytes (41088 and 41088 bytes)
+  tiles.f16: the same bytes (346030080 and 346030080 bytes)
+== 2. what the new copy's prepare recorded
+  new-min cells 80 train 40 val 40 draws 4 | stretch_black_point_sigma: ABSENT
+  new-bp cells 80 train 40 val 40 draws 4 | stretch_black_point_sigma: 40
+  old-min cells 80 train 40 val 40 draws 4 | stretch_black_point_sigma: ABSENT
+    stretched from each channel's minimum
+    stretched from 40 sky-noise sigma under each channel's median
+== 3. sixty steps with the arm's switches
+  old copy, no depth: t_old.pt selected at step 60 weights ece788f46b9d9fb4
+  old copy, no depth: t_old.best.pt selected at step 60 weights ece788f46b9d9fb4
+  old copy, no depth: resume checkpoint left behind: False
+  new copy, no depth: t_new.pt selected at step 60 weights ece788f46b9d9fb4
+  new copy, no depth: t_new.best.pt selected at step 60 weights ece788f46b9d9fb4
+  new copy, no depth: resume checkpoint left behind: False
+  new copy, depth 40: t_bp.pt selected at step 60 weights bc59467aad151f73
+  new copy, depth 40: t_bp.best.pt selected at step 60 weights bc59467aad151f73
+  new copy, depth 40: resume checkpoint left behind: False
+== 4. the contracts the new copy exports
+   t_new.contract.json | stretchBlackPointSigma: ABSENT
+   t_bp.contract.json | stretchBlackPointSigma: 40
+check done 20:33
