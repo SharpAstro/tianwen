@@ -527,9 +527,10 @@ per rule and points here.
   pixels stay absent, and nothing outside a removed star moves.
   - **Where it runs:** in the split, `NarrowbandCombination.SplitStarsAsync(..., fillDigs)`, after core protection and
     against the original input (the order it was scored in), and only for a remover whose plate takes it: the split
-    asks `IStarRemover.TakesDigFillUnder(options)`, which is `TakesDigFill` for one model (true for
-    `OnnxTianWenStarRemover` and `TianWenStarRemover`) and, for the dispatcher, the answer of the backend those options
-    choose. So R7's plate is filled behind the dispatcher and **RC-Astro's plate is never touched.** The stars are the
+    chooses the remover once (`IStarRemover.ChooseFor(options)`: the remover itself for one model, the backend those
+    options pick for the dispatcher), runs it, and asks that same remover's `TakesDigFill` (true for
+    `OnnxTianWenStarRemover` and `TianWenStarRemover`). Asking the dispatcher twice could answer twice, since a refused
+    licence is asked again each time. So R7's plate is filled behind the dispatcher and **RC-Astro's plate is never touched.** The stars are the
     input less the filled plate, so `image add-stars` still gives the input back.
   - **Turning it off:** `image remove-stars [--model ...] --no-fill-digs --keep-overshoot` writes the models' own output; the scoring
     scripts (`score-arm.ps1`, `score_whole.py`) pass it, beside `--no-protect-cores`, so their rows stay the model

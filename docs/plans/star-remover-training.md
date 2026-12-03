@@ -13802,7 +13802,7 @@ as the best model this line has, not as one that met its bar; nothing here is a 
   remove-stars` without `--model`, `image combine --starless` and the comet stack's per-frame removal and star layer
   reach it the same way. The viewer's Enhance popover offers its Built-in choice where star removal serves under it.
 - **The chain round it.** Core protection (#1658) and the dig fill (#2204) run on its plate in the split, as on any
-  model of ours. The split asks the remover the run chose (`IStarRemover.TakesDigFillUnder`), so behind the dispatcher
+  model of ours. The split chooses the remover once (`IStarRemover.ChooseFor`), runs it and asks it, so behind the dispatcher
   R7's plate is filled and StarXTerminator's never is.
 - **No workbench `Version` moved.** Every step that removes stars keys on the name of what serves it (`ServedBy`), and
   R7's name (`Star remover (TianWen R7, tianwen_starremover_r7b_s0.onnx, 2 views)`) is new, so a step R7 now serves is

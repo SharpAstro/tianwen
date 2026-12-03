@@ -61,6 +61,8 @@ public class TianWenStarRemoverTests
     {
         public string Name => Sxt;
 
+        public bool TakesDigFill => false;
+
         public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
     }
 
@@ -151,7 +153,7 @@ public class TianWenStarRemoverTests
             remover.CanServe(1, options).ShouldBeTrue();
             remover.NameUnder(options).ShouldBe("Test/in-house");
             remover.OriginUnder(options).ShouldBe(new EnhancerOrigin(EnhancerOrigin.TianWen));
-            remover.TakesDigFillUnder(options).ShouldBeTrue("ours digs, so the split fills its plate behind the dispatcher");
+            remover.ChooseFor(options).ShouldBeOfType<InHouse>().TakesDigFill.ShouldBeTrue("ours digs, so the split fills its plate behind the dispatcher");
         }
         remover.Refusal(UnderTianWen).ShouldBeNull();
     }
@@ -162,11 +164,29 @@ public class TianWenStarRemoverTests
         var remover = Dispatcher(Licensed());
 
         remover.NameUnder(EnhanceOptions.Default).ShouldBe(Sxt, "RC-Astro stays preferred under Auto where it serves");
-        remover.TakesDigFillUnder(EnhanceOptions.Default).ShouldBeFalse("StarXTerminator's plate is never filled");
+        remover.ChooseFor(EnhanceOptions.Default).ShouldBeOfType<StarXTerminator>().TakesDigFill.ShouldBeFalse("StarXTerminator's plate is never filled");
         remover.NameUnder(new EnhanceOptions(EnhanceBackend.ForceRcAstro)).ShouldBe(Sxt);
 
         remover.NameUnder(UnderTianWen).ShouldBe("Test/in-house");
-        remover.TakesDigFillUnder(UnderTianWen).ShouldBeTrue();
+        remover.ChooseFor(UnderTianWen).ShouldBeOfType<InHouse>().TakesDigFill.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TheRunAndItsDigFillShareOneLicenceAnswer()
+    {
+        // A refused licence is asked again on every resolution, and here the second ask is granted: asked twice, the run
+        // would have been ours and its dig fill StarXTerminator's (none). ChooseFor asks once, and the split asks nothing more.
+        var asks = 0;
+        var cli = new RcAstroCli("/fake/rc-astro", (_, _) => asks++ == 0
+            ? new RcAstroCli.LicenseProbe(false, 77, "License check failed")
+            : new RcAstroCli.LicenseProbe(true, 0, "Permanently licensed"));
+        var remover = Dispatcher(cli);
+
+        var chosen = remover.ChooseFor(EnhanceOptions.Default);
+
+        chosen.ShouldBeOfType<InHouse>("refused at the one ask, so ours runs");
+        chosen.TakesDigFill.ShouldBeTrue("and its plate is the one asked about the dig fill");
+        asks.ShouldBe(1);
     }
 
     [Fact]
@@ -207,7 +227,7 @@ public class TianWenStarRemoverTests
             var deferred = provider.GetRequiredService<IStarRemover>().ShouldBeOfType<DeferredStarRemover>();
             deferred.CanServe(3, UnderTianWen).ShouldBe(weights);
             deferred.NameUnder(UnderTianWen).ShouldStartWith("Star remover (TianWen R7, ");
-            deferred.TakesDigFillUnder(UnderTianWen).ShouldBeTrue();
+            deferred.ChooseFor(UnderTianWen).ShouldBeOfType<TianWenStarRemover>().TakesDigFill.ShouldBeTrue();
         }
     }
 }

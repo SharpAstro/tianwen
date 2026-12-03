@@ -75,8 +75,8 @@ public static class NarrowbandCombination
     /// <para>With <paramref name="protectCores"/> each plate takes its plane back in the plane's extended cores
     /// (<see cref="ExtendedCoreMask"/>, #1658), so no galaxy nucleus or nebula knot the remover took ends up in the stars. Also
     /// each plane's cores; null without <paramref name="protectCores"/>.</para>
-    /// <para>With <paramref name="fillDigs"/>, and only for a remover that takes it (<see cref="IStarRemover.TakesDigFillUnder"/>:
-    /// TianWen's own, never RC-Astro's), each plate then has the holes the model dug under its stars filled
+    /// <para>With <paramref name="fillDigs"/>, and only for a remover that takes it (<see cref="IStarRemover.TakesDigFill"/> of the
+    /// remover <see cref="IStarRemover.ChooseFor"/> picks: TianWen's own, never RC-Astro's), each plate then has the holes the model dug under its stars filled
     /// (<see cref="DigFill"/>, #2204). Also the share of each plate's pixels the step could change; null when it did not run.</para>
     /// <para>Whatever ran, each plate is then held at or under its plane (<see cref="AtOrUnderPlane"/>, #2433).</para>
     /// <para>The stars are the plane less the FINISHED plate, so plate plus stars is the plane whatever ran, and the stars
@@ -119,9 +119,12 @@ public static class NarrowbandCombination
         IReadOnlyList<FrameStar>? catalogStars, bool holdAtOrUnderPlane, EnhanceOptions options, IProgress<float>? progress,
         CancellationToken cancellationToken = default)
     {
-        var starless = await StarlessAsync(planes, remover, options, progress, cancellationToken);
+        // One choice of backend for the run and for its dig fill (IStarRemover.ChooseFor): a dispatcher asked twice can
+        // answer twice, and then our plate goes unfilled or StarXTerminator's is filled.
+        var chosen = remover.ChooseFor(options);
+        var starless = await StarlessAsync(planes, chosen, options, progress, cancellationToken);
         var cores = protectCores is null ? null : new ExtendedCoreMask[planes.Count];
-        var filled = fillDigs && remover.TakesDigFillUnder(options) ? new double[planes.Count] : null;
+        var filled = fillDigs && chosen.TakesDigFill ? new double[planes.Count] : null;
         var stars = new Image[planes.Count];
         for (var i = 0; i < planes.Count; i++)
         {

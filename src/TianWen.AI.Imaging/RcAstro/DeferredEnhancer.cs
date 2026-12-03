@@ -133,16 +133,17 @@ namespace TianWen.AI.Imaging.RcAstro
 
     /// <summary>Deferred sxt -&gt; <see cref="IStarRemover"/> dispatcher: RC-Astro StarXTerminator where licensed, else
     /// TianWen's own remover (R7's seed 0, <c>TianWenStarRemover</c>), which <see cref="EnhanceBackend.TianWen"/> chooses
-    /// outright. The plate of the backend that runs is the one the split fills (<see cref="TakesDigFillUnder"/>).</summary>
+    /// outright. The split runs the backend this chooses and fills that one's plate (<see cref="ChooseFor"/>).</summary>
     internal sealed class DeferredStarRemover(IRcAstroCli cli, Func<IImageEnhancer> rcFactory, Func<IImageEnhancer>? inHouseFactory = null)
         : DeferredEnhancer(cli, "sxt", "star removal", rcFactory, inHouseFactory), IStarRemover
     {
         /// <summary>
-        /// The dig fill follows the backend <paramref name="options"/> choose: TianWen's own takes it, StarXTerminator never
-        /// does. Under <see cref="EnhanceBackend.Auto"/> the choice is the licence's, asked again only where it was refused
-        /// (a grant is cached), as the run that came before it asked.
+        /// The backend <paramref name="options"/> choose, from one resolution, for the split to run and to ask about the dig
+        /// fill: TianWen's own takes it, StarXTerminator never does. Under <see cref="EnhanceBackend.Auto"/> the choice is the
+        /// licence's, and a refusal is asked again on every resolution, so the run and its dig fill must share this one.
+        /// Throws, as a run would, when nothing serves.
         /// </summary>
-        public bool TakesDigFillUnder(EnhanceOptions options) => Resolve(options.Backend) is IStarRemover { TakesDigFill: true };
+        public IStarRemover ChooseFor(EnhanceOptions options) => Require(options.Backend) as IStarRemover ?? this;
     }
 
     /// <summary>Deferred bxt -&gt; <see cref="INonStellarDeconvolver"/> dispatcher. RC-Astro only until
