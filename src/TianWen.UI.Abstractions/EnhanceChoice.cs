@@ -32,7 +32,8 @@ public static class EnhanceChoices
     /// <summary>
     /// Auto always (it is what an enhance with no choice runs). RC-Astro only where forcing it changes what serves, that is
     /// where the binary is present but its licence check says no: licensed, Auto already is RC-Astro. Built-in, TianWen's own
-    /// models, where one of the roles it owns (the denoise and the whole-frame deblur) serves under it.
+    /// models, where one of the roles it owns (the denoise, the whole-frame deblur and, since 2026-12-03, the star removal)
+    /// serves under it.
     /// </summary>
     /// <remarks>Asks the roles, which may probe a licence (a process), so it runs off the render thread.</remarks>
     public static ImmutableArray<EnhanceChoice> For(SharpenPipeline pipeline, Image input)
