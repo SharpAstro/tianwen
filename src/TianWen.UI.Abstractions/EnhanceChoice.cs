@@ -35,7 +35,7 @@ public static class EnhanceChoices
         {
             choices.Add(Choice(EnhanceBackend.ForceRcAstro, "RC-Astro", rc));
         }
-        if (tianwen.Denoise || tianwen.Deblur)
+        if (tianwen.Denoise || tianwen.Deblur || tianwen.StarRemoval)
         {
             choices.Add(Choice(EnhanceBackend.TianWen, "TianWen", tianwen));
         }

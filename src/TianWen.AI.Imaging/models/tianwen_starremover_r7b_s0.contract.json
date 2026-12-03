@@ -1,0 +1,25 @@
+{
+  "contractVersion": 1,
+  "model": "tianwen_starremover_r7b_s0.onnx",
+  "onnxSha256": "aa4bdf13fef3a92254be10557c352021bb5ca94585c7d727b570204b6fca18ca",
+  "domain": "mtfStretched",
+  "stretchMedianTarget": 0.25,
+  "inputs": [
+    {
+      "name": "image",
+      "role": "image",
+      "channels": 3,
+      "height": 256,
+      "width": 256
+    },
+    {
+      "name": "plane",
+      "role": "plane",
+      "channels": 1,
+      "height": 256,
+      "width": 256,
+      "scale": 67.45
+    }
+  ],
+  "output": "output"
+}

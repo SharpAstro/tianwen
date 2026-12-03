@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.AI.Imaging.RcAstro;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.StarRemoval;
@@ -530,31 +531,40 @@ public class DigFillTests
         alone[0, 4, 4].ShouldBe(frame[4, 4], "held at its input");
     }
 
-    [Fact]
-    public async Task TheSplitFillsAgainstTheOriginalInputAfterCoreProtection()
+    private const int GalaxySize = 512, GalaxyX = 256, GalaxyY = 240, DugStarX = 70, DugStarY = 70;
+    private const float GalaxySky = 0.02f, GalaxyNoise = 1e-4f;
+
+    // A galaxy (a Gaussian of 60 px at 400 sigma) with a compact nucleus, as ExtendedCoreMaskTests builds it, and one dug
+    // star far from it. The model took the nucleus (a remover that takes everything compact) and dug under the star.
+    private static (float[,] Frame, float[,] Model) GalaxyAndADugStar()
     {
-        // A galaxy (a Gaussian of 60 px at 400 sigma) with a compact nucleus, as ExtendedCoreMaskTests builds it, and one
-        // dug star far from it. The model took the nucleus (a remover that takes everything compact) and dug under the star.
-        const int size = 512, galaxyX = 256, galaxyY = 240, starX = 70, starY = 70;
-        const float sky = 0.02f, noise = 1e-4f;
         var rng = new Random(1);
-        var frame = new float[size, size];
-        var model = new float[size, size];
-        for (var y = 0; y < size; y++)
+        var frame = new float[GalaxySize, GalaxySize];
+        var model = new float[GalaxySize, GalaxySize];
+        for (var y = 0; y < GalaxySize; y++)
         {
-            for (var x = 0; x < size; x++)
+            for (var x = 0; x < GalaxySize; x++)
             {
-                var gr2 = ((x - galaxyX) * (x - galaxyX)) + ((y - galaxyY) * (y - galaxyY));
-                var sr2 = ((x - starX) * (x - starX)) + ((y - starY) * (y - starY));
-                var smooth = sky + (float)(400 * noise * Math.Exp(-gr2 / (2.0 * 60 * 60)));
-                var nucleus = (float)(200 * noise * Math.Exp(-gr2 / (2.0 * 1.2 * 1.2)));
-                var star = (float)(300 * noise * Math.Exp(-sr2 / (2.0 * 1.2 * 1.2)));
-                var hole = (float)(4 * noise * Math.Exp(-sr2 / (2.0 * 3 * 3)));
-                var n = (float)(noise * StarInjection.Gaussian(rng));
+                var gr2 = ((x - GalaxyX) * (x - GalaxyX)) + ((y - GalaxyY) * (y - GalaxyY));
+                var sr2 = ((x - DugStarX) * (x - DugStarX)) + ((y - DugStarY) * (y - DugStarY));
+                var smooth = GalaxySky + (float)(400 * GalaxyNoise * Math.Exp(-gr2 / (2.0 * 60 * 60)));
+                var nucleus = (float)(200 * GalaxyNoise * Math.Exp(-gr2 / (2.0 * 1.2 * 1.2)));
+                var star = (float)(300 * GalaxyNoise * Math.Exp(-sr2 / (2.0 * 1.2 * 1.2)));
+                var hole = (float)(4 * GalaxyNoise * Math.Exp(-sr2 / (2.0 * 3 * 3)));
+                var n = (float)(GalaxyNoise * StarInjection.Gaussian(rng));
                 frame[y, x] = smooth + nucleus + star + n;
                 model[y, x] = smooth + n - hole;
             }
         }
+        return (frame, model);
+    }
+
+    [Fact]
+    public async Task TheSplitFillsAgainstTheOriginalInputAfterCoreProtection()
+    {
+        const int galaxyX = GalaxyX, galaxyY = GalaxyY, starX = DugStarX, starY = DugStarY;
+        const float sky = GalaxySky, noise = GalaxyNoise;
+        var (frame, model) = GalaxyAndADugStar();
         var input = ImageOf(frame);
         var ct = TestContext.Current.CancellationToken;
         var own = new FixedRemover(model, PeakOf(frame), takesDigFill: true);
@@ -591,6 +601,41 @@ public class DigFillTests
         }
         (sum / count).ShouldBeInRange(-0.75, 0.75, "the dug star is filled to the sky");
         stars[0][0, starY, starX].ShouldBe(frame[starY, starX] - starless[0][0, starY, starX]);
+    }
+
+    [Fact]
+    public async Task OursBehindTheDispatcherIsProtectedAndFilledAsItIsAlone()
+    {
+        // TianWen's own remover ships behind the dispatcher that prefers StarXTerminator (DeferredStarRemover, 2026-12-03).
+        // Wherever ours runs there (Auto with no RC-Astro, the TianWen backend with it) the split protects the cores
+        // (#1658) and fills the digs (#2204) to the bit as it does for the model alone; where StarXTerminator runs, the
+        // cores are protected and its plate is never filled.
+        var (frame, model) = GalaxyAndADugStar();
+        var input = ImageOf(frame);
+        var peak = PeakOf(frame);
+        var ct = TestContext.Current.CancellationToken;
+        var notInstalled = new RcAstroCli(null, static (_, _) => throw new InvalidOperationException("nothing is installed, so nothing is probed"));
+        var licensed = new RcAstroCli("/fake/rc-astro", static (_, _) => new RcAstroCli.LicenseProbe(true, 0, "Permanently licensed"));
+        IStarRemover Dispatcher(RcAstroCli cli) => new DeferredStarRemover(cli,
+            () => new FixedRemover(model, peak, takesDigFill: false), () => new FixedRemover(model, peak, takesDigFill: true));
+
+        var (alone, _, _, aloneShare) = await NarrowbandCombination.SplitStarsAsync(
+            [input], new FixedRemover(model, peak, takesDigFill: true), ExtendedCoreMask.Options.Default, fillDigs: true, ct);
+        aloneShare.ShouldNotBeNull();
+
+        foreach (var (remover, options) in new[] { (Dispatcher(notInstalled), EnhanceOptions.Default), (Dispatcher(licensed), new EnhanceOptions(EnhanceBackend.TianWen)) })
+        {
+            var (starless, _, cores, share) = await NarrowbandCombination.SplitStarsAsync([input], remover, ExtendedCoreMask.Options.Default,
+                fillDigs: true, catalogStars: null, holdAtOrUnderPlane: true, options, progress: null, ct);
+            cores.ShouldNotBeNull()[0].Cores.Length.ShouldBe(1, "the nucleus is protected");
+            share.ShouldNotBeNull()[0].ShouldBe(aloneShare[0]);
+            ShouldBeBitForBit(starless[0], alone[0]);
+        }
+
+        var (_, _, sxtCores, sxtShare) = await NarrowbandCombination.SplitStarsAsync([input], Dispatcher(licensed), ExtendedCoreMask.Options.Default,
+            fillDigs: true, catalogStars: null, holdAtOrUnderPlane: true, EnhanceOptions.Default, progress: null, ct);
+        sxtCores.ShouldNotBeNull()[0].Cores.Length.ShouldBe(1, "cores are protected from StarXTerminator too");
+        sxtShare.ShouldBeNull("StarXTerminator's plate is never filled");
     }
 
     // The scatter of one channel under one Gaussian, the plain way: whole planes in double, down the columns and then

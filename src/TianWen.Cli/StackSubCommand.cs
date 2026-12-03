@@ -226,7 +226,7 @@ internal sealed class StackSubCommand(
                           + "hot pixels and vignetting are out of distribution, and a hot pixel looks like a faint star), and "
                           + "integration is then given a no-op calibrator because the plates are already calibrated. Doing those "
                           + "steps as separate runs is what makes double-calibration possible, and double-calibration is silent. "
-                          + "Needs an IStarRemover (tianwen registers RC-Astro when its CLI is installed and licensed); the run "
+                          + "Needs a star remover that serves (RC-Astro StarXTerminator where licensed, else TianWen's own); the run "
                           + "fails rather than quietly producing a star layer under a comet layer's name. Pair with --manifest so "
                           + "this layer shares the star layer's frames and reference.",
         };
@@ -424,8 +424,8 @@ internal sealed class StackSubCommand(
                 && !TianWen.Lib.Imaging.Enhancement.IEnhancerAvailability.ServesAny(starRemover, TianWen.Lib.Imaging.Enhancement.EnhanceOptions.Default))
             {
                 consoleHost.WriteError(
-                    "--remove-stars needs a star remover, and none serves: install the RC-Astro CLI "
-                    + "(StarXTerminator, licensed). TianWen has no star-removal model yet.");
+                    "--remove-stars needs a star remover, and none serves: TianWen's own remover's weights are not installed "
+                    + "(models/" + TianWen.AI.Imaging.Onnx.TianWenStarRemover.ModelFileName + "), and the RC-Astro CLI (StarXTerminator, licensed) is not either.");
                 return 1;
             }
 

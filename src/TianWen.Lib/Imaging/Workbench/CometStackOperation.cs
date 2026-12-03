@@ -408,7 +408,7 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
         if (settings.RemoveStars && !IEnhancerAvailability.ServesAny(starRemover, EnhanceOptions.Default))
         {
             return NamedResults.Refused(OperationOutcome.NotServed(
-                $"'{Id}' removes the stars from every frame, and no star remover serves here: RC-Astro StarXTerminator installed and licensed is one"));
+                $"'{Id}' removes the stars from every frame, and no star remover serves here: TianWen's own with its weights installed is one, RC-Astro StarXTerminator installed and licensed another"));
         }
 
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;

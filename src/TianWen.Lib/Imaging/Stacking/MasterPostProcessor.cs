@@ -621,7 +621,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             var keepPlates = splitPlates && program.SplitStars;
             if (splitPlates && !keepPlates)
             {
-                logger.LogWarning("  [split-plates] skipped: no star remover serves this master (RC-Astro StarXTerminator is not installed or not licensed, and TianWen has no star-removal model yet), so it is enhanced whole-frame and has no stars / starless plates");
+                logger.LogWarning("  [split-plates] skipped: no star remover serves this master (RC-Astro StarXTerminator is not installed or not licensed, and TianWen's own remover's weights are not installed), so it is enhanced whole-frame and has no stars / starless plates");
             }
             // --split-plates keeps the stars / starless lineage so the SAME pass
             // feeds the per-plate TIFF export; otherwise discard intermediates.

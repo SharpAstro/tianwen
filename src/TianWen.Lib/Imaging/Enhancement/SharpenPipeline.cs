@@ -1560,8 +1560,8 @@ public sealed class SharpenPipeline(
                 case RemoveStarsStep when starRemover is null:
                     throw new InvalidOperationException(
                         "SharpenPipeline: RemoveStarsStep requested but no IStarRemover registered. Star removal is " +
-                        "RC-Astro StarXTerminator (AddRcAstroAi()) until TianWen's own star remover ships; without one, " +
-                        "run the whole-frame program SharpenPipeline.CanonicalProgram builds.");
+                        "TianWen's own remover (AddTianWenAi()) or RC-Astro StarXTerminator before it (AddRcAstroAi()); " +
+                        "without one, run the whole-frame program SharpenPipeline.CanonicalProgram builds.");
                 case SharpenStarsStep when stellarSharpener is null:
                     throw new InvalidOperationException(
                         "SharpenPipeline: SharpenStarsStep requested but no IStellarSharpener registered. None ships " +

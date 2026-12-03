@@ -763,19 +763,23 @@ public class SharpenPipelineTests(ITestOutputHelper output)
     // --- End-to-end smoke test (gated on the in-house weights) ----------
 
     /// <summary>
-    /// What TianWen ships WITHOUT RC-Astro, end to end: <c>AddTianWenAi()</c> registers no star
-    /// remover, so the canonical program for a colour frame is the whole-frame one, gradient correction
-    /// (GraXpert, else the classical fit) and the in-house N2N denoise, whose output is the result. The
-    /// SETI Astro run this replaced (four AI4 models, the split program) went with the SAS tier on
-    /// 2026-09-26. Gated on the N2N weights, which ship in the repo (LFS).
+    /// What TianWen ships WITHOUT RC-Astro, end to end: <c>AddTianWenAi()</c> registers TianWen's own
+    /// star remover (R7's seed 0, since 2026-12-03), so the canonical program for a colour frame is the
+    /// split one: gradient correction (GraXpert, else the classical fit), the stars split off by R7 with
+    /// its cores protected and its digs filled, the in-house N2N denoise on the starless plate, and the
+    /// stars put back. Before R7 shipped it was the whole-frame program. Gated on both models' weights,
+    /// which ship in the repo (LFS).
     /// </summary>
     [Fact]
-    public async Task ProcessAsync_TheCanonicalProgramWithoutRcAstroRunsWholeFrameOnTheInHouseModels()
+    public async Task ProcessAsync_TheCanonicalProgramWithoutRcAstroSplitsTheStarsOnTheInHouseModels()
     {
-        if (!new ModelResolver().TryResolve(TianWen.AI.Imaging.Onnx.N2nDenoiser.ModelFileName, out _))
+        foreach (var weights in new[] { TianWen.AI.Imaging.Onnx.N2nDenoiser.ModelFileName, TianWen.AI.Imaging.Onnx.TianWenStarRemover.ModelFileName })
         {
-            Assert.Skip($"{TianWen.AI.Imaging.Onnx.N2nDenoiser.ModelFileName} not found (or an LFS pointer); run 'git lfs pull' to enable this test.");
-            return;
+            if (!new ModelResolver().TryResolve(weights, out _))
+            {
+                Assert.Skip($"{weights} not found (or an LFS pointer); run 'git lfs pull' to enable this test.");
+                return;
+            }
         }
 
         using var factory = LoggerFactory.Create(b => b.AddProvider(new XUnitLoggerProvider(output, appendScope: false)));
@@ -787,8 +791,9 @@ public class SharpenPipelineTests(ITestOutputHelper output)
         using var provider = services.BuildServiceProvider();
         var pipeline = provider.GetRequiredService<SharpenPipeline>();
 
-        // Synthetic but realistic: low-key background + a couple of bright Gaussian blobs (stars).
-        const int w = 256, h = 192;
+        // Synthetic but realistic: low-key background + a couple of bright Gaussian blobs (stars). Small, since R7 runs
+        // on the CPU on a CI runner: a frame under one tile's interior is four windows of two views (256 x 192 was twelve).
+        const int w = 96, h = 72;
         var src = SyntheticRgb(w, h, 0.10f);
         for (var dy = -5; dy <= 5; dy++)
             for (var dx = -5; dx <= 5; dx++)
@@ -799,8 +804,8 @@ public class SharpenPipelineTests(ITestOutputHelper output)
             }
 
         var program = pipeline.CanonicalProgram(src, EnhanceOptions.Default);
-        program.SplitStars.ShouldBeFalse("AddTianWenAi registers no star remover");
-        program.ToSteps().ShouldBe([new GradientCorrectionStep(), new DenoiseFrameStep()]);
+        program.SplitStars.ShouldBeTrue("AddTianWenAi registers TianWen's own star remover");
+        program.ToSteps().ShouldBe([new GradientCorrectionStep(), new RemoveStarsStep(), new DenoiseStarlessStep(), new RecombineStep()]);
 
         var result = await pipeline.ProcessAsync(
             new SharpenRequest(src, program.ToSteps(), SharpenIntermediates.None), TestContext.Current.CancellationToken);

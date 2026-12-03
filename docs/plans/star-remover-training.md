@@ -1,5 +1,10 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
+**Shipped, 2026-12-03: R7's seed 0 is TianWen's own star remover**, at the owner's word although its read is NEITHER
+([Shipping R7](#shipping-r7-as-tianwens-own-star-remover-2026-12-03), #1702): registered by `AddTianWenAi()`, chosen by
+`--ai-backend tianwen` and wherever StarXTerminator does not serve. The status of 2026-12-01 below, which says no model
+ships, was true until then.
+
 **Status, 2026-12-01: rounds 1 to 4 run (R2a to R4m), round 5's two arms are read (R5a and R5b, both killed on
 the Lagoon's broad light; R5b meets both crowded rows at StarXTerminator's level), R6 is registered and its two
 seeds were launched that day (R5b's recipe with a third of the rows shown as a mono frame is run), R6 is read
@@ -3932,6 +3937,12 @@ remover registered as Tianwen's own `IStarRemover`, served by `--ai-backend tian
 the canonical program splits the stars instead of running whole-frame; its views a setting (one pass by default, eight as
 the measured quality step); and CLAUDE.md's "none ship and none are registered" rewritten with it. Core protection
 (`--protect-cores`, #1658, now the default) applies to it as to any remover.
+
+**R2p never shipped** (2026-12-03). It was held by the dig it leaves under bright stars on a smooth background, which
+rounds 2 and 3 were about, and every arm after it was read against a pre-registration. R7's seed 0 ships in its place,
+by the steps above (views two by default, not one):
+[Shipping R7 as TianWen's own star remover](#shipping-r7-as-tianwens-own-star-remover-2026-12-03), which #1702 tracks
+now.
 
 #### R2q: R2p's recipe with synthetic crowded clusters beside synth4, pre-registered (2026-10-21)
 
@@ -13769,6 +13780,41 @@ with it (below). The scripts are scratch (`C:/temp/e2/r7`: `r7_views.py`, `r7_pa
   removal that changes took a new `Version` (remove stars 3, enhance 3, combine 4, comet stack 3). The judge's plates
   the scorecard reads stay as they were made (0.2, `bh-bin14`); a judge plate made again by a later build is at 0.5, and
   a read that uses one must say so.
+
+#### Shipping R7 as TianWen's own star remover (2026-12-03)
+
+Tracked by #1702, retitled that day from R2p to R7. **The owner, 2026-12-03, after R7's read: "lets still promote it to
+the model in use", for TianWen's own models.** R7's registered read is NEITHER (#2631: every guard held on the mean of
+its seeds, the planted stars on the Lagoon's bright nebula missed at 55.85 % left against at most 45.0), so it ships
+as the best model this line has, not as one that met its bar; nothing here is a new read.
+
+- **What ships.** R7's seed 0 (`r7b_synth32twgm_s0` as trained) as `src/TianWen.AI.Imaging/models/tianwen_starremover_r7b_s0.onnx`:
+  61.75 MB of ONNX in LFS, 15.4 M parameters on a 256 px tile. Its contract beside it is the export's with the model's
+  name changed to the shipped file's and nothing else; the weights are not touched, so the SHA-256 it states is the
+  export's. **Seed 0, not the pair:** it is the better of the two on the question's planted stars (53.7 against 58.0 %
+  left, one view), and the two averaged read 55.1, no better than seed 0 alone (the section above), at twice the cost.
+- **Where it serves.** `TianWenStarRemover` opens it on the first enhance and runs it through `OnnxTianWenStarRemover`
+  at its default two views, a mono frame put in all three channels as R7 was trained (#2612). `AddTianWenAi()`
+  registers it, and `AddRcAstroAi()` makes it the in-house lane of the dispatcher (`DeferredStarRemover`):
+  `--ai-backend tianwen` chooses it, and Auto keeps StarXTerminator where it is installed and licensed and falls to R7
+  where it is not. So the canonical program (`image sharpen`, `stack --enhance`, the viewer's Enhance, the enhance
+  endpoint) splits the stars under TianWen and under Auto without RC-Astro, where it ran whole-frame before; `image
+  remove-stars` without `--model`, `image combine --starless` and the comet stack's per-frame removal and star layer
+  reach it the same way. The viewer's Enhance popover offers its Built-in choice where star removal serves under it.
+- **The chain round it.** Core protection (#1658) and the dig fill (#2204) run on its plate in the split, as on any
+  model of ours. The split asks the remover the run chose (`IStarRemover.TakesDigFillUnder`), so behind the dispatcher
+  R7's plate is filled and StarXTerminator's never is.
+- **No workbench `Version` moved.** Every step that removes stars keys on the name of what serves it (`ServedBy`), and
+  R7's name (`Star remover (TianWen R7, tianwen_starremover_r7b_s0.onnx, 2 views)`) is new, so a step R7 now serves is
+  a new key; nothing that served before gives other pixels for the same settings.
+- **What it costs.** 62 MB more in every checkout and every CI LFS pull that takes `*.onnx` (the apps' payload and the
+  test jobs), where the denoiser is 3.3 MB and the deconvolver 1 MB; once per cache, since a changed key restores the
+  last entry and pulls the delta. A frame takes the time measured above: about 31 s for the scored Lagoon master at
+  two views on the GTX 1070.
+- **What it is not.** It leaves more of the planted stars than StarXTerminator (55.85 against 42.4 % on the mean), it
+  does not remove the brightest stars on the raw line (above: thousands of sigma left where StarXTerminator leaves
+  under 200, before the dig fill), and NGC 1365's nucleus is still taken (#2631). RC-Astro stays preferred under Auto
+  where it serves.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 

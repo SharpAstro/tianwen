@@ -1242,7 +1242,7 @@ internal sealed partial class ImageSubCommand(
             {
                 consoleHost.WriteError(
                     "--dual-stretch, --star-stretch-mode, --starless-stretch-mode and --no-recombine work on the split star and starless plates, " +
-                    "and no star remover serves this image (star removal is RC-Astro StarXTerminator until TianWen's own ships).");
+                    "and no star remover serves this image (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed).");
                 return 1;
             }
 

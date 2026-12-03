@@ -173,7 +173,7 @@ public readonly record struct EnhanceRole(string Role, string Served, EnhancerOr
 /// <param name="Deblur">A whole-frame deblurrer (RC-Astro BlurXTerminator, licensed).</param>
 /// <param name="GradientCorrection">A gradient corrector (GraXpert, else the classical fit, so in
 /// practice always).</param>
-/// <param name="StarRemoval">A star remover (RC-Astro StarXTerminator today).</param>
+/// <param name="StarRemoval">A star remover (RC-Astro StarXTerminator, licensed, else TianWen's own R7).</param>
 /// <param name="StellarSharpen">A stellar sharpener (none today).</param>
 /// <param name="Deconvolve">A starless-plate deconvolver (RC-Astro today; the in-house one at E7).</param>
 /// <param name="Denoise">A denoiser for this input (RC-Astro NoiseXTerminator, else the in-house N2N

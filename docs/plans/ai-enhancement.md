@@ -7,8 +7,9 @@
 > deconvolver ships through (nothing registers it until then), `ModelResolver` no longer searches
 > SASpro's folder, and `--ai-backend sas` fails with a message saying why. What survives is this
 > plan's ARCHITECTURE: the role interfaces, the step program, chunked inference, the stretch
-> round-trip. The program is now shaped by what serves (`SharpenPipeline.CanonicalProgram`), and
-> without RC-Astro it is whole-frame (gradient + the in-house N2N denoiser). Everything below is the
+> round-trip. The program is now shaped by what serves (`SharpenPipeline.CanonicalProgram`): without
+> RC-Astro it was whole-frame (gradient + the in-house N2N denoiser) until 2026-12-03, when TianWen's
+> own star remover shipped (R7's seed 0) and made it the split program again. Everything below is the
 > history of the SAS integration and its measurements, kept as written; how SAS Pro FEEDS its models
 > (read from its GPL-3.0 source, never from a model file) is `model-training-roadmap.md` section 8.
 
@@ -498,11 +499,19 @@ per rule and points here.
   itself: every row of the export records it, `n2n_smoke.py --prepare` puts it in the cache's `meta.json`, and
   `n2n_export.py` writes it into the contract. `image remove-stars --black-point-sigma` overrides it for a
   measurement and says so in the log; it is no way to use a model.
-- **TianWen's own star remover runs only on weights a caller NAMES** (`image remove-stars --model a.onnx b.onnx`,
-  `OnnxTianWenStarRemover`): none ship and none are registered, so RC-Astro stays the registered `IStarRemover`. It
-  averages its models over a tile's flips and turns in half-overlapping triangle windows, and never through
-  `N2nLinearRunner`, whose `RestoreLevel` would put the removed starlight back as a haze.
-  `docs/plans/star-remover-training.md`, "A whole-frame runner". **Core protection (on by default, `--no-protect-cores` turns it off, `ExtendedCoreMask`,
+- **TianWen's own star remover is R7's seed 0** (`TianWenStarRemover`, `models/tianwen_starremover_r7b_s0.onnx` and
+  its contract, shipped 2026-12-03 at the owner's word although its registered read is NEITHER;
+  `docs/plans/star-remover-training.md`, "Shipping R7 as TianWen's own star remover"). `AddTianWenAi()` registers it;
+  `AddRcAstroAi()` makes it the in-house lane of the dispatcher (`DeferredStarRemover`): `--ai-backend tianwen`
+  chooses it, and Auto keeps StarXTerminator where it is installed and licensed and falls to R7 where it is not. So
+  the canonical program splits the stars under TianWen and under Auto without RC-Astro. It serves mono and colour (R7
+  was trained on real mono put in all three channels), answers `CanServe` by file probes, and opens its session on
+  the first enhance. **Its name carries the file and the views**, and a step that removes stars keys on the name of
+  what serves it, so a retrain or another count of views is a new key with no workbench `Version` moved; a retrain is
+  a new file and contract, never these bytes renamed. `image remove-stars --model a.onnx b.onnx` still runs weights a
+  caller names (`OnnxTianWenStarRemover`). The runner averages its models over a tile's flips and turns in
+  half-overlapping triangle windows, and never through `N2nLinearRunner`, whose `RestoreLevel` would put the removed
+  starlight back as a haze. `docs/plans/star-remover-training.md`, "A whole-frame runner". **Core protection (on by default, `--no-protect-cores` turns it off, `ExtendedCoreMask`,
   #1658) is applied in the split, `NarrowbandCombination.SplitStarsAsync`, never inside a remover**, so a galaxy's nucleus
   is kept from RC-Astro's remover as from ours. **On a plate-solved master the catalogued stars inside a core stay
   removed** (`CoreStars`, #2242): a compact peak there is a star when a catalogued star lies on it and can carry its
@@ -517,10 +526,12 @@ per rule and points here.
   the sky; a lift is at most twice what the model took at that pixel and a lowering at most a twentieth of it. Absent
   pixels stay absent, and nothing outside a removed star moves.
   - **Where it runs:** in the split, `NarrowbandCombination.SplitStarsAsync(..., fillDigs)`, after core protection and
-    against the original input (the order it was scored in), and only for a remover whose `IStarRemover.TakesDigFill`
-    is true. That is `OnnxTianWenStarRemover` alone: **RC-Astro's plate is never touched.** The stars are the input less
-    the filled plate, so `image add-stars` still gives the input back.
-  - **Turning it off:** `image remove-stars --model ... --no-fill-digs --keep-overshoot` writes the models' own output; the scoring
+    against the original input (the order it was scored in), and only for a remover whose plate takes it: the split
+    asks `IStarRemover.TakesDigFillUnder(options)`, which is `TakesDigFill` for one model (true for
+    `OnnxTianWenStarRemover` and `TianWenStarRemover`) and, for the dispatcher, the answer of the backend those options
+    choose. So R7's plate is filled behind the dispatcher and **RC-Astro's plate is never touched.** The stars are the
+    input less the filled plate, so `image add-stars` still gives the input back.
+  - **Turning it off:** `image remove-stars [--model ...] --no-fill-digs --keep-overshoot` writes the models' own output; the scoring
     scripts (`score-arm.ps1`, `score_whole.py`) pass it, beside `--no-protect-cores`, so their rows stay the model
     alone. `image fill-digs --input <master> --starless <plate>` is the step on its own, with no model run.
   - **It is the Python step, to the bit.** It was chosen and scored as "floor3" of

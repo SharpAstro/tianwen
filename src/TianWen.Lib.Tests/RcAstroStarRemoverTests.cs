@@ -74,10 +74,11 @@ public class RcAstroStarRemoverTests(ITestOutputHelper output)
         }
         else
         {
-            // No licensed sxt and no in-house star remover yet: nothing serves the role, so the
-            // canonical program runs whole-frame.
-            deferred.Backend.ShouldBeNull();
-            deferred.CanServe(3, TianWen.Lib.Imaging.Enhancement.EnhanceOptions.Default).ShouldBeFalse();
+            // No licensed sxt: TianWen's own remover (R7's seed 0) is the fallback, and it serves
+            // wherever its weights are; a checkout without them leaves the program whole-frame.
+            deferred.Backend.ShouldBeOfType<TianWenStarRemover>();
+            deferred.CanServe(3, TianWen.Lib.Imaging.Enhancement.EnhanceOptions.Default)
+                .ShouldBe(new TianWen.AI.Imaging.ModelResolver().TryResolve(TianWenStarRemover.ModelFileName, out _));
         }
     }
 
