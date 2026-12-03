@@ -13888,6 +13888,93 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     at, moved the other way on both seeds. So the lever moved the scorecard's rows, but not the frame it was for. The owner asked on 2026-12-03 about more one-shot-colour sessions (earlier years, and the nights stacked
     on 2026-12-01) for more variety; they are being inventoried and nothing is registered.
   - **Nothing is adopted;** adoption is the owner's.
+- **R8, pre-registered 2026-12-03 before any training of it, at the owner's go of that day: R7's recipe with one
+  change, the main cache adding nine newer one-shot-colour sessions and leaving out one mono session
+  (`r2-synth32n`).**
+  - **In plain words.** Every arm since R2 trains on the bake of 2026-10-12. The owner's nights of 2026 on the capture
+    drive (an ASI533MC behind a Samyang 135 through the Optolong L-Quad Enhance, 30 s subs) and the QHY294 M83 of
+    2025-03-07 were never baked. They were measured on 2026-12-03 (`C:/temp/e2/osc-novelty/README.md`, scratch). Their
+    stars are the training's, since the optics are the same: a FWHM of 2.2 to 2.6 px and an elongation of 0.41 to 0.46
+    by `tianwen solve`'s star export, against the training sessions' median of 2.16 and 0.45 by the same measure.
+    What they add is the L-Quad filter (3 of the 138 export sessions, and the filter of the held-out SV605CC
+    masters), 30 s subs, fields of bright stars (eta Carinae's: 105 stars under magnitude 8 in the frame; the Lobster
+    and Paw's: two under magnitude 4) and a galaxy at 1.58"/px. The owner confirmed the same day which go to training
+    and which stay held out. The question is whether R7's line removes stars better on a held-out L-Quad night of a
+    rig once it has seen that rig's other nights.
+  - **The nine sessions,** 40 cells each as every session has, 360 training cells: eta Carinae, HD 115236 (Centaurus A
+    at the field's edge) and the Rim Nebula of 2026-05-11; the Rim Nebula, Virgo, and the Eagle with the Omega Nebula
+    of 2026-05-14; the Lobster and Paw of 2026-07-06; RCW 161 of 2026-07-17 (all ASI533MC, L-Quad Enhance, 30 s); and
+    M83 of 2025-03-07 (QHY294 on a 600 mm reflector, IDAS D3, 60 s).
+  - **Left out:** the Rosette Nebula's H-alpha session of 2021-12-31 (ASI183MM), at the owner's word that day ("a bit
+    dodgy"), and its 40 mono cells with it: the mono rows go from 480 cells of twelve sessions to 440 of eleven. Its
+    subs do not plate-solve either (#2637). Eta Carinae's SII of 2024-03-02 stays (the owner: "if we used it for
+    training already keep it for training").
+  - **Held out, never training** (the owner's split of 2026-12-03):
+    - the comet C/2025 R3, and HD 115190 with Omega Centauri in the field, of 2026-05-11;
+    - the Lagoon of 2026-07-06 and the Lagoon with the Trifid of 2026-07-17: the scorecard's sky, and the question's
+      master below;
+    - the Helix of 2026-07-17, of 2026-08-31 and of 2023-09-15 and 16: the held-out Helix's target;
+    - NGC 1962 of 2026-08-31: inside the held-out LMC of 2026-09-12, by the same camera.
+
+    The LMC of 2026-07-06 is left aside (cloud).
+  - **The data chain.** The bake of 2026-10-12 cannot be repeated (its parameters file and its logs are gone,
+    `docs/architecture/star-remover-retrain.md`), so the nine are baked into a store of their own:
+    - **the bake:** by the build of 2026-12-03 (10.1.0, its code main's at "Viewer: the Enhance popover marks each
+      step done, running or to come, through DIR.Lib's step list" (#2630)), reading the capture drive in place and
+      the library's calibration. The production matcher resolves darks for all nine; the ASI533 nights take the flats
+      of 2026-07-05. The options are the 2026-10-12 bake's recorded ones (`--site`, `Lanczos3Clamped`) and the archive
+      build's dark gates (`--require-dark --require-gain-match --max-dark-delta-t 3`);
+    - **the starless plates:** by that build's classical builder, which is not synth32's (the guard of #1867 and the
+      refill of #2449 came after it);
+    - **the export:** synth32's line (`export-synth.ps1`'s recipe with `-BetaDraw 0.3,1.3,6,3 -FaintStars 3,1` and
+      synth32's four extras), from synth32's binary where it reads the new store and from the bake's build otherwise;
+      the read will say which;
+    - **the cache:** R7's trainer copy and R7's prepare line, with the list `r8-train.txt` (R7's 125 sessions less the
+      Rosette, plus the nine: 133), over one export root that holds synth32's sessions and the nine.
+
+    **So the nine come from newer builds than the rest of the cache.** That is part of the change, and the read cannot
+    separate it. Each step's command line is kept beside its output; the lists go into
+    `training/star-removal/retrain/` with the read.
+  - **The cache** (`r2-synth32n`): R7's main cache cell for cell for every session it keeps (checked on a sample of
+    cells, as R7's was), less the Rosette's 40 cells, plus the nine's 360. That is 5,320 training cells, 440 of them
+    real mono (8.3 %), and R6's eight validation sessions unchanged. So **the arm's selection is blind to the new
+    sessions by design**, as R7's was to real mono. The teacher's share of the draw follows the tile count, from
+    17.4 to 16.5 %: a second, smaller change that comes with the first.
+  - **The training, the seeds, the scoring, the guards, the kill and the reported rows:** R7's, word for word, with
+    R7's command line on `--cache r2-synth32n`; models `r8b_synth32twgn_s0` and `_s1` on low-priority T4s as R7's,
+    72 hours at most (R7's cap as it ran). Read first, as R7: each seed's take without colour from its weights,
+    predicted under 15 on both seeds. Read by R7's one test: both R8 seeds on one side of both of R7's, a tie counted
+    as level; the guards on the mean of R8's seeds.
+  - **The question:** the planted stars left on the held-out L-Quad Lagoon of 2026-07-06 (the master stacked from
+    that night on 2026-12-01), planted and read as the three more Lagoon masters are (`mono_plant.py`, seeds 1 to 3,
+    in colour and as the channels' mean, the raw line at one view): R8 against R7 by the one test. R7's two seeds and
+    the judge are read on the same planted frames before R8's training starts, and those figures go into the read. No
+    bar against the judge: the question is R8 against R7.
+  - **Reported, no bar, besides R7's:**
+    - the same planted read on the L-Quad Lagoon with the Trifid of 2026-07-17;
+    - the split's other held-out masters, read as trained and through the chain against the judge at 1:1: the comet's
+      head and tail, Omega Centauri's core in HD 115190's field, NGC 1962's clusters, and the Helix;
+    - the bright stars of eta Carinae's and the Lobster and Paw's fields, on `bright_star_sheet.py`'s rings beside
+      StarXTerminator, as a check of the bright-star weakness (R7 leaves thousands of sigma where the judge leaves
+      under 200). Not a held-out row: those nights train R8.
+  - **Prediction** (from no training):
+    - **the question:** both R8 seeds leave fewer planted stars than both of R7's, by a few points, in colour; as the
+      channels' mean, the same, less surely;
+    - **the crowded rows** hold within a point of R7's (95.25 and 95.45), and **the Lagoon's guard** holds (R7
+      0.775);
+    - **the take without colour** stays under 15 on both seeds;
+    - **the planted stars on the scorecard's mono-fed master** stay within R7's seeds' reach (53.7 and 58.0), not to
+      45;
+    - **the mono camera's Lagoon** stays within a point of R7's 21.6 (it has 40 mono cells fewer);
+    - **NGC 1365's nucleus** is still taken;
+    - **bright stars on the training nights:** no change worth the name. The drawn stars are the injector's, so a
+      session lends its sky, its noise and its measured saturated profiles, not its stars as they are.
+
+    What speaks for the question: the training nights share the question night's camera, lens, filter and sub length.
+    What speaks against: 360 cells are 6.8 % of the main draw; the export redraws a session's finer scales per cell,
+    so a session lends its coarse sky and its noise; and no data change so far has moved a planted row past a seed's
+    spread.
+  - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
 
