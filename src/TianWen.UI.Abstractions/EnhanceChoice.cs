@@ -17,10 +17,22 @@ public sealed record EnhanceChoice(EnhanceBackend Backend, string Label, Immutab
 /// </summary>
 public static class EnhanceChoices
 {
+    /// <summary>What the choice that lets the pipeline pick reads as, in the popover and on the toolbar button.</summary>
+    public const string AutoLabel = "Auto";
+
+    /// <summary>What the choice that forces RC-Astro reads as in the popover (the toolbar button says "RC").</summary>
+    public const string RcAstroLabel = "RC-Astro";
+
+    /// <summary>
+    /// What the choice of TianWen's own models reads as, in the popover and on the toolbar button: the models that ship
+    /// with the app, said as what they are to someone choosing, not by the project's name (the owner, 2026-12-03).
+    /// </summary>
+    public const string BuiltInLabel = "Built-in";
+
     /// <summary>
     /// Auto always (it is what an enhance with no choice runs). RC-Astro only where forcing it changes what serves, that is
-    /// where the binary is present but its licence check says no: licensed, Auto already is RC-Astro. TianWen's own models
-    /// where one of the roles it owns (the denoise and the whole-frame deblur) serves under it.
+    /// where the binary is present but its licence check says no: licensed, Auto already is RC-Astro. Built-in, TianWen's own
+    /// models, where one of the roles it owns (the denoise and the whole-frame deblur) serves under it.
     /// </summary>
     /// <remarks>Asks the roles, which may probe a licence (a process), so it runs off the render thread.</remarks>
     public static ImmutableArray<EnhanceChoice> For(SharpenPipeline pipeline, Image input)
@@ -30,14 +42,14 @@ public static class EnhanceChoices
         var tianwen = pipeline.CapabilitiesFor(input, new EnhanceOptions(EnhanceBackend.TianWen));
 
         var choices = ImmutableArray.CreateBuilder<EnhanceChoice>(3);
-        choices.Add(Choice(EnhanceBackend.Auto, "Auto", auto));
+        choices.Add(Choice(EnhanceBackend.Auto, AutoLabel, auto));
         if (rc != auto)
         {
-            choices.Add(Choice(EnhanceBackend.ForceRcAstro, "RC-Astro", rc));
+            choices.Add(Choice(EnhanceBackend.ForceRcAstro, RcAstroLabel, rc));
         }
         if (tianwen.Denoise || tianwen.Deblur)
         {
-            choices.Add(Choice(EnhanceBackend.TianWen, "TianWen", tianwen));
+            choices.Add(Choice(EnhanceBackend.TianWen, BuiltInLabel, tianwen));
         }
         return choices.ToImmutable();
     }

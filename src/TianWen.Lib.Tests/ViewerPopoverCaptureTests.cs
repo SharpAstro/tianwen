@@ -41,8 +41,8 @@ public class ViewerPopoverCaptureTests
             await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Stars is not null, "the opened frame's star detection", ct);
             e2e.State.EnhanceChoices =
             [
-                new EnhanceChoice(EnhanceBackend.Auto, "Auto", ["deblur", "gradient-correction", "remove-stars", "denoise-starless", "scnr-stars", "recombine"]),
-                new EnhanceChoice(EnhanceBackend.TianWen, "TianWen", ["gradient-correction", "denoise-frame"]),
+                new EnhanceChoice(EnhanceBackend.Auto, EnhanceChoices.AutoLabel, ["deblur", "gradient-correction", "remove-stars", "denoise-starless", "scnr-stars", "recombine"]),
+                new EnhanceChoice(EnhanceBackend.TianWen, EnhanceChoices.BuiltInLabel, ["gradient-correction", "denoise-frame"]),
             ];
             var dir = SharedTestData.CreateTempTestOutputDir(nameof(ViewerPopoverCaptureTests));
 

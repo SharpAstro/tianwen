@@ -80,7 +80,7 @@ namespace TianWen.Lib.Tests
         private static readonly ImmutableArray<EnhanceChoice> TwoChoices =
         [
             new(EnhanceBackend.Auto, "Auto", ["gradient-correction", "denoise-starless"]),
-            new(EnhanceBackend.TianWen, "TianWen", ["gradient-correction", "denoise-frame"]),
+            new(EnhanceBackend.TianWen, EnhanceChoices.BuiltInLabel, ["gradient-correction", "denoise-frame"]),
         ];
 
         private static RgbaImageRenderer NewRenderer(float dpiScale, uint designHeight = WindowH)
