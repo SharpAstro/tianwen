@@ -15,7 +15,8 @@ code side of it: every script R7's training data, training, scoring and read ran
   `teacher/r5-export.ps1` and `r5-prepare.ps1` (48 hours each), `scoring/r7-score.ps1` (72 hours) and
   `teacher/restart-generator8.ps1` (6 hours) used to end only on their marker, a stop file or the watched pid dying;
   each now also gives up (logging or throwing) at its deadline. `data-chain/night-synth32-train.ps1` reads
-  `training/azure/upload-cache.ps1` from `$env:TIANWEN_REPO` (it called a scratch git worktree).
+  `training/azure/upload-cache.ps1` from `$env:TIANWEN_REPO` (it called a scratch git worktree), and
+  `data-chain/r4haz-launch.ps1` calls `training/azure/launch-batch.ps1` from it likewise.
 - **Line endings are LF.** `teacher/train.txt` and `teacher/val.txt` were CRLF.
 
 **The scripts still call each other at their scratch paths** (for example `r7-score.ps1` runs
