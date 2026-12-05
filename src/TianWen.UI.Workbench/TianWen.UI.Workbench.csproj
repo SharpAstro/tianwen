@@ -32,11 +32,8 @@
   </ItemGroup>
 
   <!-- The app identity claim (AppIdentity.Claim) is AppShell's, a package unless the sibling clone is there. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.AppShell" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
   </ItemGroup>
 
   <ItemGroup>

@@ -215,14 +215,28 @@ packages (all-or-nothing), which is fine on a dev box that has them all.
 **The history behind the rules below -- the CPM drift, the web projects in CI, the `open-vs.ps1` /
 `Exists(...)` divergence and the release traps -- is in
 `docs/architecture/sibling-builds-and-releases.md`.**
+
+**One declaration per sibling (#2645).** Each csproj used to hold a pair of `ItemGroup`s per sibling, a
+`ProjectReference` under the switch and a `PackageReference` otherwise, and the two halves drifted (a path typo
+or a missing package half built on one box and failed on the other). A project now lists a sibling once as
+`<SiblingReference Include="<package id>" />` (`Repo=` and `Project=` where the clone folder or csproj path
+differs from the default; the syntax is documented in `src/Directory.Build.props`), and
+`Directory.Build.targets` makes the `ProjectReference` or `PackageReference` from it, ahead of the
+`SiblingDebugTwinIds` swap. What is not a switched pair stays a hand-written `ProjectReference`: `TianWen.DAL` in
+`TianWen.Devices.Native` (it has a package twin, but this project only names it under the switch and takes
+the package transitively through `TianWen.Lib`) and the `DIR.Lib.SourceGenerators` analyzer in
+`UI.Abstractions` (no package twin).
+`tools/compare-sibling-references.ps1` proves a change to this machinery left every project's evaluated
+references as they were.
+
 The rules:
 
 - **No CPM opt-outs left in `src/`**, and a new one needs a real technical justification, not "this
   project is not in the solution" (being outside a solution never had any bearing on CPM).
-- **A sibling gated on `UseLocalSiblings` must also be in that property's own `Exists(...)` list**, and
-  `open-vs.ps1`'s project list must contain the same conjunction -- `LocalSiblingsListsTests` enforces the
-  `open-vs.ps1` half; nothing yet checks that a ProjectReference gated on `UseLocalSiblings` has its project in the
-  `Exists(...)` list. A generated solution with unresolvable entries loads with them silently unloaded.
+- **A sibling is one `SiblingReference` line in the consuming csproj, and must also be in `UseLocalSiblings`'s own
+  `Exists(...)` list**, and `open-vs.ps1`'s project list must contain the same conjunction.
+  `LocalSiblingsListsTests` enforces the `open-vs.ps1` half; nothing yet checks that a `SiblingReference` has its
+  project in the `Exists(...)` list. A generated solution with unresolvable entries loads with them silently unloaded.
 - **`TianWen.UI.Web` is IN `TianWen.slnx`; only `.E2E` stays out** (`IsTestProject` + Playwright, so a
   solution-wide `dotnet test` would sweep a suite needing a browser) and `dotnet.yml` compiles it. The
   web host consumes `UI.Abstractions` from `.razor`, which no `--include=*.cs` grep sees and no
@@ -231,7 +245,7 @@ The rules:
 
 For a library without auto-detection (none is left: `FC.SDK` joined on 2026-09-30),
 prefer to extend the `UseLocalSiblings` switch in
-`Directory.Build.props` + add a conditional `ProjectReference` in the consuming `.csproj`
+`Directory.Build.props` + add a `SiblingReference` line in the consuming `.csproj`
 rather than reaching for local nupkg feeds. When that's not viable (e.g. cross-team release
 cadence forces a version bump), commit + push + wait for NuGet publish; **do not** create
 local nupkg feeds or run `dotnet pack` to short-circuit the release dance, since CI builds

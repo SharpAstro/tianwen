@@ -71,47 +71,32 @@
        declares TianWen.DAL 2.1.x, which OUTRANKS a locally built sibling, so taking it as a
        package while building the DAL from source puts two assemblies of the same simple name in
        front of the compiler (CS1704). -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\ZWOptical.SDK\ZWOptical.SDK.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="ZWOptical.SDK" />
+  <ItemGroup>
+    <SiblingReference Include="ZWOptical.SDK" Project="ZWOptical.SDK\ZWOptical.SDK.csproj" />
   </ItemGroup>
 
   <!-- QHYCCD.SDK: native QHY camera / filter-wheel / focuser drivers, same reasoning. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\QHYCCD.SDK\QHYCCD.SDK.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="QHYCCD.SDK" />
+  <ItemGroup>
+    <SiblingReference Include="QHYCCD.SDK" Project="QHYCCD.SDK\QHYCCD.SDK.csproj" />
   </ItemGroup>
 
   <!-- PlayerOne.SDK: native Player One camera drivers, same reasoning again. This one covers more
        of the RID space than either sibling (Windows x86/x64, Linux x86/x64/arm/arm64, and macOS
        universal), so it is the only vendor here a Mac consumer can drive hardware with. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\PlayerOne.SDK\PlayerOne.SDK.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="PlayerOne.SDK" />
+  <ItemGroup>
+    <SiblingReference Include="PlayerOne.SDK" Project="PlayerOne.SDK\PlayerOne.SDK.csproj" />
   </ItemGroup>
 
   <!-- ToupTek.SDK: ToupTek cameras and the ten rebadged families on the same SDK (Altair, Omegon,
        OGMA, ...), one binding resolving each brand's library at run time. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\ToupTek.SDK\ToupTek.SDK.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="ToupTek.SDK" />
+  <ItemGroup>
+    <SiblingReference Include="ToupTek.SDK" Project="ToupTek.SDK\ToupTek.SDK.csproj" />
   </ItemGroup>
 
   <!-- SVBony.SDK: SVBONY's SVBCameraSDK cameras (SV305 to SV905C, SV605CC, SC432M). Its newer ToupTek-based
        line is a ToupTek brand, through ToupTek.SDK above. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\SVBony.SDK\SVBony.SDK.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SVBony.SDK" />
+  <ItemGroup>
+    <SiblingReference Include="SVBony.SDK" Project="SVBony.SDK\SVBony.SDK.csproj" />
   </ItemGroup>
 
   <ItemGroup>

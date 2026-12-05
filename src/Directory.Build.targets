@@ -17,6 +17,40 @@
     from Directory.Build.props. Put it in Directory.Build.targets, where the value is settled.
   -->
   <!--
+    SiblingReference: a project names a sibling library once and this block makes the reference, so
+    the switch rule is written here and nowhere else (the item type is documented in
+    Directory.Build.props, beside the switch). With UseLocalSiblings true each SiblingReference
+    becomes a ProjectReference to the sibling clone under the org root; otherwise it becomes a
+    PackageReference of the same id, whose version comes from Directory.Packages.props.
+
+    Repo defaults to the package id and Project to %(Repo)\src\%(Identity)\%(Identity).csproj, in two
+    steps because the Project default reads the defaulted Repo. Any other metadata (PrivateAssets,
+    NoWarn, Aliases and so on) rides along to the reference made. Repo and Project are blanked on it:
+    an empty metadata reads as absent, and Project on a ProjectReference would otherwise be taken by
+    MSBuild as the legacy referenced-project GUID. RemoveMetadata is valid only inside a target, and
+    the references must exist at evaluation, so the blanking is done on the item.
+
+    This sits AHEAD of the SiblingDebugTwinIds block below on purpose: a program's twin swap removes
+    and re-adds PackageReference items by id, so it only sees the ones made here if they already exist.
+
+    The Exists() list in Directory.Build.props stays hand-written and is NOT derived from these items:
+    pilot's SiblingWatch reads that list to learn which sibling clones a tianwen job compiles and to
+    keep two jobs off one clone (pilot PIL703).
+  -->
+  <ItemGroup Condition="'@(SiblingReference)' != ''">
+    <_SiblingRepoDefaulted Include="@(SiblingReference->HasMetadata('Repo'))" />
+    <_SiblingRepoDefaulted Include="@(SiblingReference->WithMetadataValue('Repo', ''))" Repo="%(Identity)" />
+    <_SiblingResolved Include="@(_SiblingRepoDefaulted->HasMetadata('Project'))" />
+    <_SiblingResolved Include="@(_SiblingRepoDefaulted->WithMetadataValue('Project', ''))" Project="%(Repo)\src\%(Identity)\%(Identity).csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'@(_SiblingResolved)' != '' AND '$(UseLocalSiblings)' == 'true'">
+    <ProjectReference Include="@(_SiblingResolved->'$(MSBuildThisFileDirectory)..\..\%(Project)')" Repo="" Project="" />
+  </ItemGroup>
+  <ItemGroup Condition="'@(_SiblingResolved)' != '' AND '$(UseLocalSiblings)' != 'true'">
+    <PackageReference Include="@(_SiblingResolved)" Repo="" Project="" />
+  </ItemGroup>
+
+  <!--
     A Debug build with no sibling checkout takes the siblings' .Debug twin packages (DIR.Lib.Debug,
     Console.Lib.Debug, SdlVulkan.Renderer.Debug: the same assembly, built Debug, so the inspector types
     exist), pinned in Directory.Packages.props at the MAJOR.MINOR of the plain packages. The sibling
