@@ -242,8 +242,9 @@ def ground_weights(x, y, plane, level_floor, sigma_floor, weight):
     low-pass's own noise (0.282 of a pixel's) or more, grown by one pixel. On cells they trained on, R7 and R8 left 30 % of
     the 20 to 40 sigma drawn stars on ground 0.3 to 0.45 and over 70 % above it, against 5 % on dark sky, and such stars
     are 2.5 % of the drawn stars at that light. Used as masked_mean's mask, it is a weighted mean, so a tile with no such
-    star keeps the plain objective's scale. Noise peaks are marked too: noise alone lifts 0.75 to 0.99 % of a 256 px
-    tile to a floor of 3 (10 to 11 % at 2), about 8 % of a starless bright patch's weight at a weight of 10."""
+    star keeps the plain objective's scale. Noise peaks are marked too: noise alone lifts about 0.85 % of a 256 px
+    tile to a floor of 3 (0.63 to 1.12 % over 40 tiles; about 10.6 % at 2), about 8 % of a starless bright patch's
+    weight at a weight of 10. A floor of 5 marks at most 0.009 % on those tiles."""
     import torch
     z = star_layer_sigmas(x, y, plane)
     zb = _blur(z, _gauss_kernel(1.0, z.device)) / 0.282
