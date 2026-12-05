@@ -694,7 +694,8 @@ groups), then exposure, filter and gain, with the nights each group spans, and t
 the existing kind dropdown to set it; its pixels are read only if the person presses "Read the pixels of the N unknown files". The
 Grade column is gone from Import; the grade (and a later "trailed" grade, #2569) is the frame group panel's: it grades the lights in the
 background when the Lights group is first shown, a few at a time, each image released once graded, `LightGrading.Verdict` the one judge.
-Mockups: `Import.dc.html` and `Main.dc.html` changed first.
+Mockups: `Import.dc.html` and `Main.dc.html` changed first. The panel's background grading is replaced by Grade as a step (#2649, 2026-12-05;
+W5 below); Import stays an inventory.
 
 **A comet folder just works (#2576, 2026-11-29).** The owner opened `10P_tempel` (OBJECT = `10P/Tempel 2`) and the page listed Comet under
 "Does not fit: needs a comet track in the folder". The inventory now reads the comet off the OBJECT card, through
@@ -727,6 +728,37 @@ darks panels say which lights take them. Mockup first, tests and captures in eve
 
 Tracked as #1645. The manifest's transforms and residuals, the frames that failed, the integration and its maps; a rejected frame restored re-integrates
 from the manifest, not from scratch.
+
+**Grade is a step, between Calibrate and Stack (#2649, the owner's decision of 2026-12-05).** Opening the 540-file 10P/Tempel 2 capture
+showed the panel's background grading (W4 above) reading every light's pixels again at each open, about 3 minutes at 54 % CPU and
+42 MB/s, logging nothing: it was kept only in memory. And it graded the RAW lights (`CaptureDetection.GradeOneAsync`) while the stack
+grades again on CALIBRATED lights in its measure pass, so a light rejected by hand on the panel's numbers was judged by the stack on
+others. The chain is therefore Calibrate (#2567), Grade, Stack:
+
+- **Calibrate** builds and keeps the master dark, flat and bias in the store. It writes no calibrated copies of the lights (another
+  7.7 GB for that capture); the steps after it calibrate in memory from its masters.
+- **Grade** is a `FindingOperation` with frame-set input, keyed by every frame's digest, taking the lights and Calibrate's masters. It
+  calibrates each light in memory and grades it with the stack's own measure routine: one grading path, the raw one removed. Its
+  finding is one small file, every light's `LightGrade` and `LightGrading.Verdict`, so an open costs nothing and a new light makes it
+  stale. Hand rejects and restores (`LightHandEdits`) apply over the finding and are no part of its key: a reject never re-grades. It
+  has a `workbench` verb and its step in `WorkbenchVerbParityTests`, and logs its start, progress and end with its timings.
+- **Stack** takes Grade's verdicts in place of its measure pass's grades and skips what Grade rejected (as it already takes a
+  manifest's colour offsets without measuring them again). This takes calibration and the measure pass out of the one `stack` step
+  decided on 2026-11-23; the step still runs `tianwen stack`'s routine for registration and integration.
+- **The app:** showing Lights runs the chain up to Grade (run to here) instead of a background job, and Inspect reads Grade's finding.
+  The first look at the lights waits for the masters; in return the grades are the calibrated ones the stack uses, and they are kept.
+
+**Why not after registration or normalization.** The grade judges each light's sky against its own group's (cloud, twilight), which
+normalization evens out; and a light the gate rejects should never be registered, so a Reject or Restore costs no registration.
+
+**Registration quality is a gate of its own, after Grade (#2650).** Nothing gates on it today: `FrameRegistration.TryMatchAsync` takes
+the first quad fit whose affine passes its shape test and checks an RMS only on the similarity fallback (2 px). A poor fit that passes
+is integrated: a small error broadens the master's stars, a larger one, or one growing into the corners, elongates or doubles them and
+sends real star light to pixel rejection; one such light among hundreds is diluted, a run of them shows. Its residual is known only
+after Register, so it is a reject reason of its own, recorded by the stack and listed in Inspect, its threshold measured first.
+
+Order of the work, one PR each: the mockups and this section; Calibrate as a step (#2567); Grade as a step with the app switched to
+it (#2649); the stack taking the verdicts; the registration gate (#2650).
 
 ### W6 Processing and colour
 

@@ -85,12 +85,12 @@ class Component extends DCLogic {
   renderVals() {
     const T = (title, depth, note, mark) => ({ title, note: note || '', mark: mark || '•', style: 'display:flex;align-items:center;gap:8px;height:26px;padding-left:' + (depth * 18) + 'px' });
     const flows = [
-      { id: 'comet', name: 'Comet, colour camera', steps: '12 steps', why: 'Fits: a one-shot colour camera (RGGB), one filter, and a comet named in the headers (OBJECT = 10P/Tempel 2). The one to choose for this folder. No track in the folder: it is fetched from JPL Horizons when the project is created. Stacks twice, on the stars and on the nucleus.', best: true,
-        tree: [T('Calibrate', 0, 'darks, flats, bias'), T('Stack on the stars', 0, 'master “night”'), T('Crop', 1), T('Gradient', 1), T('Deblur', 1), T('Remove stars', 1, 'splits', '⑂'), T('Denoise', 2, 'starless'), T('Add stars', 1, 'joins', '⑃'), T('Stack on the comet', 0, 'comet master'), T('Crop', 1), T('Remove stars', 1, 'starless comet'), T('Blend comet onto the stars', 0, 'joins', '⑃')] },
-      { id: 'deep', name: 'Deep sky, colour camera', steps: '9 steps', why: 'Fits: a one-shot colour camera, one filter. Treats the comet as any object, so it smears.',
-        tree: [T('Calibrate', 0), T('Stack', 0, 'master'), T('Crop', 1), T('Gradient', 1), T('White balance (SPCC)', 1), T('Deblur', 1), T('Remove stars', 1, 'splits', '⑂'), T('Denoise', 2, 'starless'), T('Add stars', 1, 'joins', '⑃')] },
-      { id: 'quick', name: 'Quick look', steps: '4 steps', why: 'Fits anything: stack, crop, stretch and save a preview. No AI steps.',
-        tree: [T('Calibrate', 0), T('Stack', 0), T('Crop', 1), T('Stretch and save', 1)] }
+      { id: 'comet', name: 'Comet, colour camera', steps: '13 steps', why: 'Fits: a one-shot colour camera (RGGB), one filter, and a comet named in the headers (OBJECT = 10P/Tempel 2). The one to choose for this folder. No track in the folder: it is fetched from JPL Horizons when the project is created. Stacks twice, on the stars and on the nucleus.', best: true,
+        tree: [T('Calibrate', 0, 'darks, flats, bias'), T('Grade', 0, 'every light'), T('Stack on the stars', 0, 'master “night”'), T('Crop', 1), T('Gradient', 1), T('Deblur', 1), T('Remove stars', 1, 'splits', '⑂'), T('Denoise', 2, 'starless'), T('Add stars', 1, 'joins', '⑃'), T('Stack on the comet', 0, 'comet master'), T('Crop', 1), T('Remove stars', 1, 'starless comet'), T('Blend comet onto the stars', 0, 'joins', '⑃')] },
+      { id: 'deep', name: 'Deep sky, colour camera', steps: '10 steps', why: 'Fits: a one-shot colour camera, one filter. Treats the comet as any object, so it smears.',
+        tree: [T('Calibrate', 0), T('Grade', 0), T('Stack', 0, 'master'), T('Crop', 1), T('Gradient', 1), T('White balance (SPCC)', 1), T('Deblur', 1), T('Remove stars', 1, 'splits', '⑂'), T('Denoise', 2, 'starless'), T('Add stars', 1, 'joins', '⑃')] },
+      { id: 'quick', name: 'Quick look', steps: '5 steps', why: 'Fits anything: grade, stack, crop, stretch and save a preview. No AI steps.',
+        tree: [T('Calibrate', 0), T('Grade', 0), T('Stack', 0), T('Crop', 1), T('Stretch and save', 1)] }
     ];
     const nofit = [
       { name: 'Mono LRGB', why: 'Needs a mono camera and L, R, G, B filters; these frames are colour.' },
