@@ -124,6 +124,11 @@ internal static class N2nLinearRunner
                 continue;
             }
             var limit = (float)(MaxMoveInSigmas * calibration.SigmaAt(s, MasterPlaneDepth));
+            if (!(limit > 0f))
+            {
+                // No noise to measure a move against: leave the pixel, never pin it to its source.
+                continue;
+            }
             if (d > s + limit)
             {
                 denoised[i] = s + limit;
@@ -279,6 +284,12 @@ internal static class N2nLinearRunner
         {
             TryFrameNoise(input, stretchApplied, origMin, balances, absent, out _, out boundCalibrations);
         }
+        // A frame with no measurable noise (a calibration of zero sigma, as a flat or noise-free frame gives) has nothing to
+        // bound a move by: it runs unbounded, as one with no estimate does, rather than being returned as its input.
+        if (boundCalibrations is { } estimated && Array.Exists(estimated, k => !(k.OneSubSigmaAdu > 0.0)))
+        {
+            boundCalibrations = null;
+        }
         var stretchMs = phaseSw.ElapsedMilliseconds; phaseSw.Restart();
         ct.ThrowIfCancellationRequested();
 
@@ -416,13 +427,20 @@ internal static class N2nLinearRunner
         //    units, in one pass over the plane. The blend is applied here rather than per chunk because it is linear, so
         //    the two are identical and this way it is stated once.
         var outChannelData = new float[channels][,];
-        var boundPixels = 0;
+        int? boundPixels = boundCalibrations is null ? null : 0;
         for (var c = 0; c < channels; c++)
         {
             var plane = new float[srcH, srcW];
             var dst = MemoryMarshal.CreateSpan(ref plane[0, 0], srcW * srcH);
             var src = input.GetChannelSpan(c);
             restored.GetChannelSpan(c).CopyTo(dst);
+            // The canvas ring leaves exactly as it came: stretched from a floor above zero it clamps to
+            // 0, and 0 unstretches to that floor rather than the zero it was. Put back first, so the bound's
+            // count is of covered pixels only and the blend leaves it be (src + blend * 0).
+            if (absent is { } ring)
+            {
+                Image.CopyAbsent(src, dst, srcW, ring);
+            }
             if (boundCalibrations is { } calibrations)
             {
                 boundPixels += BoundToNoise(src, dst, calibrations[c]);
@@ -433,12 +451,6 @@ internal static class N2nLinearRunner
                 {
                     dst[k] = src[k] + blend * (dst[k] - src[k]);
                 }
-            }
-            // The canvas ring leaves exactly as it came: stretched from a floor above zero it clamps to
-            // 0, and 0 unstretches to that floor rather than the zero it was.
-            if (absent is { } ring)
-            {
-                Image.CopyAbsent(input.GetChannelSpan(c), dst, srcW, ring);
             }
             outChannelData[c] = plane;
         }
@@ -521,7 +533,7 @@ internal static class N2nLinearRunner
 /// (channel, chunk) that <c>RestoreLevel</c> added, in the domain the net saw: a drag that is a
 /// large fraction of the level says the input sat outside the training band, which is how the
 /// verbatim-input defect would have been visible in a log line had this existed then.
-/// <see cref="BoundPixels"/> counts the channel-pixels <see cref="N2nLinearRunner.MaxMoveInSigmas"/> held back (#1708).
+/// <see cref="BoundPixels"/> counts the channel-pixels <see cref="N2nLinearRunner.MaxMoveInSigmas"/> held back (#1708), over covered pixels only, and is null when no bound was in force (a scalar graph whose frame had no noise estimate, or a zero one).
 /// </summary>
 internal sealed record N2nRunResult(
     Image Output,
@@ -536,4 +548,4 @@ internal sealed record N2nRunResult(
     long TotalMs,
     float LevelOffsetMedianAbs,
     float LevelOffsetMaxAbs,
-    int BoundPixels);
+    int? BoundPixels);

@@ -64,4 +64,17 @@ public class N2nNoiseBoundTests
         denoised[0].ShouldBe(0.9f);
         float.IsNaN(denoised[1]).ShouldBeTrue();
     }
+
+    [Fact]
+    public void AZeroNoiseCalibrationLeavesTheOutputAlone()
+    {
+        // A flat or noise-free frame calibrates to zero sigma: no noise to measure a move by, so nothing is held.
+        var flat = new LinearDegradation.NoiseCalibration(0.0, 0.01, 0.0, 1);
+        float[] source = [0.1f, 0.2f];
+        float[] denoised = [0.3f, 0.1f];
+
+        N2nLinearRunner.BoundToNoise(source, denoised, flat).ShouldBe(0);
+
+        denoised.ShouldBe([0.3f, 0.1f]);
+    }
 }

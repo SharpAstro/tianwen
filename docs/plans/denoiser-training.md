@@ -778,7 +778,7 @@ noise (the runner's calibration at the pixel's input level). On four starless pl
 linear units, before the blend. A denoiser that removes noise moves a pixel by about that noise, so the bound leaves the
 sky alone and catches only the steep top of the stretch (and the corner). With it the eta Car plate's output peaks at
 0.345 and V1045 Ori's at 1.392 against its input's 1.429, none raised by 0.1; the runner logs how many pixels it held.
-Training the overshoot out stays open, since the bound treats the symptom at the one place it can do harm.
+Training the overshoot out stays open as #2652, since the bound treats the symptom at the one place it can do harm.
 
 ## 9. Run log
 
