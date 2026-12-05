@@ -14170,9 +14170,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
       Every row reads as it did at one view; the second view moves a seed's row by up to 1.5 points either way, on
       both arms. So the comparison as the product runs it gives the same answer as the registered one. On the means
-      one row changes order: the question's channels' mean, R8 30.6 against R7's 32.05 at two views where it was
-      31.1 against 30.9 at one, inside the seeds' spread (the one test reads it level both times, at two views by a
-      tie).
+      both of the question's rows change order, in R8's favour: in colour R7 21.85 against R8 22.05 at one view, 21.15
+      against 20.9 at two; as the channels' mean 30.9 against 31.1 at one, 32.05 against 30.6 at two. Both moves are
+      inside the seeds' spread, and the one test reads both rows level both times (the channels' mean at two views by
+      a tie). The other four rows keep their order on the means.
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
