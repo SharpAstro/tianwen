@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.ML.OnnxRuntime;
@@ -215,6 +216,10 @@ internal static class N2nLinearRunner
     /// <param name="strengthInputName">A scalar graph's <c>strength</c> input; null for a plane graph.</param>
     /// <param name="planeInputName">A plane graph's <c>plane</c> input; null for a scalar graph. Exactly one of the
     /// two is given, and <see cref="OnnxIoNames.IsImagePlusPlane"/> says which the graph is.</param>
+    /// <param name="views">How many of each chunk's flips and quarter turns the net sees, their outputs turned back and
+    /// averaged before the level is restored: 1 (the chunk as it is, the path every run took before E17), 2 (and its
+    /// mirror), 4 (the quarter turns) or 8, in <see cref="StarRemoverRunner.Views"/>' order. The plane is made once from
+    /// the chunk as it is and turned with it, as the star remover does.</param>
     public static N2nRunResult Run(
         Image input,
         InferenceSession session,
@@ -224,6 +229,7 @@ internal static class N2nLinearRunner
         string outputName,
         float blend,
         int overlap,
+        int views = 1,
         CancellationToken ct = default,
         double maxMoveInSigmas = MaxMoveInSigmas)
     {
@@ -231,6 +237,7 @@ internal static class N2nLinearRunner
         {
             throw new ArgumentException("exactly one of a strength input (a scalar graph) or a plane input (a plane graph) is given");
         }
+        var viewSet = StarRemoverRunner.Views(views);
         var (channels, srcW, srcH) = input.Shape;
         var border = AiNafnetInputs.StitchBorderPx;
 
@@ -251,6 +258,13 @@ internal static class N2nLinearRunner
                 nameof(overlap), overlap,
                 $"must be at least 2 * StitchBorderPx ({2 * border}) so the retained inner regions abut.");
         }
+        if (viewSet.Length > 1 && tileH != tileW)
+        {
+            throw new InvalidOperationException(
+                $"N2nLinearRunner: {views} views turn the tile, which takes a square one; the graph declares {tileW}x{tileH}.");
+        }
+        // Where each view's pixel comes from (view[i] = tile[map[i]]); null for the one view, whose path is the old one.
+        var viewMaps = viewSet.Length > 1 ? viewSet.Select(v => StarRemoverRunner.ViewMap(v, tileW)).ToArray() : null;
 
         var modelChannels = OnnxIoNames.ImageInputChannels(session, imageInputName, fallback: channels);
         if (channels != modelChannels)
@@ -366,19 +380,67 @@ internal static class N2nLinearRunner
 
             // The second input: the scalar graph's fixed strength, or this chunk's own plane, made from the very
             // stretched and padded tile the net is fed.
-            var conditioning = strengthValue
-                ?? (planeInputName is { } planeName && planeStretches is { } stretches && planeCalibrations is { } calibrations
-                    ? NamedOnnxValue.CreateFromTensor(planeName, new DenseTensor<float>(
-                        ChunkPlane(span[..(channels * planeStride)], channels, tileW, tileH, stretches, calibrations).AsMemory(),
-                        [1, 1, tileH, tileW]))
-                    : throw new InvalidOperationException("N2nLinearRunner: a plane graph reached a chunk without its frame's noise"));
-            using var result = session.Run(
-            [
-                NamedOnnxValue.CreateFromTensor(imageInputName, imageTensor),
-                conditioning,
-            ]);
-            var outSpan = result[0].AsTensor<float>().ToDenseTensor().Buffer.Span;
+            float[]? chunkPlane = planeInputName is null
+                ? null
+                : planeStretches is { } stretches && planeCalibrations is { } calibrations
+                    ? ChunkPlane(span[..(channels * planeStride)], channels, tileW, tileH, stretches, calibrations)
+                    : throw new InvalidOperationException("N2nLinearRunner: a plane graph reached a chunk without its frame's noise");
+            NamedOnnxValue Conditioning(float[]? plane) => strengthValue
+                ?? (planeInputName is { } planeName && plane is not null
+                    ? NamedOnnxValue.CreateFromTensor(planeName, new DenseTensor<float>(plane.AsMemory(), [1, 1, tileH, tileW]))
+                    : throw new InvalidOperationException("N2nLinearRunner: a plane graph reached a view without its plane"));
 
+            if (viewMaps is null)
+            {
+                using var result = session.Run(
+                [
+                    NamedOnnxValue.CreateFromTensor(imageInputName, imageTensor),
+                    Conditioning(chunkPlane),
+                ]);
+                TakeChunk(i, h, w, result[0].AsTensor<float>().ToDenseTensor().Buffer.Span);
+            }
+            else
+            {
+                // E17: each view of the tile and its plane through the net, turned back, the views averaged.
+                var mean = new float[channels * planeStride];
+                using var viewPooled = ArrayPoolHelper.Rent<float>(channels * planeStride);
+                var viewSpan = viewPooled.AsSpan()[..(channels * planeStride)];
+                var viewPlane = chunkPlane is null ? null : new float[planeStride];
+                foreach (var map in viewMaps)
+                {
+                    for (var c = 0; c < channels; c++)
+                    {
+                        var from = span.Slice(c * planeStride, planeStride);
+                        var to = viewSpan.Slice(c * planeStride, planeStride);
+                        for (var k = 0; k < planeStride; k++) to[k] = from[map[k]];
+                    }
+                    if (chunkPlane is not null && viewPlane is not null)
+                    {
+                        for (var k = 0; k < planeStride; k++) viewPlane[k] = chunkPlane[map[k]];
+                    }
+                    using var result = session.Run(
+                    [
+                        NamedOnnxValue.CreateFromTensor(imageInputName,
+                            new DenseTensor<float>(viewPooled.AsMemory()[..(channels * planeStride)], [1, channels, tileH, tileW])),
+                        Conditioning(viewPlane),
+                    ]);
+                    var viewOut = result[0].AsTensor<float>().ToDenseTensor().Buffer.Span;
+                    for (var c = 0; c < channels; c++)
+                    {
+                        var from = viewOut.Slice(c * planeStride, planeStride);
+                        var to = mean.AsSpan(c * planeStride, planeStride);
+                        for (var k = 0; k < planeStride; k++) to[map[k]] += from[k];
+                    }
+                }
+                var scale = 1f / viewMaps.Length;
+                for (var k = 0; k < mean.Length; k++) mean[k] *= scale;
+                TakeChunk(i, h, w, mean);
+            }
+        }
+
+        // One chunk's answer (tile-sized, CHW) cut to the chunk, its level restored, and kept for the stitch.
+        void TakeChunk(int i, int h, int w, ReadOnlySpan<float> outSpan)
+        {
             for (var c = 0; c < channels; c++)
             {
                 var srcChunk = chunksByChannel[c][i];
