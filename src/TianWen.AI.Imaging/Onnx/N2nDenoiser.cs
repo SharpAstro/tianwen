@@ -75,7 +75,8 @@ public sealed class N2nDenoiser(
     IModelResolver modelResolver,
     ILogger<N2nDenoiser>? logger = null,
     float defaultStrength = 1.0f,
-    int overlap = 64)
+    int overlap = 64,
+    double maxMoveInSigmas = N2nLinearRunner.MaxMoveInSigmas)
     : IDenoiseEnhancer, IEnhancerAvailability, IDisposable
 {
     /// <summary>
@@ -195,12 +196,12 @@ public sealed class N2nDenoiser(
         if (OnnxIoNames.IsImagePlusPlane(session))
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
-            result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap, ct: ct);
+            result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
-            result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap, ct: ct);
+            result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
@@ -213,7 +214,7 @@ public sealed class N2nDenoiser(
             ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, result.ChunkCount,
             result.StretchApplied, result.StretchMs, result.PrepMs, result.InferMs, result.StitchMs, result.UnstretchMs,
             throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs,
-            N2nLinearRunner.MaxMoveInSigmas,
+            maxMoveInSigmas,
             result.BoundPixels is { } held ? $"{held} channel-pixels" : "bound off (no noise estimate)");
 
         return result.Output;

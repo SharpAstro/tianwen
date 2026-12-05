@@ -410,9 +410,11 @@ public class N2nDenoiserTests(ITestOutputHelper output)
 
     /// <summary>
     /// #1708: the run's wiring of the noise bound. After the whole pipeline, at full and half strength, every finite
-    /// covered pixel lies within <see cref="N2nLinearRunner.MaxMoveInSigmas"/> times its own noise of its input (its
-    /// channel's calibration at the pixel's input level). A dropped call, one moved after the blend or one handed the
-    /// wrong channel's calibration fails this where the unit tests of <c>BoundToNoise</c> alone would not.
+    /// covered pixel lies within <c>strength</c> times a cap of its own noise of its input (its channel's calibration at
+    /// the pixel's input level). The cap is a fraction of a sigma, which the net's ordinary moves exceed, so the bound
+    /// binds on this plate (the shipped 32 does not: it held 0 channel-pixels here). A dropped call fails the held
+    /// check; a bound moved after the blend leaves up to the cap rather than strength times it at 0.5; a wrong
+    /// channel's calibration breaks the per-pixel limit where the channels' sigmas differ.
     /// </summary>
     [Theory]
     [InlineData(1.0f)]
@@ -421,9 +423,15 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     {
         if (!HasModel(out var skip)) { Assert.Skip(skip); return; }
 
+        const double cap = 0.25;
         var plate = BuildPlateFrom(LoadFixture());
-        using var enhancer = new N2nDenoiser(CreateResolver());
-        var result = await enhancer.EnhanceAsync(plate, strength, TestContext.Current.CancellationToken);
+        using var uncapped = new N2nDenoiser(CreateResolver());
+        using var enhancer = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: cap);
+        var ct = TestContext.Current.CancellationToken;
+        var free = await uncapped.EnhanceAsync(plate, strength, ct);
+        var result = await enhancer.EnhanceAsync(plate, strength, ct);
+        var differing = 0;
+        var atBound = 0;
 
         var absent = plate.AbsentPixels();
         var (_, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(plate, absent);
@@ -433,18 +441,31 @@ public class N2nDenoiserTests(ITestOutputHelper output)
         {
             var src = plate.GetChannelSpan(c);
             var dst = result.GetChannelSpan(c);
+            var unbound = free.GetChannelSpan(c);
             for (var i = 0; i < src.Length; i++)
             {
                 if (!float.IsFinite(src[i]) || !float.IsFinite(dst[i]) || (absent is { } ring && ring[i / width, i % width]))
                 {
                     continue;
                 }
-                var limit = N2nLinearRunner.MaxMoveInSigmas * calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
-                Math.Abs((double)dst[i] - src[i]).ShouldBeLessThanOrEqualTo(limit * (1 + 1e-5) + 1e-6,
+                var limit = strength * cap * calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
+                var move = Math.Abs((double)dst[i] - src[i]);
+                move.ShouldBeLessThanOrEqualTo(limit * (1 + 1e-5) + 1e-6,
                     $"channel {c} pixel {i}: {src[i]} became {dst[i]}");
+                if (dst[i] != unbound[i])
+                {
+                    differing++;
+                }
+                if (limit > 0 && move >= limit * (1 - 1e-3))
+                {
+                    atBound++;
+                }
             }
         }
+        differing.ShouldBeGreaterThan(0, "the cap held nothing back, so the bound is not wired in");
+        atBound.ShouldBeGreaterThan(0, "no pixel sits at strength * cap * sigma, so the bound is not applied to the net's move");
 
+        free.Release();
         result.Release();
         plate.Release();
     }

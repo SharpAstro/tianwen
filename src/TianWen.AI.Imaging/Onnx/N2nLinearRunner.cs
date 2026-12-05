@@ -112,7 +112,7 @@ internal static class N2nLinearRunner
     /// <paramref name="source"/> (<see cref="MaxMoveInSigmas"/>), in place, in the frame's linear units. Returns how many
     /// pixels it moved. A non-finite source or output is left as it is.
     /// </summary>
-    internal static int BoundToNoise(ReadOnlySpan<float> source, Span<float> denoised, in LinearDegradation.NoiseCalibration calibration)
+    internal static int BoundToNoise(ReadOnlySpan<float> source, Span<float> denoised, in LinearDegradation.NoiseCalibration calibration, double maxMoveInSigmas = MaxMoveInSigmas)
     {
         var bound = 0;
         for (var i = 0; i < denoised.Length; i++)
@@ -123,7 +123,7 @@ internal static class N2nLinearRunner
             {
                 continue;
             }
-            var limit = (float)(MaxMoveInSigmas * calibration.SigmaAt(s, MasterPlaneDepth));
+            var limit = (float)(maxMoveInSigmas * calibration.SigmaAt(s, MasterPlaneDepth));
             if (!(limit > 0f))
             {
                 // No noise to measure a move against: leave the pixel, never pin it to its source.
@@ -224,7 +224,8 @@ internal static class N2nLinearRunner
         string outputName,
         float blend,
         int overlap,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        double maxMoveInSigmas = MaxMoveInSigmas)
     {
         if ((strengthInputName is null) == (planeInputName is null))
         {
@@ -284,12 +285,8 @@ internal static class N2nLinearRunner
         {
             TryFrameNoise(input, stretchApplied, origMin, balances, absent, out _, out boundCalibrations);
         }
-        // A frame with no measurable noise (a calibration of zero sigma, as a flat or noise-free frame gives) has nothing to
-        // bound a move by: it runs unbounded, as one with no estimate does, rather than being returned as its input.
-        if (boundCalibrations is { } estimated && Array.Exists(estimated, k => !(k.OneSubSigmaAdu > 0.0)))
-        {
-            boundCalibrations = null;
-        }
+        // A channel with no measurable noise (zero sigma, as a flat frame gives) is left alone pixel by pixel in
+        // BoundToNoise, so the other channels keep their bound.
         var stretchMs = phaseSw.ElapsedMilliseconds; phaseSw.Restart();
         ct.ThrowIfCancellationRequested();
 
@@ -443,7 +440,7 @@ internal static class N2nLinearRunner
             }
             if (boundCalibrations is { } calibrations)
             {
-                boundPixels += BoundToNoise(src, dst, calibrations[c]);
+                boundPixels += BoundToNoise(src, dst, calibrations[c], maxMoveInSigmas);
             }
             if (blend < 1.0f)
             {
