@@ -98,7 +98,7 @@ var external = sp.GetRequiredService<IExternal>();
 // threads (the window made on one, the loop run on another), and the first frame dies there in the driver (an access violation in
 // vkCmdWriteTimestamp). This await is still before the window, so with a kept setting all three are made and run on the one
 // thread the continuation lands on, which may be a pool thread: what is guaranteed is one thread, not the main thread (SDL on
-// macOS wants the main thread for the window; tianwen-edit is not shipped there). WorkbenchProgramTests keeps the order.
+// macOS wants the main thread for the window; tianwen-edit is not shipped there). WorkbenchProjectFolderOfTests.TheWorkbenchAwaitsNothingBetweenItsWindowAndItsEventLoop keeps the order.
 var keptLogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
 
 // Who the app is to the OS, before its first window.

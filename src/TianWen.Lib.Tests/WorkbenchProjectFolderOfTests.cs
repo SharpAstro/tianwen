@@ -62,7 +62,7 @@ public class WorkbenchProjectFolderOfTests
         create.ShouldBeGreaterThan(-1);
         run.ShouldBeGreaterThan(create);
         var between = text[create..run];
-        System.Text.RegularExpressions.Regex.IsMatch(between, @"^\s*(?:var\s+\w+\s*=\s*)?await\b", System.Text.RegularExpressions.RegexOptions.Multiline)
+        System.Text.RegularExpressions.Regex.IsMatch(between, @"^(?!\s*//)(?!.*\basync\b).*\bawait\b", System.Text.RegularExpressions.RegexOptions.Multiline)
             .ShouldBeFalse("an await that completes on another thread splits the window, the context and the loop across threads");
     }
 }

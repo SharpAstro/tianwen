@@ -789,19 +789,24 @@ public sealed class WorkbenchE2ETests : IDisposable
             && !list.Any(each => WorkbenchRecentProjects.Normalise(each.Folder) == WorkbenchRecentProjects.Normalise(missing)), ct);
     }
 
-    // The recent list is written off the render thread after the answer: pump frames until the file satisfies the predicate.
+    // The recent list is written off the render thread after the answer: poll the file on a timer, ending at the test token or the attempt cap.
     private static async Task<ImmutableArray<RecentProject>> RecentsUntilAsync(WorkbenchE2E e2e, Func<ImmutableArray<RecentProject>, bool> done, CancellationToken ct)
     {
-        while (true)
+        const int attempts = 200;
+        var list = ImmutableArray<RecentProject>.Empty;
+        for (var i = 0; i < attempts; i++)
         {
-            var list = await WorkbenchRecentProjects.LoadAsync(e2e.External, ct);
+            ct.ThrowIfCancellationRequested();
+            list = await WorkbenchRecentProjects.LoadAsync(e2e.External, ct);
             if (done(list))
             {
                 return list;
             }
 
-            await e2e.PumpUntilAsync(() => true, "the recent list", ct);
+            await Task.Delay(10, ct);
         }
+
+        throw new Xunit.Sdk.XunitException($"the recent list never satisfied the wait after {attempts} reads; it holds: {string.Join(", ", list.Select(each => each.Folder))}");
     }
 
     [Theory(Timeout = 120_000)]
