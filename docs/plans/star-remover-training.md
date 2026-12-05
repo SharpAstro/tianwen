@@ -14008,8 +14008,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     cells) and the dodgy Rosette taken out. On the master it was aimed at, the seeds split and the means agree to 0.2
     points: the new sessions did not move the planted row past a seed's spread, as the registration's "what speaks
     against" said none of the data changes so far had. On the other Lagoon masters it moves both ways: better on the
-    real mono camera's (20.0 against 21.6, both seeds), worse on the one-shot-colour camera's of 2023 (15.1 against
-    11.25 in colour, both seeds). Every guard holds; the arm is "neither" again. R7 stays the model that ships.
+    real mono camera's (20.0 against 21.6, both seeds), worse on the one-shot-colour camera's of 2023 as its channels'
+    mean (10.7 against 8.5, both seeds) and level on it in colour (15.1 against 11.25 on the means, but seed 1's 12.1
+    sits inside R7's pair). Every guard holds; the arm is "neither" again. R7 stays the model that ships.
   - **The data chain, as it ran** (`C:/temp/e2/r8`, scratch): the bake wrote the nine whole nights and, for the five
     nights with a meridian flip (eta Carinae and the Rim Nebula of 2026-05-11, the Eagle with the Omega Nebula and the
     Rim Nebula of 2026-05-14, RCW 161), each night's two halves, nineteen sessions in all. The registration adds the
@@ -14017,8 +14018,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     session without one); R7's list carries halves of older nights, so the nine enter as whole nights only. The
     export by synth32's binary: 1,440 degraded tiles and 360 clean, parity against the bake 0. The cache, checked on
     every cell rather than a sample: the 5,280 cells R8 shares with R7 are identical in tiles and noise planes, R7's
-    only other 40 are the Rosette's, R8's own 360 the nine's; the validation sessions unchanged. 5,640 cells, 133
-    training sessions, the teacher's share 16.5 % of the draw.
+    only other 40 are the Rosette's, R8's own 360 the nine's; the validation sessions unchanged. 5,640 cells in all:
+    5,320 training cells of 133 sessions and R6's 320 validation cells; the teacher's share 16.5 % of the draw.
   - **Read first, before any plate: the take without colour** (`heldout_cues.py`, R7's frozen copy, the 240 held-out
     cells of `r2-synth32`; the G row's first column): seed 0 2.27 at its last step and 2.64 at its best, seed 1 1.59
     and 1.34 (R7 1.59 and 1.22 at the last steps). Predicted under 15 on both seeds: held.
@@ -14095,15 +14096,17 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       | master | planted stars left, R8 seed 0 / 1 (mean) | R7 (mean) | by the one test |
       |---|---|---|---|
       | a mono camera's, 2022-06-28 | 20.4 / 19.6 (**20.0**) | 21.2 / 22.0 (21.6) | better |
-      | a one-shot-colour camera's, 2023-08-03, in colour | 18.1 / 12.1 (15.1) | 13.2 / 9.3 (11.25) | worse |
+      | a one-shot-colour camera's, 2023-08-03, in colour | 18.1 / 12.1 (15.1) | 13.2 / 9.3 (11.25) | level |
       | the same, as its channels' mean | 10.4 / 11.0 (10.7) | 7.1 / 9.9 (8.5) | worse |
       | a dual-band filter's, 2023-08-09, in colour | 48.6 / 44.3 (46.45) | 44.3 / 43.8 (44.05) | level |
       | the same, as its channels' mean | 61.0 / 54.3 (57.65) | 61.0 / 51.4 (56.2) | level |
 
     - **The held-out masters of 2026-12-01,** the light taken from a 400 px box (R7's driver with R8's seeds): NGC
       253 0.266 and 0.261 (0.260 and 0.269; the judge 0.228); NGC 1365 0.431 and 0.430 (0.429 and 0.415; the judge
-      0.297), the nucleus still taken; NGC 1399 0.697 and 0.688 (0.691 and 0.678); the Helix 0.253 and 0.249 (0.249
-      and 0.251); 30 Doradus 0.371 and 0.350 (0.356 and 0.349).
+      0.297); NGC 1399 0.697 and 0.688 (0.691 and 0.678); the Helix 0.253 and 0.249 (0.249 and 0.251); 30 Doradus
+      0.371 and 0.350 (0.356 and 0.349). NGC 1365 looked at 1:1: both R8 seeds take the nucleus and the bar, as R6's
+      and R7's, where the judge keeps them; through the chain core protection again finds "no extended source bright
+      enough to protect" and the dig fill covers 9.3 and 9.4 % of the frame. That is the prediction's "still taken".
     - **The bright stars of the training nights' fields** (`bright_star_sheet.py`'s rings, the two brightest spots of
       eta Carinae's and of the Lobster and Paw's fields): on eta Carinae itself R8 leaves more at the core, red
       84.7 and 108.3 sigma in the first 8 px against R7's 74.9 and 76.0 and the judge's 56.7 (of the master's 496),
