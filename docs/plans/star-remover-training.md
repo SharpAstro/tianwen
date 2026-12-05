@@ -14236,9 +14236,59 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     are scratch (`C:/temp/e2/r9a`: `run.ps1`, `check.ps1`, `r9a_stars.py` and its `stars.txt`, `r9a_where.py` and its
     `where.txt`; the frozen trainer `C:/temp/e2/r9a-run`). The trainer's option lands with this entry: `--ground-weight`,
     `--ground-level` (0.3) and `--ground-sigma` (3), in the training and the held-out objective alike, off by default
-    (`test_n2n_ground_weight.py`). The map weighs noise peaks too: noise alone marks 0.75 to 0.99 % of a 256 px tile
-    at the default floor (10 to 11 % at a floor of 2), so on bright ground with no star, the noise peaks carry about
-    8 % of the weight at weight 10.
+    (`test_n2n_ground_weight.py`). The map weighs noise peaks too: noise alone marks about 0.85 % of a 256 px tile at
+    the default floor (0.63 to 1.12 % over 40 tiles of pure noise; about 10.6 % at a floor of 2, 9.5 to 11.4), so on
+    bright ground with no star, the noise peaks carry about 8 % of the weight at weight 10.
+- **R9b's read, 2026-12-06: KILLED by both guards (#2656, pre-registered 2026-12-06 before any step trained, under the
+  same go).** R9a-w's run with one change: the star floor raised from 3 to 5 (`--ground-sigma 5`). At 5, noise alone
+  marks 0.000 % of a 256 px tile on the four tiles of pure noise `r9b_floor.py` drew (seeds 0 to 3), and at most
+  0.009 % over 40 (`noise_marks_40.py`, the same measure on seeds 0 to 39). At 3 it marks 0.85 to 0.91 % on the four
+  and 0.63 to 1.12 % on the 40. On OLD and VALO, the two sets `r9b_floor.py` read, every drawn star of 20 local sigma
+  or more on ground of 0.3 and over is still marked at 5. The control is R9a-c, since the floor enters only the
+  weight map. R9b takes the bright ground's stars as R9a-w did and the nebula's light as R9a-w did, so the noise peaks
+  were not the cause. Both parts of guard 3 failed, and guard 4 too.
+
+  | prediction | registered | read | |
+  |---|---|---|---|
+  | 1. OLD, ground 0.3 to 0.45, 20 to 40 sigma: R9b against R9a-c | at least 4 fewer | 22.0 against 28.9 (6.9 fewer; 246 stars) | held |
+  | 2. OLD, ground 0.45 and over, 20 to 80 sigma | at least 10 fewer | 36.6 against 63.4 (26.8 fewer; 41 stars) | held |
+  | 3. Guard: per-cell error on OLD and VALO at most 5 % above R9a-c | OLD at most 0.394, VALO at most 0.395 | OLD 0.390 (+3.9 %); VALO 0.416 (+10.6 %) | **failed** |
+  | 3. Guard: dark ground, every bin of 50 stars or more on the four sets, within 3 points of R9a-c | within 3 | OLD 5 to 10 sigma 81.5 against 77.8 (+3.7; 81 stars, 3 of them); every other such bin within 1.2 points | **failed** |
+  | 4. Guard: off the stars, mean of output less truth on ground 0.3 to 0.45 | VALO not below -0.245, OLD not below -0.102 | VALO -0.364 (R9a-c -0.152, R9a-w -0.338); OLD -0.146 (R9a-c -0.058, R9a-w -0.146) | **failed** |
+  | 5. Cause, not a guard: VALO's figure in 4 at or above -0.202 points to the noise peaks, at or below -0.30 to weighing the stars | | -0.364 | weighing the stars |
+
+  - **In plain words.** R9a's weight map also weighed random noise bumps on bright nebula, which could teach the net to
+    push bright bumps down. R9b removes that flaw and changes nothing else, and it reads as R9a did, star for star and
+    in the nebula. On the brightest ground it leaves 36.6 % of the stars, as R9a-w did. It takes the nebula's light off
+    the stars as R9a-w did: VALO's 0.3 to 0.45 ground -0.364 against -0.338, above 0.45 -1.69 against -1.71, OLD's
+    0.3 to 0.45 ground -0.146 against -0.146. So the noise bumps were not why R9a took the nebula; weighing the stars
+    themselves is. One weight cannot tell which part of that is at work, the stars' likeness to the nebula's knots or
+    a dose of ten.
+  - **Where the error rises** (not registered; `r9b_where.py`, R9a's split with its floor-3 regions kept). VALO's error
+    is 0.040 above R9a-c's:
+    - 0.028 on drawn-star pixels on dark ground, 8.7 % more there (R9a-w 6 %);
+    - 0.012 on ground of 0.45 and over, 0.008 of it off the stars;
+    - 0.002 off the stars on 0.3 to 0.45;
+    - on that ground's star pixels the error falls by 0.002.
+
+    So most of the cost is on the dark sky's stars, which the weight does not touch: weighing the bright ground's stars
+    costs the net's fit elsewhere. On the L-Quad cells (VALLQ, not a guard) R9b's error is 1.258, between R9a-c's
+    1.168 and R9a-w's 1.418. One seed each cannot say whether that difference is the floor's.
+  - **A lesson for the next registration, again:** R9a's lesson set a floor of 50 stars on a bin, and the bin that
+    failed R9a's guard (OLD's dark ground, 5 to 10 sigma) holds 81, so it failed R9b's too, by the same three stars.
+    One star there is 1.2 points. Size the floor so that the bound is worth ten stars or more (about 330 stars for 3
+    points), or bound the count of stars that change instead of the points.
+  - **What follows.** The registration's KILL: no planted-star scoring and nothing adopted. R7's seed 0 stays the
+    model that ships. Of R9a's three suggested arms, the higher star floor has now run. Two are left, neither
+    registered, both the owner's call:
+    - a smaller weight, which reads the dose;
+    - the weight together with an equal charge for the truth's light taken off the stars on bright ground.
+
+    The dark-sky stars' cost argues for the smaller weight first: a charge on bright ground adds weight there and does
+    not touch that cost. Scripts are scratch, in `C:/temp/e2/r9b`: `run.ps1`, `r9b_stars.py` and its `stars.txt`,
+    `r9b_where.py` and its `where.txt`, and `r9b-score.ps1`, not run. The floor's checks are in `C:/temp/e2/r9a`:
+    `r9b_floor.py` and its `r9b_floor.txt`, `noise_marks_40.py` and its `noise_marks_40.txt`. The trainer is R9a's
+    frozen copy, `C:/temp/e2/r9a-run`.
 
 #### R4n closed (2026-11-30)
 

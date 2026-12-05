@@ -59,7 +59,8 @@ class GroundWeightTests(unittest.TestCase):
 
     def test_noise_alone_marks_what_the_floor_implies(self):
         # Measured on eight seeds: 0.75 to 0.99 % at a floor of 3 (one-sided 3 sigma of the low-pass, 0.135 %, grown by a
-        # pixel), 10 to 11 % at 2. A wrong 0.282 or the plane read per channel moves the first out of its band.
+        # pixel), 10 to 11 % at 2. On seeds 0 to 39 of the same tile: 0.63 to 1.12 % at 3 (mean 0.85), 9.5 to 11.4 % at
+        # 2, still inside the band. A wrong 0.282 or the plane read per channel moves the first out of its band.
         self.assertGreater(marked(3.0), 0.005)
         self.assertLess(marked(3.0), 0.013)
 
