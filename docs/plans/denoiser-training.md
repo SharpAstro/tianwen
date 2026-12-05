@@ -756,9 +756,29 @@ left, came out at 1.007, on a plate whose brightest pixel is 0.585 (7 channel-pi
 the plate's peak; on the PixInsight-order plate of the same master 1 and 3; NoiseX on the same plate raises none).
 Everywhere else `image denoise` and the pipeline agree to about 1e-8: the verb divides the set by its brightest value
 first, which only moves where the ceiling lands (0.592 there). The likely mechanism is H0's bright-end note with the
-other sign, a stretched-domain overshoot near 1 that the inverse MTF turns into a jump to the ceiling; unconfirmed.
-Confirming it and choosing the fix (clamp, hand the bright pixels through untouched, or train it out):
+other sign, a stretched-domain overshoot near 1 that the inverse MTF turns into a jump to the ceiling.
 [#1708](https://github.com/SharpAstro/tianwen/issues/1708).
+
+**Confirmed 2026-12-05, and bounded.** `N2nBrightPixelProbe` (opt-in, `TIANWEN_N2N_BRIGHT_FITS`) runs the shipped model on
+a starless plate as the pipeline hands it over, lists the pixels it raises furthest with their value in the stretched
+domain, the net's raw output there and the inverse stretch's slope, and counts every pixel's move in units of its own
+noise (the runner's calibration at the pixel's input level). On four starless plates (StarXTerminator, no denoise):
+
+- **The held-out eta Car master of 2026-02-20 reproduces it:** 13 channel-pixels raised by more than 0.1 and the output
+  peaking at 1.0 on a plate whose peak is 0.347. The worst went from 0.132 to 1.0, 9,812 times its own noise: it sat at
+  0.998 stretched, the net answered 0.9998 to 1.0017, and the inverse stretch, steep there (slope 57 to 162), sends
+  anything at 1 to the ceiling. V1045 Ori raised 96 by more than 0.1; the Tarantula's plate rebuilt the same way (no
+  SPCC, peak 0.41) none by 0.1, but its furthest moves are the issue's pixels, (1460, 1504) and the green group near
+  (1575, 820), at 0.975 to 0.995 stretched, 145 to 544 times their noise.
+- **Where large moves sit:** 99.9 percent of moves are under 6 times a pixel's noise. Above 32 times, no pixel under 0.5
+  stretched moved on eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range,
+  plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000.
+
+**The fix, `N2nLinearRunner.MaxMoveInSigmas`:** the output is held within 32 times each pixel's own noise, either way, in
+linear units, before the blend. A denoiser that removes noise moves a pixel by about that noise, so the bound leaves the
+sky alone and catches only the steep top of the stretch (and the corner). With it the eta Car plate's output peaks at
+0.345 and V1045 Ori's at 1.392 against its input's 1.429, none raised by 0.1; the runner logs how many pixels it held.
+Training the overshoot out stays open as #2652, since the bound treats the symptom at the one place it can do harm.
 
 ## 9. Run log
 
@@ -3275,3 +3295,68 @@ one night and one field for four sessions, half masters of 6 or 7 subs after the
 night's elongated stretch, 14:02 to 15:30 UT), and 3.5 arcsec/px sampling, which leaves it no use to the deconvolver.
 The quality gate's hot-pixel pass also flags about 0.6 % of the sensor at sigma 8, over its budget, which the noise check
 should read before any score is believed.
+
+### E17: the shipped model averaged over views of each tile (2026-12-05)
+
+Tracked by [#2647](https://github.com/SharpAstro/tianwen/issues/2647), where it was pre-registered before any score
+existed, with an amendment posted before scoring. The star remover averages each tile over its views at inference
+(#2633), and the denoiser ran once. E17 scored the SHIPPED weights at 1, 2, 4 and 8 views on E16b's eval, through
+onnxruntime on the CPU in the scorers (`n2n_smoke.denoise_onnx`; a model is named `path#vN`). It took the views in the
+star remover's order: 2 is the tile and its mirror, 4 the quarter turns. No training. `training/denoise/run-e17.ps1`
+ran it and `e17_read.py` reads it (`C:\temp\e2\e17-read.txt`).
+
+**Rebuilding the eval.** E16b's eval caches were deleted on 2026-10-11, so they were rebuilt from the same bakes with
+`run-e16b.ps1`'s prepare lines. Three things in the stores had moved since:
+- **The re-key.** The full store was re-keyed on 2026-10-02: two of the three added fields' session ids gained their
+  filter (`e17_rekey_lists.py` maps E16b's lists onto them). Their re-solved plates also missed the Gaia cache, so the
+  September solves were linked under the new names.
+- **The crowded check.** It could not be rebuilt: the re-key dropped the Sgr Star Cloud's half pairs, and their tiles
+  are gone. Prediction 4 was replaced, before scoring, by the star column at matched removal.
+- **Stale rows.** The store still holds 2,700 manifest rows of an older Orion H-alpha bake whose tiles were replaced.
+  The prepare now skips such a session and says so, instead of stopping on it.
+
+**D1.** The one-view row reproduced `convmapb_s2`'s published rows to the printed digit on 12 of the 14 fields, 1,384
+numbers across both conditions. The two re-keyed fields (eta Car ASI533MC 2025-01-31, Lagoon ASI585MC 2025-05-25)
+differ by up to a point of R: their tiles in the store are not the cells E16b scored. As registered, the read stops for
+those two; the verdicts below are the twelve's, and the fourteen are printed beside them in the read for the record
+(same direction everywhere).
+
+`orc`, full strength, means over the twelve fields (bins readable on 12, 12, 5 and 3 fields):
+
+| error left, 0-1 / 1-2 / 2-4 px | 1 view | 2 views | 4 views | 8 views |
+|---|---|---|---|---|
+| level under 0.30 | 0.357 / 0.497 / 0.706 | 0.352 / 0.492 / 0.694 | 0.347 / 0.482 / 0.677 | 0.347 / 0.482 / 0.677 |
+| 0.30-0.45 | 0.677 / 0.841 / 0.999 | 0.672 / 0.835 / 0.993 | 0.663 / 0.824 / 0.967 | 0.663 / 0.821 / 0.967 |
+| 0.45-0.60 | 0.776 / 0.904 / 1.062 | 0.766 / 0.882 / 1.038 | 0.758 / 0.864 / 1.000 | 0.758 / 0.864 / 1.000 |
+| 0.60 and up | 0.857 / 0.953 / 1.080 | 0.850 / 0.943 / 1.063 | 0.847 / 0.930 / 1.007 | 0.847 / 0.927 / 1.007 |
+
+Detail kept is the same to the third decimal at every view count, level and band (1-2 px: 0.963, 0.994, 0.990, 1.000).
+The Gaia stars' amplitude spent at 10 percent removed is 4.36, 4.38, 4.37 and 4.37. R is 23.62, 23.76, 23.93 and 23.93.
+`est` reads the same way, at the same sizes.
+
+**Against the registration (2 views against 1):**
+- (1), the 0-1 px error left falling by at least 0.01 at every level: **misses**, at 0.005 to 0.010.
+- (2) **holds**: the 1-2 px band falls 0.006 to 0.022.
+- (3) **holds**: detail kept is unchanged.
+- (4), amended: **holds**, star spend +0.02.
+- (5), R up a point: **misses**, at +0.13.
+- (6) is mixed: 8 views gain no more than 4.
+
+By the registered rule, two views are not adopted.
+
+**What the registration did not ask, and what was adopted.** Four views, the quarter turns, do much more than the
+mirror. Against one view they take 0.010 to 0.018 off the 0-1 px error left at every level, 0.015 to 0.040 off the 1-2
+px band, and 0.03 to 0.07 off the 2-4 px band, which lands on bright nebula at the input's own level (1.000 and 1.007
+against 1.062 and 1.080). Detail and stars are unchanged, and 8 views add nothing to 4. The quarter turns are what
+the mirror lacks: a turn swaps rows and columns, which the mirror leaves in place.
+
+The owner chose to apply it ("apply fixes as identified, both with star extraction and denoise", 2026-12-05). This is
+the owner's call on an unregistered reading, not E17's rule. `N2nDenoiser.DefaultViews` is 4, and `N2nLinearRunner`
+averages each chunk over its views, the plane made once from the chunk and turned with it, as the star remover does;
+one view is the old path to the bit. It costs about four times the denoise's inference (a 3,000 px plate: about 18 s
+against 5 s on the 1070, measured while it also trained). The denoiser's name carries the views and #1708's bound, so a
+stored step from before is not reused.
+
+`TheViewsAverageCommutesWithItsOwnSymmetry` pins the C# runner. Two views commute with mirroring the frame and four
+with turning it, to 6e-4 on DirectML against one view's 2e-2 to 3e-2. The plane itself is mirror-symmetric to 1.5e-7,
+so the rest is the GPU graph's own rounding of a turned tile; the CPU run the scorers made is exact.

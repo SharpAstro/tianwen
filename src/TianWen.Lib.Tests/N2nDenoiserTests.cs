@@ -279,6 +279,87 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The name says what served the denoise step, and the enhance writes it into the <c>ENHDENOI</c> header card, which
+    /// cuts at <see cref="TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText"/> characters: the whole name has to
+    /// fit, views and bound included, at the default and at the widest settings. Asks nothing of the model files.
+    /// </summary>
+    [Theory]
+    [InlineData(N2nDenoiser.DefaultViews, N2nLinearRunner.MaxMoveInSigmas)]
+    [InlineData(8, 0.25)]
+    [InlineData(1, 128.0)]
+    public void TheNameFitsTheHeaderCardWhole(int views, double maxMoveInSigmas)
+    {
+        using var denoiser = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: maxMoveInSigmas, views: views);
+        output.WriteLine($"{denoiser.Name} ({denoiser.Name.Length} characters)");
+        denoiser.Name.Length.ShouldBeLessThanOrEqualTo(TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText);
+        denoiser.Name.ShouldContain(N2nDenoiser.ModelFileName);
+        denoiser.Name.ShouldContain($"{views} view");
+    }
+
+    /// <summary>
+    /// E17's views (#2647): averaging the net over a set of flips and quarter turns that is closed under a symmetry makes
+    /// the runner commute with that symmetry, which one view does not. The tile and its mirror commute with mirroring the
+    /// frame; the four quarter turns with turning it. A 224 px plate plus the 16 px border is exactly one 256 px chunk, so
+    /// the tiling breaks no symmetry, and the stretch, the plane (mirror gap 1.5e-7, measured), the noise blocks (7 of 32 px
+    /// a side) and the level restore are symmetric too. What is left is the graph's own arithmetic, which on DirectML
+    /// does not round a turned tile as it rounds the tile (the onnxruntime CPU run E17 scored is exact to the bit):
+    /// measured 6e-4 with the views against 2e-2 to 3e-2 with one, so the bound is a twentieth of one view's gap.
+    /// </summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(4, true)]
+    public async Task TheViewsAverageCommutesWithItsOwnSymmetry(int views, bool turn)
+    {
+        if (!HasModel(out var skip)) { Assert.Skip(skip); return; }
+
+        const int size = 224;
+        var plate = BuildPlate(size, channels: 3, background: 0.26f, noiseAmplitude: 0.04f, starCount: 8, seed: 20261205u);
+        var ct = TestContext.Current.CancellationToken;
+        using var averaged = new N2nDenoiser(CreateResolver(), views: views);
+        using var single = new N2nDenoiser(CreateResolver(), views: 1);
+
+        var viewsGap = MaxDifference(Moved(await averaged.EnhanceAsync(plate, 1.0f, ct), turn), await averaged.EnhanceAsync(Moved(plate, turn), 1.0f, ct));
+        var singleGap = MaxDifference(Moved(await single.EnhanceAsync(plate, 1.0f, ct), turn), await single.EnhanceAsync(Moved(plate, turn), 1.0f, ct));
+        output.WriteLine($"{views} views, {(turn ? "a quarter turn" : "the mirror")}: largest gap {viewsGap:E2}; one view: {singleGap:E2}");
+
+        singleGap.ShouldBeGreaterThan(1e-3f, "one view is not symmetric, so the test can tell");
+        viewsGap.ShouldBeLessThan(singleGap / 20f);
+    }
+
+    /// <summary>The frame mirrored left to right, or turned a quarter (out[y, x] = in[x, n - 1 - y]), every channel.</summary>
+    private static Image Moved(Image image, bool turn)
+    {
+        var (channels, width, height) = image.Shape;
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            var src = image.GetChannelSpan(c);
+            var plane = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    plane[y, x] = turn ? src[x * width + (width - 1 - y)] : src[y * width + (width - 1 - x)];
+                }
+            }
+            planes[c] = plane;
+        }
+        return new Image(planes, BitDepth.Float32, image.MaxValue, image.MinValue, 0f, image.ImageMeta);
+    }
+
+    private static float MaxDifference(Image a, Image b)
+    {
+        var worst = 0f;
+        for (var c = 0; c < a.ChannelCount; c++)
+        {
+            var x = a.GetChannelSpan(c);
+            var y = b.GetChannelSpan(c);
+            for (var i = 0; i < x.Length; i++) worst = Math.Max(worst, Math.Abs(x[i] - y[i]));
+        }
+        return worst;
+    }
+
+    /// <summary>
     /// The whole C# path against torch's answer for the same plate. The fixture's 160 px size is
     /// load-bearing: it borders to 192, which <c>ChunkedInference.Split</c> yields as exactly ONE
     /// chunk (its step is 192 and its loop runs while <c>i &lt; height</c>), so a discrepancy is
@@ -301,7 +382,8 @@ public class N2nDenoiserTests(ITestOutputHelper output)
         var plate = BuildPlateFrom(fixture);
 
         using var factory = LoggerFactory.Create(b => b.AddProvider(new XUnitLoggerProvider(output, appendScope: false)));
-        using var enhancer = new N2nDenoiser(CreateResolver(), factory.CreateLogger<N2nDenoiser>());
+        // One view: torch's fixture is the graph run once per tile, and the views' average (E17) is pinned apart.
+        using var enhancer = new N2nDenoiser(CreateResolver(), factory.CreateLogger<N2nDenoiser>(), views: 1);
         var result = await enhancer.EnhanceAsync(plate, 1.0f, TestContext.Current.CancellationToken);
 
         var (channels, w, h) = result.Shape;
@@ -406,6 +488,68 @@ public class N2nDenoiserTests(ITestOutputHelper output)
 
         direct.Release();
         inBand.Release();
+    }
+
+    /// <summary>
+    /// #1708: the run's wiring of the noise bound. After the whole pipeline, at full and half strength, every finite
+    /// covered pixel lies within <c>strength</c> times a cap of its own noise of its input (its channel's calibration at
+    /// the pixel's input level). The cap is a fraction of a sigma, which the net's ordinary moves exceed, so the bound
+    /// binds on this plate (the shipped 32 does not: it held 0 channel-pixels here). A dropped call fails the held
+    /// check; a bound moved after the blend leaves up to the cap rather than strength times it at 0.5; a wrong
+    /// channel's calibration breaks the per-pixel limit where the channels' sigmas differ.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0f)]
+    [InlineData(0.5f)]
+    public async Task TheOutputIsWithinTheNoiseBoundOfTheInput(float strength)
+    {
+        if (!HasModel(out var skip)) { Assert.Skip(skip); return; }
+
+        const double cap = 0.25;
+        var plate = BuildPlateFrom(LoadFixture());
+        using var uncapped = new N2nDenoiser(CreateResolver());
+        using var enhancer = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: cap);
+        var ct = TestContext.Current.CancellationToken;
+        var free = await uncapped.EnhanceAsync(plate, strength, ct);
+        var result = await enhancer.EnhanceAsync(plate, strength, ct);
+        var differing = 0;
+        var atBound = 0;
+
+        var absent = plate.AbsentPixels();
+        var (_, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(plate, absent);
+        var (_, calibrations) = N2nLinearRunner.FrameNoise(plate, applied, origMin, balances, absent);
+        var width = plate.Width;
+        for (var c = 0; c < plate.ChannelCount; c++)
+        {
+            var src = plate.GetChannelSpan(c);
+            var dst = result.GetChannelSpan(c);
+            var unbound = free.GetChannelSpan(c);
+            for (var i = 0; i < src.Length; i++)
+            {
+                if (!float.IsFinite(src[i]) || !float.IsFinite(dst[i]) || (absent is { } ring && ring[i / width, i % width]))
+                {
+                    continue;
+                }
+                var limit = strength * cap * calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
+                var move = Math.Abs((double)dst[i] - src[i]);
+                move.ShouldBeLessThanOrEqualTo(limit * (1 + 1e-5) + 1e-6,
+                    $"channel {c} pixel {i}: {src[i]} became {dst[i]}");
+                if (dst[i] != unbound[i])
+                {
+                    differing++;
+                }
+                if (limit > 0 && move >= limit * (1 - 1e-3))
+                {
+                    atBound++;
+                }
+            }
+        }
+        differing.ShouldBeGreaterThan(0, "the cap held nothing back, so the bound is not wired in");
+        atBound.ShouldBeGreaterThan(0, "no pixel sits at strength * cap * sigma, so the bound is not applied to the net's move");
+
+        free.Release();
+        result.Release();
+        plate.Release();
     }
 
     /// <summary>

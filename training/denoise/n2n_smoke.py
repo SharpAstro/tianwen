@@ -468,6 +468,58 @@ def apply_views(t, views):
                                           for i in range(len(t))]))
 
 
+INFERENCE_VIEWS = {1: [(False, 0)], 2: [(False, 0), (True, 0)], 4: [(False, t) for t in range(4)],
+                   8: [(f, t) for f in (False, True) for t in range(4)]}
+"""The views a model is averaged over at inference, keyed by their count, in r2_infer.py's order (each a mirror left to
+right, then that many quarter turns): 1 the tile as it is, 2 adds its mirror, 4 the quarter turns, 8 all of them. The C#
+runners use the same four sets (StarRemoverRunner.Views)."""
+
+
+def model_views(spec):
+    """A scorer's model path with its views, `path#vN` (N 1, 2, 4 or 8); a path with no suffix is run once."""
+    import re
+    m = re.fullmatch(r"(.+)#v([1248])", spec)
+    return (m.group(1), int(m.group(2))) if m else (spec, 1)
+
+
+def is_cond_map(cache, name):
+    """Whether a model takes the stored per-pixel plane: a checkpoint says so in its own flag; an ONNX graph does when it is
+    the `mapped` export (inputs image and plane), the only ONNX shape the scorers run."""
+    path = name if os.path.isabs(name) else os.path.join(cache, name)
+    if path.lower().endswith(".onnx"):
+        return [i.name for i in _onnx_session(path).get_inputs()] == ["image", "plane"]
+    import torch
+    return bool(torch.load(path, map_location="cpu").get("cond_map", False))
+
+
+_ONNX_SESSIONS = {}
+
+
+def _onnx_session(path):
+    import onnxruntime as ort
+    if path not in _ONNX_SESSIONS:
+        _ONNX_SESSIONS[path] = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    return _ONNX_SESSIONS[path]
+
+
+def _view(a, flip, turns):
+    """One view of a numpy or torch array over its last two axes: mirrored left to right, then turned."""
+    import torch
+    if torch.is_tensor(a):
+        return torch.rot90(a.flip(-1) if flip else a, turns, dims=(-2, -1))
+    return np.rot90(np.flip(a, -1) if flip else a, turns, axes=(-2, -1))
+
+
+def _unview(a, flip, turns):
+    """The view undone: turned back, then mirrored back."""
+    import torch
+    if torch.is_tensor(a):
+        a = torch.rot90(a, -turns, dims=(-2, -1))
+        return a.flip(-1) if flip else a
+    a = np.rot90(a, -turns, axes=(-2, -1))
+    return np.flip(a, -1) if flip else a
+
+
 def with_plane(x, plane, strength=1.0):
     """Append a STORED per-pixel conditioning plane [B, H, W] to an image batch: --cond-map, in place of
     with_sigma's broadcast scalar. `strength` keeps the scalar's meaning (overstating the noise is the dial)."""
@@ -739,18 +791,32 @@ def drop_foreign_channel_sessions(root, cells, keep=frozenset()):
     for key in cells:
         by_session[key[0]].append(key)
     dropped = {}
+    stale = {}
     for session, keys in by_session.items():
         if session in keep:
             continue
         rel = cells[keys[0]]["master"]
-        size = os.path.getsize(os.path.join(root, rel.replace("/", os.sep)))
+        path = os.path.join(root, rel.replace("/", os.sep))
+        if not os.path.exists(path):
+            # A manifest row whose tile is gone: a session re-baked under another key leaves its old rows behind
+            # (2026-09-29-full holds 2,700 rows of an Orion H-alpha bake whose tiles were replaced). Such a session has
+            # nothing on disk to read, so it is no more in the store than one never baked; a list that names it then
+            # fails in the pick, loudly, as for any session the root does not hold.
+            stale[session] = len(keys)
+            continue
+        size = os.path.getsize(path)
         if size != BYTES:
             dropped[session] = (len(keys), size)
+    if stale:
+        print(f"skipping {len(stale)} session(s) whose manifest rows name tiles not on disk (stale rows):")
+        for session, n_cells in sorted(stale.items()):
+            print(f"  {n_cells:4d} cells  {session}")
     if dropped:
         print(f"skipping {len(dropped)} session(s) whose tiles are not {CH}-channel:")
         for session, (n_cells, size) in sorted(dropped.items()):
             print(f"  {size // (TILE * TILE * 2)}ch  {n_cells:4d} cells  {session}")
-        cells = {k: v for k, v in cells.items() if k[0] not in dropped}
+    if stale or dropped:
+        cells = {k: v for k, v in cells.items() if k[0] not in dropped and k[0] not in stale}
     return cells
 
 
@@ -1519,7 +1585,33 @@ def load_model(cache, name, dev):
     return model, planes
 
 
-def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False):
+def denoise_onnx(path, src, batch=16, strength=1.0, planes=None, views=1):
+    """Run a `mapped` ONNX export (image + plane in, as N2nLinearRunner feeds the shipped graph) over an [N,3,H,W] float32
+    array on the CPU, averaged over `views` (INFERENCE_VIEWS): each view of the tile and its plane is run, turned back,
+    and the views' outputs averaged, as the C# runners do. Scores the shipped file itself, so no checkpoint is needed."""
+    sess = _onnx_session(path)
+    if [i.name for i in sess.get_inputs()] != ["image", "plane"]:
+        raise SystemExit(f"{path} is not a `mapped` export (inputs image, plane); only that shape is scored here")
+    if planes is None:
+        raise SystemExit(f"{path} takes the per-pixel noise plane: pass the input's planes")
+    if src.shape[1] != 3:
+        raise SystemExit(f"{path} is a 3-channel graph and the input has {src.shape[1]}")
+    chosen = INFERENCE_VIEWS[views]
+    out = []
+    for i in range(0, len(src), batch):
+        x = np.asarray(src[i:i + batch], dtype=np.float32)
+        p = np.asarray(planes[i:i + batch], dtype=np.float32) * strength
+        total = None
+        for flip, turns in chosen:
+            y = sess.run(None, {"image": np.ascontiguousarray(_view(x, flip, turns)),
+                                "plane": np.ascontiguousarray(_view(p, flip, turns)[:, None])})[0]
+            y = _unview(y, flip, turns)
+            total = y if total is None else total + y
+        out.append(total / len(chosen))
+    return np.concatenate(out)
+
+
+def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False, views=1):
     """Run a checkpoint over an [N,C,H,W] float32 array, honouring its conditioning flag.
 
     `planes` [N, H, W] is the input's per-pixel noise plane, required by a --cond-map checkpoint and refused by
@@ -1527,8 +1619,17 @@ def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicat
 
     `replicate_mono` (H7's `rgb` baseline): a 3-channel checkpoint run on a 1-channel array gets the mono plane as
     three equal channels and its output averaged back to one, which is how a colour model would serve mono with no
-    new weights. Without it a channel mismatch is refused, never guessed at."""
+    new weights. Without it a channel mismatch is refused, never guessed at.
+
+    `views` (1, 2, 4 or 8, INFERENCE_VIEWS): the model is run on each view of the tile and its plane, each output turned
+    back, and the views averaged. A `.onnx` name runs the shipped graph through onnxruntime (denoise_onnx)."""
+    path = name if os.path.isabs(name) else os.path.join(cache, name)
+    if path.lower().endswith(".onnx"):
+        if replicate_mono:
+            raise SystemExit("replicate_mono is not wired for an ONNX graph")
+        return denoise_onnx(path, src, batch, strength, planes, views)
     import torch
+    chosen = INFERENCE_VIEWS[views]
     model, plane_count = load_model(cache, name, dev)
     net_channels = CH
     # load_model set the module's count to the checkpoint's; the array's own count is the one the caller reads back.
@@ -1550,10 +1651,18 @@ def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicat
             x = torch.from_numpy(src[i:i + batch]).to(dev)
             if replicate:
                 x = x.expand(-1, net_channels, -1, -1).contiguous()
-            if model.cond_map:
-                y = model(with_plane(x, planes[i:i + batch], strength))
-            else:
-                y = model(with_sigma(x, strength, plane_count) if plane_count else x)
+            p = (torch.from_numpy(np.ascontiguousarray(planes[i:i + batch], dtype=np.float32))
+                 if model.cond_map else None)
+            total = None
+            for flip, turns in chosen:
+                xv = _view(x, flip, turns)
+                if model.cond_map:
+                    y = model(with_plane(xv, _view(p, flip, turns), strength))
+                else:
+                    y = model(with_sigma(xv, strength, plane_count) if plane_count else xv)
+                y = _unview(y, flip, turns)
+                total = y if total is None else total + y
+            y = total / len(chosen)
             if replicate:
                 y = y.mean(dim=1, keepdim=True)
             out.append(y.cpu().numpy())
