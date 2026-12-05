@@ -208,10 +208,12 @@ public sealed class N2nDenoiser(
         logger?.LogInformation(
             "N2nDenoiser.EnhanceAsync: {Model} {W}x{H}x{C} strength={Strength} tile={Tile} overlap={Overlap} chunks={Chunks} " +
             "stretch={Stretched} ({StretchMs}ms) prep={Prep}ms infer={Infer}ms stitch={Stitch}ms unstretch+blend={Unstretch}ms " +
-            "throughput={Mpps:F2} Mp/s total={Total}ms level-restore |offset| median={OffsetMedian:E2} max={OffsetMax:E2}",
+            "throughput={Mpps:F2} Mp/s total={Total}ms level-restore |offset| median={OffsetMedian:E2} max={OffsetMax:E2} " +
+            "held to {MaxSigmas}x own noise: {Bound} channel-pixels",
             ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, result.ChunkCount,
             result.StretchApplied, result.StretchMs, result.PrepMs, result.InferMs, result.StitchMs, result.UnstretchMs,
-            throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs);
+            throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs,
+            N2nLinearRunner.MaxMoveInSigmas, result.BoundPixels);
 
         return result.Output;
     }

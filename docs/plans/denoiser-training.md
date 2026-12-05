@@ -756,9 +756,29 @@ left, came out at 1.007, on a plate whose brightest pixel is 0.585 (7 channel-pi
 the plate's peak; on the PixInsight-order plate of the same master 1 and 3; NoiseX on the same plate raises none).
 Everywhere else `image denoise` and the pipeline agree to about 1e-8: the verb divides the set by its brightest value
 first, which only moves where the ceiling lands (0.592 there). The likely mechanism is H0's bright-end note with the
-other sign, a stretched-domain overshoot near 1 that the inverse MTF turns into a jump to the ceiling; unconfirmed.
-Confirming it and choosing the fix (clamp, hand the bright pixels through untouched, or train it out):
+other sign, a stretched-domain overshoot near 1 that the inverse MTF turns into a jump to the ceiling.
 [#1708](https://github.com/SharpAstro/tianwen/issues/1708).
+
+**Confirmed 2026-12-05, and bounded.** `N2nBrightPixelProbe` (opt-in, `TIANWEN_N2N_BRIGHT_FITS`) runs the shipped model on
+a starless plate as the pipeline hands it over, lists the pixels it raises furthest with their value in the stretched
+domain, the net's raw output there and the inverse stretch's slope, and counts every pixel's move in units of its own
+noise (the runner's calibration at the pixel's input level). On four starless plates (StarXTerminator, no denoise):
+
+- **The held-out eta Car master of 2026-02-20 reproduces it:** 13 channel-pixels raised by more than 0.1 and the output
+  peaking at 1.0 on a plate whose peak is 0.347. The worst went from 0.132 to 1.0, 9,812 times its own noise: it sat at
+  0.998 stretched, the net answered 0.9998 to 1.0017, and the inverse stretch, steep there (slope 57 to 162), sends
+  anything at 1 to the ceiling. V1045 Ori raised 96 by more than 0.1; the Tarantula's plate rebuilt the same way (no
+  SPCC, peak 0.41) none by 0.1, but its furthest moves are the issue's pixels, (1460, 1504) and the green group near
+  (1575, 820), at 0.975 to 0.995 stretched, 145 to 544 times their noise.
+- **Where large moves sit:** 99.9 percent of moves are under 6 times a pixel's noise. Above 32 times, no pixel under 0.5
+  stretched moved on eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range,
+  plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000.
+
+**The fix, `N2nLinearRunner.MaxMoveInSigmas`:** the output is held within 32 times each pixel's own noise, either way, in
+linear units, before the blend. A denoiser that removes noise moves a pixel by about that noise, so the bound leaves the
+sky alone and catches only the steep top of the stretch (and the corner). With it the eta Car plate's output peaks at
+0.345 and V1045 Ori's at 1.392 against its input's 1.429, none raised by 0.1; the runner logs how many pixels it held.
+Training the overshoot out stays open, since the bound treats the symptom at the one place it can do harm.
 
 ## 9. Run log
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.ML.OnnxRuntime;
@@ -88,6 +89,56 @@ internal static class N2nLinearRunner
     internal const double MasterPlaneDepth = 1.0;
 
     /// <summary>
+    /// The most the denoiser may move a pixel, in units of the noise that pixel carries (its frame's own calibration at
+    /// the pixel's input level, <see cref="LinearDegradation.NoiseCalibration.SigmaAt"/> at <see cref="MasterPlaneDepth"/>),
+    /// either way (#1708).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>Why a bound at all.</b> The net works in the MTF-stretched domain, and near the top of it the inverse
+    /// stretch is steep: a pixel at 0.998 stretched comes back with its stretched error multiplied by 50 to 160, and an
+    /// output of 1 or more comes back as the ceiling. A core's remains on a starless plate sit exactly there. Measured on
+    /// held-out starless plates (2026-12-05, <c>N2nBrightPixelProbe</c>): on eta Car 2026-02-20 the net lifted 0.998 to
+    /// 1.0005 and a pixel of 0.132 came back as 1.0, 9,812 times its own noise; on V1045 Ori 96 channel-pixels rose by more
+    /// than 0.1.</para>
+    /// <para><b>Why 32.</b> A denoiser that removes noise moves a pixel by about the noise it carries: on those plates and
+    /// the Tarantula's 99.9 percent of moves are under 6 times it. Above 32 times, no pixel under 0.5 stretched moved on
+    /// eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range, plus one frame
+    /// corner on the Horsehead. The bound binds on 1 to 5 pixels in 100,000 there and leaves the sky alone.</para>
+    /// </remarks>
+    internal const double MaxMoveInSigmas = 32.0;
+
+    /// <summary>
+    /// <paramref name="denoised"/> held within <see cref="MaxMoveInSigmas"/> times each pixel's own noise of
+    /// <paramref name="source"/> (<see cref="MaxMoveInSigmas"/>), in place, in the frame's linear units. Returns how many
+    /// pixels it moved. A non-finite source or output is left as it is.
+    /// </summary>
+    internal static int BoundToNoise(ReadOnlySpan<float> source, Span<float> denoised, in LinearDegradation.NoiseCalibration calibration)
+    {
+        var bound = 0;
+        for (var i = 0; i < denoised.Length; i++)
+        {
+            var s = source[i];
+            var d = denoised[i];
+            if (!float.IsFinite(s) || !float.IsFinite(d))
+            {
+                continue;
+            }
+            var limit = (float)(MaxMoveInSigmas * calibration.SigmaAt(s, MasterPlaneDepth));
+            if (d > s + limit)
+            {
+                denoised[i] = s + limit;
+                bound++;
+            }
+            else if (d < s - limit)
+            {
+                denoised[i] = s - limit;
+                bound++;
+            }
+        }
+        return bound;
+    }
+
+    /// <summary>
     /// A frame's per-channel stretch and noise calibration for a plane graph: the stretch this runner applied (the
     /// identity, a midtones balance of 0.5 from zero, where the auto-detect fed the frame as it came) and one
     /// calibration per channel estimated from the linear frame through that stretch, the covered pixels only.
@@ -95,21 +146,30 @@ internal static class N2nLinearRunner
     internal static (StretchedNoise.ChannelStretch[] Stretches, LinearDegradation.NoiseCalibration[] Calibrations) FrameNoise(
         Image input, bool stretchApplied, float[]? origMin, double[]? balances, BitMatrix? absent)
     {
-        var channels = input.ChannelCount;
-        var stretches = new StretchedNoise.ChannelStretch[channels];
-        for (var c = 0; c < channels; c++)
-        {
-            stretches[c] = stretchApplied && origMin is { } min && balances is { } balance
-                ? new StretchedNoise.ChannelStretch(balance[c], min[c])
-                : new StretchedNoise.ChannelStretch(0.5, 0.0);
-        }
-        if (!StretchedNoise.TryEstimateCalibration(input, stretches, absent, out var calibrations))
+        if (!TryFrameNoise(input, stretchApplied, origMin, balances, absent, out var stretches, out var calibrations))
         {
             throw new NotSupportedException(
                 $"N2nLinearRunner: the frame has no {StretchedNoise.EstimateBlockPx} px block free of the canvas ring and NaN, " +
                 "so its noise cannot be estimated and a plane-conditioned model has nothing to be told.");
         }
         return (stretches, calibrations);
+    }
+
+    /// <summary><see cref="FrameNoise"/> for a caller that can run without it: false when the frame has no block to
+    /// estimate its noise from.</summary>
+    internal static bool TryFrameNoise(
+        Image input, bool stretchApplied, float[]? origMin, double[]? balances, BitMatrix? absent,
+        out StretchedNoise.ChannelStretch[] stretches, [NotNullWhen(true)] out LinearDegradation.NoiseCalibration[]? calibrations)
+    {
+        var channels = input.ChannelCount;
+        stretches = new StretchedNoise.ChannelStretch[channels];
+        for (var c = 0; c < channels; c++)
+        {
+            stretches[c] = stretchApplied && origMin is { } min && balances is { } balance
+                ? new StretchedNoise.ChannelStretch(balance[c], min[c])
+                : new StretchedNoise.ChannelStretch(0.5, 0.0);
+        }
+        return StretchedNoise.TryEstimateCalibration(input, stretches, absent, out calibrations);
     }
 
     /// <summary>
@@ -204,12 +264,20 @@ internal static class N2nLinearRunner
         //    pixels only; the canvas ring is found once here and handed back untouched in step 5.
         var absent = input.AbsentPixels();
         var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent);
-        // A plane graph's whole-frame half of the conditioning: the frame's own noise, once (see the class remarks).
+        // The frame's own noise, once: a plane graph's whole-frame half of the conditioning (see the class remarks), and for
+        // every graph what the output is held to (MaxMoveInSigmas). A scalar graph needs no plane, so a frame whose noise
+        // cannot be estimated still runs there, unbounded, as it did before the bound.
         StretchedNoise.ChannelStretch[]? planeStretches = null;
         LinearDegradation.NoiseCalibration[]? planeCalibrations = null;
+        LinearDegradation.NoiseCalibration[]? boundCalibrations;
         if (planeInputName is not null)
         {
             (planeStretches, planeCalibrations) = FrameNoise(input, stretchApplied, origMin, balances, absent);
+            boundCalibrations = planeCalibrations;
+        }
+        else
+        {
+            TryFrameNoise(input, stretchApplied, origMin, balances, absent, out _, out boundCalibrations);
         }
         var stretchMs = phaseSw.ElapsedMilliseconds; phaseSw.Restart();
         ct.ThrowIfCancellationRequested();
@@ -344,25 +412,26 @@ internal static class N2nLinearRunner
             ? inferred.MtfUnstretch(restoreMin, restoreBalances)
             : inferred;
 
-        // 5. Blend back toward the input, in the input's units, in one pass over the plane. The
-        //    blend is applied here rather than per chunk because it is linear, so the two are
-        //    identical and this way it is stated once.
+        // 5. Held to each pixel's own noise (MaxMoveInSigmas, #1708), then blended back toward the input, in the input's
+        //    units, in one pass over the plane. The blend is applied here rather than per chunk because it is linear, so
+        //    the two are identical and this way it is stated once.
         var outChannelData = new float[channels][,];
+        var boundPixels = 0;
         for (var c = 0; c < channels; c++)
         {
             var plane = new float[srcH, srcW];
             var dst = MemoryMarshal.CreateSpan(ref plane[0, 0], srcW * srcH);
-            var denoised = restored.GetChannelSpan(c);
-            if (blend >= 1.0f)
+            var src = input.GetChannelSpan(c);
+            restored.GetChannelSpan(c).CopyTo(dst);
+            if (boundCalibrations is { } calibrations)
             {
-                denoised.CopyTo(dst);
+                boundPixels += BoundToNoise(src, dst, calibrations[c]);
             }
-            else
+            if (blend < 1.0f)
             {
-                var src = input.GetChannelSpan(c);
                 for (var k = 0; k < dst.Length; k++)
                 {
-                    dst[k] = src[k] + blend * (denoised[k] - src[k]);
+                    dst[k] = src[k] + blend * (dst[k] - src[k]);
                 }
             }
             // The canvas ring leaves exactly as it came: stretched from a floor above zero it clamps to
@@ -378,7 +447,7 @@ internal static class N2nLinearRunner
         var output = new Image(outChannelData, BitDepth.Float32, input.MaxValue, input.MinValue, 0f, input.ImageMeta);
         return new N2nRunResult(
             output, chunkCount, tileW, stretchApplied, stretchMs, prepMs, inferMs, stitchMs, unstretchMs,
-            totalSw.ElapsedMilliseconds, levelOffsetMedian, levelOffsetMax);
+            totalSw.ElapsedMilliseconds, levelOffsetMedian, levelOffsetMax, boundPixels);
     }
 
     /// <summary>
@@ -452,6 +521,7 @@ internal static class N2nLinearRunner
 /// (channel, chunk) that <c>RestoreLevel</c> added, in the domain the net saw: a drag that is a
 /// large fraction of the level says the input sat outside the training band, which is how the
 /// verbatim-input defect would have been visible in a log line had this existed then.
+/// <see cref="BoundPixels"/> counts the channel-pixels <see cref="N2nLinearRunner.MaxMoveInSigmas"/> held back (#1708).
 /// </summary>
 internal sealed record N2nRunResult(
     Image Output,
@@ -465,4 +535,5 @@ internal sealed record N2nRunResult(
     long UnstretchMs,
     long TotalMs,
     float LevelOffsetMedianAbs,
-    float LevelOffsetMaxAbs);
+    float LevelOffsetMaxAbs,
+    int BoundPixels);
