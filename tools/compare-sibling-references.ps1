@@ -120,7 +120,12 @@ try {
                 else {
                     $key = 'PackageReference ' + $item['Identity']
                 }
-                $map[$key] = $meta
+                # A duplicated reference must stay visible: a second item with the same key gets a numbered
+                # key of its own, so a head that holds one more (or fewer) copy than base is a difference.
+                $uniqueKey = $key
+                $copy = 1
+                while ($map.ContainsKey($uniqueKey)) { $copy++; $uniqueKey = "$key (copy $copy)" }
+                $map[$uniqueKey] = $meta
             }
         }
         $map

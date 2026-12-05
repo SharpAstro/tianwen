@@ -100,8 +100,8 @@
 
   <!-- WebGL backend: sibling working copy for local iteration, NuGet otherwise, on the same
        UseLocalSiblings switch and the same CPM pin as every desktop sibling. WebGl.Renderer is in that
-       switch's own Exists list, so the two branches below can never disagree about whether the sibling
-       is on disk. -->
+       switch's own Exists list, so the reference the SiblingReference below makes can never disagree
+       about whether the sibling is on disk. -->
   <ItemGroup>
     <SiblingReference Include="WebGl.Renderer" />
   </ItemGroup>

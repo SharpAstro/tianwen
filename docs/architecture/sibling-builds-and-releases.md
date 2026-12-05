@@ -215,14 +215,17 @@ packages (all-or-nothing), which is fine on a dev box that has them all.
 **The history behind the rules below -- the CPM drift, the web projects in CI, the `open-vs.ps1` /
 `Exists(...)` divergence and the release traps -- is in
 `docs/architecture/sibling-builds-and-releases.md`.**
+
 **One declaration per sibling (#2645).** Each csproj used to hold a pair of `ItemGroup`s per sibling, a
 `ProjectReference` under the switch and a `PackageReference` otherwise, and the two halves drifted (a path typo
 or a missing package half built on one box and failed on the other). A project now lists a sibling once as
 `<SiblingReference Include="<package id>" />` (`Repo=` and `Project=` where the clone folder or csproj path
 differs from the default; the syntax is documented in `src/Directory.Build.props`), and
 `Directory.Build.targets` makes the `ProjectReference` or `PackageReference` from it, ahead of the
-`SiblingDebugTwinIds` swap. What has no package twin (`TianWen.DAL` in `TianWen.Devices.Native`, the
-`DIR.Lib.SourceGenerators` analyzer in `UI.Abstractions`) stays a hand-written `ProjectReference`.
+`SiblingDebugTwinIds` swap. What is not a switched pair stays a hand-written `ProjectReference`: `TianWen.DAL` in
+`TianWen.Devices.Native` (it has a package twin, but this project only names it under the switch and takes
+the package transitively through `TianWen.Lib`) and the `DIR.Lib.SourceGenerators` analyzer in
+`UI.Abstractions` (no package twin).
 `tools/compare-sibling-references.ps1` proves a change to this machinery left every project's evaluated
 references as they were.
 
