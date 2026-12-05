@@ -771,18 +771,32 @@ def drop_foreign_channel_sessions(root, cells, keep=frozenset()):
     for key in cells:
         by_session[key[0]].append(key)
     dropped = {}
+    stale = {}
     for session, keys in by_session.items():
         if session in keep:
             continue
         rel = cells[keys[0]]["master"]
-        size = os.path.getsize(os.path.join(root, rel.replace("/", os.sep)))
+        path = os.path.join(root, rel.replace("/", os.sep))
+        if not os.path.exists(path):
+            # A manifest row whose tile is gone: a session re-baked under another key leaves its old rows behind
+            # (2026-09-29-full holds 2,700 rows of an Orion H-alpha bake whose tiles were replaced). Such a session has
+            # nothing on disk to read, so it is no more in the store than one never baked; a list that names it then
+            # fails in the pick, loudly, as for any session the root does not hold.
+            stale[session] = len(keys)
+            continue
+        size = os.path.getsize(path)
         if size != BYTES:
             dropped[session] = (len(keys), size)
+    if stale:
+        print(f"skipping {len(stale)} session(s) whose manifest rows name tiles not on disk (stale rows):")
+        for session, n_cells in sorted(stale.items()):
+            print(f"  {n_cells:4d} cells  {session}")
     if dropped:
         print(f"skipping {len(dropped)} session(s) whose tiles are not {CH}-channel:")
         for session, (n_cells, size) in sorted(dropped.items()):
             print(f"  {size // (TILE * TILE * 2)}ch  {n_cells:4d} cells  {session}")
-        cells = {k: v for k, v in cells.items() if k[0] not in dropped}
+    if stale or dropped:
+        cells = {k: v for k, v in cells.items() if k[0] not in dropped and k[0] not in stale}
     return cells
 
 

@@ -1,11 +1,11 @@
 # E17 (docs/plans/denoiser-training.md, run log, "E17, pre-registered"; the issue holds the registration as filed): the
 # SHIPPED denoiser (tianwen_denoise_osc_convmapb_s2.onnx, through onnxruntime on the CPU, n2n_smoke.denoise_onnx) averaged
-# over 1, 2, 4 and 8 views of each tile at inference, on E16b's eval exactly as registered there: the fourteen fields in
-# both plane conditions (n2n_starsplit.py) and the crowded check (e16b_crowded.py). No training.
+# over 1, 2, 4 and 8 views of each tile at inference, on E16b's eval: the fourteen fields in both plane conditions
+# (n2n_starsplit.py). No training. The crowded check could not be rebuilt (the amendment on #2647).
 #
 # E16b's eval caches were deleted on 2026-10-11 (the inventory); this rebuilds them from the same bakes with run-e16b.ps1's
-# own prepare lines and the bright-cell lists it wrote (C:\temp\e2\e16b-lists), and the crowded cache as the plan's E16b
-# crowded check describes it. D1 (read before any views row): the 1-view row reproduces convmapb_s2's published rows.
+# own prepare lines and the bright-cell lists it wrote (C:\temp\e2\e16b-lists, re-keyed for the full store in
+# C:\temp\e2\e17-lists). D1 (read before any views row): the 1-view row reproduces convmapb_s2's published rows.
 #
 # Run DETACHED; read the status file, never the log:
 #   $s = (Resolve-Path .\run-e17.ps1).Path
@@ -54,7 +54,12 @@ try {
     Copy-Item *.py, run-e17.ps1 $snap -Force
 
     $evalSolved = Join-Path $LogDir "gaia\solved-$(Split-Path -Leaf $EvalBake)"
-    $addedVal = 'arms\e16b-eval-bright.txt'
+    # The full store was re-keyed on 2026-10-02 (the filter appended to some session ids; the cells did not move), so the
+    # three added fields' list and their bright cells are read through the ids it holds now: rekey_lists.py beside them
+    # writes C:\temp\e2\e17-lists from E16b's own lists (the amendment on #2647).
+    $rekeyed = Join-Path $LogDir 'e17-lists'
+    $addedVal = Join-Path $rekeyed 'e16b-eval-bright.txt'
+    if (-not (Test-Path $addedVal)) { throw "the re-keyed lists are not written: python -I $rekeyed\rekey_lists.py $PSScriptRoot" }
     $caches = @(
         @{ Name = 'n2n-bb-eval4'; Train = 'arms\bb-eval-train-2.txt'; Val = 'arms\bb-eval-4.txt'; Cells = 60; Root = $EvalBake; Solved = $evalSolved
            List = Join-Path $Lists 'bright-eval.txt'; Cache = Join-Path $Scratch 'n2n-bb-eval4-rfpcb'
@@ -67,7 +72,7 @@ try {
            Fields = @('Rim-Nebula/2025-05-02', 'Horsehead-Nebula/2025-10-28', 'Skull-and-Crossbones-Nebula/2026-02-14') },
         @{ Name = 'n2n-e16b-evalb'; Train = 'arms\eval-rf-train-1.txt'; Val = $addedVal; Cells = 60; Root = $Bake
            Solved = Join-Path $LogDir "gaia\solved-$(Split-Path -Leaf $Bake)"
-           List = Join-Path $Lists 'bright-eval-added.txt'; Cache = Join-Path $Scratch 'n2n-e16b-evalb'
+           List = Join-Path $rekeyed 'bright-eval-added.txt'; Cache = Join-Path $Scratch 'n2n-e16b-evalb'
            Fields = @(Read-List $addedVal | ForEach-Object { ($_ -split '\|', 2)[0] }) })
 
     # 1. The eval caches, as run-e16b.ps1 prepared them, and the crowded cache as the plan's crowded check describes it.
@@ -80,14 +85,8 @@ try {
             --val-from-list $c.Val --cells-per-session 5 --val-cells-per-session $c.Cells --extra-cells $c.List *>> $log
         if ($LASTEXITCODE -ne 0) { throw "prepare $($c.Cache) failed (exit $LASTEXITCODE)" }
     }
-    $crowded = Join-Path $Scratch 'n2n-e16b-crowded'
-    if (-not (Test-Path (Join-Path $crowded 'meta.json'))) {
-        if (Stop-Requested 'prepare crowded') { return }
-        Set-Status 'prepare n2n-e16b-crowded'
-        & python n2n_smoke.py --prepare --root $Bake --cache $crowded --train-from-list arms\eval-rf-train-1.txt `
-            --val-from-list arms\e16b-crowded.txt --cells-per-session 5 --val-cells-per-session 300 *>> $log
-        if ($LASTEXITCODE -ne 0) { throw "prepare $crowded failed (exit $LASTEXITCODE)" }
-    }
+    # The crowded check is NOT rebuilt (the amendment on #2647): the re-key dropped the Sgr Star Cloud's half pairs from
+    # the store and their tiles are gone from disk, so its CROWDED population has no half B to be read against.
 
     # 2. Score. One run per field holds all four view counts, so they share the field's cells, masks and solves.
     if (Stop-Requested 'scoring') { return }
@@ -109,15 +108,8 @@ try {
                 if ($LASTEXITCODE -ne 0) { $failed += "$cond $f (exit $LASTEXITCODE)" } else { Move-Item "$out.partial" $out -Force }
             }
         }
-        $out = Join-Path $LogDir "$Tag-crowded-$cond.txt"
-        if (-not (Test-Path $out)) {
-            if (Stop-Requested "crowded $cond") { return }
-            Set-Status "crowded $cond"
-            & python e16b_crowded.py --cache $crowded --bake $Bake --models @models @extra *> "$out.partial"
-            if ($LASTEXITCODE -ne 0) { $failed += "crowded $cond (exit $LASTEXITCODE)" } else { Move-Item "$out.partial" $out -Force }
-        }
     }
-    $summary = if ($failed) { "scoring failed: $($failed -join ', ')" } else { 'scored in both conditions, crowded check included' }
+    $summary = if ($failed) { "scoring failed: $($failed -join ', ')" } else { 'scored in both conditions' }
     "done $(Get-Date -Format o): $summary" | Out-File $status -Encoding utf8
 }
 catch {
