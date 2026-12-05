@@ -742,6 +742,26 @@ public sealed class WorkbenchE2ETests : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
+    public async Task OpeningACaptureFolderOpensTheProjectInItsWorkdir(float dpi)
+    {
+        // New project on a capture whose workdir holds a project refuses and says to open it: picking that same capture
+        // folder in Open project must then open it, not answer that the capture holds no project.json.
+        var ct = TestContext.Current.CancellationToken;
+        var capture = CaptureFolder();
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(StackCatalog()), StackCatalog());
+
+        e2e.Actions.OpenProject(capture).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the project's status", ct);
+
+        var view = e2e.State.View.ShouldNotBeNull();
+        view.Project.ShouldNotBeNull($"the capture's workdir project opened, not: {view.Refusal}");
+        view.Folder.ShouldBe(WorkbenchProjects.WorkdirOf(capture), "every later step reads and writes the workdir");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
     public async Task TheRefusalInTheTopBarMovesNothingWhenItAppears(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
