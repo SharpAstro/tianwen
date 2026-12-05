@@ -27,20 +27,13 @@
   </ItemGroup>
 
   <!-- The single-instance gate, shared with the FITS viewer rather than written twice. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.AppShell" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
-    <ProjectReference Include="..\..\..\SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="DIR.Lib" />
-    <PackageReference Include="SdlVulkan.Renderer" />
+  <ItemGroup>
+    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="SdlVulkan.Renderer" />
   </ItemGroup>
 
   <ItemGroup>
@@ -60,11 +53,8 @@
        LanDiscovery's lifecycle directly (this is a bare ServiceCollection, not a generic Host, so
        nothing starts LanDiscoveryHostedService for us). Sibling repo's csproj lives at
        ../LAN.Lib/src/LAN.Lib/LAN.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="LAN.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="LAN.Lib" />
   </ItemGroup>
 
   <Import Project="..\VCRuntimeRedist.targets" />
