@@ -19,13 +19,9 @@
     <Version Condition=" '$(Version)' == '' ">$(VersionPrefix)</Version>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
-    <ProjectReference Include="..\..\..\Console.Lib\src\Console.Lib\Console.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="DIR.Lib" />
-    <PackageReference Include="Console.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="Console.Lib" />
   </ItemGroup>
 
   <ItemGroup>

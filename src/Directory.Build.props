@@ -53,6 +53,28 @@
     true and then pointed a ProjectReference at a path that was not there, so the web
     project simply failed to build. Listed, the switch and that ProjectReference agree by
     construction: no WebGl.Renderer checkout means packages everywhere, which restores.
+
+    A project takes a sibling by listing it once as a SiblingReference item, never as a pair of
+    ItemGroups; Directory.Build.targets makes a ProjectReference (switch true) or a PackageReference
+    (otherwise) from it:
+
+        <SiblingReference Include="DIR.Lib" />
+        <SiblingReference Include="SharpAstro.Tiff" Repo="Codecs" />
+        <SiblingReference Include="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
+
+    Include is the package id. Repo is the sibling clone's folder and defaults to the package id.
+    Project is the csproj relative to the org root and defaults to
+    %(Repo)\src\%(Identity)\%(Identity).csproj. It is given explicitly where the csproj is not there:
+    TianWen.DAL, ZWOptical.SDK, QHYCCD.SDK, PlayerOne.SDK, SVBony.SDK and ToupTek.SDK sit at their
+    repo roots (Project="ZWOptical.SDK\ZWOptical.SDK.csproj" and so on), and FITS.Lib is at
+    FITS.Lib\CSharpFITS\CSharpFITS.csproj. Other metadata (PrivateAssets, NoWarn, Aliases) passes
+    through to the reference made. A reference that has no package twin (an analyzer or a sibling the
+    package carries) is not a SiblingReference and stays a hand-written ProjectReference.
+
+    The list below stays hand-written: it is not derived from the SiblingReference items, because
+    pilot's SiblingWatch reads it (pilot PIL703). A sibling added as a SiblingReference is added here too.
+    tools/compare-sibling-references.ps1 proves a change to this machinery left every project's
+    evaluated references as they were.
   -->
   <PropertyGroup>
     <UseLocalSiblings Condition="'$(UseLocalSiblings)' == ''

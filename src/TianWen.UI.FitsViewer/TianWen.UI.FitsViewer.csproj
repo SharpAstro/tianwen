@@ -29,11 +29,8 @@
 
   <!-- The single-instance gate. Shared with the other viewer in the family rather than written
        twice, which is why it lives in a package and not in this project. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.AppShell" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
   </ItemGroup>
 
   <ItemGroup>

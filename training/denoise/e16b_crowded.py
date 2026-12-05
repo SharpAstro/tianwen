@@ -185,9 +185,9 @@ def main():
     outputs = {'input A': raw, 'gauss1 of A': np.stack([np.stack([gaussian_filter(ch, 1.0) for ch in t]) for t in raw])}
     for spec in a.models:
         slug, ckpt = spec.split('=', 1)
-        path = ckpt if os.path.isabs(ckpt) else os.path.join(a.cache, ckpt)
-        cond_map = bool(torch.load(path, map_location='cpu').get('cond_map', False))
-        outputs[slug] = S.crop(S.denoise(a.cache, ckpt, half_a_u, dev, planes=planes if cond_map else None))
+        ckpt, views = S.model_views(ckpt)
+        cond_map = S.is_cond_map(a.cache, ckpt)
+        outputs[slug] = S.crop(S.denoise(a.cache, ckpt, half_a_u, dev, planes=planes if cond_map else None, views=views))
 
     condition = 'orc (plane truth anchor)' if a.plane_truth_anchor else 'est (planes as estimated)'
     print(f'\ncondition: {condition}; full strength; against half B; bands 0-1 / 1-2 px; level per channel R/G/B')

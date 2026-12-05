@@ -234,6 +234,24 @@ def crowd_weights(x, y, plane, sigma_floor, radius, start, full, weight):
     return 1.0 + (weight - 1.0) * ramp
 
 
+def ground_weights(x, y, plane, level_floor, sigma_floor, weight):
+    """R9a's per-pixel weight map [B, 1, H, W] for --ground-weight (#2653; the R8 diagnosis, C:/temp/e2/r8/why): `weight`
+    on a drawn star's pixels whose GROUND, the truth's channels' mean low-passed at 4 px (why_stars.py's level), stands at
+    `level_floor` or brighter, and 1 elsewhere. A drawn star is where the star layer (the draw x less its truth y, the
+    channels' mean, in the draw's own noise sigmas, `star_layer_sigmas`) low-passed at 1 px stands `sigma_floor` times that
+    low-pass's own noise (0.282 of a pixel's) or more, grown by one pixel. On cells they trained on, R7 and R8 left 30 % of
+    the 20 to 40 sigma drawn stars on ground 0.3 to 0.45 and over 70 % above it, against 5 % on dark sky, and such stars
+    are 2.5 % of the drawn stars at that light. Used as masked_mean's mask, it is a weighted mean, so a tile with no such
+    star keeps the plain objective's scale. Noise peaks are marked too: noise alone lifts 0.75 to 0.99 % of a 256 px
+    tile to a floor of 3 (10 to 11 % at 2), about 8 % of a starless bright patch's weight at a weight of 10."""
+    import torch
+    z = star_layer_sigmas(x, y, plane)
+    zb = _blur(z, _gauss_kernel(1.0, z.device)) / 0.282
+    star = torch.nn.functional.max_pool2d((zb >= sigma_floor).float(), kernel_size=3, stride=1, padding=1)
+    level = _blur(y.float().mean(dim=1, keepdim=True), _gauss_kernel(4.0, y.device))
+    return 1.0 + (weight - 1.0) * star * (level >= level_floor).float()
+
+
 def star_layer_sigmas(x, y, plane):
     """The star layer [B, 1, H, W] in the draw's own noise sigmas: the draw x less its truth y (the channels' mean) over the
     sigma its plane [B, H, W] (PLANE_SCALE units) states. What --bright-weight and --speckle-weight both read."""
@@ -378,6 +396,9 @@ def resume_fingerprint(args, meta):
         fp.update(init_from=os.path.basename(args.init_from))
     if getattr(args, "bright_weight", 0.0):
         fp.update(bright_weight=args.bright_weight, bright_sigma=args.bright_sigma)
+    # R9a: only when set, so every earlier checkpoint still resumes.
+    if getattr(args, "ground_weight", 0.0):
+        fp.update(ground_weight=args.ground_weight, ground_level=args.ground_level, ground_sigma=args.ground_sigma)
     if getattr(args, "crowd_weight", 0.0):
         fp.update(crowd_weight=args.crowd_weight, crowd_sigma=args.crowd_sigma, crowd_radius=args.crowd_radius,
                   crowd_from=args.crowd_from, crowd_full=args.crowd_full)
@@ -446,6 +467,58 @@ def apply_views(t, views):
         return torch.stack([torch.rot90(t[i].flip(-1) if flips[i] else t[i], int(turns[i]), dims=(-2, -1)) for i in range(len(t))])
     return np.ascontiguousarray(np.stack([np.rot90(np.flip(t[i], -1) if flips[i] else t[i], int(turns[i]), axes=(-2, -1))
                                           for i in range(len(t))]))
+
+
+INFERENCE_VIEWS = {1: [(False, 0)], 2: [(False, 0), (True, 0)], 4: [(False, t) for t in range(4)],
+                   8: [(f, t) for f in (False, True) for t in range(4)]}
+"""The views a model is averaged over at inference, keyed by their count, in r2_infer.py's order (each a mirror left to
+right, then that many quarter turns): 1 the tile as it is, 2 adds its mirror, 4 the quarter turns, 8 all of them. The C#
+runners use the same four sets (StarRemoverRunner.Views)."""
+
+
+def model_views(spec):
+    """A scorer's model path with its views, `path#vN` (N 1, 2, 4 or 8); a path with no suffix is run once."""
+    import re
+    m = re.fullmatch(r"(.+)#v([1248])", spec)
+    return (m.group(1), int(m.group(2))) if m else (spec, 1)
+
+
+def is_cond_map(cache, name):
+    """Whether a model takes the stored per-pixel plane: a checkpoint says so in its own flag; an ONNX graph does when it is
+    the `mapped` export (inputs image and plane), the only ONNX shape the scorers run."""
+    path = name if os.path.isabs(name) else os.path.join(cache, name)
+    if path.lower().endswith(".onnx"):
+        return [i.name for i in _onnx_session(path).get_inputs()] == ["image", "plane"]
+    import torch
+    return bool(torch.load(path, map_location="cpu").get("cond_map", False))
+
+
+_ONNX_SESSIONS = {}
+
+
+def _onnx_session(path):
+    import onnxruntime as ort
+    if path not in _ONNX_SESSIONS:
+        _ONNX_SESSIONS[path] = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    return _ONNX_SESSIONS[path]
+
+
+def _view(a, flip, turns):
+    """One view of a numpy or torch array over its last two axes: mirrored left to right, then turned."""
+    import torch
+    if torch.is_tensor(a):
+        return torch.rot90(a.flip(-1) if flip else a, turns, dims=(-2, -1))
+    return np.rot90(np.flip(a, -1) if flip else a, turns, axes=(-2, -1))
+
+
+def _unview(a, flip, turns):
+    """The view undone: turned back, then mirrored back."""
+    import torch
+    if torch.is_tensor(a):
+        a = torch.rot90(a, -turns, dims=(-2, -1))
+        return a.flip(-1) if flip else a
+    a = np.rot90(a, -turns, axes=(-2, -1))
+    return np.flip(a, -1) if flip else a
 
 
 def with_plane(x, plane, strength=1.0):
@@ -719,18 +792,32 @@ def drop_foreign_channel_sessions(root, cells, keep=frozenset()):
     for key in cells:
         by_session[key[0]].append(key)
     dropped = {}
+    stale = {}
     for session, keys in by_session.items():
         if session in keep:
             continue
         rel = cells[keys[0]]["master"]
-        size = os.path.getsize(os.path.join(root, rel.replace("/", os.sep)))
+        path = os.path.join(root, rel.replace("/", os.sep))
+        if not os.path.exists(path):
+            # A manifest row whose tile is gone: a session re-baked under another key leaves its old rows behind
+            # (2026-09-29-full holds 2,700 rows of an Orion H-alpha bake whose tiles were replaced). Such a session has
+            # nothing on disk to read, so it is no more in the store than one never baked; a list that names it then
+            # fails in the pick, loudly, as for any session the root does not hold.
+            stale[session] = len(keys)
+            continue
+        size = os.path.getsize(path)
         if size != BYTES:
             dropped[session] = (len(keys), size)
+    if stale:
+        print(f"skipping {len(stale)} session(s) whose manifest rows name tiles not on disk (stale rows):")
+        for session, n_cells in sorted(stale.items()):
+            print(f"  {n_cells:4d} cells  {session}")
     if dropped:
         print(f"skipping {len(dropped)} session(s) whose tiles are not {CH}-channel:")
         for session, (n_cells, size) in sorted(dropped.items()):
             print(f"  {size // (TILE * TILE * 2)}ch  {n_cells:4d} cells  {session}")
-        cells = {k: v for k, v in cells.items() if k[0] not in dropped}
+    if stale or dropped:
+        cells = {k: v for k, v in cells.items() if k[0] not in dropped and k[0] not in stale}
     return cells
 
 
@@ -1499,7 +1586,33 @@ def load_model(cache, name, dev):
     return model, planes
 
 
-def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False):
+def denoise_onnx(path, src, batch=16, strength=1.0, planes=None, views=1):
+    """Run a `mapped` ONNX export (image + plane in, as N2nLinearRunner feeds the shipped graph) over an [N,3,H,W] float32
+    array on the CPU, averaged over `views` (INFERENCE_VIEWS): each view of the tile and its plane is run, turned back,
+    and the views' outputs averaged, as the C# runners do. Scores the shipped file itself, so no checkpoint is needed."""
+    sess = _onnx_session(path)
+    if [i.name for i in sess.get_inputs()] != ["image", "plane"]:
+        raise SystemExit(f"{path} is not a `mapped` export (inputs image, plane); only that shape is scored here")
+    if planes is None:
+        raise SystemExit(f"{path} takes the per-pixel noise plane: pass the input's planes")
+    if src.shape[1] != 3:
+        raise SystemExit(f"{path} is a 3-channel graph and the input has {src.shape[1]}")
+    chosen = INFERENCE_VIEWS[views]
+    out = []
+    for i in range(0, len(src), batch):
+        x = np.asarray(src[i:i + batch], dtype=np.float32)
+        p = np.asarray(planes[i:i + batch], dtype=np.float32) * strength
+        total = None
+        for flip, turns in chosen:
+            y = sess.run(None, {"image": np.ascontiguousarray(_view(x, flip, turns)),
+                                "plane": np.ascontiguousarray(_view(p, flip, turns)[:, None])})[0]
+            y = _unview(y, flip, turns)
+            total = y if total is None else total + y
+        out.append(total / len(chosen))
+    return np.concatenate(out)
+
+
+def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False, views=1):
     """Run a checkpoint over an [N,C,H,W] float32 array, honouring its conditioning flag.
 
     `planes` [N, H, W] is the input's per-pixel noise plane, required by a --cond-map checkpoint and refused by
@@ -1507,8 +1620,17 @@ def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicat
 
     `replicate_mono` (H7's `rgb` baseline): a 3-channel checkpoint run on a 1-channel array gets the mono plane as
     three equal channels and its output averaged back to one, which is how a colour model would serve mono with no
-    new weights. Without it a channel mismatch is refused, never guessed at."""
+    new weights. Without it a channel mismatch is refused, never guessed at.
+
+    `views` (1, 2, 4 or 8, INFERENCE_VIEWS): the model is run on each view of the tile and its plane, each output turned
+    back, and the views averaged. A `.onnx` name runs the shipped graph through onnxruntime (denoise_onnx)."""
+    path = name if os.path.isabs(name) else os.path.join(cache, name)
+    if path.lower().endswith(".onnx"):
+        if replicate_mono:
+            raise SystemExit("replicate_mono is not wired for an ONNX graph")
+        return denoise_onnx(path, src, batch, strength, planes, views)
     import torch
+    chosen = INFERENCE_VIEWS[views]
     model, plane_count = load_model(cache, name, dev)
     net_channels = CH
     # load_model set the module's count to the checkpoint's; the array's own count is the one the caller reads back.
@@ -1530,10 +1652,18 @@ def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicat
             x = torch.from_numpy(src[i:i + batch]).to(dev)
             if replicate:
                 x = x.expand(-1, net_channels, -1, -1).contiguous()
-            if model.cond_map:
-                y = model(with_plane(x, planes[i:i + batch], strength))
-            else:
-                y = model(with_sigma(x, strength, plane_count) if plane_count else x)
+            p = (torch.from_numpy(np.ascontiguousarray(planes[i:i + batch], dtype=np.float32))
+                 if model.cond_map else None)
+            total = None
+            for flip, turns in chosen:
+                xv = _view(x, flip, turns)
+                if model.cond_map:
+                    y = model(with_plane(xv, _view(p, flip, turns), strength))
+                else:
+                    y = model(with_sigma(xv, strength, plane_count) if plane_count else xv)
+                y = _unview(y, flip, turns)
+                total = y if total is None else total + y
+            y = total / len(chosen)
             if replicate:
                 y = y.mean(dim=1, keepdim=True)
             out.append(y.cpu().numpy())
@@ -1856,6 +1986,14 @@ def train(args):
             raise SystemExit("--bright-weight takes a weight over 1 and --bright-sigma a floor over 0")
         print(f"objective: pixels where the star layer stands {args.bright_sigma:g} sigma or more (grown by one pixel) "
               f"weighed {args.bright_weight:g} times (--bright-weight, R2l)")
+    if args.ground_weight:
+        if sigma_planes is None:
+            raise SystemExit("--ground-weight reads the star layer in the draw's own noise: it needs --cond-map's planes")
+        if not args.ground_weight > 1.0 or not args.ground_sigma > 0.0:
+            raise SystemExit("--ground-weight takes a weight over 1 and --ground-sigma a floor over 0")
+        print(f"objective: drawn stars' pixels (star layer low-passed at 1 px, {args.ground_sigma:g} times its noise, grown by "
+              f"one pixel) on ground {args.ground_level:g} or brighter weighed {args.ground_weight:g} times (--ground-weight, "
+              f"R9a)")
     if args.crowd_weight:
         if sigma_planes is None:
             raise SystemExit("--crowd-weight counts the star layer's peaks in the draw's own noise: it needs --cond-map's planes")
@@ -2215,6 +2353,11 @@ def train(args):
                         bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(star_v)).to(dev),
                                             args.bright_sigma, args.bright_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
                         mc = bw if mc is None else mc * bw
+                    if args.ground_weight:
+                        gw = ground_weights(x, y, torch.from_numpy(np.ascontiguousarray(star_v)).to(dev),
+                                            args.ground_level, args.ground_sigma, args.ground_weight
+                                            )[:, :, BORDER:-BORDER, BORDER:-BORDER]
+                        mc = gw if mc is None else mc * gw
                     pw, yw = pc, yc
                     if args.channel_noise:
                         w = channel_weights(yc)
@@ -2531,6 +2674,12 @@ def train(args):
             bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
                                 args.bright_sigma, args.bright_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
             mc = bw if mc is None else mc * bw
+        # R9a's --ground-weight: drawn stars on bright ground weighed up, as a weighted mean (ground_weights). Like
+        # --bright-weight, in the held-out objective too.
+        if args.ground_weight:
+            gw = ground_weights(x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
+                                args.ground_level, args.ground_sigma, args.ground_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
+            mc = gw if mc is None else mc * gw
         # --crowd-weight: the pixels where the drawn stars stand crowded weighed up, as a weighted mean (crowd_weights).
         # The training objective only: the held-out objective stays plain, so the plateau stops as the parent's does.
         if args.crowd_weight:
@@ -3202,6 +3351,13 @@ if __name__ == "__main__":
                    help="R2l: weigh the pixels where the star layer (draw less truth) stands --bright-sigma or more of the "
                         "draw's own noise, grown by one pixel, this many times in the pixel and band terms and the "
                         "plateau's held-out objective (a weighted mean); 0 keeps the plain objective. Needs --cond-map")
+    p.add_argument("--ground-weight", type=float, default=0.0,
+                   help="R9a (#2653): weigh drawn stars' pixels on ground --ground-level or brighter this many times "
+                        "(0, the default, off)")
+    p.add_argument("--ground-level", type=float, default=0.3,
+                   help="R9a: the ground's floor, the truth's channels' mean low-passed at 4 px, for --ground-weight")
+    p.add_argument("--ground-sigma", type=float, default=3.0,
+                   help="R9a: a drawn star is where the star layer low-passed at 1 px stands this many times its noise")
     p.add_argument("--bright-sigma", type=float, default=100.0,
                    help="R2l: the star layer's floor, in the draw's own noise sigma, for --bright-weight")
     p.add_argument("--crowd-weight", type=float, default=0.0,

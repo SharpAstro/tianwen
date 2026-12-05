@@ -30,24 +30,16 @@
        the same pixels + quality), so the preview bytes did not change, and the encode now
        comes from the same codec family as the injector that post-processes it. TianWen.Lib
        already used it for the Ultra HDR path. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jpeg\SharpAstro.Jpeg.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jpeg.IccInjector\SharpAstro.Jpeg.IccInjector.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Color.Icc\SharpAstro.Color.Icc.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Jpeg" />
-    <PackageReference Include="SharpAstro.Jpeg.IccInjector" />
-    <PackageReference Include="SharpAstro.Color.Icc" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Jpeg" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Jpeg.IccInjector" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Color.Icc" Repo="Codecs" />
   </ItemGroup>
 
   <!-- LAN.Lib: the node's stable id (LanIdentity, the same file its LAN announcement reads) and the announcement
        itself, "tianwen-server" (docs/plans/remote-profile.md Part 2 item 7). -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="LAN.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="LAN.Lib" />
   </ItemGroup>
 
   <ItemGroup>
@@ -61,11 +53,8 @@
   <!-- Node.Lib.Hosting (Kestrel on the node's socket): a sibling clone under UseLocalSiblings, the package otherwise, so a
        plane restores the package as CI does. No .Debug twin: nuget.org carries none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib.Hosting/Node.Lib.Hosting.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Node.Lib.Hosting" />
+  <ItemGroup>
+    <SiblingReference Include="Node.Lib.Hosting" Repo="Node.Lib" />
   </ItemGroup>
 
   <!-- Node.Lib's NodeLock and NodeSocketHosting, written global:: so nothing resolves Node as a namespace of ours. -->

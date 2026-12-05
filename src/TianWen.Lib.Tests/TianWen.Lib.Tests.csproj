@@ -101,11 +101,8 @@
   </ItemGroup>
 
   <!-- FC.SDK.Raw: the CR2/CR3 tests read the decoder directly. Same switch as TianWen.Lib's reference. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\FC.SDK\src\FC.SDK.Raw\FC.SDK.Raw.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="FC.SDK.Raw" />
+  <ItemGroup>
+    <SiblingReference Include="FC.SDK.Raw" Repo="FC.SDK" />
   </ItemGroup>
 
   <ItemGroup>
@@ -129,15 +126,10 @@
        SharpAstro.Tiff arrives transitively via TianWen.Lib (which uses it in
        Image.Import/Export). Local-sibling check picks up the in-tree 3.1.x
        sources during dev; CI / package builds fall through to PackageReference. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Console.Lib\src\Console.Lib\Console.Lib.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Color.Icc\SharpAstro.Color.Icc.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Console.Lib" />
-    <PackageReference Include="SharpAstro.Png" />
-    <PackageReference Include="SharpAstro.Color.Icc" />
+  <ItemGroup>
+    <SiblingReference Include="Console.Lib" />
+    <SiblingReference Include="SharpAstro.Png" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Color.Icc" Repo="Codecs" />
   </ItemGroup>
 
   <ItemGroup>

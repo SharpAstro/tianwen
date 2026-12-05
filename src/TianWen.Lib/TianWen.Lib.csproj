@@ -308,32 +308,25 @@
        a QHY feature the abstraction cannot name (a frame counter, the effective
        area) is a change to this interface, its QHYCCD.SDK implementation AND the
        consumer here, and routing that through a NuGet round-trip per iteration is
-       what made those gaps easy to leave alone. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\TianWen.DAL\TianWen.DAL.csproj" />
-  </ItemGroup>
+       what made those gaps easy to leave alone.
 
-  <!-- ZWOptical.SDK and QHYCCD.SDK are NOT referenced here any more. Their drivers moved to
+       ZWOptical.SDK and QHYCCD.SDK are NOT referenced here any more. Their drivers moved to
        TianWen.Devices.Native, because a PackageReference to this library used to copy two
        vendors' native driver binaries into every consumer's output whether it drove hardware or
        not: the viewer shipped 8.2 MB of them to the Store while registering no device source at
        all. The DAL stays, being the abstraction the drivers are written against and which this
        assembly still owns. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="TianWen.DAL" />
+  <ItemGroup>
+    <SiblingReference Include="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
   </ItemGroup>
 
   <!-- Image.Import / Image.Export import SharpAstro.Tiff + .Exif directly. DIR.Lib
        4.0 dropped its phantom codec dependencies (a leftover from the Phase 1
        extraction), so tianwen declares them itself: sibling ProjectReference during
        local dev, NuGet PackageReference for CI / package builds. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Tiff\SharpAstro.Tiff.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Exif\SharpAstro.Exif.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Tiff" />
-    <PackageReference Include="SharpAstro.Exif" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Tiff" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Exif" Repo="Codecs" />
   </ItemGroup>
 
   <!-- SharpAstro.Jxr: the jxrlib-faithful re-port. Image.WriteJxrAsync uses the
@@ -341,22 +334,16 @@
        dimensions, oracle-validated bit-exact vs jxrlib). Shipped to NuGet in the
        3.1.* codec family, so both the local sibling (ProjectReference) and the
        published package (PackageReference, version 3.1.* below) expose the new API. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jxr\SharpAstro.Jxr.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Jxr" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Jxr" Repo="Codecs" />
   </ItemGroup>
 
   <!-- SharpAstro.Exr: pure-managed OpenEXR read+write. Image.WriteExrAsync uses the
        ExrImageCodec.EncodeMonoFloat / EncodeRgbHalf API (HDR float, value-exact vs
        OpenEXR). Joined the 3.2.* lockstep family, so both the local sibling and the
        published package (version 3.2.* below) expose it. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Exr\SharpAstro.Exr.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Exr" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Exr" Repo="Codecs" />
   </ItemGroup>
 
   <!-- SharpAstro.Png: MasterPreviewRenderer's 16-bit PNG preview encode
@@ -364,11 +351,8 @@
        Bt2020Pq). The renderer moved down from TianWen.UI.Abstractions so the
        stacking post-processor can produce previews in-pipeline; this brings its
        PNG encoder dependency with it. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Png" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Png" Repo="Codecs" />
   </ItemGroup>
 
   <!-- SharpAstro.Codecs: the image-decode facade. Image.Import's TryReadImageFile
@@ -377,11 +361,8 @@
        preview or HDR master it exported can be reopened. TIFF stays on the bespoke
        TryReadTiff path (it extracts EXIF -> ImageMeta the facade doesn't carry).
        Pulls the codec members it wraps in transitively; all on the 3.5.* lockstep. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Codecs\SharpAstro.Codecs.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Codecs" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Codecs" Repo="Codecs" />
   </ItemGroup>
 
   <!-- SharpAstro.Jpeg + SharpAstro.Jpeg.GainMap: the Ultra HDR (gain-map JPEG) WRITE
@@ -397,77 +378,53 @@
        shares needs its sRGB v4 tag, or a colour-managed viewer re-interprets the transfer function
        and renders it differently from the viewer that saved it. TianWen.Hosting already carries the
        same reference for the preview endpoint, for the same reason. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jpeg\SharpAstro.Jpeg.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jpeg.GainMap\SharpAstro.Jpeg.GainMap.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jpeg.IccInjector\SharpAstro.Jpeg.IccInjector.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Jpeg" />
-    <PackageReference Include="SharpAstro.Jpeg.GainMap" />
-    <PackageReference Include="SharpAstro.Jpeg.IccInjector" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Jpeg" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Jpeg.GainMap" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Jpeg.IccInjector" Repo="Codecs" />
   </ItemGroup>
 
   <!-- DIR.Lib: TiffWriter + PngWriter on the production path (Image.Export.cs). -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="DIR.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="DIR.Lib" />
   </ItemGroup>
 
   <!-- FITS.Lib: FITS read/write under Image.Fits.cs. Sibling repo's csproj
        lives at ../FITS.Lib/CSharpFITS/CSharpFITS.csproj (no src/Lib/Lib pattern). -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\FITS.Lib\CSharpFITS\CSharpFITS.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="FITS.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="FITS.Lib" Project="FITS.Lib\CSharpFITS\CSharpFITS.csproj" />
   </ItemGroup>
 
   <!-- FC.SDK + FC.SDK.Raw: Canon PTP camera control (Devices/Canon) and the CR2/CR3 decoder (Image.TryReadCanonRaw).
        Both come from one repo, so they switch together. FC.SDK.Raw's own Codecs references follow the same
        detection in FC.SDK's src/Directory.Build.props, whose list this one includes, so the two always agree.
        Sibling repo's csprojs live at ../FC.SDK/src/FC.SDK/FC.SDK.csproj and ../FC.SDK/src/FC.SDK.Raw/FC.SDK.Raw.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\FC.SDK\src\FC.SDK\FC.SDK.csproj" />
-    <ProjectReference Include="..\..\..\FC.SDK\src\FC.SDK.Raw\FC.SDK.Raw.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="FC.SDK" />
-    <PackageReference Include="FC.SDK.Raw" />
+  <ItemGroup>
+    <SiblingReference Include="FC.SDK" />
+    <SiblingReference Include="FC.SDK.Raw" Repo="FC.SDK" />
   </ItemGroup>
 
   <!-- SER.Lib: SER planetary-video reader (SharpAstro.Ser). Imaging/SerImageBridge.cs maps SER
        frames -> Image; the viewer's SerPreviewSource (TianWen.UI.Abstractions) gets it transitively.
        Sibling repo's csproj lives at ../SER.Lib/src/SER.Lib/SER.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\SER.Lib\src\SER.Lib\SER.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SER.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="SER.Lib" />
   </ItemGroup>
 
   <!-- Lzip.Lib: pure-managed lzip (LZMA1) decoder (SharpAstro.Lzip). CelestialObjectDB decompresses
        the .gs.gz catalog snapshots and SkyMapTab (TianWen.UI.Abstractions, gets it transitively) the
        baked Milky Way blob. Replaces the in-tree Astrometry/Catalogs/LzipDecoder.
        Sibling repo's csproj lives at ../Lzip.Lib/src/Lzip.Lib/Lzip.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Lzip.Lib\src\Lzip.Lib\Lzip.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Lzip.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="Lzip.Lib" />
   </ItemGroup>
 
   <!-- Serial.Lib: serial port I/O (SharpAstro.Serial) under Connections/SerialConnection, which adapts it to
        ISerialConnection. Cancellable, deadline-honouring reads that never abort spuriously, typed failures,
        and port enumeration with a stable hardware identity (docs/plans/serial-lib.md).
        Sibling repo's csproj lives at ../Serial.Lib/src/Serial.Lib/Serial.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Serial.Lib\src\Serial.Lib\Serial.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Serial.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="Serial.Lib" />
   </ItemGroup>
 
   <!-- Node.Lib: LocalOnlyMode and CircularBuffer, lifted from here (the one copy now), and ContainedProcess, which holds a
@@ -475,11 +432,8 @@
        sibling, so a plane, which finds no sibling clone, restores the package as CI does. No .Debug twin: nuget.org carries
        none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Node.Lib\src\Node.Lib\Node.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Node.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="Node.Lib" />
   </ItemGroup>
 
   <ItemGroup>

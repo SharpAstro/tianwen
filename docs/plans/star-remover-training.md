@@ -14153,7 +14153,92 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       2026-07-17 they are level as the channels' mean where the last steps read worse (33.8 / 30.9 against R7's 29.4
       / 27.3). Against R7's last steps instead, the 2026-07-06 channels' mean would read better (29.65 against 30.9),
       which the like-for-like row does not bear out. The answer stands.
+    - **At the product's two views** (the owner, 2026-12-05: R8 read only at one view, as registered, while R7
+      ships at two; `OnnxTianWenStarRemover.DefaultViews`). Both arms' last steps at two views, the run line otherwise
+      the registered one: on the scorecard's master and its three planted copies as R7's views read was (the section
+      "R7's views, its seeds averaged" below), and on the question's planted frames, the same files linked into a
+      folder of their own so no one-view plate is reused. StarXTerminator has no views and is not run again.
+
+      | row, at two views | R7 seed 0 / 1 (mean) | R8 seed 0 / 1 (mean) | by the one test |
+      |---|---|---|---|
+      | planted stars left on the scorecard's bright nebula, as trained | 53.2 / 57.1 (55.15) | 56.1 / 53.2 (54.65) | level |
+      | the Lagoon's broad light taken, as trained | 0.83 / 0.73 (0.78) | 0.90 / 0.77 (0.835) | level |
+      | the question: the L-Quad Lagoon of 2026-07-06, colour | 20.4 / 21.9 (21.15) | 23.3 / 18.5 (20.9) | level |
+      | the same, the channels' mean | 32.2 / 31.9 (32.05) | 31.9 / 29.3 (30.6) | level (a tie) |
+      | the L-Quad Lagoon with the Trifid of 2026-07-17, colour | 24.2 / 21.6 (22.9) | 27.3 / 23.6 (25.45) | level |
+      | the same, the channels' mean | 28.6 / 28.8 (28.7) | 32.7 / 29.6 (31.15) | worse |
+
+      Every row reads as it did at one view; the second view moves a seed's row by up to 1.5 points either way, on
+      both arms. So the comparison as the product runs it gives the same answer as the registered one. On the means
+      both of the question's rows change order, in R8's favour: in colour R7 21.85 against R8 22.05 at one view, 21.15
+      against 20.9 at two; as the channels' mean 30.9 against 31.1 at one, 32.05 against 30.6 at two. Both moves are
+      inside the seeds' spread, and the one test reads both rows level both times (the channels' mean at two views by
+      a tie). The other four rows keep their order on the means.
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
+- **Why R8 did not beat R7 (the owner's question, 2026-12-05; no training).** R7's frozen trainer copy ran both arms'
+  last steps on R8's own cache and R7's (`C:/temp/e2/r8/why`, scratch, its `README.md` names each script). Four things:
+  - **The dose was small.** The nine sessions are 6.8 % of R8's cells and mostly dark sky: of the drawn stars at the
+    planted stars' light (20 to 80 times the pixel noise) on bright ground, they supply 100 of 7,240.
+  - **R8 learned the nine's cells, but not their stars.** Its error on their cells is 21 % under R7's (18 % on the
+    held-out L-Quad cells of the same rig), while the share of their drawn stars it leaves is R7's.
+  - **The limit is the recipe, and it shows on cells the nets trained on.** Read one drawn star at a time, as a
+    planted star is read (light taken in a 2 px disc; a star is left when under half is taken), R7 and R8 alike leave
+    about 30 % of the 20 to 40 sigma stars on ground of 0.3 to 0.45, 70 to 74 % above 0.45, and 5 % on dark sky. Such
+    stars are 2.5 % of the drawn stars at that light. The nets are not undertrained (each cell drawn 264 to 358 times;
+    both runs stopped on their plateau).
+  - **Open then:** the stars' rarity and the little weight their pixels carry in the loss, against their likeness to the
+    truth's own compact bumps (on bright ground 4.0 px wide against the drawn stars' 2.75). Weight moves only the first;
+    R9a asked whether it moves at all.
+- **R9a's read, 2026-12-06: KILLED by its guard (#2653, pre-registered 2026-12-05 before any step trained, at the
+  owner's go "apply fixes as identified").** R7's seed 0 fine-tuned 30,000 steps (a cosine from 5e-5) on R8's cache with
+  R7's line, once with a drawn star's pixels on ground of 0.3 or brighter weighed ten times (R9a-w, the trainer's new
+  `--ground-weight 10`) and once without (R9a-c, the control); one seed each, on the 1070. The weight buys the bright
+  ground's stars and pays for them in the truth's own light there; the overall error on the held-out cells rises past
+  the guard's bound.
+
+  | prediction | registered | read | |
+  |---|---|---|---|
+  | 1. OLD, ground 0.3 to 0.45, 20 to 40 sigma: R9a-w leaves 8 points fewer than R9a-c | at least 8 | 22.8 against 28.9 (6.1 fewer; 246 stars) | missed |
+  | 2. OLD, ground 0.45 and over, 20 to 80 sigma | at least 10 fewer | 36.6 against 63.4 (26.8 fewer; 41 stars) | held |
+  | 3. Guard: per-cell error on OLD and VALO at most 5 % above R9a-c | at most +5 % | OLD 0.391 against 0.375 (+4.3 %); VALO 0.407 against 0.376 (+8.2 %) | **failed** |
+  | 3. Guard: dark ground within 3 points of R9a-c in every bin | within 3 | every set's every bin but OLD's 5 to 10 sigma: 81.5 against 77.8 (+3.7; 3 stars of 81) | **failed** |
+  | 4. R9a-c within 3 points of R7 seed 0 in every bin | within 3 | VALO dark ground 10 to 20 sigma 48.8 against 45.5 (617 stars); four bins of 6 to 21 stars move by one to three stars | missed |
+
+  - **In plain words.** Weighing the faint stars on bright nebula ten times makes the net take more of them: of the
+    stars on the brightest ground (0.45 and over) it now leaves a third where it left two thirds, and it takes more on
+    the held-out cells too (VALO's
+    0.3 to 0.45 ground, 20 to 80 sigma, 51.7 against 65.5; the L-Quad cells', 11.1 against 22.2). But it learns that by
+    cutting harder on bright ground, and it cuts the nebula with the stars. So the weight is a lever, and what was
+    measured is that it takes the nebula's light with the stars. Why is not read: one weight and one seed do not tell
+    the stars' likeness to the nebula's own knots from a weight of ten that is simply too large, or from the noise
+    peaks the weight map marks as well (below).
+  - **Where the error rises** (not registered; `r9a_where.py`, the same cells, draws and models, the error split by
+    ground and by drawn-star pixels as `--ground-weight` finds them). On VALO the weighted arm's error is 0.031 above
+    the control's: 0.020 of it on drawn-star pixels on dark ground (6 % more there), 0.007 off the stars on ground of
+    0.45 and over (nearly double), the rest small; on the bright ground's star pixels it falls. Off the stars, the
+    mean of output less truth on bright ground goes from -0.15 to -0.34 sigma, and above 0.45 from -0.55 to -1.71:
+    the nebula's own light taken, two to three times the control's. On dark ground off the stars, nothing moves
+    (-0.024 and -0.025). OLD and NEW read the same way, with smaller numbers. The split's star pixels are the map's, so
+    they include the pixels noise alone lifts to the floor; the residual off the stars is read where the map marks
+    nothing.
+  - **The control moved more than prediction 4 expected,** and it is not scored on the planted stars (the KILL skips
+    that scoring). Its per-cell error falls under R7's on every set (VALO 0.376 against 0.400, the L-Quad cells 1.168
+    against 1.415), about where R8's seed 1 stands on the same cells (0.373 and 1.178), and R8 at that error was level
+    with R7 on the question. So the lower error alone does not make it a candidate; that is an inference from R8, not
+    a read of R9a-c. Its bins differ from R7's by one to three stars in the small ones and by 3.3 points in one large
+    one.
+  - **A lesson for the next registration:** a guard of "every bin" counts single stars where a bin holds a handful. Give
+    a bin a floor of stars before it can fail a guard, and say on which sets the dark-ground bins are read.
+  - **What follows.** The registration's KILL: no planted-star scoring, and nothing adopted. R7's seed 0 stays the model
+    that ships. A next arm is the owner's call. The read suggests three, none registered: a smaller weight, a higher
+    star floor so fewer noise peaks are weighed, or the weight with a term that charges the net for the truth's light
+    it takes off the stars on bright ground. The scripts
+    are scratch (`C:/temp/e2/r9a`: `run.ps1`, `check.ps1`, `r9a_stars.py` and its `stars.txt`, `r9a_where.py` and its
+    `where.txt`; the frozen trainer `C:/temp/e2/r9a-run`). The trainer's option lands with this entry: `--ground-weight`,
+    `--ground-level` (0.3) and `--ground-sigma` (3), in the training and the held-out objective alike, off by default
+    (`test_n2n_ground_weight.py`). The map weighs noise peaks too: noise alone marks 0.75 to 0.99 % of a 256 px tile
+    at the default floor (10 to 11 % at a floor of 2), so on bright ground with no star, the noise peaks carry about
+    8 % of the weight at weight 10.
 
 #### R4n closed (2026-11-30)
 

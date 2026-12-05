@@ -20,11 +20,8 @@
   <!-- Node.Lib (the node's socket location and lock): a sibling clone under UseLocalSiblings, the package otherwise, so a
        plane restores the package as CI does. No .Debug twin: nuget.org carries none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Node.Lib\src\Node.Lib\Node.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Node.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="Node.Lib" />
   </ItemGroup>
 
 </Project>

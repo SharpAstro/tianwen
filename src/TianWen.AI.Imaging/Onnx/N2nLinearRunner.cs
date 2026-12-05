@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.ML.OnnxRuntime;
@@ -88,6 +90,61 @@ internal static class N2nLinearRunner
     internal const double MasterPlaneDepth = 1.0;
 
     /// <summary>
+    /// The most the denoiser may move a pixel, in units of the noise that pixel carries (its frame's own calibration at
+    /// the pixel's input level, <see cref="LinearDegradation.NoiseCalibration.SigmaAt"/> at <see cref="MasterPlaneDepth"/>),
+    /// either way (#1708).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>Why a bound at all.</b> The net works in the MTF-stretched domain, and near the top of it the inverse
+    /// stretch is steep: a pixel at 0.998 stretched comes back with its stretched error multiplied by 50 to 160, and an
+    /// output of 1 or more comes back as the ceiling. A core's remains on a starless plate sit exactly there. Measured on
+    /// held-out starless plates (2026-12-05, <c>N2nBrightPixelProbe</c>): on eta Car 2026-02-20 the net lifted 0.998 to
+    /// 1.0005 and a pixel of 0.132 came back as 1.0, 9,812 times its own noise; on V1045 Ori 96 channel-pixels rose by more
+    /// than 0.1.</para>
+    /// <para><b>Why 32.</b> A denoiser that removes noise moves a pixel by about the noise it carries: on those plates and
+    /// the Tarantula's 99.9 percent of moves are under 6 times it. Above 32 times, no pixel under 0.5 stretched moved on
+    /// eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range, plus one frame
+    /// corner on the Horsehead. The bound binds on 1 to 5 pixels in 100,000 there and leaves the sky alone.</para>
+    /// </remarks>
+    internal const double MaxMoveInSigmas = 32.0;
+
+    /// <summary>
+    /// <paramref name="denoised"/> held within <see cref="MaxMoveInSigmas"/> times each pixel's own noise of
+    /// <paramref name="source"/> (<see cref="MaxMoveInSigmas"/>), in place, in the frame's linear units. Returns how many
+    /// pixels it moved. A non-finite source or output is left as it is.
+    /// </summary>
+    internal static int BoundToNoise(ReadOnlySpan<float> source, Span<float> denoised, in LinearDegradation.NoiseCalibration calibration, double maxMoveInSigmas = MaxMoveInSigmas)
+    {
+        var bound = 0;
+        for (var i = 0; i < denoised.Length; i++)
+        {
+            var s = source[i];
+            var d = denoised[i];
+            if (!float.IsFinite(s) || !float.IsFinite(d))
+            {
+                continue;
+            }
+            var limit = (float)(maxMoveInSigmas * calibration.SigmaAt(s, MasterPlaneDepth));
+            if (!(limit > 0f))
+            {
+                // No noise to measure a move against: leave the pixel, never pin it to its source.
+                continue;
+            }
+            if (d > s + limit)
+            {
+                denoised[i] = s + limit;
+                bound++;
+            }
+            else if (d < s - limit)
+            {
+                denoised[i] = s - limit;
+                bound++;
+            }
+        }
+        return bound;
+    }
+
+    /// <summary>
     /// A frame's per-channel stretch and noise calibration for a plane graph: the stretch this runner applied (the
     /// identity, a midtones balance of 0.5 from zero, where the auto-detect fed the frame as it came) and one
     /// calibration per channel estimated from the linear frame through that stretch, the covered pixels only.
@@ -95,21 +152,30 @@ internal static class N2nLinearRunner
     internal static (StretchedNoise.ChannelStretch[] Stretches, LinearDegradation.NoiseCalibration[] Calibrations) FrameNoise(
         Image input, bool stretchApplied, float[]? origMin, double[]? balances, BitMatrix? absent)
     {
-        var channels = input.ChannelCount;
-        var stretches = new StretchedNoise.ChannelStretch[channels];
-        for (var c = 0; c < channels; c++)
-        {
-            stretches[c] = stretchApplied && origMin is { } min && balances is { } balance
-                ? new StretchedNoise.ChannelStretch(balance[c], min[c])
-                : new StretchedNoise.ChannelStretch(0.5, 0.0);
-        }
-        if (!StretchedNoise.TryEstimateCalibration(input, stretches, absent, out var calibrations))
+        if (!TryFrameNoise(input, stretchApplied, origMin, balances, absent, out var stretches, out var calibrations))
         {
             throw new NotSupportedException(
                 $"N2nLinearRunner: the frame has no {StretchedNoise.EstimateBlockPx} px block free of the canvas ring and NaN, " +
                 "so its noise cannot be estimated and a plane-conditioned model has nothing to be told.");
         }
         return (stretches, calibrations);
+    }
+
+    /// <summary><see cref="FrameNoise"/> for a caller that can run without it: false when the frame has no block to
+    /// estimate its noise from.</summary>
+    internal static bool TryFrameNoise(
+        Image input, bool stretchApplied, float[]? origMin, double[]? balances, BitMatrix? absent,
+        out StretchedNoise.ChannelStretch[] stretches, [NotNullWhen(true)] out LinearDegradation.NoiseCalibration[]? calibrations)
+    {
+        var channels = input.ChannelCount;
+        stretches = new StretchedNoise.ChannelStretch[channels];
+        for (var c = 0; c < channels; c++)
+        {
+            stretches[c] = stretchApplied && origMin is { } min && balances is { } balance
+                ? new StretchedNoise.ChannelStretch(balance[c], min[c])
+                : new StretchedNoise.ChannelStretch(0.5, 0.0);
+        }
+        return StretchedNoise.TryEstimateCalibration(input, stretches, absent, out calibrations);
     }
 
     /// <summary>
@@ -150,6 +216,10 @@ internal static class N2nLinearRunner
     /// <param name="strengthInputName">A scalar graph's <c>strength</c> input; null for a plane graph.</param>
     /// <param name="planeInputName">A plane graph's <c>plane</c> input; null for a scalar graph. Exactly one of the
     /// two is given, and <see cref="OnnxIoNames.IsImagePlusPlane"/> says which the graph is.</param>
+    /// <param name="views">How many of each chunk's flips and quarter turns the net sees, their outputs turned back and
+    /// averaged before the level is restored: 1 (the chunk as it is, the path every run took before E17), 2 (and its
+    /// mirror), 4 (the quarter turns) or 8, in <see cref="StarRemoverRunner.Views"/>' order. The plane is made once from
+    /// the chunk as it is and turned with it, as the star remover does.</param>
     public static N2nRunResult Run(
         Image input,
         InferenceSession session,
@@ -159,12 +229,15 @@ internal static class N2nLinearRunner
         string outputName,
         float blend,
         int overlap,
-        CancellationToken ct = default)
+        int views = 1,
+        CancellationToken ct = default,
+        double maxMoveInSigmas = MaxMoveInSigmas)
     {
         if ((strengthInputName is null) == (planeInputName is null))
         {
             throw new ArgumentException("exactly one of a strength input (a scalar graph) or a plane input (a plane graph) is given");
         }
+        var viewSet = StarRemoverRunner.Views(views);
         var (channels, srcW, srcH) = input.Shape;
         var border = AiNafnetInputs.StitchBorderPx;
 
@@ -185,6 +258,13 @@ internal static class N2nLinearRunner
                 nameof(overlap), overlap,
                 $"must be at least 2 * StitchBorderPx ({2 * border}) so the retained inner regions abut.");
         }
+        if (viewSet.Length > 1 && tileH != tileW)
+        {
+            throw new InvalidOperationException(
+                $"N2nLinearRunner: {views} views turn the tile, which takes a square one; the graph declares {tileW}x{tileH}.");
+        }
+        // Where each view's pixel comes from (view[i] = tile[map[i]]); null for the one view, whose path is the old one.
+        var viewMaps = viewSet.Length > 1 ? viewSet.Select(v => StarRemoverRunner.ViewMap(v, tileW)).ToArray() : null;
 
         var modelChannels = OnnxIoNames.ImageInputChannels(session, imageInputName, fallback: channels);
         if (channels != modelChannels)
@@ -204,13 +284,23 @@ internal static class N2nLinearRunner
         //    pixels only; the canvas ring is found once here and handed back untouched in step 5.
         var absent = input.AbsentPixels();
         var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent);
-        // A plane graph's whole-frame half of the conditioning: the frame's own noise, once (see the class remarks).
+        // The frame's own noise, once: a plane graph's whole-frame half of the conditioning (see the class remarks), and for
+        // every graph what the output is held to (MaxMoveInSigmas). A scalar graph needs no plane, so a frame whose noise
+        // cannot be estimated still runs there, unbounded, as it did before the bound.
         StretchedNoise.ChannelStretch[]? planeStretches = null;
         LinearDegradation.NoiseCalibration[]? planeCalibrations = null;
+        LinearDegradation.NoiseCalibration[]? boundCalibrations;
         if (planeInputName is not null)
         {
             (planeStretches, planeCalibrations) = FrameNoise(input, stretchApplied, origMin, balances, absent);
+            boundCalibrations = planeCalibrations;
         }
+        else
+        {
+            TryFrameNoise(input, stretchApplied, origMin, balances, absent, out _, out boundCalibrations);
+        }
+        // A channel with no measurable noise (zero sigma, as a flat frame gives) is left alone pixel by pixel in
+        // BoundToNoise, so the other channels keep their bound.
         var stretchMs = phaseSw.ElapsedMilliseconds; phaseSw.Restart();
         ct.ThrowIfCancellationRequested();
 
@@ -290,19 +380,67 @@ internal static class N2nLinearRunner
 
             // The second input: the scalar graph's fixed strength, or this chunk's own plane, made from the very
             // stretched and padded tile the net is fed.
-            var conditioning = strengthValue
-                ?? (planeInputName is { } planeName && planeStretches is { } stretches && planeCalibrations is { } calibrations
-                    ? NamedOnnxValue.CreateFromTensor(planeName, new DenseTensor<float>(
-                        ChunkPlane(span[..(channels * planeStride)], channels, tileW, tileH, stretches, calibrations).AsMemory(),
-                        [1, 1, tileH, tileW]))
-                    : throw new InvalidOperationException("N2nLinearRunner: a plane graph reached a chunk without its frame's noise"));
-            using var result = session.Run(
-            [
-                NamedOnnxValue.CreateFromTensor(imageInputName, imageTensor),
-                conditioning,
-            ]);
-            var outSpan = result[0].AsTensor<float>().ToDenseTensor().Buffer.Span;
+            float[]? chunkPlane = planeInputName is null
+                ? null
+                : planeStretches is { } stretches && planeCalibrations is { } calibrations
+                    ? ChunkPlane(span[..(channels * planeStride)], channels, tileW, tileH, stretches, calibrations)
+                    : throw new InvalidOperationException("N2nLinearRunner: a plane graph reached a chunk without its frame's noise");
+            NamedOnnxValue Conditioning(float[]? plane) => strengthValue
+                ?? (planeInputName is { } planeName && plane is not null
+                    ? NamedOnnxValue.CreateFromTensor(planeName, new DenseTensor<float>(plane.AsMemory(), [1, 1, tileH, tileW]))
+                    : throw new InvalidOperationException("N2nLinearRunner: a plane graph reached a view without its plane"));
 
+            if (viewMaps is null)
+            {
+                using var result = session.Run(
+                [
+                    NamedOnnxValue.CreateFromTensor(imageInputName, imageTensor),
+                    Conditioning(chunkPlane),
+                ]);
+                TakeChunk(i, h, w, result[0].AsTensor<float>().ToDenseTensor().Buffer.Span);
+            }
+            else
+            {
+                // E17: each view of the tile and its plane through the net, turned back, the views averaged.
+                var mean = new float[channels * planeStride];
+                using var viewPooled = ArrayPoolHelper.Rent<float>(channels * planeStride);
+                var viewSpan = viewPooled.AsSpan()[..(channels * planeStride)];
+                var viewPlane = chunkPlane is null ? null : new float[planeStride];
+                foreach (var map in viewMaps)
+                {
+                    for (var c = 0; c < channels; c++)
+                    {
+                        var from = span.Slice(c * planeStride, planeStride);
+                        var to = viewSpan.Slice(c * planeStride, planeStride);
+                        for (var k = 0; k < planeStride; k++) to[k] = from[map[k]];
+                    }
+                    if (chunkPlane is not null && viewPlane is not null)
+                    {
+                        for (var k = 0; k < planeStride; k++) viewPlane[k] = chunkPlane[map[k]];
+                    }
+                    using var result = session.Run(
+                    [
+                        NamedOnnxValue.CreateFromTensor(imageInputName,
+                            new DenseTensor<float>(viewPooled.AsMemory()[..(channels * planeStride)], [1, channels, tileH, tileW])),
+                        Conditioning(viewPlane),
+                    ]);
+                    var viewOut = result[0].AsTensor<float>().ToDenseTensor().Buffer.Span;
+                    for (var c = 0; c < channels; c++)
+                    {
+                        var from = viewOut.Slice(c * planeStride, planeStride);
+                        var to = mean.AsSpan(c * planeStride, planeStride);
+                        for (var k = 0; k < planeStride; k++) to[map[k]] += from[k];
+                    }
+                }
+                var scale = 1f / viewMaps.Length;
+                for (var k = 0; k < mean.Length; k++) mean[k] *= scale;
+                TakeChunk(i, h, w, mean);
+            }
+        }
+
+        // One chunk's answer (tile-sized, CHW) cut to the chunk, its level restored, and kept for the stitch.
+        void TakeChunk(int i, int h, int w, ReadOnlySpan<float> outSpan)
+        {
             for (var c = 0; c < channels; c++)
             {
                 var srcChunk = chunksByChannel[c][i];
@@ -344,32 +482,34 @@ internal static class N2nLinearRunner
             ? inferred.MtfUnstretch(restoreMin, restoreBalances)
             : inferred;
 
-        // 5. Blend back toward the input, in the input's units, in one pass over the plane. The
-        //    blend is applied here rather than per chunk because it is linear, so the two are
-        //    identical and this way it is stated once.
+        // 5. Held to each pixel's own noise (MaxMoveInSigmas, #1708), then blended back toward the input, in the input's
+        //    units, in one pass over the plane. The blend is applied here rather than per chunk because it is linear, so
+        //    the two are identical and this way it is stated once.
         var outChannelData = new float[channels][,];
+        int? boundPixels = boundCalibrations is null ? null : 0;
         for (var c = 0; c < channels; c++)
         {
             var plane = new float[srcH, srcW];
             var dst = MemoryMarshal.CreateSpan(ref plane[0, 0], srcW * srcH);
-            var denoised = restored.GetChannelSpan(c);
-            if (blend >= 1.0f)
-            {
-                denoised.CopyTo(dst);
-            }
-            else
-            {
-                var src = input.GetChannelSpan(c);
-                for (var k = 0; k < dst.Length; k++)
-                {
-                    dst[k] = src[k] + blend * (denoised[k] - src[k]);
-                }
-            }
+            var src = input.GetChannelSpan(c);
+            restored.GetChannelSpan(c).CopyTo(dst);
             // The canvas ring leaves exactly as it came: stretched from a floor above zero it clamps to
-            // 0, and 0 unstretches to that floor rather than the zero it was.
+            // 0, and 0 unstretches to that floor rather than the zero it was. Put back first, so the bound's
+            // count is of covered pixels only and the blend leaves it be (src + blend * 0).
             if (absent is { } ring)
             {
-                Image.CopyAbsent(input.GetChannelSpan(c), dst, srcW, ring);
+                Image.CopyAbsent(src, dst, srcW, ring);
+            }
+            if (boundCalibrations is { } calibrations)
+            {
+                boundPixels += BoundToNoise(src, dst, calibrations[c], maxMoveInSigmas);
+            }
+            if (blend < 1.0f)
+            {
+                for (var k = 0; k < dst.Length; k++)
+                {
+                    dst[k] = src[k] + blend * (dst[k] - src[k]);
+                }
             }
             outChannelData[c] = plane;
         }
@@ -378,7 +518,7 @@ internal static class N2nLinearRunner
         var output = new Image(outChannelData, BitDepth.Float32, input.MaxValue, input.MinValue, 0f, input.ImageMeta);
         return new N2nRunResult(
             output, chunkCount, tileW, stretchApplied, stretchMs, prepMs, inferMs, stitchMs, unstretchMs,
-            totalSw.ElapsedMilliseconds, levelOffsetMedian, levelOffsetMax);
+            totalSw.ElapsedMilliseconds, levelOffsetMedian, levelOffsetMax, boundPixels);
     }
 
     /// <summary>
@@ -452,6 +592,7 @@ internal static class N2nLinearRunner
 /// (channel, chunk) that <c>RestoreLevel</c> added, in the domain the net saw: a drag that is a
 /// large fraction of the level says the input sat outside the training band, which is how the
 /// verbatim-input defect would have been visible in a log line had this existed then.
+/// <see cref="BoundPixels"/> counts the channel-pixels <see cref="N2nLinearRunner.MaxMoveInSigmas"/> held back (#1708), over covered pixels only, and is null when no bound was in force (a scalar graph whose frame had no noise estimate, or a zero one).
 /// </summary>
 internal sealed record N2nRunResult(
     Image Output,
@@ -465,4 +606,5 @@ internal sealed record N2nRunResult(
     long UnstretchMs,
     long TotalMs,
     float LevelOffsetMedianAbs,
-    float LevelOffsetMaxAbs);
+    float LevelOffsetMaxAbs,
+    int? BoundPixels);
