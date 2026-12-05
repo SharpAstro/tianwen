@@ -3275,3 +3275,68 @@ one night and one field for four sessions, half masters of 6 or 7 subs after the
 night's elongated stretch, 14:02 to 15:30 UT), and 3.5 arcsec/px sampling, which leaves it no use to the deconvolver.
 The quality gate's hot-pixel pass also flags about 0.6 % of the sensor at sigma 8, over its budget, which the noise check
 should read before any score is believed.
+
+### E17: the shipped model averaged over views of each tile (2026-12-05)
+
+Tracked by [#2647](https://github.com/SharpAstro/tianwen/issues/2647), where it was pre-registered before any score
+existed, with an amendment posted before scoring. The star remover averages each tile over its views at inference
+(#2633), and the denoiser ran once. E17 scored the SHIPPED weights at 1, 2, 4 and 8 views on E16b's eval, through
+onnxruntime on the CPU in the scorers (`n2n_smoke.denoise_onnx`; a model is named `path#vN`). It took the views in the
+star remover's order: 2 is the tile and its mirror, 4 the quarter turns. No training. `training/denoise/run-e17.ps1`
+ran it and `e17_read.py` reads it (`C:\temp\e2\e17-read.txt`).
+
+**Rebuilding the eval.** E16b's eval caches were deleted on 2026-10-11, so they were rebuilt from the same bakes with
+`run-e16b.ps1`'s prepare lines. Three things in the stores had moved since:
+- **The re-key.** The full store was re-keyed on 2026-10-02: two of the three added fields' session ids gained their
+  filter (`e17_rekey_lists.py` maps E16b's lists onto them). Their re-solved plates also missed the Gaia cache, so the
+  September solves were linked under the new names.
+- **The crowded check.** It could not be rebuilt: the re-key dropped the Sgr Star Cloud's half pairs, and their tiles
+  are gone. Prediction 4 was replaced, before scoring, by the star column at matched removal.
+- **Stale rows.** The store still holds 2,700 manifest rows of an older Orion H-alpha bake whose tiles were replaced.
+  The prepare now skips such a session and says so, instead of stopping on it.
+
+**D1.** The one-view row reproduced `convmapb_s2`'s published rows to the printed digit on 12 of the 14 fields, 1,384
+numbers across both conditions. The two re-keyed fields (eta Car ASI533MC 2025-01-31, Lagoon ASI585MC 2025-05-25)
+differ by up to a point of R: their tiles in the store are not the cells E16b scored. As registered, the read stops for
+those two; the verdicts below are the twelve's, and the fourteen are printed beside them in the read for the record
+(same direction everywhere).
+
+`orc`, full strength, means over the twelve fields (bins readable on 12, 12, 5 and 3 fields):
+
+| error left, 0-1 / 1-2 / 2-4 px | 1 view | 2 views | 4 views | 8 views |
+|---|---|---|---|---|
+| level under 0.30 | 0.357 / 0.497 / 0.706 | 0.352 / 0.492 / 0.694 | 0.347 / 0.482 / 0.677 | 0.347 / 0.482 / 0.677 |
+| 0.30-0.45 | 0.677 / 0.841 / 0.999 | 0.672 / 0.835 / 0.993 | 0.663 / 0.824 / 0.967 | 0.663 / 0.821 / 0.967 |
+| 0.45-0.60 | 0.776 / 0.904 / 1.062 | 0.766 / 0.882 / 1.038 | 0.758 / 0.864 / 1.000 | 0.758 / 0.864 / 1.000 |
+| 0.60 and up | 0.857 / 0.953 / 1.080 | 0.850 / 0.943 / 1.063 | 0.847 / 0.930 / 1.007 | 0.847 / 0.927 / 1.007 |
+
+Detail kept is the same to the third decimal at every view count, level and band (1-2 px: 0.963, 0.994, 0.990, 1.000).
+The Gaia stars' amplitude spent at 10 percent removed is 4.36, 4.38, 4.37 and 4.37. R is 23.62, 23.76, 23.93 and 23.93.
+`est` reads the same way, at the same sizes.
+
+**Against the registration (2 views against 1):**
+- (1), the 0-1 px error left falling by at least 0.01 at every level: **misses**, at 0.005 to 0.010.
+- (2) **holds**: the 1-2 px band falls 0.006 to 0.022.
+- (3) **holds**: detail kept is unchanged.
+- (4), amended: **holds**, star spend +0.02.
+- (5), R up a point: **misses**, at +0.13.
+- (6) is mixed: 8 views gain no more than 4.
+
+By the registered rule, two views are not adopted.
+
+**What the registration did not ask, and what was adopted.** Four views, the quarter turns, do much more than the
+mirror. Against one view they take 0.010 to 0.018 off the 0-1 px error left at every level, 0.015 to 0.040 off the 1-2
+px band, and 0.03 to 0.07 off the 2-4 px band, which lands on bright nebula at the input's own level (1.000 and 1.007
+against 1.062 and 1.080). Detail and stars are unchanged, and 8 views add nothing to 4. The quarter turns are what
+the mirror lacks: a turn swaps rows and columns, which the mirror leaves in place.
+
+The owner chose to apply it ("apply fixes as identified, both with star extraction and denoise", 2026-12-05). This is
+the owner's call on an unregistered reading, not E17's rule. `N2nDenoiser.DefaultViews` is 4, and `N2nLinearRunner`
+averages each chunk over its views, the plane made once from the chunk and turned with it, as the star remover does;
+one view is the old path to the bit. It costs about four times the denoise's inference (a 3,000 px plate: about 18 s
+against 5 s on the 1070, measured while it also trained). The denoiser's name carries the views and #1708's bound, so a
+stored step from before is not reused.
+
+`TheViewsAverageCommutesWithItsOwnSymmetry` pins the C# runner. Two views commute with mirroring the frame and four
+with turning it, to 6e-4 on DirectML against one view's 2e-2 to 3e-2. The plane itself is mirror-symmetric to 1.5e-7,
+so the rest is the GPU graph's own rounding of a turned tile; the CPU run the scorers made is exact.
