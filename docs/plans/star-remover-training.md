@@ -14241,9 +14241,10 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     bright ground with no star, the noise peaks carry about 8 % of the weight at weight 10.
 - **R9b's read, 2026-12-06: KILLED by both guards (#2656, pre-registered 2026-12-06 before any step trained, under the
   same go).** R9a-w's run with one change: the star floor raised from 3 to 5 (`--ground-sigma 5`). At 5, noise alone
-  marks 0.000 % of a 256 px tile on the four tiles of pure noise `r9b_floor.py` drew, and at most 0.009 % over 40
-  tiles (at 3: 0.85 to 0.91 % on the four, 0.63 to 1.12 % over the 40). On OLD and VALO, the two sets `r9b_floor.py` read, every drawn star of 20 local
-  sigma or more on ground of 0.3 and over is still marked at 5. The control is R9a-c, since the floor enters only the
+  marks 0.000 % of a 256 px tile on the four tiles of pure noise `r9b_floor.py` drew (seeds 0 to 3), and at most
+  0.009 % over 40 (`noise_marks_40.py`, the same measure on seeds 0 to 39). At 3 it marks 0.85 to 0.91 % on the four
+  and 0.63 to 1.12 % on the 40. On OLD and VALO, the two sets `r9b_floor.py` read, every drawn star of 20 local sigma
+  or more on ground of 0.3 and over is still marked at 5. The control is R9a-c, since the floor enters only the
   weight map. R9b takes the bright ground's stars as R9a-w did and the nebula's light as R9a-w did, so the noise peaks
   were not the cause. Both parts of guard 3 failed, and guard 4 too.
 
@@ -14285,8 +14286,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
     The dark-sky stars' cost argues for the smaller weight first: a charge on bright ground adds weight there and does
     not touch that cost. Scripts are scratch, in `C:/temp/e2/r9b`: `run.ps1`, `r9b_stars.py` and its `stars.txt`,
-    `r9b_where.py` and its `where.txt`, and `r9b-score.ps1`, not run. The trainer is R9a's frozen copy,
-    `C:/temp/e2/r9a-run`.
+    `r9b_where.py` and its `where.txt`, and `r9b-score.ps1`, not run. The floor's checks are in `C:/temp/e2/r9a`:
+    `r9b_floor.py` and its `r9b_floor.txt`, `noise_marks_40.py` and its `noise_marks_40.txt`. The trainer is R9a's
+    frozen copy, `C:/temp/e2/r9a-run`.
 
 #### R4n closed (2026-11-30)
 
