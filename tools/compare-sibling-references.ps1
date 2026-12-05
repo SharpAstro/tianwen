@@ -82,19 +82,19 @@ try {
             "-p:Configuration=$($j.Config)" "-p:UseLocalSiblings=$($j.Local)" 2>&1 | Out-String
         $exit = $LASTEXITCODE
         $items = $null
-        $error = $null
+        $failure = $null
         if ($exit -ne 0) {
-            $error = "dotnet msbuild exited $exit : " + $out.Trim()
+            $failure = "dotnet msbuild exited $exit : " + $out.Trim()
         }
         else {
             $start = $out.IndexOf('{')
-            if ($start -lt 0) { $error = 'no JSON in output: ' + $out.Trim() }
+            if ($start -lt 0) { $failure = 'no JSON in output: ' + $out.Trim() }
             else {
                 try { $items = ($out.Substring($start) | ConvertFrom-Json -AsHashtable -Depth 20)['Items'] }
-                catch { $error = 'unreadable JSON: ' + $_.Exception.Message }
+                catch { $failure = 'unreadable JSON: ' + $_.Exception.Message }
             }
         }
-        [pscustomobject]@{ Job = $j; Items = $items; Error = $error }
+        [pscustomobject]@{ Job = $j; Items = $items; Error = $failure }
     }
 
     function ConvertTo-Map($result) {
