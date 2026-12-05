@@ -14159,17 +14159,20 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       "R7's views, its seeds averaged" below), and on the question's planted frames, the same files linked into a
       folder of their own so no one-view plate is reused. StarXTerminator has no views and is not run again.
 
-      | row, at two views | R7 seed 0 / 1 | R8 seed 0 / 1 | by the one test |
+      | row, at two views | R7 seed 0 / 1 (mean) | R8 seed 0 / 1 (mean) | by the one test |
       |---|---|---|---|
-      | planted stars left on the scorecard's bright nebula, as trained | 53.2 / 57.1 | 56.1 / 53.2 | level |
-      | the Lagoon's broad light taken, as trained | 0.83 / 0.73 | 0.90 / 0.77 | level |
-      | the question: the L-Quad Lagoon of 2026-07-06, colour | 20.4 / 21.9 | 23.3 / 18.5 | level |
-      | the same, the channels' mean | 32.2 / 31.9 | 31.9 / 29.3 | level (a tie) |
-      | the L-Quad Lagoon with the Trifid of 2026-07-17, colour | 24.2 / 21.6 | 27.3 / 23.6 | level |
-      | the same, the channels' mean | 28.6 / 28.8 | 32.7 / 29.6 | worse |
+      | planted stars left on the scorecard's bright nebula, as trained | 53.2 / 57.1 (55.15) | 56.1 / 53.2 (54.65) | level |
+      | the Lagoon's broad light taken, as trained | 0.83 / 0.73 (0.78) | 0.90 / 0.77 (0.835) | level |
+      | the question: the L-Quad Lagoon of 2026-07-06, colour | 20.4 / 21.9 (21.15) | 23.3 / 18.5 (20.9) | level |
+      | the same, the channels' mean | 32.2 / 31.9 (32.05) | 31.9 / 29.3 (30.6) | level (a tie) |
+      | the L-Quad Lagoon with the Trifid of 2026-07-17, colour | 24.2 / 21.6 (22.9) | 27.3 / 23.6 (25.45) | level |
+      | the same, the channels' mean | 28.6 / 28.8 (28.7) | 32.7 / 29.6 (31.15) | worse |
 
       Every row reads as it did at one view; the second view moves a seed's row by up to 1.5 points either way, on
-      both arms. So the comparison as the product runs it gives the same answer as the registered one.
+      both arms. So the comparison as the product runs it gives the same answer as the registered one. On the means
+      one row changes order: the question's channels' mean, R8 30.6 against R7's 32.05 at two views where it was
+      31.1 against 30.9 at one, inside the seeds' spread (the one test reads it level both times, at two views by a
+      tie).
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
