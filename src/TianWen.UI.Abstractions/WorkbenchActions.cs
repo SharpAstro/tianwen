@@ -969,9 +969,11 @@ public sealed partial class WorkbenchActions(
         return items.MoveToImmutable();
     }
 
-    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string folder, string? image, WorkbenchState state, int number,
+    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string picked, string? image, WorkbenchState state, int number,
         CancellationToken ct)
     {
+        // A capture folder picked to open is its workdir's project (the folder New project refuses because it already holds one).
+        var folder = WorkbenchProjects.ProjectFolderOf(picked);
         var read = await WorkbenchProjectFile.ReadAsync(folder, ct);
         if (read.Project is not { } project)
         {
