@@ -458,9 +458,9 @@ def main():
         return
     for spec in a.models:
         slug, ckpt = spec.split('=', 1)
-        cond_map = bool(torch.load(ckpt if os.path.isabs(ckpt) else os.path.join(a.cache, ckpt),
-                                   map_location='cpu').get('cond_map', False))
-        out = S.crop(S.denoise(a.cache, ckpt, half_a, dev, planes=half_a_planes if cond_map else None,
+        ckpt, views = S.model_views(ckpt)
+        cond_map = S.is_cond_map(a.cache, ckpt)
+        out = S.crop(S.denoise(a.cache, ckpt, half_a, dev, planes=half_a_planes if cond_map else None, views=views,
                                replicate_mono=a.replicate_mono))
         pts = {k: [(0.0, 0.0)] for k in pops}
         for al in alphas:
