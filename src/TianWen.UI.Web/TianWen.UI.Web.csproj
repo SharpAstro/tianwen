@@ -102,11 +102,8 @@
        UseLocalSiblings switch and the same CPM pin as every desktop sibling. WebGl.Renderer is in that
        switch's own Exists list, so the two branches below can never disagree about whether the sibling
        is on disk. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\WebGl.Renderer\src\WebGl.Renderer\WebGl.Renderer.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="WebGl.Renderer" />
+  <ItemGroup>
+    <SiblingReference Include="WebGl.Renderer" />
   </ItemGroup>
 
 

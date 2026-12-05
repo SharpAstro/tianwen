@@ -28,11 +28,8 @@
   <PropertyGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <NoWarn>$(NoWarn);NU1605</NoWarn>
   </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Jpeg\SharpAstro.Jpeg.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Jpeg" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Jpeg" Repo="Codecs" />
   </ItemGroup>
 
   <!-- Re-use the LFS-tracked Canon raw fixtures from TianWen.Lib.Tests so the

@@ -8,17 +8,17 @@
     <IsAotCompatible>True</IsAotCompatible>
   </PropertyGroup>
 
+  <ItemGroup>
+    <SiblingReference Include="DIR.Lib" />
+  </ItemGroup>
+  <!-- DIR.Lib's SignalDirectory source generator (emits the DEBUG-only inspector signal directory over
+       this assembly's *Signal types). Analyzers do NOT flow transitively through a ProjectReference, so
+       it is referenced directly for local (in-tree) builds; the DIR.Lib PACKAGE bundles it under
+       analyzers/, so the package path gets it automatically. It has no package counterpart, so it is
+       not a SiblingReference and stays a hand-written ProjectReference under the switch. -->
   <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
-    <!-- DIR.Lib's SignalDirectory source generator (emits the DEBUG-only inspector signal directory over
-         this assembly's *Signal types). Analyzers do NOT flow transitively through a ProjectReference, so
-         it is referenced directly for local (in-tree) builds; the DIR.Lib PACKAGE bundles it under
-         analyzers/, so the PackageReference path below gets it automatically. -->
     <ProjectReference Include="..\..\..\DIR.Lib\src\DIR.Lib.SourceGenerators\DIR.Lib.SourceGenerators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="DIR.Lib" />
   </ItemGroup>
 
   <!-- The house rule for testing what is not public: an internal member plus this, never reflection.
@@ -40,11 +40,8 @@
 
   <!-- LAN.Lib: GuiAppState.PeerTable + EquipmentTab's "rigs nearby" list read IPeerTable/LanPeer
        (docs/plans/remote-profile.md). Sibling repo's csproj lives at ../LAN.Lib/src/LAN.Lib/LAN.Lib.csproj. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="LAN.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="LAN.Lib" />
   </ItemGroup>
 
   <!-- The sky atlas's offline planet textures (PlanetTextureAtlas, tools/bake-planet-textures): copied beside every app that
@@ -56,13 +53,9 @@
   <!-- SharpAstro.Png + SharpAstro.Color.Icc: MasterPreviewRenderer emits the
        cICP-tagged PNG via PngWriter; the cICP enums (ColorPrimaries /
        TransferFunction / MatrixCoefficients) come from SharpAstro.Color.Icc. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj" />
-    <ProjectReference Include="..\..\..\Codecs\src\SharpAstro.Color.Icc\SharpAstro.Color.Icc.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Png" />
-    <PackageReference Include="SharpAstro.Color.Icc" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Png" Repo="Codecs" />
+    <SiblingReference Include="SharpAstro.Color.Icc" Repo="Codecs" />
   </ItemGroup>
   <!-- Icon marks are baked from font glyphs into committed tables by tools/bake-icons.ps1, one table per
        recipe (BakedFile is the table it generates, relative to this project). Baked rather than drawn from
