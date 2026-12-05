@@ -94,9 +94,11 @@ if (projectPath is not null && !Directory.Exists(projectPath) && !File.Exists(pr
 using var cts = new CancellationTokenSource();
 var external = sp.GetRequiredService<IExternal>();
 // The log's level is the person's own, kept between starts. It is read BEFORE the window: from here to loop.Run nothing may
-// await, because an await that completes on another thread carries the window, the Vulkan context and the event loop onto a
-// thread-pool thread, and the first frame dies there in the driver (an access violation in vkCmdWriteTimestamp). Only a kept
-// setting reads asynchronously, so a fresh machine and the tests never showed it.
+// await, because an await that completes on another thread splits the window, the Vulkan context and the event loop across
+// threads (the window made on one, the loop run on another), and the first frame dies there in the driver (an access violation in
+// vkCmdWriteTimestamp). This await is still before the window, so with a kept setting all three are made and run on the one
+// thread the continuation lands on, which may be a pool thread: what is guaranteed is one thread, not the main thread (SDL on
+// macOS wants the main thread for the window; tianwen-edit is not shipped there). WorkbenchProgramTests keeps the order.
 var keptLogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
 
 // Who the app is to the OS, before its first window.
