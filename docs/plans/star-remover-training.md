@@ -14153,6 +14153,23 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       2026-07-17 they are level as the channels' mean where the last steps read worse (33.8 / 30.9 against R7's 29.4
       / 27.3). Against R7's last steps instead, the 2026-07-06 channels' mean would read better (29.65 against 30.9),
       which the like-for-like row does not bear out. The answer stands.
+    - **At the product's two views** (the owner, 2026-12-05: R8 read only at one view, as registered, while R7
+      ships at two; `OnnxTianWenStarRemover.DefaultViews`). Both arms' last steps at two views, the run line otherwise
+      the registered one: on the scorecard's master and its three planted copies as R7's views read was (the section
+      "R7's views, its seeds averaged" below), and on the question's planted frames, the same files linked into a
+      folder of their own so no one-view plate is reused. StarXTerminator has no views and is not run again.
+
+      | row, at two views | R7 seed 0 / 1 | R8 seed 0 / 1 | by the one test |
+      |---|---|---|---|
+      | planted stars left on the scorecard's bright nebula, as trained | 53.2 / 57.1 | 56.1 / 53.2 | level |
+      | the Lagoon's broad light taken, as trained | 0.83 / 0.73 | 0.90 / 0.77 | level |
+      | the question: the L-Quad Lagoon of 2026-07-06, colour | 20.4 / 21.9 | 23.3 / 18.5 | level |
+      | the same, the channels' mean | 32.2 / 31.9 | 31.9 / 29.3 | level (a tie) |
+      | the L-Quad Lagoon with the Trifid of 2026-07-17, colour | 24.2 / 21.6 | 27.3 / 23.6 | level |
+      | the same, the channels' mean | 28.6 / 28.8 | 32.7 / 29.6 | worse |
+
+      Every row reads as it did at one view; the second view moves a seed's row by up to 1.5 points either way, on
+      both arms. So the comparison as the product runs it gives the same answer as the registered one.
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
