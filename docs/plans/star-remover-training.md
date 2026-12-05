@@ -14208,28 +14208,37 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     stars on the brightest ground (0.45 and over) it now leaves a third where it left two thirds, and it takes more on
     the held-out cells too (VALO's
     0.3 to 0.45 ground, 20 to 80 sigma, 51.7 against 65.5; the L-Quad cells', 11.1 against 22.2). But it learns that by
-    cutting harder on bright ground, and it cuts the nebula with the stars. So the weight is a lever, and the cost the
-    diagnosis feared, the stars' likeness to the nebula's own knots, is now measured rather than supposed.
+    cutting harder on bright ground, and it cuts the nebula with the stars. So the weight is a lever, and what was
+    measured is that it takes the nebula's light with the stars. Why is not read: one weight and one seed do not tell
+    the stars' likeness to the nebula's own knots from a weight of ten that is simply too large, or from the noise
+    peaks the weight map marks as well (below).
   - **Where the error rises** (not registered; `r9a_where.py`, the same cells, draws and models, the error split by
     ground and by drawn-star pixels as `--ground-weight` finds them). On VALO the weighted arm's error is 0.031 above
     the control's: 0.020 of it on drawn-star pixels on dark ground (6 % more there), 0.007 off the stars on ground of
     0.45 and over (nearly double), the rest small; on the bright ground's star pixels it falls. Off the stars, the
     mean of output less truth on bright ground goes from -0.15 to -0.34 sigma, and above 0.45 from -0.55 to -1.71:
     the nebula's own light taken, two to three times the control's. On dark ground off the stars, nothing moves
-    (-0.024 and -0.025). OLD and NEW read the same way, with smaller numbers.
-  - **The control moved more than prediction 4 expected,** but not in a way that makes it a candidate. Its per-cell
-    error falls under R7's on every set (VALO 0.376 against 0.400, the L-Quad cells 1.168 against 1.415), about where
-    R8's seed 1 stands on the same cells (0.373 and 1.178), and R8 was level with R7 on the question. Its bins differ
-    from R7's by one to three stars in the small ones and by 3.3 points in one large one.
+    (-0.024 and -0.025). OLD and NEW read the same way, with smaller numbers. The split's star pixels are the map's, so
+    they include the pixels noise alone lifts to the floor; the residual off the stars is read where the map marks
+    nothing.
+  - **The control moved more than prediction 4 expected,** and it is not scored on the planted stars (the KILL skips
+    that scoring). Its per-cell error falls under R7's on every set (VALO 0.376 against 0.400, the L-Quad cells 1.168
+    against 1.415), about where R8's seed 1 stands on the same cells (0.373 and 1.178), and R8 at that error was level
+    with R7 on the question. So the lower error alone does not make it a candidate; that is an inference from R8, not
+    a read of R9a-c. Its bins differ from R7's by one to three stars in the small ones and by 3.3 points in one large
+    one.
   - **A lesson for the next registration:** a guard of "every bin" counts single stars where a bin holds a handful. Give
     a bin a floor of stars before it can fail a guard, and say on which sets the dark-ground bins are read.
   - **What follows.** The registration's KILL: no planted-star scoring, and nothing adopted. R7's seed 0 stays the model
-    that ships. A next arm is the owner's call. The read suggests two, neither registered: a smaller weight, or the
-    weight with a term that charges the net for the truth's light it takes off the stars on bright ground. The scripts
+    that ships. A next arm is the owner's call. The read suggests three, none registered: a smaller weight, a higher
+    star floor so fewer noise peaks are weighed, or the weight with a term that charges the net for the truth's light
+    it takes off the stars on bright ground. The scripts
     are scratch (`C:/temp/e2/r9a`: `run.ps1`, `check.ps1`, `r9a_stars.py` and its `stars.txt`, `r9a_where.py` and its
     `where.txt`; the frozen trainer `C:/temp/e2/r9a-run`). The trainer's option lands with this entry: `--ground-weight`,
     `--ground-level` (0.3) and `--ground-sigma` (3), in the training and the held-out objective alike, off by default
-    (`test_n2n_ground_weight.py`).
+    (`test_n2n_ground_weight.py`). The map weighs noise peaks too: noise alone marks 0.75 to 0.99 % of a 256 px tile
+    at the default floor (10 to 11 % at a floor of 2), so on bright ground with no star, the noise peaks carry about
+    8 % of the weight at weight 10.
 
 #### R4n closed (2026-11-30)
 
