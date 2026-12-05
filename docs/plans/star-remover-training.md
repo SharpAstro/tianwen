@@ -14148,9 +14148,11 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
       The question's rows put both arms' best steps on the same planted frames as the question above
       (`r8_question.py`, that day); R7's seed 1 on BP 17-19, not read in R7's entry, is its step log's figure. R8's
       best steps leave fewer planted stars on the scorecard's master than R7's (both under both, 52.95 against 56.35
-      on the mean), which its last steps did not. On the question, the held-out L-Quad nights, they are level, as
-      the last steps were; against R7's last steps instead, the 2026-07-06 channels' mean would read better (29.65
-      against 30.9), which the like-for-like row does not bear out. The answer stands.
+      on the mean), which its last steps did not. On the question's night, the held-out L-Quad Lagoon of 2026-07-06,
+      they are level in colour and as the channels' mean, as the last steps were; on the reported night of
+      2026-07-17 they are level as the channels' mean where the last steps read worse (33.8 / 30.9 against R7's 29.4
+      / 27.3). Against R7's last steps instead, the 2026-07-06 channels' mean would read better (29.65 against 30.9),
+      which the like-for-like row does not bear out. The answer stands.
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
