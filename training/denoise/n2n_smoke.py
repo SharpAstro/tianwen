@@ -234,6 +234,24 @@ def crowd_weights(x, y, plane, sigma_floor, radius, start, full, weight):
     return 1.0 + (weight - 1.0) * ramp
 
 
+def ground_weights(x, y, plane, level_floor, sigma_floor, weight):
+    """R9a's per-pixel weight map [B, 1, H, W] for --ground-weight (#2653; the R8 diagnosis, C:/temp/e2/r8/why): `weight`
+    on a drawn star's pixels whose GROUND, the truth's channels' mean low-passed at 4 px (why_stars.py's level), stands at
+    `level_floor` or brighter, and 1 elsewhere. A drawn star is where the star layer (the draw x less its truth y, the
+    channels' mean, in the draw's own noise sigmas, `star_layer_sigmas`) low-passed at 1 px stands `sigma_floor` times that
+    low-pass's own noise (0.282 of a pixel's) or more, grown by one pixel. On cells they trained on, R7 and R8 left 30 % of
+    the 20 to 40 sigma drawn stars on ground 0.3 to 0.45 and over 70 % above it, against 5 % on dark sky, and such stars
+    are 2.5 % of the drawn stars at that light. Used as masked_mean's mask, it is a weighted mean, so a tile with no such
+    star keeps the plain objective's scale. Noise peaks are marked too: noise alone lifts 0.75 to 0.99 % of a 256 px
+    tile to a floor of 3 (10 to 11 % at 2), about 8 % of a starless bright patch's weight at a weight of 10."""
+    import torch
+    z = star_layer_sigmas(x, y, plane)
+    zb = _blur(z, _gauss_kernel(1.0, z.device)) / 0.282
+    star = torch.nn.functional.max_pool2d((zb >= sigma_floor).float(), kernel_size=3, stride=1, padding=1)
+    level = _blur(y.float().mean(dim=1, keepdim=True), _gauss_kernel(4.0, y.device))
+    return 1.0 + (weight - 1.0) * star * (level >= level_floor).float()
+
+
 def star_layer_sigmas(x, y, plane):
     """The star layer [B, 1, H, W] in the draw's own noise sigmas: the draw x less its truth y (the channels' mean) over the
     sigma its plane [B, H, W] (PLANE_SCALE units) states. What --bright-weight and --speckle-weight both read."""
@@ -378,6 +396,9 @@ def resume_fingerprint(args, meta):
         fp.update(init_from=os.path.basename(args.init_from))
     if getattr(args, "bright_weight", 0.0):
         fp.update(bright_weight=args.bright_weight, bright_sigma=args.bright_sigma)
+    # R9a: only when set, so every earlier checkpoint still resumes.
+    if getattr(args, "ground_weight", 0.0):
+        fp.update(ground_weight=args.ground_weight, ground_level=args.ground_level, ground_sigma=args.ground_sigma)
     if getattr(args, "crowd_weight", 0.0):
         fp.update(crowd_weight=args.crowd_weight, crowd_sigma=args.crowd_sigma, crowd_radius=args.crowd_radius,
                   crowd_from=args.crowd_from, crowd_full=args.crowd_full)
@@ -1965,6 +1986,14 @@ def train(args):
             raise SystemExit("--bright-weight takes a weight over 1 and --bright-sigma a floor over 0")
         print(f"objective: pixels where the star layer stands {args.bright_sigma:g} sigma or more (grown by one pixel) "
               f"weighed {args.bright_weight:g} times (--bright-weight, R2l)")
+    if args.ground_weight:
+        if sigma_planes is None:
+            raise SystemExit("--ground-weight reads the star layer in the draw's own noise: it needs --cond-map's planes")
+        if not args.ground_weight > 1.0 or not args.ground_sigma > 0.0:
+            raise SystemExit("--ground-weight takes a weight over 1 and --ground-sigma a floor over 0")
+        print(f"objective: drawn stars' pixels (star layer low-passed at 1 px, {args.ground_sigma:g} times its noise, grown by "
+              f"one pixel) on ground {args.ground_level:g} or brighter weighed {args.ground_weight:g} times (--ground-weight, "
+              f"R9a)")
     if args.crowd_weight:
         if sigma_planes is None:
             raise SystemExit("--crowd-weight counts the star layer's peaks in the draw's own noise: it needs --cond-map's planes")
@@ -2324,6 +2353,11 @@ def train(args):
                         bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(star_v)).to(dev),
                                             args.bright_sigma, args.bright_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
                         mc = bw if mc is None else mc * bw
+                    if args.ground_weight:
+                        gw = ground_weights(x, y, torch.from_numpy(np.ascontiguousarray(star_v)).to(dev),
+                                            args.ground_level, args.ground_sigma, args.ground_weight
+                                            )[:, :, BORDER:-BORDER, BORDER:-BORDER]
+                        mc = gw if mc is None else mc * gw
                     pw, yw = pc, yc
                     if args.channel_noise:
                         w = channel_weights(yc)
@@ -2640,6 +2674,12 @@ def train(args):
             bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
                                 args.bright_sigma, args.bright_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
             mc = bw if mc is None else mc * bw
+        # R9a's --ground-weight: drawn stars on bright ground weighed up, as a weighted mean (ground_weights). Like
+        # --bright-weight, in the held-out objective too.
+        if args.ground_weight:
+            gw = ground_weights(x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
+                                args.ground_level, args.ground_sigma, args.ground_weight)[:, :, BORDER:-BORDER, BORDER:-BORDER]
+            mc = gw if mc is None else mc * gw
         # --crowd-weight: the pixels where the drawn stars stand crowded weighed up, as a weighted mean (crowd_weights).
         # The training objective only: the held-out objective stays plain, so the plateau stops as the parent's does.
         if args.crowd_weight:
@@ -3311,6 +3351,13 @@ if __name__ == "__main__":
                    help="R2l: weigh the pixels where the star layer (draw less truth) stands --bright-sigma or more of the "
                         "draw's own noise, grown by one pixel, this many times in the pixel and band terms and the "
                         "plateau's held-out objective (a weighted mean); 0 keeps the plain objective. Needs --cond-map")
+    p.add_argument("--ground-weight", type=float, default=0.0,
+                   help="R9a (#2653): weigh drawn stars' pixels on ground --ground-level or brighter this many times "
+                        "(0, the default, off)")
+    p.add_argument("--ground-level", type=float, default=0.3,
+                   help="R9a: the ground's floor, the truth's channels' mean low-passed at 4 px, for --ground-weight")
+    p.add_argument("--ground-sigma", type=float, default=3.0,
+                   help="R9a: a drawn star is where the star layer low-passed at 1 px stands this many times its noise")
     p.add_argument("--bright-sigma", type=float, default=100.0,
                    help="R2l: the star layer's floor, in the draw's own noise sigma, for --bright-weight")
     p.add_argument("--crowd-weight", type=float, default=0.0,
