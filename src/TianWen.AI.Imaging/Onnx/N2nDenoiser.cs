@@ -75,9 +75,20 @@ public sealed class N2nDenoiser(
     IModelResolver modelResolver,
     ILogger<N2nDenoiser>? logger = null,
     float defaultStrength = 1.0f,
-    int overlap = 64)
+    int overlap = 64,
+    int views = N2nDenoiser.DefaultViews)
     : IDenoiseEnhancer, IEnhancerAvailability, IDisposable
 {
+    /// <summary>
+    /// The views of each chunk the net sees when none are asked for: its four quarter turns, their outputs turned back and
+    /// averaged (<see cref="N2nLinearRunner.Run"/>). Measured by E17 (#2647, <c>docs/plans/denoiser-training.md</c>, "E17")
+    /// on the shipped weights over E16b's eval: against one view, four leave less error at every level and band, most at
+    /// the coarse band on bright nebula, keep the same detail and spend the same on stars; two (the mirror) gain under
+    /// half as much, and eight no more than four. Adopted at the owner's word ("apply fixes as identified", 2026-12-05),
+    /// not by E17's registered rule, which read two views only. Four views take about four times the inference.
+    /// </summary>
+    public const int DefaultViews = 4;
+
     /// <summary>
     /// The shipped weights. The <c>convmapb_s2</c> segment is deliberate: the checkpoint identity is
     /// part of what this model is (see the provenance note on the class), so a retrain gets a new
@@ -97,8 +108,10 @@ public sealed class N2nDenoiser(
     private bool _disposed;
 
     /// <summary>The name carries the model's file: a retrain is a new file (its contract), so it is a new name, and a
-    /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key.</summary>
-    public string Name => $"Denoiser (TianWen N2N, OSC, {ModelFileName})";
+    /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views and the
+    /// noise bound (#1708) are in it too, since both change the pixels for the same settings.</summary>
+    public string Name => $"Denoiser (TianWen N2N, OSC, {ModelFileName}, {views} view{(views == 1 ? "" : "s")}, " +
+        $"held to {N2nLinearRunner.MaxMoveInSigmas:0}x own noise)";
 
     /// <summary>
     /// Serves 3-channel input whose weights resolve with a contract beside them, and nothing else: a mono
@@ -195,22 +208,24 @@ public sealed class N2nDenoiser(
         if (OnnxIoNames.IsImagePlusPlane(session))
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
-            result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap, ct: ct);
+            result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap,
+                views: views, ct: ct);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
-            result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap, ct: ct);
+            result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap,
+                views: views, ct: ct);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
         var throughputMpps = result.TotalMs > 0 ? megapixels * 1000.0 / result.TotalMs : 0.0;
         logger?.LogInformation(
-            "N2nDenoiser.EnhanceAsync: {Model} {W}x{H}x{C} strength={Strength} tile={Tile} overlap={Overlap} chunks={Chunks} " +
+            "N2nDenoiser.EnhanceAsync: {Model} {W}x{H}x{C} strength={Strength} tile={Tile} overlap={Overlap} views={Views} chunks={Chunks} " +
             "stretch={Stretched} ({StretchMs}ms) prep={Prep}ms infer={Infer}ms stitch={Stitch}ms unstretch+blend={Unstretch}ms " +
             "throughput={Mpps:F2} Mp/s total={Total}ms level-restore |offset| median={OffsetMedian:E2} max={OffsetMax:E2} " +
             "held to {MaxSigmas}x own noise: {Bound}",
-            ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, result.ChunkCount,
+            ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, views, result.ChunkCount,
             result.StretchApplied, result.StretchMs, result.PrepMs, result.InferMs, result.StitchMs, result.UnstretchMs,
             throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs,
             N2nLinearRunner.MaxMoveInSigmas,

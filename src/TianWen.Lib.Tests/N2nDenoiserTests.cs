@@ -291,6 +291,69 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     /// <see cref="ALinearInputTakesTheExportersStretchAndComesBackInItsOwnUnits"/> is for. A plate
     /// at 0.26 is also, not by accident, where every training tile sat.</para>
     /// </summary>
+    /// <summary>
+    /// E17's views (#2647): averaging the net over a set of flips and quarter turns that is closed under a symmetry makes
+    /// the runner commute with that symmetry, which one view does not. The tile and its mirror commute with mirroring the
+    /// frame; the four quarter turns with turning it. A 224 px plate plus the 16 px border is exactly one 256 px chunk, so
+    /// the tiling breaks no symmetry, and the stretch, the plane (mirror gap 1.5e-7, measured), the noise blocks (7 of 32 px
+    /// a side) and the level restore are symmetric too. What is left is the graph's own arithmetic, which on DirectML
+    /// does not round a turned tile as it rounds the tile (the onnxruntime CPU run E17 scored is exact to the bit):
+    /// measured 6e-4 with the views against 2e-2 to 3e-2 with one, so the bound is a twentieth of one view's gap.
+    /// </summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(4, true)]
+    public async Task TheViewsAverageCommutesWithItsOwnSymmetry(int views, bool turn)
+    {
+        if (!HasModel(out var skip)) { Assert.Skip(skip); return; }
+
+        const int size = 224;
+        var plate = BuildPlate(size, channels: 3, background: 0.26f, noiseAmplitude: 0.04f, starCount: 8, seed: 20261205u);
+        var ct = TestContext.Current.CancellationToken;
+        using var averaged = new N2nDenoiser(CreateResolver(), views: views);
+        using var single = new N2nDenoiser(CreateResolver(), views: 1);
+
+        var viewsGap = MaxDifference(Moved(await averaged.EnhanceAsync(plate, 1.0f, ct), turn), await averaged.EnhanceAsync(Moved(plate, turn), 1.0f, ct));
+        var singleGap = MaxDifference(Moved(await single.EnhanceAsync(plate, 1.0f, ct), turn), await single.EnhanceAsync(Moved(plate, turn), 1.0f, ct));
+        output.WriteLine($"{views} views, {(turn ? "a quarter turn" : "the mirror")}: largest gap {viewsGap:E2}; one view: {singleGap:E2}");
+
+        singleGap.ShouldBeGreaterThan(1e-3f, "one view is not symmetric, so the test can tell");
+        viewsGap.ShouldBeLessThan(singleGap / 20f);
+    }
+
+    /// <summary>The frame mirrored left to right, or turned a quarter (out[y, x] = in[x, n - 1 - y]), every channel.</summary>
+    private static Image Moved(Image image, bool turn)
+    {
+        var (channels, width, height) = image.Shape;
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            var src = image.GetChannelSpan(c);
+            var plane = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    plane[y, x] = turn ? src[x * width + (width - 1 - y)] : src[y * width + (width - 1 - x)];
+                }
+            }
+            planes[c] = plane;
+        }
+        return new Image(planes, BitDepth.Float32, image.MaxValue, image.MinValue, 0f, image.ImageMeta);
+    }
+
+    private static float MaxDifference(Image a, Image b)
+    {
+        var worst = 0f;
+        for (var c = 0; c < a.ChannelCount; c++)
+        {
+            var x = a.GetChannelSpan(c);
+            var y = b.GetChannelSpan(c);
+            for (var i = 0; i < x.Length; i++) worst = Math.Max(worst, Math.Abs(x[i] - y[i]));
+        }
+        return worst;
+    }
+
     [Fact]
     public async Task TheWholePipelineReproducesTorch()
     {
@@ -301,7 +364,8 @@ public class N2nDenoiserTests(ITestOutputHelper output)
         var plate = BuildPlateFrom(fixture);
 
         using var factory = LoggerFactory.Create(b => b.AddProvider(new XUnitLoggerProvider(output, appendScope: false)));
-        using var enhancer = new N2nDenoiser(CreateResolver(), factory.CreateLogger<N2nDenoiser>());
+        // One view: torch's fixture is the graph run once per tile, and the views' average (E17) is pinned apart.
+        using var enhancer = new N2nDenoiser(CreateResolver(), factory.CreateLogger<N2nDenoiser>(), views: 1);
         var result = await enhancer.EnhanceAsync(plate, 1.0f, TestContext.Current.CancellationToken);
 
         var (channels, w, h) = result.Shape;
