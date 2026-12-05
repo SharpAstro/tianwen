@@ -13996,6 +13996,139 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     so a session lends its coarse sky and its noise; and no data change so far has moved a planted row past a seed's
     spread.
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
+- **R8's read, 2026-12-05: NEITHER, as R7's, with every guard held on the mean of its two seeds and the planted stars
+  missed (54.4 % left against at most 45.0; R7 55.85). The question: LEVEL with R7. On the held-out L-Quad Lagoon of
+  2026-07-06 R8's seeds leave 24.8 and 19.3 % of the planted stars in colour against R7's 21.5 and 22.2, so one R8
+  seed stands above both of R7's and the other below both; as the channels' mean the same (32.2 and 30.0 against 30.7
+  and 31.1). The prediction (both R8 seeds under both of R7's, by a few points) did not hold. Read by R7's one test
+  on the registered rows: level on all but two, where both R8 seeds stand on the worse side of both of R7's and
+  inside the bars: the Tarantula's dark flat (97.45 against 97.75) and the faint stars left on 30 Doradus (19.5
+  against 17.5 %).**
+  - **In plain words.** R8 is R7 with the nine newer sessions of the question's rig added (360 of 5,320 training
+    cells) and the dodgy Rosette taken out. On the master it was aimed at, the seeds split and the means agree to 0.2
+    points: the new sessions did not move the planted row past a seed's spread, as the registration's "what speaks
+    against" said none of the data changes so far had. On the other Lagoon masters it moves both ways: better on the
+    real mono camera's (20.0 against 21.6, both seeds), worse on the one-shot-colour camera's of 2023 as its channels'
+    mean (10.7 against 8.5, both seeds) and level on it in colour (15.1 against 11.25 on the means, but seed 1's 12.1
+    sits inside R7's pair). Every guard holds; the arm is "neither" again. R7 stays the model that ships.
+  - **The data chain, as it ran** (`C:/temp/e2/r8`, scratch): the bake wrote the nine whole nights and, for the five
+    nights with a meridian flip (eta Carinae and the Rim Nebula of 2026-05-11, the Eagle with the Omega Nebula and the
+    Rim Nebula of 2026-05-14, RCW 161), each night's two halves, nineteen sessions in all. The registration adds the
+    nine whole-night masters, 40 cells each, so the ten halves were left out (no plate built, the export skips a
+    session without one); R7's list carries halves of older nights, so the nine enter as whole nights only. The
+    export by synth32's binary: 1,440 degraded tiles and 360 clean, parity against the bake 0. The cache, checked on
+    every cell rather than a sample: the 5,280 cells R8 shares with R7 are identical in tiles and noise planes, R7's
+    only other 40 are the Rosette's, R8's own 360 the nine's; the validation sessions unchanged. 5,640 cells in all:
+    5,320 training cells of 133 sessions and R6's 320 validation cells; the teacher's share 16.5 % of the draw.
+  - **Read first, before any plate: the take without colour** (`heldout_cues.py`, R7's frozen copy, the 240 held-out
+    cells of `r2-synth32`; the G row's first column): seed 0 2.27 at its last step and 2.64 at its best, seed 1 1.59
+    and 1.34 (R7 1.59 and 1.22 at the last steps). Predicted under 15 on both seeds: held.
+  - **The training, by the stall rule: neither seed stalled, and the plateau ended both, not the cap.** Seed 0 halved
+    first at step 50,500; the median of its held-out windows is 3.881e-5 from step 30,000 to there and 1.374e-5 over
+    the next 60,000 steps, a ratio of 0.35, with 16 new bests; again at 85,500, 113,500 and 169,500; it stopped itself
+    at 210,500 (the held-out objective's best 8.58e-6 at 198,500; R7's seed 0 8.43e-6). Seed 1 halved first at
+    38,000: 3.751e-5 before, 1.384e-5 after, a ratio of 0.37, with 14 new bests; again at 141,500, 201,000 and
+    229,000; stopped itself at 285,500 (best 7.90e-6 at 273,500; R7's seed 1 8.12e-6). The low-priority nodes moved
+    seed 0's job seven times and seed 1's six. The held-out cells are R6's, unchanged, so the two objectives compare:
+    R8's seed 1 ends lower than either R7 seed, its seed 0 higher.
+  - **Looked at first** (`h4/r5-look.sh`, the teacher, R7's two seeds and R8's two, cut at 1:1): the Tarantula's
+    crowded field the teacher's faint mottle on all four, nothing dug, no seam, no debris; the Tarantula's knots, R8
+    seed 0's upper knot bright and near the teacher's as R7 seed 0's, seed 1's a little dimmer as R7 seed 1's, the
+    lower ridge smoother on both R8 seeds, without the soft magenta and bluish blobs R7's seeds leave on its left;
+    30 Doradus's core the teacher's shape and brightness, fewer faint magenta discs than R7's seeds; the Lagoon's
+    core as trained like the teacher's.
+  - **The question** (`mono_plant.py` on R7's own planted frames, seeds 1 to 3, the raw line at one view; the
+    planted stars left on bright nebula, dark sky in brackets):
+
+    | master | read | StarXTerminator | R7 seed 0 / 1 (mean) | R8 seed 0 / 1 (mean) | by the one test |
+    |---|---|---|---|---|---|
+    | the L-Quad Lagoon of 2026-07-06, held out (the question) | colour | 4.8 | 21.5 / 22.2 (21.85) | 24.8 (0.4) / 19.3 (0.0) (22.05) | level |
+    | | the channels' mean | 4.8 | 30.7 / 31.1 (30.9) | 32.2 (0.7) / 30.0 (0.0) (31.1) | level |
+    | the L-Quad Lagoon with the Trifid of 2026-07-17 (reported) | colour | 7.0 | 24.9 / 22.3 (23.6) | 27.5 / 23.6 (25.55) | level |
+    | | the channels' mean | 6.5 | 29.4 / 27.3 (28.35) | 33.8 / 30.9 (32.35) | worse |
+
+    The 2026-07-06 night also trains R8 through the Lobster and Paw, and the 2026-07-17 night through RCW 161; even
+    with the night's own seeing and noise in training, no gain shows.
+  - **The registered rows, on the mean** (scored by R7's script with R8's folders; the last step's weights; through
+    the chain unless the row says as trained):
+
+    | row | bar | R7 mean | R8 seed 0 | R8 seed 1 | R8 mean | read | by the one test |
+    |---|---|---|---|---|---|---|---|
+    | Tarantula crowded flat | at least 94.0 (kill under) | 95.25 | 94.4 | 95.4 | **94.9** | met | level |
+    | Gaia BP 17-19 removed, level set aside | at least 94.3 | 95.45 | 94.5 | 96.2 | **95.35** | met | level |
+    | planted stars left on the Lagoon's bright nebula, as trained | at most 45.0 % | 55.85 | 55.6 | 53.2 | 54.4 | missed by 9.4 | level |
+    | Sagittarius crowded flat | at least 96.3 | 98.65 | 98.7 | 98.5 | 98.6 | held | level |
+    | Andromeda dark flat, dug | at least 95, at most 3 % | 98.5, 0.9 | 98.6, 0.8 | 98.4, 1.2 | 98.5, 1.0 | held | level |
+    | Tarantula dark flat | at least 91 | 97.75 | 97.5 | 97.4 | 97.45 | held | worse |
+    | the glow's green median, Andromeda and Tarantula | within 450 and 500 of zero | -146, -144 | -37, -335 | -162, -113 | -99, -224 | held | level |
+    | M31's nucleus taken | under 10 % | 0.0 | 0.0 | 0.0 | 0.0 | held | level |
+    | purity | at most 3.1 | 1.1 | 1.1 | 1.2 | 1.15 | held | level |
+    | light taken from the Tarantula field, densest tenth and whole frame | at most 98, 106 % | 82.5, 87 | 81, 86 | 83, 89 | 82, 87.5 | held | level |
+    | light added on each master's nebula, as trained | at most 1.0 % | 0.0 | 0.0, 0.0, 0.0 | 0.0, 0.0, 0.0 | 0.0 | held | level |
+    | the brightest tenth of the Tarantula's peaks standing, as trained | at least 11 of 77 | 17 | 10 | 17 | 13.5 | held | level |
+    | faint stars left on the Lagoon's core and on 30 Doradus, as trained | at most 37 and 27 % | 6.5, 17.5 | 6, 19 | 6, 20 | 6, 19.5 | held | level, worse |
+    | the Lagoon's broad light taken, as trained | at most 2.67 | 0.775 | 0.92 | 0.73 | **0.825** | held | level |
+    | the 205 plants on dark sky, left | at most 12.0 % | 4.65 | 4.4 | 4.4 | 4.4 | held | level |
+
+  - **By the registration:** no guard fails on the mean and the Tarantula's crowded flat is over 94.0, so the arm is
+    not killed; the planted row is missed, so it is not cleared. **Neither**, and the rows go to the owner.
+  - **The prediction against the rows.** Seven were written. The question: **missed** (level, not under). The
+    crowded rows within a point of R7's: held (94.9 and 95.35). The Lagoon's guard: held (0.825). The take without
+    colour under 15: held. The planted stars on the scorecard's master within R7's seeds' reach, not to 45: held
+    (55.6 within it, 53.2 half a point under it, the mean 54.4). The mono camera's Lagoon within a point of R7's
+    21.6: **missed, the better way** (20.0, both seeds under both of R7's), with 40 mono cells fewer. NGC 1365's
+    nucleus still taken: held (below). Bright stars in the training nights' fields, no change worth the name: held
+    on three of four stars, not on eta Carinae's own core (below).
+  - **Reported, no bar** (each seed; R7 in brackets):
+    - **The Lagoon's 84 real faint stars on bright nebula,** as trained: 17.9 and 20.2 % left (R7 20.2 and 21.4, the
+      teacher 13.1, StarXTerminator 15.5).
+    - **The Tarantula's peaks against the judge's,** as trained: 87 and 107 of 768 standing, 10 and 17 in the
+      brightest tenth (108 and 99, 16 and 18; the judge 17); in that tenth 8 and 4 knots the judge keeps are taken
+      (4 and 4).
+    - **The compact clusters' kept share** (median): 0.10 and 0.08 as trained, 0.06 and 0.03 through the chain (0.07
+      and 0.10, 0.03 and 0.04; the judge 0.34).
+    - **Route A's seed 11 with nebula,** the core as trained against the old truth: 13.02 and 5.81 (11.88 and 5.96):
+      the seeds part as R7's did.
+    - **The planted stars with the other two stamps:** the master's mean star 47.8 and 51.1 % (50.6 and 55.6), a
+      real star's patch 47.3 and 46.7 % (43.4 and 48.4): level on both.
+    - **Three more Lagoon masters** (R7's driver with R8's seeds, on R6's planted frames):
+
+      | master | planted stars left, R8 seed 0 / 1 (mean) | R7 (mean) | by the one test |
+      |---|---|---|---|
+      | a mono camera's, 2022-06-28 | 20.4 / 19.6 (**20.0**) | 21.2 / 22.0 (21.6) | better |
+      | a one-shot-colour camera's, 2023-08-03, in colour | 18.1 / 12.1 (15.1) | 13.2 / 9.3 (11.25) | level |
+      | the same, as its channels' mean | 10.4 / 11.0 (10.7) | 7.1 / 9.9 (8.5) | worse |
+      | a dual-band filter's, 2023-08-09, in colour | 48.6 / 44.3 (46.45) | 44.3 / 43.8 (44.05) | level |
+      | the same, as its channels' mean | 61.0 / 54.3 (57.65) | 61.0 / 51.4 (56.2) | level |
+
+    - **The held-out masters of 2026-12-01,** the light taken from a 400 px box (R7's driver with R8's seeds): NGC
+      253 0.266 and 0.261 (0.260 and 0.269; the judge 0.228); NGC 1365 0.431 and 0.430 (0.429 and 0.415; the judge
+      0.297); NGC 1399 0.697 and 0.688 (0.691 and 0.678); the Helix 0.253 and 0.249 (0.249 and 0.251); 30 Doradus
+      0.371 and 0.350 (0.356 and 0.349). NGC 1365 looked at 1:1: both R8 seeds take the nucleus and the bar, as R6's
+      and R7's, where the judge keeps them; through the chain core protection again finds "no extended source bright
+      enough to protect" and the dig fill covers 9.3 and 9.4 % of the frame. That is the prediction's "still taken".
+    - **The bright stars of the training nights' fields** (`bright_star_sheet.py`'s rings, the two brightest spots of
+      eta Carinae's and of the Lobster and Paw's fields): on eta Carinae itself R8 leaves more at the core, red
+      84.7 and 108.3 sigma in the first 8 px against R7's 74.9 and 76.0 and the judge's 56.7 (of the master's 496),
+      a faint pale green spot on seed 1's sheet; from 8 px out every remover reads the nebula alike. On the other
+      three stars every remover is within about 1 sigma of the sky in every ring.
+    - **The newer split's held-out masters** (the 2026-12-01 stacks; plates as trained and through the chain beside
+      the judge's, a 400 px box at the brightest smoothed spot, cut at 1:1; the light taken as a share of the box's
+      light above sky). The 2023-09-15 Helix was never stacked and is not read.
+
+      | box | the judge | R7 seed 0 / 1, as trained; chain | R8 seed 0 / 1, as trained; chain | at 1:1 |
+      |---|---|---|---|---|
+      | the brightest spot of C/2025 R3's frame (2026-05-11) | 0.121 | 0.515 / 0.428; 0.333 / 0.304 | 0.362 / 0.353; 0.279 / 0.322 | not the comet: the Orion Nebula's core in its field. Every model of both arms paints the burnt-out core green, as trained and through the chain (green discs at the Trapezium); the judge keeps it white |
+      | Omega Centauri's core in HD 115190's field (2026-05-11) | 0.869 | 0.360 / 0.332; 0.360 / 0.336 | 0.348 / 0.336; 0.357 / 0.337 | the judge takes the resolved stars and leaves a small bluish core; both arms keep the cluster as a mottled glow |
+      | NGC 1962 (2026-08-31) | 0.358 | 0.348 / 0.346; 0.323 / 0.322 | 0.359 / 0.345; 0.328 / 0.326 | alike |
+      | the Helix (2026-08-31) | 0.725 | 0.723 / 0.725; 0.725 / 0.726 | 0.724 / 0.727; 0.725 / 0.727 | alike |
+      | the Helix (2026-07-17) | 0.846 | 0.850 / 0.846; 0.850 / 0.847 | 0.848 / 0.846; 0.848 / 0.846 | alike |
+
+      R8 takes less of the Orion core in the comet's frame than R7 as trained, both seeds under both; the green core
+      is both arms' and the judge's light taken there is a third of theirs.
+    - **Not read for R8 in this entry:** the best steps' plates through the scorer (D: holds too little room; the
+      owner was asked about compacting it) and so the best steps' columns.
+  - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
 
