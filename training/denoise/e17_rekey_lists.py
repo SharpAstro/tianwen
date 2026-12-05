@@ -1,6 +1,9 @@
 """E17: map E16b's session ids onto 2026-09-29-full as it stands after the rekey of 2026-10-02, which appended the filter
 to some ids (the cells' positions are unchanged). An id is kept when the store holds it; otherwise it becomes the one
-current id that starts with it plus '|' and is not a flip half. Anything else stops."""
+current id that starts with it plus '|' and is not a flip half. Anything else stops. The eval's train list
+(arms/eval-rf-train-1.txt, the Pleiades) needs no mapping: the store still holds its id as written, and run-e17.ps1 reads
+it from arms/ as it stands.
+    python -I e17_rekey_lists.py <training/denoise folder>"""
 import json, sys
 
 STORE = 'D:/Astro-Dataset/2026-09-29-full/tiles-manifest.jsonl'
@@ -48,5 +51,4 @@ def cells(src, dst):
 
 
 arms(sys.argv[1] + '/arms/e16b-eval-bright.txt', 'C:/temp/e2/e17-lists/e16b-eval-bright.txt')
-arms(sys.argv[1] + '/arms/eval-rf-train-1.txt', 'C:/temp/e2/e17-lists/eval-rf-train-1-full.txt')
 cells('C:/temp/e2/e16b-lists/bright-eval-added.txt', 'C:/temp/e2/e17-lists/bright-eval-added.txt')

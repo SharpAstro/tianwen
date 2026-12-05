@@ -110,9 +110,10 @@ public sealed class N2nDenoiser(
 
     /// <summary>The name carries the model's file: a retrain is a new file (its contract), so it is a new name, and a
     /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views and the
-    /// noise bound (#1708) are in it too, since both change the pixels for the same settings.</summary>
-    public string Name => $"Denoiser (TianWen N2N, OSC, {ModelFileName}, {views} view{(views == 1 ? "" : "s")}, " +
-        $"held to {maxMoveInSigmas:0.##}x own noise)";
+    /// noise bound (#1708) are in it too, since both change the pixels for the same settings. It fits the
+    /// <c>ENHDENOI</c> header card whole (<c>EnhanceOperation.MaxCardText</c>, 68 characters), which says what served
+    /// the step wherever the file goes: the file's name already says TianWen, denoise and one-shot colour.</summary>
+    public string Name => $"N2N {ModelFileName}, {views} view{(views == 1 ? "" : "s")}, bound {maxMoveInSigmas:0.##}x noise";
 
     /// <summary>
     /// Serves 3-channel input whose weights resolve with a contract beside them, and nothing else: a mono

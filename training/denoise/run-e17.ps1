@@ -55,11 +55,11 @@ try {
 
     $evalSolved = Join-Path $LogDir "gaia\solved-$(Split-Path -Leaf $EvalBake)"
     # The full store was re-keyed on 2026-10-02 (the filter appended to some session ids; the cells did not move), so the
-    # three added fields' list and their bright cells are read through the ids it holds now: rekey_lists.py beside them
+    # three added fields' list and their bright cells are read through the ids it holds now: e17_rekey_lists.py (here)
     # writes C:\temp\e2\e17-lists from E16b's own lists (the amendment on #2647).
     $rekeyed = Join-Path $LogDir 'e17-lists'
     $addedVal = Join-Path $rekeyed 'e16b-eval-bright.txt'
-    if (-not (Test-Path $addedVal)) { throw "the re-keyed lists are not written: python -I $rekeyed\rekey_lists.py $PSScriptRoot" }
+    if (-not (Test-Path $addedVal)) { throw "the re-keyed lists are not written: python -I $PSScriptRoot\e17_rekey_lists.py $PSScriptRoot" }
     $caches = @(
         @{ Name = 'n2n-bb-eval4'; Train = 'arms\bb-eval-train-2.txt'; Val = 'arms\bb-eval-4.txt'; Cells = 60; Root = $EvalBake; Solved = $evalSolved
            List = Join-Path $Lists 'bright-eval.txt'; Cache = Join-Path $Scratch 'n2n-bb-eval4-rfpcb'

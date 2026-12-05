@@ -87,25 +87,26 @@ def d1(cond):
     for fl in fields:
         a, b = flat(new, 'convmapb_s2_v1', fl), flat(old, 'convmapb_s2', fl)
         if not b:
-            off.append(f'{fl}: no E16b row')
+            off.append((fl, 'no E16b row'))
             continue
         for k in sorted(set(a) | set(b)):
             x, y = a.get(k), b.get(k)
             total += 1
             if x is None or y is None:
                 if x != y:
-                    off.append(f'{fl} {k}: {x} against {y}')
+                    off.append((fl, f'{k}: {x} against {y}'))
                 continue
             unit = 0.1 if k in ('R',) or k.startswith(('spend', 'm4', 'm10')) else 0.01
             diff = abs(x - y)
             worst = max(worst, diff / unit)
             if diff > unit * 1.0001:
-                off.append(f'{fl} {k}: {x} against {y}')
+                off.append((fl, f'{k}: {x} against {y}'))
     print(f'D1 ({cond}): {len(fields)} fields, {total} numbers; largest difference {worst:.2f} units of the last place; '
           f'{len(off)} beyond one unit')
-    for o in off[:20]:
-        print(f'    {o}')
-    return {o.split(' ', 1)[0] for o in off}
+    for fl, what in off[:20]:
+        print(f'    {fl} {what}')
+    # The fields by name, kept apart from the message, so a field with no E16b row is excluded like any other.
+    return {fl for fl, _ in off}
 
 
 def mean_over(d, key, label, li, bi, models, fields):

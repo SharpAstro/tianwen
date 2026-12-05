@@ -279,18 +279,23 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The whole C# path against torch's answer for the same plate. The fixture's 160 px size is
-    /// load-bearing: it borders to 192, which <c>ChunkedInference.Split</c> yields as exactly ONE
-    /// chunk (its step is 192 and its loop runs while <c>i &lt; height</c>), so a discrepancy is
-    /// attributable rather than averaged away across overlapping tiles. That chunk is still
-    /// replicate-padded 192 -> 256 to meet the model's declared tile, so the edge-chunk path every
-    /// real image takes at its right and bottom margins is covered here too.
-    /// <para>The plate's background of 0.26 is above the 0.125 auto-detect, so the runner feeds it
-    /// as it is and torch saw the same bytes: this pins the graph and the tiling, and by construction
-    /// it cannot see whether a LINEAR frame is stretched first, which is what
-    /// <see cref="ALinearInputTakesTheExportersStretchAndComesBackInItsOwnUnits"/> is for. A plate
-    /// at 0.26 is also, not by accident, where every training tile sat.</para>
+    /// The name says what served the denoise step, and the enhance writes it into the <c>ENHDENOI</c> header card, which
+    /// cuts at <see cref="TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText"/> characters: the whole name has to
+    /// fit, views and bound included, at the default and at the widest settings. Asks nothing of the model files.
     /// </summary>
+    [Theory]
+    [InlineData(N2nDenoiser.DefaultViews, N2nLinearRunner.MaxMoveInSigmas)]
+    [InlineData(8, 0.25)]
+    [InlineData(1, 128.0)]
+    public void TheNameFitsTheHeaderCardWhole(int views, double maxMoveInSigmas)
+    {
+        using var denoiser = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: maxMoveInSigmas, views: views);
+        output.WriteLine($"{denoiser.Name} ({denoiser.Name.Length} characters)");
+        denoiser.Name.Length.ShouldBeLessThanOrEqualTo(TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText);
+        denoiser.Name.ShouldContain(N2nDenoiser.ModelFileName);
+        denoiser.Name.ShouldContain($"{views} view");
+    }
+
     /// <summary>
     /// E17's views (#2647): averaging the net over a set of flips and quarter turns that is closed under a symmetry makes
     /// the runner commute with that symmetry, which one view does not. The tile and its mirror commute with mirroring the
@@ -354,6 +359,19 @@ public class N2nDenoiserTests(ITestOutputHelper output)
         return worst;
     }
 
+    /// <summary>
+    /// The whole C# path against torch's answer for the same plate. The fixture's 160 px size is
+    /// load-bearing: it borders to 192, which <c>ChunkedInference.Split</c> yields as exactly ONE
+    /// chunk (its step is 192 and its loop runs while <c>i &lt; height</c>), so a discrepancy is
+    /// attributable rather than averaged away across overlapping tiles. That chunk is still
+    /// replicate-padded 192 -> 256 to meet the model's declared tile, so the edge-chunk path every
+    /// real image takes at its right and bottom margins is covered here too.
+    /// <para>The plate's background of 0.26 is above the 0.125 auto-detect, so the runner feeds it
+    /// as it is and torch saw the same bytes: this pins the graph and the tiling, and by construction
+    /// it cannot see whether a LINEAR frame is stretched first, which is what
+    /// <see cref="ALinearInputTakesTheExportersStretchAndComesBackInItsOwnUnits"/> is for. A plate
+    /// at 0.26 is also, not by accident, where every training tile sat.</para>
+    /// </summary>
     [Fact]
     public async Task TheWholePipelineReproducesTorch()
     {
