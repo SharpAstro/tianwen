@@ -38,10 +38,10 @@
     keep two jobs off one clone (pilot PIL703).
   -->
   <ItemGroup Condition="'@(SiblingReference)' != ''">
-    <_SiblingRepoDefaulted Include="@(SiblingReference)"
-                           Repo="$([MSBuild]::ValueOrDefault('%(SiblingReference.Repo)', '%(SiblingReference.Identity)'))" />
-    <_SiblingResolved Include="@(_SiblingRepoDefaulted)"
-                      Project="$([MSBuild]::ValueOrDefault('%(_SiblingRepoDefaulted.Project)', '%(_SiblingRepoDefaulted.Repo)\src\%(_SiblingRepoDefaulted.Identity)\%(_SiblingRepoDefaulted.Identity).csproj'))" />
+    <_SiblingRepoDefaulted Include="@(SiblingReference->HasMetadata('Repo'))" />
+    <_SiblingRepoDefaulted Include="@(SiblingReference->WithMetadataValue('Repo', ''))" Repo="%(Identity)" />
+    <_SiblingResolved Include="@(_SiblingRepoDefaulted->HasMetadata('Project'))" />
+    <_SiblingResolved Include="@(_SiblingRepoDefaulted->WithMetadataValue('Project', ''))" Project="%(Repo)\src\%(Identity)\%(Identity).csproj" />
   </ItemGroup>
   <ItemGroup Condition="'@(_SiblingResolved)' != '' AND '$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="@(_SiblingResolved->'$(MSBuildThisFileDirectory)..\..\%(Project)')" Repo="" Project="" />
