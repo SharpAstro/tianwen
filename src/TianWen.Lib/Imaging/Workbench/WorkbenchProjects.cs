@@ -41,6 +41,23 @@ public static class WorkbenchProjects
     public static string WorkdirOf(string framesFolder) => Path.Combine(Path.GetFullPath(framesFolder), WorkdirName);
 
     /// <summary>
+    /// The folder whose project <paramref name="folder"/> names: the folder itself where it holds a project.json, else, for a capture
+    /// folder, its <see cref="WorkdirName"/> where that holds one (a capture's project lives there, so picking the capture opens it);
+    /// else the folder as given, and the read refuses it in words. Touches the disk: call it off the render thread.
+    /// </summary>
+    public static string ProjectFolderOf(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        if (File.Exists(WorkbenchProjectFile.PathIn(full)))
+        {
+            return full;
+        }
+
+        var workdir = WorkdirOf(full);
+        return File.Exists(WorkbenchProjectFile.PathIn(workdir)) ? workdir : full;
+    }
+
+    /// <summary>
     /// Makes the project of the capture in <paramref name="framesFolder"/>, in its <see cref="WorkdirName"/> (project.json
     /// and the step store inside it). The frames are read and never written, and the stack never reads anything under
     /// <c>workdir</c>. Refused in words as <see cref="NewAsync(string, string, CancellationToken)"/> refuses.

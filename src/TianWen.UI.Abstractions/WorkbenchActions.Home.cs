@@ -110,6 +110,13 @@ public sealed partial class WorkbenchActions
         => string.Equals(WorkbenchRecentProjects.Normalise(a), WorkbenchRecentProjects.Normalise(b),
             OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
+    /// <summary>
+    /// True when <paramref name="picked"/>, a folder the person picked, is the project at <paramref name="projectFolder"/>: the same folder, or
+    /// the capture folder whose workdir it is (<see cref="WorkbenchProjects.ProjectFolderOf"/> opens that workdir). Pure, so the render thread may ask.
+    /// </summary>
+    internal static bool NamesProject(string picked, string projectFolder)
+        => SameFolder(picked, projectFolder) || SameFolder(WorkbenchProjects.WorkdirOf(picked), projectFolder);
+
     /// <summary>A card's Open or Continue: opens the project of the card. A card whose folder is gone opens nothing (it offers Locate instead).</summary>
     public bool OpenRecent(string folder)
     {
@@ -218,7 +225,7 @@ public sealed partial class WorkbenchActions
     private void RecordOpened(WorkbenchView view)
     {
         // The answer ends a Locate folder whatever it says; only the answer for the folder that Locate picked forgets the missing entry.
-        var located = _locating is { } pending && SameFolder(pending.Picked, view.Folder) ? pending.Missing : null;
+        var located = _locating is { } pending && NamesProject(pending.Picked, view.Folder) ? pending.Missing : null;
         _locating = null;
         if (view.Refusal is not null || view.Project is null)
         {

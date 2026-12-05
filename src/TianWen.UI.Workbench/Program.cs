@@ -91,6 +91,16 @@ if (projectPath is not null && !Directory.Exists(projectPath) && !File.Exists(pr
     return 1;
 }
 
+using var cts = new CancellationTokenSource();
+var external = sp.GetRequiredService<IExternal>();
+// The log's level is the person's own, kept between starts. It is read BEFORE the window: from here to loop.Run nothing may
+// await, because an await that completes on another thread splits the window, the Vulkan context and the event loop across
+// threads (the window made on one, the loop run on another), and the first frame dies there in the driver (an access violation in
+// vkCmdWriteTimestamp). This await is still before the window, so with a kept setting all three are made and run on the one
+// thread the continuation lands on, which may be a pool thread: what is guaranteed is one thread, not the main thread (SDL on
+// macOS wants the main thread for the window; tianwen-edit is not shipped there). WorkbenchProjectFolderOfTests.TheWorkbenchAwaitsNothingBetweenItsWindowAndItsEventLoop keeps the order.
+var keptLogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
+
 // Who the app is to the OS, before its first window.
 var appIdentity = DesktopAppIdentity.Workbench;
 var startMenuShortcut = AppIdentity.Claim(appIdentity.Id, appIdentity.DisplayName);
@@ -122,9 +132,7 @@ using var gpu = new GpuStack<VkImageRenderer>(logger, sdlWindow, (uint)pixW, (ui
 var renderer = gpu.Renderer;
 var imageRenderer = gpu.Top;
 
-using var cts = new CancellationTokenSource();
 var workbenchState = new WorkbenchState();
-var external = sp.GetRequiredService<IExternal>();
 var actions = new WorkbenchActions(workbenchState, sp.GetRequiredService<WorkbenchRunner>(),
     sp.GetRequiredService<OperationCatalog>(), tracker, sp.GetRequiredService<IFileDialogs>(),
     external, sp.GetRequiredService<ITimeProvider>(), text => SetClipboardText(text), logger, cts.Token);
@@ -156,8 +164,7 @@ actions.RevealFile = path =>
         logger.LogWarning(ex, "The file manager could not be started for {Path}", path);
     }
 };
-// The log's level is the person's own, kept between starts.
-workbenchState.LogLevel = await WorkbenchLogLevelSettings.LoadAsync(external, cts.Token, logger);
+workbenchState.LogLevel = keptLogLevel;
 actions.LogLevelChosen = level => tracker.RunGuarded(
     async ct => await WorkbenchLogLevelSettings.SaveAsync(external, level, ct),
     cts.Token, logger, "Keep the Workbench log level",

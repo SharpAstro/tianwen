@@ -59,7 +59,7 @@ public sealed partial class WorkbenchActions
     /// null when a project is on show and only re-read (a run's end), so the answer on show is not hidden.
     /// </summary>
     public WorkbenchOpening? Opening
-        => state.Opening is { } opening && (state.View is not { } shown || !string.Equals(shown.Folder, opening.Folder, StringComparison.Ordinal))
+        => state.Opening is { } opening && (state.View is not { } shown || !NamesProject(opening.Folder, shown.Folder))
             ? opening
             : null;
 

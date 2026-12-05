@@ -189,7 +189,8 @@ public sealed partial class WorkbenchActions(
             : null;
 
     /// <summary>
-    /// Opens the project in <paramref name="folder"/> (or its <c>project.json</c>) and asks the runner where every edit of the
+    /// Opens the project in <paramref name="folder"/> (or its <c>project.json</c>; a capture folder whose workdir holds the project opens
+    /// that workdir, so the view, its runs and the recent entry all name the workdir) and asks the runner where every edit of the
     /// image stands. Off the render thread, the path included; the answer is adopted by <see cref="TryAdoptStatus"/>. A newer
     /// call supersedes an older one that is still reading. False, and nothing asked, while a run goes: the run is writing the
     /// store, so no status is asked of it then, as no plan is (<see cref="RequestPlan"/>).
@@ -234,7 +235,7 @@ public sealed partial class WorkbenchActions(
         _locating = null;
         // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
         // A project is recorded once, when it is opened: another image of the one on show (or a chain added to it) is not another open.
-        state.RecordNextView = state.View is not { } shown || !SameFolder(shown.Folder, folder);
+        state.RecordNextView = state.View is not { } shown || !NamesProject(folder, shown.Folder);
         StartRead(state, runner, tracker, logger, appToken, folder, image, "Read the workbench project");
         return true;
     }
@@ -969,9 +970,11 @@ public sealed partial class WorkbenchActions(
         return items.MoveToImmutable();
     }
 
-    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string folder, string? image, WorkbenchState state, int number,
+    private static async Task<WorkbenchView?> ReadViewAsync(WorkbenchRunner runner, string picked, string? image, WorkbenchState state, int number,
         CancellationToken ct)
     {
+        // A capture folder picked to open is its workdir's project (the folder New project refuses because it already holds one).
+        var folder = WorkbenchProjects.ProjectFolderOf(picked);
         var read = await WorkbenchProjectFile.ReadAsync(folder, ct);
         if (read.Project is not { } project)
         {

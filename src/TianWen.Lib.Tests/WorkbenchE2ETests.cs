@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using NSubstitute;
@@ -737,6 +738,75 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Actions.OpenProject(folder).ShouldBeTrue();
         await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the project's status", ct);
         e2e.State.NewProjectRefusal.ShouldBeNull();
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task OpeningACaptureFolderOpensTheProjectInItsWorkdir(float dpi)
+    {
+        // New project on a capture whose workdir holds a project refuses and says to open it: picking that same capture
+        // folder in Open project must then open it, not answer that the capture holds no project.json.
+        var ct = TestContext.Current.CancellationToken;
+        var capture = CaptureFolder();
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(StackCatalog()), StackCatalog());
+
+        e2e.Actions.OpenProject(capture).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the project's status", ct);
+
+        var view = e2e.State.View.ShouldNotBeNull();
+        view.Project.ShouldNotBeNull($"the capture's workdir project opened, not: {view.Refusal}");
+        view.Folder.ShouldBe(WorkbenchProjects.WorkdirOf(capture), "every later step reads and writes the workdir");
+        var recent = await RecentsUntilAsync(e2e, list => list.Any(each => WorkbenchRecentProjects.Normalise(each.Folder)
+            == WorkbenchRecentProjects.Normalise(WorkbenchProjects.WorkdirOf(capture))), ct);
+        recent.ShouldContain(each => WorkbenchRecentProjects.Normalise(each.Folder) == WorkbenchRecentProjects.Normalise(WorkbenchProjects.WorkdirOf(capture)),
+            "the recent entry names the workdir");
+        recent.ShouldNotContain(each => WorkbenchRecentProjects.Normalise(each.Folder) == WorkbenchRecentProjects.Normalise(capture),
+            "the capture folder is not itself recorded");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task LocatingAMissingCardOnACaptureFolderForgetsTheMissingEntry(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = CaptureFolder();
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(StackCatalog()), StackCatalog());
+        var missing = Path.Combine(Path.GetTempPath(), "tianwen-missing-" + Guid.NewGuid().ToString("N"));
+        await WorkbenchRecentProjects.RecordAsync(e2e.External,
+            new RecentProject { Folder = missing, Target = "gone", LastOpened = e2e.Clock.GetUtcNow() }, ct);
+        e2e.FakeFolderPicks(capture);
+
+        e2e.Actions.LocateRecent(missing);
+        await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the located project", ct);
+
+        e2e.State.View!.Folder.ShouldBe(WorkbenchProjects.WorkdirOf(capture));
+        var workdir = WorkbenchRecentProjects.Normalise(WorkbenchProjects.WorkdirOf(capture));
+        await RecentsUntilAsync(e2e, list => list.Any(each => WorkbenchRecentProjects.Normalise(each.Folder) == workdir)
+            && !list.Any(each => WorkbenchRecentProjects.Normalise(each.Folder) == WorkbenchRecentProjects.Normalise(missing)), ct);
+    }
+
+    // The recent list is written off the render thread after the answer: poll the file on a timer, ending at the test token or the attempt cap.
+    private static async Task<ImmutableArray<RecentProject>> RecentsUntilAsync(WorkbenchE2E e2e, Func<ImmutableArray<RecentProject>, bool> done, CancellationToken ct)
+    {
+        const int attempts = 200;
+        var list = ImmutableArray<RecentProject>.Empty;
+        for (var i = 0; i < attempts; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            list = await WorkbenchRecentProjects.LoadAsync(e2e.External, ct);
+            if (done(list))
+            {
+                return list;
+            }
+
+            await Task.Delay(10, ct);
+        }
+
+        throw new Xunit.Sdk.XunitException($"the recent list never satisfied the wait after {attempts} reads; it holds: {string.Join(", ", list.Select(each => each.Folder))}");
     }
 
     [Theory(Timeout = 120_000)]

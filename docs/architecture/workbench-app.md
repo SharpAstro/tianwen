@@ -324,6 +324,13 @@ every part of a frame reads that one value.
 A "New project" button stands beside "Open project" in the top bar, on one row of one height and one middle. It makes a
 project from a folder of captured frames and then leads through two pages (below) before the workbench opens on it.
 
+**Open project on a capture folder opens its workdir.** A project lives in the capture's `workdir` (`WorkbenchProjects.WorkdirOf`), and New
+project refuses a capture whose workdir already holds one, saying to open it. So Open project, given a folder with no `project.json` of its
+own whose `workdir` holds one, opens that workdir (`WorkbenchProjects.ProjectFolderOf`, resolved off the render thread in the read): the view,
+its runs and the Home entry all name the workdir, never the capture folder. A folder holding its own `project.json` wins over a `workdir`.
+Whether a picked folder is the project on show (the Opening band, one record per open, a Locate forgetting its missing card) is asked of
+`WorkbenchActions.NamesProject`, which also accepts the capture folder whose workdir it is.
+
 ### The two pages (#2553, `docs/designs/workbench/Import.dc.html` and `Workflow.dc.html`)
 
 `WorkbenchState.Stage` (`WorkbenchStage`: Workbench, Import, Workflow) says which page is on show and `WorkbenchState.Import`
