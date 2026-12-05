@@ -14050,25 +14050,25 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     The 2026-07-06 night also trains R8 through the Lobster and Paw, and the 2026-07-17 night through RCW 161; even
     with the night's own seeing and noise in training, no gain shows.
   - **The registered rows, on the mean** (scored by R7's script with R8's folders; the last step's weights; through
-    the chain unless the row says as trained):
+    the chain unless the row says as trained; the best steps' mean beside, as R7's read set it, deciding nothing):
 
-    | row | bar | R7 mean | R8 seed 0 | R8 seed 1 | R8 mean | read | by the one test |
-    |---|---|---|---|---|---|---|---|
-    | Tarantula crowded flat | at least 94.0 (kill under) | 95.25 | 94.4 | 95.4 | **94.9** | met | level |
-    | Gaia BP 17-19 removed, level set aside | at least 94.3 | 95.45 | 94.5 | 96.2 | **95.35** | met | level |
-    | planted stars left on the Lagoon's bright nebula, as trained | at most 45.0 % | 55.85 | 55.6 | 53.2 | 54.4 | missed by 9.4 | level |
-    | Sagittarius crowded flat | at least 96.3 | 98.65 | 98.7 | 98.5 | 98.6 | held | level |
-    | Andromeda dark flat, dug | at least 95, at most 3 % | 98.5, 0.9 | 98.6, 0.8 | 98.4, 1.2 | 98.5, 1.0 | held | level |
-    | Tarantula dark flat | at least 91 | 97.75 | 97.5 | 97.4 | 97.45 | held | worse |
-    | the glow's green median, Andromeda and Tarantula | within 450 and 500 of zero | -146, -144 | -37, -335 | -162, -113 | -99, -224 | held | level |
-    | M31's nucleus taken | under 10 % | 0.0 | 0.0 | 0.0 | 0.0 | held | level |
-    | purity | at most 3.1 | 1.1 | 1.1 | 1.2 | 1.15 | held | level |
-    | light taken from the Tarantula field, densest tenth and whole frame | at most 98, 106 % | 82.5, 87 | 81, 86 | 83, 89 | 82, 87.5 | held | level |
-    | light added on each master's nebula, as trained | at most 1.0 % | 0.0 | 0.0, 0.0, 0.0 | 0.0, 0.0, 0.0 | 0.0 | held | level |
-    | the brightest tenth of the Tarantula's peaks standing, as trained | at least 11 of 77 | 17 | 10 | 17 | 13.5 | held | level |
-    | faint stars left on the Lagoon's core and on 30 Doradus, as trained | at most 37 and 27 % | 6.5, 17.5 | 6, 19 | 6, 20 | 6, 19.5 | held | level, worse |
-    | the Lagoon's broad light taken, as trained | at most 2.67 | 0.775 | 0.92 | 0.73 | **0.825** | held | level |
-    | the 205 plants on dark sky, left | at most 12.0 % | 4.65 | 4.4 | 4.4 | 4.4 | held | level |
+    | row | bar | R7 mean | R8 seed 0 | R8 seed 1 | R8 mean | best steps' mean | read | by the one test |
+    |---|---|---|---|---|---|---|---|---|
+    | Tarantula crowded flat | at least 94.0 (kill under) | 95.25 | 94.4 | 95.4 | **94.9** | 95.2 | met | level |
+    | Gaia BP 17-19 removed, level set aside | at least 94.3 | 95.45 | 94.5 | 96.2 | **95.35** | 95.7 | met | level |
+    | planted stars left on the Lagoon's bright nebula, as trained | at most 45.0 % | 55.85 | 55.6 | 53.2 | 54.4 | 52.95 | missed by 9.4 | level |
+    | Sagittarius crowded flat | at least 96.3 | 98.65 | 98.7 | 98.5 | 98.6 | 98.65 | held | level |
+    | Andromeda dark flat, dug | at least 95, at most 3 % | 98.5, 0.9 | 98.6, 0.8 | 98.4, 1.2 | 98.5, 1.0 | 98.5, 1.05 | held | level |
+    | Tarantula dark flat | at least 91 | 97.75 | 97.5 | 97.4 | 97.45 | 97.75 | held | worse |
+    | the glow's green median, Andromeda and Tarantula | within 450 and 500 of zero | -146, -144 | -37, -335 | -162, -113 | -99, -224 | -225, -269 | held | level |
+    | M31's nucleus taken | under 10 % | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | held | level |
+    | purity | at most 3.1 | 1.1 | 1.1 | 1.2 | 1.15 | 1.1 | held | level |
+    | light taken from the Tarantula field, densest tenth and whole frame | at most 98, 106 % | 82.5, 87 | 81, 86 | 83, 89 | 82, 87.5 | 82.5, 88 | held | level |
+    | light added on each master's nebula, as trained | at most 1.0 % | 0.0 | 0.0, 0.0, 0.0 | 0.0, 0.0, 0.0 | 0.0 | 0.0 | held | level |
+    | the brightest tenth of the Tarantula's peaks standing, as trained | at least 11 of 77 | 17 | 10 | 17 | 13.5 | 13 | held | level |
+    | faint stars left on the Lagoon's core and on 30 Doradus, as trained | at most 37 and 27 % | 6.5, 17.5 | 6, 19 | 6, 20 | 6, 19.5 | 5.5, 18 | held | level, worse |
+    | the Lagoon's broad light taken, as trained | at most 2.67 | 0.775 | 0.92 | 0.73 | **0.825** | 0.95 | held | level |
+    | the 205 plants on dark sky, left | at most 12.0 % | 4.65 | 4.4 | 4.4 | 4.4 | 4.15 | held | level |
 
   - **By the registration:** no guard fails on the mean and the Tarantula's crowded flat is over 94.0, so the arm is
     not killed; the planted row is missed, so it is not cleared. **Neither**, and the rows go to the owner.
@@ -14126,8 +14126,31 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
 
       R8 takes less of the Orion core in the comet's frame than R7 as trained, both seeds under both; the green core
       is both arms' and the judge's light taken there is a third of theirs.
-    - **Not read for R8 in this entry:** the best steps' plates through the scorer (D: holds too little room; the
-      owner was asked about compacting it) and so the best steps' columns.
+    - **The best steps' weights** (seed 0 at step 198,500, seed 1 at 273,500), scored by the same script on
+      2026-12-05 once D: had room, reported beside and deciding nothing, as for R7. Looked at first (`r5-look.sh`,
+      each seed's best step beside its last step and the teacher, cut at 1:1): the crowded field is the teacher's
+      faint mottle on all four, nothing dug and no seam; 30 Doradus's core and the Lagoon's core as trained have the
+      teacher's shape and brightness; on the Tarantula's knots each best step looks as its last step does, seed 0's
+      upper knot a little dimmer. Their mean is the table's column above, and every guard holds on it, though seed
+      0's best step alone stands 9 of 77 in the Tarantula's brightest tenth, under the row's 11 (the row reads the
+      mean, 13). Against R7's best steps by the one test:
+
+      | row | R7's best steps, seed 0 / 1 | R8's best steps, seed 0 / 1 | by the one test |
+      |---|---|---|---|
+      | Tarantula crowded flat, through the chain | 95.4 / 95.1 | 94.9 / 95.5 | level |
+      | Gaia BP 17-19 removed, level set aside, through the chain | 95.5 / 95.6 | 95.1 / 96.3 | level |
+      | planted stars left on the Lagoon's bright nebula, as trained | 55.1 / 57.6 | 52.2 / 53.7 | better |
+      | the question: the L-Quad Lagoon of 2026-07-06, colour | 19.6 / 20.0 | 24.8 / 17.8 | level |
+      | the same, the channels' mean | 33.0 / 28.9 | 30.4 / 28.9 | level |
+      | the L-Quad Lagoon with the Trifid of 2026-07-17, colour | 22.6 / 22.3 | 28.3 / 22.1 | level |
+      | the same, the channels' mean | 30.4 / 27.0 | 31.7 / 29.1 | level |
+
+      The question's rows put both arms' best steps on the same planted frames as the question above
+      (`r8_question.py`, that day); R7's seed 1 on BP 17-19, not read in R7's entry, is its step log's figure. R8's
+      best steps leave fewer planted stars on the scorecard's master than R7's (both under both, 52.95 against 56.35
+      on the mean), which its last steps did not. On the question, the held-out L-Quad nights, they are level, as
+      the last steps were; against R7's last steps instead, the 2026-07-06 channels' mean would read better (29.65
+      against 30.9), which the like-for-like row does not bear out. The answer stands.
   - **Nothing is adopted;** adoption is the owner's. R7 stays the model that ships.
 
 #### R4n closed (2026-11-30)
@@ -14226,8 +14249,10 @@ as the best model this line has, not as one that met its bar; nothing here is a 
   two views on the GTX 1070.
 - **What it is not.** It leaves more of the planted stars than StarXTerminator (55.85 against 42.4 % on the mean), it
   does not remove the brightest stars on the raw line (above: thousands of sigma left where StarXTerminator leaves
-  under 200, before the dig fill), and NGC 1365's nucleus is still taken (#2631). RC-Astro stays preferred under Auto
-  where it serves.
+  under 200, before the dig fill), NGC 1365's nucleus is still taken (#2631), and a burnt-out emission core whose red is
+  clipped is taken as a star and turns green: the Orion Nebula's core in C/2025 R3's frame, on both seeds of R7 and of
+  R8, as trained and through the chain, where the judge keeps it white (#2642; R8's read, the newer split's held-out
+  masters). RC-Astro stays preferred under Auto where it serves.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
