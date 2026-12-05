@@ -76,6 +76,7 @@ public sealed class N2nDenoiser(
     ILogger<N2nDenoiser>? logger = null,
     float defaultStrength = 1.0f,
     int overlap = 64,
+    double maxMoveInSigmas = N2nLinearRunner.MaxMoveInSigmas,
     int views = N2nDenoiser.DefaultViews)
     : IDenoiseEnhancer, IEnhancerAvailability, IDisposable
 {
@@ -111,7 +112,7 @@ public sealed class N2nDenoiser(
     /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views and the
     /// noise bound (#1708) are in it too, since both change the pixels for the same settings.</summary>
     public string Name => $"Denoiser (TianWen N2N, OSC, {ModelFileName}, {views} view{(views == 1 ? "" : "s")}, " +
-        $"held to {N2nLinearRunner.MaxMoveInSigmas:0}x own noise)";
+        $"held to {maxMoveInSigmas:0.##}x own noise)";
 
     /// <summary>
     /// Serves 3-channel input whose weights resolve with a contract beside them, and nothing else: a mono
@@ -209,13 +210,13 @@ public sealed class N2nDenoiser(
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
             result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap,
-                views: views, ct: ct);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
             result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap,
-                views: views, ct: ct);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
@@ -228,7 +229,7 @@ public sealed class N2nDenoiser(
             ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, views, result.ChunkCount,
             result.StretchApplied, result.StretchMs, result.PrepMs, result.InferMs, result.StitchMs, result.UnstretchMs,
             throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs,
-            N2nLinearRunner.MaxMoveInSigmas,
+            maxMoveInSigmas,
             result.BoundPixels is { } held ? $"{held} channel-pixels" : "bound off (no noise estimate)");
 
         return result.Output;
