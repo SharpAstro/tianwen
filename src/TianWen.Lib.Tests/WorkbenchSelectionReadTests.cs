@@ -119,20 +119,34 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
     }
 
     [Theory(Timeout = 300_000)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TheStackAfterAGradeOffersNoQualityCutOrCloudChoiceOfItsOwn(bool gradeOn)
+    [InlineData(true, StackOperation.Id)]
+    [InlineData(false, StackOperation.Id)]
+    [InlineData(true, CometStackOperation.Id)]
+    [InlineData(false, CometStackOperation.Id)]
+    public async Task TheStackAfterAGradeOffersNoQualityCutOrCloudChoiceOfItsOwn(bool gradeOn, string stack)
     {
         // Grade decides (#2649): the stack takes the grade's verdicts and never reads its own cut or cloud choice, so its panel does not offer them.
-        // A Grade step switched off passes nothing on: the stack judges for itself again and offers both.
+        // The comet stack's settings are the stack's and it takes the grade alike. A Grade step switched off passes nothing on: the stack
+        // judges for itself again and offers both.
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("graded-").FullName;
         var frames = Directory.CreateDirectory(Path.Combine(_folders.Create("night-").FullName, "LIGHT")).Parent.ShouldNotBeNull().FullName;
-        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("night", frames,
-            WorkbenchFixtures.Edit(GradeOperation.Id) with { Enabled = gradeOn }, WorkbenchFixtures.Edit(StackOperation.Id))), ct);
-        var catalog = new OperationCatalog([new GradeOperation(), new StackOperation()]);
+        var track = Path.Combine(frames, "track.json");
+        await File.WriteAllTextAsync(track, "{}", ct);
+        var stackEdit = stack == CometStackOperation.Id ? WorkbenchFixtures.Edit(stack, null, "comet-track") : WorkbenchFixtures.Edit(stack);
+        var night = WorkbenchFixtures.Picture("night", frames, WorkbenchFixtures.Edit(GradeOperation.Id) with { Enabled = gradeOn }, stackEdit);
+        var project = stack == CometStackOperation.Id
+            ? WorkbenchFixtures.Project(WorkbenchFixtures.Picture("comet-track", track), night)
+            : WorkbenchFixtures.Project(night);
+        await WorkbenchProjectFile.WriteAsync(folder, project, ct);
+        var catalog = new OperationCatalog([new GradeOperation(), new StackOperation(), new CometStackOperation()]);
         await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
         await e2e.OpenProjectAsync(folder, ct);
+        if (e2e.State.View?.ImageName != "night")
+        {
+            e2e.Actions.ChooseImage("night");
+            await e2e.PumpUntilAsync(() => e2e.State.View?.ImageName == "night" && !e2e.State.IsReading, "the night's image", ct);
+        }
 
         e2e.State.SelectedStep = 1;
         var names = e2e.Actions.SettingControls().Select(static control => control.Field.Name).ToArray();
@@ -143,5 +157,45 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
 
         e2e.State.SelectedStep = 0;
         e2e.Actions.SettingControls().Select(static control => control.Field.Name).ShouldContain("qualityRejectSigma", "the grade offers the cut it decides");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AStepTakenFromTheStoreShowsTheLogOfTheRunThatMadeIt()
+    {
+        // A run that only takes a step from the store says nothing but "kept", and the Log view was empty of what the step said when it ran.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ThreeStepProjectAsync();
+        var add = new AddOperation("add") { Says = "added the pedestal" };
+        var catalog = new OperationCatalog([add]);
+        var runner = new WorkbenchRunner(catalog);
+        (await runner.RunAsync(folder, cancellationToken: ct)).Refusal.ShouldBeNull();
+        var second = await runner.RunAsync(folder, cancellationToken: ct);
+        second.Images.Single().Steps.ShouldAllBe(static step => step.State == StepState.Kept, "the second run makes nothing");
+        add.Runs.ShouldBe(3);
+
+        await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.State.SelectedStep = 1;
+        await e2e.PumpUntilAsync(() => e2e.Actions.Log().FromTheStore, "the step's own log", ct);
+
+        var log = e2e.Actions.Log();
+        log.Lines.ShouldContain(static line => line.Text.Contains("added the pedestal"), "the step's lines from the run that made it");
+        log.Title.ShouldStartWith("Log of ");
+        log.Title.ShouldNotBe(WorkbenchActions.LastRunLogTitle);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AStepNotYetMadeShowsTheLastRunsLog()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ThreeStepProjectAsync();
+        await using var e2e = Start();
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.State.SelectedStep = 0;
+        e2e.Frame();
+
+        var log = e2e.Actions.Log();
+        log.FromTheStore.ShouldBeFalse("nothing was made, so there is no log of the step's own");
+        log.Title.ShouldBe(WorkbenchActions.LastRunLogTitle);
     }
 }

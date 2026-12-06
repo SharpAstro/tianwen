@@ -279,12 +279,15 @@ public sealed class WorkbenchHomeTests(ITestOutputHelper output) : IDisposable
         kept.Select(static each => each.Folder).ShouldBe([WorkbenchRecentProjects.Normalise(folder)]);
         kept[0].Target.ShouldBe("m");
         e2e.Actions.OnHome.ShouldBeFalse();
+        e2e.Frame();
+        Shows(e2e, WorkbenchScreen<RgbaImage>.HomeBarTitle).ShouldBeFalse("an open project's bar names the project, not the app");
 
         e2e.Click(e2e.RegionOfLabel("Close project"));
         await e2e.PumpUntilAsync(() => e2e.Actions.OnHome && Shows(e2e, "m"), "Home with the closed project's card", ct);
 
         e2e.State.View.ShouldBeNull("the project is let go");
         Shows(e2e, "Home").ShouldBeTrue();
+        Shows(e2e, WorkbenchScreen<RgbaImage>.HomeBarTitle).ShouldBeTrue("the Home bar names the app, as the mockup's does");
         e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)).ShouldBeFalse("no toolbar on Home");
         Shows(e2e, "Close project").ShouldBeFalse("nothing to close on Home");
     }

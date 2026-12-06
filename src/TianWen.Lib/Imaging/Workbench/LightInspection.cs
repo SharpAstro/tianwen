@@ -415,7 +415,11 @@ public static class LightInspector
             return new([], $"the capture folder {frames} does not exist");
         }
 
-        var settings = stack.Settings;
+        // A Grade step before the stack decides the cut and the cloud choice (#2649): where its finding cannot be read below, the lines are
+        // drawn with what is set on Grade, the one place the panel offers them.
+        var settings = stack.GradeBefore() is { } gradeSettings
+            ? stack.Settings with { QualityRejectSigma = gradeSettings.QualityRejectSigma, RejectCloud = gradeSettings.RejectCloud }
+            : stack.Settings;
         var capture = await CaptureDetection.DetectAsync(frames, new CaptureDetectionOptions { Reassigned = settings.Reassign }, cancellationToken);
         var lights = capture.Groups.Where(each => each.Kind == DetectedGroupKind.Lights
             && (string.IsNullOrEmpty(group) || each.Heading.Contains(group, StringComparison.OrdinalIgnoreCase) || each.Slug.Contains(group, StringComparison.OrdinalIgnoreCase))).ToList();

@@ -75,7 +75,9 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
   `WorkbenchRecentProjects.ReadAsync` beside the refresh, off the render thread) held on `WorkbenchHome.Pictures`. The screen paints it
   into a keyed leaf through `ImageRendererBase.DrawRaster`; the Vulkan viewer uploads it once per project (`VkRasterPictures`, queued
   upload, drawn from the frame after), other hosts draw nothing and keep the slot's frame. A project with no kept result says
-  "no preview" in the slot. A finding, an unreadable file or one the renderer cannot draw is passed over for the next older result,
+  "no preview" in the slot. A stack's masters are named by its run, so its step has no output of its own: its results are found in
+  the project's store (`StepKey.OfResult`), the first named first (`AStacksMasterInTheStoreIsTheCardsPictureThoughTheStepHasNoOutputOfItsOwn`).
+  The Home bar names the app, "Workbench", as the mockup's does; an open project's bar names the project instead. A finding, an unreadable file or one the renderer cannot draw is passed over for the next older result,
   and nothing but a cancellation escapes, so a card keeps its status. A picture is made once per kept file (keyed by its path, length
   and time; the store writes a result once under its key) and kept across visits, bounded at twice the list's cap.
 - **Tests**: `WorkbenchHomeTests` drives the behaviour (the empty list, a card opening on a click, Forget, a missing folder, a
@@ -101,7 +103,12 @@ original; Before / after needs a result and an input; Files needs a selected ste
 while it can be shown; otherwise a step with an image shows Output and a step with none shows its Log, switching to Output
 when the image arrives. There is no empty card and no second Run button in the canvas; the toolbar's is the only one.
 **The log lives in the Log view**, not in a disclosure at the bottom: it carries the Normal / Detailed level
-(`LogLevel:Normal`, `LogLevel:Detailed`) and the last run's lines. The **Files view** (`WorkbenchActions.Files.cs`) lists
+(`LogLevel:Normal`, `LogLevel:Detailed`) and **the selected step's own log** (`WorkbenchActions.Log`): a run that only takes a
+step from the store says nothing but "kept", so every step a run makes keeps what it said beside its result
+(`StepStore.LogPathOf`, written by the runner once the step ran; `WorkbenchRunner.ReadStepLog`), and the view shows that log,
+headed "Log of Grade, from the run that made it", read off the render thread. While a run goes, with nothing selected, or for a
+step with no log of its own (not made, refused, made before logs were kept) it shows the last run's lines, headed "Log of the last
+run" (`AStepTakenFromTheStoreShowsTheLogOfTheRunThatMadeIt`). The **Files view** (`WorkbenchActions.Files.cs`) lists
 the step's inputs and results with path, kind, size and state; a stack step lists the frames taken and the frames left out
 with why. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
 `RevealFile`); long paths break at separators with the whole path on hover; sizes are read off the render thread.
@@ -505,7 +512,10 @@ it, the words for outcome and why); the screen only draws them and the actions (
   header, worded "quality cut" on screen (`≤ 3.10`, `≥ 40`, `-` where a column has none); the outcome a light past it reads is "left out by
   the quality cut", and a light the gate keeps reads "kept" until a stack has run (no fate yet) and "stacked" after. A value past the line carries `▲` and the warning colour, and its hover says
   which line; the marks come from the gate's own `GateReasons`, so they match the stack's gate to the light. Guiding the file does not
-  state reads "unknown", never zero. The file column drops the prefix every light shares; the whole place is the hover.
+  state reads "unknown", never zero, and where no light of the inspection states it (only TianWen's own capture writes the cards:
+  `GUIDEPK`, `GUIDERMS`) the column is not shown at all. Its header's hover says what it holds: how far the guiding strayed during
+  that light's own exposure, in arcseconds, its largest excursion where the file states it, else its RMS
+  (`AColumnNoLightStatesIsNotShownAndTheGuidingHeaderSaysWhatItHolds`). The file column drops the prefix every light shares; the whole place is the hover.
 - **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
   value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`). The caret is an icon
   beside the name in its own room (`SortHeaderCell`): a star-wide name in the auto-wide Outcome cell once had no room and the caret was

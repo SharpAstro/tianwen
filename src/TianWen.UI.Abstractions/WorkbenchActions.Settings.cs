@@ -87,11 +87,12 @@ public sealed partial class WorkbenchActions
     /// quality cut and cloud choice are not read, so the panel does not offer them.</summary>
     internal static readonly ImmutableHashSet<string> GradeDecidedSettings = ImmutableHashSet.Create(StringComparer.Ordinal, "qualityRejectSigma", "rejectCloud");
 
-    /// <summary>Whether the step at <paramref name="index"/> is a stack with a Grade step before it in the same image, whose verdicts it takes; a Grade step
+    /// <summary>Whether the step at <paramref name="index"/> is a stack (the stack or the comet stack, whose settings are the stack's) with a
+    /// Grade step before it in the same image, whose verdicts it takes; a Grade step
     /// switched off passes nothing on, so the stack judges for itself again.</summary>
     internal static bool GradeDecidesFor(ImageReport image, int index)
     {
-        if (!string.Equals(image.Steps[index].Operation, StackOperation.Id, StringComparison.Ordinal))
+        if (image.Steps[index].Operation is not (StackOperation.Id or CometStackOperation.Id))
         {
             return false;
         }

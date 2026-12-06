@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using TianWen.Lib.Imaging.Stacking;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -491,6 +492,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     private static async ValueTask<OperationInput?> EnsureAsync(Node node, StepStore store, Action<string>? say, CancellationToken cancellationToken)
     {
         var handed = await MakeAsync(node, store, say, cancellationToken);
+        if (node is { Step.State: StepState.Ran, Reported: false })
+        {
+            await KeepLogAsync(node, store, cancellationToken);
+        }
+
         if (node is { Progress: { } progress, Step: { State: StepState.Ran or StepState.Kept or StepState.Refused or StepState.Blocked } ended, Reported: false })
         {
             // Once a step: a kept one is told ended with no start, and a step several edit lists reach is told once.
@@ -611,9 +617,63 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // so a step makes the same store entries either way.
     private static ValueTask<StepRunResult> RunStepAsync(Node node, IOperation operation, string settings, IReadOnlyList<OperationInput> inputs,
         IReadOnlyList<StepOutputs> outputs, Action<string>? say, IProgress<double>? progress, CancellationToken cancellationToken)
-        => node.Worker is { } worker
-            ? worker.RunAsync(operation, settings, inputs, outputs, say, progress, cancellationToken)
-            : StepExecution.RunAsync(operation, settings, inputs, outputs, say, progress, cancellationToken);
+    {
+        // What the step says while it runs is kept with its result (StepStore.LogPathOf), so its log is there to read on a later run that
+        // only takes it from the store. A step run again starts a log of its own.
+        var lines = node.Lines = new ConcurrentQueue<(StepLogLevel Level, string Text)>();
+        Action<string> kept = line =>
+        {
+            lines.Enqueue((StepLogLevel.Normal, line));
+            say?.Invoke(line);
+        };
+        var reports = progress is FractionReport fractions ? fractions.KeepingLinesIn(lines) : progress;
+        return node.Worker is { } worker
+            ? worker.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken)
+            : StepExecution.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken);
+    }
+
+    // The log of a step this call ran, written beside its result. The log is a help to read, never part of the result: a write that
+    // fails leaves the step as it is.
+    private static async ValueTask KeepLogAsync(Node node, StepStore store, CancellationToken cancellationToken)
+    {
+        if (node.Lines is not { } lines || node.Key.Length == 0)
+        {
+            return;
+        }
+
+        var text = string.Join('\n', lines.Select(static line => (line.Level == StepLogLevel.Detailed ? "D " : "N ") + line.Text.ReplaceLineEndings(" ")));
+        try
+        {
+            var path = store.LogPathOf(node.Key);
+            var temp = path + ".tmp";
+            await File.WriteAllTextAsync(temp, text, cancellationToken);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The step's result is kept; only its log is not.
+        }
+    }
+
+    /// <summary>The log a run of a step kept (<see cref="StepStore.LogPathOf"/>, the file at <paramref name="path"/>), each line with the
+    /// level that shows it; empty where the step was never run with a log kept.</summary>
+    public static ImmutableArray<(StepLogLevel Level, string Text)> ReadStepLog(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        try
+        {
+            return [.. File.ReadAllLines(path).Where(static line => line.Length >= 2)
+                .Select(static line => (line[0] == 'D' ? StepLogLevel.Detailed : StepLogLevel.Normal, line[2..]))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     // A step that writes no pixels: its finding is taken from the store or made into it, and what is handed on is the
     // step's input with the finding applied.
@@ -1053,13 +1113,20 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             ? new FractionReport(progress, node.ImageName, step.Index, node.Operation?.Description.Id ?? step.Edit.Operation)
             : null;
 
-    private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation) : IProgress<double>, IStepReports
+    private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation,
+        ConcurrentQueue<(StepLogLevel Level, string Text)>? lines = null) : IProgress<double>, IStepReports
     {
+        /// <summary>The same reports, each line kept in <paramref name="kept"/> too.</summary>
+        public FractionReport KeepingLinesIn(ConcurrentQueue<(StepLogLevel Level, string Text)> kept) => new(progress, image, index, operation, kept);
+
         public void Detail(StepProgress value)
             => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Detail) { Step = value });
 
         public void Line(StepLogLevel level, string text)
-            => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Line) { Level = level, Message = text });
+        {
+            lines?.Enqueue((level, text));
+            progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Line) { Level = level, Message = text });
+        }
 
         public void Report(double value)
             => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Fraction)
@@ -1121,6 +1188,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         /// <summary>True once the step's end was told.</summary>
         public bool Reported { get; set; }
+
+        /// <summary>What the step said while this call ran it; null for a step not run. Kept beside its result once it ran.</summary>
+        public ConcurrentQueue<(StepLogLevel Level, string Text)>? Lines { get; set; }
 
         /// <summary>For a node that is an extra result of a step: the result's name. Null otherwise.</summary>
         public string? ResultName { get; init; }

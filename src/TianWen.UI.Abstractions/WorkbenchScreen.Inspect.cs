@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using DIR.Lib;
@@ -32,6 +33,27 @@ public sealed partial class WorkbenchScreen<TSurface>
         (InspectColumn.Guiding, 66f),
         (InspectColumn.Grade, 44f),
     ];
+
+    // The columns shown for an inspection: every one, but Guiding only where some light's file states guiding for its exposure. Only
+    // TianWen's own capture writes those cards, so for another program's lights the column would read "unknown" down every row: a
+    // column nothing can be read from is hidden (no clutter). Made once per inspection, never per frame.
+    private (ImmutableArray<LightInspection> For, (InspectColumn Column, float Width)[] Columns) _inspectColumns;
+
+    private (InspectColumn Column, float Width)[] ShownInspectColumns(ImmutableArray<LightInspection> inspection)
+    {
+        if (_inspectColumns.Columns is { } cached && _inspectColumns.For == inspection)
+        {
+            return cached;
+        }
+
+        var anyGuiding = !inspection.IsDefault && inspection.Any(static group => group.Rows.Any(static row => float.IsFinite(WorkbenchInspectTable.GuideValue(row.Guiding))));
+        var columns = anyGuiding ? InspectColumns : [.. InspectColumns.Where(static each => each.Column != InspectColumn.Guiding)];
+        _inspectColumns = (inspection, columns);
+        return columns;
+    }
+
+    /// <summary>What the Guiding column holds, said on its header's hover.</summary>
+    internal const string GuidingWords = "Guiding: how far the guiding strayed during this light's own exposure, in arcseconds: its largest excursion where the file states it, else its RMS";
 
     private bool ShowsInspect(WorkbenchFrameGroup group, WorkbenchActions actions) => group.Name == "Lights" && actions.HasCaptureFolder;
 
@@ -88,7 +110,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 list.Add(Words(each.Heading, palette.BodyText, FlowRoom.Panel, small));
             }
 
-            list.Add(InspectLineRow(each));
+            list.Add(InspectLineRow(each, state));
             if (each.FloorTriggered)
             {
                 list.Add(Words("The quality cut was eased: at full strength it would have left out too many lights.", palette.DimText, FlowRoom.Panel, small));
@@ -171,7 +193,8 @@ public sealed partial class WorkbenchScreen<TSurface>
             var name = WorkbenchInspectTable.Name(column);
             var cell = SortHeaderCell(name, sorted ? state.InspectDescending : null, palette, column == InspectColumn.File ? TextAlign.Near : TextAlign.Far, autoWidth: false);
             cell = width is { } w ? cell.WFixed(w) : cell.WStar();
-            return cell.WithTooltip(sorted ? $"Sorted by {name}, {(state.InspectDescending ? "largest first" : "smallest first")}. Press to turn it round" : $"Sort by {name}")
+            var sortWords = sorted ? $"Sorted by {name}, {(state.InspectDescending ? "largest first" : "smallest first")}. Press to turn it round" : $"Sort by {name}";
+            return cell.WithTooltip(column == InspectColumn.Guiding ? $"{GuidingWords}. {sortWords}" : sortWords)
                 .Clickable(new HitResult.ButtonHit("InspectSort:" + column), _ => actions.SortInspect(column), CursorKind.Pointer);
         }
 
@@ -179,7 +202,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.VStack(
                 Layout.Builder.HStack(Cell(InspectColumn.File, null), outcome).WithGap(InspectGap).CrossCenter().WStar(),
                 // Right-packed behind a spacer, as each row's cells are.
-                Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. InspectColumns.Select(each => Cell(each.Column, each.Width))]).WithGap(InspectGap).CrossCenter().WStar())
+                Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. ShownInspectColumns(state.Inspection).Select(each => Cell(each.Column, each.Width))]).WithGap(InspectGap).CrossCenter().WStar())
             .WithGap(2f).Pad(InspectInset, 2f).Bg(palette.HeaderBg).WStar();
     }
 
@@ -204,11 +227,11 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     // What the gate drew over each column, under the header: "≤ 3.10" for HFD, "≥ 40" for stars, "-" where the column has none.
-    private Layout.Node InspectLineRow(LightInspection inspection)
+    private Layout.Node InspectLineRow(LightInspection inspection, WorkbenchState state)
     {
         var palette = GuiTheme.Palette;
         var drawn = inspection.Limits.Drawn;
-        var cells = InspectColumns.Select(each => Layout.Builder.Text(WorkbenchInspectTable.Line(inspection.Limits, each.Column), BaseFontSize * 0.85f, palette.DimText, TextAlign.Far)
+        var cells = ShownInspectColumns(state.Inspection).Select(each => Layout.Builder.Text(WorkbenchInspectTable.Line(inspection.Limits, each.Column), BaseFontSize * 0.85f, palette.DimText, TextAlign.Far)
             .WFixed(each.Width).WithTooltip(drawn ? $"The quality cut for {WorkbenchInspectTable.Name(each.Column)}: a light past it is left out" : "No quality cut here: too few measured lights, or the cut is off")).ToArray();
         // Two lines like a light's row, so the columns sit under the header's and the label has the whole width (beside the columns it had six units).
         return Layout.Builder.VStack(
@@ -236,7 +259,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             : Layout.Builder.Spacer().WFixed(InspectMarkerWidth);
         var name = Layout.Builder.Text(shown, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(row.Place);
         var outcome = Layout.Builder.Text(WorkbenchInspectTable.OutcomeCell(row, gradingUnderWay), BaseFontSize * 0.85f, outcomeInk, TextAlign.Far, trim: TextTrim.End).WAuto().WithTooltip(why);
-        var cells = InspectColumns.Select(each =>
+        var cells = ShownInspectColumns(state.Inspection).Select(each =>
         {
             var past = WorkbenchInspectTable.PastTheLine(row, each.Column);
             var text = WorkbenchInspectTable.Cell(row, each.Column);

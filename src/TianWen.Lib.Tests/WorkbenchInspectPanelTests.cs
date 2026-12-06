@@ -117,6 +117,37 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
 
     // The run strip under the canvas beside the Inspect panel (the canvas is narrow there) after Grade ran: its texts never overlap and
     // none runs past the window; what does not fit is cut with an ellipsis and on hover, as in the full strip (#2649, seen live on 10P).
+    [Fact(Timeout = 120_000)]
+    public async Task AColumnNoLightStatesIsNotShownAndTheGuidingHeaderSaysWhatItHolds()
+    {
+        // Only TianWen's own capture writes the guiding cards: another program's lights read "unknown" down the whole column, which is clutter.
+        var ct = TestContext.Current.CancellationToken;
+        var (_, workdir) = await ProjectAsync();
+        await using var e2e = await OpenLightsAsync(1f, workdir, ct);
+
+        e2e.State.Inspection = [Inspection(
+            Light("light_0001.fits", 2.4f, 2.2f, 0.10f, 120, 310f, float.NaN),
+            Light("light_0002.fits", 3.9f, 3.6f, 0.12f, 118, 312f, float.NaN, FrameRejectReason.HfdTooBroad))];
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+
+        var texts = e2e.Texts().Select(static t => t.Text.Trim()).ToArray();
+        texts.ShouldNotContain("Guiding", "no light states guiding, so the column is not shown");
+        texts.ShouldNotContain("unknown");
+        texts.ShouldContain("HFD");
+
+        // One light that states it brings the column back, and its header says what it holds.
+        e2e.State.Inspection = [Inspection(
+            Light("light_0001.fits", 2.4f, 2.2f, 0.10f, 120, 310f, 0.8f),
+            Light("light_0002.fits", 3.9f, 3.6f, 0.12f, 118, 312f, float.NaN, FrameRejectReason.HfdTooBroad))];
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+
+        e2e.Texts().Select(static t => t.Text.Trim()).ShouldContain("Guiding");
+        e2e.Regions().Any(static region => region.Tooltip is { } tip && tip.StartsWith(WorkbenchScreen<RgbaImage>.GuidingWords, StringComparison.Ordinal))
+            .ShouldBeTrue("the header's hover says what the column holds");
+    }
+
     [Theory(Timeout = 300_000)]
     [InlineData(1f, 1600u)]
     [InlineData(1.5f, 1600u)]
@@ -286,7 +317,12 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             "the grading and the inspection asked at its end", ct);
         var readings = e2e.State.LightReadings;
 
-        // Mid-run: one light of four graded and no readings yet, and the panel asks the Lib as the first look at the Lights does.
+        // Mid-run: one light of four graded and no readings yet, and the panel asks the Lib as the first look at the Lights does. A Grade step
+        // that is running has no finding in the store yet, so the finding the window's own run kept is held aside until the run's end
+        // (Inspect reads a kept finding, and would read past the state this stages).
+        var finding = e2e.State.View.ShouldNotBeNull().Image.ShouldNotBeNull().Steps.Single(static step => step.Operation == GradeOperation.Id).Output.ShouldNotBeNull();
+        var aside = finding + ".aside";
+        File.Move(finding, aside);
         e2e.State.Grading = (1, 4);
         e2e.State.LightReadings = readings.Clear();
         e2e.Actions.RequestInspection();
@@ -303,7 +339,8 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         AssertNothingCutSilently(e2e);
         Keep(e2e, $"workbench-inspect-grading-{width}x{height}-dpi{dpi:0.0}-{theme}");
 
-        // The run's end: its readings, and the ask it makes. The line goes and every light has its numbers.
+        // The run's end: its finding in the store, its readings, and the ask it makes. The line goes and every light has its numbers.
+        File.Move(aside, finding);
         e2e.State.Grading = (4, 4);
         e2e.State.LightReadings = readings;
         e2e.Actions.RequestInspection();

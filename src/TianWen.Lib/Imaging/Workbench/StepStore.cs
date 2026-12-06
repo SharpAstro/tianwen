@@ -85,6 +85,13 @@ public sealed class StepStore
     /// <summary>The path a step of this key is stored at, whether or not it is there yet.</summary>
     public string PathOf(string key) => Path.Combine(Folder, FileNameOf(key));
 
+    /// <summary>Where the log of the run that made the step with this key is kept: what the step said while it ran, so a later look at
+    /// the step reads it though the step is then only taken from the store. Not part of the result: a step without one is whole.</summary>
+    public string LogPathOf(string key) => LogPathIn(Folder, key);
+
+    /// <summary><see cref="LogPathOf"/> for the store in <paramref name="storeFolder"/>, without opening it.</summary>
+    public static string LogPathIn(string storeFolder, string key) => Path.Combine(storeFolder, FileNameOf(key, ".log"));
+
     /// <summary>The folder a step whose results are named by its run would write into when it is done by hand: what
     /// its command line names. The store keeps nothing there and reads nothing from it.</summary>
     public string FolderOf(string key) => Path.Combine(Folder, DigestOf(key));

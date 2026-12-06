@@ -613,14 +613,15 @@ public sealed partial class WorkbenchScreen<TSurface>
                 new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
             ],
             state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
-        // The log is the last run's, which may have covered other steps than the one selected, so the heading names the run and
-        // never the selected step.
-        const string title = "Log of the last run";
+        // The heading says whose log it is: the selected step's own, kept from the run that made it, or the last run's, which may have
+        // covered other steps than the one selected (WorkbenchActions.Log).
+        var log = actions.Log();
+        var title = log.Title;
         var header = Layout.Builder.HStack(
                 Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
                 levels)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
-        return Layout.Builder.VStack(header, LogLines(state, actions).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
+        return Layout.Builder.VStack(header, LogLines(state, actions, log).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
     }
 
     // The Files view: what the step takes and gave, one row each (path, kind, size, state), a left-out frame with why.
@@ -772,12 +773,12 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     // Every line the run said, newest last, in a scroll of its own.
-    private Layout.Node LogLines(WorkbenchState state, WorkbenchActions actions)
+    private Layout.Node LogLines(WorkbenchState state, WorkbenchActions actions, WorkbenchLog log)
     {
         var palette = GuiTheme.Palette;
         var job = actions.Jobs.State;
-        var lines = job.Shown(state.LogLevel);
-        if (lines.IsEmpty)
+        var lines = log.Lines;
+        if (lines.Count == 0)
         {
             return Words("The run has said nothing yet.", palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
         }
@@ -787,7 +788,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var first = Math.Max(0, lines.Count - ShownLogLines);
         var nodes = new List<Layout.Node>(lines.Count - first + 1);
         // What the log dropped is counted per level, so the number is of lines this level would have shown.
-        var dropped = job.DroppedAt(state.LogLevel) + first;
+        var dropped = (log.FromTheStore ? 0 : job.DroppedAt(state.LogLevel)) + first;
         if (dropped > 0)
         {
             nodes.Add(Words($"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));

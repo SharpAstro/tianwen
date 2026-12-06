@@ -141,6 +141,9 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     /// <summary>Called at the start of each run, after it is counted: what happens elsewhere while a step works.</summary>
     public Action? DuringRun { get; set; }
 
+    /// <summary>A line the step says as it runs; null says nothing.</summary>
+    public string? Says { get; set; }
+
     public override OperationDescription Description { get; } = new(
         id, Version: 1, Title: title ?? (takesAnother ? "Add image" : "Add pedestal"), Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
@@ -163,6 +166,11 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     {
         Runs++;
         DuringRun?.Invoke();
+        if (Says is { } line)
+        {
+            say?.Invoke(line);
+        }
+
         if (!inputs[0].TryRead(out var image, out var wcs, out var refusal))
         {
             return ValueTask.FromResult(OperationOutcome.BadInput(refusal));

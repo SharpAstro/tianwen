@@ -384,6 +384,30 @@ public sealed class WorkbenchGradeTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 300_000)]
+    public async Task InspectBeforeGradeHasRunDrawsTheCutSetOnGradeNotTheStacks()
+    {
+        // Where the Grade step has no finding to read (not made since its settings changed), Inspect draws the lines itself, and with the cut
+        // set on Grade: the Stack step's own cut is not offered in its panel after a Grade step (pilot's review of #2659).
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Night(soft: true);
+        var project = _folders.Create("inspect-stale-").FullName;
+        async Task<InspectedOutcome> SoftAfterAsync(float gradeCut, float stackCut)
+        {
+            await WorkbenchProjectFile.WriteAsync(project, WorkbenchFixtures.Project(
+                WorkbenchFixtures.Picture("night", frames, WorkbenchFixtures.Edit(GradeOperation.Id, new JsonObject { ["qualityRejectSigma"] = gradeCut }),
+                    WorkbenchFixtures.Edit(StackOperation.Id, new JsonObject { ["qualityRejectSigma"] = stackCut }))), ct);
+            var log = new PipelineLog(output);
+            var inspected = await LightInspector.InspectAsync(project, new WorkbenchRunner(new OperationCatalog([new GradeOperation(log), new StackOperation(log)])),
+                null, grade: true, cancellationToken: ct);
+            inspected.Refusal.ShouldBeNull();
+            return inspected.Groups.Single().Rows.Single(static row => row.Place == Soft).Outcome;
+        }
+
+        (await SoftAfterAsync(gradeCut: 0f, stackCut: 2f)).ShouldNotBe(InspectedOutcome.LeftOutByGate, "Grade's cut of 0 leaves nothing out, whatever the stack's says");
+        (await SoftAfterAsync(gradeCut: 2f, stackCut: 0f)).ShouldBe(InspectedOutcome.LeftOutByGate, "and Grade's cut of 2 leaves the soft light out");
+    }
+
+    [Fact(Timeout = 300_000)]
     public async Task TheGradesFractionRisesThroughTheMeasurePass()
     {
         // A report the pipeline gave before measuring held the bar at 99 percent for the whole pass (pilot's review of #2659).

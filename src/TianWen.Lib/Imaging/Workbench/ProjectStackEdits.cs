@@ -13,6 +13,26 @@ internal readonly record struct ProjectStackEdit(ProjectImage Image, ProjectEdit
     public StackSettings Settings => Edit.Settings is null
         ? new StackSettings()
         : JsonSerializer.Deserialize(Edit.Settings.ToJsonString(), OperationSettingsJsonContext.Default.StackSettings) ?? new StackSettings();
+
+    /// <summary>
+    /// The settings of the switched-on Grade step before this stack edit in the same image, or null where none is: the grade decides what
+    /// the stack leaves out (#2649), so where its finding is not there to read (not made since its settings changed) the quality cut and
+    /// the cloud choice Inspect draws with are the ones set on Grade, never the stack's, which its panel does not offer then.
+    /// </summary>
+    public GradeSettings? GradeBefore()
+    {
+        for (var at = Index - 1; at >= 0; at--)
+        {
+            if (Image.Edits[at] is { Enabled: true, Operation: GradeOperation.Id } grade)
+            {
+                return grade.Settings is null
+                    ? new GradeSettings()
+                    : JsonSerializer.Deserialize(grade.Settings.ToJsonString(), OperationSettingsJsonContext.Default.GradeSettings) ?? new GradeSettings();
+            }
+        }
+
+        return null;
+    }
 }
 
 /// <summary>

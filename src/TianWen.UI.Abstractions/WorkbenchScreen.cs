@@ -30,6 +30,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     internal const float PanelWidth = 340f;
     private const float Gap = 8f;
     private const float TopBarHeight = 44f;
+
+    /// <summary>What the bar says on Home, where no project names it: the app, as the mockup's Home bar does.</summary>
+    internal const string HomeBarTitle = "Workbench";
     private const float JobLinesHeight = 150f;
 
     private readonly ImageRendererBase<TSurface> _viewer;
@@ -361,7 +364,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
         else if (view is null)
         {
-            // No project: nothing to say here (never a label cut down to a letter); the filler keeps the buttons at the right edge.
+            // No project: the mockup's Home bar names the app, whole (never a label cut down to a letter); the filler keeps the buttons
+            // at the right edge.
+            parts.Add(Layout.Builder.Text(HomeBarTitle, BaseFontSize, palette.BodyText).WAuto());
             parts.Add(Layout.Builder.Fill().WStar().HStar());
         }
         else
@@ -389,7 +394,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var open = Layout.Builder.Button("Open… ›", kind, actions.ChooseProject, GuiTheme.Theme,
             tooltip: waits ?? "Open a workbench project folder");
         var fresh = Layout.Builder.Button("New project", kind, actions.NewProject, GuiTheme.Theme,
-            tooltip: waits ?? "Make a project from a folder of captured frames: it holds one step, the stack");
+            tooltip: waits ?? "Make a project from a folder of captured frames, with the steps of the workflow you choose");
         parts.Add(waits is not null ? fresh.Disabled(waits) : fresh);
         parts.Add(waits is not null ? open.Disabled(waits) : open);
         if (view is not null)
