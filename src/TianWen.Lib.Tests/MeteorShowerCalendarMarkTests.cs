@@ -245,8 +245,10 @@ public class MeteorShowerCalendarMarkTests
         counts[most].ShouldBeGreaterThan(counts[fewest], "the August grid has nights whose details differ in length");
 
         const int windowWidth = 1000;
-        const int windowHeight = 330;
-        var renderer = new RgbaImageRenderer(windowWidth, windowHeight);
+        // Short enough that the rows give way, tall enough that they sit above the 30 floor: there the strip's measured
+        // height moves the rows, which a window at the floor would hide.
+        var windowHeight = SqueezedWindowHeight(state);
+        var renderer = new RgbaImageRenderer((uint)windowWidth, (uint)windowHeight);
         var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont() };
         state.Calendar.Popover.Open();
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
@@ -256,6 +258,8 @@ public class MeteorShowerCalendarMarkTests
         Paint();
         var probe = counts.Keys.First(n => n != most && n != fewest);
         var resting = CellRect(popover, probe);
+        resting.Height.ShouldBeLessThan(44f, "the rows are squeezed in this window");
+        resting.Height.ShouldBeGreaterThan(30f, "and above the floor, where the strip's height decides them");
 
         foreach (var night in new[] { most, fewest, most })
         {
@@ -265,6 +269,63 @@ public class MeteorShowerCalendarMarkTests
             Paint();
             CellRect(popover, probe).ShouldBe(resting, $"hovering {night} must not move the grid");
         }
+    }
+
+    [Fact]
+    public void TheNightTheStripRestsOnInAnotherMonthIsMeasuredToo()
+    {
+        GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        var aug = new DateOnly(2026, 8, 1);
+        var oct = new DateOnly(2026, 10, 1);
+        var probe = NightCalendarActions.MonthGrid(oct, NightCalendarActions.FirstDayOfWeek).First();
+        var data = MonthOf(aug).Calendar.Data;
+        var counts = NightCalendarActions.MonthGrid(aug, NightCalendarActions.FirstDayOfWeek)
+            .ToDictionary(n => n, n => NightCalendarPopover<RgbaImage>.DetailLines(MonthOf(aug), n, data).Count);
+        var most = counts.MaxBy(kv => kv.Value).Key;
+
+        // October has no data, so every night on its grid has fewer lines than the cursor's August night.
+        NightCalendarActions.MonthGrid(oct, NightCalendarActions.FirstDayOfWeek)
+            .Max(n => NightCalendarPopover<RgbaImage>.DetailLines(MonthOf(aug), n, data).Count)
+            .ShouldBeLessThan(counts[most]);
+
+        PlannerState Paged(DateOnly month)
+        {
+            var state = MonthOf(aug);
+            state.Calendar.Month = month;
+            state.Calendar.Cursor = most;
+            return state;
+        }
+
+        float ProbeHeight(DateOnly month, int windowHeight)
+        {
+            var (_, popover, _, _) = Render(Paged(month), 1f, 1000, windowHeight);
+            return CellRect(popover, month == oct ? probe : NightCalendarActions.MonthGrid(month, NightCalendarActions.FirstDayOfWeek).First()).Height;
+        }
+
+        var windowHeight = 0;
+        for (var h = 330; h <= 800 && windowHeight == 0; h += 2)
+        {
+            var rows = ProbeHeight(aug, h);
+            windowHeight = rows is > 30.5f and < 43.5f ? h : 0;
+        }
+        windowHeight.ShouldBeGreaterThan(0, "some window squeezes the rows without flooring them");
+        ProbeHeight(oct, windowHeight).ShouldBe(ProbeHeight(aug, windowHeight), 0.5f,
+            "paged to October, the strip still shows the cursor's August night, so the rows are sized for it");
+    }
+
+    /// <summary>The lowest window height at which the August grid's rows are squeezed but still above the floor.</summary>
+    private static int SqueezedWindowHeight(PlannerState state)
+    {
+        var first = NightCalendarActions.MonthGrid(new DateOnly(2026, 8, 1), NightCalendarActions.FirstDayOfWeek).First();
+        for (var h = 330; h <= 800; h += 2)
+        {
+            var (_, popover, _, _) = Render(state, 1f, 1000, h);
+            if (CellRect(popover, first).Height is > 30.5f and < 43.5f)
+            {
+                return h;
+            }
+        }
+        throw new InvalidOperationException("no window height squeezes the rows above the floor");
     }
 
     /// <summary>The part of a cell's top row the shower mark is drawn in: right of the day number, left of the Moon.</summary>

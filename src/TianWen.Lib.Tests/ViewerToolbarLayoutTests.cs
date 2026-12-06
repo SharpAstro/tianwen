@@ -258,9 +258,13 @@ namespace TianWen.Lib.Tests
 
             rowAtTwo.Height.ShouldBe(rowAtOne.Height * 2f, 0.5f,
                 "a row is sized from the font alone, so twice the scale is exactly twice the height");
-            rowAtOne.Width.ShouldBe(widthAtOne, 0.5f, "the rows are as wide as the menu OpenDropdown measured");
-            rowAtTwo.Width.ShouldBe(widthAtTwo, 0.5f,
+            // DIR.Lib (11.130) sizes the list from its widest entry as the engine measures it, with the anchor's width
+            // only a floor, so a row may be wider than OpenDropdown's hand-measured width but never narrower.
+            rowAtOne.Width.ShouldBeGreaterThanOrEqualTo(widthAtOne - 0.5f, "the anchor width is the floor of the menu");
+            rowAtTwo.Width.ShouldBeGreaterThanOrEqualTo(widthAtTwo - 0.5f,
                 "and that width is already device pixels, so it must not be scaled a second time");
+            rowAtTwo.Width.ShouldBe(rowAtOne.Width * 2f, rowAtOne.Width * 0.1f,
+                "the engine-measured menu grows with the scale once (a second scaling would be about 4x), give or take its fixed text slack");
         }
 
         private static async Task<(RectF32 Row, float MenuWidth)> OpenStretchParamsMenuAsync(
