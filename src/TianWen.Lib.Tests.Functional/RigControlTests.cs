@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -28,7 +29,8 @@ public class RigControlTests(ITestOutputHelper outputHelper)
         await using var node = await NodeHarness.StartAsync(outputHelper, ct);
         var owner = NodeTestClients.ClientOf(node.Client);
         var hub = node.App.Services.GetRequiredService<EventHub>();
-        var grants = new NodeGrants(new FileCredentialStore(new FakeExternal(outputHelper)), NullLogger.Instance);
+        using var folders = new TempFolders();
+        var grants = new NodeGrants(new FileCredentialStore(folders.Create("cred").FullName), NullLogger.Instance);
         var binding = await BindingOfAsync(node, owner);
 
         await using (var rig = Connect(binding, grants, ct))
@@ -79,7 +81,8 @@ public class RigControlTests(ITestOutputHelper outputHelper)
         var ct = TestContext.Current.CancellationToken;
         await using var node = await NodeHarness.StartAsync(outputHelper, ct);
         var owner = NodeTestClients.ClientOf(node.Client);
-        var grants = new NodeGrants(new FileCredentialStore(new FakeExternal(outputHelper)), NullLogger.Instance);
+        using var folders = new TempFolders();
+        var grants = new NodeGrants(new FileCredentialStore(folders.Create("cred").FullName), NullLogger.Instance);
         var binding = await BindingOfAsync(node, owner);
         await using var rig = Connect(binding, grants, ct);
 

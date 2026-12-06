@@ -1,4 +1,5 @@
 ﻿using System;
+using SharpAstro.AppShell;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Astrometry.Focus;

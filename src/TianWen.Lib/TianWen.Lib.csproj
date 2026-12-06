@@ -436,6 +436,13 @@
     <SiblingReference Include="Node.Lib" />
   </ItemGroup>
 
+  <!-- SharpAstro.AppShell: the credential store (ICredentialStore, WindowsCredentialStore, FileCredentialStore) moved out of
+       TianWen.Lib/Devices (#2670, #1813). Under UseLocalSiblings like every other sibling.
+       Sibling repo's csproj lives at ../AppShell/src/SharpAstro.AppShell/SharpAstro.AppShell.csproj. -->
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Node.Lib" />
   </ItemGroup>

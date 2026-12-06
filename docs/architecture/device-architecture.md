@@ -677,15 +677,15 @@ per rule and points here.
 ### Device Secrets (Credential Store) (from CLAUDE.md)
 
 Secrets (API keys) are **not** stored on the device URI or in the profile JSON. `ICredentialStore`
-(`TianWen.Lib/Devices/`) holds them keyed `{deviceId}/{settingKey}` (e.g. `openweathermap/apiKey`);
+(from `SharpAstro.AppShell` 1.8, not TianWen.Lib) holds them keyed `{deviceId}/{settingKey}` (e.g. `openweathermap/apiKey`);
 keyed by **device, not URI**, so the secret survives the URI being replaced on a provider switch /
 re-discovery (the bug it fixes: OWM's `?apiKey=` used to be wiped on every re-assign) and is shared
 across profiles (enter once).
 
-- **Windows**: `WindowsCredentialStore`. Credential Manager (Generic credentials) via
+- **Windows**: AppShell's `WindowsCredentialStore("TianWen")`; the prefix keeps the `TianWen/<key>` vault entries. Credential Manager (Generic credentials) via
   `LibraryImport` (source-gen marshalling, AOT-clean; visible in Control Panel → Credential Manager).
   The `CREDENTIAL` struct keeps string fields as `IntPtr` (hand-marshalled) so it stays blittable.
-- **Non-Windows**: `FileCredentialStore`; owner-only (`0600`) file per secret under `AppData/Secrets`.
+- **Non-Windows**: AppShell's `FileCredentialStore(<AppData>/Secrets)`; owner-only (`0600`) file per secret, named as `IExternal.GetSafeFileName(key) + ".cred"`, so files written by the earlier TianWen store are still read.
   A libsecret / macOS-Keychain backend can drop in later behind the same interface.
 - OS-selected in `AddExternal`, **and the file store on any OS under `TIANWEN_DATA_ROOT`**
   (`TianWenDataRoot.IsOverridden`): a data tree kept apart from the user's (a test's node) must not write the user's

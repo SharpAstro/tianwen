@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Astrometry.PlateSolve;

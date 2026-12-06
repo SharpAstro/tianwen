@@ -1,4 +1,5 @@
 ﻿using System;
+using SharpAstro.AppShell;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -111,7 +112,7 @@ public static class HostedSessionServiceCollectionExtensions
         services.AddSingleton<NodeProfiles>();
         // Where a masked device setting goes (P3 part 4). A host that composes AddExternal has chosen one already; any
         // other keeps its secrets in a file under its own data folder.
-        services.TryAddSingleton<ICredentialStore>(sp => new FileCredentialStore(sp.GetRequiredService<IExternal>()));
+        services.TryAddSingleton<ICredentialStore>(sp => new FileCredentialStore(sp.GetRequiredService<IExternal>().CreateSubDirectoryInAppDataFolder("Secrets").FullName));
         // What a run writes back into its profile as it ends (the backlash mirror, P3 part 3). Registered before the host
         // of the runs, so it stops after it and a run's last write is awaited.
         services.AddHostedService<NodeRunProfileWrites>();

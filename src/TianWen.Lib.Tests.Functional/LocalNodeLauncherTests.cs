@@ -253,6 +253,22 @@ public class LocalNodeLauncherTests : IDisposable
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task ALostShutdownRequestIsAskedAgainRatherThanTheNodeTakenAsStopped()
+    {
+        // #2561: under load the first shutdown request was lost and the launcher counted the node as gone or unstoppable.
+        var ct = TestContext.Current.CancellationToken;
+        var (options, folder) = Isolated();
+        await using var stop = new StopsNodes(options.SocketPath);
+        await using var other = await ImpostorNode.StartAsync(options.SocketPath, NodeWire.Version, holdsHardware: false, ct,
+            installFolder: Path.Combine(folder, "another-install"), buildWrittenUtc: DateTimeOffset.UtcNow, refusedShutdowns: 1);
+
+        var node = await Launcher(options).FindOrStartAsync(ct);
+
+        node.Outcome.ShouldBeOneOf([LocalNodeOutcome.Started, LocalNodeOutcome.StartedWithTheClient], node.Message);
+        other.ShutdownRequests.ShouldBe(2);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task AnIdleNodeOfAnotherBuildIsStoppedAndReplaced()
     {
         // The same wire, from another folder (the GUI's node, found by a CLI): a client of the same wire used to attach
@@ -265,8 +281,8 @@ public class LocalNodeLauncherTests : IDisposable
 
         var node = await Launcher(options).FindOrStartAsync(ct);
 
+        node.Outcome.ShouldBeOneOf([LocalNodeOutcome.Started, LocalNodeOutcome.StartedWithTheClient], node.Message);
         other.ShutdownRequests.ShouldBe(1);
-        node.Outcome.ShouldBeOneOf(LocalNodeOutcome.Started, LocalNodeOutcome.StartedWithTheClient);
         var started = node.Node.ShouldNotBeNull();
         started.NodeId.ShouldNotBe("impostor");
         Path.TrimEndingDirectorySeparator(started.InstallFolder.ShouldNotBeNull())
