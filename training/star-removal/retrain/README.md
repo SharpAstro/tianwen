@@ -5,7 +5,8 @@ What a retrain and a re-score of the star remover need, stage by stage, is in
 code side of it: every script R7's training data, training, scoring and read ran from scratch folders outside the repo
 (`C:/temp/e2`, `C:/temp/tianwen-scratch`), copied here on 2026-12-03 so that losing those folders loses no code.
 
-**The copies are the scratch files as they ran, with four changes and nothing else:**
+**The copies are the scratch files as they ran, with four changes and nothing else** (R8's and R9c's, added
+2026-12-07, too: `r8/chain.ps1` is the one of them that named the checkout or waited):
 - **The checkout's path is a variable.** Where a script named the tianwen checkout by its home-directory path, it now
   reads `TIANWEN_REPO` (bash `${TIANWEN_REPO:?...}`, Python `os.environ["TIANWEN_REPO"]`, PowerShell
   `$env:TIANWEN_REPO`). Set it to the checkout's root before running any of them.
@@ -13,7 +14,8 @@ code side of it: every script R7's training data, training, scoring and read ran
   2026-12-03 wrote them to the session's scratchpad.
 - **Every waiting loop has a deadline.** `scoring/plant-run.sh` (3 hours), `data-chain/night-synth32-train.ps1`,
   `teacher/r5-export.ps1` and `r5-prepare.ps1` (48 hours each), `scoring/r7-score.ps1` (72 hours) and
-  `teacher/restart-generator8.ps1` (6 hours) used to end only on their marker, a stop file or the watched pid dying;
+  `teacher/restart-generator8.ps1` (6 hours), and `r8/chain.ps1`'s wait for its bake (48 hours, added 2026-12-07),
+  used to end only on their marker, a stop file or the watched pid dying;
   each now also gives up (logging or throwing) at its deadline. `data-chain/night-synth32-train.ps1` reads
   `training/azure/upload-cache.ps1` from `$env:TIANWEN_REPO` (it called a scratch git worktree), and
   `data-chain/r4haz-launch.ps1` calls `training/azure/launch-batch.ps1` from it likewise.
@@ -28,6 +30,8 @@ pwsh -NoProfile -File training/star-removal/retrain/restore-scratch.ps1         
 pwsh -NoProfile -File training/star-removal/retrain/restore-scratch.ps1 -Apply     # copy; a file that differs is kept
 ```
 
+`restore-scratch.ps1` puts back the files of 2026-12-03 only: R8's and R9c's (`r8/`, `r9c/`, `frozen/r9a-run/`, added
+2026-12-07) are records it does not map; copy them to the scratch paths the table gives to run them.
 `restore-scratch.ps1` also rebuilds the two frozen trainer folders (`C:/temp/e2/r7-run`, `C:/temp/e2/r4hi-run`) from
 the repo's `training/denoise` with the frozen files (`n2n_smoke.py`, the older `test_n2n_extra_cache.py`, `FROZEN-AT.txt`,
 `CHECK-*.txt`, `low-beta-sessions.txt`) over it, and puts back the files of the frozen scorer
@@ -63,7 +67,7 @@ merge to check out.
 | `r7/r7-train.txt`, `r7-train.README.txt` | `C:/temp/e2/r7/` | R7's training session list (R6's 113 plus 12 mono sessions) and why three were left out |
 | `r7/r7az-launch.ps1`, `r7-upload.ps1`, `r7-check.sh`, `watch-r7-seeds.ps1` | `C:/temp/e2/r7/` | R7's launch on Azure Batch, the cache upload, the pre-launch check, the watcher |
 | `r8/chain.ps1`, `r8/r8-train.txt` | `C:/temp/e2/r8/chain.ps1`, `C:/temp/tianwen-scratch/r8/r8-train.txt` | R8's data chain (the nine newer sessions' plates and export, one export root, the list, the r2-synth32n cache by R7's prepare line) and its 133-session list, the cache R9c was fine-tuned on |
-| `r9c/README.txt`, `run.ps1`, `run-s1.ps1`, `r9c_w3f5_s0_export.json` | `C:/temp/e2/r9c/`, `C:/temp/e2/r9c-s1/run.ps1`, the export's record | How the star remover that ships (R9c's seed 0) was made: its two seeds' runs (seed 1's with its control) and the export record behind the shipped .onnx |
+| `r9c/README.txt`, `run.ps1`, `run-s1.ps1`, `r9c_w3f5_s0_export.json` | `C:/temp/e2/r9c/`, `C:/temp/e2/r9c-s1/run.ps1`, the export's record | How the star remover that ships (R9c's seed 0) was made: its two seeds' runs (seed 1's with its control) and the export record behind the shipped .onnx. The reads the runs go on to call (`r9c_stars.py`, `r9c_where.py`, `r9cs1_*`, `r9cs1-score.ps1`, the question's drivers) are not copied: they read the weights, they did not make them |
 | `heldout/stack-night.ps1` | `C:/temp/e2/stack-e-nights/stack-night.ps1` | Stacked the held-out NGC 1365, Helix and LMC masters from E: nights (the Sculptor master's command is in `command.txt` beside it) |
 | `data-chain/night-synth32.ps1` | `C:/temp/e2/night-synth32.ps1` | synth32's export (the repo's `export-synth.ps1` with bh-bin12) |
 | `data-chain/night-synth32-train.ps1` | `C:/temp/e2/night-synth32-train.ps1` | The r2-synth32 cache's prepare and its checks; it then launches `r4haz-launch.ps1` |

@@ -13,13 +13,19 @@ $bin12 = 'D:/temp/tianwen-scratch/bh-bin12/tianwen.exe'          # synth32's exp
 $synth32 = 'D:/temp/tianwen-scratch/r3-train-synth32/synth32'
 $run = 'C:/temp/e2/r7-run'                                         # R7's trainer copy, unchanged
 $cache = 'C:/temp/tianwen-scratch/r2-synth32n'
-$repo = 'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen'
+$repo = $env:TIANWEN_REPO
+if (-not $repo) { throw 'set TIANWEN_REPO to the tianwen checkout root (retrain/README.md)' }
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
 function Step([string]$name) { if (Test-Path $stop) { Say "stopped before $name"; exit 0 }; Say "step $name" }
 
 try {
     # 0. the bake must have ended well
-    while (-not (Select-String -Path 'C:/temp/e2/r8/bake.log' -Pattern ' exit ' -Quiet)) { Start-Sleep -Seconds 60 }
+    $deadline = (Get-Date).AddHours(48)
+    while (-not (Select-String -Path 'C:/temp/e2/r8/bake.log' -Pattern ' exit ' -Quiet)) {
+        if ((Get-Date) -gt $deadline) { throw 'the bake wrote no exit line in 48 hours (C:/temp/e2/r8/bake.log)' }
+        if (Test-Path $stop) { Say 'stopped by the stop file while waiting for the bake'; exit 0 }
+        Start-Sleep -Seconds 60
+    }
     if (-not (Select-String -Path 'C:/temp/e2/r8/bake.log' -Pattern ' exit 0$' -Quiet)) { throw 'the bake did not exit 0 (C:/temp/e2/r8/bake.log)' }
     # The ids parsed as JSON (the manifest escapes "+" as +). A night with a meridian flip also holds its two halves
     # (|flip=a, |flip=b); the registration adds the nine whole-night masters, 40 cells each (360), so the halves are
