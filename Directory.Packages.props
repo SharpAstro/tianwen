@@ -4,7 +4,7 @@
 
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
 
-    <SharpAstroCodecsVersion>3.42.*</SharpAstroCodecsVersion>
+    <SharpAstroCodecsVersion>3.43.*</SharpAstroCodecsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0" />
@@ -79,11 +79,11 @@
 
     <PackageVersion Include="SharpAstro.Codecs" Version="$(SharpAstroCodecsVersion)" />
 
-    <PackageVersion Include="Console.Lib" Version="5.40.*" />
-    <PackageVersion Include="Console.Lib.Debug" Version="5.40.*" />
+    <PackageVersion Include="Console.Lib" Version="5.47.*" />
+    <PackageVersion Include="Console.Lib.Debug" Version="5.47.*" />
 
-    <PackageVersion Include="SdlVulkan.Renderer" Version="7.123.*" />
-    <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.123.*" />
+    <PackageVersion Include="SdlVulkan.Renderer" Version="7.126.*" />
+    <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.126.*" />
     <!-- tools/BakeShaders only. Here rather than inline because this file now covers tools/ as well as
          src/, which is the whole point: a version the sweep cannot see is a version that drifts. -->
     <PackageVersion Include="Vortice.ShaderCompiler" Version="1.9.0" />
