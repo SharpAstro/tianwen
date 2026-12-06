@@ -430,7 +430,12 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         await e2e.PumpFramesUntilAsync(() => e2e.Clock.WaiterCount == 1, "the second play parked", ct);
         e2e.Click(e2e.Region("Frames:Darks"));
         e2e.State.BlinkPlaying.ShouldBeFalse("choosing another group ends the blink");
-        await e2e.PumpFramesUntilAsync(() => e2e.Clock.WaiterCount == 0, "the blink to end with the panel", ct);
+        // Waited on the tracker, not on the clock (#2640): the sleep leaves the clock's waiters in its own finally, a few
+        // continuations before the blink's task completes, and a frame drops a finished task from the tracker only
+        // after it completed. A blink that never ended would still fail here, as the pump's timeout.
+        await e2e.PumpFramesUntilAsync(
+            () => e2e.Clock.WaiterCount == 0 && !e2e.Tracker.PendingDescriptions.Any(static each => each.Contains("Blink", StringComparison.Ordinal)),
+            "the blink to end with the panel and leave the tracker", ct);
         e2e.Tracker.PendingDescriptions.ShouldNotContain(static each => each.Contains("Blink", StringComparison.Ordinal));
     }
 
