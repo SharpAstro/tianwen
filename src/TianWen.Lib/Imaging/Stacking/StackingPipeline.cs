@@ -406,6 +406,10 @@ public sealed partial class StackingPipeline(
         // 2) Build calibration masters per group
         // -----------------------------------------------------------------
         progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, "", 0, 0));
+        // Each master's share of the masters stage, weighed by its frames (StackingProgress.RunShareFrom on its ticks): a bar over the
+        // stage alone (Calibrate, #2567) moves through every master and does not start again at each.
+        _calibrationFrames = new[] { FrameType.Bias, FrameType.Dark, FrameType.DarkFlat, FrameType.Flat }.Sum(type => byType.GetValueOrDefault(type)?.Count ?? 0);
+        _calibrationFramesBefore = 0;
         sw.Restart();
         var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token, loaded, combined), mastersDir, ct);
         var darkMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Dark), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir, ct);
@@ -3085,11 +3089,6 @@ public sealed partial class StackingPipeline(
     internal static CometRate? FitTrackFile(WCS referenceWcs, CometTrack file, DateTimeOffset firstExposureStart, DateTimeOffset lastExposureEnd)
         => CometRateSolver.SolveCanvasRatePxPerHour(referenceWcs, file.Bracketing(firstExposureStart, lastExposureEnd).AsSpan());
 
-    /// <summary>
-    /// One master per calibration set (<see cref="CalibrationEpochs.SplitSets"/>), cached under
-    /// <paramref name="mastersDir"/>. The builder is handed the set's own key, the one its master is
-    /// filed and matched under, so nothing downstream re-derives it from a single frame.
-    /// </summary>
     /// <summary>One calibration master the run built or found already built, as <see cref="Masters"/> lists it.</summary>
     /// <param name="Kind">The kind of frames it combines.</param>
     /// <param name="File">Its file's name in the masters folder.</param>
@@ -3103,6 +3102,15 @@ public sealed partial class StackingPipeline(
     /// Calibrate step (#2567) lists. Read after the run.</summary>
     public IReadOnlyList<MasterMade> Masters => _masters;
 
+    // The calibration frames of the run, and those of the masters taken so far: each master's share of the masters stage.
+    private int _calibrationFrames;
+    private int _calibrationFramesBefore;
+
+    /// <summary>
+    /// One master per calibration set (<see cref="CalibrationEpochs.SplitSets"/>), cached under
+    /// <paramref name="mastersDir"/>. The builder is handed the set's own key, the one its master is
+    /// filed and matched under, so nothing downstream re-derives it from a single frame.
+    /// </summary>
     internal async Task<List<(MasterGroupKey Key, Image Master)>> BuildMastersAsync(
         List<FrameInfo>? frames,
         Func<MasterGroupKey, IReadOnlyList<FrameInfo>, IProgress<int>, IProgress<(int Done, int Total)>, CancellationToken, Task<Image>> builder,
@@ -3116,6 +3124,11 @@ public sealed partial class StackingPipeline(
         {
             var (key, set) = (planned.Key, planned.Set);
             var list = set.Frames;
+            // This master's share of the stage, by its frames; every tick of it says so.
+            var shareFrom = _calibrationFrames > 0 ? _calibrationFramesBefore / (double)_calibrationFrames : 0.0;
+            var shareSpan = _calibrationFrames > 0 ? list.Count / (double)_calibrationFrames : 0.0;
+            _calibrationFramesBefore += list.Count;
+            void Tick(StackingProgress tick) => progress?.Report(tick with { RunShareFrom = shareFrom, RunShareSpan = shareSpan });
             var masterPath = Path.Combine(mastersDir, planned.FileName);
             var fingerprint = MasterFrameBuilder.InputSetFingerprint(list);
 
@@ -3134,7 +3147,7 @@ public sealed partial class StackingPipeline(
                     masters.Add((key, cached));
                     _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: true));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
-                    progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+                    Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
                     {
                         Item = $"kept {Path.GetFileName(masterPath)} ({list.Count} frames, already built)",
                     });
@@ -3144,18 +3157,18 @@ public sealed partial class StackingPipeline(
                     Path.GetFileName(masterPath), list.Count);
             }
 
-            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
+            Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
             var buildStart = Stopwatch.GetTimestamp();
             // Each frame read is a tick of its own (done of the set's total), so a master of a hundred frames never stands still.
             var slug = key.Slug();
             var readFile = Path.GetFileName(masterPath);
-            var reads = new SynchronousProgress<int>(done => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, done, list.Count)
+            var reads = new SynchronousProgress<int>(done => Tick(new StackingProgress(StackingPhase.BuildingMasters, slug, done, list.Count)
             {
                 Item = $"{readFile}: read frame {done} of {list.Count}",
             }));
             // And so is each strip of the combine that follows the reads: the median of 200 bias frames of 2048 px stood 5.2 s
             // on the last read's line on DE1 (StackPhaseTimingProbe).
-            var combines = new SynchronousProgress<(int Done, int Total)>(strip => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, strip.Done, strip.Total)
+            var combines = new SynchronousProgress<(int Done, int Total)>(strip => Tick(new StackingProgress(StackingPhase.BuildingMasters, slug, strip.Done, strip.Total)
             {
                 Unit = "strip",
                 Item = $"{readFile}: combined strip {strip.Done} of {strip.Total}",
@@ -3172,7 +3185,7 @@ public sealed partial class StackingPipeline(
             _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: false));
             logger.LogInformation("  built {File} ({Count} input frames, {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}, {Range})",
                 Path.GetFileName(masterPath), list.Count, set.Start, set.End, TemperatureClusters.DescribeRange(list));
-            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+            Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
             {
                 Item = $"built {Path.GetFileName(masterPath)} from {list.Count} frames in {Stopwatch.GetElapsedTime(buildStart).TotalSeconds:0.#} s",
             });

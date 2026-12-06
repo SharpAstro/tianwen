@@ -103,12 +103,15 @@ original; Before / after needs a result and an input; Files needs a selected ste
 while it can be shown; otherwise a step with an image shows Output and a step with none shows its Log, switching to Output
 when the image arrives. There is no empty card and no second Run button in the canvas; the toolbar's is the only one.
 **The log lives in the Log view**, not in a disclosure at the bottom: it carries the Normal / Detailed level
-(`LogLevel:Normal`, `LogLevel:Detailed`) and **the selected step's own log** (`WorkbenchActions.Log`): a run that only takes a
+(`LogLevel:Normal`, `LogLevel:Detailed`) and **the log of the selected step** (`WorkbenchActions.Log`). A run that only takes a
 step from the store says nothing but "kept", so every step a run makes keeps what it said beside its result
-(`StepStore.LogPathOf`, written by the runner once the step ran; `WorkbenchRunner.ReadStepLog`), and the view shows that log,
-headed "Log of Grade, from the run that made it", read off the render thread. While a run goes, with nothing selected, or for a
-step with no log of its own (not made, refused, made before logs were kept) it shows the last run's lines, headed "Log of the last
-run" (`AStepTakenFromTheStoreShowsTheLogOfTheRunThatMadeIt`). The **Files view** (`WorkbenchActions.Files.cs`) lists
+(`StepStore.LogPathOf`, written by the runner once the step ran, `WorkbenchRunner.ReadStepLog`): its last 20,000 lines, the job
+log's own bound (`WorkbenchRunner.StepLog`), with a first line saying how many earlier ones were not kept. **A step taken from the
+store** shows that kept log, headed "Log of Grade, from the run that made it", read off the render thread
+(`AStepTakenFromTheStoreShowsTheLogOfTheRunThatMadeIt`). **A step the last run made**, in this project
+(`WorkbenchJobState.MadeStep`, which names the project, since two projects made from one template share image names), shows that
+run's lines, the same ones and live, with the job log's count of what it dropped. So does a run that is going, nothing selected,
+and a step with no kept log (not made, refused, made before logs were kept), all headed "Log of the last run". The **Files view** (`WorkbenchActions.Files.cs`) lists
 the step's inputs and results with path, kind, size and state; a stack step lists the frames taken and the frames left out
 with why. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
 `RevealFile`); long paths break at separators with the whole path on hover; sizes are read off the render thread.

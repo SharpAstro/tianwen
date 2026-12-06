@@ -695,6 +695,19 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         return beside.ToImmutable();
     }
 
+    /// <summary>Which run a <see cref="FractionReports"/> turns into one bar: what share of it each phase fills.</summary>
+    internal enum FractionScope
+    {
+        /// <summary>A whole stack: masters, measure, register, integrate.</summary>
+        Stack,
+
+        /// <summary>A grading (#2649): the masters and the measure pass.</summary>
+        Grade,
+
+        /// <summary>A calibration (#2567): the masters alone.</summary>
+        Calibrate,
+    }
+
     /// <summary>
     /// The pipeline's phases as one fraction in [0, 1] that never goes down: each phase has a share, and an item-paced
     /// phase fills its share as its items finish. A night with several groups runs the phases again for each, so a
@@ -704,7 +717,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// threads: the fraction is kept with an interlocked maximum, and the stage bookkeeping, which moves once a phase,
     /// behind one short lock that no render thread ever reaches.
     /// </summary>
-    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null, bool measureOnly = false) : IProgress<StackingProgress>
+    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null,
+        FractionScope scope = FractionScope.Stack) : IProgress<StackingProgress>
     {
         private long _best;
         private readonly Lock _stage = new();
@@ -785,14 +799,23 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
 
             // The integration's share is split by its own stages, so the bar moves through the combine as the words do
             // and does not stand at the end of the load while the frames are measured and the strips combined.
-            // A grading run (#2649) ends after the measure pass, so the masters and the measure share the whole bar.
-            var (from, span) = measureOnly ? value.Phase switch
+            // A grading run (#2649) ends after the measure pass, so the masters and the measure share the whole bar; a calibration run
+            // (#2567) ends after the masters, which then have the whole bar to themselves.
+            var (from, span) = scope switch
             {
-                StackingPhase.Scanning => (0.0, 0.0),
-                StackingPhase.BuildingMasters => (0.0, 0.2),
-                StackingPhase.Measuring => (0.2, 0.8),
-                _ => (0.99, 0.0),
-            } : value switch
+                FractionScope.Calibrate => value.Phase switch
+                {
+                    StackingPhase.BuildingMasters => (0.0, 1.0),
+                    _ => (0.0, 0.0),
+                },
+                FractionScope.Grade => value.Phase switch
+                {
+                    StackingPhase.Scanning => (0.0, 0.0),
+                    StackingPhase.BuildingMasters => (0.0, 0.2),
+                    StackingPhase.Measuring => (0.2, 0.8),
+                    _ => (0.99, 0.0),
+                },
+                _ => value switch
             {
                 { Phase: StackingPhase.Scanning } => (0.0, 0.0),
                 { Phase: StackingPhase.BuildingMasters } => (0.0, 0.1),
@@ -804,17 +827,25 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
                 { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Finalizing } => (0.9, 0.0),
                 { Phase: StackingPhase.Integrating } => (0.5, 0.4),
                 _ => (0.95, 0.0),
+                },
             };
             var within = value.TotalItems > 0 ? Math.Clamp(value.CompletedItems / (double)value.TotalItems, 0, 1) : 0.0;
+            // Each master fills its own share of the masters' span, weighed by its frames, so the span is not filled by the first master
+            // and then held (pilot's review of #2659).
+            if (value.Phase == StackingPhase.BuildingMasters && value.RunShareSpan > 0)
+            {
+                within = value.RunShareFrom + value.RunShareSpan * within;
+            }
+
             var next = Math.Clamp(from + span * within, 0, 1);
             // A group's phases fill the bar from where the masters end to the end, once per group; with more than one group each fills its
             // own share of that span, weighed by its lights, so the first group's end is not the bar's (pilot's review of #2659).
-            if (value.RunShareSpan > 0)
+            if (value.RunShareSpan > 0 && value.Phase != StackingPhase.BuildingMasters)
             {
                 _runShares[value.GroupSlug] = (value.RunShareFrom, value.RunShareSpan);
             }
 
-            var groupsFrom = measureOnly ? 0.2 : 0.1;
+            var groupsFrom = scope == FractionScope.Grade ? 0.2 : 0.1;
             if (value.Phase is not (StackingPhase.Scanning or StackingPhase.BuildingMasters) && _runShares.TryGetValue(value.GroupSlug, out var share) && next >= groupsFrom)
             {
                 var inGroup = (next - groupsFrom) / (1 - groupsFrom);

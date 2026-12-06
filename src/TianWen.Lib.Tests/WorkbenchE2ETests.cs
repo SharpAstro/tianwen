@@ -393,6 +393,17 @@ public sealed class WorkbenchE2ETests : IDisposable
     }
 
     [Fact]
+    public void AStepARunMadeIsItsProjectsNotAnotherWithTheSameImageName()
+    {
+        // Two projects made from one template have the same image names: a step the run made in one is not a step of the other.
+        var state = WorkbenchJobState.Idle with { Folder = "C:/nights/a/workdir", MadeAt = [("night-stack", 1)] };
+
+        state.MadeStep("C:/nights/a/workdir", "night-stack", 1).ShouldBeTrue();
+        state.MadeStep("C:/nights/b/workdir", "night-stack", 1).ShouldBeFalse("another project's step of the same name and place");
+        state.MadeStep("C:/nights/a/workdir", "night-stack", 2).ShouldBeFalse();
+    }
+
+    [Fact]
     public void AFinishedRunSaysWhatItMadeOrThatNothingNeededMaking()
     {
         WorkbenchJobState.FinishedWords([]).ShouldBe("Nothing to make: every step was up to date.");

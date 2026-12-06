@@ -129,4 +129,37 @@ public sealed class WorkbenchCalibrateTests(ITestOutputHelper output) : IDisposa
         File.Exists(Path.Combine(CalibrateOperation.MastersBeside(verbFile), master.File)).ShouldBeTrue("the verb's masters are beside its file");
         Directory.GetFileSystemEntries(frames).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray().ShouldBe(["DARK", "LIGHT"], "the frames folder gained nothing");
     }
+
+    // Records every fraction as it is reported, on the reporting thread.
+    private sealed class Fractions : IProgress<double>
+    {
+        public ConcurrentQueue<double> Values { get; } = new();
+
+        public void Report(double value) => Values.Enqueue(value);
+    }
+
+    [Fact(Timeout = 300_000)]
+    public async Task TheBarFillsThroughTheMastersAndNeverGoesBack()
+    {
+        // The calibration took the grading's mapping, in which the masters fill a fifth of the bar: it stood at 20 percent or less to its end
+        // (pilot's review of #2659). Two sets of frames, darks and flats, so each master fills its own share.
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Night();
+        var flats = Path.Combine(frames, "FLAT");
+        Directory.CreateDirectory(flats);
+        StackingCloudEmptiedGroupTest.WriteFrames(flats, FrameType.Flat, skyBackground: 2000.0);
+        var fractions = new Fractions();
+        var finding = Path.Combine(_folders.Create("fraction-").FullName, "masters.json");
+
+        var outcome = await new CalibrateOperation(new PipelineLog(output, new ConcurrentQueue<string>()))
+            .FindAsync(new CalibrateSettings(), [OperationInput.FromFile(frames)], finding, output.WriteLine, fractions, ct);
+
+        outcome.Succeeded.ShouldBeTrue(outcome.Message);
+        CalibrationFinding.Read(finding).ShouldNotBeNull().Masters.Count.ShouldBe(2, "a dark and a flat");
+        var values = fractions.Values.ToArray();
+        var said = string.Join(", ", values.Select(static v => v.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
+        values.ShouldBe(values.Order().ToArray(), $"the bar never goes back: {said}");
+        values.Max().ShouldBeGreaterThan(0.9, $"the masters fill the whole bar: {said}");
+        values.Count(static v => v > 0.2 && v < 0.5).ShouldBeGreaterThanOrEqualTo(3, $"and the first master fills only its share: {said}");
+    }
 }

@@ -63,8 +63,16 @@ public sealed record WorkbenchJobState(
     /// <summary>The titles of the steps this run made (not those it took from the store), in the order they ended: what its end says.</summary>
     public ImmutableList<string> Made { get; init; } = [];
 
-    /// <summary>Where the steps this run made are: the image and the step's place in its edit list, as <see cref="Made"/> names them.</summary>
+    /// <summary>The project folder of the run; empty before any run.</summary>
+    public string Folder { get; init; } = string.Empty;
+
+    /// <summary>Where the steps this run made are, in <see cref="Folder"/>'s project: the image and the step's place in its edit list, as
+    /// <see cref="Made"/> names them. Two projects made from one template have the same image names, so a step is its project's.</summary>
     public ImmutableHashSet<(string Image, int Index)> MadeAt { get; init; } = [];
+
+    /// <summary>Whether this run made the step at <paramref name="index"/> of <paramref name="image"/> in the project in <paramref name="folder"/>.</summary>
+    public bool MadeStep(string folder, string image, int index)
+        => string.Equals(Folder, folder, StringComparison.OrdinalIgnoreCase) && MadeAt.Contains((image, index));
 
     /// <summary>
     /// What a run that finished did, in words: the steps it made, or that nothing needed making. "The run finished" said neither.
@@ -212,7 +220,7 @@ public sealed class WorkbenchJobs(
         // Running is true; at the end a run drops only its own state.
         var cts = CancellationTokenSource.CreateLinkedTokenSource(appToken);
         var now = Time.GetTimestamp();
-        var started = new WorkbenchJobState(true, image, -1, string.Empty, null, [], WorkbenchJobOutcome.None, string.Empty) { Owner = cts, StartedAt = now, PhaseStartedAt = now };
+        var started = new WorkbenchJobState(true, image, -1, string.Empty, null, [], WorkbenchJobOutcome.None, string.Empty) { Owner = cts, StartedAt = now, PhaseStartedAt = now, Folder = folder };
         while (true)
         {
             var seen = State;
