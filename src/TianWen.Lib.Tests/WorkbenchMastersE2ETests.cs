@@ -230,10 +230,11 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         e2e.State.IsProcessingMaster = true;
         e2e.Actions.ChoiceWaits.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.Frame();
-        // Open project, New project and the image box are dimmed with the chain's reason on hover, not the run's.
+        // Open project and New project are dimmed with the chain's reason on hover, not the run's. The chain's images go on from the
+        // project's one image, so they are the tree's and the bar offers no box to choose among them (HasImagesOfTheirOwn).
         e2e.RegionOfLabel("Open… ›").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.RegionOfLabel("New project").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
-        e2e.Regions().ShouldContain(r => r.Tooltip == $"{shown}. {WorkbenchActions.ChoiceWaitsForTheChain}", "the image box says why, its whole name first");
+        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.ImageChoiceHit }).ShouldBeFalse("no image box to choose with");
         var pendingBefore = e2e.Tracker.PendingCount;
         e2e.Actions.ChooseProject();
         e2e.Actions.NewProject();

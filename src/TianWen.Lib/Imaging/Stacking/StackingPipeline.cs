@@ -408,7 +408,10 @@ public sealed partial class StackingPipeline(
         progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, "", 0, 0));
         // Each master's share of the masters stage, weighed by its frames (StackingProgress.RunShareFrom on its ticks): a bar over the
         // stage alone (Calibrate, #2567) moves through every master and does not start again at each.
-        _calibrationFrames = new[] { FrameType.Bias, FrameType.Dark, FrameType.DarkFlat, FrameType.Flat }.Sum(type => byType.GetValueOrDefault(type)?.Count ?? 0);
+        // The frames of the sets the plan makes a master of, never every frame of a kind: a set PlanMasters leaves out (under two frames)
+        // has no share, so the last master's end is the bar's (pilot's review of #2659).
+        _calibrationFrames = new[] { FrameType.Bias, FrameType.Dark, FrameType.DarkFlat, FrameType.Flat }
+            .Sum(type => StackCalibration.PlanMasters(byType.GetValueOrDefault(type)).Sum(static planned => planned.Set.Frames.Count));
         _calibrationFramesBefore = 0;
         sw.Restart();
         var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token, loaded, combined), mastersDir, ct);
@@ -3147,7 +3150,8 @@ public sealed partial class StackingPipeline(
                     masters.Add((key, cached));
                     _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: true));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
-                    Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+                    // Its whole share is done: every frame of it counted, so the bar stands at the share's end, not its start.
+                    Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), list.Count, list.Count)
                     {
                         Item = $"kept {Path.GetFileName(masterPath)} ({list.Count} frames, already built)",
                     });

@@ -131,8 +131,8 @@ public sealed partial class WorkbenchActions
     /// <summary>How many steps of the whole project are up to date, and how many there are: "9 of 13 up to date" (<see cref="StepWording.Count"/>).</summary>
     public (int Made, int Total) MadeCount()
     {
-        var steps = state.View?.Reports.SelectMany(static r => r.Steps).ToList() ?? [];
-        return (steps.Count(static s => s.State is StepState.Kept or StepState.Ran), steps.Count);
+        // The one count Home's card shows too (StepStates.CountUpToDate): a step made when needed counts once what it reads is made.
+        return state.View is { } view ? StepStates.CountUpToDate(view.Reports) : (0, 0);
     }
 
     /// <summary>

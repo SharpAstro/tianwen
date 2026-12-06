@@ -281,16 +281,18 @@ public sealed class CaptureDetectionTests : IDisposable
         var made = await WorkbenchProjects.NewAsync(folder, ct);
         made.Refusal.ShouldBeNull();
         File.Exists(Path.Combine(folder, "workdir", "project.json")).ShouldBeTrue();
-        var runner = new WorkbenchRunner(new OperationCatalog([new StackOperation(), new GradeOperation()]));
+        var runner = new WorkbenchRunner(WorkbenchFixtures.CaptureCatalog());
         var workdir = WorkbenchProjects.WorkdirOf(folder);
-        var before = (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps[0].Key;
+        var before = (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps.Single(static step => step.Operation == StackOperation.Id).Key;
+        // An empty key on both sides would compare unequal to nothing: the stack step must be planned at all (every step before it known).
+        before.ShouldNotBeEmpty("the stack step is planned");
 
         var done = await WorkbenchProjects.ReassignAsync(folder, "odd.fits", FrameType.Bias, ct);
 
         done.Refusal.ShouldBeNull();
         done.Reassigned.Select(each => each.Format()).ShouldBe(["odd.fits=bias"]);
         (await WorkbenchProjects.ReassignmentsAsync(folder, ct)).Select(each => each.Format()).ShouldBe(["odd.fits=bias"]);
-        var after = (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps[0].Key;
+        var after = (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps.Single(static step => step.Operation == StackOperation.Id).Key;
         after.ShouldNotBe(before, "the stack step's key holds the reassignment");
 
         var reassigned = await CaptureDetection.DetectAsync(folder, new CaptureDetectionOptions { GuessKindFromPixels = true, Reassigned = done.Reassigned }, ct);
@@ -303,7 +305,7 @@ public sealed class CaptureDetectionTests : IDisposable
 
         // Taken back: the detection stands and the key is the first one.
         (await WorkbenchProjects.ReassignAsync(folder, "odd.fits", null, ct)).Refusal.ShouldBeNull();
-        (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps[0].Key.ShouldBe(before);
+        (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps.Single(static step => step.Operation == StackOperation.Id).Key.ShouldBe(before);
 
         // Refused in words.
         (await WorkbenchProjects.ReassignAsync(folder, "nothing.fits", FrameType.Dark, ct)).Refusal.ShouldNotBeNull().ShouldContain("not a file of the capture");

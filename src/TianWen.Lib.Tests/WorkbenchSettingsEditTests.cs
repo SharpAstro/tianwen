@@ -215,7 +215,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         WriteFrame(capture, "light_0001.fits", FrameType.Light, 60);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
         var workdir = WorkbenchProjects.WorkdirOf(capture);
-        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(new OperationCatalog([new StackOperation(), new GradeOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
+        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(WorkbenchFixtures.CaptureCatalog()), new OperationCatalog([new StackOperation()]), height: 1500);
         await e2e.OpenProjectAsync(workdir, ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder to be read", ct);
 
@@ -270,7 +270,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         WriteFrame(capture, "dark_0001.fits", FrameType.Dark, 0.004);
         WriteFrame(capture, "dark_0002.fits", FrameType.Dark, 0.004);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
-        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(new OperationCatalog([new StackOperation(), new GradeOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(WorkbenchFixtures.CaptureCatalog()), new OperationCatalog([new StackOperation()]), height: 1500);
         await e2e.OpenProjectAsync(WorkbenchProjects.WorkdirOf(capture), ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder to be read", ct);
 

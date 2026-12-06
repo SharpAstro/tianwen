@@ -161,5 +161,15 @@ public sealed class WorkbenchCalibrateTests(ITestOutputHelper output) : IDisposa
         values.ShouldBe(values.Order().ToArray(), $"the bar never goes back: {said}");
         values.Max().ShouldBeGreaterThan(0.9, $"the masters fill the whole bar: {said}");
         values.Count(static v => v > 0.2 && v < 0.5).ShouldBeGreaterThanOrEqualTo(3, $"and the first master fills only its share: {said}");
+
+        // Again, into the same masters folder: every master is kept, and each kept one is its whole share done, so the bar ends full (a
+        // kept master once said none of its share, and the bar ended at the last master's start; pilot's review of #2659).
+        var again = new Fractions();
+        (await new CalibrateOperation(new PipelineLog(output, new ConcurrentQueue<string>()))
+            .FindAsync(new CalibrateSettings(), [OperationInput.FromFile(frames)], finding, output.WriteLine, again, ct)).Succeeded.ShouldBeTrue();
+        var kept = again.Values.ToArray();
+        var saidAgain = string.Join(", ", kept.Select(static v => v.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
+        kept.ShouldBe(kept.Order().ToArray(), $"the bar never goes back: {saidAgain}");
+        kept.Max().ShouldBeGreaterThan(0.99, $"with every master kept the bar still ends full: {saidAgain}");
     }
 }

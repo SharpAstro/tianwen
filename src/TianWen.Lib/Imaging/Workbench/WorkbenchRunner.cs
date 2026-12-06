@@ -83,6 +83,16 @@ public sealed record StepReport(
     /// </summary>
     public ImmutableArray<string> Results { get; init; } = [];
 
+    /// <summary>
+    /// True when the step's result is there to be read: it is kept or this run made it, or, for a derived step (which keeps nothing),
+    /// everything it reads is there. A derived step after a step not made yet is not up to date, and one after made steps is, so a
+    /// project whose every step is made counts them all (<see cref="StepStates.CountUpToDate"/>).
+    /// </summary>
+    public bool UpToDate => State is StepState.Kept or StepState.Ran || (State is StepState.Derived && ReadsMade);
+
+    /// <summary>For a derived step: true when everything it reads is there to be read (the runner knows its inputs). False otherwise.</summary>
+    public bool ReadsMade { get; init; }
+
     /// <summary>The state in the words a person reads (<see cref="StepStates.Words"/>).</summary>
     public string Words => StepStates.Words(State);
 }
@@ -90,6 +100,28 @@ public sealed record StepReport(
 /// <summary>The words for a step's state, said once for every host: the command line's output and a window's step bar.</summary>
 public static class StepStates
 {
+    /// <summary>
+    /// The steps of <paramref name="images"/> that are up to date (<see cref="StepReport.UpToDate"/>) of those that are on: the one count
+    /// every host shows ("9 of 13 up to date"), Home's card and the run bar alike. A step switched off is in neither number.
+    /// </summary>
+    public static (int UpToDate, int Total) CountUpToDate(IEnumerable<ImageReport> images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        var (upToDate, total) = (0, 0);
+        foreach (var step in images.SelectMany(static image => image.Steps))
+        {
+            if (step.State is StepState.Off)
+            {
+                continue;
+            }
+
+            total++;
+            upToDate += step.UpToDate ? 1 : 0;
+        }
+
+        return (upToDate, total);
+    }
+
     /// <summary>The state in the words a status or a run prints.</summary>
     public static string Words(StepState state) => state switch
     {
@@ -1323,6 +1355,17 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return node;
         }
 
+        // True when what the node stands for is there to be read: an original's file, a result in the store or made by this call, a
+        // finding kept, or a derived step's every input (a derived step keeps nothing, so it is there exactly when what it reads is).
+        private static bool IsMade(Node node) => node switch
+        {
+            { Producer: { } producer } => node.File is not null || producer.Step?.State is StepState.Ran,
+            { Operation: null } => node.File is not null,
+            { Operation: IDerivedOperation } => node.Inputs.All(IsMade),
+            { Operation: IFindingOperation } => node.Finding is not null || node.Step?.State is StepState.Kept or StepState.Ran,
+            _ => node.File is not null || node.Step?.State is StepState.Kept or StepState.Ran,
+        };
+
         public ImageReport Report(StepStore store) => new(
             Image.Name,
             Path.Length > 0 ? Path : Image.Result is { Length: > 0 } result ? $"from {Image.From} ({result})" : $"from {Image.From}",
@@ -1340,6 +1383,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 ServedBy = step.ServedBy,
                 ServedTag = step.ServedTag,
                 Results = step is { State: StepState.Kept or StepState.Ran, Node: { Operation: IRunNamedOperation } named } ? NamesIn(store, named) ?? [] : [],
+                ReadsMade = step is { State: StepState.Derived, Node: { } derived } && IsMade(derived),
             })],
             Refusal,
             Image.Digest is { } digest && Key.Length > 0 && !string.Equals(digest, Key, StringComparison.Ordinal));

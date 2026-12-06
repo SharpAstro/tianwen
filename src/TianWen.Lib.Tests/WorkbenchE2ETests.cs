@@ -745,7 +745,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         return folder;
     }
 
-    private static OperationCatalog StackCatalog() => new([new StackOperation(), new GradeOperation()]);
+    private static OperationCatalog StackCatalog() => WorkbenchFixtures.CaptureCatalog();
 
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]

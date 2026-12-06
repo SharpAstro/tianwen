@@ -43,7 +43,7 @@ public sealed record GradeSettings
     /// <summary>Take the masters of an earlier stack as lights: a mosaic's second stage.</summary>
     public bool IncludeIntegrations { get; set; } = Stack.IncludeIntegrations;
 
-    /// <summary>How far past the group's typical light a light may be before it is left out, in spreads; 0 leaves none out for quality.</summary>
+    /// <summary>How far past the group's typical light a light may be before it is left out, in sigma; 0 leaves none out for quality.</summary>
     public float QualityRejectSigma { get; set; } = Stack.QualityRejectSigma;
 
     /// <summary>Leave out the lights taken through cloud or in twilight.</summary>
@@ -52,7 +52,7 @@ public sealed record GradeSettings
     /// <summary>Refuse a dark whose gain is known and is not the lights'.</summary>
     public bool RequireGainMatch { get; set; } = Stack.RequireGainMatch;
 
-    /// <summary>The colour interpolation the stars are found on.</summary>
+    /// <summary>The debayer algorithm for the copy of each light its stars are found on.</summary>
     public DebayerAlgorithm CentroidDebayer { get; set; } = Stack.CentroidDebayer;
 
     /// <summary>The faintest star counted, as signal over noise.</summary>
@@ -203,11 +203,11 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
             new OperationSetting("splitByPierSide", "Each side of the meridian is a group of its own.") { Label = "Each side of the meridian apart" },
             new OperationSetting("includeMaybeCloud", "Take the lights a capture session named as maybe cloud too.") { Label = "Take maybe-cloud lights" },
             new OperationSetting("includeIntegrations", "Take the masters of an earlier stack as lights: a mosaic's second stage.") { Label = "Take earlier masters as lights" },
-            new OperationSetting("qualityRejectSigma", "How far past the group's typical light a light may be before it is left out, in spreads; 0 leaves none out for quality.") { Label = "Quality cut (spreads)" },
+            new OperationSetting("qualityRejectSigma", "How far, in sigma, a light may be worse than its group's typical light before it is left out; 0 leaves none out for quality.") { Label = "Quality cut (sigma)" },
             new OperationSetting("rejectCloud", "Leave out the lights taken through cloud or in twilight.") { Label = "Leave out cloud and twilight" },
             new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'.") { Label = "Darks must match the gain" },
-            new OperationSetting("centroidDebayer", "The colour interpolation the stars are found on.") { Label = "Colour interpolation for stars" },
-            new OperationSetting("snrMin", "The faintest star counted, as signal over noise.") { Label = "Faintest star (signal to noise)" },
+            new OperationSetting("centroidDebayer", "The debayer algorithm for the copy of each light its stars are found and measured on. VNG, the default, keeps small stars round.") { Label = "Debayer algorithm for stars" },
+            new OperationSetting("snrMin", "The faintest star counted, as signal to noise.") { Label = "Faintest star (signal to noise)" },
             new OperationSetting("minStars", "Under this many stars the search runs again, fainter.") { Label = "Fewest stars before a deeper search" },
             new OperationSetting("reassign", "The kinds set by hand for files of the folder.") { Label = "Kinds set by hand" },
         ])

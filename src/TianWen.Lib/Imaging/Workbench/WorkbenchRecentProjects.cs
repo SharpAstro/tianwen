@@ -249,7 +249,7 @@ public static class WorkbenchRecentProjects
         }
 
         var steps = report.Images.SelectMany(static image => image.Steps).Where(static step => step.State is not StepState.Off).ToList();
-        var upToDate = steps.Count(static step => step.State is StepState.Kept or StepState.Ran or StepState.Derived);
+        var (upToDate, _) = StepStates.CountUpToDate(report.Images);
 
         string? why = null;
         var what = string.Empty;
