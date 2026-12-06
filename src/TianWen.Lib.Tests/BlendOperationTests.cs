@@ -115,7 +115,7 @@ public sealed class BlendOperationTests
         BlendOperation.Blend(Plate(0.1f, 0, 0), Plate(0.3f, 0, 0), 1f, out var said).ShouldBeNull();
         said.ShouldContain("holds no light");
 
-        var starsColour = new Image([Plate(0.1f, 0, 0)[0, 0, 0] is var _ ? new float[H, W] : null!, new float[H, W]], BitDepth.Float32, 1f, 0f, 0f, Plate(0.1f, 0, 0).ImageMeta);
+        var starsColour = new Image([new float[H, W], new float[H, W]], BitDepth.Float32, 1f, 0f, 0f, Plate(0.1f, 0, 0).ImageMeta);
         var cometG = new float[H, W];
         cometG[5, 5] = 0.4f;
         var cometColour = new Image([new float[H, W], cometG], BitDepth.Float32, 1f, 0f, 0f, Plate(0.1f, 0, 0).ImageMeta);

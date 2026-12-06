@@ -414,7 +414,7 @@ internal sealed partial class ImageSubCommand
         var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <stars>_blended.fits." };
         var gainOpt = new Option<float>("--gain")
         {
-            Description = "How bright the comet goes on: 1 adds its light above its own sky as the stack measured it.",
+            Description = "How bright the comet goes on: 1 adds its light above its own sky and noise, scaled by the stars' sky over its sky.",
             DefaultValueFactory = static _ => new BlendSettings().Gain,
         };
         var cmd = new Command("blend", "Put the starless comet back onto the stars (Blend comet onto the stars, BlendOperation): the comet's light above "

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Stat;
 using Xunit;
 
@@ -53,6 +54,40 @@ public class MasterAlignmentTests(ITestOutputHelper output)
         Median(offsets).ShouldBeLessThan(0.15);
         // The turned night does not reach the reference's corners.
         float.IsNaN(aligned.Image[0, 0, Size - 1]).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A plate warped onto the reference grid sits where the reference sits, not where its own stack's frame said (#2568): the aligned
+    /// plate carries the reference's origin (none when the reference has none), a plain warp states none, and a Downsample states none
+    /// while keeping the scaled pixel size, so the stale origin of the first review round cannot come back with every test green.
+    /// </summary>
+    [Fact]
+    public async Task AnAlignedPlateSaysWhereTheReferenceSitsAndAWarpOrDownsampleSaysNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var referenceAt = new AlignmentProvenance("Comet", CanvasOriginX: 7, CanvasOriginY: 9, ReferenceFrame: "ref.fits");
+        var movingAt = new AlignmentProvenance("Comet", CanvasOriginX: 40, CanvasOriginY: 50, ReferenceFrame: "ref.fits");
+        var turn = Matrix3x2.CreateRotation(2f * MathF.PI / 180f, new Vector2(Size / 2f, Size / 2f)) * Matrix3x2.CreateTranslation(6.5f, -4.25f);
+
+        var placedMoving = Field(noiseSeed: 2);
+        var other = await placedMoving.WarpToReferenceGridAsync(turn, Size, Size, ct);
+        other.ImageMeta.Alignment.ShouldBeNull("a plain warp moves the pixels off the origin the input stated");
+        var movingWithCard = new Image([other.GetChannelArray(0)], BitDepth.Float32, 65535f, 0f, 0f, other.ImageMeta with { Alignment = movingAt });
+        var referenceWithCard = Field(noiseSeed: 1);
+        referenceWithCard = new Image([referenceWithCard.GetChannelArray(0)], BitDepth.Float32, 65535f, 0f, 0f, referenceWithCard.ImageMeta with { Alignment = referenceAt });
+
+        var (aligned, reason) = await MasterAlignment.AlignAsync(referenceWithCard, movingWithCard, cancellationToken: ct);
+        aligned.ShouldNotBeNull(reason);
+        aligned.Image.ImageMeta.Alignment.ShouldBe(referenceAt, "the warped plate sits on the reference's grid, so it says where the reference sits");
+
+        var (alignedToBare, reason2) = await MasterAlignment.AlignAsync(Field(noiseSeed: 1), movingWithCard, cancellationToken: ct);
+        alignedToBare.ShouldNotBeNull(reason2);
+        alignedToBare.Image.ImageMeta.Alignment.ShouldBeNull("a reference that states no origin leaves none on the plate, never the moving plate's own");
+
+        var meta = movingWithCard.ImageMeta with { PixelSizeX = 4f, PixelSizeY = 4f };
+        var small = new Image([movingWithCard.GetChannelArray(0)], BitDepth.Float32, 65535f, 0f, 0f, meta).Downsample(2);
+        small.ImageMeta.Alignment.ShouldBeNull("the origin is in full-size pixels, which a downsample no longer is");
+        small.ImageMeta.PixelSizeX.ShouldBe(8f, 1e-4f);
     }
 
     /// <summary>

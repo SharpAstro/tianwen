@@ -38,7 +38,7 @@ public sealed class BlendOperation : Operation<BlendSettings>
         ExtraInputs: [new OperationInputRole("comet", "The starless comet, from the stack on the comet.")],
         Settings:
         [
-            new OperationSetting("gain", "How bright the comet goes on: 1 adds it as the stack measured it, above its own sky.") { Label = "Comet brightness" },
+            new OperationSetting("gain", "How bright the comet goes on: 1 adds its light above its own sky and noise, scaled by the stars' sky over its sky.") { Label = "Comet brightness" },
         ])
     {
         Summary = "Puts the starless comet back onto the stars, where the two stacks say it sits.",
