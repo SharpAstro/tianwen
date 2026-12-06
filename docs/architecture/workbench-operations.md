@@ -775,7 +775,11 @@ bytes (`WorkbenchWorkerModeTests`).
    and calls the one with it with no progress, so a verb and a run reach the same code. An operation that reports none
    keeps the default overload, which is the routine alone. The stack feeds one (`StackOperation.FractionReports`, from the
    pipeline's phases, never going back); the enhance does not yet.
-7. A step in `WorkbenchVerbParityTests`, so its command line and its file are held to the verb's. The enhance's is in
+7. Where its defaults alone are refused (a crop's rectangle of no size), `OperationDescription.NewStepSettings`: the settings a step
+   added by hand starts with (`WorkbenchWorkflows.AddStepAsync`), so it runs at once. Crop starts with the coverage scan, and every
+   template writes its crop the same way; `EveryStepOfEveryTemplateHasSettingsItsOperationTakes` reads every step of every template
+   through its operation's `TryReadSettings`.
+8. A step in `WorkbenchVerbParityTests`, so its command line and its file are held to the verb's. The enhance's is in
    `WorkbenchEnhanceParityTests`: the step and the verb there share one pipeline of stand-in enhancers. A verb that is
    not a `tianwen image` one has the same test beside it (`WorkbenchSolveTests` for `tianwen solve`,
    `WorkbenchStackTests` for `tianwen stack`).

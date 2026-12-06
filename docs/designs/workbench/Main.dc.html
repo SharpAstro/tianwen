@@ -117,11 +117,12 @@ button{font:inherit}
           </div>
         </sc-for>
       </div>
+      <!-- Two more marks join the legend only where the tree shows them: ∘ made when needed (a step that keeps no file, a crop) and – off. -->
       <div style="padding: 8px 12px; border-top: 1px solid #2a3039; font-size: 11px" class="dim">✓ up to date · ↻ stale · ○ not run yet · ◐ running · ⚠ refused · ▶ runs every step up to it</div>
     </div>
 
     <!-- A frame group's files, when a group is selected -->
-    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. A light of a group the stack's group filter drops reads "left out: the group is left out by the stack's group filter" in the same way. -->
+    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the quality cut (the gate's line) over each column; before a stack a light the cut keeps reads "kept", after one "stacked", a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. A light of a group the stack's group filter drops reads "left out: the group is left out by the stack's group filter" in the same way. -->
     <sc-if value="{{isInspect}}" hint-placeholder-val="{{ false }}">
     <div style="background: #14181e; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
       <div style="padding: 12px 16px; border-bottom: 1px solid #2a3039">
@@ -157,7 +158,7 @@ button{font:inherit}
         <div style="display: flex; gap: 4px; margin-top: 2px"><span style="flex: 1"></span><span style="width: 56px; text-align: right">HFD</span><span style="width: 52px; text-align: right">FWHM</span><span style="width: 62px; text-align: right">Ellipticity</span><span style="width: 48px; text-align: right">Stars</span><span style="width: 52px; text-align: right">Sky</span><span style="width: 66px; text-align: right">Guiding</span><span style="width: 44px; text-align: right">Grade</span></div>
       </div>
       <div style="padding: 4px 16px; font-size: 11px; color: #8b939f; border-bottom: 1px solid #2a3039">
-        <div>gate's line</div>
+        <div>quality cut</div>
         <div style="display: flex; gap: 4px"><span style="flex: 1"></span><span style="width: 56px; text-align: right">≤ 3.10</span><span style="width: 52px; text-align: right">-</span><span style="width: 62px; text-align: right">≤ 0.280</span><span style="width: 48px; text-align: right">≥ 40</span><span style="width: 52px; text-align: right">-</span><span style="width: 66px; text-align: right">≤ 1.40</span><span style="width: 44px; text-align: right">-</span></div>
       </div>
       <div style="overflow: auto; flex: 1; padding: 4px 6px">
@@ -385,7 +386,7 @@ class Component extends DCLogic {
     const isLightsGroup = this.state.grp === 'lights';
     // Sample rows of the Inspect table: a mark and a word beside the colour, unknown guiding said as unknown.
     const I = (n, hfd, fwhm, ell, stars, sky, guide, out) => ({ n, hfd, fwhm, ell, stars, sky, guide, out });
-    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'stacked'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'stacked'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the gate'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'stacked'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'stacked'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'put back by you')];
+    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'kept'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'kept'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the quality cut'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'kept'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'kept'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'put back by you')];
     const gaugeStyle = (bad, w) => 'width:' + w + 'px;text-align:right;font-size:12px' + (bad ? ';color:#e0a64b;font-weight:600' : '');
     // Sample answers of the Calibrate inspection: the picks a lights group takes with their reasons, and what each calibration group is used by.
     const calib = { picks: [
@@ -401,7 +402,7 @@ class Component extends DCLogic {
       rows: inspectRows.map((r, i) => {
         const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
         const mk = (b) => b ? ' ▲' : '';
-        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: this.grading && i >= 4 ? 'grading…' : r.out, outStyle: 'font-size:12px;color:' + (this.grading && i >= 4 || r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
+        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: this.grading && i >= 4 ? 'grading…' : r.out, outStyle: 'font-size:12px;color:' + (this.grading && i >= 4 || r.out === 'kept' || r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
       })
     };
     const tree = [

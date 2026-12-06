@@ -256,7 +256,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 TreeHeader(state, actions).WStar(),
                 Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(_treeScroll).WStar().HStar(),
                 // Each item is one unbreakable piece of the flow (the mark with its word), so the legend wraps between items only.
-                Flow(StepWording.Legend, palette.DimText, tooltip: null, FlowRoom.Tree)
+                Flow(StepWording.LegendFor(items.Select(static item => item.Mark)), palette.DimText, tooltip: null, FlowRoom.Tree)
                     .Pad(Gap, Gap / 2))
             .Bg(palette.PanelBg);
     }

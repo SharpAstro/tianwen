@@ -443,17 +443,17 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         var step = panel.Step;
         // The title wraps in the room it has: a sentence is never cut mid-word. Beside it the step's switch.
-        // A checkbox stands in for the mockup's switch until DIR.Lib#156 (switch control) and DIR.Lib#330 (slider with a numeric field) land.
-        var onStyle = CheckboxStyleNow();
+        // The mockup's switch (DSN-1's on/off control); the slider with a numeric field still waits on DIR.Lib#330.
         var waits = actions.Jobs.IsRunning ? "A run is going: the step can be switched when it ends" : null;
-        var on = Layout.Builder.Checkbox("On", step.State is not StepState.Off, actions.SetStepEnabled, onStyle, BaseFontSize,
-                new HitResult.ButtonHit(StepSwitchHit))
-            .WithTooltip(waits ?? "Switch this step off; the steps after it take its input").WFixed(BaseFontSize * 4.5f);
+        var isOn = step.State is not StepState.Off;
+        var on = Layout.Builder.Switch(isOn, actions.SetStepEnabled, GuiTheme.Theme, disabledReason: waits,
+                tooltip: isOn ? "The step is on: switch it off and the steps after it take its input" : "The step is off: switch it on to run it",
+                hit: new HitResult.ButtonHit(StepSwitchHit)).WAuto();
         // The title ends in an ellipsis (the whole title on hover) in the room the switch leaves it, so the switch is always whole beside it
         // and the panel's edge never cuts it (the mockup's place for it, owner's call 2026-11-28).
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Title, BaseFontSize * 1.15f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(step.Title),
-                waits is null ? on : on.Disabled(waits))
+                on)
             .WithGap(Gap).CrossCenter().WStar());
         if (panel.Summary.Length > 0)
         {
@@ -563,18 +563,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         return Column(rows);
     }
 
-    private static Layout.CheckboxStyle CheckboxStyleNow()
-    {
-        var palette = GuiTheme.Palette;
-        return new Layout.CheckboxStyle(palette.ContentBg, palette.Accent, palette.DimText, GuiTheme.Hover(palette.PanelBg))
-        {
-            CheckedLabelColor = palette.BodyText,
-            RowFill = palette.PanelBg,
-            CheckedRowFill = palette.PanelBg,
-            BoxSize = BaseFontSize * 0.9f,
-        };
-    }
-
     /// <summary>The hit of a setting's control is this followed by the setting's name (a dropdown's, by its key).</summary>
     internal const string SettingHitPrefix = "Setting:";
 
@@ -608,10 +596,14 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             case OperationSettingKind.Bool:
             {
-                // A checkbox stands in for the mockup's switch until DIR.Lib#156 (a switch control) lands.
+                // The label on the left (its whole explanation on hover) and a switch on the right, as the mockup draws an on/off setting.
                 var isOn = string.Equals(control.Value, "true", StringComparison.OrdinalIgnoreCase);
-                return Said(Held(Layout.Builder.Checkbox(control.Label, isOn, flag => actions.SetSetting(name, flag ? "true" : "false"), CheckboxStyleNow(),
-                    BaseFontSize, new HitResult.ButtonHit(SettingHitPrefix + name)).WStar()));
+                var flip = Layout.Builder.Switch(isOn, flag => actions.SetSetting(name, flag ? "true" : "false"), GuiTheme.Theme,
+                    disabledReason: waits, tooltip: hover, hit: new HitResult.ButtonHit(SettingHitPrefix + name)).WAuto();
+                return Said(Layout.Builder.HStack(
+                        Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
+                        flip)
+                    .WithGap(Gap).CrossCenter().WStar());
             }
 
             case OperationSettingKind.Choice:

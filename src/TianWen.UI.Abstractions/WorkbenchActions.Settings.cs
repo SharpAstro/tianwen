@@ -202,8 +202,8 @@ public sealed partial class WorkbenchActions
         StepState.WillRun when step.Changed => StepWording.Stale,
         StepState.WillRun => StepWording.NotRunYet,
         StepState.Refused or StepState.Blocked => StepWording.Refused,
-        StepState.Off => "off",
-        StepState.Derived => "derived",
+        StepState.Off => StepWording.Off,
+        StepState.Derived => StepWording.MadeWhenNeeded,
         _ => step.Words,
     };
 

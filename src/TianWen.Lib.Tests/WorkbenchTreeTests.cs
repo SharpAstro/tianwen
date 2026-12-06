@@ -515,6 +515,21 @@ public sealed class WorkbenchTreeTests : IDisposable
     }
 
     [Fact]
+    public void TheLegendExplainsEveryMarkTheTreeShowsAndNoneItDoesNot()
+    {
+        // A crop keeps no file and wore an unexplained mark; a step switched off wore another. Each is in the legend only where the tree shows it.
+        var plain = new[] { WorkbenchActions.TreeMarkFor(StepState.Kept, false), WorkbenchActions.TreeMarkFor(StepState.WillRun, false) };
+        StepWording.LegendFor(plain).ShouldBe(StepWording.Legend);
+
+        var withCrop = StepWording.LegendFor([.. plain, WorkbenchActions.TreeMarkFor(StepState.Derived, false)]);
+        withCrop.ShouldContain($"{StepWording.MadeWhenNeededMark} {StepWording.MadeWhenNeeded} · ");
+        withCrop.ShouldNotContain($"{StepWording.OffMark} {StepWording.Off} · ");
+        withCrop[^1].ShouldBe(StepWording.Legend[^1], "the run mark stays last");
+
+        StepWording.LegendFor([WorkbenchActions.TreeMarkFor(StepState.Off, false)]).ShouldContain($"{StepWording.OffMark} {StepWording.Off} · ");
+    }
+
+    [Fact]
     public void TheLightsPanelOfSeveralLightGroupsSaysEachDistinctDetailOnceAndTheSharedTemperature()
     {
         static DetectedFile Light(string name, double seconds)

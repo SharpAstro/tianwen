@@ -53,6 +53,12 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         e2e.Click(e2e.StepCells()[0]);
         await e2e.PumpUntilAsync(() => e2e.State.SelectedStep == 0 && e2e.State.Plan is { Index: 0 }, "step 1 to be selected", ct);
+        // The settings past the everyday ones are folded under More settings: opened as a person does, so every kind of control is drawn.
+        if (e2e.Texts().Where(static t => t.Text.StartsWith("More settings", StringComparison.Ordinal)).Select(static t => t.Bounds).FirstOrDefault() is { Width: > 0 } more)
+        {
+            e2e.Click(more);
+        }
+
         return e2e;
     }
 

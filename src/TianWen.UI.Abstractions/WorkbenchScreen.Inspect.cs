@@ -57,8 +57,8 @@ public sealed partial class WorkbenchScreen<TSurface>
         else if (inspection.Length > 0)
         {
             var basis = inspection.All(static each => each.Basis == InspectionBasis.AfterStacking) ? "After stacking, as the stack recorded it."
-                : inspection.Any(static each => each.Basis == InspectionBasis.AfterStacking) ? "Before stacking from the grading, after it from what the stack recorded."
-                : "Before stacking, from the grading.";
+                : inspection.Any(static each => each.Basis == InspectionBasis.AfterStacking) ? "Before stacking from the Grade step, after it from what the stack recorded."
+                : "Before stacking, from the Grade step.";
             top.Add(Words(basis, palette.DimText, FlowRoom.Panel, small));
         }
 

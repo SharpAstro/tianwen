@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace TianWen.UI.Abstractions;
 
 /// <summary>
@@ -21,6 +25,18 @@ public static class StepWording
     /// <summary>A step the runner will not run.</summary>
     public const string Refused = "refused";
 
+    /// <summary>A step that keeps no file (a crop): what it gives is worked out from its input when the step after it asks.</summary>
+    public const string MadeWhenNeeded = "made when needed";
+
+    /// <summary>A step switched off: the steps after it take its input.</summary>
+    public const string Off = "off";
+
+    /// <summary>The mark of a step that keeps no file.</summary>
+    public const string MadeWhenNeededMark = "∘";
+
+    /// <summary>The mark of a step switched off.</summary>
+    public const string OffMark = "–";
+
     /// <summary>The panel's state line for a step that is up to date.</summary>
     public const string UpToDateLine = "Up to date";
 
@@ -43,6 +59,27 @@ public static class StepWording
         $"⚠ {Refused} · ",
         "▶ runs every step up to it",
     ];
+
+    /// <summary>
+    /// The legend for a tree showing these marks: the mockup's five and ▶ always, and the marks of a step that keeps no file and of a
+    /// step switched off only where the tree shows one, so no mark on screen goes unexplained and none is explained that is not there.
+    /// </summary>
+    public static string[] LegendFor(IEnumerable<string> marks)
+    {
+        var shown = marks.ToHashSet(StringComparer.Ordinal);
+        var extra = new List<string>(2);
+        if (shown.Contains(MadeWhenNeededMark))
+        {
+            extra.Add($"{MadeWhenNeededMark} {MadeWhenNeeded} · ");
+        }
+
+        if (shown.Contains(OffMark))
+        {
+            extra.Add($"{OffMark} {Off} · ");
+        }
+
+        return extra.Count == 0 ? Legend : [.. Legend[..^1], .. extra, Legend[^1]];
+    }
 
     /// <summary>The run bar's count of the project's steps that are up to date: "9 of 13 up to date".</summary>
     public static string Count(int upToDate, int total) => $"{upToDate} of {total} {UpToDate}";

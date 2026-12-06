@@ -283,6 +283,9 @@ public static class BuiltInWorkflows
     private static ProjectEdit Edit(string operation, JsonObject? settings = null, params string[] inputs)
         => new() { Operation = operation, Settings = settings, Inputs = [.. inputs] };
 
+    // A template's crop cuts off the stacking edges by the coverage scan: a crop with no settings is a rectangle of no size, refused.
+    private static ProjectEdit AutoCrop() => Edit(CropOperation.Id, new JsonObject { ["auto"] = true });
+
     private static ImmutableArray<ProjectImage> BuildEmpty(WorkflowFacts facts)
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder }];
 
@@ -295,7 +298,7 @@ public static class BuiltInWorkflows
         return
         [
             new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
-            new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [Edit(CropOperation.Id)] },
+            new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [AutoCrop()] },
         ];
     }
 
@@ -314,7 +317,7 @@ public static class BuiltInWorkflows
                 Name = starless, From = name + "-stack", Result = facts.LightSlug,
                 Edits =
                 [
-                    Edit(CropOperation.Id),
+                    AutoCrop(),
                     Edit(GradientOperation.Id),
                     Edit(WhiteBalanceOperation.Id),
                     Edit(DeblurOperation.Id),
@@ -345,7 +348,7 @@ public static class BuiltInWorkflows
                 Name = starPlate, From = name + "-comet-stack", Result = facts.LightSlug + CometStackOperation.StarsEnding,
                 Edits =
                 [
-                    Edit(CropOperation.Id),
+                    AutoCrop(),
                     Edit(GradientOperation.Id),
                     Edit(DeblurOperation.Id),
                     Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }),
@@ -356,7 +359,7 @@ public static class BuiltInWorkflows
             new ProjectImage
             {
                 Name = name + "-comet", From = name + "-comet-stack", Result = facts.LightSlug,
-                Edits = [Edit(CropOperation.Id), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
+                Edits = [AutoCrop(), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
             },
             new ProjectImage { Name = name, From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer)] },
         ];
@@ -705,7 +708,9 @@ public static class WorkbenchWorkflows
                 return ($"the project has no image named {missing}", null);
             }
 
-            var edit = new ProjectEdit { Operation = operationId, Inputs = [.. inputs] };
+            // A step starts as its operation says a new one does (a crop by the coverage scan), else at the defaults.
+            var settings = operation.Description.NewStepSettings is { } json ? JsonNode.Parse(json) as JsonObject : null;
+            var edit = new ProjectEdit { Operation = operationId, Settings = settings, Inputs = [.. inputs] };
             return (null, image with { Edits = [.. image.Edits.Take(afterIndex + 1), edit, .. image.Edits.Skip(afterIndex + 1)] });
         }, cancellationToken);
     }

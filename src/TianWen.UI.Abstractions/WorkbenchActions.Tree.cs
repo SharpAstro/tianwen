@@ -40,8 +40,8 @@ public sealed partial class WorkbenchActions
         StepState.Kept or StepState.Ran => "✓",
         StepState.WillRun => changed ? "↻" : "○",
         StepState.Refused or StepState.Blocked => "⚠",
-        StepState.Off => "–",
-        StepState.Derived => "∘",
+        StepState.Off => StepWording.OffMark,
+        StepState.Derived => StepWording.MadeWhenNeededMark,
         _ => "·",
     };
 

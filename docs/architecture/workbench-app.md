@@ -194,7 +194,7 @@ all read them from there. Internal identifiers (`MadeCount`, `StepState.Ran`) ke
 ## The step's panel (#2553, section 3)
 
 The panel right of the tree, top to bottom: the step's title (one line, an ellipsis and the whole title on hover) with its **On**
-checkbox beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
+switch beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
 `WorkbenchActions.StateLineFor`: "Up to date", "Stale: X ran again" (or "will run again" while X is itself still to run), "Not run yet", "Running", "Refused: why",
 with the runner's message folded in), the settings as controls (no heading), **Gives** (each result with its state word;
 every result has the step's until a state per result exists, #2570), **Served by** and a subtle **Command line**, folded behind a
@@ -220,7 +220,7 @@ reflection over the settings type, so a new setting is a control with no change 
 
 | Kind | Control |
 |------|---------|
-| `Bool` | a checkbox (stands in for the mockup's switch until DIR.Lib#156 lands) |
+| `Bool` | the label on the left (its explanation on hover) and a switch on the right, as the mockup draws one (`Builder.Switch`) |
 | `Choice` (an enum) | a dropdown of the enum's names |
 | `Integer`, `Number`, `Text` | a field, saved with Enter (the mockup's slider with a numeric field waits for DIR.Lib#330; no range is known to the contract, so there is no slider) |
 | `Other` (a list or a record) | words: "none" when empty, "set in the project file" otherwise (never raw JSON); a list of entries with add and remove is missing, marked `MISSING` in the code |
@@ -229,7 +229,7 @@ An edit goes through `WorkbenchActions.SetSetting`, which parses the text (`Oper
 value of the setting is refused in words under the controls and nothing is written), then `WorkbenchWorkflows.SetStepSettingAsync`
 off the render thread. That routine joins the one value to the edit's settings, requires the result to read as the operation's
 settings (`TryReadSettings`) and writes `project.json` atomically; the project is then read again with the step selected, so the
-step's key has changed and the tree and the panel show the **runner's** answer, stale, never the click. The **On** checkbox is
+step's key has changed and the tree and the panel show the **runner's** answer, stale, never the click. The **On** switch is
 `WorkbenchWorkflows.SetStepEnabledAsync` the same way (an edit that is off is passed over; switching it on finds its result in the
 store). While a run goes the controls are dimmed with the reason on hover. A field that is not being typed in follows the runner's
 answer; what was typed and not saved is dropped when the field loses focus.
@@ -511,6 +511,9 @@ it, the words for outcome and why); the screen only draws them and the actions (
 - **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
   generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
   for that instant); it grades nothing.
+- **The legend** under the tree is the mockup's five marks and ▶; the mark of a step that keeps no file (∘ made when needed: a crop,
+  worked out from its input when the step after it asks) and of a step switched off (– off) join it only where the tree shows one
+  (`StepWording.LegendFor`), so no mark on screen goes unexplained.
 - **The run strip** (`RunBar`) is the mockup's line where it fits: "Last run:", the words, the timing, the bar and the count of steps up
   to date. Where the column is too narrow for all of them (the canvas beside the Inspect panel) it is the words alone before the bar, cut
   with an ellipsis, the whole line on hover (`OrWhenNarrow`): never text drawn over text.
@@ -649,7 +652,7 @@ want of memory" (`WorkbenchState.ComparisonDeclined`, set by `WorkbenchViewDrive
 
 ## What W2 leaves out
 
-- Editing a setting a control cannot hold (a list or a record: the gradient's exclusion polygons, a white balance), a slider with a numeric field (DIR.Lib#330) and a switch (DIR.Lib#156): the checkbox and the field stand in. A drawn edit (the exclusion polygons on the image, a crop's rectangle) is W6.
+- Editing a setting a control cannot hold (a list or a record: the gradient's exclusion polygons, a white balance), and a slider with a numeric field (DIR.Lib#330): the field stands in. A drawn edit (the exclusion polygons on the image, a crop's rectangle) is W6.
 - Gates, and a workflow's own editor (W9).
 - The other screens: the planetary steps (W3), deep-sky import, inspect and calibrate (W4), register and integrate (W5),
   processing and colour (W6), profiles and batches (W7).

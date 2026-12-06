@@ -460,6 +460,44 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     }
 
     [Fact]
+    public void EveryStepOfEveryTemplateHasSettingsItsOperationTakes()
+    {
+        // A template's crop with no settings was a rectangle of no size, refused at the first run ("a rectangle needs a width and a height
+        // of at least 1, or set auto") and every step after it blocked, in every template since the mockups were matched (#2575).
+        var catalog = Catalog();
+        foreach (var template in BuiltInWorkflows.All)
+        {
+            foreach (var image in template.Build(Facts("night", track: "c/track.json")))
+            {
+                foreach (var edit in image.Edits)
+                {
+                    catalog.TryGet(edit.Operation, out var operation).ShouldBeTrue();
+                    operation.ShouldNotBeNull().TryReadSettings(edit.Settings?.ToJsonString(), out _, out var refusal)
+                        .ShouldBeTrue($"{template.Id}: '{edit.Operation}' in the image '{image.Name}': {refusal}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ACropAddedByHandStartsWithTheCoverageScanSoItIsNotRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frames = NewCapture();
+        var workdir = WorkbenchProjects.WorkdirOf(frames);
+        var made = await WorkbenchProjects.NewAsync(workdir, frames, ct);
+        var image = made.Project.ShouldNotBeNull().Images.Single().Name;
+
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), image, -1, CropOperation.Id, cancellationToken: ct);
+
+        added.Refusal.ShouldBeNull();
+        var edit = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull().Images.Single().Edits
+            .Single(static each => each.Operation == CropOperation.Id);
+        Catalog().TryGet(CropOperation.Id, out var crop).ShouldBeTrue();
+        crop.ShouldNotBeNull().TryReadSettings(edit.Settings?.ToJsonString(), out _, out var refusal).ShouldBeTrue(refusal);
+    }
+
+    [Fact]
     public void TheCometTemplateCropsDeblursAndSplitsTheStarPlateAndCropsAndRemovesStarsOnTheComet()
     {
         var images = BuiltInWorkflows.Find(BuiltInWorkflows.CometColour)!.Build(Facts("night", track: "c/track.json"));

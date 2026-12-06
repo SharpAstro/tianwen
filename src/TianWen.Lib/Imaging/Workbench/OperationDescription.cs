@@ -104,6 +104,13 @@ public sealed record OperationDescription(
     /// night will. Any other is refused a folder in words, by a status as by a run.
     /// </summary>
     public bool TakesFrameSet { get; init; }
+
+    /// <summary>
+    /// The settings, as JSON, a step of this operation starts with where a person adds one or a template writes one with none of its
+    /// own; null for the defaults. For an operation whose defaults alone are refused (a crop's rectangle of no size), so a step added
+    /// runs at once: Crop starts with the coverage scan.
+    /// </summary>
+    public string? NewStepSettings { get; init; }
 }
 
 /// <summary>Why an operation did not give a result: which of the verbs' exit codes it is.</summary>

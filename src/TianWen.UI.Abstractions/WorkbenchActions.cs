@@ -947,7 +947,7 @@ public sealed partial class WorkbenchActions(
             StepState.Refused => said is null ? "Refused" : $"Refused: {said}",
             StepState.Blocked => said is null ? "Blocked by a step before it" : $"Blocked: {said}",
             StepState.Off => "Switched off; the steps after it take its input. Switch it on to use it",
-            StepState.Derived => "Derived: computed from its input when the step after it asks",
+            StepState.Derived => "Made when needed: it keeps no file, and is worked out from its input when the step after it asks",
             StepState.NotNeeded => "Not run, and not needed",
             _ => step.Words,
         };
