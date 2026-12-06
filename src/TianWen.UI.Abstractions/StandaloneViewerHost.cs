@@ -235,14 +235,14 @@ public sealed class StandaloneViewerHost<TSurface>
         // A frame that swaps its document repaints everything, whatever narrowing a mouse move in the same
         // tick may have declared: stale pixels from the previous document are the one failure the damage
         // tracking must never produce.
-        if (_state.NeedsTextureUpdate)
+        if (_controller.TextureUploadWantsFrame)
         {
             _viewer.RequestFullFrameDamage();
         }
 
         // A frame asked for only to turn the spinner repaints the spinner's rect, but something else may have changed since the ask
         // (an enhance's progress lands from the pool, or a step above swapped the document): then it repaints everything.
-        if (_motionOnlyFrame && (_state.NeedsRedraw || _state.NeedsTextureUpdate))
+        if (_motionOnlyFrame && (_state.NeedsRedraw || _controller.TextureUploadWantsFrame))
         {
             _viewer.RequestFullFrameDamage();
         }
@@ -318,7 +318,7 @@ public sealed class StandaloneViewerHost<TSurface>
             _viewer.RequestFullFrameDamage();
         }
         var wanted = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
-            || _state.NeedsRedraw || _state.NeedsTextureUpdate || _state.RequestedFilePath is not null
+            || _state.NeedsRedraw || _controller.TextureUploadWantsFrame || _state.RequestedFilePath is not null
             || _controller.IsLoadPending || _state.PendingMark is { Rename.IsCompleted: true };
         // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.
         return wanted || MotionFrameDue();

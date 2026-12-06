@@ -461,6 +461,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   (`docs/plans/web-showcase.md`).
 - **The web host paints per event**: continuous gestures coalesce through `RequestRenderCoalesced()`; a delayed step
   waits at least 1 ms and loops. `docs/plans/web-host-carve-out.md`.
+- **An idle window owes no frame**: a redraw question asks `ViewerController.TextureUploadWantsFrame`, never `NeedsTextureUpdate` alone
+  (`RedrawAsksTheUploadTests`); measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
 - **Theme** (`GuiTheme`): a cache of palette colours keys on `GuiTheme.PaletteGeneration`; Night has zero blue and is
   judged at night; the accent is the colour of an action (`GoButtonBg`); a TUI row asks `TuiRowPalette`.
 - **Desktop shell:** the single-instance gate is `InstanceGate`; activation is `sdlWindow.Activate()`; an app's

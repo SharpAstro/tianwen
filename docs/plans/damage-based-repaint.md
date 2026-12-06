@@ -392,3 +392,34 @@ rasteriser without MIT-SHM sends the whole image down the X socket every frame. 
 pixmaps and whose compositor sends only changed tiles, it made no difference that could be measured (the app, Xwayland
 and weston together, 5.66 % of a core against 5.78 %); a native X server with no compositor, a Raspberry Pi's, is
 unmeasured.
+
+## An idle window owes no frame (found 2026-12-06, fixed)
+
+**tianwen-edit drew 32 whole frames a second with nothing changing.** The owner saw 15 % of the GPU used by an idle workbench on the
+laptop. Measured with `SDLVK_FRAME_LOG=1` (one log line per frame drawn) and the process's `\GPU Engine(pid_<pid>*)\Utilization
+Percentage` counter, over five idle seconds on the Home screen: **162 frames, every one presenting the whole window, and 20.6 % of
+the 3D engine.** The host gated its frames (`WorkbenchHost.WantsFrame`), so something answered yes every time. A temporary line
+naming each cause of the answer once a second said which: `ViewerState.NeedsTextureUpdate`, and nothing else.
+
+**The cause.** The flag starts set and only an upload clears it, and `ImageRendererBase.PrepareFrame` uploads only when there is a
+picture with a size. With no picture on show (the workbench's Home, a project on a step that has no image yet) there was never an
+upload, so the flag stood set and every frame asked for the next. The FITS viewer's host asked the same flag the same way, and the
+workbench's view driver waited on it ("the pixels on show are the ones last requested"), so a step with no picture never let it settle.
+
+**The rule.** A redraw question asks `ViewerController.TextureUploadWantsFrame` (the upload is owed AND there is a picture to upload),
+never the flag alone. Setting the flag stays free everywhere: it asks for an upload, and the upload happens when there is something to
+upload. Both hosts (`WorkbenchHost`, `StandaloneViewerHost`) and `WorkbenchViewDriver` ask the controller now.
+
+**After**, the same five idle seconds: **0 frames and 0.0 % of the 3D engine**, on Home and with a project open on a step with no
+picture.
+
+**What keeps it.**
+- `WorkbenchE2ETests.AnIdleHomeScreenAsksForNoFrameAfterItsFirst` and `AnIdleProjectOnAStepWithNoPictureAsksForNoFrame`: the host's
+  redraw question answers no once nothing changes (both fail with the flag alone).
+- `RedrawAsksTheUploadTests`: a source guard over every UI project that fails on any read of `NeedsTextureUpdate` outside the state
+  that holds it, the renderer that clears it and the controller that answers the question (it names both lines of the old host).
+
+**How to measure an idle window**, for the next one: start it with `SDLVK_FRAME_LOG=1`, leave it alone, count the `[SdlEventLoop]
+frame` lines in its file log over a few seconds next to the GPU engine counter for its pid. An idle window draws nothing, or its clock
+once a second where it shows one ("A clock tick paints the clock" above). A count above that is a cause to name, never a cost to accept:
+log which term of the host's redraw question is true, as here, and the answer is usually one flag nothing clears.

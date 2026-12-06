@@ -54,6 +54,33 @@ public sealed class WorkbenchE2ETests : IDisposable
         return (folder, master);
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task AnIdleHomeScreenAsksForNoFrameAfterItsFirst()
+    {
+        // tianwen-edit drew 32 whole frames a second on an idle Home (20 % of the GPU's 3D engine on the laptop, 2026-12-06): the viewer's
+        // texture upload flag starts set and only an upload clears it, and with no image there is never an upload, so every frame asked
+        // for the next. docs/plans/damage-based-repaint.md has the GUI's half of the same lesson.
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, Runner(), Catalog(), ct);
+        e2e.Frame();
+
+        e2e.Host.WantsFrame().ShouldBeFalse($"nothing changed, yet a frame is owed: texture update {e2e.ViewerState.NeedsTextureUpdate}, the screen wants {e2e.Actions.Wanted()}");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnIdleProjectOnAStepWithNoPictureAsksForNoFrame()
+    {
+        // The other half of the idle Home: a project open on a step that has not run has no picture either, so the same flag stood set.
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("idle", refusedStep: false);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await e2e.PumpUntilAsync(() => !e2e.State.IsReading && e2e.State.Plan is not null, "the plan of the step on show", ct);
+        e2e.Frame();
+
+        e2e.Host.WantsFrame().ShouldBeFalse($"nothing changed, yet a frame is owed: texture update {e2e.ViewerState.NeedsTextureUpdate}, the screen wants {e2e.Actions.Wanted()}");
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task AGivenUpWaitNamesWhereNewProjectStands()
     {
@@ -175,11 +202,16 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Click(e2e.StepCells()[1]);
         e2e.State.SelectedStep.ShouldBe(1);
         var panel = Normalise(e2e.PanelText());
-        panel.ShouldStartWith("Add pedestal On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
+        panel.ShouldStartWith("Add pedestal", Case.Insensitive, "the title, and no step number");
+        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.StepSwitchHit }).ShouldBeTrue("the step's switch beside it");
         panel.ShouldContain(Normalise(_add.Description.Summary), Case.Insensitive, "what the operation does");
-        panel.ShouldNotContain("Settings", Case.Insensitive, "the mockup has no Settings heading");
+        e2e.TextsIn(e2e.Host.Screen.PanelRect).ShouldNotContain("Settings", "the mockup has no Settings heading");
+        // A setting a person does not change every time is folded under More settings; opened, it is a row by its name, and what it does
+        // is said on hover, never as a paragraph under it.
+        e2e.ClickText(e2e.Texts().Single(static t => t.Text.StartsWith("More settings", StringComparison.Ordinal)).Text);
+        panel = Normalise(e2e.PanelText());
         panel.ShouldContain("amount", Case.Insensitive, "a setting by its name");
-        panel.ShouldContain(Normalise(_add.Description.Settings[0].Summary), Case.Insensitive, "and what it does");
+        e2e.Regions().Any(r => r.Tooltip is { } tip && tip.Contains(_add.Description.Settings[0].Summary, StringComparison.Ordinal)).ShouldBeTrue("and what it does, on hover");
         e2e.Actions.SettingControls().Single().Value.ShouldBe("2", "its value as the operation reads it, in its field");
         panel.ShouldContain("Command line");
         e2e.ClickText("Command line \u2304");
