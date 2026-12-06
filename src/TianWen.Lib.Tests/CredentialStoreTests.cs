@@ -63,7 +63,7 @@ public class CredentialStoreTests(ITestOutputHelper output)
     {
         using var folders = new TempFolders();
         var folder = folders.Create("cred").FullName;
-        var external = new FakeExternal(output);
+        IExternal external = new FakeExternal(output);
         var key = ICredentialStore.KeyFor("openweathermap", "apiKey");
 
         // How TianWen's own store wrote it before AppShell's took over: <safe key>.cred, UTF-8 without BOM.
