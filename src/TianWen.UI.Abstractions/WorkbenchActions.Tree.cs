@@ -610,6 +610,19 @@ public sealed partial class WorkbenchActions
     // reason never renews the project at every status. Touched on the render thread only (TryAdoptStatus).
     private readonly HashSet<string> _renewChecked = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// How a workflow the person chose asks for a comet's track; null asks JPL Horizons. A renewal never asks it
+    /// (<see cref="DeclineTrack"/>). A test hands a fake to see who asks.
+    /// </summary>
+    internal Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>>? FetchTrack { get; set; }
+
+    /// <summary>
+    /// A renewal's answer to a comet track that is not at hand. A renewal happens on an open nobody pressed anything for, so it never
+    /// asks the network: the comet stack stays refused, as it was, until the person makes the project again.
+    /// </summary>
+    internal static readonly Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> DeclineTrack
+        = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network"));
+
     /// <summary>The words under the tree once a project's steps were renewed to its workflow's current ones.</summary>
     public static string RenewedWords(string workflowTitle)
         => $"Updated to the current {workflowTitle} steps (none had been changed by hand). Steps that are the same keep their results.";
@@ -654,12 +667,11 @@ public sealed partial class WorkbenchActions
                 Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
                 GradeLights = false,
             }, ct);
-            // Renewing happens on an open nobody pressed anything for, so it never asks the network: a comet's track that is not at hand
-            // stays missing (the comet stack is refused, as it was) until the person makes the project again.
-            var options = renewing is null ? null : new WorkflowApplyOptions
-            {
-                FetchTrack = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network")),
-            };
+            // Renewing happens on an open nobody pressed anything for, so it never asks the network (DeclineTrack); a workflow the person
+            // chose asks through FetchTrack, Horizons where none is given.
+            var options = renewing is not null ? new WorkflowApplyOptions { FetchTrack = DeclineTrack }
+                : FetchTrack is { } fetch ? new WorkflowApplyOptions { FetchTrack = fetch }
+                : null;
             var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), options, ct);
             if (applied.Refusal is { } refusal)
             {
@@ -682,6 +694,19 @@ public sealed partial class WorkbenchActions
                 if (renewing is not null && (Volatile.Read(ref state.ReadNumber) != asked || _jobs.IsRunning
                     || state.View is not { } shown || !NamesProject(view.Folder, shown.Folder)))
                 {
+                    // A read of this same project began meanwhile (an image chosen): it may have read the steps from before the renewal
+                    // wrote them, so the project is looked at again rather than left with its refused step and no note until the next
+                    // open. Its status, when it lands, looks (TryAdoptStatus); one already on show is looked at now. A renewal that finds
+                    // the steps current says nothing.
+                    if (!_jobs.IsRunning && state.View is { } same && NamesProject(view.Folder, same.Folder))
+                    {
+                        _renewChecked.Remove(view.Folder);
+                        if (!state.IsReading)
+                        {
+                            RenewOutgrownWorkflow(same);
+                        }
+                    }
+
                     return;
                 }
 

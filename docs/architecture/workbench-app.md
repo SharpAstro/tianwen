@@ -627,9 +627,11 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   has (its `WorkflowOrigin` unchanged) nothing is read again and nothing is said; otherwise the tree says so under it
   (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project (an open of another project drops it). A renewal
   answers only for the project it was asked of: if that project was closed or switched, or a run started, while the renewal was on its
-  way, its answer is dropped. A renewal never asks the network: it happens on an open that nobody pressed anything for, so a comet track
-  not at hand is not fetched (`WorkflowApplyOptions.FetchTrack` declines), and the comet stack stays refused until the person makes the
-  project again. A project with a hand change keeps its steps
+  way, its answer is dropped. Where the answer is dropped for a read of the same project (an image chosen meanwhile), that read may have
+  found the steps from before the renewal wrote them, so the project is looked at again when its status is on show. A renewal never asks
+  the network: it happens on an open that nobody pressed anything for, so a comet track not at hand is not fetched
+  (`WorkbenchActions.DeclineTrack`; a workflow the person chooses asks through `WorkbenchActions.FetchTrack`, Horizons where none is
+  given), and the comet stack stays refused until the person makes the project again. A project with a hand change keeps its steps
   and its refusal, for the person to choose a switch.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image
