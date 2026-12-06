@@ -33,7 +33,7 @@ The pieces it holds:
 ## The screen and the layout
 
 One `Layout` tree, built each frame from the state, as `docs/designs/workbench/Main.dc.html` draws it (#2553, section 3): the
-top bar (it does not draw the app's name: the window title says "Workbench", or "Workbench - <target>" once a project is open, from `DesktopAppIdentity.WorkbenchName`, the one constant; the bar starts with the target and the folder dim as "<target> · <workdir>", the image choice where the project has several, and the subtle New project and Open… ›), the toolbar,
+top bar (it does not draw the app's name: the window title says "Workbench", or "Workbench - <target>" once a project is open, from `DesktopAppIdentity.WorkbenchName`, the one constant; the bar starts with the target and the folder dim as "<target> · <workdir>", the image choice where the project has more than one image that starts on its own, and the subtle New project and Open… ›), the toolbar,
 then left to right the **project tree** (300 wide), the **panel slot** (340 wide: the selected step's panel, or a frame
 group's files) and the canvas column (the viewer's own renderer in a keyed fill over a 44 px run bar with the log behind a disclosure), and under all three the full-width **pixel strip** (the pixel readout at the left, where the results are kept at the right). The
 viewer is drawn as the picture alone (`HideChrome`, no info panel, no file list): its own toolbar and info panel are not
@@ -167,6 +167,11 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
 - A coloured mark on the selected row's accent tint is pulled toward the body ink so it keeps 4.5:1 there.
 - Step words and marks use the palette's body or error ink and meet contrast in every palette; Night is judged against a
   lower floor than Light and Dark.
+- The image choice is offered only where the project has more than one image that starts on its own (`HasImagesOfTheirOwn`: an image
+  with no `From` and at least one step). Images that go on from another (a stack's light master, a starless plate, a chain a press laid
+  out) are rows of the one tree already, nested under the step they go on from, so a box listing them again is a second way to the same
+  rows; the mockup's bar has none. A project made from one capture therefore shows no box, and a project of several captures (or of
+  several files each with its own steps) shows it with every image.
 - The image choice is the shared `MenuBox`, the chevron box every other menu uses (closed `⌄`, open the same mark): the box
   shows the image on show, ellipsised with the whole name on hover, and its menu lists every image of the project to pick
   directly. `TheImageDropdownListsEveryImageAndAPickShowsThatImageDirectly` pins that the box holds the `⌄` text closed and
@@ -614,6 +619,14 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   (reassignments are the capture's and do not count). A project that records no workflow (`workbench new`, the steps before #2553)
   counts every step, since all of them are the person's. The screen asks before a switch only when it is above 0 ("Your 3 changes to the steps are
   replaced; results that are up to date are kept"); `workbench apply` needs `--replace` for the same case.
+- **An outgrown workflow is renewed.** A built-in workflow's steps change between versions, and a project an earlier one wrote can hold
+  a step the runner now refuses (10p_tempel: an earlier Quick look put Crop straight after Stack in one chain). When a project is opened
+  whose workflow is a built-in one, `HandChanges` is 0 and a step is refused, `WorkbenchActions.RenewOutgrownWorkflow` applies the
+  workflow again from the capture, once a session per project. Nothing of the person's is lost: there are no hand changes, the frame
+  reassignments are carried, and a step that is the same finds its result by its key. Where the workflow gives the steps the project
+  has (its `WorkflowOrigin` unchanged) nothing is read again and nothing is said; otherwise the tree says so under it
+  (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project. A project with a hand change keeps its steps
+  and its refusal, for the person to choose a switch.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image
   starts from (remove the branch first).
@@ -648,8 +661,8 @@ filter group), by `WorkbenchStepPanel.Masters`.
   example a stack whose files the store has lost ("run it first"). The next open of a project clears it.
 - **The buttons are dimmed with their reason** while a run goes (`ChoiceWaitsForTheRun`), while a status is being read and
   while an earlier press is still laying out its chain (`WorkbenchState.IsProcessingMaster`); `ProcessMaster` refuses in the
-  same cases. While a press runs, Open project, New project and the image box are dimmed with `ChoiceWaitsForTheChain`
-  on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice taken meanwhile is not
+  same cases. While a press runs, Open project, New project and the image box (where it is offered) are dimmed with
+  `ChoiceWaitsForTheChain` on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice taken meanwhile is not
   landed on by the chain's own open (which goes through a private path that skips that guard).
 - **A chain created but not opened is said in words.** If a run started after the press passed its guard, the chain is on disk
   but its image is not opened: the stack step stays selected (its panel, the masters list and the toolbar's Stop stay on screen),

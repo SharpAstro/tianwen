@@ -186,6 +186,7 @@ public sealed partial class WorkbenchActions
         state.NewProjectRefusal = null;
         state.MasterRefusal = null;
         state.TreeRefusal = null;
+        state.TreeNote = null;
         state.SettingRefusal = null;
         // What belongs to the closed project goes with it: a running grading is cancelled and its verdicts forgotten (the next project's
         // lights are graded afresh), and a workflow switch that was asked about is not applied to the next project.

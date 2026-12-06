@@ -786,6 +786,54 @@ public sealed class WorkbenchE2ETests : IDisposable
     }
 
     [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProjectAnEarlierWorkflowMadeWhoseStepsNobodyChangedTakesTheWorkflowsCurrentStepsWhenOneIsRefused(bool changedByHand)
+    {
+        // 10p_tempel: an earlier Quick look put Crop straight after Stack in one chain, which the runner now refuses. Nobody had changed its
+        // steps, so the workbench writes the workflow's current steps on open and says so; a project with a hand change is left as it is.
+        var ct = TestContext.Current.CancellationToken;
+        var capture = CaptureFolder();
+        var made = await WorkbenchProjects.NewAsync(capture, ct);
+        made.Refusal.ShouldBeNull();
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        var stack = made.Project.ShouldNotBeNull().Images[0].Edits.Single(static edit => edit.Operation == StackOperation.Id);
+        ImmutableArray<ProjectImage> outgrown = [new ProjectImage { Name = "old", Path = capture, Edits = [stack, WorkbenchFixtures.Edit(CropOperation.Id)] }];
+        var origin = WorkbenchWorkflows.SignatureOf(outgrown);
+        var images = changedByHand
+            ? [outgrown[0] with { Edits = [.. outgrown[0].Edits, WorkbenchFixtures.Edit(StretchOperation.Id)] }]
+            : outgrown;
+        await WorkbenchProjectFile.WriteAsync(workdir, new WorkbenchProject { Images = images, Workflow = BuiltInWorkflows.QuickLook, WorkflowOrigin = origin }, ct);
+        var catalog = new OperationCatalog([new CalibrateOperation(), new GradeOperation(), new StackOperation(), new CropOperation(), new StretchOperation()]);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the project's status", ct);
+        if (changedByHand)
+        {
+            // Its refused step stays for the person to see: nothing of theirs is written over. The renewal is decided as the status lands, so
+            // a frame after it has started any that was going to start.
+            e2e.Frame();
+            e2e.Tracker.PendingCount.ShouldBe(0, "no workflow is applied");
+            e2e.State.TreeNote.ShouldBeNull();
+            (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull().Images.Select(static image => image.Name).ShouldBe(["old"]);
+            return;
+        }
+
+        var title = BuiltInWorkflows.Find(BuiltInWorkflows.QuickLook).ShouldNotBeNull().Title;
+        await e2e.PumpUntilAsync(() => e2e.State.TreeNote is not null && !e2e.State.IsReading, "the renewed project", ct);
+        e2e.State.TreeNote.ShouldBe(WorkbenchActions.RenewedWords(title));
+        e2e.Frame();
+        // The note flows a word a piece: read as the words run on.
+        string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("workflow has changed since this project was made", Case.Sensitive, "the note is under the tree");
+        var renewed = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull();
+        renewed.Images.ShouldNotContain(static image => image.Edits.Any(static edit => edit.Operation == CropOperation.Id)
+            && image.Edits.Any(static edit => edit.Operation == StackOperation.Id), "no chain holds Crop after Stack any more");
+        WorkbenchWorkflows.HandChanges(renewed).ShouldBe(0);
+        e2e.State.View.ShouldNotBeNull().Reports.SelectMany(static report => report.Steps).ShouldNotContain(static step => step.State == StepState.Refused);
+    }
+
+    [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
     public async Task ARefusedNewProjectSaysWhyInWordsAndOpensNothing(float dpi)

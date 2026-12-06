@@ -211,14 +211,24 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
     }
 
     [Theory(Timeout = 300_000)]
-    [InlineData(1f)]
-    [InlineData(1.5f)]
-    public async Task WhileAPressLaysOutItsChainNoOtherProjectOrImageCanBeChosen(float dpi)
+    [InlineData(1f, false)]
+    [InlineData(1.5f, false)]
+    [InlineData(1f, true)]
+    [InlineData(1.5f, true)]
+    public async Task WhileAPressLaysOutItsChainNoOtherProjectOrImageCanBeChosen(float dpi, bool secondImageOfItsOwn)
     {
         var ct = TestContext.Current.CancellationToken;
         var (catalog, runner) = Registered();
         var project = await StackedProjectAsync(runner, "m31_L");
         var other = await StackedProjectAsync(runner, "m31_R");
+        if (secondImageOfItsOwn)
+        {
+            // A second image that starts on its own: the bar offers the image box, which the press must dim as well.
+            var master = WorkbenchFixtures.WriteMaster(project, "second", WorkbenchFixtures.Master(seed: 2));
+            var read = (await WorkbenchProjectFile.ReadAsync(project, ct)).Project.ShouldNotBeNull();
+            await WorkbenchProjectFile.WriteAsync(project, read with { Images = [.. read.Images, WorkbenchFixtures.Picture("second", master, WorkbenchFixtures.Edit(DenoiseOperation.Id))] }, ct);
+        }
+
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct);
         e2e.SelectStepOf(StackOperation.Id);
@@ -234,7 +244,14 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         // project's one image, so they are the tree's and the bar offers no box to choose among them (HasImagesOfTheirOwn).
         e2e.RegionOfLabel("Open… ›").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.RegionOfLabel("New project").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
-        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.ImageChoiceHit }).ShouldBeFalse("no image box to choose with");
+        if (secondImageOfItsOwn)
+        {
+            e2e.Regions().ShouldContain(r => r.Tooltip == $"{shown}. {WorkbenchActions.ChoiceWaitsForTheChain}", "the image box says why, its whole name first");
+        }
+        else
+        {
+            e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.ImageChoiceHit }).ShouldBeFalse("no image box to choose with");
+        }
         var pendingBefore = e2e.Tracker.PendingCount;
         e2e.Actions.ChooseProject();
         e2e.Actions.NewProject();

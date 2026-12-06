@@ -682,6 +682,8 @@ public sealed partial class WorkbenchActions(
         }
 
         state.SelectAfterStatus = -1;
+        // A project an earlier workflow made, whose steps nobody changed and one of which is now refused, takes its workflow's current steps.
+        RenewOutgrownWorkflow(view);
         ShowOriginal(view);
         RequestPlan();
         RequestFrames(view);

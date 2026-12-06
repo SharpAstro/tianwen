@@ -181,6 +181,9 @@ public sealed class WorkbenchState
     /// <summary>Why the last add, remove or switch of steps was refused, in words; null otherwise.</summary>
     public string? TreeRefusal { get; set; }
 
+    /// <summary>What the workbench did to the steps on its own (a project's workflow renewed), said under the tree; null otherwise.</summary>
+    public string? TreeNote { get; set; }
+
     private WorkbenchHome? _home;
 
     /// <summary>

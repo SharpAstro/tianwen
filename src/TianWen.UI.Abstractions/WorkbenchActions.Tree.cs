@@ -511,6 +511,7 @@ public sealed partial class WorkbenchActions
 
         var after = selectedStep ? selectedIndex : (view.Image?.Steps.Length ?? 0) - 1;
         state.TreeRefusal = null;
+        state.TreeNote = null;
         tracker.RunGuarded(async ct =>
         {
             var result = await WorkbenchWorkflows.AddStepAsync(view.Folder, catalog, image, after, operationId, null, ct);
@@ -541,6 +542,7 @@ public sealed partial class WorkbenchActions
         }
 
         state.TreeRefusal = null;
+        state.TreeNote = null;
         tracker.RunGuarded(async ct =>
         {
             var result = await WorkbenchWorkflows.RemoveStepAsync(view.Folder, catalog, image, index, ct);
@@ -603,8 +605,36 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
     }
 
+    // The projects whose workflow was renewed (or found as it is) this session: each is looked at once, so a step refused for another
+    // reason never renews the project at every status. Touched on the render thread only (TryAdoptStatus).
+    private readonly HashSet<string> _renewChecked = new(StringComparer.Ordinal);
+
+    /// <summary>The words under the tree once a project's steps were renewed to its workflow's current ones.</summary>
+    public static string RenewedWords(string workflowTitle)
+        => $"The {workflowTitle} workflow has changed since this project was made, and its steps were never changed by hand, so they are now "
+            + "the workflow's current steps. A step that is the same keeps what it made.";
+
+    /// <summary>
+    /// A project made by a workflow whose steps nobody changed (no hand changes) and one of which is refused, as a step the workflow of an
+    /// earlier version put where it cannot stand (a crop straight after the stack), is written again from its workflow as it is today, once a
+    /// session. Nothing of the person's is lost: there are no hand changes, the frame kinds they set are kept, and a step that is the same
+    /// finds its result by its key. A project whose workflow gives the same steps is left as it is and nothing is said.
+    /// </summary>
+    internal void RenewOutgrownWorkflow(WorkbenchView view)
+    {
+        if (_jobs.IsRunning || view.Project is not { Workflow: { } id } project || BuiltInWorkflows.Find(id) is null
+            || !view.Reports.Any(static report => report.Steps.Any(static step => step.State is StepState.Refused))
+            || WorkbenchWorkflows.HandChanges(project) != 0 || CaptureFolderOf(view) is null || !_renewChecked.Add(view.Folder))
+        {
+            return;
+        }
+
+        ApplyWorkflow(view, id, renewing: project);
+    }
+
     // The Lib's apply routine, with the facts of the capture read afresh (the person's reassignments included), then the project is read again.
-    private void ApplyWorkflow(WorkbenchView view, string id)
+    // Renewing an outgrown project (RenewOutgrownWorkflow), a workflow that gives the steps the project has is no change: nothing is read again.
+    private void ApplyWorkflow(WorkbenchView view, string id, WorkbenchProject? renewing = null)
     {
         var capture = CaptureFolderOf(view);
         if (capture is null)
@@ -615,6 +645,7 @@ public sealed partial class WorkbenchActions
         }
 
         state.TreeRefusal = null;
+        state.TreeNote = null;
         tracker.RunGuarded(async ct =>
         {
             var detected = await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
@@ -629,10 +660,18 @@ public sealed partial class WorkbenchActions
                 return;
             }
 
+            // What a workflow wrote is its origin: the same origin is the same steps, so a renewal that changed nothing says nothing.
+            if (renewing is not null && applied.Project is { } written && written.WorkflowOrigin.SequenceEqual(renewing.WorkflowOrigin))
+            {
+                return;
+            }
+
+            var title = BuiltInWorkflows.Find(id)?.Title ?? id;
             HandToFrame(() =>
             {
                 state.SelectedStep = -1;
                 state.SelectedFrames = null;
+                state.TreeNote = renewing is null ? null : RenewedWords(title);
                 OpenProjectNow(view.Folder, null);
             });
         }, appToken, logger, "Switch the workflow of the workbench project",
