@@ -287,8 +287,17 @@ public static class BuiltInWorkflows
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder }];
 
     // The mockup's Quick look is Stack then Crop; the stretch and save waits on #2285, the calibration on #2567.
+    // A stack's masters are named by its run, so nothing can follow it in its own image: the crop is an image of its own that starts
+    // from the light master by name, as Deep sky's chain does (one image Stack then Crop was refused at its first run).
     private static ImmutableArray<ProjectImage> BuildQuickLook(WorkflowFacts facts)
-        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id), Edit(CropOperation.Id)] }];
+    {
+        var name = BaseName(facts);
+        return
+        [
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [Edit(CropOperation.Id)] },
+        ];
+    }
 
     // The mockup's order for a colour plate: Stack, Crop, Gradient, White balance, Deblur, Remove stars (splits), Denoise (starless), Add stars (joins).
     // The Calibrate step waits on #2567. The stars the split gives need no step of their own, so their image has none.

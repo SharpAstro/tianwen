@@ -382,14 +382,14 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", 0, GradientOperation.Id, cancellationToken: ct);
 
         added.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([StackOperation.Id, GradientOperation.Id, CropOperation.Id]);
+            .ShouldBe([CropOperation.Id, GradientOperation.Id], "the night image starts from the stack's light master and crops it");
         var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", -1, DenoiseOperation.Id, cancellationToken: ct);
         first.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits[0].Operation.ShouldBe(DenoiseOperation.Id);
 
         var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night", 0, ct);
 
         removed.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([StackOperation.Id, GradientOperation.Id, CropOperation.Id]);
+            .ShouldBe([CropOperation.Id, GradientOperation.Id]);
     }
 
     [Fact]
@@ -426,13 +426,36 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     }
 
     [Fact]
-    public void TheQuickLookTemplateIsStackThenCropWithNoAiStepAndNoSecondImage()
+    public void TheQuickLookTemplateIsStackThenCropOfTheLightMasterWithNoAiStep()
     {
         var images = BuiltInWorkflows.Find(BuiltInWorkflows.QuickLook)!.Build(Facts("night"));
 
-        images.Length.ShouldBe(1);
-        images[0].Edits.Select(static edit => edit.Operation).ShouldBe([StackOperation.Id, CropOperation.Id]);
+        images.Length.ShouldBe(2, "a stack's masters are named by its run, so the crop is an image that starts from one");
+        images[0].Edits.Select(static edit => edit.Operation).ShouldBe([StackOperation.Id]);
+        images[1].From.ShouldBe(images[0].Name);
+        images[1].Result.ShouldNotBeNullOrEmpty("the crop starts from the light master by name");
+        images[1].Edits.Select(static edit => edit.Operation).ShouldBe([CropOperation.Id]);
         StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).ShouldBe(["Stack", "Crop"]);
+    }
+
+    [Fact]
+    public void NoTemplatePutsAStepAfterOneWhoseResultsAreNamedByItsRun()
+    {
+        // The runner refuses such a step ("has no image to take"): a template that holds one fails at its first run.
+        var catalog = Catalog();
+        foreach (var template in BuiltInWorkflows.All)
+        {
+            foreach (var image in template.Build(Facts("night", track: "c/track.json")))
+            {
+                var edits = image.Edits.ToArray();
+                for (var i = 0; i < edits.Length - 1; i++)
+                {
+                    catalog.TryGet(edits[i].Operation, out var operation).ShouldBeTrue();
+                    operation.ShouldNotBeNull().Description.NamedByRun.ShouldBeFalse(
+                        $"{template.Id}: '{edits[i + 1].Operation}' follows '{edits[i].Operation}' in the image '{image.Name}'");
+                }
+            }
+        }
     }
 
     [Fact]
