@@ -236,6 +236,12 @@ public sealed partial class WorkbenchActions(
         // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
         // A project is recorded once, when it is opened: another image of the one on show (or a chain added to it) is not another open.
         state.RecordNextView = state.View is not { } shown || !NamesProject(folder, shown.Folder);
+        // The note under the tree belongs to the project it was said of: opening another one drops it.
+        if (state.RecordNextView)
+        {
+            state.TreeNote = null;
+        }
+
         StartRead(state, runner, tracker, logger, appToken, folder, image, "Read the workbench project");
         return true;
     }

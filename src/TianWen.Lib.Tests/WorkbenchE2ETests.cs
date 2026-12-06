@@ -785,6 +785,71 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Actions.Jobs.IsRunning.ShouldBeFalse("a press of New project starts no run");
     }
 
+    // A Quick look project an earlier template wrote (Crop straight after Stack, refused now) whose steps nobody changed; the workdir.
+    private async Task<string> OutgrownQuickLookAsync(CancellationToken ct)
+    {
+        var capture = CaptureFolder();
+        var made = await WorkbenchProjects.NewAsync(capture, ct);
+        made.Refusal.ShouldBeNull();
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        var stack = made.Project.ShouldNotBeNull().Images[0].Edits.Single(static edit => edit.Operation == StackOperation.Id);
+        ImmutableArray<ProjectImage> outgrown = [new ProjectImage { Name = "old", Path = capture, Edits = [stack, WorkbenchFixtures.Edit(CropOperation.Id)] }];
+        await WorkbenchProjectFile.WriteAsync(workdir, new WorkbenchProject
+        {
+            Images = outgrown, Workflow = BuiltInWorkflows.QuickLook, WorkflowOrigin = WorkbenchWorkflows.SignatureOf(outgrown),
+        }, ct);
+        return workdir;
+    }
+
+    private static OperationCatalog RenewalCatalog()
+        => new([new CalibrateOperation(), new GradeOperation(), new StackOperation(), new CropOperation(), new StretchOperation()]);
+
+    [Fact(Timeout = 120_000)]
+    public async Task ARenewalThatEndsAfterAnotherProjectWasOpenedLeavesTheOtherOnShow()
+    {
+        // Pilot's review of #2659 (R8.1): the renewal's tail read its project again over whatever the person opened meanwhile.
+        var ct = TestContext.Current.CancellationToken;
+        var workdir = await OutgrownQuickLookAsync(ct);
+        var catalog = RenewalCatalog();
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        // Frames only until the status is adopted (which starts the renewal): a pump that waited for the renewal would apply its tail.
+        await e2e.PumpFramesUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
+        var (other, _) = await ProjectAsync();
+        // No frame from here: the renewal ends with its tail waiting for the next frame, and the person opens another project first.
+        while (!e2e.Actions.HasTailForFrame)
+        {
+            await Task.Delay(10, ct);
+        }
+
+        e2e.Actions.OpenProject(other).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal and the open to end", ct);
+        e2e.Frame();
+        e2e.Frame();
+
+        e2e.State.View.ShouldNotBeNull().Folder.ShouldBe(Path.GetFullPath(other), "the renewal does not bring its project back over the one opened since");
+        e2e.State.TreeNote.ShouldBeNull();
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheRenewalsNoteGoesWithItsProjectWhenAnotherIsOpened()
+    {
+        // Pilot's review of #2659 (R8.2): the note stayed under the tree of the next project opened.
+        var ct = TestContext.Current.CancellationToken;
+        var workdir = await OutgrownQuickLookAsync(ct);
+        var catalog = RenewalCatalog();
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.State.TreeNote is not null && !e2e.State.IsReading, "the renewed project", ct);
+
+        var (other, _) = await ProjectAsync();
+        e2e.Actions.OpenProject(other).ShouldBeTrue();
+        e2e.State.TreeNote.ShouldBeNull("the open itself drops the note");
+        await e2e.PumpUntilAsync(() => e2e.State.View is { } view && view.Folder == Path.GetFullPath(other) && !e2e.State.IsReading, "the other project", ct);
+
+        e2e.State.TreeNote.ShouldBeNull("the note was said of the renewed project, not this one");
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(false)]
     [InlineData(true)]

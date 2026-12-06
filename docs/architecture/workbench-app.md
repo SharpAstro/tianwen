@@ -625,7 +625,11 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   workflow again from the capture, once a session per project. Nothing of the person's is lost: there are no hand changes, the frame
   reassignments are carried, and a step that is the same finds its result by its key. Where the workflow gives the steps the project
   has (its `WorkflowOrigin` unchanged) nothing is read again and nothing is said; otherwise the tree says so under it
-  (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project. A project with a hand change keeps its steps
+  (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project (an open of another project drops it). A renewal
+  answers only for the project it was asked of: if that project was closed or switched, or a run started, while the renewal was on its
+  way, its answer is dropped. A renewal never asks the network: it happens on an open that nobody pressed anything for, so a comet track
+  not at hand is not fetched (`WorkflowApplyOptions.FetchTrack` declines), and the comet stack stays refused until the person makes the
+  project again. A project with a hand change keeps its steps
   and its refusal, for the person to choose a switch.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image

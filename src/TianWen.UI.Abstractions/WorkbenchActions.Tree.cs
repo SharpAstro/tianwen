@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -645,6 +646,7 @@ public sealed partial class WorkbenchActions
 
         state.TreeRefusal = null;
         state.TreeNote = null;
+        var asked = Volatile.Read(ref state.ReadNumber);
         tracker.RunGuarded(async ct =>
         {
             var detected = await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
@@ -652,7 +654,13 @@ public sealed partial class WorkbenchActions
                 Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
                 GradeLights = false,
             }, ct);
-            var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), ct);
+            // Renewing happens on an open nobody pressed anything for, so it never asks the network: a comet's track that is not at hand
+            // stays missing (the comet stack is refused, as it was) until the person makes the project again.
+            var options = renewing is null ? null : new WorkflowApplyOptions
+            {
+                FetchTrack = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network")),
+            };
+            var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), options, ct);
             if (applied.Refusal is { } refusal)
             {
                 HandToFrame(() => state.TreeRefusal = $"The workflow was not used: {refusal}");
@@ -668,6 +676,15 @@ public sealed partial class WorkbenchActions
             var title = BuiltInWorkflows.Find(id)?.Title ?? id;
             HandToFrame(() =>
             {
+                // A renewal answers for the project it was asked of: one closed, switched or started a run on while it was on its way
+                // is left alone, never brought back or read again over what the person did since. Any open or close since the ask has
+                // bumped the read number, even one whose answer is not yet on show (View still names this project until it is).
+                if (renewing is not null && (Volatile.Read(ref state.ReadNumber) != asked || _jobs.IsRunning
+                    || state.View is not { } shown || !NamesProject(view.Folder, shown.Folder)))
+                {
+                    return;
+                }
+
                 state.SelectedStep = -1;
                 state.SelectedFrames = null;
                 state.TreeNote = renewing is null ? null : RenewedWords(title);
