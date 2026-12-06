@@ -663,12 +663,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             default:
             {
                 // MISSING: a list or record setting has no control yet (a list of entries with add and remove); until one exists it is
-                // said in words, "none" when empty, never as raw JSON. It is edited in the project file.
-                var empty = control.Value is "" or "[]" or "{}" or "null";
-                var said = empty ? "none" : control.Value.Length > 0 && control.Value[0] is '[' or '{' ? "set in the project file" : control.Value;
+                // said in words: how many entries it holds (the control's count, from the JSON node), never the JSON. It is edited in the
+                // project file.
+                var said = control.Entries switch { 0 => "none", 1 => "1 entry, in project.json", var n => $"{n} entries, in project.json" };
+                var meaning = control.Entries == 0 ? said : $"{control.Label}: this panel cannot edit a list yet; it is set in the project's project.json.";
                 return Said(Layout.Builder.HStack(
                         Layout.Builder.Text(control.Label, BaseFontSize, palette.DimText).WAuto(),
-                        Layout.Builder.Text(said, BaseFontSize, palette.BodyText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(control.Value))
+                        Layout.Builder.Text(said, BaseFontSize, palette.BodyText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(meaning))
                     .WithGap(Gap).CrossCenter().WStar());
             }
         }

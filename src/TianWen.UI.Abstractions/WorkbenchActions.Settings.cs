@@ -16,6 +16,10 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Summary">What it does.</param>
 public sealed record WorkbenchSettingControl(OperationSettingField Field, string Value, string Summary)
 {
+    /// <summary>For a list or a record (<see cref="OperationSettingKind.Other"/>): how many entries it holds, read off the settings' JSON
+    /// node; 0 where it is left out or empty. The panel says this count, never the JSON.</summary>
+    public int Entries { get; init; }
+
     /// <summary>The setting's name as a person reads it: the operation's own words where it gives them, else <c>keepOvershoot</c> is "Keep overshoot".</summary>
     public string Label
     {
@@ -69,7 +73,7 @@ public sealed partial class WorkbenchActions
         var gradeDecides = GradeDecidesFor(image, index);
         foreach (var field in OperationSettingsForm.Describe(operation))
         {
-            if (gradeDecides && GradeDecidedSettings.Contains(field.Name))
+            if ((gradeDecides && GradeDecidedSettings.Contains(field.Name)) || SetElsewhere.Contains(field.Name))
             {
                 continue;
             }
@@ -77,11 +81,21 @@ public sealed partial class WorkbenchActions
             var shown = values.TryGetPropertyValue(field.Name, out var node) && node is not null
                 ? node is JsonValue json && json.TryGetValue<string>(out var text) ? text : node.ToJsonString()
                 : string.Empty;
-            controls.Add(new WorkbenchSettingControl(field, shown, field.Summary));
+            controls.Add(new WorkbenchSettingControl(field, shown, field.Summary)
+            {
+                Entries = node switch { JsonArray list => list.Count, JsonObject record => record.Count, _ => 0 },
+            });
         }
 
         return controls.ToImmutable();
     }
+
+    /// <summary>
+    /// The settings a person sets in a place of their own, never in the step panel: the frame kinds set by hand (the Frames list's kind
+    /// dropdowns) and the lights left out or kept by hand (Inspect's Reject and Restore). The panel would only show them as a list it
+    /// cannot edit, so it leaves them out; the Frames list says what they are ("Not stacked").
+    /// </summary>
+    internal static readonly ImmutableHashSet<string> SetElsewhere = ImmutableHashSet.Create(StringComparer.Ordinal, "reassign", "reject", "keep");
 
     /// <summary>The stack's settings a Grade step before it decides instead: the stack takes the grade's verdicts and its own
     /// quality cut and cloud choice are not read, so the panel does not offer them.</summary>

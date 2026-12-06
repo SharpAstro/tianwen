@@ -238,7 +238,7 @@ reflection over the settings type, so a new setting is a control with no change 
 | `Bool` | the label on the left (its explanation on hover) and a switch on the right, as the mockup draws one (`Builder.Switch`) |
 | `Choice` (an enum) | a dropdown of the enum's names |
 | `Integer`, `Number`, `Text` | a field, saved with Enter (the mockup's slider with a numeric field waits for DIR.Lib#330; no range is known to the contract, so there is no slider) |
-| `Other` (a list or a record) | words: "none" when empty, "set in the project file" otherwise (never raw JSON); a list of entries with add and remove is missing, marked `MISSING` in the code |
+| `Other` (a list or a record) | words: "none" when empty, else how many entries it holds ("2 entries, in project.json"), counted off the settings' JSON node (`WorkbenchSettingControl.Entries`), never raw JSON; a list of entries with add and remove is missing, marked `MISSING` in the code. The frame kinds set by hand and the lights left out or kept by hand (`reassign`, `reject`, `keep`) are not rows at all: they are set in the Frames list and in Inspect (`WorkbenchActions.SetElsewhere`) |
 
 An edit goes through `WorkbenchActions.SetSetting`, which parses the text (`OperationSettingsForm.TryParse`: a text that is not a
 value of the setting is refused in words under the controls and nothing is written), then `WorkbenchWorkflows.SetStepSettingAsync`

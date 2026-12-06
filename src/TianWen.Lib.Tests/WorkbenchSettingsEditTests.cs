@@ -102,6 +102,28 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         e2e.PanelText().ShouldContain("GIVES", Case.Sensitive, "a section label is the small dim upper-case one");
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task AListSettingIsCountedOffItsJsonNodeAndNeverShownAsJson()
+    {
+        // The panel once sniffed the value's first character for '[' and showed the raw JSON on hover.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await MadeProjectAsync("list");
+        await using (var empty = await OpenAndSelectFirstAsync(1f, folder, ct))
+        {
+            empty.Actions.SettingControls().Single(static c => c.Field.Name == "marks").Entries.ShouldBe(0, "left out is none");
+        }
+
+        var read = (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull();
+        var image = read.Images[0];
+        var edits = image.Edits.SetItem(0, image.Edits[0] with { Settings = new JsonObject { ["marks"] = new JsonArray(1.5, 2.5) } });
+        await WorkbenchProjectFile.WriteAsync(folder, read with { Images = [image with { Edits = edits }] }, ct);
+        await using var e2e = await OpenAndSelectFirstAsync(1f, folder, ct);
+
+        e2e.Actions.SettingControls().Single(static c => c.Field.Name == "marks").Entries.ShouldBe(2);
+        e2e.Regions().ShouldNotContain(static r => r.Tooltip != null && r.Tooltip.Contains("1.5"), "the hover says what the words mean, never the JSON");
+        e2e.PanelText().ShouldNotContain("[1.5");
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]

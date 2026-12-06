@@ -152,6 +152,10 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
         var names = e2e.Actions.SettingControls().Select(static control => control.Field.Name).ToArray();
 
         names.ShouldNotBeEmpty("the stack's other settings are offered");
+        // Set in places of their own (the Frames list, Inspect), so never a row of JSON the panel cannot edit.
+        names.ShouldNotContain("reassign");
+        names.ShouldNotContain("reject");
+        names.ShouldNotContain("keep");
         names.Contains("qualityRejectSigma").ShouldBe(!gradeOn);
         names.Contains("rejectCloud").ShouldBe(!gradeOn);
 
