@@ -14289,8 +14289,8 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     `r9b_where.py` and its `where.txt`, and `r9b-score.ps1`, not run. The floor's checks are in `C:/temp/e2/r9a`:
     `r9b_floor.py` and its `r9b_floor.txt`, `noise_marks_40.py` and its `noise_marks_40.txt`. The trainer is R9a's
     frozen copy, `C:/temp/e2/r9a-run`.
-- **R9c's read, 2026-12-06: every registered check held; the weight moves the scorecard's planted stars, not the
-  question's (#2658, pre-registered 2026-12-06 before any step trained, under the same go).** R9b's run with the weight
+- **R9c's read, 2026-12-06: both predictions and both guards held; the weight moves the scorecard's planted stars, not
+  the question's (#2658, pre-registered 2026-12-06 before any step trained, under the same go).** R9b's run with the weight
   at 3 instead of 10 (`--ground-weight 3 --ground-sigma 5`) and nothing else changed: the smaller of the two arms R9b's
   read left, which reads the dose. The control is R9a-c, R9b beside. Training ran 187 minutes on the 1070.
 
@@ -14301,7 +14301,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   | 3. Guard: per-cell error, OLD and VALO | OLD at most 0.394, VALO at most 0.395 | OLD 0.379, VALO 0.387 (R9a-c 0.375, 0.376) | held |
   | 3. Guard: dark ground, every bin of 330 stars or more on the four sets, within 3 points of R9a-c | within 3 | the largest move VALO's 10 to 20 sigma, 48.8 to 50.1 (617 stars) | held |
   | 4. Guard: off the stars, mean of output less truth on ground 0.3 to 0.45 | VALO not below -0.245, OLD not below -0.102 | VALO -0.241 (R9a-c -0.152, R9b -0.364); OLD -0.092 (R9a-c -0.058, R9b -0.146) | held, VALO by 0.004 |
-  | 5. The dose, not a guard | | 1 held with both guards | a weight of ten was the cost |
+  | 5. The dose, not a guard | "If 1 holds and 3 and 4 hold, a weight of ten was the cost, and some weight takes the stars without the nebula" | 1 held with both guards; R9c still takes 60 % more of the nebula's light than R9a-c on VALO's 0.3 to 0.45 ground, inside the bound by 0.004 | first clause held, second did not |
 
   - **In plain words.** At a weight of 3 the net takes about half of R9b's extra stars (14.6 of R9b's 26.8 points on
     row 1, 3.3 of 6.9 on row 2) for about two fifths of R9b's extra take of the nebula's light (0.034 of 0.089 sigma on
@@ -14346,14 +14346,17 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     | | colour | 2 | 24.2 | 22.1 | 21.8 |
     | | channels' mean | 2 | 28.6 | 28.8 | 28.3 |
 
-    Level: the three lie within 2.2 points on every row, and R9c against its control within 1.8 either way, where R8's
-    two seeds lie 5.5 apart. Dark sky at most 0.3 % on all three. On the question's master most of what is left sits on
-    the nebula's faintest and brightest levels under the plant (07-06, colour, one view: R9c leaves 13.7 % of the 211 on
-    20 to 40 sigma against R7 seed 0's 16.1, 27.5 % of the 40 on 40 to 80 against 22.5, and 78.9 % of the 19 on 80 and
-    over, as R7 seed 0 does).
-  - **What it says.** The weight is the first change on this line that moves the planted rows, and it is the weight,
-    not the fine-tune: against its control, 45 more of the 567 planted stars on the scorecard's three sets are taken.
-    It does not move the question: on the held-out L-Quad Lagoon the weighted net, its control and R7 seed 0 are level.
+    Level: the three lie within 2.4 points on every row (2.2 on the question's master), and R9c against its control
+    within 1.8 either way, where R8's two seeds lie 5.5 apart. Dark sky at most 0.4 % on all three. On the question's
+    master the share left rises with the nebula's level under the plant, in the same order for R9c as for R7 seed 0
+    (07-06, colour, one view: R9c leaves 13.7 % of the 211 plants on 20 to 40 sigma, 27.5 % of the 40 on 40 to 80 and
+    78.9 % of the 19 on 80 and over; R7 seed 0 16.1, 22.5 and 78.9).
+  - **What it says.** The weight is the first change on this line that moves the planted rows: against its control,
+    45 more of the 567 planted stars on the scorecard's three sets are taken. That it is the weight and not the
+    fine-tune rests on one seed of each. Two things support it: on each set the gap to the control (6.3, 6.1 and 11.5
+    points) is larger than the gap between R7's two seeds (4.3, 5.0 and 5.0); and on the training cells the stars left
+    fall in the dose's order (63.4, 48.8 and 36.6 % on OLD's brightest ground at weights 0, 3 and 10). The planted rows
+    have not been read at a weight of 10, nor on a second seed of either. It does not move the question: on the held-out L-Quad Lagoon the weighted net, its control and R7 seed 0 are level.
     Why the two Lagoons part is not read.
   - **What follows.** Nothing is adopted; R7's seed 0 stays the model that ships. R9c is one seed, and an arm is judged
     on the mean of its seeds. Three ways on, the owner's call:
