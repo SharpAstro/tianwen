@@ -405,6 +405,33 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
+    // -------- tianwen image blend ---------------------------------------
+
+    private Command BuildBlendCommand()
+    {
+        var starsOpt = new Option<string>("--stars") { Description = "The stars: the comet stack's star layer, finished.", Required = true };
+        var cometOpt = new Option<string>("--comet") { Description = "The starless comet: the comet stack's master with its stars removed.", Required = true };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <stars>_blended.fits." };
+        var gainOpt = new Option<float>("--gain")
+        {
+            Description = "How bright the comet goes on: 1 adds its light above its own sky and noise, scaled by the stars' sky over its sky.",
+            DefaultValueFactory = static _ => new BlendSettings().Gain,
+        };
+        var cmd = new Command("blend", "Put the starless comet back onto the stars (Blend comet onto the stars, BlendOperation): the comet's light above "
+            + "its own sky, placed where the two plates' CANVASX0/CANVASY0 cards say each sits on the comet stack's reference frame.")
+        {
+            Options = { starsOpt, cometOpt, outputOpt, gainOpt },
+        };
+        var blend = new BlendOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var starsPath = parseResult.Required(starsOpt);
+            return await RunStepAsync("blend", blend, new BlendSettings { Gain = parseResult.GetValue(gainOpt) }, [starsPath, parseResult.Required(cometOpt)],
+                StepOutput(starsPath, "_blended", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
     // -------- tianwen image white-balance ------------------------------
 
     private Command BuildWhiteBalanceCommand()

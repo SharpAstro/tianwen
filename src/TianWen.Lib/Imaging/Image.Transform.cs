@@ -168,7 +168,9 @@ public partial class Image
             }, ct));
         }
 
-        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
+        // The pixels now sit on the reference grid, not where the input's origin on its own stack's frame said: the card is dropped
+        // (a caller that knows the reference's origin states it), never left stating a place the pixels no longer are (#2568).
+        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Alignment = null });
     }
 
     /// <summary>
@@ -1105,7 +1107,9 @@ public partial class Image
             data[c] = dst;
         }
 
-        return new Image(data, BitDepth.Float32, MaxValue, MinValue, Pedestal, ImageMeta);
+        // The origin on the stack's reference frame moves with the pixels, so a crop still says where it sits (#2568).
+        var meta = ImageMeta.Alignment is { } alignment ? ImageMeta with { Alignment = alignment.ForCrop(x0, y0) } : ImageMeta;
+        return new Image(data, BitDepth.Float32, MaxValue, MinValue, Pedestal, meta);
     }
 
     /// <param name="factor">Bin factor (must be &gt;= 2). 1 returns the
@@ -1218,6 +1222,8 @@ public partial class Image
             PixelSizeX = imageMeta.PixelSizeX * factor,
             PixelSizeY = imageMeta.PixelSizeY * factor,
             DeclaredPixelScale = imageMeta.DeclaredPixelScale * factor,
+            // Its origin is in the full-size pixels of its stack's frame, which this scale no longer is: none rather than a wrong one (#2568).
+            Alignment = null,
         };
 
         return new Image(dst, bitDepth, MaxValue, MinValue, pedestal, newMeta);

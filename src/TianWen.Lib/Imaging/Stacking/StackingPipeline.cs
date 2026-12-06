@@ -2733,8 +2733,8 @@ public sealed partial class StackingPipeline(
     private const string StarRemovalModeKeyword = "STARMODE";
 
     /// <summary>Median of one channel's finite pixels over a coarse subsample: the sky level of a
-    /// master, for relating two layers' units.</summary>
-    private static float SkyMedian(Image image, int channel)
+    /// master, for relating two layers' units. The comet's Blend step reads its plate's sky through it too (#2568).</summary>
+    internal static float SkyMedian(Image image, int channel)
     {
         var step = Math.Max(1, Math.Min(image.Width, image.Height) / 512);
         var values = new List<float>((image.Width / step + 1) * (image.Height / step + 1));

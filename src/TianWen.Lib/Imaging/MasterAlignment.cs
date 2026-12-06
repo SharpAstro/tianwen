@@ -133,6 +133,8 @@ public static class MasterAlignment
             return (null, "the fitted transform has no inverse");
         }
         var warped = await MaskAbsent(moving).WarpToReferenceGridAsync(transform, reference.Width, reference.Height, cancellationToken);
+        // The moving plate now sits on the reference's grid, so it says where the reference sits (or nothing), never its own origin (#2568).
+        warped = warped.WithAlignment(reference.ImageMeta.Alignment);
         return (new Aligned(
             warped, transform, stars.Count, quadStars, tolerance, rms,
             Math.Sqrt(Math.Abs(determinant)),

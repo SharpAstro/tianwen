@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging;
 
@@ -644,6 +645,21 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
             data[c] = GetChannelArray(c);
         }
         return new Image(data, BitDepth, MaxValue, MinValue, newPedestal, imageMeta, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
+    /// This image's planes (shared, not copied) saying they sit at <paramref name="alignment"/> on a stack's reference frame, or nowhere
+    /// when null (#2568): for a step that moves pixels onto another grid and so knows the new origin.
+    /// </summary>
+    internal Image WithAlignment(AlignmentProvenance? alignment)
+    {
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        return new Image(data, BitDepth, MaxValue, MinValue, Pedestal, imageMeta with { Alignment = alignment }, SamplesAreUnitReferred);
     }
 
     /// <summary>

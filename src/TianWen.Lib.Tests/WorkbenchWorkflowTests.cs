@@ -36,6 +36,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         new StackOperation(),
         new CalibrateOperation(),
         new StretchOperation(),
+        new BlendOperation(),
         new GradeOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
@@ -508,8 +509,10 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             [CropOperation.Id, GradientOperation.Id, DeblurOperation.Id, RemoveStarsOperation.Id, DenoiseOperation.Id]);
         images.Single(static image => image.Name == "night-comet").Edits.Select(static edit => edit.Operation).ShouldBe(
             [CropOperation.Id, RemoveStarsOperation.Id]);
-        images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation).ShouldBe(
-            [AddStarsOperation.Id], "the Blend of the comet onto the stars waits on #2568");
+        images.Single(static image => image.Name == "night-stars-back").Edits.Select(static edit => edit.Operation).ShouldBe([AddStarsOperation.Id]);
+        // The mockup's last step: the starless comet put back onto the stars (#2568).
+        var blend = images.Single(static image => image.Name == "night").Edits.ShouldHaveSingleItem();
+        (blend.Operation, blend.Inputs.ShouldHaveSingleItem()).ShouldBe((BlendOperation.Id, "night-comet"));
         images.SelectMany(static image => image.Edits).Select(static edit => edit.Operation).ShouldNotContain(ScnrOperation.Id);
     }
 
@@ -518,7 +521,8 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).Length.ShouldBe(10);
         StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(5);
-        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(11);
+        // The mockup's 13 less its Solve, which a starless comet cannot have (its plates are lined up by their CANVASX0/Y0 cards, #2568).
+        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(12);
     }
 
     [Fact]
@@ -539,7 +543,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         cometNotes.ShouldContain(("night-comet", "Remove stars", "starless comet"));
         cometNotes.ShouldContain(("night-stars", "Remove stars", "splits"));
         cometNotes.ShouldContain(("night-stars", "Denoise", "starless"));
-        cometNotes.Count(static row => row.Note == "joins").ShouldBe(1);
+        cometNotes.Count(static row => row.Note == "joins").ShouldBe(2, "Add stars joins the stars branch and Blend the two branches");
     }
 
     [Fact]
@@ -572,9 +576,11 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Split, 1, "night-stars", 3),
             (WorkflowRowKind.Image, 2, "night-stars-stars", -1),
             (WorkflowRowKind.Step, 2, "night-stars", 4),
-            (WorkflowRowKind.Join, 1, "night", 0),
+            (WorkflowRowKind.Join, 1, "night-stars-back", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 0),
             (WorkflowRowKind.Step, 1, "night-comet", 1),
+            // Main.dc.html's last row: Blend, back at the top, after both branches it takes.
+            (WorkflowRowKind.Join, 0, "night", 0),
         ]);
     }
 
@@ -598,10 +604,11 @@ public sealed class WorkbenchWorkflowTests : IDisposable
             (WorkflowRowKind.Split, 2, "night-stars", 3),
             (WorkflowRowKind.Image, 3, "night-stars-stars", -1),
             (WorkflowRowKind.Step, 3, "night-stars", 4),
-            (WorkflowRowKind.Join, 2, "night", 0),
+            (WorkflowRowKind.Join, 2, "night-stars-back", 0),
             (WorkflowRowKind.Branch, 1, "night-comet", -1),
             (WorkflowRowKind.Step, 2, "night-comet", 0),
             (WorkflowRowKind.Step, 2, "night-comet", 1),
+            (WorkflowRowKind.Join, 1, "night", 0),
         ]);
 
         WorkbenchWorkflows.Tree(project, Catalog(), branchHeadings: true).Where(static row => row.Kind is WorkflowRowKind.Branch).Select(static row => row.Label)

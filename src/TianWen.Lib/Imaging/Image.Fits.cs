@@ -721,6 +721,8 @@ public partial class Image
             PreCalibrated = Calibration.PreCalibration.Parse(hdu.Header.GetStringValue(Calibration.PreCalibration.CalStatCard)),
             DataSection = dataSection,
             BiasSection = biasSection,
+            // Where a master (and every step after it) sits on its stack's reference frame (#2568).
+            Alignment = Stacking.AlignmentProvenance.FromHeader(hdu.Header),
             ReadoutMode = readoutMode,
             FrameSequence = frameSequence,
             FrameCounterSource = frameCounterSource,
@@ -1201,6 +1203,24 @@ public partial class Image
         {
             AddHeaderValueIfHasValue("LIMBEDGE", limbEdge, "the limb's edge at 0.1 cycles a pixel, unturned (#1349)");
         }
+        // Where the image sits on its stack's reference frame, carried from the file it was read from (#2568). A caller's own cards (the
+        // stacker's, which knows the run's provenance) replace them whole: a caller that states ALIGNMNT states the rest or none of it, so no
+        // origin of the input's is left beside a provenance it does not belong to.
+        if (imageMeta.Alignment is { } alignment && extraHeaders?.ContainsKey("ALIGNMNT") is not true)
+        {
+            var cards = new Dictionary<string, (object Value, string Comment)>();
+            alignment.AddHeaderCards(cards);
+            foreach (var (key, (value, comment)) in cards)
+            {
+                switch (value)
+                {
+                    case int i: header.AddValue(key, i, comment); break;
+                    case double d: header.AddValue(key, d, comment); break;
+                    case string text: header.AddValue(key, text, comment); break;
+                }
+            }
+        }
+
         // A balanced master says so however it is written (#1411); the balance's own cards, when a caller passes them, carry its gains too
         if (imageMeta.ColourBalanceSaturation is { } saturation && extraHeaders?.ContainsKey(Planetary.ColourBalance.SaturationCard) is not true)
         {

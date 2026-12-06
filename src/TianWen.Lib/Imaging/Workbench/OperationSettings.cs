@@ -124,6 +124,13 @@ public sealed record StretchSettings
     public float Background { get; set; } = 0.25f;
 }
 
+/// <summary>The settings of <see cref="BlendOperation"/>.</summary>
+public sealed record BlendSettings
+{
+    /// <summary>How bright the comet goes on (<c>--gain</c>): 1 adds its light above its own sky, scaled per channel by the stars' sky over the comet's sky, with the sky noise gated from one to three sigma of the comet's sky.</summary>
+    public float Gain { get; set; } = 1f;
+}
+
 /// <summary>The settings of <see cref="DeblurOperation"/>.</summary>
 public sealed record DeblurSettings
 {
@@ -271,6 +278,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(GradeSettings))]
 [JsonSerializable(typeof(CalibrateSettings))]
 [JsonSerializable(typeof(StretchSettings))]
+[JsonSerializable(typeof(BlendSettings))]
 [JsonSerializable(typeof(CometStackSettings))]
 [JsonSerializable(typeof(ImmutableArray<FrameReassignment>))]
 public sealed partial class OperationSettingsJsonContext : JsonSerializerContext
