@@ -95,6 +95,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new ScnrOperation(),
         new WhiteBalanceOperation(),
         new StretchOperation(),
+        new BlendOperation(),
     ]);
 
     // The real image command over the classical extractor, with what it said.
@@ -278,12 +279,22 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         // A colour plate that states a broadband SPCC balance not yet in its pixels: white-balance puts it in, and SCNR then
         // takes the stars of the balanced colour, the only colour it runs on.
         var stated = WriteField(folder, "stars-stated", StatingABalance(Field(noiseSeed: 6), Field(noiseSeed: 7), Field(noiseSeed: 8)));
+        // The two plates of one comet stack, each saying where it sits on the reference frame: the blend puts the comet onto the stars.
+        var onTheStars = WriteField(folder, "on-the-stars", Field(noiseSeed: 9) is var starField
+            ? new Image([starField.GetChannelArray(0)], BitDepth.Float32, starField.MaxValue, starField.MinValue, 0f,
+                new ImageMeta { Alignment = new TianWen.Lib.Imaging.Stacking.AlignmentProvenance("Sidereal", CanvasOriginX: 4, CanvasOriginY: 6, ReferenceFrame: "ref.fits") })
+            : throw new InvalidOperationException());
+        var onTheComet = WriteField(folder, "on-the-comet", Field(noiseSeed: 10) is var cometField
+            ? new Image([cometField.GetChannelArray(0)], BitDepth.Float32, cometField.MaxValue, cometField.MinValue, 0f,
+                new ImageMeta { Alignment = new TianWen.Lib.Imaging.Stacking.AlignmentProvenance("Comet", CanvasOriginX: 9, CanvasOriginY: 3, ReferenceFrame: "ref.fits") })
+            : throw new InvalidOperationException());
         // An image another takes is listed before it.
         await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
             WorkbenchFixtures.Picture("red", red),
             WorkbenchFixtures.Picture("green", green),
             WorkbenchFixtures.Picture("blue", blue),
             WorkbenchFixtures.Picture("ha", line),
+            WorkbenchFixtures.Picture("comet", onTheComet),
             WorkbenchFixtures.Picture("aligned", moved, WorkbenchFixtures.Edit(AlignOperation.Id, null, "red")),
             WorkbenchFixtures.Picture("ha-pure", line, WorkbenchFixtures.Edit(ContinuumOperation.Id, new JsonObject { ["scale"] = 0.25, ["method"] = "photometric" }, "red")),
             WorkbenchFixtures.Picture("red-with-line", red, WorkbenchFixtures.Edit(AddLineOperation.Id, new JsonObject { ["scale"] = 0.25, ["weight"] = 0.5 }, "ha")),
@@ -295,7 +306,8 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             WorkbenchFixtures.Picture("stars-scnr", stated,
                 WorkbenchFixtures.Edit(WhiteBalanceOperation.Id),
                 WorkbenchFixtures.Edit(ScnrOperation.Id, new JsonObject { ["mode"] = "maximum", ["amount"] = 0.5 })),
-            WorkbenchFixtures.Picture("red-stretched", red, WorkbenchFixtures.Edit(StretchOperation.Id, new JsonObject { ["background"] = 0.2 }))), ct);
+            WorkbenchFixtures.Picture("red-stretched", red, WorkbenchFixtures.Edit(StretchOperation.Id, new JsonObject { ["background"] = 0.2 })),
+            WorkbenchFixtures.Picture("blended", onTheStars, WorkbenchFixtures.Edit(BlendOperation.Id, new JsonObject { ["gain"] = 0.8 }, "comet"))), ct);
         var runner = new WorkbenchRunner(Catalog());
 
         var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
@@ -315,7 +327,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         compared.ShouldBe(
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
-            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
+            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id, BlendOperation.Id,
         ]);
     }
 

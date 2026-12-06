@@ -361,7 +361,12 @@ public static class BuiltInWorkflows
                 Name = name + "-comet", From = name + "-comet-stack", Result = facts.LightSlug,
                 Edits = [AutoCrop(), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
             },
-            new ProjectImage { Name = name, From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer)] },
+            // The stars back on the starless plate, then the starless comet onto the stars, where the two plates' origins on the comet
+            // stack's reference frame say it sits (#2568, the mockup's "Blend comet onto the stars").
+            // Two joins, each an image of its own, so the tree draws them as the mockup does: Add stars closes the stars branch, Blend
+            // closes the workflow after the comet branch.
+            new ProjectImage { Name = name + "-stars-back", From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer)] },
+            new ProjectImage { Name = name, From = name + "-stars-back", Edits = [Edit(BlendOperation.Id, null, name + "-comet")] },
         ];
     }
 }
@@ -900,6 +905,10 @@ public static class WorkbenchWorkflows
 
         string Title(string id) => catalog is not null && catalog.TryGet(id, out var op) ? op.Description.Title : id;
 
+        // A continuation that joins a sibling branch waits until the split those branches hang from has drawn all of them, so a join is
+        // drawn after everything it takes, as the mockup draws Blend after the comet's branch (#2568): the split's image, the image and its depth.
+        var heldJoins = new List<(string Split, ProjectImage Image, int Depth)>();
+
         // The branch an image hangs from (its parent image) and the depth it is drawn at.
         int Walk(ProjectImage image, int depth, string? branchParent)
         {
@@ -940,6 +949,16 @@ public static class WorkbenchWorkflows
                     Walk(branch, rowDepth + (named ? 2 : 1), split ? image.Name : branchParent);
                 }
 
+                // Every branch of this split is drawn: a join held for it comes now, after all of them.
+                if (split && heldJoins.FindAll(held => held.Split == image.Name) is { Count: > 0 } ready)
+                {
+                    heldJoins.RemoveAll(held => held.Split == image.Name);
+                    foreach (var (_, join, joinDepth) in ready)
+                    {
+                        Walk(join, joinDepth, null);
+                    }
+                }
+
                 if (split)
                 {
                     stepDepth = rowDepth + 1;
@@ -951,7 +970,13 @@ public static class WorkbenchWorkflows
                 // A continuation of a branch that takes a sibling branch comes back out; otherwise it stays where its parent is.
                 var comesOut = next.Edits.Any(edit => edit.Inputs.Any(input => byName.TryGetValue(input, out var sibling) && sibling.From is not null && branchParent is not null
                     && BranchParentOf(sibling, byName) == branchParent));
-                Walk(next, comesOut ? Math.Max(0, depth - 1) : depth, comesOut ? null : branchParent);
+                if (comesOut && branchParent is { } owner)
+                {
+                    heldJoins.Add((owner, next, Math.Max(0, depth - 1)));
+                    continue;
+                }
+
+                Walk(next, depth, branchParent);
             }
 
             return depth;

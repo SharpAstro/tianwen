@@ -188,6 +188,7 @@ internal sealed partial class ImageSubCommand(
                 BuildFillDigsCommand(),
                 BuildScnrCommand(),
                 BuildStretchCommand(),
+                BuildBlendCommand(),
                 BuildWhiteBalanceCommand(),
                 BuildContinuumCommand(),
                 BuildAddLineCommand(),

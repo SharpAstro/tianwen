@@ -69,6 +69,7 @@ public static class WorkbenchServiceCollectionExtensions
         // The lights graded before the stack (#2649): the stack's own measure pass and judges, kept as a finding the stack then takes.
         services.AddSingleton<IOperation, CalibrateOperation>();
         services.AddSingleton<IOperation, StretchOperation>();
+        services.AddSingleton<IOperation, BlendOperation>();
         services.AddSingleton<IOperation, GradeOperation>();
         // A comet's night stacked on the comet: the frames' folder, and the comet's track as a file. The catalogue its
         // reference frame is solved against and the star remover of its star layer are the host's where it registered
