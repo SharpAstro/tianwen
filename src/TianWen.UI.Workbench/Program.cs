@@ -232,6 +232,7 @@ bus.Subscribe<OpenUrlSignal>(sig =>
 
 var frameDamage = new List<RectF32>();
 var lastWindowTitle = DesktopAppIdentity.WorkbenchName;
+var lastTaskbarProgress = WindowProgress.None;
 loop.OnBeforeFrame = () =>
 {
     host.BeforeFrame();
@@ -243,6 +244,30 @@ loop.OnBeforeFrame = () =>
     {
         lastWindowTitle = windowTitle;
         SetWindowTitle(sdlWindow.Handle, windowTitle);
+    }
+
+    // The run's progress on the taskbar button (the dock or launcher entry elsewhere), set only when what it shows changes: a run's
+    // progress and its end each ask for a frame, so this sees both. The value is held to half a percent, the finest step a button shows.
+    var progress = actions.TaskbarProgress();
+    var shown = progress with { Value = MathF.Round(progress.Value * 200f) / 200f };
+    if (shown != lastTaskbarProgress)
+    {
+        if (shown.Kind != lastTaskbarProgress.Kind)
+        {
+            SetWindowProgressState(sdlWindow.Handle, shown.Kind switch
+            {
+                WindowProgressKind.Normal => ProgressState.Normal,
+                WindowProgressKind.Indeterminate => ProgressState.Indeterminate,
+                _ => ProgressState.None,
+            });
+        }
+
+        if (shown.Kind is WindowProgressKind.Normal)
+        {
+            SetWindowProgressValue(sdlWindow.Handle, shown.Value);
+        }
+
+        lastTaskbarProgress = shown;
     }
     frameDamage.Clear();
     if (imageRenderer.TryTakeFrameDamage(frameDamage))

@@ -756,6 +756,24 @@ public sealed partial class WorkbenchActions
         };
     }
 
+    /// <summary>
+    /// What the window's taskbar button shows, from the same run the status strip reads (<see cref="LastRun"/>): the run's fraction while
+    /// its step reports one, a pulse while it does not, and nothing when no run goes. The host applies it to the window only when it
+    /// changes, so a person sees a long stack or grade move while the window is behind others.
+    /// </summary>
+    public WindowProgress TaskbarProgress()
+    {
+        var job = _jobs.State;
+        if (!job.Running)
+        {
+            return WindowProgress.None;
+        }
+
+        return job.Fraction is { } fraction
+            ? new WindowProgress(WindowProgressKind.Normal, (float)Math.Clamp(fraction, 0d, 1d))
+            : new WindowProgress(WindowProgressKind.Indeterminate, 0f);
+    }
+
     /// <summary>The last run and where it is, for the status strip: its words, the fraction where the operation reports one, and the outcome.</summary>
     public (string Words, double? Fraction, bool Failed) LastRun()
     {
