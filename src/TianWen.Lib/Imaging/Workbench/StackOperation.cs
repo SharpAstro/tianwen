@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
@@ -711,6 +712,9 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         private long _currentStart;
         private int _lastDone;
         private int _lastTotal;
+        // Each group's share of the run (StackingProgress.RunShareFrom), told on its first tick; the groups run one after another, but the
+        // ticks of one come from many threads.
+        private readonly ConcurrentDictionary<string, (double From, double Span)> _runShares = new(StringComparer.Ordinal);
 
         /// <summary>Closes the stage still open (the pipeline reports nothing after its last phase), so its end line is told.</summary>
         public void Complete()
@@ -803,6 +807,19 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             };
             var within = value.TotalItems > 0 ? Math.Clamp(value.CompletedItems / (double)value.TotalItems, 0, 1) : 0.0;
             var next = Math.Clamp(from + span * within, 0, 1);
+            // A group's phases fill the bar from where the masters end to the end, once per group; with more than one group each fills its
+            // own share of that span, weighed by its lights, so the first group's end is not the bar's (pilot's review of #2659).
+            if (value.RunShareSpan > 0)
+            {
+                _runShares[value.GroupSlug] = (value.RunShareFrom, value.RunShareSpan);
+            }
+
+            var groupsFrom = measureOnly ? 0.2 : 0.1;
+            if (value.Phase is not (StackingPhase.Scanning or StackingPhase.BuildingMasters) && _runShares.TryGetValue(value.GroupSlug, out var share) && next >= groupsFrom)
+            {
+                var inGroup = (next - groupsFrom) / (1 - groupsFrom);
+                next = Math.Clamp(groupsFrom + (1 - groupsFrom) * (share.From + share.Span * inGroup), 0, 1);
+            }
             // The fraction as an integer of millionths, so an interlocked maximum keeps it from going back.
             var scaled = (long)(next * 1_000_000);
             long seen;

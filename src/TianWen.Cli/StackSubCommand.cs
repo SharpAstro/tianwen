@@ -522,7 +522,16 @@ internal sealed class StackSubCommand(
 
                 if (Path.GetDirectoryName(Path.GetFullPath(gradesFile)) is { Length: > 0 } gradesFolder)
                 {
-                    Directory.CreateDirectory(gradesFolder);
+                    // A folder that cannot be made is said in words, as a write that fails is: never an unhandled exception.
+                    try
+                    {
+                        Directory.CreateDirectory(gradesFolder);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        consoleHost.WriteError($"[grade] the folder for {gradesFile} cannot be made: {ex.Message}");
+                        return 1;
+                    }
                 }
 
                 var graded = await new GradeOperation(pipelineLogger).RunAsync(grade, [OperationInput.FromFile(dataRoot)], gradesFile,

@@ -108,6 +108,13 @@ public sealed class GradeFinding
     /// <summary>The groups, in the order the stack makes them.</summary>
     public List<GradeFindingGroup> Groups { get; set; } = [];
 
+    /// <summary>The quality cut the grading drew its lines with, in spreads; 0 cut none. A stack after it that judges a group itself
+    /// (<see cref="GradeVerdicts"/>) cuts with this.</summary>
+    public float QualityRejectSigma { get; set; } = new GradeSettings().QualityRejectSigma;
+
+    /// <summary>Whether the grading left out the lights taken through cloud or in twilight; a stack after it that judges a group itself does the same.</summary>
+    public bool RejectCloud { get; set; } = new GradeSettings().RejectCloud;
+
     /// <summary>Every light, by its place inside the frames folder. Not written: the groups hold them, and the file holds each once.</summary>
     [JsonIgnore]
     public IEnumerable<MeasuredLight> Lights => Groups.SelectMany(static group => group.Lights);
@@ -126,9 +133,11 @@ public sealed class GradeFinding
     /// <summary>What the stack after it takes (<see cref="StackingOptions.Graded"/>): every light's gate reasons and why it was left out, by place, and each group's lines.</summary>
     public GradeVerdicts ToVerdicts()
         => new(
-            Lights.ToImmutableDictionary(static light => FrameReassignment.Normalise(light.Place), static light => new GradedLight(light.Gate, light.LeftOut), StringComparer.OrdinalIgnoreCase),
+            Lights.ToImmutableDictionary(static light => FrameReassignment.Normalise(light.Place), static light => new GradedLight(light.Group, light.Gate, light.LeftOut), StringComparer.OrdinalIgnoreCase),
             Groups.Where(static group => group.Limits is not null)
-                .ToImmutableDictionary(static group => group.Slug, static group => group.Limits ?? throw new InvalidOperationException(), StringComparer.Ordinal));
+                .ToImmutableDictionary(static group => group.Slug, static group => group.Limits ?? throw new InvalidOperationException(), StringComparer.Ordinal),
+            QualityRejectSigma,
+            RejectCloud);
 
     /// <summary>Writes the finding to <paramref name="path"/>, whole or not at all.</summary>
     public void Write(string path)
@@ -248,7 +257,7 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
             catalogDb: null,
             progress: reports,
             external: null);
-        var finding = new GradeFinding();
+        var finding = new GradeFinding { QualityRejectSigma = settings.QualityRejectSigma, RejectCloud = settings.RejectCloud };
         var started = System.Diagnostics.Stopwatch.StartNew();
         say?.Invoke($"grading the lights of {inputs[0].Name}");
         try

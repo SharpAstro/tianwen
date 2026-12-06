@@ -438,20 +438,28 @@ with the hand rejects and keeps), and then each group ends: nothing is registere
 - **What it hands on is the folder with the finding** (`OperationInput.GradesPath`, carried to the step worker in
   `StepRequest.InputGrades`). The stack and the comet stack after it take the finding as `StackingOptions.Graded`
   (`GradeFinding.ToVerdicts`: every light's gate reasons and why it was left out, by place, and each group's lines). For a group
-  whose every matched light the grade judged, the lights it left out go with the fate it gave (quality or cloud), its lines and
+  whose every matched light the grade judged, in a group of the same name, the lights it left out go with the fate it gave (quality or cloud), its lines and
   each light's reasons are recorded in the stack's manifest as the stack's own (so Inspect after the stack draws the quality cut
   and its marks), and the stack draws no gate and judges no cloud of its own, so the lights stacked are the ones the grade kept on
   the same numbers. A light kept by hand is stacked all the same. **A group with a light the grade never saw** (the Stack step's
-  settings take lights the Grade step's do not: maybe-cloud lights, integrations, another group filter) **is judged by the stack
-  itself**, with a warning naming how many: never stacked unjudged.
+  settings take lights the Grade step's do not: maybe-cloud lights, integrations, another group filter), **or with a light the
+  grade judged among another group** (the Stack step groups otherwise: a temperature tolerance, a pier side split, whose verdicts
+  are against another group's baselines), **is judged by the stack itself**, with a warning naming how many: never stacked
+  unjudged. It judges with the grade's own cut and cloud choice (`GradeFinding.QualityRejectSigma`, `RejectCloud`, carried in
+  `GradeVerdicts`), never the Stack step's: the Grade step is where they are set, and the Stack step's panel does not offer its
+  own where a Grade step comes before it (`AGroupGradedAsAnotherIsJudgedByTheStackWithTheGradesOwnCut`).
 - **Its settings are the stack's that say which lights there are and how they are measured and judged**, each with the stack's
   default and name: the group filters, temperature tolerance, pier side, maybe-cloud and integrations, the quality sigma, reject
   cloud, gain match, the centroid debayer, SNR and minimum stars, and the reassignments (`GradeSettings`, `AsStack`). The hand
   rejects and keeps stay the stack's and are no part of the grade's key: a reject never grades again.
 - **It reports progress** (`IFindingOperation.FindAsync` with `IProgress<double>`, the stack's `FractionReports` in its grading
-  mode: the masters to 0.2, then the measure pass to 1; `TheGradesFractionRisesThroughTheMeasurePass`). The verb's
+  mode: the masters to 0.2, then the measure pass to 1; `TheGradesFractionRisesThroughTheMeasurePass`). With more than one group
+  each fills its share of the bar, weighed by its lights (`StackingProgress.RunShareFrom`, told on a group's first tick), so the
+  bar goes on moving through every group after the first, in the grading and the stack alike
+  (`TheGradesBarGoesOnMovingThroughTheSecondGroup`). The verb's
   `--grade-only` needs `--output` naming the finding's file: its default output is the masters' folder inside the frames folder,
-  which is read, never written.
+  which is read, never written; a folder named as `--output`, or a parent folder that cannot be made, is refused in words
+  (`GradeOnlyNeedsAFileItCanWriteAndSaysWhyNot`).
 - **Its masters are built in a work folder beside the finding and taken away**; the stack after it builds them again. Calibrate as
   a step that keeps them (#2567) is what removes the second build.
 - Every built-in template and a new project put it before the stack; reassignments are written into it as into the stack.

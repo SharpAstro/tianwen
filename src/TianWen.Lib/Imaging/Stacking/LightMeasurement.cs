@@ -18,19 +18,25 @@ public enum GradedOutCause
 /// <param name="Words">Why, as the stack's own log line says it.</param>
 public sealed record GradedOut(GradedOutCause Cause, string Words);
 
-/// <summary>One light as a grading judged it (#2649): what the quality gate's lines say of it, and why it was left out, if it was.</summary>
+/// <summary>One light as a grading judged it (#2649): the group it was judged in, what the quality gate's lines say of it, and why it was
+/// left out, if it was.</summary>
+/// <param name="Group">The name of the group the grading judged it among: its verdict is against that group's lights.</param>
 /// <param name="Gate">The gate's reasons; <see cref="FrameRejectReason.Kept"/> where it passed or no gate ran.</param>
 /// <param name="LeftOut">Why the grading left it out; null where it kept it.</param>
-public sealed record GradedLight(FrameRejectReason Gate, GradedOut? LeftOut);
+public sealed record GradedLight(string Group, FrameRejectReason Gate, GradedOut? LeftOut);
 
 /// <summary>
 /// What a grading hands the stack after it (#2649): every light it judged, by its place inside the frames folder, and the lines its gate drew
 /// over each group, by the group's name. The stack records both in its manifest, so what it says of a light after it ran is what the
-/// grade said, and takes the grade only for a group whose every light is here.
+/// grade said, and takes the grade only for a group whose every light is here and was judged in a group of the same name. A group it
+/// cannot take is judged by the stack with the grading's own cut and cloud choice, never the stack's: the Grade step is where they are set.
 /// </summary>
 /// <param name="Lights">Every light the grading judged, by normalised place.</param>
 /// <param name="Limits">The gate's lines, by group name; a group with none (too few lights, or the gate off) is absent.</param>
-public sealed record GradeVerdicts(ImmutableDictionary<string, GradedLight> Lights, ImmutableDictionary<string, ManifestGateLimits> Limits);
+/// <param name="QualityRejectSigma">The grading's quality cut, in spreads; 0 cut none.</param>
+/// <param name="RejectCloud">Whether the grading left out the lights taken through cloud or in twilight.</param>
+public sealed record GradeVerdicts(ImmutableDictionary<string, GradedLight> Lights, ImmutableDictionary<string, ManifestGateLimits> Limits,
+    float QualityRejectSigma, bool RejectCloud);
 
 /// <summary>
 /// What one light measured in a grading run and what the judges made of it (#2649): the numbers the stack's own measure pass takes, on the

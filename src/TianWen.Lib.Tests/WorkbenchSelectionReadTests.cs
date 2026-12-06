@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Shouldly;
@@ -115,5 +116,32 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
         }
 
         e2e.Frame();
+    }
+
+    [Theory(Timeout = 300_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheStackAfterAGradeOffersNoQualityCutOrCloudChoiceOfItsOwn(bool gradeOn)
+    {
+        // Grade decides (#2649): the stack takes the grade's verdicts and never reads its own cut or cloud choice, so its panel does not offer them.
+        // A Grade step switched off passes nothing on: the stack judges for itself again and offers both.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("graded-").FullName;
+        var frames = Directory.CreateDirectory(Path.Combine(_folders.Create("night-").FullName, "LIGHT")).Parent.ShouldNotBeNull().FullName;
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("night", frames,
+            WorkbenchFixtures.Edit(GradeOperation.Id) with { Enabled = gradeOn }, WorkbenchFixtures.Edit(StackOperation.Id))), ct);
+        var catalog = new OperationCatalog([new GradeOperation(), new StackOperation()]);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+        await e2e.OpenProjectAsync(folder, ct);
+
+        e2e.State.SelectedStep = 1;
+        var names = e2e.Actions.SettingControls().Select(static control => control.Field.Name).ToArray();
+
+        names.ShouldNotBeEmpty("the stack's other settings are offered");
+        names.Contains("qualityRejectSigma").ShouldBe(!gradeOn);
+        names.Contains("rejectCloud").ShouldBe(!gradeOn);
+
+        e2e.State.SelectedStep = 0;
+        e2e.Actions.SettingControls().Select(static control => control.Field.Name).ShouldContain("qualityRejectSigma", "the grade offers the cut it decides");
     }
 }

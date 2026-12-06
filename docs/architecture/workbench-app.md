@@ -459,8 +459,13 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
 state none), the grade, the gate's reasons, the person's hand state and what becomes of the light, with the group's `FrameGateLimits`.
 
 - **Before a stack** the numbers are the Grade step's finding (#2649: `GradeFinding.GradesByPlace`, verdicts from
-  `GradeFinding.Verdicts`), handed to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). The lines are drawn by `FrameQualityFilter.Filter`, the
-  stack's own routine, over the graded lights not left out by hand. A light not graded reads unmeasured, never good; a light the grading
+  `GradeFinding.Verdicts`), handed to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). **The Grade step decides**: the lines and
+  each light's gate reasons and verdict are the finding's own (`GradeFinding.ToVerdicts`, passed to `LightInspection.Before` as
+  `graded`), so a Reject or Restore moves no line until Grade runs again, and the stack after it leaves out the lights Inspect named
+  (`InspectBeforeTheStackShowsTheGradesVerdictsAndLinesAndARejectByHandMovesNoLine`). The Stack step's panel does not offer its own
+  quality cut or cloud choice where a Grade step that is on comes before it in the same image (`WorkbenchActions.GradeDecidesFor`):
+  the cut is set on Grade. Only where no Grade step went before are the lines drawn here by `FrameQualityFilter.Filter`, the stack's
+  own routine, over the graded lights not left out by hand, with the Stack step's cut. A light not graded reads unmeasured, never good; a light the grading
   found no stars on is left out by registration, where no keep reaches. A light of a group the stack does not stack (under
   `StackCalibration.MinSubGroupFrames`, 4) reads "left out: a group needs 4 or more lights" (`InspectedOutcome.GroupTooSmall`), graded or
   not, sets no line and is not offered Restore: `InspectAsync` asks the stack's own plan (`StackCalibration.PlanLightGroups` over the

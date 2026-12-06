@@ -251,7 +251,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
     /// the sky at <paramref name="skyBackground"/> counts or what <paramref name="skyOf"/> gives a frame.
     /// </summary>
     internal static string WriteFrames(string dir, FrameType frameType, double skyBackground, int count = FrameCount,
-        SensorType sensor = SensorType.Monochrome, Func<int, double>? skyOf = null, Func<int, double>? defocusOf = null)
+        SensorType sensor = SensorType.Monochrome, Func<int, double>? skyOf = null, Func<int, double>? defocusOf = null, string target = "SynthTarget")
     {
         var light = frameType == FrameType.Light;
         var paths = new List<string>();
@@ -278,7 +278,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
                 BinY = 1,
                 CCDTemperature = -5f,
                 SensorType = sensor,
-                ObjectName = light ? "SynthTarget" : "",
+                ObjectName = light ? target : "",
                 Gain = 100,
                 Offset = 25,
                 Latitude = Latitude,

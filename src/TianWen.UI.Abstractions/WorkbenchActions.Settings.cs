@@ -66,8 +66,14 @@ public sealed partial class WorkbenchActions
         }
 
         var controls = ImmutableArray.CreateBuilder<WorkbenchSettingControl>();
+        var gradeDecides = GradeDecidesFor(image, index);
         foreach (var field in OperationSettingsForm.Describe(operation))
         {
+            if (gradeDecides && GradeDecidedSettings.Contains(field.Name))
+            {
+                continue;
+            }
+
             var shown = values.TryGetPropertyValue(field.Name, out var node) && node is not null
                 ? node is JsonValue json && json.TryGetValue<string>(out var text) ? text : node.ToJsonString()
                 : string.Empty;
@@ -75,6 +81,30 @@ public sealed partial class WorkbenchActions
         }
 
         return controls.ToImmutable();
+    }
+
+    /// <summary>The stack's settings a Grade step before it decides instead: the stack takes the grade's verdicts and its own
+    /// quality cut and cloud choice are not read, so the panel does not offer them.</summary>
+    internal static readonly ImmutableHashSet<string> GradeDecidedSettings = ImmutableHashSet.Create(StringComparer.Ordinal, "qualityRejectSigma", "rejectCloud");
+
+    /// <summary>Whether the step at <paramref name="index"/> is a stack with a Grade step before it in the same image, whose verdicts it takes; a Grade step
+    /// switched off passes nothing on, so the stack judges for itself again.</summary>
+    internal static bool GradeDecidesFor(ImageReport image, int index)
+    {
+        if (!string.Equals(image.Steps[index].Operation, StackOperation.Id, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (var earlier = 0; earlier < index; earlier++)
+        {
+            if (image.Steps[earlier] is { State: not StepState.Off } step && string.Equals(step.Operation, GradeOperation.Id, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

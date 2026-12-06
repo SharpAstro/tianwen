@@ -552,11 +552,16 @@ public sealed partial class StackingPipeline(
             }
         }
 
+        // Each group's share of the run, weighed by its lights, so a bar over the whole run goes on moving through every group after the first.
+        var plannedLights = plan.SubGroups.Sum(static group => group.Frames.Count);
+        var lightsBefore = 0;
         foreach (var (key, slug, frames) in plan.SubGroups)
         {
             ct.ThrowIfCancellationRequested();
+            var runShare = plannedLights > 0 ? (lightsBefore / (double)plannedLights, frames.Count / (double)plannedLights) : (0.0, 1.0);
+            lightsBefore += frames.Count;
             var result = await ProcessLightGroupAsync(
-                key, slug, frames, darkMasters, flatMasters, biasMasters, outputDir, hostTracker, ct);
+                key, slug, frames, darkMasters, flatMasters, biasMasters, outputDir, hostTracker, runShare, ct);
             yield return result;
         }
 
@@ -612,6 +617,7 @@ public sealed partial class StackingPipeline(
         List<(MasterGroupKey Key, Image Master)> biasMasters,
         string outputDir,
         HostSnapshotTracker hostTracker,
+        (double From, double Span) runShare,
         CancellationToken ct)
     {
         // The stated memory budget (never part of a step's key: the pixels are the same) is in scope for this group's
@@ -804,7 +810,8 @@ public sealed partial class StackingPipeline(
         // The viewer's grade of each light, taken here because this is the one place a light is calibrated and its stars found
         // BEFORE normalization (CloudRejection; null when the option is off, so nothing extra is read).
         // A grading run takes every grade whatever the cloud option says: its answer shows each light's sky (#2649).
-        var cloudGrades = options.RejectCloud || options.MeasureOnly ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
+        // A grading went before (#2649): where this group is judged here after all, it is judged with the grading's cut and cloud choice.
+        var cloudGrades = (options.Graded?.RejectCloud ?? options.RejectCloud) || options.MeasureOnly ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
         // Each colour frame's red and blue offsets from green, read off the stars this pass already found (#1993), keyed by the
         // light's own path: the register pass, the quality and cloud filters and the starless swap all rebuild the matched
         // list, and a path survives all of them where an index would not. Null when the option is off.
@@ -831,7 +838,7 @@ public sealed partial class StackingPipeline(
         var colourFromManifest = 0;
         // The measure pass is the long one (load, calibrate, find the stars, one light after another) and used to say nothing until
         // it ended, which left a status at the share of the phase before it for minutes.
-        progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count));
+        progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count) { RunShareFrom = runShare.From, RunShareSpan = runShare.Span });
         foreach (var lf in lightList)
         {
             ct.ThrowIfCancellationRequested();
@@ -1415,15 +1422,35 @@ public sealed partial class StackingPipeline(
         // A grading went before (#2649): for a group whose every light it judged, what it left out goes here with the fate it gave, its gate's
         // reasons and lines are recorded as this stack's own (so Inspect after the stack says what the grade said), and the gate and the cloud
         // judge below stand down, so the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all
-        // the same. A group with a light the grading never saw is judged here as if no grading went before, and says so: never stacked unjudged.
+        // the same. A group with a light the grading never saw, or judged among another group (the stack's settings group the lights otherwise:
+        // a temperature tolerance, a pier side split), is judged here as if no grading went before, with the grading's own cut and cloud
+        // choice, and says so: never stacked unjudged, nor on another group's baselines.
         var takeGrade = false;
         if (options.Graded is { } graded)
         {
-            var unseen = matched.Count(m => !graded.Lights.ContainsKey(FrameReassignment.Normalise(PlaceOfLight(m.Light))));
+            var unseen = 0;
+            var otherGroup = 0;
+            foreach (var m in matched)
+            {
+                if (!graded.Lights.TryGetValue(FrameReassignment.Normalise(PlaceOfLight(m.Light)), out var seen))
+                {
+                    unseen++;
+                }
+                else if (!string.Equals(seen.Group, slug, StringComparison.Ordinal))
+                {
+                    otherGroup++;
+                }
+            }
+
             if (unseen > 0)
             {
                 logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): the stack judges this group itself",
                     unseen, matched.Count);
+            }
+            else if (otherGroup > 0)
+            {
+                logger.LogWarning("  [grade] {Other} of {Total} matched lights were graded in another group (the stack's settings group the lights otherwise): the stack judges this group itself",
+                    otherGroup, matched.Count);
             }
             else
             {
@@ -1467,7 +1494,7 @@ public sealed partial class StackingPipeline(
             matched = remaining;
         }
 
-        if (!takeGrade && options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
+        if (!takeGrade && (options.Graded is { } gradedBefore ? gradedBefore.QualityRejectSigma : options.QualityRejectSigma) is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;

@@ -210,6 +210,180 @@ public sealed class WorkbenchGradeTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 300_000)]
+    public async Task InspectBeforeTheStackShowsTheGradesVerdictsAndLinesAndARejectByHandMovesNoLine()
+    {
+        // Grade decides: before the stack runs, Inspect shows the lines and the verdicts of the Grade step before it, not a gate of the stack's own.
+        // The stack's own cut here would leave nothing out (sigma 0), so a light left out by the gate can only be the grade's verdict.
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Night(soft: true);
+        var project = _folders.Create("inspect-graded-").FullName;
+        async Task WriteAsync(JsonArray reject) => await WorkbenchProjectFile.WriteAsync(project, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("night", frames, WorkbenchFixtures.Edit(GradeOperation.Id),
+                WorkbenchFixtures.Edit(StackOperation.Id, new JsonObject { ["qualityRejectSigma"] = 0, ["reject"] = reject }))), ct);
+        await WriteAsync([]);
+        var log = new PipelineLog(output);
+        var runner = new WorkbenchRunner(new OperationCatalog([new GradeOperation(log), new StackOperation(log)]));
+        var run = await runner.RunAsync(project, new WorkbenchRunOptions { Image = "night", Through = 0, Say = output.WriteLine }, ct);
+        run.Succeeded.ShouldBeTrue(Said(run));
+        var finding = GradeFinding.Read(run.Images.Single().Steps[0].Output.ShouldNotBeNull()).ShouldNotBeNull().ToVerdicts();
+
+        var first = await LightInspector.InspectAsync(project, runner, null, grade: false, cancellationToken: ct);
+
+        first.Refusal.ShouldBeNull();
+        var group = first.Groups.Single();
+        group.Basis.ShouldBe(InspectionBasis.BeforeStacking, "the stack has not run");
+        group.Limits.ShouldBe(finding.Limits[group.Slug].ToLimits(), "the lines are the grade's");
+        var soft = group.Rows.Single(static row => row.Place == Soft);
+        soft.Outcome.ShouldBe(InspectedOutcome.LeftOutByGate, "the grade left the soft light out, though the stack's own cut would not");
+        soft.GateReasons.ShouldBe(finding.Lights[FrameReassignment.Normalise(Soft)].Gate);
+        group.Rows.Where(static row => row.Place != Soft).ShouldAllBe(static row => row.Outcome == InspectedOutcome.Stacked, "and kept every other");
+
+        // A reject by hand leaves one light out; the lines were drawn by the grade over the whole group and do not move.
+        var other = group.Rows.First(static row => row.Place != Soft).Place;
+        await WriteAsync([other]);
+        var second = (await LightInspector.InspectAsync(project, runner, null, grade: false, cancellationToken: ct)).Groups.Single();
+
+        second.Limits.ShouldBe(group.Limits, "a hand edit does not draw the grade's lines again");
+        second.Rows.Single(row => row.Place == other).Outcome.ShouldBe(InspectedOutcome.LeftOutByHand);
+        second.Rows.Single(static row => row.Place == Soft).Outcome.ShouldBe(InspectedOutcome.LeftOutByGate);
+
+        // The stack after it leaves out the lights Inspect said it would, no more and no fewer.
+        var stacked = await runner.RunAsync(project, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
+        stacked.Succeeded.ShouldBeTrue(Said(stacked));
+        var manifest = await ManifestAsync(runner, project, ct);
+        var leftOutByStack = manifest.Frames.Where(static frame => frame.Fate != FrameFate.Matched)
+            .Select(static frame => "LIGHT/" + Path.GetFileName(frame.Path)).Order(StringComparer.Ordinal).ToArray();
+        leftOutByStack.ShouldBe(second.Rows.Where(static row => row.IsLeftOut).Select(static row => row.Place).Order(StringComparer.Ordinal).ToArray(),
+            "Inspect before the stack and the stack after it name the same lights");
+    }
+
+    // Grades the night, lets the test change the finding as a grading could have found it, and stacks over that finding: the stack's routine
+    // with the folder handed on as the Grade step hands it. The manifest of the one master, and the pipeline's lines.
+    private async Task<StackManifest> StackOverTheGradeAsync(string frames, Func<GradeFinding, GradeFinding> change, ConcurrentQueue<string> lines, CancellationToken ct)
+    {
+        var log = new PipelineLog(output, lines);
+        var findingPath = Path.Combine(_folders.Create("finding-").FullName, "grades.json");
+        var graded = await new GradeOperation(log).FindAsync(new GradeSettings(), [OperationInput.FromFile(frames)], findingPath, output.WriteLine, ct);
+        graded.Succeeded.ShouldBeTrue(graded.Message);
+        change(GradeFinding.Read(findingPath).ShouldNotBeNull()).Write(findingPath);
+        lines.Clear();
+
+        var stacked = await new StackOperation(log).RunIntoAsync(new StackSettings(), [OperationInput.FromFile(frames).WithGrades(findingPath)],
+            _folders.Create("stacked-").FullName, output.WriteLine, progress: null, ct);
+
+        stacked.Outcome.Succeeded.ShouldBeTrue(stacked.Outcome.Message);
+        return (await StackManifest.TryReadAsync(StackManifest.PathFor(stacked.Results.Single().File), ct)).ShouldNotBeNull();
+    }
+
+    private static GradeFinding EachLight(GradeFinding finding, Func<MeasuredLight, MeasuredLight> change)
+    {
+        foreach (var group in finding.Groups)
+        {
+            group.Lights = [.. group.Lights.Select(change)];
+        }
+
+        return finding;
+    }
+
+    [Fact(Timeout = 300_000)]
+    public async Task ALightTheGradeLeftOutForCloudIsSkippedForCloudInTheStack()
+    {
+        // The cloud judge needs a night's references to call a light cloud, so the finding says it of one light as a grading under cloud would.
+        var ct = TestContext.Current.CancellationToken;
+        const string Cloudy = "LIGHT/frame_04.fits";
+        var lines = new ConcurrentQueue<string>();
+
+        var manifest = await StackOverTheGradeAsync(Night(), finding => EachLight(finding,
+            static light => light.Place == Cloudy ? light with { CloudWords = "sky 2.5 times the clear night's" } : light), lines, ct);
+
+        Of(manifest, Cloudy).Fate.ShouldBe(FrameFate.SkippedCloud, "the fate the grade gave");
+        manifest.Frames.Count(static frame => frame.Fate == FrameFate.Matched).ShouldBe(9, "and every other light stacked");
+    }
+
+    [Fact(Timeout = 300_000)]
+    public async Task AGroupGradedAsAnotherIsJudgedByTheStackWithTheGradesOwnCut()
+    {
+        // The Stack step can group the lights otherwise than the Grade step did (a temperature tolerance, a pier side split): a verdict made
+        // against another group's baselines is not taken. The stack judges the group itself, and with the grade's cut, which is where the cut
+        // is set: here 0, so the soft light the stack's own default cut would leave out is stacked.
+        var ct = TestContext.Current.CancellationToken;
+        var lines = new ConcurrentQueue<string>();
+
+        var manifest = await StackOverTheGradeAsync(Night(soft: true), finding =>
+        {
+            finding.QualityRejectSigma = 0f;
+            return EachLight(finding, static light => light with { Group = "another-group" });
+        }, lines, ct);
+
+        lines.ShouldContain(line => line.Contains("10 of 10 matched lights were graded in another group"), "the stack says why it judges the group");
+        lines.ShouldNotContain(line => line.Contains("[quality] sigma="), "with the grade's cut of 0 it draws no gate");
+        Of(manifest, Soft).Fate.ShouldBe(FrameFate.Matched);
+    }
+
+    [Fact(Timeout = 300_000)]
+    public async Task TheGradesBarGoesOnMovingThroughTheSecondGroup()
+    {
+        // Each group's measure pass filled the whole bar, so the first group's end was the bar's and a second group moved nothing (pilot's
+        // review of #2659). Two groups of ten: the bar is past half way only once the second group is measuring, and still moves after.
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Path.Combine(_folders.Create("two-").FullName, "2026-12-21");
+        foreach (var target in new[] { "TargetA", "TargetB" })
+        {
+            var lights = Path.Combine(frames, "LIGHT", target);
+            Directory.CreateDirectory(lights);
+            StackingCloudEmptiedGroupTest.WriteFrames(lights, FrameType.Light, skyBackground: 100.0, target: target);
+        }
+
+        var fractions = new Fractions();
+        var finding = Path.Combine(_folders.Create("fraction-").FullName, "grades.json");
+
+        var outcome = await new GradeOperation(new PipelineLog(output)).FindAsync(new GradeSettings(), [OperationInput.FromFile(frames)], finding, output.WriteLine, fractions, ct);
+
+        outcome.Succeeded.ShouldBeTrue(outcome.Message);
+        GradeFinding.Read(finding).ShouldNotBeNull().Groups.Count.ShouldBe(2);
+        var values = fractions.Values.ToArray();
+        var said = string.Join(", ", values.Select(static v => v.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
+        values.ShouldBe(values.Order().ToArray(), "the bar never goes back");
+        values.Count(static v => v > 0.62 && v < 0.99).ShouldBeGreaterThanOrEqualTo(5, $"the second group's measure pass moves the bar light by light: {said}");
+        values.Count(static v => v > 0.2 && v < 0.58).ShouldBeGreaterThanOrEqualTo(5, $"and the first group's fills only its share: {said}");
+    }
+
+    // The verb, as the step's line runs it: its exit code and every line it said.
+    private async Task<(int Exit, string Said)> GradeVerbAsync(string[] arguments, CancellationToken ct)
+    {
+        var said = new ConcurrentQueue<string>();
+        var host = Substitute.For<IConsoleHost>();
+        host.When(h => h.WriteScrollable(Arg.Any<string>(), Arg.Any<bool>())).Do(call => said.Enqueue(call.Arg<string>()));
+        host.When(h => h.WriteError(Arg.Any<string>())).Do(call => said.Enqueue("error: " + call.Arg<string>()));
+        var verb = new StackSubCommand(host, new PipelineLog(output), Substitute.For<ICelestialObjectDB>(), new SharpenPipeline(),
+            new FakeExternal(output, root: _folders.Create("memory-"))).Build();
+        var exit = await verb.Parse(arguments).InvokeAsync(cancellationToken: ct);
+        return (exit, string.Join(Environment.NewLine, said));
+    }
+
+    [Fact(Timeout = 300_000)]
+    public async Task GradeOnlyNeedsAFileItCanWriteAndSaysWhyNot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Night();
+        var elsewhere = _folders.Create("out-").FullName;
+        var aFile = Path.Combine(elsewhere, "not-a-folder");
+        File.WriteAllText(aFile, "");
+
+        var none = await GradeVerbAsync([frames, "--grade-only"], ct);
+        var folder = await GradeVerbAsync([frames, "--grade-only", "--output", elsewhere], ct);
+        var under = await GradeVerbAsync([frames, "--grade-only", "--output", Path.Combine(aFile, "grades.json")], ct);
+
+        none.Exit.ShouldBe(1);
+        none.Said.ShouldContain("name it with --output");
+        folder.Exit.ShouldBe(1);
+        folder.Said.ShouldContain("names a folder");
+        under.Exit.ShouldBe(1, "a folder that cannot be made is a refusal in words, never an unhandled exception");
+        under.Said.ShouldContain("cannot be made");
+        Directory.GetFileSystemEntries(frames).Select(Path.GetFileName).ShouldBe(["LIGHT"], "the frames folder gained nothing");
+    }
+
+    [Fact(Timeout = 300_000)]
     public async Task TheGradesFractionRisesThroughTheMeasurePass()
     {
         // A report the pipeline gave before measuring held the bar at 99 percent for the whole pass (pilot's review of #2659).
