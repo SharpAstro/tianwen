@@ -245,7 +245,8 @@ public class MeteorShowerCalendarMarkTests
         counts[most].ShouldBeGreaterThan(counts[fewest], "the August grid has nights whose details differ in length");
 
         const int windowWidth = 1000;
-        // Short enough that the rows give way, tall enough that they sit above the 34 floor: there the strip's measured
+        // Short enough that the rows give way, tall enough that they sit above 34 units (the scan's lower bound, well above the
+        // measured floor of about 29): there the strip's measured
         // height moves the rows, which a window at the floor would hide.
         var windowHeight = SqueezedWindowHeight(state);
         var renderer = new RgbaImageRenderer((uint)windowWidth, (uint)windowHeight);
@@ -259,7 +260,7 @@ public class MeteorShowerCalendarMarkTests
         var probe = counts.Keys.First(n => n != most && n != fewest);
         var resting = CellRect(popover, probe);
         resting.Height.ShouldBeLessThan(44f, "the rows are squeezed in this window");
-        resting.Height.ShouldBeGreaterThan(34f, "and above the floor, where the strip's height decides them");
+        resting.Height.ShouldBeGreaterThan(34f, "and above the scan's lower bound, so above the floor, where the strip's height decides them");
 
         foreach (var night in new[] { most, fewest, most })
         {
@@ -328,8 +329,9 @@ public class MeteorShowerCalendarMarkTests
         GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         var month = new DateOnly(2026, 8, 1);
         var state = new PlannerState { SiteLatitude = Latitude, SiteLongitude = Longitude, SiteTimeZone = Cest };
-        // Vega: high all night from 50 degrees north in August, so every night of the grid has a pinned pointing.
-        state.Proposals = [new ProposedObservation(new Target(18.6, 38.8, "Vega", null))];
+        // A target that rises in the night from 50 degrees north in August: every night has a pinned pointing, and its strip
+        // shows both the usable slice (accent) and the faint track of the rest of the dark window.
+        state.Proposals = [new ProposedObservation(new Target(3.0, 20.0, "Late riser", null))];
         state.Calendar.Publish(NightCalendarData.Empty with { Generation = 1 });
         state.Calendar.Month = month;
         NightCalendarActions.EnsureMonth(state, Site(), month);
@@ -346,7 +348,7 @@ public class MeteorShowerCalendarMarkTests
         // A night in the middle of the month, not the planned (ringed) one: its cell is the plain cell at the floor.
         var night = new DateOnly(2026, 8, 20);
         var cell = CellRect(popover, night);
-        var (floor, showsWords) = popover.CellFit;
+        var (floor, showsWords, _) = popover.CellFit;
         cell.Height.ShouldBe(floor * dpi, 0.5f, "the window is short enough that the rows sit at the floor");
         showsWords.ShouldBeFalse("a cell at the floor draws no verdict word: its tint and its tooltip say it");
         NightCalendarPopover<RgbaImage>.CellTooltip(night, state.Calendar.Data, withVerdict: true).ShouldNotBeNull()
@@ -360,6 +362,45 @@ public class MeteorShowerCalendarMarkTests
         var below = new RectF32(cell.X, cell.Y + cell.Height, cell.Width, 2f * dpi);
         (InkCount(pixels, windowWidth, below, track) + InkCount(pixels, windowWidth, below, accent))
             .ShouldBe(0, "and none of it falls in the gap under the cell");
+
+        // The planned night is ringed in the accent: its strip ends above the ring, whose bottom edge stays whole.
+        var planned = CellRect(popover, new DateOnly(2026, 8, 12));
+        var ringPx = (int)MathF.Floor(2f * dpi);
+        var ringEdge = new RectF32(planned.X + ringPx, planned.Y + planned.Height - ringPx, planned.Width - (2 * ringPx), ringPx - 1);
+        var edgePixels = (int)ringEdge.Width * (int)ringEdge.Height;
+        InkCount(pixels, windowWidth, ringEdge, accent).ShouldBeGreaterThanOrEqualTo(edgePixels, "the ring's bottom edge is whole: no strip is painted over it");
+        InkCount(pixels, windowWidth, ringEdge, track).ShouldBe(0, "and none of the strip's faint track is on it");
+        var inside = new RectF32(planned.X + ringPx, planned.Y + planned.Height - ringPx - (6f * dpi), planned.Width - (2 * ringPx), 6f * dpi);
+        InkCount(pixels, windowWidth, inside, track).ShouldBeGreaterThan(0, "the planned night's strip is painted inside its ring");
+    }
+
+    /// <summary>
+    /// The calendar fitted to a short window is the same frame after frame: nothing is carried from one frame's fitting into the
+    /// next, so the rows and the detail strip hold still under the pointer (#2665).
+    /// </summary>
+    [Fact]
+    public void ACalendarFittedToAShortWindowIsTheSameFrameAfterFrame()
+    {
+        GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        var state = MonthOf(new DateOnly(2026, 8, 1));
+        const int width = 520, height = 460;
+        const float dpi = 1.5f;
+        var renderer = new RgbaImageRenderer(width, height);
+        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont() };
+        state.Calendar.Popover.Open();
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
+        void Paint() => popover.Render(state, new RectF32(width / 2f - 100f, 0f, 200f, 28f * dpi), new RectF32(0f, 0f, width, height), clock);
+        var night = new DateOnly(2026, 8, 20);
+
+        Paint();
+        var (firstCell, firstFit) = (CellRect(popover, night), popover.CellFit);
+        firstFit.DetailLineCap.ShouldBeLessThan(int.MaxValue, "the window is short enough that the detail strip gives way");
+        for (var frame = 0; frame < 3; frame++)
+        {
+            Paint();
+            CellRect(popover, night).ShouldBe(firstCell, $"frame {frame + 2} lays the rows out as the first did");
+            popover.CellFit.ShouldBe(firstFit, $"frame {frame + 2} fits as the first did");
+        }
     }
 
     /// <summary>The lowest window height at which the August grid's rows are squeezed but still above the floor.</summary>

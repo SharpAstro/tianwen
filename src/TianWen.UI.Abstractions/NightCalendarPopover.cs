@@ -132,7 +132,10 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         var dpi = DpiScale;
         var roomW = (window.Width / dpi) - (2f * WindowMargin) - 16f - (6f * Gap);
         _cellW = Math.Clamp(roomW / 7f, MinCellW, CellW);
+        // Every frame starts from the open values: a cap or a row height left by the frame before would size this one.
         _cellH = CellH;
+        _detailLineCap = int.MaxValue;
+        _showWord = true;
         var detailNight = hovered ?? calendar.Cursor ?? planned;
         // Everything but the six rows, as the engine measures the content at this width: the rows give way to what is left.
         // The strip is measured at the most lines any night of the grid gives, never at the hovered night's, so the rows
@@ -149,7 +152,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         _detailLineCap = int.MaxValue;
         if (roomH / 6f < _floorCellH)
         {
-            // The rows are at their floor, which holds a cell's day number, word and pin strip, and the window still cannot
+            // The rows are at their floor, which holds a cell's day number and pin strip, and the window still cannot
             // seat the strip: the strip gives way instead, every night's to the same number of lines, so the calendar stays
             // inside the window and nothing moves under the pointer.
             var room = (window.Y + window.Height - (anchor.Y + anchor.Height)) - (WindowMargin * dpi);
@@ -442,11 +445,14 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         var content = word
             ? Layout.Builder.VStack(day, Layout.Builder.Text("Moonlit", SmallFontSize, palette.BodyText), strip)
             : Layout.Builder.VStack(day, strip);
-        return MeasureLayout(content.Pad(4f, 2f).Pad(2f), new Layout.Size<float>(float.MaxValue, float.MaxValue)).Height;
+        // The ring is a wrapper of its own around the padded content, as BuildCell draws it: a second Pad on one node would
+        // replace the first, not nest around it.
+        var ringed = Layout.Builder.VStack(content.Pad(4f, 2f)).Pad(2f);
+        return MeasureLayout(ringed, new Layout.Size<float>(float.MaxValue, float.MaxValue)).Height;
     }
 
-    /// <summary>This frame's floor for a cell, in design units, and whether the cells draw their verdict word.</summary>
-    internal (float FloorCellH, bool ShowsWords) CellFit => (_floorCellH, _showWord);
+    /// <summary>This frame's floor for a cell (design units), whether the cells draw their verdict word, and how many lines the detail strip may show.</summary>
+    internal (float FloorCellH, bool ShowsWords, int DetailLineCap) CellFit => (_floorCellH, _showWord, _detailLineCap);
 
     /// <summary>A night's showers with those at their peak first, the major ones ahead, the table's order kept otherwise.</summary>
     private static ImmutableArray<MeteorShowerNight> PeaksFirst(ImmutableArray<MeteorShowerNight> showers)
