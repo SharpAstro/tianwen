@@ -227,7 +227,7 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// A toolbar dropdown applies the DPI scale ONCE: twice the scale gives twice the row height, and
-        /// the rows are exactly as wide as the menu the button opened.
+        /// the rows are at least as wide as the anchor the button opened the menu on, and grow with the scale once.
         /// </summary>
         /// <remarks>
         /// <para>

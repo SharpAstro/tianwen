@@ -278,19 +278,21 @@ public class MeteorShowerCalendarMarkTests
         var aug = new DateOnly(2026, 8, 1);
         var oct = new DateOnly(2026, 10, 1);
         var probe = NightCalendarActions.MonthGrid(oct, NightCalendarActions.FirstDayOfWeek).First();
-        var data = MonthOf(aug).Calendar.Data;
+        // DetailLines needs the state only for the site time zone and the data: build August's once.
+        var augState = MonthOf(aug);
+        var data = augState.Calendar.Data;
         var counts = NightCalendarActions.MonthGrid(aug, NightCalendarActions.FirstDayOfWeek)
-            .ToDictionary(n => n, n => NightCalendarPopover<RgbaImage>.DetailLines(MonthOf(aug), n, data).Count);
+            .ToDictionary(n => n, n => NightCalendarPopover<RgbaImage>.DetailLines(augState, n, data).Count);
         var most = counts.MaxBy(kv => kv.Value).Key;
 
         // October has no data, so every night on its grid has fewer lines than the cursor's August night.
         NightCalendarActions.MonthGrid(oct, NightCalendarActions.FirstDayOfWeek)
-            .Max(n => NightCalendarPopover<RgbaImage>.DetailLines(MonthOf(aug), n, data).Count)
+            .Max(n => NightCalendarPopover<RgbaImage>.DetailLines(augState, n, data).Count)
             .ShouldBeLessThan(counts[most]);
 
         PlannerState Paged(DateOnly month)
         {
-            var state = MonthOf(aug);
+            var state = augState;
             state.Calendar.Month = month;
             state.Calendar.Cursor = most;
             return state;
@@ -311,6 +313,29 @@ public class MeteorShowerCalendarMarkTests
         windowHeight.ShouldBeGreaterThan(0, "some window squeezes the rows without flooring them");
         ProbeHeight(oct, windowHeight).ShouldBe(ProbeHeight(aug, windowHeight), 0.5f,
             "paged to October, the strip still shows the cursor's August night, so the rows are sized for it");
+    }
+
+    /// <summary>
+    /// The squeezed calendar, at the floor and above it, saved as PNGs to look at (the folder
+    /// <c>TIANWEN_WIREFRAME_PICTURES</c> names; nothing without it): the verdict word and the pin strip must still be seen.
+    /// </summary>
+    [Theory]
+    [InlineData(520, 1.5f, 520)]
+    [InlineData(520, 1.5f, 700)]
+    [InlineData(1000, 1f, 400)]
+    public void TheSqueezedCalendarIsRenderedToBeLookedAt(int windowWidth, float dpi, int windowHeight)
+    {
+        GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        var state = MonthOf(new DateOnly(2026, 8, 1));
+        var (pixels, popover, _, _) = Render(state, dpi, windowWidth, windowHeight);
+        var cell = CellRect(popover, NightCalendarActions.MonthGrid(new DateOnly(2026, 8, 1), NightCalendarActions.FirstDayOfWeek).First());
+        cell.Height.ShouldBeGreaterThanOrEqualTo(30f * dpi - 0.5f, "never below the floor");
+        if (Environment.GetEnvironmentVariable("TIANWEN_WIREFRAME_PICTURES") is { Length: > 0 } folder)
+        {
+            var path = System.IO.Path.Combine(System.IO.Directory.CreateDirectory(folder).FullName,
+                $"night_calendar_squeezed_{windowWidth}x{windowHeight}_{dpi:0.0}.png");
+            System.IO.File.WriteAllBytes(path, SharpAstro.Png.PngWriter.Encode(pixels, windowWidth, windowHeight));
+        }
     }
 
     /// <summary>The lowest window height at which the August grid's rows are squeezed but still above the floor.</summary>
