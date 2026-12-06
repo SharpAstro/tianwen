@@ -884,9 +884,10 @@ public sealed class WorkbenchE2ETests : IDisposable
         var workdir = await OutgrownQuickLookAsync(ct);
         var catalog = RenewalCatalog();
         await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
+        // Nothing has touched the file since it was written: these are always the outgrown steps, before the renewal can write.
+        var outgrown = await File.ReadAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), ct);
         e2e.Actions.OpenProject(workdir).ShouldBeTrue();
         await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
-        var outgrown = await File.ReadAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), ct);
         while (!e2e.Actions.HasTailForFrame)
         {
             await Task.Delay(10, ct);
@@ -940,6 +941,12 @@ public sealed class WorkbenchE2ETests : IDisposable
             Interlocked.Increment(ref asked);
             return Task.FromResult<(TianWen.Lib.Astrometry.Comets.CometTrack? Track, string? Refusal)>((null, "the test answers no track"));
         };
+        var renewalAsked = 0;
+        e2e.Actions.RenewalFetchTrack = (request, token) =>
+        {
+            Interlocked.Increment(ref renewalAsked);
+            return WorkbenchActions.DeclineTrack(request, token);
+        };
 
         e2e.Actions.OpenProject(workdir).ShouldBeTrue();
         await e2e.PumpUntilAsync(() => (e2e.State.TreeNote is not null || e2e.State.TreeRefusal is not null) && e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading,
@@ -947,6 +954,7 @@ public sealed class WorkbenchE2ETests : IDisposable
 
         e2e.State.TreeRefusal.ShouldBeNull();
         e2e.State.TreeNote.ShouldBe(WorkbenchActions.RenewedWords(BuiltInWorkflows.Find(BuiltInWorkflows.CometColour).ShouldNotBeNull().Title));
+        Volatile.Read(ref renewalAsked).ShouldBeGreaterThan(0, "the renewal reached the track question through its own seam");
         Volatile.Read(ref asked).ShouldBe(0, "a renewal never asks for the comet's track");
         var renewed = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull();
         renewed.Workflow.ShouldBe(BuiltInWorkflows.CometColour);

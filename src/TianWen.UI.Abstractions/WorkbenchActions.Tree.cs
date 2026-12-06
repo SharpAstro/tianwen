@@ -623,6 +623,9 @@ public sealed partial class WorkbenchActions
     internal static readonly Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> DeclineTrack
         = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network"));
 
+    /// <summary>What a renewal passes as its answer to the track question; a test replaces it to see that a renewal asks it, and only it.</summary>
+    internal Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> RenewalFetchTrack { get; set; } = DeclineTrack;
+
     /// <summary>The words under the tree once a project's steps were renewed to its workflow's current ones.</summary>
     public static string RenewedWords(string workflowTitle)
         => $"Updated to the current {workflowTitle} steps (none had been changed by hand). Steps that are the same keep their results.";
@@ -669,7 +672,7 @@ public sealed partial class WorkbenchActions
             }, ct);
             // Renewing happens on an open nobody pressed anything for, so it never asks the network (DeclineTrack); a workflow the person
             // chose asks through FetchTrack, Horizons where none is given.
-            var options = renewing is not null ? new WorkflowApplyOptions { FetchTrack = DeclineTrack }
+            var options = renewing is not null ? new WorkflowApplyOptions { FetchTrack = RenewalFetchTrack }
                 : FetchTrack is { } fetch ? new WorkflowApplyOptions { FetchTrack = fetch }
                 : null;
             var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), options, ct);
