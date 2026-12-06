@@ -1,6 +1,8 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
-**Shipped, 2026-12-03: R7's seed 0 is TianWen's own star remover**, at the owner's word although its read is NEITHER
+**Shipped: R9c's seed 0 is TianWen's own star remover**, at the owner's word, after R7's seed 0 from 2026-12-03
+([Shipping R9c](#shipping-r9c-as-tianwens-own-star-remover-2026-12-07); R9c is R7's seed 0 fine-tuned, #2664).
+**Shipped, 2026-12-03: R7's seed 0 was TianWen's own star remover**, at the owner's word although its read is NEITHER
 ([Shipping R7](#shipping-r7-as-tianwens-own-star-remover-2026-12-03), #1702): registered by `AddTianWenAi()`, chosen by
 `--ai-backend tianwen` and wherever StarXTerminator does not serve. The status of 2026-12-01 below, which says no model
 ships, was true until then.
@@ -14569,6 +14571,35 @@ as the best model this line has, not as one that met its bar; nothing here is a 
   clipped is taken as a star and turns green: the Orion Nebula's core in C/2025 R3's frame, on both seeds of R7 and of
   R8, as trained and through the chain, where the judge keeps it white (#2642; R8's read, the newer split's held-out
   masters). RC-Astro stays preferred under Auto where it serves.
+
+#### Shipping R9c as TianWen's own star remover (2026-12-07)
+
+Prepared on 2026-12-07 after R9c's second seed was read (#2664: a candidate to adopt, every guard held), and adopted
+at the owner's word on the PR that carries it; until that word the PR stays a draft. R9c replaces R7 in place: the
+same runner, views, chain and lanes as the section above, other weights.
+
+- **What ships.** R9c's seed 0 (`r9c_w3f5_s0` as trained) as `src/TianWen.AI.Imaging/models/tianwen_starremover_r9c_s0.onnx`,
+  the scoring export byte for byte (SHA-256 `c95a6bf6...`, its export's parity with the checkpoint within 1.2e-7), with
+  its contract beside it changed only in the model's name, as R7's was. R7's two files leave `models/` (git and LFS
+  keep them; `image remove-stars --model` runs them from wherever they are put). R9c is R7's seed 0 fine-tuned for
+  30,000 steps on R8's cache with the faint stars drawn on bright nebula weighed three times, so its graph, size (61.75
+  MB, 15.4 M parameters) and speed are R7's. **Seed 0, not the pair:** it is the better of R9c's two seeds on all three
+  planted sets (48.3, 46.7 and 35.2 % left against 49.8, 53.9 and 39.0), and it is the shipped seed fine-tuned.
+- **Why.** Against R7's seed 0 it leaves fewer of the scorecard's planted stars on bright nebula (48.3 against 53.7 %
+  on the Lagoon, 46.7 against 50.6 on the psf stamps, 35.2 against 43.4 on the donor stamps), holds every guard R7's
+  registration set (on the mean of R9c's two seeds), and is level with R7 to a little better on the held-out L-Quad
+  Lagoon (20.4 against 21.5 % in colour at one view). Its cost, read on the training cells and not on the masters: it
+  takes more of the nebula's own light on the brightest ground (VALO's 0.3 to 0.45 ground -0.241 sigma against
+  -0.158). Neither the 1:1 sheets nor the Lagoon's broad-light row (0.77 against 0.80) show it.
+- **Mono.** R9c's cache holds eleven real mono sessions in all three channels (R7's twelve without the Rosette's
+  H-alpha), and the scorecard's Lagoon master, on which its planted and broad-light rows were read, is mono; it serves a
+  mono frame as R7 did.
+- **No workbench `Version` moved.** Its name is `Star remover (TianWen R9c, tianwen_starremover_r9c_s0.onnx, 2 views)`,
+  so every step it serves is a new key, as R7's were.
+- **What it is not.** It still misses R7's planted bar of 45.0 (49.05 on the mean of its seeds) and leaves more than
+  StarXTerminator (42.4). R7's limits in the section above (the brightest stars on the raw line, NGC 1365's nucleus,
+  the clipped emission core turned green) were not read again on R9c and stand until they are. RC-Astro stays
+  preferred under Auto where it serves.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 

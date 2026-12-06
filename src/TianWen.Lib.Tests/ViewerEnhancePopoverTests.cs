@@ -795,7 +795,7 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
-        /// TianWen's own star remover (R7, 2026-12-03) is a role of the Built-in choice: where it is the one role of ours that
+        /// TianWen's own star remover (R7 from 2026-12-03, R9c after it) is a role of the Built-in choice: where it is the one role of ours that
         /// serves (as on a mono frame, which the denoiser declines), the choice is still offered, with its star split.
         /// </summary>
         [Fact]
