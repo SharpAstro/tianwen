@@ -3,7 +3,7 @@
 > **2026-09-26: the SETI Astro fallback below is gone.** The SAS tier was removed from the product
 > (its model licence of 2026-09-24 allows use only within SASpro). A `DeferredEnhancer` now picks
 > RC-Astro, else TianWen's own model where the role has one (the N2N denoiser, and since 2026-12-03
-> the star remover, R7's seed 0), else nothing, and answers `IEnhancerAvailability.CanServe` so the
+> the star remover, R7's seed 0, R9c's after it), else nothing, and answers `IEnhancerAvailability.CanServe` so the
 > canonical program leaves out a role nothing serves. `--ai-backend sas` fails with a message
 > saying why, and `EnhanceBackend` value 2 stays unassigned. The text below describes the RC-vs-SAS
 > design as it shipped and is kept as history.

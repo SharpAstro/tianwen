@@ -17,7 +17,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// TianWen's own star remover as it ships (R7's seed 0, 2026-12-03, #1702): its contract against the shipped file, the
+/// TianWen's own star remover as it ships (R9c's seed 0, after R7's of 2026-12-03, #1702): its contract against the shipped file, the
 /// backends it serves under, and the enhance program it shapes. The split's two steps on its plate (core protection and
 /// the dig fill) are <see cref="DigFillTests"/>'.
 /// <para>The tests that read the weights are gated like the denoiser's: an LFS pointer stub skips them. Nothing here
@@ -87,11 +87,11 @@ public class TianWenStarRemoverTests
         var contract = ModelContract.Parse(File.ReadAllBytes(path), TianWenStarRemover.ModelFileName, path);
 
         contract.ContractVersion.ShouldBe(ModelContract.SupportedVersion);
-        contract.Model.ShouldBe(TianWenStarRemover.ModelFileName, "a contract names its own file, so R7's export name was changed with the file's");
-        contract.OnnxSha256.ShouldBe("aa4bdf13fef3a92254be10557c352021bb5ca94585c7d727b570204b6fca18ca", "R7 seed 0's weights as exported");
+        contract.Model.ShouldBe(TianWenStarRemover.ModelFileName, "a contract names its own file, so R9c's export name was changed with the file's");
+        contract.OnnxSha256.ShouldBe("c95a6bf66613dcfdb47bce55fdacea223627705587a4ee17b807c0aa621bb076", "R9c seed 0's weights as exported");
         contract.Domain.ShouldBe(ModelDomain.MtfStretched);
         contract.StretchMedianTarget.ShouldBe(AiNafnetInputs.TargetMedian);
-        contract.StretchBlackPointSigma.ShouldBeNull("R7's tiles were stretched from each channel's minimum, and the contract is silent");
+        contract.StretchBlackPointSigma.ShouldBeNull("R9c's tiles, like R7's, were stretched from each channel's minimum, and the contract is silent");
         contract.InputFor(ModelRoles.Image).ShouldNotBeNull().Channels.ShouldBe(3);
         contract.InputFor(ModelRoles.Plane).ShouldNotBeNull().Scale.ShouldBe(StretchedNoise.PlaneScale);
     }
@@ -136,10 +136,10 @@ public class TianWenStarRemoverTests
 
         using var shipped = new TianWenStarRemover(new ModelResolver());
         shipped.CanServe(3, EnhanceOptions.Default).ShouldBeTrue();
-        shipped.CanServe(1, EnhanceOptions.Default).ShouldBeTrue("R7 was trained on real mono sessions put in all three channels");
+        shipped.CanServe(1, EnhanceOptions.Default).ShouldBeTrue("R9c, as R7, was trained on real mono sessions put in all three channels");
         shipped.CanServe(2, UnderTianWen).ShouldBeFalse();
         shipped.CanServe(4, UnderTianWen).ShouldBeFalse();
-        shipped.Name.ShouldBe($"Star remover (TianWen R7, {TianWenStarRemover.ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)");
+        shipped.Name.ShouldBe($"Star remover (TianWen R9c, {TianWenStarRemover.ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)");
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public class TianWenStarRemoverTests
             // Under TianWen the dispatcher takes ours without asking RC-Astro anything, installed or not.
             var deferred = provider.GetRequiredService<IStarRemover>().ShouldBeOfType<DeferredStarRemover>();
             deferred.CanServe(3, UnderTianWen).ShouldBe(weights);
-            deferred.NameUnder(UnderTianWen).ShouldStartWith("Star remover (TianWen R7, ");
+            deferred.NameUnder(UnderTianWen).ShouldStartWith("Star remover (TianWen R9c, ");
             deferred.ChooseFor(UnderTianWen).ShouldBeOfType<TianWenStarRemover>().TakesDigFill.ShouldBeTrue();
         }
     }

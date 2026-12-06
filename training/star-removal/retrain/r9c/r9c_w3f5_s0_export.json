@@ -1,0 +1,24 @@
+{
+ "checkpoint": "r9c_w3f5_s0.pt",
+ "cache": "D:/temp/tianwen-scratch/r2-synth32",
+ "eval": "D:/temp/tianwen-scratch/r2-synth32",
+ "cond_map": true,
+ "model_file": "r9c_w3f5_s0.onnx",
+ "params": 15434595,
+ "opset": 17,
+ "tile": 256,
+ "border_px": 16,
+ "plane_scale": 67.45,
+ "parity_max_abs": 1.1920928955078125e-07,
+ "tile_signal_sigma": 0.011139709502458572,
+ "parity_cells": [
+  0,
+  691,
+  1382,
+  2073,
+  2765,
+  3456,
+  4147,
+  4839
+ ]
+}

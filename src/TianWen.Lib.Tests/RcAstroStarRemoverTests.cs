@@ -74,7 +74,7 @@ public class RcAstroStarRemoverTests(ITestOutputHelper output)
         }
         else
         {
-            // No licensed sxt: TianWen's own remover (R7's seed 0) is the fallback, and it serves
+            // No licensed sxt: TianWen's own remover (R9c's seed 0) is the fallback, and it serves
             // wherever its weights are; a checkout without them leaves the program whole-frame.
             deferred.Backend.ShouldBeOfType<TianWenStarRemover>();
             deferred.CanServe(3, TianWen.Lib.Imaging.Enhancement.EnhanceOptions.Default)

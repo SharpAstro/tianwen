@@ -17,7 +17,7 @@ namespace TianWen.AI.Imaging.RcAstro
     /// <remarks>
     /// The choice, in order: RC-Astro when its product is licensed; else TianWen's own model where
     /// the role has one (<paramref name="inHouseFactory"/>: the denoise role's N2N, the star remover's
-    /// R7, the whole-frame deblur's deconvolver); else <paramref name="declinedFactory"/> where the role has a do-nothing
+    /// R9c, the whole-frame deblur's deconvolver); else <paramref name="declinedFactory"/> where the role has a do-nothing
     /// stand-in (the deblurrer's passthrough); else nothing, and the role reports that it cannot
     /// serve, which is what keeps the canonical program from asking for it. There is no SETI Astro
     /// fallback any more: that tier was removed on 2026-09-26 (its model licence allows use only within
@@ -132,7 +132,7 @@ namespace TianWen.AI.Imaging.RcAstro
     }
 
     /// <summary>Deferred sxt -&gt; <see cref="IStarRemover"/> dispatcher: RC-Astro StarXTerminator where licensed, else
-    /// TianWen's own remover (R7's seed 0, <c>TianWenStarRemover</c>), which <see cref="EnhanceBackend.TianWen"/> chooses
+    /// TianWen's own remover (R9c's seed 0, <c>TianWenStarRemover</c>), which <see cref="EnhanceBackend.TianWen"/> chooses
     /// outright. The split runs the backend this chooses and fills that one's plate (<see cref="ChooseFor"/>).</summary>
     internal sealed class DeferredStarRemover(IRcAstroCli cli, Func<IImageEnhancer> rcFactory, Func<IImageEnhancer>? inHouseFactory = null)
         : DeferredEnhancer(cli, "sxt", "star removal", rcFactory, inHouseFactory), IStarRemover
