@@ -375,7 +375,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
                 .WStar().HStar().WithTooltip(where));
         }
-        if (view is { ImageName: { } name } && view.ImageNames.Length > 1)
+        if (view is { ImageName: { } name } && view.ImageNames.Length > 1 && HasImagesOfTheirOwn(view))
         {
             parts.Add(ImageChoice(view, actions, waits));
         }
@@ -406,6 +406,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap, 0f).Bg(palette.HeaderBg);
     }
+
+    // Whether the project holds more than one image that starts on its own (from frames or a file, not from another image's result): only
+    // then is the image choice in the bar. Images that go on from one another are the one tree of steps the panel on the left draws, each
+    // row opening its image, so a choice of them says the tree again (the mockup's bar has none); images that start apart (the red, green
+    // and blue a combine takes) are told apart there by nothing else.
+    internal static bool HasImagesOfTheirOwn(WorkbenchView view)
+        => view.Project is { } project && project.Images.Count(static image => image.From is null && !image.Edits.IsEmpty) > 1;
 
     // Image names are the user's own and can be many and long, so the choice is the engine's dropdown: a box that shows the image on
     // show, ellipsised inside its share of the row with the whole name on hover, and a menu of every image to pick from directly.

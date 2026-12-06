@@ -615,6 +615,25 @@ public sealed class WorkbenchE2ETests : IDisposable
         }
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task ImagesThatGoOnFromOneAnotherAreTheTreeAndTheBarOffersNoChoiceOfThem()
+    {
+        // The mockup's bar names no image: images that go on from one another are the one tree of steps on the left, each row opening its
+        // image, so a choice of them in the bar said the tree again (10p's "10p_slice-stack" box). Images that start apart still have it.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("lineage-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("add", Amount(1))),
+            new ProjectImage { Name = "m-more", From = "m", Edits = [WorkbenchFixtures.Edit("add", Amount(2))] }), ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct, "m");
+
+        e2e.State.View.ShouldNotBeNull().ImageNames.Length.ShouldBe(2);
+        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.ImageChoiceHit }).ShouldBeFalse("one tree, no choice");
+        e2e.Actions.Tree().Select(static row => row.Row.Image).Distinct().ShouldBe(["m", "m-more"], ignoreOrder: true, "the tree draws both images' steps");
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
