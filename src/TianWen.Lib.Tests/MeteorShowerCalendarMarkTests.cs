@@ -383,7 +383,9 @@ public class MeteorShowerCalendarMarkTests
     {
         GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         var state = MonthOf(new DateOnly(2026, 8, 1));
-        const int width = 520, height = 460;
+        // A window where the strip gives way but not to its last line: the fitting there accepts a cap, which a frame that kept
+        // it would read and then fit the rows to a larger room (the window where the cap runs out to one line cannot show it).
+        const int width = 520, height = 520;
         const float dpi = 1.5f;
         var renderer = new RgbaImageRenderer(width, height);
         var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont() };
@@ -395,6 +397,7 @@ public class MeteorShowerCalendarMarkTests
         Paint();
         var (firstCell, firstFit) = (CellRect(popover, night), popover.CellFit);
         firstFit.DetailLineCap.ShouldBeLessThan(int.MaxValue, "the window is short enough that the detail strip gives way");
+        firstFit.DetailLineCap.ShouldBeGreaterThan(1, "and the fitting accepted a cap, rather than running out at one line");
         for (var frame = 0; frame < 3; frame++)
         {
             Paint();
