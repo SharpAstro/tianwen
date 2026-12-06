@@ -811,10 +811,12 @@ public sealed class WorkbenchE2ETests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var workdir = await OutgrownQuickLookAsync(ct);
         var catalog = RenewalCatalog();
-        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+        // Settled first, so the Home load's hand-over is not the tail waited for below.
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
         e2e.Actions.OpenProject(workdir).ShouldBeTrue();
-        // Frames only until the status is adopted (which starts the renewal): a pump that waited for the renewal would apply its tail.
-        await e2e.PumpFramesUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
+        // Frames only until the status is adopted (which starts the renewal), and not one more: a frame applies the tails handed over,
+        // so a pump that drew another would apply the renewal's tail once it ended quickly, and the wait below would never end.
+        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
         var (other, _) = await ProjectAsync();
         // No frame from here: the renewal ends with its tail waiting for the next frame, and the person opens another project first.
         while (!e2e.Actions.HasTailForFrame)
