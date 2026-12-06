@@ -624,7 +624,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         }
 
         // A Grade step went over the folder (#2649): its verdicts are taken in place of the stack judging the lights again.
-        ImmutableDictionary<string, GradedOut>? leftOutByGrade = null;
+        GradeVerdicts? graded = null;
         if (inputs[0].GradesPath is { } gradesPath)
         {
             if (GradeFinding.Read(gradesPath) is not { } finding)
@@ -632,13 +632,13 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
                 return NamedResults.Refused(OperationOutcome.BadInput($"the grading of {inputs[0].Name} cannot be read: {gradesPath}"));
             }
 
-            leftOutByGrade = finding.LeftOutByPlace();
+            graded = finding.ToVerdicts();
         }
 
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var reports = say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, LeftOutByGrade = leftOutByGrade },
+            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, Graded = graded },
             pipelineLogger,
             // No plate solve: a solve is a step of its own.
             catalogDb: null,

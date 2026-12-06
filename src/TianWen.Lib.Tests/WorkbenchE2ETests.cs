@@ -462,6 +462,8 @@ public sealed class WorkbenchE2ETests : IDisposable
         panel.ShouldContain("Step 2, Remove hot pixels: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
         Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the Log view a step with no image shows");
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");
+        // The taskbar button shows the same run: half done, as the strip says.
+        e2e.Actions.TaskbarProgress().ShouldBe(new WindowProgress(WindowProgressKind.Normal, 0.5f), "the run's fraction on the taskbar button");
         e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse("no start is offered while one runs (the toolbar dims its Run)");
         e2e.Actions.Jobs.TryStart(folder, "m", through: null).ShouldBeFalse();
 
@@ -469,6 +471,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await SettleAsync(e2e, ct);
 
         e2e.Actions.Jobs.State.Outcome.ShouldBe(WorkbenchJobOutcome.Cancelled);
+        e2e.Actions.TaskbarProgress().ShouldBe(WindowProgress.None, "no run, a plain taskbar button");
         Normalise(e2e.ScreenText()).ShouldContain("The run was cancelled.", Case.Sensitive);
         var answer = Image(await Runner().StatusAsync(folder, "m", ct)).Steps;
         answer[0].State.ShouldBe(StepState.Kept, "step 1 finished before the gate");

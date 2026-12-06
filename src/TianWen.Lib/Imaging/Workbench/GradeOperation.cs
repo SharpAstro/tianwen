@@ -108,7 +108,8 @@ public sealed class GradeFinding
     /// <summary>The groups, in the order the stack makes them.</summary>
     public List<GradeFindingGroup> Groups { get; set; } = [];
 
-    /// <summary>Every light, by its place inside the frames folder.</summary>
+    /// <summary>Every light, by its place inside the frames folder. Not written: the groups hold them, and the file holds each once.</summary>
+    [JsonIgnore]
     public IEnumerable<MeasuredLight> Lights => Groups.SelectMany(static group => group.Lights);
 
     /// <summary>The grade of every light that gave one, by place: what Inspect shows before a stack.</summary>
@@ -122,10 +123,12 @@ public sealed class GradeFinding
         => CaptureDetection.VerdictsByGroup(Lights.Where(static light => light.Grade is not null)
             .Select(static light => (light.Group, light.Place, light.Grade ?? default)));
 
-    /// <summary>The lights the grading left out and why, by place: what the stack after it leaves out (<see cref="StackingOptions.LeftOutByGrade"/>).</summary>
-    public ImmutableDictionary<string, GradedOut> LeftOutByPlace()
-        => Lights.Where(static light => light.LeftOut is not null)
-            .ToImmutableDictionary(static light => FrameReassignment.Normalise(light.Place), static light => light.LeftOut ?? throw new InvalidOperationException(), StringComparer.OrdinalIgnoreCase);
+    /// <summary>What the stack after it takes (<see cref="StackingOptions.Graded"/>): every light's gate reasons and why it was left out, by place, and each group's lines.</summary>
+    public GradeVerdicts ToVerdicts()
+        => new(
+            Lights.ToImmutableDictionary(static light => FrameReassignment.Normalise(light.Place), static light => new GradedLight(light.Gate, light.LeftOut), StringComparer.OrdinalIgnoreCase),
+            Groups.Where(static group => group.Limits is not null)
+                .ToImmutableDictionary(static group => group.Slug, static group => group.Limits ?? throw new InvalidOperationException(), StringComparer.Ordinal));
 
     /// <summary>Writes the finding to <paramref name="path"/>, whole or not at all.</summary>
     public void Write(string path)
@@ -287,7 +290,15 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
             return OperationOutcome.BadInput($"{inputs[0].Name} holds no group of lights to grade");
         }
 
-        finding.Write(findingPath);
+        try
+        {
+            finding.Write(findingPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return OperationOutcome.Failed($"the grading could not be written to {findingPath}: {ex.Message}");
+        }
+
         say?.Invoke($"graded {finding.Lights.Count()} lights in {started.Elapsed.TotalSeconds:F0} s");
         return OperationOutcome.Done;
     }

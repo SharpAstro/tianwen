@@ -347,12 +347,13 @@ public sealed record StackingOptions(
     public bool MeasureOnly { get; init; }
 
     /// <summary>
-    /// Lights a grading left out (#2649), each as its place inside <see cref="DataRoot"/> with why: a stack handed a Grade step's verdicts
-    /// leaves these out where it leaves out a hand reject, records the fate the grade gave (quality or cloud), and draws no gate and judges
-    /// no cloud of its own, so the lights it stacks are the ones the grade kept. A light kept by hand is stacked all the same. Null for a
-    /// stack no grading went before, which judges for itself; empty for one whose grading left nothing out.
+    /// A grading's verdicts (#2649): for a group whose every matched light the grading judged, the stack leaves out what it left out where it
+    /// leaves out a hand reject, records the fate the grade gave (quality or cloud) and the gate's reasons and lines in its manifest, and draws
+    /// no gate and judges no cloud of its own, so the lights it stacks are the ones the grade kept. A light kept by hand is stacked all the
+    /// same. A group with a light the grading never saw (the stack's settings take lights the Grade step's did not) is judged by the stack
+    /// itself, and says how many. Null for a stack no grading went before.
     /// </summary>
-    public ImmutableDictionary<string, GradedOut>? LeftOutByGrade { get; init; }
+    public GradeVerdicts? Graded { get; init; }
 
     /// <summary>
     /// Judge cloud against the clear nights this computer keeps (<c>LightGradeReferenceStore</c>, #1976), where the

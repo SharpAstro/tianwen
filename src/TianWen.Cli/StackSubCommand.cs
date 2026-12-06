@@ -311,7 +311,7 @@ internal sealed class StackSubCommand(
         };
         var gradeOnlyOpt = new Option<bool>("--grade-only")
         {
-            Description = "Grade the lights and stop: each is calibrated, its stars and sky measured, and judged by the quality gate and the cloud judge as the stack would, and nothing is registered or integrated. --output names the file the grades are written to (JSON: every light's numbers and verdict, by group). What a project's Grade step runs (#2649).",
+            Description = "Grade the lights and stop: each is calibrated, its stars and sky measured, and judged by the quality gate and the cloud judge as the stack would, and nothing is registered or integrated. --output, required with it, names the file the grades are written to (JSON: every light's numbers and verdict, by group). What a project's Grade step runs (#2649).",
         };
         var noClearNightReferencesOpt = new Option<bool>("--no-clear-night-references")
         {
@@ -506,7 +506,26 @@ internal sealed class StackSubCommand(
                     MinStars = settings.MinStars,
                     Reassign = settings.Reassign,
                 };
-                var graded = await new GradeOperation(pipelineLogger).RunAsync(grade, [OperationInput.FromFile(dataRoot)], outputDir,
+                // The grading is one file, named by --output: the default output is the masters' folder inside the frames folder, which
+                // the frames' own folder must never gain a file for (the frames are read, never written).
+                if (parseResult.GetValue(outputOpt) is not { Length: > 0 } gradesFile)
+                {
+                    consoleHost.WriteError("--grade-only writes one file: name it with --output <file.json> (the frames folder is read, never written)");
+                    return 1;
+                }
+
+                if (Directory.Exists(gradesFile))
+                {
+                    consoleHost.WriteError($"--output names a folder ({gradesFile}): --grade-only writes one file, so name the file");
+                    return 1;
+                }
+
+                if (Path.GetDirectoryName(Path.GetFullPath(gradesFile)) is { Length: > 0 } gradesFolder)
+                {
+                    Directory.CreateDirectory(gradesFolder);
+                }
+
+                var graded = await new GradeOperation(pipelineLogger).RunAsync(grade, [OperationInput.FromFile(dataRoot)], gradesFile,
                     line => consoleHost.WriteScrollable($"[grade] {line}"), ct);
                 if (!graded.Succeeded)
                 {

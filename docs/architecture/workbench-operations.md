@@ -436,15 +436,22 @@ with the hand rejects and keeps), and then each group ends: nothing is registere
   the folder, its `FrameMetrics`, its whole `LightGrade`, the gate's reason and the cloud judge's words, and the gate's lines. The
   verb writes the same bytes (`WorkbenchGradeTests`).
 - **What it hands on is the folder with the finding** (`OperationInput.GradesPath`, carried to the step worker in
-  `StepRequest.InputGrades`). The stack and the comet stack after it take the finding as `StackingOptions.LeftOutByGrade`: the
-  lights it left out go with the fate it gave (quality or cloud), and the stack draws no gate and judges no cloud of its own, so
-  the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all the same.
+  `StepRequest.InputGrades`). The stack and the comet stack after it take the finding as `StackingOptions.Graded`
+  (`GradeFinding.ToVerdicts`: every light's gate reasons and why it was left out, by place, and each group's lines). For a group
+  whose every matched light the grade judged, the lights it left out go with the fate it gave (quality or cloud), its lines and
+  each light's reasons are recorded in the stack's manifest as the stack's own (so Inspect after the stack draws the quality cut
+  and its marks), and the stack draws no gate and judges no cloud of its own, so the lights stacked are the ones the grade kept on
+  the same numbers. A light kept by hand is stacked all the same. **A group with a light the grade never saw** (the Stack step's
+  settings take lights the Grade step's do not: maybe-cloud lights, integrations, another group filter) **is judged by the stack
+  itself**, with a warning naming how many: never stacked unjudged.
 - **Its settings are the stack's that say which lights there are and how they are measured and judged**, each with the stack's
   default and name: the group filters, temperature tolerance, pier side, maybe-cloud and integrations, the quality sigma, reject
   cloud, gain match, the centroid debayer, SNR and minimum stars, and the reassignments (`GradeSettings`, `AsStack`). The hand
   rejects and keeps stay the stack's and are no part of the grade's key: a reject never grades again.
 - **It reports progress** (`IFindingOperation.FindAsync` with `IProgress<double>`, the stack's `FractionReports` in its grading
-  mode: the masters to 0.2, then the measure pass to 1).
+  mode: the masters to 0.2, then the measure pass to 1; `TheGradesFractionRisesThroughTheMeasurePass`). The verb's
+  `--grade-only` needs `--output` naming the finding's file: its default output is the masters' folder inside the frames folder,
+  which is read, never written.
 - **Its masters are built in a work folder beside the finding and taken away**; the stack after it builds them again. Calibrate as
   a step that keeps them (#2567) is what removes the second build.
 - Every built-in template and a new project put it before the stack; reassignments are written into it as into the stack.

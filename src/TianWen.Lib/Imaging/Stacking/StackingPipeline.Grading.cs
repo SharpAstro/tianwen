@@ -22,7 +22,7 @@ public sealed partial class StackingPipeline
     /// <remarks>
     /// The full stack draws its gate after registration, over the lights that registered; a grading draws it over every measured light,
     /// so a light that would not register still counts in the baseline here. The stack handed this grading's verdicts draws no gate of its
-    /// own (<see cref="StackingOptions.LeftOutByGrade"/>), so the lights it stacks are the ones this kept.
+    /// own (<see cref="StackingOptions.Graded"/>), so the lights it stacks are the ones this kept.
     /// </remarks>
     private async Task<GroupResult> JudgeMeasuredAsync(string slug, List<FrameInfo> lightList,
         List<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)> measured,

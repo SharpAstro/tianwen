@@ -798,7 +798,6 @@ public sealed partial class StackingPipeline(
             return entry ?? (manifestByEpoch is not null && manifestByEpoch.TryGetValue(frame.Meta.ExposureStartTime.UtcDateTime, out var byEpoch) ? byEpoch : null);
         }
 
-        progress?.Report(new StackingProgress(StackingPhase.Registering, slug, 0, lightList.Count));
         var measureStart = StageTimings.Start();
         long measuredPixels = 0;
         var frameCandidates = new List<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)>(lightList.Count);
@@ -1413,15 +1412,35 @@ public sealed partial class StackingPipeline(
             matched = remaining;
         }
 
-        // A grading went before (#2649): what it left out goes here, with the fate it gave, and the gate and the cloud judge below stand
-        // down, so the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all the same.
-        if (options.LeftOutByGrade is { } byGrade)
+        // A grading went before (#2649): for a group whose every light it judged, what it left out goes here with the fate it gave, its gate's
+        // reasons and lines are recorded as this stack's own (so Inspect after the stack says what the grade said), and the gate and the cloud
+        // judge below stand down, so the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all
+        // the same. A group with a light the grading never saw is judged here as if no grading went before, and says so: never stacked unjudged.
+        var takeGrade = false;
+        if (options.Graded is { } graded)
         {
+            var unseen = matched.Count(m => !graded.Lights.ContainsKey(FrameReassignment.Normalise(PlaceOfLight(m.Light))));
+            if (unseen > 0)
+            {
+                logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): the stack judges this group itself",
+                    unseen, matched.Count);
+            }
+            else
+            {
+                takeGrade = true;
+            }
+        }
+
+        if (takeGrade && options.Graded is { } byGrade)
+        {
+            recordedLimits = byGrade.Limits.TryGetValue(slug, out var gradeLimits) ? gradeLimits : null;
             var remaining = new List<(FrameInfo Light, FrameInfo? Starless, Matrix3x2 Transform, Matrix3x2 StarTransform, FrameMetrics Metrics)>(matched.Count);
             foreach (var m in matched)
             {
                 var place = FrameReassignment.Normalise(PlaceOfLight(m.Light));
-                if (!byGrade.TryGetValue(place, out var why) || keptByHand.Contains(place))
+                var light = byGrade.Lights[place];
+                frameExtras[m.Light.Path] = (m.Metrics, light.Gate);
+                if (light.LeftOut is not { } why || keptByHand.Contains(place))
                 {
                     remaining.Add(m);
                     continue;
@@ -1448,7 +1467,7 @@ public sealed partial class StackingPipeline(
             matched = remaining;
         }
 
-        if (options.LeftOutByGrade is null && options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
+        if (!takeGrade && options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
@@ -1549,7 +1568,7 @@ public sealed partial class StackingPipeline(
         // Cloud and twilight, by the viewer's verdict over every graded light of the group (the baselines read the whole group,
         // as the viewer's do over a folder), then applied to the frames still matched.
         var leftOutForCloud = 0;
-        if (options.LeftOutByGrade is null && cloudGrades is { Count: > 0 })
+        if (!takeGrade && cloudGrades is { Count: > 0 })
         {
             // The rig's clear nights the viewer keeps (#1976), so a run cloudy from first light to last is judged against them and not
             // against itself, as the viewer judges it. No IExternal (a host with no data folder) judges on the group's own baselines,

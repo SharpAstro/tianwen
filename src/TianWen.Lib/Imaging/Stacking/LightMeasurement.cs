@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using TianWen.Lib.Imaging.Grading;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -16,6 +17,20 @@ public enum GradedOutCause
 /// <param name="Cause">The judge that left it out.</param>
 /// <param name="Words">Why, as the stack's own log line says it.</param>
 public sealed record GradedOut(GradedOutCause Cause, string Words);
+
+/// <summary>One light as a grading judged it (#2649): what the quality gate's lines say of it, and why it was left out, if it was.</summary>
+/// <param name="Gate">The gate's reasons; <see cref="FrameRejectReason.Kept"/> where it passed or no gate ran.</param>
+/// <param name="LeftOut">Why the grading left it out; null where it kept it.</param>
+public sealed record GradedLight(FrameRejectReason Gate, GradedOut? LeftOut);
+
+/// <summary>
+/// What a grading hands the stack after it (#2649): every light it judged, by its place inside the frames folder, and the lines its gate drew
+/// over each group, by the group's name. The stack records both in its manifest, so what it says of a light after it ran is what the
+/// grade said, and takes the grade only for a group whose every light is here.
+/// </summary>
+/// <param name="Lights">Every light the grading judged, by normalised place.</param>
+/// <param name="Limits">The gate's lines, by group name; a group with none (too few lights, or the gate off) is absent.</param>
+public sealed record GradeVerdicts(ImmutableDictionary<string, GradedLight> Lights, ImmutableDictionary<string, ManifestGateLimits> Limits);
 
 /// <summary>
 /// What one light measured in a grading run and what the judges made of it (#2649): the numbers the stack's own measure pass takes, on the
