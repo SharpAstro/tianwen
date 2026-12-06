@@ -156,9 +156,9 @@ public static class BuiltInWorkflows
         {
             Id = QuickLook,
             Title = "Quick look",
-            Summary = "Stacks and crops, nothing more: to see what the night gave.",
+            Summary = "Stacks, crops and brightens it to look at, nothing more: to see what the night gave.",
             Fit = static facts => facts.LightCount > 0
-                ? new(true, $"Fits anything: stack and crop {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps."
+                ? new(true, $"Fits anything: stack, crop and brighten {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps."
                     + (facts.IsCometFolder ? SmearsText : string.Empty))
                 : NoLights,
             Build = BuildQuickLook,
@@ -289,7 +289,7 @@ public static class BuiltInWorkflows
     private static ImmutableArray<ProjectImage> BuildEmpty(WorkflowFacts facts)
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder }];
 
-    // The mockup's Quick look is Stack then Crop; the stretch and save waits on #2285.
+    // The mockup's Quick look: Calibrate, Grade, Stack, Crop, Stretch and save (#2285).
     // A stack's masters are named by its run, so nothing can follow it in its own image: the crop is an image of its own that starts
     // from the light master by name, as Deep sky's chain does (one image Stack then Crop was refused at its first run).
     private static ImmutableArray<ProjectImage> BuildQuickLook(WorkflowFacts facts)
@@ -298,7 +298,7 @@ public static class BuiltInWorkflows
         return
         [
             new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
-            new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [AutoCrop()] },
+            new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [AutoCrop(), Edit(StretchOperation.Id)] },
         ];
     }
 

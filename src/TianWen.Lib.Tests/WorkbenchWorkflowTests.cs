@@ -35,6 +35,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     [
         new StackOperation(),
         new CalibrateOperation(),
+        new StretchOperation(),
         new GradeOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
@@ -81,7 +82,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         Of(Facts(), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldBe("Fits: a one-shot colour camera (RGGB), one filter (IDAS LPS-D3).", "no comet, so nothing about smearing");
         Of(Facts(track: "t.json"), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");
-        Of(Facts(lights: 40), BuiltInWorkflows.QuickLook).Fit.Why.ShouldBe("Fits anything: stack and crop 40 lights into a preview. No AI steps.");
+        Of(Facts(lights: 40), BuiltInWorkflows.QuickLook).Fit.Why.ShouldBe("Fits anything: stack, crop and brighten 40 lights into a preview. No AI steps.");
         Of(Facts(lights: 1), BuiltInWorkflows.QuickLook).Fit.Why.ShouldContain("1 light into");
     }
 
@@ -384,14 +385,14 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", 0, GradientOperation.Id, cancellationToken: ct);
 
         added.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([CropOperation.Id, GradientOperation.Id], "the night image starts from the stack's light master and crops it");
+            .ShouldBe([CropOperation.Id, GradientOperation.Id, StretchOperation.Id], "the night image starts from the stack's light master, crops it and stretches it");
         var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", -1, DenoiseOperation.Id, cancellationToken: ct);
         first.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits[0].Operation.ShouldBe(DenoiseOperation.Id);
 
         var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night", 0, ct);
 
         removed.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([CropOperation.Id, GradientOperation.Id]);
+            .ShouldBe([CropOperation.Id, GradientOperation.Id, StretchOperation.Id]);
     }
 
     [Fact]
@@ -436,8 +437,8 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         images[0].Edits.Select(static edit => edit.Operation).ShouldBe([CalibrateOperation.Id, GradeOperation.Id, StackOperation.Id]);
         images[1].From.ShouldBe(images[0].Name);
         images[1].Result.ShouldNotBeNullOrEmpty("the crop starts from the light master by name");
-        images[1].Edits.Select(static edit => edit.Operation).ShouldBe([CropOperation.Id]);
-        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).ShouldBe(["Calibrate", "Grade", "Stack", "Crop"]);
+        images[1].Edits.Select(static edit => edit.Operation).ShouldBe([CropOperation.Id, StretchOperation.Id]);
+        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).ShouldBe(["Calibrate", "Grade", "Stack", "Crop", "Stretch and save"]);
     }
 
     [Fact]
@@ -516,7 +517,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     public void TheStepCountsFollowFromTheTemplates()
     {
         StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).Length.ShouldBe(10);
-        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(4);
+        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(5);
         StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(11);
     }
 

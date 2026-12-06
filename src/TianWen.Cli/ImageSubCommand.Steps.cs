@@ -377,6 +377,34 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
+    // -------- tianwen image stretch ------------------------------------
+
+    private Command BuildStretchCommand()
+    {
+        var inputArg = new Argument<string>("image") { Description = "A linear image: a master, or a step's result." };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <image>_stretched.fits." };
+        var backgroundOpt = new Option<float>("--background")
+        {
+            Description = "How bright the sky is made, from above 0 to below 1: 0.25 is a quarter of white.",
+            DefaultValueFactory = static _ => new StretchSettings().Background,
+        };
+        var cmd = new Command("stretch", "Brighten a linear image to look at and save it as a FITS (Stretch and save, StretchOperation): each colour's floor "
+            + "taken off and its sky brought to --background by the midtones transfer function, each colour on its own. The header says how "
+            + "(STRETCH, STRBKG, and STRMIN and STRBAL for each colour), so the stretch can be undone.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt, backgroundOpt },
+        };
+        var stretch = new StretchOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            return await RunStepAsync("stretch", stretch, new StretchSettings { Background = parseResult.GetValue(backgroundOpt) },
+                [input], StepOutput(input, "_stretched", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
     // -------- tianwen image white-balance ------------------------------
 
     private Command BuildWhiteBalanceCommand()
