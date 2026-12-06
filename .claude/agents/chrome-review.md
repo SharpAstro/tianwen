@@ -56,6 +56,12 @@ to) before judging: most of these defects are a relation between two places.
    `Layout.Builder`, `using DIR.Lib.Layout;` instead of the alias, `.Bg(default)`, `.RowH(h)` after `.WFixed(w)`, a symbol
    character in a `Text` run instead of a `Layout.Content.Icon`, a hit or hover rect kept apart from the drawn node, a
    host predicate for the pointer's cursor instead of a region's declaration.
+9. **A frame owed while nothing changes.** A host's redraw question (`WantsFrame`, `CheckNeedsRedraw`, a `NeedsRedraw ||` chain) or
+   something waiting on the viewer that ORs in a flag only some later step clears: `ViewerState.NeedsTextureUpdate` read alone (ask
+   `ViewerController.TextureUploadWantsFrame`; `RedrawAsksTheUploadTests` catches the flag by name, you are here for a NEW flag of the
+   same shape), a `NeedsRedraw = true` raised from the paint path itself, a timer or tick that asks for a frame whether or not what it
+   draws changed. An idle window draws nothing, or its clock once a second (tianwen-edit drew 32 whole frames a second idle, 2026-12-06:
+   `docs/plans/damage-based-repaint.md`, "An idle window owes no frame"). Ask for the idle E2E test beside a new host or screen.
 
 ## What NOT to flag
 
