@@ -39,10 +39,10 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
     private const float CellH = 44f;
     // The least a cell is squeezed to in a window too small for the full grid: a day number, a word that ends in an
     // ellipsis, and the pin strip still fit. The rest of the popover (header, weekday row, detail, credit, padding, gaps)
-    // is HeightBesidesRows tall, measured from a painted calendar.
+    // is the engine's measurement of the content less its six rows, taken each frame (#2665): a constant read off a
+    // painted calendar fell short once DIR.Lib drew a row taller, and the forecast line ran past a short window.
     private const float MinCellW = 34f;
     private const float MinCellH = 34f;
-    private const float HeightBesidesRows = 97f;
     private const float WindowMargin = 8f;
 
     // The cell size of this frame: the design size in a roomy window, less in one that cannot seat the full grid.
@@ -124,12 +124,19 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         // way where it does not, so the calendar never runs past the window.
         var dpi = DpiScale;
         var roomW = (window.Width / dpi) - (2f * WindowMargin) - 16f - (6f * Gap);
-        var roomH = ((window.Y + window.Height - (anchor.Y + anchor.Height)) / dpi) - WindowMargin - HeightBesidesRows;
         _cellW = Math.Clamp(roomW / 7f, MinCellW, CellW);
-        _cellH = Math.Clamp(roomH / 6f, MinCellH, CellH);
-
-        var content = BuildContent(state, calendar.Month, planned, tonight, hovered ?? calendar.Cursor ?? planned,
-            timeProvider, bus, skyMap);
+        _cellH = CellH;
+        var detailNight = hovered ?? calendar.Cursor ?? planned;
+        var content = BuildContent(state, calendar.Month, planned, tonight, detailNight, timeProvider, bus, skyMap);
+        // Everything but the six rows, as the engine measures the content at this width: the rows give way to what is left.
+        var besidesRows = (MeasureLayout(content, new Layout.Size<float>(window.Width, float.MaxValue)).Height / dpi) - (6f * CellH);
+        var roomH = ((window.Y + window.Height - (anchor.Y + anchor.Height)) / dpi) - WindowMargin - besidesRows;
+        var fitted = Math.Clamp(roomH / 6f, MinCellH, CellH);
+        if (fitted < CellH)
+        {
+            _cellH = fitted;
+            content = BuildContent(state, calendar.Month, planned, tonight, detailNight, timeProvider, bus, skyMap);
+        }
         var tree = Layout.Builder.Popover(anchor, content, calendar.Popover);
         var arranged = ArrangeLayout(tree, window);
         CollectCells(arranged);
