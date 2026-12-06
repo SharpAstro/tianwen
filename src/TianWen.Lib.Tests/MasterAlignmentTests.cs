@@ -69,7 +69,10 @@ public class MasterAlignmentTests(ITestOutputHelper output)
         var movingAt = new AlignmentProvenance("Comet", CanvasOriginX: 40, CanvasOriginY: 50, ReferenceFrame: "ref.fits");
         var turn = Matrix3x2.CreateRotation(2f * MathF.PI / 180f, new Vector2(Size / 2f, Size / 2f)) * Matrix3x2.CreateTranslation(6.5f, -4.25f);
 
-        var placedMoving = Field(noiseSeed: 2);
+        // The plate to warp carries an origin card, so a warp that keeps the input meta fails the assertion below.
+        var plain = Field(noiseSeed: 2);
+        var placedMoving = new Image([plain.GetChannelArray(0)], BitDepth.Float32, 65535f, 0f, 0f, plain.ImageMeta with { Alignment = movingAt });
+        placedMoving.ImageMeta.Alignment.ShouldBe(movingAt);
         var other = await placedMoving.WarpToReferenceGridAsync(turn, Size, Size, ct);
         other.ImageMeta.Alignment.ShouldBeNull("a plain warp moves the pixels off the origin the input stated");
         var movingWithCard = new Image([other.GetChannelArray(0)], BitDepth.Float32, 65535f, 0f, 0f, other.ImageMeta with { Alignment = movingAt });

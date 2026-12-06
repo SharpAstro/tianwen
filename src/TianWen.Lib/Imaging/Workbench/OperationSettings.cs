@@ -127,7 +127,7 @@ public sealed record StretchSettings
 /// <summary>The settings of <see cref="BlendOperation"/>.</summary>
 public sealed record BlendSettings
 {
-    /// <summary>How bright the comet goes on (<c>--gain</c>): 1 adds its light above its own sky as the stack measured it.</summary>
+    /// <summary>How bright the comet goes on (<c>--gain</c>): 1 adds its light above its own sky, scaled per channel by the stars' sky over the comet's sky, with the sky noise gated from one to three sigma of the comet's sky.</summary>
     public float Gain { get; set; } = 1f;
 }
 
