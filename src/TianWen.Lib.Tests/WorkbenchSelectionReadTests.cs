@@ -197,6 +197,30 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
         var log = e2e.Actions.Log();
         log.FromTheStore.ShouldBeFalse("nothing was made, so there is no log of the step's own");
         log.Title.ShouldBe(WorkbenchActions.LastRunLogTitle);
+        log.Empty.ShouldBe(WorkbenchActions.NoRunYetLog, "no run is going, so the view never says one has said nothing yet");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AKeptStepWhoseRunKeptNoLogSaysSoInsteadOfARunThatHasSaidNothingYet()
+    {
+        // A step made before logs were kept showed "The run has said nothing yet." with no run going (#2659, the 10p_slice Grade step).
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ThreeStepProjectAsync();
+        var catalog = new OperationCatalog([new AddOperation("add")]);
+        var runner = new WorkbenchRunner(catalog);
+        (await runner.RunAsync(folder, cancellationToken: ct)).Refusal.ShouldBeNull();
+        var key = (await runner.StatusAsync(folder, cancellationToken: ct)).Images.Single().Steps[1].Key;
+        File.Delete(StepStore.LogPathIn(Path.Combine(folder, StepStore.FolderName), key));
+
+        await using var e2e = WorkbenchE2E.Start(1f, runner, catalog);
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.State.SelectedStep = 1;
+        await e2e.PumpUntilAsync(() => e2e.Actions.Log().Empty.Contains("kept no log"), "the step's missing log said", ct);
+
+        var log = e2e.Actions.Log();
+        log.Lines.ShouldBeEmpty();
+        log.Empty.ShouldStartWith(WorkbenchActions.NoRunYetLog);
+        log.Empty.ShouldNotContain("has said nothing yet");
     }
 
     [Fact]

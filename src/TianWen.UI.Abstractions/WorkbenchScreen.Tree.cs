@@ -785,7 +785,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var lines = log.Lines;
         if (lines.Count == 0)
         {
-            return Words("The run has said nothing yet.", palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
+            return Words(log.Empty, palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
         }
 
         // Only the end of a long log is built each frame: the list is a scroll of its own, and a log of thousands of lines is no layout to
