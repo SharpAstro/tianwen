@@ -245,7 +245,7 @@ public class MeteorShowerCalendarMarkTests
         counts[most].ShouldBeGreaterThan(counts[fewest], "the August grid has nights whose details differ in length");
 
         const int windowWidth = 1000;
-        // Short enough that the rows give way, tall enough that they sit above the 30 floor: there the strip's measured
+        // Short enough that the rows give way, tall enough that they sit above the 34 floor: there the strip's measured
         // height moves the rows, which a window at the floor would hide.
         var windowHeight = SqueezedWindowHeight(state);
         var renderer = new RgbaImageRenderer((uint)windowWidth, (uint)windowHeight);
@@ -259,7 +259,7 @@ public class MeteorShowerCalendarMarkTests
         var probe = counts.Keys.First(n => n != most && n != fewest);
         var resting = CellRect(popover, probe);
         resting.Height.ShouldBeLessThan(44f, "the rows are squeezed in this window");
-        resting.Height.ShouldBeGreaterThan(30f, "and above the floor, where the strip's height decides them");
+        resting.Height.ShouldBeGreaterThan(34f, "and above the floor, where the strip's height decides them");
 
         foreach (var night in new[] { most, fewest, most })
         {
@@ -308,7 +308,7 @@ public class MeteorShowerCalendarMarkTests
         for (var h = 330; h <= 800 && windowHeight == 0; h += 2)
         {
             var rows = ProbeHeight(aug, h);
-            windowHeight = rows is > 30.5f and < 43.5f ? h : 0;
+            windowHeight = rows is > 34.5f and < 43.5f ? h : 0;
         }
         windowHeight.ShouldBeGreaterThan(0, "some window squeezes the rows without flooring them");
         ProbeHeight(oct, windowHeight).ShouldBe(ProbeHeight(aug, windowHeight), 0.5f,
@@ -316,26 +316,50 @@ public class MeteorShowerCalendarMarkTests
     }
 
     /// <summary>
-    /// The squeezed calendar, at the floor and above it, saved as PNGs to look at (the folder
-    /// <c>TIANWEN_WIREFRAME_PICTURES</c> names; nothing without it): the verdict word and the pin strip must still be seen.
+    /// In a window too short for the full grid, the cells give way to their floor, the engine's measurement of a day number and
+    /// a pin strip inside the padding and the ring: the verdict word leaves the cell for its tooltip, a pinned night's strip is
+    /// painted inside its cell, and the detail strip under the grid shows fewer lines where even the floor leaves too little room (#2665). With <c>TIANWEN_WIREFRAME_PICTURES</c> naming a folder, each frame is saved there to look at.
     /// </summary>
     [Theory]
-    [InlineData(520, 1.5f, 520)]
-    [InlineData(520, 1.5f, 700)]
-    [InlineData(1000, 1f, 400)]
-    public void TheSqueezedCalendarIsRenderedToBeLookedAt(int windowWidth, float dpi, int windowHeight)
+    [InlineData(520, 1.5f, 460)]
+    [InlineData(1000, 1f, 300)]
+    public void BelowTheFloorAPinnedNightsStripIsPaintedInsideItsCell(int windowWidth, float dpi, int windowHeight)
     {
         GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
-        var state = MonthOf(new DateOnly(2026, 8, 1));
+        var month = new DateOnly(2026, 8, 1);
+        var state = new PlannerState { SiteLatitude = Latitude, SiteLongitude = Longitude, SiteTimeZone = Cest };
+        // Vega: high all night from 50 degrees north in August, so every night of the grid has a pinned pointing.
+        state.Proposals = [new ProposedObservation(new Target(18.6, 38.8, "Vega", null))];
+        state.Calendar.Publish(NightCalendarData.Empty with { Generation = 1 });
+        state.Calendar.Month = month;
+        NightCalendarActions.EnsureMonth(state, Site(), month);
+        NightCalendarActions.HasPins(state.Calendar.Data, NightCalendarActions.PinsKey(state), month).ShouldBeTrue("the month's pins are worked out");
+
         var (pixels, popover, _, _) = Render(state, dpi, windowWidth, windowHeight);
-        var cell = CellRect(popover, NightCalendarActions.MonthGrid(new DateOnly(2026, 8, 1), NightCalendarActions.FirstDayOfWeek).First());
-        cell.Height.ShouldBeGreaterThanOrEqualTo(30f * dpi - 0.5f, "never below the floor");
         if (Environment.GetEnvironmentVariable("TIANWEN_WIREFRAME_PICTURES") is { Length: > 0 } folder)
         {
             var path = System.IO.Path.Combine(System.IO.Directory.CreateDirectory(folder).FullName,
-                $"night_calendar_squeezed_{windowWidth}x{windowHeight}_{dpi:0.0}.png");
+                $"night_calendar_below_floor_{windowWidth}x{windowHeight}_{dpi:0.0}.png");
             System.IO.File.WriteAllBytes(path, SharpAstro.Png.PngWriter.Encode(pixels, windowWidth, windowHeight));
         }
+
+        // A night in the middle of the month, not the planned (ringed) one: its cell is the plain cell at the floor.
+        var night = new DateOnly(2026, 8, 20);
+        var cell = CellRect(popover, night);
+        var (floor, showsWords) = popover.CellFit;
+        cell.Height.ShouldBe(floor * dpi, 0.5f, "the window is short enough that the rows sit at the floor");
+        showsWords.ShouldBeFalse("a cell at the floor draws no verdict word: its tint and its tooltip say it");
+        NightCalendarPopover<RgbaImage>.CellTooltip(night, state.Calendar.Data, withVerdict: true).ShouldNotBeNull()
+            .ShouldStartWith(NightVerdict.For(state.Calendar.Data.Nights[night]).Label, Case.Sensitive, "the tooltip names the verdict the cell no longer writes");
+        // The strip is the cell's last row, a faint track the width of the dark window: its ink is in the cell's bottom band.
+        var track = GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.BodyText, 0.15f);
+        var accent = GuiTheme.Palette.Accent;
+        var band = new RectF32(cell.X, cell.Y + cell.Height - (8f * dpi), cell.Width, 8f * dpi);
+        (InkCount(pixels, windowWidth, band, track) + InkCount(pixels, windowWidth, band, accent))
+            .ShouldBeGreaterThan(0, "the pin strip is painted inside the cell");
+        var below = new RectF32(cell.X, cell.Y + cell.Height, cell.Width, 2f * dpi);
+        (InkCount(pixels, windowWidth, below, track) + InkCount(pixels, windowWidth, below, accent))
+            .ShouldBe(0, "and none of it falls in the gap under the cell");
     }
 
     /// <summary>The lowest window height at which the August grid's rows are squeezed but still above the floor.</summary>
@@ -345,7 +369,7 @@ public class MeteorShowerCalendarMarkTests
         for (var h = 330; h <= 800; h += 2)
         {
             var (_, popover, _, _) = Render(state, 1f, 1000, h);
-            if (CellRect(popover, first).Height is > 30.5f and < 43.5f)
+            if (CellRect(popover, first).Height is > 34.5f and < 43.5f)
             {
                 return h;
             }
