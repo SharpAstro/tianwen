@@ -232,6 +232,41 @@ public class MeteorShowerCalendarMarkTests
         }
     }
 
+    [Fact]
+    public void InAWindowTooShortForTheGridTheRowsHoldStillAsThePointerMovesBetweenNights()
+    {
+        GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        var state = MonthOf(new DateOnly(2026, 8, 1));
+        var data = state.Calendar.Data;
+        var counts = NightCalendarActions.MonthGrid(new DateOnly(2026, 8, 1), NightCalendarActions.FirstDayOfWeek)
+            .ToDictionary(n => n, n => NightCalendarPopover<RgbaImage>.DetailLines(state, n, data).Count);
+        var most = counts.MaxBy(kv => kv.Value).Key;
+        var fewest = counts.MinBy(kv => kv.Value).Key;
+        counts[most].ShouldBeGreaterThan(counts[fewest], "the August grid has nights whose details differ in length");
+
+        const int windowWidth = 1000;
+        const int windowHeight = 330;
+        var renderer = new RgbaImageRenderer(windowWidth, windowHeight);
+        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont() };
+        state.Calendar.Popover.Open();
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
+        void Paint() => popover.Render(state, new RectF32(windowWidth / 2f - 100f, 0f, 200f, 28f),
+            new RectF32(0f, 0f, windowWidth, windowHeight), clock);
+
+        Paint();
+        var probe = counts.Keys.First(n => n != most && n != fewest);
+        var resting = CellRect(popover, probe);
+
+        foreach (var night in new[] { most, fewest, most })
+        {
+            var cell = CellRect(popover, night);
+            popover.Pointer = (cell.X + (cell.Width / 2f), cell.Y + (cell.Height / 2f));
+            Paint();
+            Paint();
+            CellRect(popover, probe).ShouldBe(resting, $"hovering {night} must not move the grid");
+        }
+    }
+
     /// <summary>The part of a cell's top row the shower mark is drawn in: right of the day number, left of the Moon.</summary>
     private static RectF32 MarkBand(RectF32 cell)
         => new(cell.X + (cell.Width * 0.4f), cell.Y, cell.Width * 0.3f, cell.Height * 0.4f);

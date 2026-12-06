@@ -42,7 +42,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
     // is the engine's measurement of the content less its six rows, taken each frame (#2665): a constant read off a
     // painted calendar fell short once DIR.Lib drew a row taller, and the forecast line ran past a short window.
     private const float MinCellW = 34f;
-    private const float MinCellH = 34f;
+    private const float MinCellH = 30f;
     private const float WindowMargin = 8f;
 
     // The cell size of this frame: the design size in a roomy window, less in one that cannot seat the full grid.
@@ -127,20 +127,40 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         _cellW = Math.Clamp(roomW / 7f, MinCellW, CellW);
         _cellH = CellH;
         var detailNight = hovered ?? calendar.Cursor ?? planned;
-        var content = BuildContent(state, calendar.Month, planned, tonight, detailNight, timeProvider, bus, skyMap);
         // Everything but the six rows, as the engine measures the content at this width: the rows give way to what is left.
+        // The strip is measured at the most lines any night of the grid gives, never at the hovered night's, so the rows
+        // hold still as the pointer moves between nights and no night's detail runs past the window.
+        var content = BuildContent(state, calendar.Month, planned, tonight,
+            TallestDetailNight(state, calendar.Month, detailNight), timeProvider, bus, skyMap);
         var besidesRows = (MeasureLayout(content, new Layout.Size<float>(window.Width, float.MaxValue)).Height / dpi) - (6f * CellH);
         var roomH = ((window.Y + window.Height - (anchor.Y + anchor.Height)) / dpi) - WindowMargin - besidesRows;
         var fitted = Math.Clamp(roomH / 6f, MinCellH, CellH);
-        if (fitted < CellH)
-        {
-            _cellH = fitted;
-            content = BuildContent(state, calendar.Month, planned, tonight, detailNight, timeProvider, bus, skyMap);
-        }
+        _cellH = fitted;
+        content = BuildContent(state, calendar.Month, planned, tonight, detailNight, timeProvider, bus, skyMap);
         var tree = Layout.Builder.Popover(anchor, content, calendar.Popover);
         var arranged = ArrangeLayout(tree, window);
         CollectCells(arranged);
         PaintLayout(arranged, drawFill: DrawFill);
+    }
+
+    /// <summary>
+    /// The night of the month's grid whose detail strip has the most lines (the first of equals; <paramref name="fallback"/>
+    /// when the grid has none), so the strip is measured at its tallest and the rows do not follow the hover.
+    /// </summary>
+    private DateOnly TallestDetailNight(PlannerState state, DateOnly month, DateOnly fallback)
+    {
+        var best = fallback;
+        var most = -1;
+        foreach (var night in NightCalendarActions.MonthGrid(month, NightCalendarActions.FirstDayOfWeek))
+        {
+            var count = DetailLines(state, night, _painted, _pinsCurrent).Count;
+            if (count > most)
+            {
+                most = count;
+                best = night;
+            }
+        }
+        return best;
     }
 
     /// <summary>The calendar's keys, through the popover (<see cref="NightCalendarActions.HandleKey"/>).</summary>
