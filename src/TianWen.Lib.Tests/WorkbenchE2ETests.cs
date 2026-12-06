@@ -389,7 +389,16 @@ public sealed class WorkbenchE2ETests : IDisposable
         answer[0].State.ShouldBe(StepState.Kept);
         answer[1].State.ShouldBe(StepState.Kept);
         answer[2].State.ShouldBe(StepState.WillRun);
-        Normalise(e2e.ScreenText()).ShouldContain("The run finished.", Case.Sensitive, "the job strip says how it ended");
+        Normalise(e2e.ScreenText()).ShouldContain("Made 2 steps: Add pedestal.", Case.Sensitive, "the job strip says what the run made, not only that it finished");
+    }
+
+    [Fact]
+    public void AFinishedRunSaysWhatItMadeOrThatNothingNeededMaking()
+    {
+        WorkbenchJobState.FinishedWords([]).ShouldBe("Nothing to make: every step was up to date.");
+        WorkbenchJobState.FinishedWords(["Grade"]).ShouldBe("Made Grade.");
+        WorkbenchJobState.FinishedWords(["Calibrate", "Grade", "Stack"]).ShouldBe("Made 3 steps: Calibrate, Grade and Stack.");
+        WorkbenchJobState.FinishedWords(["Add pedestal", "Add pedestal"]).ShouldBe("Made 2 steps: Add pedestal.");
     }
 
     [Theory(Timeout = 120_000)]

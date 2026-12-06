@@ -101,7 +101,10 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
         // What a run to the selected step does, beside the buttons: ellipsised in a narrow window with the whole sentence on hover.
         var plan = actions.PlanWords();
-        var parts = new List<Layout.Node>
+        // The mockup's stretch button names what it chooses ("Stretch: Auto"); where the row has no room for the word (the five-way view
+        // switch at 1280 wide, 1.5 dpi) it carries the mode alone, the tooltip naming it.
+        Layout.Node Row(bool named) => Layout.Builder.HStack([.. Parts(named)]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
+        List<Layout.Node> Parts(bool named) => new()
         {
             run,
             running ? stop : stop.Disabled("No run is going"),
@@ -112,9 +115,9 @@ public sealed partial class WorkbenchScreen<TSurface>
                 tooltip: "Fit the picture to the canvas").WAuto(),
             Layout.Builder.Button("1:1", Layout.ButtonKind.Subtle, () => { if (_viewerState is { } v) { ViewerActions.ZoomToActual(v); } }, GuiTheme.Theme,
                 tooltip: "Show one picture pixel for each screen pixel").WAuto(),
-            StretchChoice(),
+            StretchChoice(named),
         };
-        return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
+        return Row(named: true).OrWhenNarrow(Row(named: false));
     }
 
     // The one Run button (toolbar and empty-canvas card): accent while it can go, a plain disabled button with the reason on hover while not.
@@ -167,7 +170,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         _ => "Linear",
     };
 
-    private Layout.Node StretchChoice()
+    /// <summary>The word the stretch button names its choice with, where the toolbar has room for it.</summary>
+    internal const string StretchWord = "Stretch";
+
+    private Layout.Node StretchChoice(bool named)
     {
         var viewerState = _viewerState;
         _stretchMenu.Items = [.. ViewerActions.StretchLinkModes.Select(static mode => DropdownItem.Text(StretchLabel(mode)))];
@@ -180,8 +186,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             }
         };
         var current = StretchLabel(viewerState?.StretchModeOn ?? ViewerActions.DefaultStretchMode);
-        // The button carries the mode alone (the toolbar's five-way view switch leaves no room for a prefix at 1280 wide, 1.5 dpi); the tooltip names what it is.
-        return Layout.Builder.Button($"{current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
+        return Layout.Builder.Button(named ? $"{StretchWord}: {current} ⌄" : $"{current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
             tooltip: $"Stretch: how the picture is stretched for the screen (now {current})", hit: new HitResult.ButtonHit(StretchChoiceHit)).WAuto();
     }
 
@@ -791,7 +796,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         var dropped = (log.FromTheStore ? 0 : job.DroppedAt(state.LogLevel)) + first;
         if (dropped > 0)
         {
-            nodes.Add(Words($"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
+            // The step's own log says in its first line what it did not keep; here only what is not built into the view is counted.
+            nodes.Add(Words(log.FromTheStore
+                ? $"{dropped} earlier lines are not shown here."
+                : $"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
         }
 
         for (var i = first; i < lines.Count; i++)

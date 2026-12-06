@@ -639,7 +639,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var reports = say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, Graded = graded },
+            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, Graded = graded, MastersFolder = inputs[0].MastersFolder },
             pipelineLogger,
             // No plate solve: a solve is a step of its own.
             catalogDb: null,

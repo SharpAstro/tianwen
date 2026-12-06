@@ -460,9 +460,28 @@ with the hand rejects and keeps), and then each group ends: nothing is registere
   `--grade-only` needs `--output` naming the finding's file: its default output is the masters' folder inside the frames folder,
   which is read, never written; a folder named as `--output`, or a parent folder that cannot be made, is refused in words
   (`GradeOnlyNeedsAFileItCanWriteAndSaysWhyNot`).
-- **Its masters are built in a work folder beside the finding and taken away**; the stack after it builds them again. Calibrate as
-  a step that keeps them (#2567) is what removes the second build.
+- **Its masters are the project's** (`OperationInput.MastersFolder`, below): built once, by the Calibrate step before it, and taken.
 - Every built-in template and a new project put it before the stack; reassignments are written into it as into the stack.
+
+## The calibration masters made once (#2567)
+
+`calibrate` (`CalibrateOperation`) is `tianwen stack --masters-only` as a step: the stack's own scan and master builders over a folder of
+frames (`StackingOptions.MastersOnly`: the run ends once the bias, dark, dark-flat and flat masters are built), and nothing else.
+
+- **A project keeps one masters folder**, `store/masters` (`StepStore.MastersFolderName`). The runner hands every step that takes the
+  capture folder its place (`OperationInput.MastersFolder`, carried to a step worker in `StepRequest.InputMasters`), and the Calibrate,
+  Grade, Stack and comet-stack steps build into it and read from it (`StackingOptions.MastersFolder`). A master is taken only where it
+  states the very frames of its set (`MasterFrameBuilder.InputSetFingerprint`, the cache's own check), so a folder the steps share never
+  hands one a master of other frames, and a master lost from it is built again by the next step that needs it. It is not an index entry.
+- **Its finding** (`CalibrationFinding`) lists the masters, each with its kind, its file's name in the masters folder and its frame count
+  (`StackingPipeline.Masters`). What it hands on is the folder unchanged: the steps after it find the masters there.
+- **The verb's** `--masters-only` needs `--output` naming the finding's file, refused as `--grade-only` is, and writes the masters to a
+  `masters` folder beside it (`CalibrateOperation.MastersBeside`); the step's finding is the file the verb writes
+  (`TheStepsFindingIsTheFileTheVerbWritesWithTheMastersBesideIt`).
+- **The masters are built once**: after a Calibrate, the Grade and the Stack each take them, and the log says "cached" for each
+  (`TheMastersAreMadeOnceAndTheGradeAndTheStackAfterItTakeThem`).
+- Every built-in template and a new project put it first: Calibrate, Grade, Stack. Its one setting is the kinds set by hand, written into
+  it as into the stack.
 
 ## The stack of a set of frames
 

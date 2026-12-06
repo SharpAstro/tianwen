@@ -687,7 +687,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
             File.WriteAllBytes(Path.Combine(capture, group + ".fits"), new byte[2880]);
         }
 
-        var catalog = new OperationCatalog([new FakeGradeOperation(), new FakeStackOperation()]);
+        var catalog = new OperationCatalog([new FakeCalibrateOperation(), new FakeGradeOperation(), new FakeStackOperation()]);
         var runner = new WorkbenchRunner(catalog);
         var project = Path.Combine(_folders.Create("projects-").FullName, "andromeda");
         (await WorkbenchProjects.NewAsync(project, capture, ct)).Refusal.ShouldBeNull();

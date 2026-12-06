@@ -51,7 +51,22 @@ public sealed class OperationInput
     public OperationInput WithGrades(string gradesPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(gradesPath);
-        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath };
+        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath, MastersFolder = MastersFolder };
+    }
+
+    /// <summary>
+    /// For a folder of frames in a project: where the project keeps the calibration masters built from it (#2567), so the Calibrate, Grade
+    /// and Stack steps build each master once and the next step finds it there. A master is taken only where it states the very frames of
+    /// its set (<see cref="MasterFrameBuilder.InputSetFingerprint"/>), so a folder shared by the steps never hands one a master of other
+    /// frames. Null outside a project (the verb), where a run builds its masters in its own output.
+    /// </summary>
+    public string? MastersFolder { get; private init; }
+
+    /// <summary>This folder of frames with the project's masters folder (<see cref="MastersFolder"/>).</summary>
+    public OperationInput WithMastersFolder(string mastersFolder)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(mastersFolder);
+        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = mastersFolder };
     }
 
     /// <summary>The image in <paramref name="path"/>, read when asked for.</summary>

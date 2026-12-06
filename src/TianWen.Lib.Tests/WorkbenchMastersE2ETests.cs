@@ -37,7 +37,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         var (remover, denoiser) = (new Scaling("Test/Remover", 0.5f), new Scaling("Test/Denoiser", 0.8f));
         var enhance = new EnhanceOperation(new SharpenPipeline(starRemover: remover, denoiser: denoiser));
         var catalog = new OperationCatalog(
-            [new FakeGradeOperation(), new FakeStackOperation(), _gate, enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation()]);
+            [new FakeCalibrateOperation(), new FakeGradeOperation(), new FakeStackOperation(), _gate, enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation()]);
         return (catalog, new WorkbenchRunner(catalog));
     }
 
@@ -86,7 +86,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
 
         e2e.SelectStepOf(StackOperation.Id);
 
-        e2e.State.SelectedStep.ShouldBe(1, "the stack, after the Grade");
+        e2e.State.SelectedStep.ShouldBe(2, "the stack, after the Calibrate and the Grade");
         var panel = string.Join(' ', e2e.PanelText().Split([' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries));
         panel.ShouldContain("The masters come once the stack has run");
         panel.ShouldNotContain("m31_L");
@@ -296,7 +296,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         refusal.ShouldContain(WorkbenchActions.ChoiceWaitsForTheRun, Case.Sensitive);
         refusal.ShouldContain("Choose it from the image box.", Case.Sensitive);
         e2e.State.View!.ImageName.ShouldBe("night-1", "the image on show is still the stack's");
-        e2e.State.SelectedStep.ShouldBe(1, "the stack step stays selected so its panel and the refusal stay on screen");
+        e2e.State.SelectedStep.ShouldBe(2, "the stack step stays selected so its panel and the refusal stay on screen");
         (await WorkbenchProjectFile.ReadAsync(project, ct)).Project.ShouldNotBeNull().Images.Length.ShouldBeGreaterThan(2, "the chain was made on disk");
 
         _gate.Release.SetResult();

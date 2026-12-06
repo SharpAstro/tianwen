@@ -33,7 +33,7 @@ public sealed class WorkbenchCliRecordingTests(ITestOutputHelper output) : IDisp
 
     private (Command Command, FakeExternal External, System.Collections.Generic.List<string> Said) Verb()
     {
-        var catalog = new OperationCatalog([new FakeGradeOperation(), new FakeStackOperation()]);
+        var catalog = new OperationCatalog([new FakeCalibrateOperation(), new FakeGradeOperation(), new FakeStackOperation()]);
         var said = new System.Collections.Generic.List<string>();
         var host = Substitute.For<IConsoleHost>();
         host.When(h => h.WriteScrollable(Arg.Any<string>(), Arg.Any<bool>())).Do(call => said.Add(call.Arg<string>()));

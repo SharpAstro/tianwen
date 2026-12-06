@@ -252,7 +252,7 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
         var reports = say is null && progress is null ? null
             : new StackOperation.FractionReports(say is null ? null : new StackOperation.ScanReports(say), progress, progress as IStepReports, measureOnly: true);
         var pipeline = new StackingPipeline(
-            StackOperation.OptionsOf(settings.AsStack(), frames, work) with { MeasureOnly = true },
+            StackOperation.OptionsOf(settings.AsStack(), frames, work) with { MeasureOnly = true, MastersFolder = inputs[0].MastersFolder },
             pipelineLogger,
             catalogDb: null,
             progress: reports,

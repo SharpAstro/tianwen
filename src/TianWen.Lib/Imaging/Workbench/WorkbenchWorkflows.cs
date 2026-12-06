@@ -237,7 +237,7 @@ public static class BuiltInWorkflows
     }
 
     private static ImmutableArray<ProjectImage> BuildStackOnly(WorkflowFacts facts)
-        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] }];
+        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] }];
 
     // "a one-shot colour camera (RGGB)", the pattern only where the files give one.
     private static string CameraText(WorkflowFacts facts)
@@ -289,7 +289,7 @@ public static class BuiltInWorkflows
     private static ImmutableArray<ProjectImage> BuildEmpty(WorkflowFacts facts)
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder }];
 
-    // The mockup's Quick look is Stack then Crop; the stretch and save waits on #2285, the calibration on #2567.
+    // The mockup's Quick look is Stack then Crop; the stretch and save waits on #2285.
     // A stack's masters are named by its run, so nothing can follow it in its own image: the crop is an image of its own that starts
     // from the light master by name, as Deep sky's chain does (one image Stack then Crop was refused at its first run).
     private static ImmutableArray<ProjectImage> BuildQuickLook(WorkflowFacts facts)
@@ -297,13 +297,13 @@ public static class BuiltInWorkflows
         var name = BaseName(facts);
         return
         [
-            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
             new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [AutoCrop()] },
         ];
     }
 
     // The mockup's order for a colour plate: Stack, Crop, Gradient, White balance, Deblur, Remove stars (splits), Denoise (starless), Add stars (joins).
-    // The Calibrate step waits on #2567. The stars the split gives need no step of their own, so their image has none.
+    // The stars the split gives need no step of their own, so their image has none.
     private static ImmutableArray<ProjectImage> BuildDeepSky(WorkflowFacts facts)
     {
         var name = BaseName(facts);
@@ -311,7 +311,7 @@ public static class BuiltInWorkflows
         var stars = EnhanceChain.StarsOf(name);
         return
         [
-            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
             new ProjectImage
             {
                 Name = starless, From = name + "-stack", Result = facts.LightSlug,
@@ -332,7 +332,7 @@ public static class BuiltInWorkflows
 
     // One comet run gives the comet master (the slug) and the star layer (slug + "_stars"). The star plate is finished like a deep-sky
     // one (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars); the comet is cropped and its stars removed. The second stack, on
-    // the stars proper, and the Blend step wait on #2568, so the finished comet stays its own image until then. Calibrate waits on #2567.
+    // the stars proper, and the Blend step wait on #2568, so the finished comet stays its own image until then.
     private static ImmutableArray<ProjectImage> BuildComet(WorkflowFacts facts)
     {
         var name = BaseName(facts);
@@ -342,7 +342,7 @@ public static class BuiltInWorkflows
         return
         [
             new ProjectImage { Name = "comet-track", Path = track },
-            new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(CometStackOperation.Id, null, "comet-track")] },
+            new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(CometStackOperation.Id, null, "comet-track")] },
             new ProjectImage
             {
                 Name = starPlate, From = name + "-comet-stack", Result = facts.LightSlug + CometStackOperation.StarsEnding,
@@ -577,7 +577,7 @@ public static class WorkbenchWorkflows
             {
                 Edits = [.. image.Edits.Select(edit =>
                 {
-                    if (edit.Operation is not (StackOperation.Id or CometStackOperation.Id) || image.From is not null || image.Path != frames)
+                    if (edit.Operation is not (StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id) || image.From is not null || image.Path != frames)
                     {
                         return edit;
                     }

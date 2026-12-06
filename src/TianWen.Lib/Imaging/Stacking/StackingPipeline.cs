@@ -323,7 +323,7 @@ public sealed partial class StackingPipeline(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var outputDir = options.OutputDir;
-        var mastersDir = Path.Combine(outputDir, "masters");
+        var mastersDir = options.MastersFolder ?? Path.Combine(outputDir, "masters");
         Directory.CreateDirectory(outputDir);
         Directory.CreateDirectory(mastersDir);
         // Stale masters from a previous run are wiped once the groups are known (WipeStaleMasters), so
@@ -457,6 +457,11 @@ public sealed partial class StackingPipeline(
         logger.LogInformation("[masters] {Bias} bias, {Dark} dark, {DarkFlat} dark-flat, {Flat} flat ready in {ElapsedMs} ms",
             biasMasters.Count, darkMasters.Count, darkFlatMasters.Count, flatMasters.Count, sw.ElapsedMilliseconds);
         hostTracker.Log(logger, "masters");
+        if (options.MastersOnly)
+        {
+            // Calibrate (#2567): the masters are what was asked for.
+            yield break;
+        }
 
         // -----------------------------------------------------------------
         // 3) For each lights group, run the integration pipeline
@@ -3085,6 +3090,19 @@ public sealed partial class StackingPipeline(
     /// <paramref name="mastersDir"/>. The builder is handed the set's own key, the one its master is
     /// filed and matched under, so nothing downstream re-derives it from a single frame.
     /// </summary>
+    /// <summary>One calibration master the run built or found already built, as <see cref="Masters"/> lists it.</summary>
+    /// <param name="Kind">The kind of frames it combines.</param>
+    /// <param name="File">Its file's name in the masters folder.</param>
+    /// <param name="Frames">How many frames it combines.</param>
+    /// <param name="WasThere">True where it was found built from the same frames, false where this run built it.</param>
+    public readonly record struct MasterMade(string Kind, string File, int Frames, bool WasThere);
+
+    private readonly List<MasterMade> _masters = [];
+
+    /// <summary>The calibration masters this run built or found built, in the order it took them (bias, dark, dark-flat, flat): what a
+    /// Calibrate step (#2567) lists. Read after the run.</summary>
+    public IReadOnlyList<MasterMade> Masters => _masters;
+
     internal async Task<List<(MasterGroupKey Key, Image Master)>> BuildMastersAsync(
         List<FrameInfo>? frames,
         Func<MasterGroupKey, IReadOnlyList<FrameInfo>, IProgress<int>, IProgress<(int Done, int Total)>, CancellationToken, Task<Image>> builder,
@@ -3114,6 +3132,7 @@ public sealed partial class StackingPipeline(
                     && Image.TryReadFitsFile(masterPath, out var cached) && cached is not null)
                 {
                     masters.Add((key, cached));
+                    _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: true));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
                     progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
                     {
@@ -3150,6 +3169,7 @@ public sealed partial class StackingPipeline(
             var headers = MasterFrameBuilder.ProvenanceHeaders(list);
             MasterFrameBuilder.AddInputSetCards(headers, fingerprint, list.Count);
             master.WriteToFitsFile(masterPath, null, headers);
+            _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: false));
             logger.LogInformation("  built {File} ({Count} input frames, {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}, {Range})",
                 Path.GetFileName(masterPath), list.Count, set.Start, set.End, TemperatureClusters.DescribeRange(list));
             progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
@@ -3159,6 +3179,9 @@ public sealed partial class StackingPipeline(
         }
         return masters;
     }
+
+    // The kind of frames a master combines, as its set's frames say.
+    private static string KindOf(IReadOnlyList<FrameInfo> set) => set.Count > 0 ? set[0].Meta.FrameType.ToString() : string.Empty;
 
     /// <summary>What a master is being matched FOR, because the three consumers weight different
     /// physics: a DARK must be a plausible light-dark (exposure band excludes mislabeled dark-flats,

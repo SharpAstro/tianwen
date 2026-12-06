@@ -198,4 +198,19 @@ public sealed class WorkbenchSelectionReadTests : IDisposable
         log.FromTheStore.ShouldBeFalse("nothing was made, so there is no log of the step's own");
         log.Title.ShouldBe(WorkbenchActions.LastRunLogTitle);
     }
+
+    [Fact]
+    public void AStepsKeptLogStopsAtTheJobLogsBoundAndCountsWhatItLetGo()
+    {
+        var log = new WorkbenchRunner.StepLog();
+        for (var i = 0; i < WorkbenchRunner.StepLog.MostLines + 25; i++)
+        {
+            log.Add(StepLogLevel.Normal, $"line {i}");
+        }
+
+        log.Lines.Count().ShouldBe(WorkbenchRunner.StepLog.MostLines);
+        log.Dropped.ShouldBe(25);
+        log.Lines.First().Text.ShouldBe("line 25", "the newest are kept");
+        WorkbenchRunner.StepLog.MostLines.ShouldBe(WorkbenchJobs.MostLines, "the same bound as the job log's");
+    }
 }

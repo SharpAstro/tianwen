@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
@@ -58,6 +59,32 @@ public sealed record WorkbenchJobState(
 
     /// <summary>When the run started, on the job's clock; 0 before any run.</summary>
     internal long StartedAt { get; init; }
+
+    /// <summary>The titles of the steps this run made (not those it took from the store), in the order they ended: what its end says.</summary>
+    public ImmutableList<string> Made { get; init; } = [];
+
+    /// <summary>Where the steps this run made are: the image and the step's place in its edit list, as <see cref="Made"/> names them.</summary>
+    public ImmutableHashSet<(string Image, int Index)> MadeAt { get; init; } = [];
+
+    /// <summary>
+    /// What a run that finished did, in words: the steps it made, or that nothing needed making. "The run finished" said neither.
+    /// </summary>
+    public static string FinishedWords(IReadOnlyList<string> made)
+    {
+        if (made.Count == 0)
+        {
+            return "Nothing to make: every step was up to date.";
+        }
+
+        if (made.Count == 1)
+        {
+            return $"Made {made[0]}.";
+        }
+
+        var titles = made.Distinct(StringComparer.Ordinal).ToList();
+        var named = titles.Count == 1 ? titles[0] : string.Join(", ", titles.Take(titles.Count - 1)) + " and " + titles[^1];
+        return $"Made {made.Count} steps: {named}.";
+    }
 
     /// <summary>When the phase now running began, on the job's clock.</summary>
     internal long PhaseStartedAt { get; init; }
@@ -307,7 +334,13 @@ public sealed class WorkbenchJobs(
             default:
                 var words = progress.State is { } state ? StepStates.Words(state) : "ended";
                 var line = $"Step {progress.StepIndex + 1}, {title}: {words}{(progress.Message is { Length: > 0 } m ? $". {m}" : string.Empty)}";
-                Update(s => Append(s with { StepIndex = progress.StepIndex, Title = title, Fraction = null, Detail = null }, StepLogLevel.Normal, line));
+                var made = progress.Kind == WorkbenchProgressKind.Ended && progress.State == StepState.Ran;
+                Update(s => Append(s with
+                    {
+                        StepIndex = progress.StepIndex, Title = title, Fraction = null, Detail = null,
+                        Made = made ? s.Made.Add(title) : s.Made,
+                        MadeAt = made ? s.MadeAt.Add((progress.Image, progress.StepIndex)) : s.MadeAt,
+                    }, StepLogLevel.Normal, line));
                 break;
         }
     }
@@ -316,13 +349,14 @@ public sealed class WorkbenchJobs(
     {
         var text = outcome switch
         {
-            WorkbenchJobOutcome.Finished => "The run finished.",
+            WorkbenchJobOutcome.Finished => null,
             WorkbenchJobOutcome.Cancelled => "The run was cancelled.",
             WorkbenchJobOutcome.Failed => "The run failed; its last line says why.",
             _ => null,
         };
         Update(s => ReferenceEquals(s.Owner, owner)
-            ? s with { Running = false, Fraction = null, Detail = null, Outcome = outcome, Text = text ?? s.Text, Owner = null, Took = s.StartedAt == 0 ? TimeSpan.Zero : Time.GetElapsedTime(s.StartedAt) }
+            ? s with { Running = false, Fraction = null, Detail = null, Outcome = outcome,
+                Text = outcome == WorkbenchJobOutcome.Finished ? WorkbenchJobState.FinishedWords(s.Made) : text ?? s.Text, Owner = null, Took = s.StartedAt == 0 ? TimeSpan.Zero : Time.GetElapsedTime(s.StartedAt) }
             : s);
     }
 

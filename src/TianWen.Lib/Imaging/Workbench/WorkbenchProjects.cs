@@ -118,8 +118,9 @@ public static class WorkbenchProjects
                 {
                     Name = name.Length > 0 ? name : "capture",
                     Path = frames,
-                    // The lights are graded before they are stacked (#2649), so a first look at them has their grades.
-                    Edits = [new ProjectEdit { Operation = GradeOperation.Id }, new ProjectEdit { Operation = StackOperation.Id }],
+                    // The masters are made once (#2567), the lights graded before they are stacked (#2649), so a first look at them has
+                    // their grades and the stack builds no master again.
+                    Edits = [new ProjectEdit { Operation = CalibrateOperation.Id }, new ProjectEdit { Operation = GradeOperation.Id }, new ProjectEdit { Operation = StackOperation.Id }],
                 },
             ],
         };
@@ -131,7 +132,7 @@ public static class WorkbenchProjects
     // The stack and grade edits of the images that stack this capture: where its reassignments are kept, so a file set to another kind is
     // graded and stacked as that kind (#2649).
     private static bool IsStackEditOf(ProjectImage image, ProjectEdit edit, string frames)
-        => edit.Operation is StackOperation.Id or CometStackOperation.Id or GradeOperation.Id
+        => edit.Operation is StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id
             && image.From is null
             && image.Path.Length > 0
             && string.Equals(

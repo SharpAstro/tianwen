@@ -262,6 +262,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(PlanetarySharpenSettings))]
 [JsonSerializable(typeof(StackSettings))]
 [JsonSerializable(typeof(GradeSettings))]
+[JsonSerializable(typeof(CalibrateSettings))]
 [JsonSerializable(typeof(CometStackSettings))]
 [JsonSerializable(typeof(ImmutableArray<FrameReassignment>))]
 public sealed partial class OperationSettingsJsonContext : JsonSerializerContext

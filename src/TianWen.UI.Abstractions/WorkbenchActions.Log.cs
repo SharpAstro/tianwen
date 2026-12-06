@@ -41,7 +41,8 @@ public sealed partial class WorkbenchActions
         }
 
         var step = StepAnswer(image.Steps[index]);
-        if (step.State is not (StepState.Kept or StepState.Ran) || step.Key.Length == 0)
+        // A step the last run made has its lines in that run's log, the same ones and live; the kept log is for a step it did not make.
+        if (step.State is not (StepState.Kept or StepState.Ran) || step.Key.Length == 0 || _jobs.State.MadeAt.Contains((view.ImageName ?? string.Empty, index)))
         {
             return last;
         }

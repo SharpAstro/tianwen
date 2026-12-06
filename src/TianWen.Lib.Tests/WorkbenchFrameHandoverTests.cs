@@ -34,7 +34,7 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
         var (remover, denoiser) = (new Scaling("Test/Remover", 0.5f), new Scaling("Test/Denoiser", 0.8f));
         var enhance = new EnhanceOperation(new SharpenPipeline(starRemover: remover, denoiser: denoiser));
         var catalog = new OperationCatalog(
-            [new FakeGradeOperation(), new FakeStackOperation(), _add, new ServedOperation(), enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation(),
+            [new FakeCalibrateOperation(), new FakeGradeOperation(), new FakeStackOperation(), _add, new ServedOperation(), enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation(),
              new BoomOperation("boom-frames", takesFrameSet: true)]);
         return (catalog, new WorkbenchRunner(catalog));
     }

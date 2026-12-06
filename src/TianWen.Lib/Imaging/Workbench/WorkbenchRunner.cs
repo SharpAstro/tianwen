@@ -522,7 +522,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     {
         if (node.File is { } file)
         {
-            return OperationInput.FromFile(file);
+            // A folder of frames is a capture: the steps that calibrate it share the project's masters (#2567).
+            return node.Operation is null && Directory.Exists(file)
+                ? OperationInput.FromFile(file).WithMastersFolder(Path.Combine(store.Folder, StepStore.MastersFolderName))
+                : OperationInput.FromFile(file);
         }
 
         if (node.Producer is { } producer)
@@ -620,10 +623,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     {
         // What the step says while it runs is kept with its result (StepStore.LogPathOf), so its log is there to read on a later run that
         // only takes it from the store. A step run again starts a log of its own.
-        var lines = node.Lines = new ConcurrentQueue<(StepLogLevel Level, string Text)>();
+        var lines = node.Lines = new StepLog();
         Action<string> kept = line =>
         {
-            lines.Enqueue((StepLogLevel.Normal, line));
+            lines.Add(StepLogLevel.Normal, line);
             say?.Invoke(line);
         };
         var reports = progress is FractionReport fractions ? fractions.KeepingLinesIn(lines) : progress;
@@ -641,7 +644,13 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return;
         }
 
-        var text = string.Join('\n', lines.Select(static line => (line.Level == StepLogLevel.Detailed ? "D " : "N ") + line.Text.ReplaceLineEndings(" ")));
+        var kept = lines.Lines.ToList();
+        if (lines.Dropped > 0)
+        {
+            kept.Insert(0, (StepLogLevel.Normal, $"{lines.Dropped} earlier lines are not kept (a step's log keeps its last {StepLog.MostLines:N0})."));
+        }
+
+        var text = string.Join('\n', kept.Select(static line => (line.Level == StepLogLevel.Detailed ? "D " : "N ") + line.Text.ReplaceLineEndings(" ")));
         try
         {
             var path = store.LogPathOf(node.Key);
@@ -1114,17 +1123,17 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             : null;
 
     private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation,
-        ConcurrentQueue<(StepLogLevel Level, string Text)>? lines = null) : IProgress<double>, IStepReports
+        StepLog? lines = null) : IProgress<double>, IStepReports
     {
         /// <summary>The same reports, each line kept in <paramref name="kept"/> too.</summary>
-        public FractionReport KeepingLinesIn(ConcurrentQueue<(StepLogLevel Level, string Text)> kept) => new(progress, image, index, operation, kept);
+        public FractionReport KeepingLinesIn(StepLog kept) => new(progress, image, index, operation, kept);
 
         public void Detail(StepProgress value)
             => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Detail) { Step = value });
 
         public void Line(StepLogLevel level, string text)
         {
-            lines?.Enqueue((level, text));
+            lines?.Add(level, text);
             progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Line) { Level = level, Message = text });
         }
 
@@ -1133,6 +1142,35 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 Fraction = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1),
             });
+    }
+
+    /// <summary>
+    /// What a step says while it runs, kept with its result (<see cref="StepStore.LogPathOf"/>): its last <see cref="MostLines"/> lines, as the
+    /// job log keeps a run's, and how many came before them. Lines come from the step's own threads.
+    /// </summary>
+    internal sealed class StepLog
+    {
+        /// <summary>The most lines kept, the newest: the job log's own bound.</summary>
+        public const int MostLines = 20_000;
+
+        private readonly ConcurrentQueue<(StepLogLevel Level, string Text)> _lines = new();
+        private int _dropped;
+
+        /// <summary>The lines kept, oldest first.</summary>
+        public IEnumerable<(StepLogLevel Level, string Text)> Lines => _lines;
+
+        /// <summary>How many earlier lines were let go to keep the bound.</summary>
+        public int Dropped => Volatile.Read(ref _dropped);
+
+        /// <summary>Keeps a line, letting the oldest go past the bound.</summary>
+        public void Add(StepLogLevel level, string text)
+        {
+            _lines.Enqueue((level, text));
+            while (_lines.Count > MostLines && _lines.TryDequeue(out _))
+            {
+                Interlocked.Increment(ref _dropped);
+            }
+        }
     }
 
     private static Action<string>? Named(Action<string>? say, Node node)
@@ -1190,7 +1228,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         public bool Reported { get; set; }
 
         /// <summary>What the step said while this call ran it; null for a step not run. Kept beside its result once it ran.</summary>
-        public ConcurrentQueue<(StepLogLevel Level, string Text)>? Lines { get; set; }
+        public StepLog? Lines { get; set; }
 
         /// <summary>For a node that is an extra result of a step: the result's name. Null otherwise.</summary>
         public string? ResultName { get; init; }

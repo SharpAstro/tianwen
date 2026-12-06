@@ -29,6 +29,10 @@ public sealed class StepRequest
     /// (<see cref="OperationInput.GradesPath"/>, #2649), or empty where none did. Shorter than <see cref="Inputs"/> where the rest have none.</summary>
     public List<string> InputGrades { get; set; } = [];
 
+    /// <summary>For each input in <see cref="Inputs"/>, in the same order, the project's calibration masters folder
+    /// (<see cref="OperationInput.MastersFolder"/>, #2567), or empty where it has none. Shorter than <see cref="Inputs"/> where the rest have none.</summary>
+    public List<string> InputMasters { get; set; } = [];
+
     /// <summary>Where the results go: one place for a step, whose <see cref="StepRequestOutput.Path"/> is the result's file, a
     /// finding's file or a run's folder by the operation's kind; one for each member, in order, for a joint run.</summary>
     public List<StepRequestOutput> Outputs { get; set; } = [];

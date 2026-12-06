@@ -347,6 +347,19 @@ public sealed record StackingOptions(
     public bool MeasureOnly { get; init; }
 
     /// <summary>
+    /// Where the calibration masters are built and taken from; null for <c>masters</c> inside <see cref="OutputDir"/>. A workbench project
+    /// shares one folder among its steps (#2567, <see cref="Workbench.OperationInput.MastersFolder"/>), so a master is built once: a master
+    /// is taken only where it states the very frames of its set.
+    /// </summary>
+    public string? MastersFolder { get; init; }
+
+    /// <summary>
+    /// Calibrate only (#2567): the calibration masters are built (or found already built) and the run ends, no light group processed.
+    /// The workbench's Calibrate step.
+    /// </summary>
+    public bool MastersOnly { get; init; }
+
+    /// <summary>
     /// A grading's verdicts (#2649): for a group whose every matched light the grading judged, the stack leaves out what it left out where it
     /// leaves out a hand reject, records the fate the grade gave (quality or cloud) and the gate's reasons and lines in its manifest, and draws
     /// no gate and judges no cloud of its own, so the lights it stacks are the ones the grade kept. A light kept by hand is stacked all the

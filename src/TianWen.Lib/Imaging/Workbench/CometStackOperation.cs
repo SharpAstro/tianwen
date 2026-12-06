@@ -425,7 +425,7 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
 
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder, track, manifestPath, inherited) with { Graded = graded },
+            OptionsOf(settings, frames, folder, track, manifestPath, inherited) with { Graded = graded, MastersFolder = inputs[0].MastersFolder },
             pipelineLogger,
             // The catalogue only where the track has to be placed, as the verb hands it only then.
             catalogDb: track is null ? null : catalogDb,

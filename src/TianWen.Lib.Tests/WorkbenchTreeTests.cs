@@ -390,7 +390,14 @@ public sealed class WorkbenchTreeTests : IDisposable
         Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
         var plan = e2e.Actions.EmptyStateWords();
         texts.ShouldContain(t => t.Text == plan && t.Bounds.Y < canvas.Y && t.Bounds.X > run.X + run.Width, "the plan sentence is beside the buttons");
-        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Auto ⌄" })
+        // The stretch button names its choice as the mockup's does where the row has room (1600 wide at DPI 1), else the mode alone.
+        var stretch = texts.Any(static t => t.Text == $"{WorkbenchScreen<RgbaImage>.StretchWord}: Auto ⌄") ? $"{WorkbenchScreen<RgbaImage>.StretchWord}: Auto ⌄" : "Auto ⌄";
+        if (dpi == 1f)
+        {
+            stretch.ShouldStartWith(WorkbenchScreen<RgbaImage>.StretchWord, Case.Sensitive, "at 1600 wide the row has room for the word");
+        }
+
+        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", stretch })
         {
             Same(FillBesideLabel(e2e, Text(subtle)), palette.HeaderBg).ShouldBeTrue($"{subtle} is subtle");
         }

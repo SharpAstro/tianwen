@@ -70,9 +70,16 @@ public static class StepWorker
             }
 
             var inputs = request.Inputs
-                .Select((path, i) => i < request.InputGrades.Count && request.InputGrades[i] is { Length: > 0 } grades
-                    ? OperationInput.FromFile(path).WithGrades(grades)
-                    : OperationInput.FromFile(path))
+                .Select((path, i) =>
+                {
+                    var input = OperationInput.FromFile(path);
+                    if (i < request.InputMasters.Count && request.InputMasters[i] is { Length: > 0 } masters)
+                    {
+                        input = input.WithMastersFolder(masters);
+                    }
+
+                    return i < request.InputGrades.Count && request.InputGrades[i] is { Length: > 0 } grades ? input.WithGrades(grades) : input;
+                })
                 .ToList();
             var outputs = request.Outputs
                 .Select(static place => new StepOutputs(place.Path) { Extra = place.Extra.ToImmutableDictionary(StringComparer.Ordinal) })

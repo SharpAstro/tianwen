@@ -760,6 +760,11 @@ after Register, so it is a reject reason of its own, recorded by the stack and l
 Order of the work, one PR each: the mockups and this section; Calibrate as a step (#2567); Grade as a step with the app switched to
 it (#2649); the stack taking the verdicts; the registration gate (#2650).
 
+**Landed with #2649's PR:** Grade, the stack taking its verdicts, and Calibrate (#2567). Calibrate keeps its masters in the project's
+one masters folder, `store/masters`, which every step that calibrates the capture builds into and reads from (a master is taken only
+where it states its set's very frames), rather than as store entries of its own. Its finding lists them. Details:
+`docs/architecture/workbench-operations.md`, "The calibration masters made once (#2567)".
+
 ### W6 Processing and colour
 
 Tracked as #1646. The canonical enhance program as ordered toggles with before and after, mono colour composition, the planetary colour step's balance
