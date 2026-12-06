@@ -14574,9 +14574,9 @@ as the best model this line has, not as one that met its bar; nothing here is a 
 
 #### Shipping R9c as TianWen's own star remover (2026-12-07)
 
-Prepared on 2026-12-07 after R9c's second seed was read (#2664: a candidate to adopt, every guard held), and adopted
-at the owner's word on the PR that carries it; until that word the PR stays a draft. R9c replaces R7 in place: the
-same runner, views, chain and lanes as the section above, other weights.
+**The owner, 2026-12-07, after R9c's second seed was read (#2664: a candidate to adopt, every guard held), asked
+whether to ship R9c's seed 0 in place of R7's: "Ship R9c".** R9c replaces R7 in place: the same runner, views, chain
+and lanes as the section above, other weights.
 
 - **What ships.** R9c's seed 0 (`r9c_w3f5_s0` as trained) as `src/TianWen.AI.Imaging/models/tianwen_starremover_r9c_s0.onnx`,
   the scoring export byte for byte (SHA-256 `c95a6bf6...`, its export's parity with the checkpoint within 1.2e-7), with
