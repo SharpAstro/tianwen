@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using System;

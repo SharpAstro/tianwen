@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using Microsoft.Extensions.Logging;
 using System;
 using TianWen.Lib.Devices;

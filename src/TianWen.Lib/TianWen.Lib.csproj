@@ -437,6 +437,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Node.Lib" />
   </ItemGroup>
 

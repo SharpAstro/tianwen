@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using TianWen.Lib.Sequencing;
 using System;
 using Shouldly;
@@ -99,7 +100,8 @@ public class RouteOnlyExtractionTests(ITestOutputHelper output)
     [Fact]
     public void CommitDeviceSetting_masked_setting_writes_credential_store_and_reports_weather()
     {
-        ICredentialStore store = new FileCredentialStore(new FakeExternal(output));
+        using var folders = new TempFolders();
+        ICredentialStore store = new FileCredentialStore(folders.Create("cred").FullName);
         var owm = new OpenWeatherMapDevice();
 
         var result = EquipmentActions.CommitDeviceSetting(owm.DeviceUri, "apiKey", "sk-123", store);
@@ -114,7 +116,8 @@ public class RouteOnlyExtractionTests(ITestOutputHelper output)
     [Fact]
     public void CommitDeviceSetting_nonmasked_setting_returns_uri_with_query_param()
     {
-        ICredentialStore store = new FileCredentialStore(new FakeExternal(output));
+        using var folders = new TempFolders();
+        ICredentialStore store = new FileCredentialStore(folders.Create("cred").FullName);
         // A key that is not a masked setting on the OWM device -> non-secret URI path.
         var owm = new OpenWeatherMapDevice();
 

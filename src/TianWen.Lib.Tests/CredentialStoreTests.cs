@@ -1,4 +1,7 @@
+using SharpAstro.AppShell;
 using System;
+using System.IO;
+using System.Text;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Weather;
@@ -7,7 +10,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// Covers the credential store fallback (<see cref="FileCredentialStore"/>, the path CI/Linux
+/// Covers the credential store fallback (AppShell's <see cref="FileCredentialStore"/>, the path CI/Linux
 /// exercises; the Windows Credential Manager backend is not unit-tested to avoid writing into the
 /// real per-user vault) and the property that fixes the OpenWeatherMap-key-wiped-on-provider-switch
 /// bug: the secret is keyed by device, not by the device URI.
@@ -17,7 +20,8 @@ public class CredentialStoreTests(ITestOutputHelper output)
     [Fact]
     public void FileCredentialStore_SetGetUpdateDelete_RoundTrips()
     {
-        ICredentialStore store = new FileCredentialStore(new FakeExternal(output));
+        using var folders = new TempFolders();
+        ICredentialStore store = new FileCredentialStore(folders.Create("cred").FullName);
         var key = ICredentialStore.KeyFor("openweathermap", "apiKey");
 
         store.Get(key).ShouldBeNull();
@@ -37,7 +41,8 @@ public class CredentialStoreTests(ITestOutputHelper output)
     [Fact]
     public void OpenWeatherMapApiKey_IsKeyedByDevice_NotUri_SoSurvivesProviderSwitch()
     {
-        ICredentialStore store = new FileCredentialStore(new FakeExternal(output));
+        using var folders = new TempFolders();
+        ICredentialStore store = new FileCredentialStore(folders.Create("cred").FullName);
 
         // The key the user entered, stored against the configured device (which may carry stale
         // query params from an earlier reconcile).
@@ -51,5 +56,25 @@ public class CredentialStoreTests(ITestOutputHelper output)
         var rediscovered = new OpenWeatherMapDevice();
         rediscovered.CredentialKey.ShouldBe(configured.CredentialKey);
         store.Get(rediscovered.CredentialKey).ShouldBe("my-owm-key");
+    }
+
+    [Fact]
+    public void FileCredentialStore_ReadsAndDeletesASecretFileWrittenUnderTheOldName()
+    {
+        using var folders = new TempFolders();
+        var folder = folders.Create("cred").FullName;
+        var external = new FakeExternal(output);
+        var key = ICredentialStore.KeyFor("openweathermap", "apiKey");
+
+        // How TianWen's own store wrote it before AppShell's took over: <safe key>.cred, UTF-8 without BOM.
+        var file = Path.Combine(folder, external.GetSafeFileName(key) + ".cred");
+        File.WriteAllBytes(file, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes("old-secret"));
+
+        ICredentialStore store = new FileCredentialStore(folder);
+        store.Get(key).ShouldBe("old-secret");
+
+        store.Set(key, null);
+        File.Exists(file).ShouldBeFalse();
+        store.Get(key).ShouldBeNull();
     }
 }

@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using System;
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;

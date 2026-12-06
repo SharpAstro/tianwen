@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using System;
 using System.Buffers;
 using System.IO;

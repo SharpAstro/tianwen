@@ -1,4 +1,5 @@
 ﻿using TianWen.Lib.Sequencing;
+using SharpAstro.AppShell;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;

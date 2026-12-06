@@ -1,3 +1,4 @@
+using SharpAstro.AppShell;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
