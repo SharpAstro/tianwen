@@ -168,7 +168,9 @@ public partial class Image
             }, ct));
         }
 
-        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
+        // The pixels now sit on the reference grid, not where the input's origin on its own stack's frame said: the card is dropped
+        // (a caller that knows the reference's origin states it), never left stating a place the pixels no longer are (#2568).
+        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Alignment = null });
     }
 
     /// <summary>
@@ -1220,6 +1222,8 @@ public partial class Image
             PixelSizeX = imageMeta.PixelSizeX * factor,
             PixelSizeY = imageMeta.PixelSizeY * factor,
             DeclaredPixelScale = imageMeta.DeclaredPixelScale * factor,
+            // Its origin is in the full-size pixels of its stack's frame, which this scale no longer is: none rather than a wrong one (#2568).
+            Alignment = null,
         };
 
         return new Image(dst, bitDepth, MaxValue, MinValue, pedestal, newMeta);

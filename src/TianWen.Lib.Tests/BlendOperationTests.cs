@@ -47,11 +47,11 @@ public sealed class BlendOperationTests
     {
         // The comet plate's pixel (0, 0) is 5 px right of and 3 px below the stars' (origins 15,23 against 10,20).
         var stars = Plate(sky: 0.10f, originX: 10, originY: 20);
-        var comet = Plate(sky: 0.30f, originX: 15, originY: 23, comet: (12, 8, 0.25f));
+        var comet = Plate(sky: 0.30f, originX: 15, originY: 23, comet: (12, 8, 0.3f));
 
         var blended = BlendOperation.Blend(stars, comet, gain: 1f, out var said).ShouldNotBeNull(said);
 
-        blended[0, 8 + 3, 12 + 5].ShouldBe(0.10f + 0.25f, 1e-6f, "the core lands 5 right and 3 down, its light above its own 0.30 sky");
+        blended[0, 8 + 3, 12 + 5].ShouldBe(0.10f + 0.10f, 1e-6f, "the core lands 5 right and 3 down: its 0.3 above its own 0.30 sky, on the stars' scale (0.10 / 0.30)");
         blended[0, 8, 12].ShouldBe(0.10f, 1e-6f, "where the core sits on the comet plate is not where it lands on the stars");
         blended[0, 0, 0].ShouldBe(0.10f, 1e-6f, "the comet's sky is not added: only what stands above it");
         blended.ImageMeta.Alignment.ShouldNotBeNull().CanvasOriginX.ShouldBe(10, "the result is the stars plate, where it sits");
@@ -62,7 +62,64 @@ public sealed class BlendOperationTests
     public void TheGainScalesTheCometsLight()
     {
         var blended = BlendOperation.Blend(Plate(0.1f, 0, 0), Plate(0.3f, 0, 0, comet: (10, 10, 0.2f)), gain: 0.5f, out var said).ShouldNotBeNull(said);
-        blended[0, 10, 10].ShouldBe(0.1f + 0.1f, 1e-6f);
+        blended[0, 10, 10].ShouldBe(0.1f + (0.5f * 0.2f / 3f), 1e-6f, "half the light, on the stars' scale");
+    }
+
+    [Fact]
+    public void TwoPlatesOnDifferentScalesAreRelatedBytheirSkies()
+    {
+        // The comet layer drizzled (sky 0.0145), the stars not (sky 0.5): a light of 0.0145 above its sky is as bright as the stars' sky.
+        var blended = BlendOperation.Blend(Plate(0.5f, 0, 0), Plate(0.0145f, 0, 0, comet: (10, 10, 0.0145f)), gain: 1f, out var said).ShouldNotBeNull(said);
+        blended[0, 10, 10].ShouldBe(1.0f, 1e-4f, "the ratio of the skies, never an assumed 1");
+    }
+
+    [Fact]
+    public void TheNoiseOfTheCometsSkyIsNotAddedButItsLightIs()
+    {
+        var rng = new System.Random(7);
+        var plane = new float[H, W];
+        for (var y = 0; y < H; y++)
+        {
+            for (var x = 0; x < W; x++)
+            {
+                plane[y, x] = 0.30f + ((float)(rng.NextDouble() - 0.5) * 0.02f);
+            }
+        }
+
+        plane[15, 20] += 0.5f;
+        var comet = new Image([plane], BitDepth.Float32, 1f, 0f, 0f, Plate(0.3f, 0, 0).ImageMeta);
+        var stars = Plate(0.30f, 0, 0);
+
+        var blended = BlendOperation.Blend(stars, comet, 1f, out var said).ShouldNotBeNull(said);
+
+        blended[0, 15, 20].ShouldBeGreaterThan(0.75f, "the comet's light stands well clear of the noise");
+        // About half the plate is above its median, but within the noise: the ramp lets at most a sliver of the tail through.
+        var mostLifted = 0f;
+        for (var y = 0; y < H; y++)
+        {
+            for (var x = 0; x < W; x++)
+            {
+                if ((y, x) != (15, 20))
+                {
+                    mostLifted = System.MathF.Max(mostLifted, blended[0, y, x] - 0.30f);
+                }
+            }
+        }
+
+        mostLifted.ShouldBeLessThan(0.002f,"the noise of the sky is not added over the overlap");
+    }
+
+    [Fact]
+    public void ACometWithNoLightIsRefusedAsSuchAndAColourCometCountsEveryChannel()
+    {
+        BlendOperation.Blend(Plate(0.1f, 0, 0), Plate(0.3f, 0, 0), 1f, out var said).ShouldBeNull();
+        said.ShouldContain("holds no light");
+
+        var starsColour = new Image([Plate(0.1f, 0, 0)[0, 0, 0] is var _ ? new float[H, W] : null!, new float[H, W]], BitDepth.Float32, 1f, 0f, 0f, Plate(0.1f, 0, 0).ImageMeta);
+        var cometG = new float[H, W];
+        cometG[5, 5] = 0.4f;
+        var cometColour = new Image([new float[H, W], cometG], BitDepth.Float32, 1f, 0f, 0f, Plate(0.1f, 0, 0).ImageMeta);
+        BlendOperation.Blend(starsColour, cometColour, 1f, out said).ShouldNotBeNull(said);
     }
 
     [Fact]

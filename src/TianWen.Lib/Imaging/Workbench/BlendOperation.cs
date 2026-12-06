@@ -17,9 +17,11 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// starless comet has none of.
 /// </summary>
 /// <remarks>
-/// Both plates are on the comet stack's scale (it brings each layer's sky to the same level) and no step of either branch rescales the
-/// flux, so the comet goes on at a gain of 1 above its own sky (the median of its plate): the sky is the stars plate's, and the comet adds
-/// what it holds above its own. <see cref="BlendSettings.Gain"/> changes how bright it goes on. <c>image blend</c> calls this.
+/// The two layers are on the same scale only when they took the same integration strategy (a drizzled layer is not normalised), so the
+/// plates' skies are related as the comet stack's own composite does (<c>WriteCompositeAsync</c>): per channel, the comet's light above
+/// its own sky (the median of its plate) goes on times stars sky / comet sky (1 when either is not above 0), times
+/// <see cref="BlendSettings.Gain"/>. Only light clear of the comet plate's own sky noise goes on, ramped in between one and three sigma,
+/// so the noise of the sky is not added over the whole overlap. <c>image blend</c> calls this.
 /// </remarks>
 public sealed class BlendOperation : Operation<BlendSettings>
 {
@@ -116,10 +118,14 @@ public sealed class BlendOperation : Operation<BlendSettings>
         var (dx, dy) = (cometX - starsX, cometY - starsY);
         var planes = new float[stars.ChannelCount][,];
         var landed = 0L;
+        var anyLight = false;
         for (var c = 0; c < planes.Length; c++)
         {
             var plane = stars.GetChannelArray(c).Copy();
             var sky = StackingPipeline.SkyMedian(comet, c);
+            var starsSky = StackingPipeline.SkyMedian(stars, c);
+            var channelGain = gain * (starsSky > 0f && sky > 0f ? starsSky / sky : 1f);
+            var sigma = SkyNoise(comet, c, sky);
             for (var y = 0; y < comet.Height; y++)
             {
                 var ty = y + dy;
@@ -132,14 +138,20 @@ public sealed class BlendOperation : Operation<BlendSettings>
                 {
                     var tx = x + dx;
                     var light = comet[c, y, x] - sky;
-                    // Only what stands above the comet's own sky goes on; an absent pixel of either plate stays as the stars have it.
-                    if (tx < 0 || tx >= stars.Width || !(light > 0f) || !float.IsFinite(plane[ty, tx]))
+                    // Only what stands above the comet's own sky and its noise goes on; an absent pixel of either plate stays as the stars have it.
+                    var weight = NoiseRamp(light, sigma);
+                    if (weight > 0f)
+                    {
+                        anyLight = true;
+                    }
+
+                    if (tx < 0 || tx >= stars.Width || !(weight > 0f) || !float.IsFinite(plane[ty, tx]))
                     {
                         continue;
                     }
 
-                    plane[ty, tx] += gain * light;
-                    landed += c == 0 ? 1 : 0;
+                    plane[ty, tx] += channelGain * weight * light;
+                    landed++;
                 }
             }
 
@@ -148,17 +160,64 @@ public sealed class BlendOperation : Operation<BlendSettings>
 
         if (landed == 0)
         {
-            said = $"no pixel of the comet lands on the stars: the comet plate is {dx.ToString(CultureInfo.InvariantCulture)}, "
+            said = !anyLight
+                ? "the comet plate holds no light above its own sky and noise: nothing to put onto the stars"
+                : $"no pixel of the comet lands on the stars: the comet plate is {dx.ToString(CultureInfo.InvariantCulture)}, "
                 + $"{dy.ToString(CultureInfo.InvariantCulture)} px from them, off their {stars.Width}x{stars.Height}";
             return null;
         }
 
         said = $"the comet at ({dx.ToString(CultureInfo.InvariantCulture)}, {dy.ToString(CultureInfo.InvariantCulture)}) on the stars, "
-            + $"{landed.ToString(CultureInfo.InvariantCulture)} pixels above its sky, gain {gain.ToString("0.###", CultureInfo.InvariantCulture)}";
+            + $"{landed.ToString(CultureInfo.InvariantCulture)} samples above its sky, gain {gain.ToString("0.###", CultureInfo.InvariantCulture)}";
         // Labelled with the range the result holds, never the stars': the comet's core stands above the plate's peak.
         var (min, max) = Image.ObservedRange(planes);
         return float.IsNaN(max)
             ? new Image(planes, BitDepth.Float32, stars.MaxValue, stars.MinValue, stars.Pedestal, stars.ImageMeta)
             : new Image(planes, BitDepth.Float32, max, min, stars.Pedestal, stars.ImageMeta);
+    }
+
+    /// <summary>The noise of a plate's sky: 1.4826 times the median absolute deviation about <paramref name="sky"/>, over the same coarse
+    /// subsample as the sky median. 0 for a flat or empty plate.</summary>
+    internal static float SkyNoise(Image image, int channel, float sky)
+    {
+        var step = Math.Max(1, Math.Min(image.Width, image.Height) / 512);
+        var deviations = new List<float>((image.Width / step + 1) * (image.Height / step + 1));
+        for (var y = 0; y < image.Height; y += step)
+        {
+            for (var x = 0; x < image.Width; x += step)
+            {
+                var v = image[channel, y, x];
+                if (float.IsFinite(v))
+                {
+                    deviations.Add(MathF.Abs(v - sky));
+                }
+            }
+        }
+
+        if (deviations.Count == 0)
+        {
+            return 0f;
+        }
+
+        deviations.Sort();
+        return 1.4826f * deviations[deviations.Count / 2];
+    }
+
+    /// <summary>How much of <paramref name="light"/> above the sky goes on: 0 at or below one sigma, 1 from three sigma, smooth between;
+    /// with no noise (a flat plate) everything above 0.</summary>
+    internal static float NoiseRamp(float light, float sigma)
+    {
+        if (!(light > 0f))
+        {
+            return 0f;
+        }
+
+        if (!(sigma > 0f))
+        {
+            return 1f;
+        }
+
+        var t = Math.Clamp((light - sigma) / (2f * sigma), 0f, 1f);
+        return t * t * (3f - (2f * t));
     }
 }

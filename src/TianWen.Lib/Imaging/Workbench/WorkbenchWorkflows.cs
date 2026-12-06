@@ -124,7 +124,7 @@ public static class BuiltInWorkflows
         {
             Id = CometColour,
             Title = "Comet, colour camera",
-            Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each; the blend of the comet onto the stars comes with the second stack.",
+            Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each, then blends the comet onto the stars.",
             Fit = CometFit,
             Build = BuildComet,
         },
@@ -331,8 +331,8 @@ public static class BuiltInWorkflows
     }
 
     // One comet run gives the comet master (the slug) and the star layer (slug + "_stars"). The star plate is finished like a deep-sky
-    // one (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars); the comet is cropped and its stars removed. The second stack, on
-    // the stars proper, and the Blend step wait on #2568, so the finished comet stays its own image until then.
+    // one (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars); the comet is cropped and its stars removed; Blend puts the
+    // starless comet onto the finished stars as the last image (#2568). The second stack, on the stars proper, is still to come.
     private static ImmutableArray<ProjectImage> BuildComet(WorkflowFacts facts)
     {
         var name = BaseName(facts);
