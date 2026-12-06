@@ -14372,6 +14372,102 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     and its `stars.txt`, `r9c_where.py` and its `where.txt`, `r9c-score.ps1`, `question-chain.ps1` and
     `control-chain.ps1` (the question's drivers in `question/` and `question-v2/`, R8's copied), and the notes
     `read-r9c.md`. The trainer is R9a's frozen copy, `C:/temp/e2/r9a-run`.
+- **R9c's second seed, read 2026-12-07: the scorecard's gain holds on the mean of two seeds and every guard holds, so
+  R9c is a candidate to adopt; the question moves a little, and its control's moves as much (#2664, pre-registered
+  2026-12-06 before any step trained, under the same go).** R7's seed 1 fine-tuned exactly as R9c was
+  (`r9c_w3f5_s1`, `--seed 1`), and its control without the weight (`r9c_ctl_s1`), one after the other on the 1070
+  (195 minutes at 20.5 tiles a second, and 186 at 21.5; R9c's seed 0 took 187 at 21.4). Read beside seed 0's three.
+
+  | prediction | registered | read | |
+  |---|---|---|---|
+  | 1. OLD, ground 0.45 and over, 20 to 80 sigma: R9c s1 against ctl s1 | at least 8 fewer | 48.8 against 56.1, 7.3 fewer (20 of 41 stars against 23; 19 needed; seed 0 14.6) | **missed**, by one star |
+  | 2. Guard: per-cell error, OLD and VALO, at most 5 % over ctl s1 | OLD at most 0.369, VALO at most 0.405 | OLD 0.353 (+0.3 %), VALO 0.391 (+1.5 %) | held |
+  | 3. Guard: dark ground, every bin of 330 stars or more on the four sets, within 3 points of ctl s1 | within 3 | the largest move NEW's 10 to 20 sigma, 46.2 to 46.5 (878 stars) | held |
+  | 4. Guard: off the stars, mean of output less truth on ground 0.3 to 0.45 | VALO not below -0.263, OLD not below -0.095 | VALO -0.196 (ctl s1 -0.170), OLD -0.077 (-0.051) | held |
+  | 5. The scorecard's planted Lagoon, as trained | R9c s1 under 53.7; R9c's mean at most 51.0 | 49.8 (ctl s1 56.6); the mean 49.05 (R7 55.85) | held |
+  | 6. The psf and donor stamps: both of R9c's seeds under both of R7's | psf under 50.6, donor under 43.4 | donor 35.2 / 39.0, held; psf 46.7 / 53.9, **missed** on seed 1 | donor held, psf missed |
+  | 7. Guard: R7's guards on the mean of R9c's two seeds | the table below | every one held | held |
+  | 8. The question, reported | level with R7 by the one test | narrowly better on three of the question's four rows; the control too on two | **missed, the better way** |
+
+  - **By the registration: R9c is a candidate to adopt.** Prediction 5 held and every guard held (2, 3, 4 and 7).
+    The control is not under both of R7's seeds on 5 (56.6, and seed 0's 54.6), so by the registration the gain is
+    the weight's, not the fine-tune's. Adoption is the owner's; R7's seed 0 still ships.
+  - **The scorecard, both seeds** (R8's chain, `r9cs1-score.ps1`, every step exit 0). Looked at first, 1:1
+    (`h4/r5-look.sh r9cs1`, R7 seed 1 and both seed 1 runs beside the teacher): the Tarantula's crowded field the
+    teacher's faint mottle on all three, nothing dug, no seam; its knots, 30 Doradus's core and the Lagoon's core as
+    trained and through the chain the teacher's shape and brightness. Stars left, %, seed 0 / seed 1 (mean):
+
+    | stars | R7 | the control | R9c | R9c against its control, stars |
+    |---|---|---|---|---|
+    | planted on the scorecard's Lagoon, bright nebula, as trained (205) | 53.7 / 58.0 (55.85) | 54.6 / 56.6 (55.6) | **48.3 / 49.8 (49.05)** | 13 / 14 fewer |
+    | planted, the psf stamps (180) | 50.6 / 55.6 (53.1) | 52.8 / 54.4 (53.6) | 46.7 / 53.9 (50.3) | 11 / 1 fewer |
+    | planted, the donor stamps (182) | 43.4 / 48.4 (45.9) | 46.7 / 46.7 (46.7) | **35.2 / 39.0 (37.1)** | 21 / 14 fewer |
+    | real: Gaia's stars on the same master's bright nebula (180) | 53.3 / 53.9 | 53.3 / 54.4 | 51.7 / 52.8 | 3 / 3 fewer |
+
+    The fine-tune alone does not move the scorecard (the control's mean 55.6 against R7's 55.85); the weight does:
+    on the Lagoon by about the same on both seeds (13 and 14 stars), on the donor stamps by 21 and 14, and on the psf
+    stamps on seed 0 only (11 and 1). On seed 1 the weight takes 29 more of the 567 planted stars than its control
+    (seed 0 45).
+  - **R7's guards on the mean of R9c's two seeds** (prediction 7; through the chain unless the row says as trained;
+    R7's mean from R8's read). R7's own planted bar is not one of them and is read after the table:
+
+    | row | bar | R7 mean | R9c seed 0 | R9c seed 1 | R9c mean | read |
+    |---|---|---|---|---|---|---|
+    | Tarantula crowded flat | at least 94.0 (kill under) | 95.25 | 95.4 | 95.4 | 95.4 | met |
+    | Gaia BP 17-19 removed, level set aside | at least 94.3 | 95.45 | 95.7 | 95.7 | 95.7 | met |
+    | Sagittarius crowded flat | at least 96.3 | 98.65 | 98.4 | 98.7 | 98.55 | held |
+    | Andromeda dark flat, dug | at least 95, at most 3 % | 98.5, 0.9 | 98.6, 0.7 | 98.5, 1.0 | 98.55, 0.85 | held |
+    | Tarantula dark flat | at least 91 | 97.75 | 97.7 | 97.6 | 97.65 | held |
+    | the glow's green median, Andromeda and Tarantula | within 450 and 500 of zero | -146, -144 | -137, -242 | -119, -31 | -128, -137 | held |
+    | M31's nucleus taken | under 10 % | 0.0 | 0.0 | 0.0 | 0.0 | held |
+    | purity | at most 3.1 | 1.1 | 1.1 | 1.1 | 1.1 | held |
+    | light taken from the Tarantula field, densest tenth and whole frame | at most 98, 106 % | 82.5, 87 | 82, 87 | 83, 88 | 82.5, 87.5 | held |
+    | light added on each master's nebula, as trained | at most 1.0 % | 0.0 | 0.0 | 0.0 | 0.0 | held |
+    | the brightest tenth of the Tarantula's peaks standing, as trained | at least 11 of 77 | 17 | 17 | 17 | 17 | held |
+    | faint stars left on the Lagoon's core and on 30 Doradus, as trained | at most 37 and 27 % | 6.5, 17.5 | 3, 16 | 6, 16 | 4.5, 16 | held |
+    | the Lagoon's broad light taken, as trained | at most 2.67 | 0.775 | 0.77 | 0.86 | 0.815 | held |
+    | the 205 plants on dark sky, left | at most 12.0 % | 4.65 | 4.9 | 4.4 | 4.65 | held |
+
+    R7's own question row, the planted stars left on the Lagoon's bright nebula as trained, had a bar of at most
+    45.0 %: R9c's mean of 49.05 misses it by 4.05, where R7 missed by 10.85 and R8 by 9.4. So by R7's own
+    registration R9c would read NEITHER, as R7 and R8 did; by its own (#2664) it is a candidate.
+  - **The question** (R8's driver on the same planted frames, at one view and at the product's two; R7 seed 1's rows
+    came out equal to its earlier ones). Planted stars left on bright nebula, %, seed 0 / seed 1; by the one test,
+    both seeds on one side of both of R7's:
+
+    | master | read | views | R7 | the control | R9c | R9c against R7 | the control against R7 |
+    |---|---|---|---|---|---|---|---|
+    | L-Quad Lagoon 2026-07-06 (the question), 270 plants | colour | 1 | 21.5 / 22.2 | 19.3 / 19.6 | 20.4 / 20.4 | better | better |
+    | | channels' mean | 1 | 30.7 / 31.1 | 31.5 / 29.3 | 30.4 / 28.1 | better | level |
+    | | colour | 2 | 20.4 / 21.9 | 19.6 / 18.9 | 20.0 / 19.6 | better | better |
+    | | channels' mean | 2 | 32.2 / 31.9 | 33.3 / 27.4 | 31.9 / 28.1 | level | level |
+    | L-Quad Lagoon and Trifid 2026-07-17 (reported), 385 plants | colour | 1 | 24.9 / 22.3 | 23.9 / 21.0 | 23.6 / 20.8 | level | level |
+    | | channels' mean | 1 | 29.4 / 27.3 | 30.1 / 25.2 | 28.3 / 24.2 | level | level |
+    | | colour | 2 | 24.2 / 21.6 | 22.1 / 20.8 | 21.8 / 20.3 | level | level |
+    | | channels' mean | 2 | 28.6 / 28.8 | 28.8 / 26.5 | 28.3 / 24.9 | better | level |
+
+    The question's master moves the better way, but by little: the nearest seeds lie one to three of the 270 plants
+    apart (R9c's mean 20.4 against R7's 21.85 in colour at one view, about four plants). The control moves the colour
+    rows as much, and against its control R9c is level on seven rows and worse on one (in colour at one view, 20.4 /
+    20.4 against 19.3 / 19.6). So what moves the question is the fine-tune on R8's cache, not the weight. Dark sky at
+    most 0.7 % on all three.
+  - **Rows no guard reads.** Off the stars on ground of 0.45 and over, seed 1 takes more of the nebula's own light
+    than its control, as seed 0 did (VALO -1.35 against -1.08, OLD -0.099 against -0.064; seed 0 -1.155 against
+    -0.547, -0.106 against -0.061); 0.13 % of VALO's pixels, not seen on the sheets nor in the Lagoon's broad-light
+    row. The L-Quad cells' error (VALLQ) reads no effect of the weight in either direction: seed 0 rose 0.093 over
+    its control and seed 1 fell 0.359 under its own (1.198 against 1.557), while the control's two seeds differ by
+    0.389 (1.168 and 1.557). Against the model that ships, R9c's seed 0 has a lower per-cell error on all four sets
+    (NEW 0.539 against 0.634, OLD 0.379 against 0.387, VALLQ 1.261 against 1.415, VALO 0.387 against 0.400), but its
+    control is lower still on all four (0.532, 0.375, 1.168, 0.376), as R9a's entry found: the lower error is the
+    fine-tune's, and the weight gives a little of it back. It also takes more of the nebula's light on bright ground
+    than the model that ships (VALO's 0.3 to 0.45 ground -0.241 against -0.158).
+  - **What follows.** Adoption is the owner's. Adopting R9c would mean shipping its seed 0 (R7's seed 0, which ships,
+    fine-tuned) under a new file name with its contract. Against R7's seed 0 it leaves fewer of the scorecard's
+    planted stars (48.3 against 53.7, 46.7 against 50.6 and 35.2 against 43.4 on the three sets), holds every guard,
+    is level to a little better on the question, and takes more of the nebula's own light on the brightest ground of
+    the cells, which nothing on the masters shows. Keeping R7 is the other way. The scripts are scratch, in
+    `C:/temp/e2/r9c-s1`: `run.ps1`, `r9cs1_stars.py` and its `stars.txt`, `r9cs1_where.py` and its `where.txt`,
+    `r9cs1-score.ps1`, and the question's drivers in `question/` and `question-v2/`.
 
 #### R4n closed (2026-11-30)
 
