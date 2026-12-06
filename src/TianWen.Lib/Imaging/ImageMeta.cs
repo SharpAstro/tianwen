@@ -406,6 +406,16 @@ public record struct ImageMeta(
     public PixelRect? DataSection { get; init; } = null;
 
     /// <summary>
+    /// Where the image sits on its stack's reference frame and what it was registered on (<c>ALIGNMNT</c>, <c>CANVASX0</c>/<c>CANVASY0</c>,
+    /// <c>REFFRAME</c>; <see cref="Stacking.AlignmentProvenance"/>), read from the header by <c>ParseImageMetaFromHeader</c> and written back
+    /// by <c>WriteToFitsFile</c>, so every step that keeps its input's metadata keeps where the plate sits (#2568: two branches of one comet
+    /// stack are blended by these cards). A step that moves the pixels moves the origin (<see cref="Stacking.AlignmentProvenance.ForCrop"/>).
+    /// Null where the header has no <c>ALIGNMNT</c>. Not in the image JSON: it is a property of a file on a canvas, never of a frame on the wire.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Stacking.AlignmentProvenance? Alignment { get; init; } = null;
+
+    /// <summary>
     /// The usable shielded strip, as the IRAF <c>BIASSEC</c> card declares it, 0-based with an
     /// exclusive width. Null when the file declares none.
     /// </summary>

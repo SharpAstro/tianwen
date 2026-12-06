@@ -1105,7 +1105,9 @@ public partial class Image
             data[c] = dst;
         }
 
-        return new Image(data, BitDepth.Float32, MaxValue, MinValue, Pedestal, ImageMeta);
+        // The origin on the stack's reference frame moves with the pixels, so a crop still says where it sits (#2568).
+        var meta = ImageMeta.Alignment is { } alignment ? ImageMeta with { Alignment = alignment.ForCrop(x0, y0) } : ImageMeta;
+        return new Image(data, BitDepth.Float32, MaxValue, MinValue, Pedestal, meta);
     }
 
     /// <param name="factor">Bin factor (must be &gt;= 2). 1 returns the
