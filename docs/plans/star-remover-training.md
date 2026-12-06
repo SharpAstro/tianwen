@@ -14376,7 +14376,7 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   R9c is a candidate to adopt; the question moves a little, and its control's moves as much (#2664, pre-registered
   2026-12-06 before any step trained, under the same go).** R7's seed 1 fine-tuned exactly as R9c was
   (`r9c_w3f5_s1`, `--seed 1`), and its control without the weight (`r9c_ctl_s1`), one after the other on the 1070
-  (195 and 186 minutes; the card held at its 83 °C limit, so slower than R9c's run). Read beside seed 0's three.
+  (195 minutes at 20.5 tiles a second, and 186 at 21.5; R9c's seed 0 took 187 at 21.4). Read beside seed 0's three.
 
   | prediction | registered | read | |
   |---|---|---|---|
@@ -14408,14 +14408,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     on the Lagoon by about the same on both seeds (13 and 14 stars), on the donor stamps by 21 and 14, and on the psf
     stamps on seed 0 only (11 and 1). On seed 1 the weight takes 29 more of the 567 planted stars than its control
     (seed 0 45).
-  - **R7's guards on the mean of R9c's two seeds** (through the chain unless the row says as trained; R7's mean from
-    R8's read):
+  - **R7's guards on the mean of R9c's two seeds** (prediction 7; through the chain unless the row says as trained;
+    R7's mean from R8's read). R7's own planted bar is not one of them and is read after the table:
 
     | row | bar | R7 mean | R9c seed 0 | R9c seed 1 | R9c mean | read |
     |---|---|---|---|---|---|---|
     | Tarantula crowded flat | at least 94.0 (kill under) | 95.25 | 95.4 | 95.4 | 95.4 | met |
     | Gaia BP 17-19 removed, level set aside | at least 94.3 | 95.45 | 95.7 | 95.7 | 95.7 | met |
-    | planted stars left on the Lagoon's bright nebula, as trained | at most 45.0 % | 55.85 | 48.3 | 49.8 | **49.05** | missed by 4.05 |
     | Sagittarius crowded flat | at least 96.3 | 98.65 | 98.4 | 98.7 | 98.55 | held |
     | Andromeda dark flat, dug | at least 95, at most 3 % | 98.5, 0.9 | 98.6, 0.7 | 98.5, 1.0 | 98.55, 0.85 | held |
     | Tarantula dark flat | at least 91 | 97.75 | 97.7 | 97.6 | 97.65 | held |
@@ -14429,8 +14428,9 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
     | the Lagoon's broad light taken, as trained | at most 2.67 | 0.775 | 0.77 | 0.86 | 0.815 | held |
     | the 205 plants on dark sky, left | at most 12.0 % | 4.65 | 4.9 | 4.4 | 4.65 | held |
 
-    By R7's own registration R9c would read NEITHER, as R7 and R8 did: every guard held and the planted bar of 45.0
-    missed, by 4.05 where R7 missed by 10.85 and R8 by 9.4.
+    R7's own question row, the planted stars left on the Lagoon's bright nebula as trained, had a bar of at most
+    45.0 %: R9c's mean of 49.05 misses it by 4.05, where R7 missed by 10.85 and R8 by 9.4. So by R7's own
+    registration R9c would read NEITHER, as R7 and R8 did; by its own (#2664) it is a candidate.
   - **The question** (R8's driver on the same planted frames, at one view and at the product's two; R7 seed 1's rows
     came out equal to its earlier ones). Planted stars left on bright nebula, %, seed 0 / seed 1; by the one test,
     both seeds on one side of both of R7's:
@@ -14454,11 +14454,13 @@ the sheets in `D:/temp/tianwen-scratch/r4-look`.
   - **Rows no guard reads.** Off the stars on ground of 0.45 and over, seed 1 takes more of the nebula's own light
     than its control, as seed 0 did (VALO -1.35 against -1.08, OLD -0.099 against -0.064; seed 0 -1.155 against
     -0.547, -0.106 against -0.061); 0.13 % of VALO's pixels, not seen on the sheets nor in the Lagoon's broad-light
-    row. The L-Quad cells' error (VALLQ) goes the other way on seed 1 (1.198 against its control's 1.557, R7 seed 1
-    1.724), so seed 0's 8 % rise there was seed 0's. Against the model that ships, R9c's seed 0 has a lower per-cell
-    error on all four sets (NEW 0.539 against 0.634, OLD 0.379 against 0.387, VALLQ 1.261 against 1.415, VALO 0.387
-    against 0.400) and takes more of the nebula's light on bright ground (VALO's 0.3 to 0.45 ground -0.241 against
-    -0.158).
+    row. The L-Quad cells' error (VALLQ) reads no effect of the weight in either direction: seed 0 rose 0.093 over
+    its control and seed 1 fell 0.359 under its own (1.198 against 1.557), while the control's two seeds differ by
+    0.389 (1.168 and 1.557). Against the model that ships, R9c's seed 0 has a lower per-cell error on all four sets
+    (NEW 0.539 against 0.634, OLD 0.379 against 0.387, VALLQ 1.261 against 1.415, VALO 0.387 against 0.400), but its
+    control is lower still on all four (0.532, 0.375, 1.168, 0.376), as R9a's entry found: the lower error is the
+    fine-tune's, and the weight gives a little of it back. It also takes more of the nebula's light on bright ground
+    than the model that ships (VALO's 0.3 to 0.45 ground -0.241 against -0.158).
   - **What follows.** Adoption is the owner's. Adopting R9c would mean shipping its seed 0 (R7's seed 0, which ships,
     fine-tuned) under a new file name with its contract. Against R7's seed 0 it leaves fewer of the scorecard's
     planted stars (48.3 against 53.7, 46.7 against 50.6 and 35.2 against 43.4 on the three sets), holds every guard,
