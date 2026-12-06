@@ -114,7 +114,7 @@ public static class WorkbenchInspectTable
 
     /// <summary>What the hover says of a value past its line.</summary>
     public static string PastWords(InspectedLight row, InspectColumn column, FrameGateLimits limits)
-        => $"{Name(column)} {Cell(row, column)} is past the gate's line ({Line(limits, column)}); the stack leaves this light out unless you keep it";
+        => $"{Name(column)} {Cell(row, column)} is past the quality cut ({Line(limits, column)}); the stack leaves this light out unless you keep it";
 
     /// <summary>The column's name as its header and its hover say it.</summary>
     public static string Name(InspectColumn column) => column switch

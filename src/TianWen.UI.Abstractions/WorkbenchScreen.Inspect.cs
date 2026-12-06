@@ -91,7 +91,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             list.Add(InspectLineRow(each));
             if (each.FloorTriggered)
             {
-                list.Add(Words("The gate kept its floor: it would have left out too many lights.", palette.DimText, FlowRoom.Panel, small));
+                list.Add(Words("The quality cut was eased: at full strength it would have left out too many lights.", palette.DimText, FlowRoom.Panel, small));
             }
 
             var prefix = CommonPrefix([.. each.Rows.Select(static row => row.Place)]);
@@ -119,7 +119,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             }
         }
 
-        var footer = Words("Click a header to sort, again to turn it round. ▲ marks a value past the gate's line. Click a row to select, Shift or Ctrl to add more. Reject and Restore change the stack step, never the capture folder.",
+        var footer = Words("Click a header to sort, again to turn it round. ▲ marks a value past the quality cut. Click a row to select, Shift or Ctrl to add more. Reject and Restore change the stack step, never the capture folder.",
             palette.DimText, FlowRoom.Panel, small);
         return Layout.Builder.VStack(
                 Layout.Builder.VStack([.. top]).WithGap(Gap).Pad(Gap).WStar(),
@@ -209,10 +209,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         var palette = GuiTheme.Palette;
         var drawn = inspection.Limits.Drawn;
         var cells = InspectColumns.Select(each => Layout.Builder.Text(WorkbenchInspectTable.Line(inspection.Limits, each.Column), BaseFontSize * 0.85f, palette.DimText, TextAlign.Far)
-            .WFixed(each.Width).WithTooltip(drawn ? $"The gate's line for {WorkbenchInspectTable.Name(each.Column)}" : "The gate drew no line: too few measured lights, or it is off")).ToArray();
+            .WFixed(each.Width).WithTooltip(drawn ? $"The quality cut for {WorkbenchInspectTable.Name(each.Column)}: a light past it is left out" : "No quality cut here: too few measured lights, or the cut is off")).ToArray();
         // Two lines like a light's row, so the columns sit under the header's and the label has the whole width (beside the columns it had six units).
         return Layout.Builder.VStack(
-                Layout.Builder.Text("gate's line", BaseFontSize * 0.85f, palette.DimText).WStar(),
+                Layout.Builder.Text("quality cut", BaseFontSize * 0.85f, palette.DimText).WStar(),
                 Layout.Builder.HStack([Layout.Builder.Spacer().WStar(), .. cells]).WithGap(InspectGap).CrossCenter().WStar())
             .WithGap(1f).Pad(InspectInset, 0f).WStar();
     }
@@ -248,7 +248,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 ? Layout.Builder.HStack(cellText.WStar(), Layout.Builder.Icon(Layout.IconKind.CaretUp, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, ink)).WithGap(2f).CrossCenter().WFixed(each.Width)
                 : cellText.WFixed(each.Width);
             return past ? node.WithTooltip(WorkbenchInspectTable.PastWords(row, each.Column, group.Limits))
-                : each.Column == InspectColumn.Guiding && text == "unknown" ? node.WithTooltip("The light's file states no guiding for its exposure, so the gate cannot judge it by guiding")
+                : each.Column == InspectColumn.Guiding && text == "unknown" ? node.WithTooltip("The light's file states no guiding for its exposure, so the quality cut cannot judge it by guiding")
                 : node.WithTooltip($"{WorkbenchInspectTable.Name(each.Column)}: {text}");
         }).ToArray();
         var lines = Layout.Builder.VStack(

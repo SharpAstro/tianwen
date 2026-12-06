@@ -147,8 +147,9 @@ public sealed record InspectedLight(
         _ => Outcome switch
         {
             InspectedOutcome.Unmeasured => "not measured",
-            InspectedOutcome.Stacked => "stacked",
-            InspectedOutcome.LeftOutByGate => "left out by the gate",
+            // Before any stack ran (no fate yet) the light is kept for the stack, not stacked.
+            InspectedOutcome.Stacked => Fate is null ? "kept" : "stacked",
+            InspectedOutcome.LeftOutByGate => "left out by the quality cut",
             // The stack left it out by hand and the person has since taken that back: the next stack takes it.
             InspectedOutcome.LeftOutByHand or InspectedOutcome.KeptByHand => "put back by you",
             _ => "left out: " + LeftOutWords,

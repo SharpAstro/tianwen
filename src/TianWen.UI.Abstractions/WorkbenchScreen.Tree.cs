@@ -721,16 +721,27 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Fill().WStar(Math.Max(1f - shown, 0.001f)).HStar().Bg(palette.RaisedBg))
             .WFixed(ProgressWidth).HFixed(BaseFontSize * 0.5f).Radius(3f);
         var timing = actions.RunTiming();
-        var strip = Layout.Builder.HStack(
+        // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
+        var count = total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total);
+        var full = Layout.Builder.HStack(
                 // While a run goes the words are the run's own, and the label gives its room to them.
                 Layout.Builder.Text(actions.Jobs.IsRunning ? string.Empty : "Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
-                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(words),
+                // The words at their whole width and a spacer after them: a star child counts as nothing in the width that decides the
+                // form, so words that took the star would let the full form be chosen with no room left for them.
+                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText).WAuto().WithTooltip(words),
+                Layout.Builder.Fill().WStar(),
                 Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
-                // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
-                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total), BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
+                Layout.Builder.Text(count, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
-        return strip;
+        // A column too narrow for the label, the timing and the count beside the bar (the canvas beside a wide Inspect panel) shows
+        // the words alone before the bar, cut with an ellipsis, and the whole line on hover: never text drawn over text.
+        var whole = string.Join(" · ", new[] { words, timing, count }.Where(static part => part.Length > 0));
+        var narrow = Layout.Builder.HStack(
+                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(whole),
+                bar)
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
+        return full.OrWhenNarrow(narrow);
     }
 
     // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;

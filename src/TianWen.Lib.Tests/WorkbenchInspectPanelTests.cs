@@ -106,11 +106,58 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         text.ShouldContain("≥ 40");
         text.ShouldContain("≤ 1.40");
         // The past-the-line mark is a drawn caret beside the cell, never a glyph in a cell (the footer's legend names the mark in prose); the sort arrow in the header is the same icon above the rows.
-        var rowsTop = e2e.Texts().First(static t => t.Text == "gate's line").Bounds.Y;
+        var rowsTop = e2e.Texts().First(static t => t.Text == "quality cut").Bounds.Y;
         e2e.Icons().Count(i => i.Kind == Layout.IconKind.CaretUp && i.Bounds.Y > rowsTop).ShouldBe(4, "HFD of light 2, and ellipticity, stars and guiding of light 3, and nothing else, as the gate's reasons say");
         text.ShouldContain("unknown");
-        text.ShouldContain("left out by the gate");
-        text.ShouldContain("stacked");
+        text.ShouldContain("left out by the quality cut");
+        // No stack has run (no light has a fate), so a light the cut keeps is kept for the stack, not "stacked".
+        text.ShouldContain("kept");
+        text.ShouldNotContain("stacked");
+    }
+
+    // The run strip under the canvas beside the Inspect panel (the canvas is narrow there) after Grade ran: its texts never overlap and
+    // none runs past the window; what does not fit is cut with an ellipsis and on hover, as in the full strip (#2649, seen live on 10P).
+    [Theory(Timeout = 300_000)]
+    [InlineData(1f, 1600u)]
+    [InlineData(1.5f, 1600u)]
+    [InlineData(1f, 2400u)]
+    public async Task TheRunStripBesideInspectDrawsNoTextOverText(float dpi, uint width)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, workdir) = await ProjectAsync();
+        await using var e2e = await OpenLightsAsync(dpi, workdir, ct, width, 950);
+        await e2e.PumpUntilAsync(() => !e2e.Actions.Jobs.IsRunning && !e2e.State.IsReading
+            && e2e.State.View?.Reports.SelectMany(static image => image.Steps).FirstOrDefault(static step => step.Operation == GradeOperation.Id)
+                is { State: StepState.Kept or StepState.Ran or StepState.Refused }, "the Grade step", ct);
+        e2e.State.NeedsRedraw = true;
+        e2e.Frame();
+
+        var words = e2e.Actions.LastRun().Words;
+        var anchor = e2e.Texts().First(t => t.Text == words).Bounds;
+        // The strip starts at its label where the full form is drawn, else at its words; the tree's legend shares the row further left.
+        var left = e2e.Texts().Where(static t => t.Text == "Last run:").Select(static t => t.Bounds.X).DefaultIfEmpty(anchor.X).Min();
+        var row = e2e.Texts().Where(t => t.Text.Length > 0 && t.Bounds.X >= left - 0.5f
+            && t.Bounds.Y < anchor.Y + anchor.Height && anchor.Y < t.Bounds.Y + t.Bounds.Height).ToArray();
+        var said = string.Join(" | ", row.Select(static t => $"{t.Text}@{t.Bounds.X:0}+{t.Bounds.Width:0}"));
+        row.ShouldContain(t => t.Text == words, said);
+        // The words keep room to be read (at least a few letters and the ellipsis), never a sliver beside the bar (26 px, seen live).
+        anchor.Width.ShouldBeGreaterThanOrEqualTo(60f * dpi, said);
+        foreach (var (text, bounds) in row)
+        {
+            (bounds.X + bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"'{text}' runs past the window: {said}");
+            // A text given no room is painted past its box over the next one (the words at 0 wide under the timing, seen at DPI 1.5).
+            bounds.Width.ShouldBeGreaterThan(0.5f, $"'{text}' is given no room: {said}");
+        }
+
+        for (var i = 0; i < row.Length; i++)
+        {
+            for (var j = i + 1; j < row.Length; j++)
+            {
+                var (a, b) = (row[i].Bounds, row[j].Bounds);
+                var overlap = Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X);
+                overlap.ShouldBeLessThanOrEqualTo(0.5f, $"'{row[i].Text}' and '{row[j].Text}' are drawn over each other");
+            }
+        }
     }
 
     [Theory(Timeout = 120_000)]
@@ -184,7 +231,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
                 caret.Length.ShouldBe(1, $"{when}: the header wears one caret");
                 caret[0].Kind.ShouldBe(descending ? Layout.IconKind.CaretDown : Layout.IconKind.CaretUp, when);
                 var c = caret[0].Bounds;
-                var rowsTop = e2e.Texts().First(static t => t.Text == "gate's line").Bounds.Y;
+                var rowsTop = e2e.Texts().First(static t => t.Text == "quality cut").Bounds.Y;
                 // Where the glyphs are drawn, not only the slot: a slot narrower than its glyphs overflows into its neighbour.
                 var headerTexts = e2e.Host.Screen.TextGlyphExtents().Where(t => t.Text.Trim().Length > 0 && t.Glyphs.Y < rowsTop).ToArray();
                 foreach (var (text, glyphs) in headerTexts)
@@ -504,7 +551,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
             {
                 "-" or "unknown" or "not measured" or WorkbenchInspectTable.GradingWord => "dim",
                 "HFD" or "FWHM" or "Stars" or "Sky" or "Guiding" or "Grade" or "Outcome" or "File" => "header",
-                var t when t.StartsWith("left out", StringComparison.Ordinal) || t is "stacked" || t.StartsWith("put back", StringComparison.Ordinal) => "outcome",
+                var t when t.StartsWith("left out", StringComparison.Ordinal) || t is "stacked" or "kept" || t.StartsWith("put back", StringComparison.Ordinal) => "outcome",
                 _ when ink == GuiTheme.Palette.Warn => "warned",
                 _ => "other",
             });

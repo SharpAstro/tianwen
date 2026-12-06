@@ -497,7 +497,8 @@ it, the words for outcome and why); the screen only draws them and the actions (
 
 - **The table.** A row is two lines (a width that holds nine columns on one line would cut text): the file and its outcome, then HFD, FWHM,
   ellipticity, stars, sky, guiding and grade in columns that sit under the header's second line. The gate's line is its own row under the
-  header (`≤ 3.10`, `≥ 40`, `-` where a column has none). A value past the line carries `▲` and the warning colour, and its hover says
+  header, worded "quality cut" on screen (`≤ 3.10`, `≥ 40`, `-` where a column has none); the outcome a light past it reads is "left out by
+  the quality cut", and a light the gate keeps reads "kept" until a stack has run (no fate yet) and "stacked" after. A value past the line carries `▲` and the warning colour, and its hover says
   which line; the marks come from the gate's own `GateReasons`, so they match the stack's gate to the light. Guiding the file does not
   state reads "unknown", never zero. The file column drops the prefix every light shares; the whole place is the hover.
 - **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
@@ -510,6 +511,9 @@ it, the words for outcome and why); the screen only draws them and the actions (
 - **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
   generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
   for that instant); it grades nothing.
+- **The run strip** (`RunBar`) is the mockup's line where it fits: "Last run:", the words, the timing, the bar and the count of steps up
+  to date. Where the column is too narrow for all of them (the canvas beside the Inspect panel) it is the words alone before the bar, cut
+  with an ellipsis, the whole line on hover (`OrWhenNarrow`): never text drawn over text.
 - **While Grade runs.** Before a stack the numbers are the Grade step's finding, which comes when it ends
   (`WorkbenchState.LightReadings`; the status read after its run asks again). Until then the panel says "Grade is running: N of M lights.
   The numbers come when it ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
