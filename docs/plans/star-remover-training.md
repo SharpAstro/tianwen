@@ -14580,7 +14580,10 @@ and lanes as the section above, other weights.
 
 - **What ships.** R9c's seed 0 (`r9c_w3f5_s0` as trained) as `src/TianWen.AI.Imaging/models/tianwen_starremover_r9c_s0.onnx`,
   the scoring export byte for byte (SHA-256 `c95a6bf6...`, its export's parity with the checkpoint within 1.2e-7), with
-  its contract beside it changed only in the model's name, as R7's was. R7's two files leave `models/` (git and LFS
+  its contract beside it the export's, changed only in the model's name, as R7's was (against R7's shipped contract it
+  differs in the name and the hash it states). How it was made, from R7's seed 0 to the export, is in
+  `training/star-removal/retrain/r9c/README.txt`, with R9c's trainer (`frozen/r9a-run`, checked against R7's to the
+  bit with its switches off), R8's data chain and list (`r8/`), both seeds' runs and the export's record. R7's two files leave `models/` (git and LFS
   keep them; `image remove-stars --model` runs them from wherever they are put). R9c is R7's seed 0 fine-tuned for
   30,000 steps on R8's cache with the faint stars drawn on bright nebula weighed three times, so its graph, size (61.75
   MB, 15.4 M parameters) and speed are R7's. **Seed 0, not the pair:** it is the better of R9c's two seeds on all three

@@ -1,0 +1,10 @@
+r9a-run, the trainer R9a, R9b, R9c and R9c's second seed trained with (C:/temp/e2/r9a-run, 2026-12-05).
+A copy of R7's frozen trainer (frozen/r7-run/n2n_smoke.py, the same bytes as C:/temp/e2/r7-run/n2n_smoke.py) plus R9a's
+two options, 60 changed lines and nothing else (diff frozen/r7-run/n2n_smoke.py frozen/r9a-run/n2n_smoke.py):
+  --ground-weight W, --ground-level L (0.3), --ground-sigma F (3): ground_weights, a per-pixel weight map in the training
+    objective and the held-out one alike, W on a drawn star's pixels on truth ground L or brighter, 1 elsewhere; the
+    option landed on main's training/denoise/n2n_smoke.py with R9a's read (#2655, test_n2n_ground_weight.py);
+  --init-from P: the model begins at another run's saved weights, the optimiser, schedule and plateau fresh; a run that
+    resumes its own checkpoint takes that instead. Not on main's trainer.
+Both enter the checkpoint's fingerprint only when set, so every earlier checkpoint still resumes.
+Checked 2026-12-05 against its parent (check.ps1 beside this note; CHECK-2026-12-05.txt).

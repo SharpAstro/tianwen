@@ -1,0 +1,16 @@
+r9a-run against its parent, r7-run (check.ps1 beside this note, run 2026-12-05 22:40; logs and weights in
+D:/temp/tianwen-scratch/r9a-check). Forty steps of R7's line on R8's cache (r2-synth32n, r2-teach1 as the extra cache),
+--seed 0, each run's weights hashed over its state dict (sha256 of every tensor's name and bytes, sorted, first 16 hex):
+
+  r9acheck_parent  r7-run, the line as is                                   b52dce087394ce4f
+  r9acheck_off     r9a-run, the line as is                                  b52dce087394ce4f
+  r9acheck_on      r9a-run, + --ground-weight 10 --init-from R7 seed 0      01a8eb787a2e9bad
+
+  off equals parent: True ; on differs: True
+
+With the switches off the copy ends on its parent's weights to the bit. With them on it prints its objective line
+("objective: drawn stars' pixels (star layer low-passed at 1 px, 3 times its noise, grown by one pixel) on ground 0.3
+or brighter weighed 10 times (--ground-weight, R9a)") and its start line ("init from
+C:/temp/e2/r7/batch-peek/r7b_synth32twgm_s0.pt: the model begins at those weights; optimiser, schedule and plateau are
+fresh") and trains to other weights. The hashes were printed by check.ps1's last step at the time and computed again
+from the same three weight files on 2026-12-07, when this note was written.
