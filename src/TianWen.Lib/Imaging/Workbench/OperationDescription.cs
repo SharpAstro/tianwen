@@ -22,7 +22,15 @@ public enum OperationOutputKind
 /// <param name="Summary">What it does.</param>
 /// <param name="Measurement">What its default rests on, where that was measured (the plan's rule 4); null for a setting
 /// with no default to defend, such as a rectangle.</param>
-public sealed record OperationSetting(string Name, string Summary, string? Measurement = null);
+public sealed record OperationSetting(string Name, string Summary, string? Measurement = null)
+{
+    /// <summary>What a panel calls it, in plain words; null to read it off <see cref="Name"/> (<c>keepOvershoot</c> is "Keep overshoot").</summary>
+    public string? Label { get; init; }
+
+    /// <summary>A setting a person changes often: a panel shows it with the step; the rest are folded under More settings (the mockup's
+    /// panel shows a step's few controls, not every option of its engine).</summary>
+    public bool Everyday { get; init; }
+}
 
 /// <summary>An image an operation takes besides the one its edit list holds: a linear fit's reference.</summary>
 /// <param name="Name">What the input is, for a message and a listing.</param>
@@ -96,6 +104,13 @@ public sealed record OperationDescription(
     /// night will. Any other is refused a folder in words, by a status as by a run.
     /// </summary>
     public bool TakesFrameSet { get; init; }
+
+    /// <summary>
+    /// The settings, as JSON, a step of this operation starts with where a person adds one or a template writes one with none of its
+    /// own; null for the defaults. For an operation whose defaults alone are refused (a crop's rectangle of no size), so a step added
+    /// runs at once: Crop starts with the coverage scan.
+    /// </summary>
+    public string? NewStepSettings { get; init; }
 }
 
 /// <summary>Why an operation did not give a result: which of the verbs' exit codes it is.</summary>

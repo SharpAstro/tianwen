@@ -268,6 +268,14 @@ public sealed class ViewerController(
     public bool IsLoadPending => _loadTask is { IsCompleted: false };
 
     /// <summary>
+    /// True when the next frame would upload the picture's texture: the upload is owed (<see cref="ViewerState.NeedsTextureUpdate"/>) and
+    /// there is a picture with a size to upload, which is what <c>PrepareFrame</c> asks before it uploads. A host's redraw question asks
+    /// this, never the flag alone: the flag starts set and only an upload clears it, so with no picture (the workbench's Home, a step
+    /// with no image yet) the flag alone asked for every frame, 32 whole frames a second on an idle window (2026-12-06).
+    /// </summary>
+    public bool TextureUploadWantsFrame => state.NeedsTextureUpdate && Source is { Width: > 0, Height: > 0 };
+
+    /// <summary>
     /// Whether an auto-crop scan has been started and not yet handed to <see cref="TryApplyPendingCrop"/>.
     /// Lets a host or a test tell "the scan is still running" from "the scan ran and found nothing to
     /// crop", which leave <see cref="ViewerState.DisplayCrop"/> equally null.

@@ -419,8 +419,8 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         var framesArg = new Argument<string>("folder") { Description = "The capture folder: a night's lights (and calibration frames, which the stack finds itself). The project and every result are kept in its workdir folder; the frames are read, never written." };
         var projectOpt = new Option<string?>("--project") { Description = "Keep the project in this folder instead of the capture's workdir (it must be outside the capture folder)." };
         var cmd = new Command("new",
-            "Make a project for a capture: <folder>/workdir/project.json holding one image, the capture folder, whose one edit is the stack at its defaults. "
-            + "Nothing is run (workbench run stacks it); workbench detected says what the folder holds. Refused where the workdir already holds a project, "
+            "Make a project for a capture: <folder>/workdir/project.json holding one image, the capture folder, whose edits are the calibration, the grade and the stack at their defaults. "
+            + "Nothing is run (workbench run makes the masters, grades and stacks it); workbench detected says what the folder holds. Refused where the workdir already holds a project, "
             + "the capture folder is not there, or it is inside the project's step store.")
         {
             Arguments = { framesArg },
@@ -441,7 +441,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
 
             var image = project.Images[0];
             await RememberAsync(Path.GetFullPath(folder), ct);
-            consoleHost.WriteScrollable($"[workbench] made {Path.GetFullPath(folder)}: {image.Name} from {image.Path}, one step: {image.Edits[0].Operation}");
+            consoleHost.WriteScrollable($"[workbench] made {Path.GetFullPath(folder)}: {image.Name} from {image.Path}, steps: {string.Join(", ", image.Edits.Select(static edit => edit.Operation))}");
             return 0;
         });
         return cmd;

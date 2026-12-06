@@ -28,7 +28,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
 
     public void Dispose() => _folders.Dispose();
 
-    private static OperationCatalog Catalog() => new([new StackOperation()]);
+    private static OperationCatalog Catalog() => WorkbenchFixtures.CaptureCatalog();
 
     private async Task<(string Capture, string Workdir)> ProjectAsync()
     {
@@ -44,10 +44,22 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
     private static async Task<string> StepKeyAsync(string workdir, CancellationToken ct)
         => (await new WorkbenchRunner(Catalog()).StatusAsync(workdir, image: null, ct)).Images.Single().Steps.Single(static step => step.Operation == StackOperation.Id).Key;
 
+    // The project with its stack step's settings changed and every other step (the Grade before it, #2649) left as it was.
+    private static (string? Refusal, WorkbenchProject? Changed) WithStackSettings(WorkbenchProject current,
+        params (string Setting, System.Text.Json.Nodes.JsonNode? Value)[] values)
+    {
+        var image = current.Images.Single();
+        var stack = image.Edits.Single(static each => each.Operation == StackOperation.Id);
+        var (refusal, withSettings) = WorkbenchWorkflows.WithSettings(Catalog(), stack, values);
+        return withSettings is null
+            ? (refusal, null)
+            : (null, current with { Images = [image with { Edits = [.. image.Edits.Select(each => each == stack ? withSettings : each)] }] });
+    }
+
     private static async Task<StackSettings> SettingsAsync(string workdir, CancellationToken ct)
     {
         var (project, _) = await WorkbenchProjectFile.ReadAsync(workdir, ct);
-        var edit = project.ShouldNotBeNull().Images.Single().Edits.Single();
+        var edit = project.ShouldNotBeNull().Images.Single().Edits.Single(static each => each.Operation == StackOperation.Id);
         return edit.Settings is null ? new StackSettings() : System.Text.Json.JsonSerializer.Deserialize(edit.Settings.ToJsonString(), OperationSettingsJsonContext.Default.StackSettings)!;
     }
 
@@ -228,13 +240,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
 
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
         var workdir = WorkbenchProjects.WorkdirOf(capture);
-        var changed = await WorkbenchWorkflows.ChangeProjectAsync(workdir, current =>
-        {
-            var image = current.Images.Single();
-            var (refusal, withSettings) = WorkbenchWorkflows.WithSettings(Catalog(), image.Edits.Single(),
-                [("groupExclude", System.Text.Json.Nodes.JsonValue.Create("M42")), ("groupTemperatureTolerance", System.Text.Json.Nodes.JsonValue.Create(temperatureTolerance))]);
-            return withSettings is null ? (refusal, null) : (null, current with { Images = [image with { Edits = [withSettings] }] });
-        }, ct);
+        var changed = await WorkbenchWorkflows.ChangeProjectAsync(workdir, current => WithStackSettings(current, ("groupExclude", System.Text.Json.Nodes.JsonValue.Create("M42")), ("groupTemperatureTolerance", System.Text.Json.Nodes.JsonValue.Create(temperatureTolerance))), ct);
         changed.Refusal.ShouldBeNull();
 
         var grading = await CaptureDetection.GradeWithReadingsAsync(await CaptureDetection.DetectAsync(capture, cancellationToken: ct), cancellationToken: ct);
@@ -275,13 +281,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
 
         async Task<string[]> LeftOutAsync(bool suspectedCloud)
         {
-            var changed = await WorkbenchWorkflows.ChangeProjectAsync(workdir, current =>
-            {
-                var image = current.Images.Single();
-                var (refusal, withSettings) = WorkbenchWorkflows.WithSettings(Catalog(), image.Edits.Single(),
-                    [("includeMaybeCloud", System.Text.Json.Nodes.JsonValue.Create(suspectedCloud))]);
-                return withSettings is null ? (refusal, null) : (null, current with { Images = [image with { Edits = [withSettings] }] });
-            }, ct);
+            var changed = await WorkbenchWorkflows.ChangeProjectAsync(workdir, current => WithStackSettings(current, ("includeMaybeCloud", System.Text.Json.Nodes.JsonValue.Create(suspectedCloud))), ct);
             changed.Refusal.ShouldBeNull();
             var inspected = await LightInspector.InspectAsync(workdir, new WorkbenchRunner(Catalog()), null, grade: false, grading.Readings, cancellationToken: ct);
             return [.. inspected.Groups.SelectMany(static group => group.Rows).Where(static row => row.Outcome == InspectedOutcome.GroupTooSmall).Select(static row => row.Place).Order()];

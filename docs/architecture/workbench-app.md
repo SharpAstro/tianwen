@@ -33,7 +33,7 @@ The pieces it holds:
 ## The screen and the layout
 
 One `Layout` tree, built each frame from the state, as `docs/designs/workbench/Main.dc.html` draws it (#2553, section 3): the
-top bar (it does not draw the app's name: the window title says "Workbench", or "Workbench - <target>" once a project is open, from `DesktopAppIdentity.WorkbenchName`, the one constant; the bar starts with the target and the folder dim as "<target> · <workdir>", the image choice where the project has several, and the subtle New project and Open… ›), the toolbar,
+top bar (it does not draw the app's name: the window title says "Workbench", or "Workbench - <target>" once a project is open, from `DesktopAppIdentity.WorkbenchName`, the one constant; the bar starts with the target and the folder dim as "<target> · <workdir>", the image choice where the project has more than one image that starts on its own, and the subtle New project and Open… ›), the toolbar,
 then left to right the **project tree** (300 wide), the **panel slot** (340 wide: the selected step's panel, or a frame
 group's files) and the canvas column (the viewer's own renderer in a keyed fill over a 44 px run bar with the log behind a disclosure), and under all three the full-width **pixel strip** (the pixel readout at the left, where the results are kept at the right). The
 viewer is drawn as the picture alone (`HideChrome`, no info panel, no file list): its own toolbar and info panel are not
@@ -75,7 +75,9 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
   `WorkbenchRecentProjects.ReadAsync` beside the refresh, off the render thread) held on `WorkbenchHome.Pictures`. The screen paints it
   into a keyed leaf through `ImageRendererBase.DrawRaster`; the Vulkan viewer uploads it once per project (`VkRasterPictures`, queued
   upload, drawn from the frame after), other hosts draw nothing and keep the slot's frame. A project with no kept result says
-  "no preview" in the slot. A finding, an unreadable file or one the renderer cannot draw is passed over for the next older result,
+  "no preview" in the slot. A stack's masters are named by its run, so its step has no output of its own: its results are found in
+  the project's store (`StepKey.OfResult`), the first named first (`AStacksMasterInTheStoreIsTheCardsPictureThoughTheStepHasNoOutputOfItsOwn`).
+  The Home bar names the app, "Workbench", as the mockup's does; an open project's bar names the project instead. A finding, an unreadable file or one the renderer cannot draw is passed over for the next older result,
   and nothing but a cancellation escapes, so a card keeps its status. A picture is made once per kept file (keyed by its path, length
   and time; the store writes a result once under its key) and kept across visits, bounded at twice the list's cap.
 - **Tests**: `WorkbenchHomeTests` drives the behaviour (the empty list, a card opening on a click, Forget, a missing folder, a
@@ -101,7 +103,15 @@ original; Before / after needs a result and an input; Files needs a selected ste
 while it can be shown; otherwise a step with an image shows Output and a step with none shows its Log, switching to Output
 when the image arrives. There is no empty card and no second Run button in the canvas; the toolbar's is the only one.
 **The log lives in the Log view**, not in a disclosure at the bottom: it carries the Normal / Detailed level
-(`LogLevel:Normal`, `LogLevel:Detailed`) and the last run's lines. The **Files view** (`WorkbenchActions.Files.cs`) lists
+(`LogLevel:Normal`, `LogLevel:Detailed`) and **the log of the selected step** (`WorkbenchActions.Log`). A run that only takes a
+step from the store says nothing but "kept", so every step a run makes keeps what it said beside its result
+(`StepStore.LogPathOf`, written by the runner once the step ran, `WorkbenchRunner.ReadStepLog`): its last 20,000 lines, the job
+log's own bound (`WorkbenchRunner.StepLog`), with a first line saying how many earlier ones were not kept. **A step taken from the
+store** shows that kept log, headed "Log of Grade, from the run that made it", read off the render thread
+(`AStepTakenFromTheStoreShowsTheLogOfTheRunThatMadeIt`). **A step the last run made**, in this project
+(`WorkbenchJobState.MadeStep`, which names the project, since two projects made from one template share image names), shows that
+run's lines, the same ones and live, with the job log's count of what it dropped. So does a run that is going, nothing selected,
+and a step with no kept log (not made, refused, made before logs were kept), all headed "Log of the last run". The **Files view** (`WorkbenchActions.Files.cs`) lists
 the step's inputs and results with path, kind, size and state; a stack step lists the frames taken and the frames left out
 with why. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
 `RevealFile`); long paths break at separators with the whole path on hover; sizes are read off the render thread.
@@ -157,6 +167,11 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
 - A coloured mark on the selected row's accent tint is pulled toward the body ink so it keeps 4.5:1 there.
 - Step words and marks use the palette's body or error ink and meet contrast in every palette; Night is judged against a
   lower floor than Light and Dark.
+- The image choice is offered only where the project has more than one image that starts on its own (`HasImagesOfTheirOwn`: an image
+  with no `From` and at least one step). Images that go on from another (a stack's light master, a starless plate, a chain a press laid
+  out) are rows of the one tree already, nested under the step they go on from, so a box listing them again is a second way to the same
+  rows; the mockup's bar has none. A project made from one capture therefore shows no box, and a project of several captures (or of
+  several files each with its own steps) shows it with every image.
 - The image choice is the shared `MenuBox`, the chevron box every other menu uses (closed `⌄`, open the same mark): the box
   shows the image on show, ellipsised with the whole name on hover, and its menu lists every image of the project to pick
   directly. `TheImageDropdownListsEveryImageAndAPickShowsThatImageDirectly` pins that the box holds the `⌄` text closed and
@@ -194,7 +209,7 @@ all read them from there. Internal identifiers (`MadeCount`, `StepState.Ran`) ke
 ## The step's panel (#2553, section 3)
 
 The panel right of the tree, top to bottom: the step's title (one line, an ellipsis and the whole title on hover) with its **On**
-checkbox beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
+switch beside it and always whole, what the operation does, the state line (the tree's mark and the mockup's words,
 `WorkbenchActions.StateLineFor`: "Up to date", "Stale: X ran again" (or "will run again" while X is itself still to run), "Not run yet", "Running", "Refused: why",
 with the runner's message folded in), the settings as controls (no heading), **Gives** (each result with its state word;
 every result has the step's until a state per result exists, #2570), **Served by** and a subtle **Command line**, folded behind a
@@ -204,6 +219,15 @@ The panel has no run button of its own (the toolbar's and the row's ▶ are the 
 button, drawn with the accent as the mockup does: the empty state's Run is the owner's call). The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
 (`RunOn`, `SetRunOn`) with no control until a place for them is designed.
 
+**A step's few settings show; the rest are folded** (the owner, 2026-12-06: "these options are very cluttered, a lot of text with
+the occasional input box"). An operation marks the settings a person changes often as everyday ones (`OperationSetting.Everyday`:
+Denoise's strength, Remove stars' protect cores, fill digs and keep overshoot, as the mockup draws them); the panel shows those with
+the step and folds every other option behind **More settings (N)** (`WorkbenchState.MoreSettingsOpen`). A step whose options are
+all folded says "It runs with the recommended settings."; one with none, the mockup's "This step has no settings to change.". Each
+setting is one row, its label beside its control on one height and one middle, and what it does is on hover, never a paragraph
+under it. A label is the operation's own plain words where it gives them (`OperationSetting.Label`: "Faintest star (signal to
+noise)" for `snrMin`), else read off the property's name.
+
 **Settings are controls the Lib derives**, never written by hand per operation. `OperationSettingsForm.Describe(operation)` reads the
 operation's `JsonTypeInfo` from `OperationSettingsJsonContext` (`IOperation.SettingsContract`) and gives each setting a name, a
 kind, whether it can be left out, its choices and its default, with the summary from `OperationDescription.Settings`; no
@@ -211,16 +235,16 @@ reflection over the settings type, so a new setting is a control with no change 
 
 | Kind | Control |
 |------|---------|
-| `Bool` | a checkbox (stands in for the mockup's switch until DIR.Lib#156 lands) |
+| `Bool` | the label on the left (its explanation on hover) and a switch on the right, as the mockup draws one (`Builder.Switch`) |
 | `Choice` (an enum) | a dropdown of the enum's names |
 | `Integer`, `Number`, `Text` | a field, saved with Enter (the mockup's slider with a numeric field waits for DIR.Lib#330; no range is known to the contract, so there is no slider) |
-| `Other` (a list or a record) | words: "none" when empty, "set in the project file" otherwise (never raw JSON); a list of entries with add and remove is missing, marked `MISSING` in the code |
+| `Other` (a list or a record) | words: "none" when empty, else how many entries it holds ("2 entries, in project.json"), counted off the settings' JSON node (`WorkbenchSettingControl.Entries`), never raw JSON; a list of entries with add and remove is missing, marked `MISSING` in the code. The frame kinds set by hand and the lights left out or kept by hand (`reassign`, `reject`, `keep`) are not rows at all: they are set in the Frames list and in Inspect (`WorkbenchActions.SetElsewhere`) |
 
 An edit goes through `WorkbenchActions.SetSetting`, which parses the text (`OperationSettingsForm.TryParse`: a text that is not a
 value of the setting is refused in words under the controls and nothing is written), then `WorkbenchWorkflows.SetStepSettingAsync`
 off the render thread. That routine joins the one value to the edit's settings, requires the result to read as the operation's
 settings (`TryReadSettings`) and writes `project.json` atomically; the project is then read again with the step selected, so the
-step's key has changed and the tree and the panel show the **runner's** answer, stale, never the click. The **On** checkbox is
+step's key has changed and the tree and the panel show the **runner's** answer, stale, never the click. The **On** switch is
 `WorkbenchWorkflows.SetStepEnabledAsync` the same way (an edit that is off is passed over; switching it on finds its result in the
 store). While a run goes the controls are dimmed with the reason on hover. A field that is not being typed in follows the runner's
 answer; what was typed and not saved is dropped when the field loses focus.
@@ -228,8 +252,11 @@ answer; what was typed and not saved is dropped when the field loses focus.
 **A frame group's panel** lists its files: the name (a press shows the file on the canvas, through the viewer's own load path,
 `WorkbenchActions.Wanted` handing the viewer the file and `WorkbenchViewDriver` asking for it between frames, off the render
 thread), the same kind dropdown as the Import page (`WorkbenchActions.ReassignFrame`, `WorkbenchProjects.ReassignAsync`, then the
-frames and the project are read again, so the stack step reads stale), and its grade as a short word on the row, dim when not graded (grading reads the
-pixels, so it runs in the background, asked once at the first look at the Lights: `WorkbenchActions.StartGrading`, with a "Grading in the background: N of M lights" line while it runs). Under the list the selected file's details stand as a few dim
+frames and the project are read again, so the stack step reads stale), and its grade as a short word on the row, dim when not graded. The grades are the project's Grade step's (#2649): the first look at
+the Lights reads its finding where the step is made, and where it is not runs the chain up to it without moving the selection
+(`WorkbenchActions.StartGrading`, `_jobs.TryStart`); the status read after that run brings the finding in. While it runs the line says
+"Grade is running: N of M lights", the count taken from the job's own progress (`SyncGradingWithTheJob`). A project with no Grade step
+(one made before #2649) shows no grades until one is added before its stack. Under the list the selected file's details stand as a few dim
 lines (exposure, filter, temperature, gain, camera, and why it is taken for its kind). A step has no picture of its own: that is said once, on the canvas,
 not again in the panel (only a comparison the viewer could not keep is said in the panel). A project created from no built-in workflow is titled "Custom workflow" in the tree's header.
 
@@ -446,10 +473,14 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
 (`LightInspection`, `InspectedLight`): HFD, FWHM, ellipticity, stars, background, the guiding of its own exposure (unknown where its cards
 state none), the grade, the gate's reasons, the person's hand state and what becomes of the light, with the group's `FrameGateLimits`.
 
-- **Before a stack** the numbers are the grading's: the window grades once (`CaptureDetection.GradeWithReadingsAsync`, verdicts and
-  readings from one run) and hands the readings to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no
-  pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). The lines are drawn by `FrameQualityFilter.Filter`, the
-  stack's own routine, over the graded lights not left out by hand. A light not graded reads unmeasured, never good; a light the grading
+- **Before a stack** the numbers are the Grade step's finding (#2649: `GradeFinding.GradesByPlace`, verdicts from
+  `GradeFinding.Verdicts`), handed to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). **The Grade step decides**: the lines and
+  each light's gate reasons and verdict are the finding's own (`GradeFinding.ToVerdicts`, passed to `LightInspection.Before` as
+  `graded`), so a Reject or Restore moves no line until Grade runs again, and the stack after it leaves out the lights Inspect named
+  (`InspectBeforeTheStackShowsTheGradesVerdictsAndLinesAndARejectByHandMovesNoLine`). The Stack step's panel does not offer its own
+  quality cut or cloud choice where a Grade step that is on comes before it in the same image (`WorkbenchActions.GradeDecidesFor`):
+  the cut is set on Grade. Only where no Grade step went before are the lines drawn here by `FrameQualityFilter.Filter`, the stack's
+  own routine, over the graded lights not left out by hand, with the Stack step's cut. A light not graded reads unmeasured, never good; a light the grading
   found no stars on is left out by registration, where no keep reaches. A light of a group the stack does not stack (under
   `StackCalibration.MinSubGroupFrames`, 4) reads "left out: a group needs 4 or more lights" (`InspectedOutcome.GroupTooSmall`), graded or
   not, sets no line and is not offered Restore: `InspectAsync` asks the stack's own plan (`StackCalibration.PlanLightGroups` over the
@@ -486,9 +517,13 @@ it, the words for outcome and why); the screen only draws them and the actions (
 
 - **The table.** A row is two lines (a width that holds nine columns on one line would cut text): the file and its outcome, then HFD, FWHM,
   ellipticity, stars, sky, guiding and grade in columns that sit under the header's second line. The gate's line is its own row under the
-  header (`≤ 3.10`, `≥ 40`, `-` where a column has none). A value past the line carries `▲` and the warning colour, and its hover says
+  header, worded "quality cut" on screen (`≤ 3.10`, `≥ 40`, `-` where a column has none); the outcome a light past it reads is "left out by
+  the quality cut", and a light the gate keeps reads "kept" until a stack has run (no fate yet) and "stacked" after. A value past the line carries `▲` and the warning colour, and its hover says
   which line; the marks come from the gate's own `GateReasons`, so they match the stack's gate to the light. Guiding the file does not
-  state reads "unknown", never zero. The file column drops the prefix every light shares; the whole place is the hover.
+  state reads "unknown", never zero, and where no light of the inspection states it (only TianWen's own capture writes the cards:
+  `GUIDEPK`, `GUIDERMS`) the column is not shown at all. Its header's hover says what it holds: how far the guiding strayed during
+  that light's own exposure, in arcseconds, its largest excursion where the file states it, else its RMS
+  (`AColumnNoLightStatesIsNotShownAndTheGuidingHeaderSaysWhatItHolds`). The file column drops the prefix every light shares; the whole place is the hover.
 - **Sort.** A header press sorts by that column, a second turns it round; the sorted column wears `⌃` (smallest first) or `⌄`. An unknown
   value stays last either way. Blink, selection and Shift ranges all follow the order shown (`InspectedInOrder`). The caret is an icon
   beside the name in its own room (`SortHeaderCell`): a star-wide name in the auto-wide Outcome cell once had no room and the caret was
@@ -499,9 +534,15 @@ it, the words for outcome and why); the screen only draws them and the actions (
 - **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
   generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
   for that instant); it grades nothing.
-- **While the grading runs.** Before a stack the numbers are the window's one grading run's readings, which come when it ends
-  (`WorkbenchState.LightReadings`; its end asks again). Until then the panel says "Grading in the background: N of M lights. The numbers
-  come when the grading ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
+- **The legend** under the tree is the mockup's five marks and ▶; the mark of a step that keeps no file (∘ made when needed: a crop,
+  worked out from its input when the step after it asks) and of a step switched off (– off) join it only where the tree shows one
+  (`StepWording.LegendFor`), so no mark on screen goes unexplained.
+- **The run strip** (`RunBar`) is the mockup's line where it fits: "Last run:", the words, the timing, the bar and the count of steps up
+  to date. Where the column is too narrow for all of them (the canvas beside the Inspect panel) it is the words alone before the bar, cut
+  with an ellipsis, the whole line on hover (`OrWhenNarrow`): never text drawn over text.
+- **While Grade runs.** Before a stack the numbers are the Grade step's finding, which comes when it ends
+  (`WorkbenchState.LightReadings`; the status read after its run asks again). Until then the panel says "Grade is running: N of M lights.
+  The numbers come when it ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
   has not reached reads "grading…" where its outcome stands (`OutcomeCell`, hover `OutcomeHover`), never "not measured". The line goes
   with the run; a group the stack already answered for waits on nothing and shows none of it.
 - **Blink.** Previous and Next (Left and Right, `.WithShortcut`) step through the shown order, wrapping, and show the light on the canvas
@@ -578,6 +619,20 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   (reassignments are the capture's and do not count). A project that records no workflow (`workbench new`, the steps before #2553)
   counts every step, since all of them are the person's. The screen asks before a switch only when it is above 0 ("Your 3 changes to the steps are
   replaced; results that are up to date are kept"); `workbench apply` needs `--replace` for the same case.
+- **An outgrown workflow is renewed.** A built-in workflow's steps change between versions, and a project an earlier one wrote can hold
+  a step the runner now refuses (10p_tempel: an earlier Quick look put Crop straight after Stack in one chain). When a project is opened
+  whose workflow is a built-in one, `HandChanges` is 0 and a step is refused, `WorkbenchActions.RenewOutgrownWorkflow` applies the
+  workflow again from the capture, once a session per project. Nothing of the person's is lost: there are no hand changes, the frame
+  reassignments are carried, and a step that is the same finds its result by its key. Where the workflow gives the steps the project
+  has (its `WorkflowOrigin` unchanged) nothing is read again and nothing is said; otherwise the tree says so under it
+  (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project (an open of another project drops it). A renewal
+  answers only for the project it was asked of: if that project was closed or switched, or a run started, while the renewal was on its
+  way, its answer is dropped. Where the answer is dropped for a read of the same project (an image chosen meanwhile), that read may have
+  found the steps from before the renewal wrote them, so the project is looked at again when its status is on show. A renewal never asks
+  the network: it happens on an open that nobody pressed anything for, so a comet track not at hand is not fetched
+  (`WorkbenchActions.DeclineTrack`; a workflow the person chooses asks through `WorkbenchActions.FetchTrack`, Horizons where none is
+  given), and the comet stack stays refused until the person makes the project again. A project with a hand change keeps its steps
+  and its refusal, for the person to choose a switch.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image
   starts from (remove the branch first).
@@ -612,8 +667,8 @@ filter group), by `WorkbenchStepPanel.Masters`.
   example a stack whose files the store has lost ("run it first"). The next open of a project clears it.
 - **The buttons are dimmed with their reason** while a run goes (`ChoiceWaitsForTheRun`), while a status is being read and
   while an earlier press is still laying out its chain (`WorkbenchState.IsProcessingMaster`); `ProcessMaster` refuses in the
-  same cases. While a press runs, Open project, New project and the image box are dimmed with `ChoiceWaitsForTheChain`
-  on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice taken meanwhile is not
+  same cases. While a press runs, Open project, New project and the image box (where it is offered) are dimmed with
+  `ChoiceWaitsForTheChain` on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice taken meanwhile is not
   landed on by the chain's own open (which goes through a private path that skips that guard).
 - **A chain created but not opened is said in words.** If a run started after the press passed its guard, the chain is on disk
   but its image is not opened: the stack step stays selected (its panel, the masters list and the toolbar's Stop stay on screen),
@@ -634,7 +689,7 @@ want of memory" (`WorkbenchState.ComparisonDeclined`, set by `WorkbenchViewDrive
 
 ## What W2 leaves out
 
-- Editing a setting a control cannot hold (a list or a record: the gradient's exclusion polygons, a white balance), a slider with a numeric field (DIR.Lib#330) and a switch (DIR.Lib#156): the checkbox and the field stand in. A drawn edit (the exclusion polygons on the image, a crop's rectangle) is W6.
+- Editing a setting a control cannot hold (a list or a record: the gradient's exclusion polygons, a white balance), and a slider with a numeric field (DIR.Lib#330): the field stands in. A drawn edit (the exclusion polygons on the image, a crop's rectangle) is W6.
 - Gates, and a workflow's own editor (W9).
 - The other screens: the planetary steps (W3), deep-sky import, inspect and calibrate (W4), register and integrate (W5),
   processing and colour (W6), profiles and batches (W7).

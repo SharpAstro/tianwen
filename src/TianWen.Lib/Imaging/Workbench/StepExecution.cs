@@ -53,7 +53,7 @@ public static class StepExecution
         switch (operation)
         {
             case IFindingOperation finder:
-                return StepRunResult.Of(await finder.FindAsync(canonicalSettings, inputs, outputs[0].Path, say, cancellationToken));
+                return StepRunResult.Of(await finder.FindAsync(canonicalSettings, inputs, outputs[0].Path, say, progress, cancellationToken));
             case IJointOperation joint:
                 return StepRunResult.Of(await joint.RunJointAsync(canonicalSettings, inputs, outputs, say, cancellationToken));
             case IRunNamedOperation named:

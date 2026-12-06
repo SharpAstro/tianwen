@@ -21,6 +21,13 @@ namespace TianWen.Lib.Tests;
 /// <summary>Masters and projects for the workbench tests: small, synthetic, written through the real FITS writer.</summary>
 internal static class WorkbenchFixtures
 {
+    /// <summary>
+    /// The real operations a project made from a capture folder (<see cref="WorkbenchProjects.NewAsync"/>) has steps of: Calibrate,
+    /// Grade and Stack. One catalog for every test that opens such a project, so a step the new project gains is in each of them; a
+    /// step whose operation the catalog lacks is refused and blocks every step after it.
+    /// </summary>
+    public static OperationCatalog CaptureCatalog() => new([new CalibrateOperation(), new GradeOperation(), new StackOperation()]);
+
     public const int W = 256;
     public const int H = 192;
 
@@ -141,6 +148,9 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     /// <summary>Called at the start of each run, after it is counted: what happens elsewhere while a step works.</summary>
     public Action? DuringRun { get; set; }
 
+    /// <summary>A line the step says as it runs; null says nothing.</summary>
+    public string? Says { get; set; }
+
     public override OperationDescription Description { get; } = new(
         id, Version: 1, Title: title ?? (takesAnother ? "Add image" : "Add pedestal"), Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
@@ -163,6 +173,11 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     {
         Runs++;
         DuringRun?.Invoke();
+        if (Says is { } line)
+        {
+            say?.Invoke(line);
+        }
+
         if (!inputs[0].TryRead(out var image, out var wcs, out var refusal))
         {
             return ValueTask.FromResult(OperationOutcome.BadInput(refusal));
@@ -465,6 +480,28 @@ public sealed class WorkbenchRunnerTests : IDisposable
         await EditAsync(folder, project => WithEdit(project, 0, edit => edit with { Settings = new JsonObject { ["x"] = 21, ["y"] = 10, ["width"] = 100, ["height"] = 80 } }));
         States(await _runner.RunAsync(folder, cancellationToken: ct)).ShouldBe([StepState.Derived, StepState.Ran]);
         _add.Runs.ShouldBe(2);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AStepMadeWhenNeededIsUpToDateExactlyWhenWhatItReadsIsMadeSoEveryHostCountsTheSame()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var crop = new JsonObject { ["x"] = 0, ["y"] = 0, ["width"] = 10, ["height"] = 10 };
+        var (folder, _) = await ProjectAsync("count", m => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", m,
+            WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit(CropOperation.Id, crop))));
+
+        // Before a run the crop reads a step not made yet: neither is up to date (Home once counted the crop, the run bar did not).
+        var status = await _runner.StatusAsync(folder, cancellationToken: ct);
+        States(status).ShouldBe([StepState.WillRun, StepState.Derived]);
+        StepStates.CountUpToDate(status.Images).ShouldBe((0, 2));
+
+        // Once what it reads is made, so is the crop: a project whose every step is made counts all of them.
+        (await _runner.RunAsync(folder, cancellationToken: ct)).Succeeded.ShouldBeTrue();
+        StepStates.CountUpToDate((await _runner.StatusAsync(folder, cancellationToken: ct)).Images).ShouldBe((2, 2));
+
+        // A step switched off is in neither number.
+        await EditAsync(folder, project => WithEdit(project, 1, edit => edit with { Enabled = false }));
+        StepStates.CountUpToDate((await _runner.StatusAsync(folder, cancellationToken: ct)).Images).ShouldBe((1, 1));
     }
 
     [Fact(Timeout = 120_000)]

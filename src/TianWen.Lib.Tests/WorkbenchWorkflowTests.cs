@@ -34,6 +34,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     private static OperationCatalog Catalog() => new(
     [
         new StackOperation(),
+        new CalibrateOperation(),
+        new StretchOperation(),
+        new GradeOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
         new CropOperation(),
@@ -79,7 +82,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         Of(Facts(), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldBe("Fits: a one-shot colour camera (RGGB), one filter (IDAS LPS-D3).", "no comet, so nothing about smearing");
         Of(Facts(track: "t.json"), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");
-        Of(Facts(lights: 40), BuiltInWorkflows.QuickLook).Fit.Why.ShouldBe("Fits anything: stack and crop 40 lights into a preview. No AI steps.");
+        Of(Facts(lights: 40), BuiltInWorkflows.QuickLook).Fit.Why.ShouldBe("Fits anything: stack, crop and brighten 40 lights into a preview. No AI steps.");
         Of(Facts(lights: 1), BuiltInWorkflows.QuickLook).Fit.Why.ShouldContain("1 light into");
     }
 
@@ -248,7 +251,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var (project, _) = await WorkbenchProjectFile.ReadAsync(workdir, ct);
         project.ShouldNotBeNull().Workflow.ShouldBe(BuiltInWorkflows.DeepSkyColour);
         project.Images.Select(static image => image.Name).ShouldBe(["night-stack", "night-starless", "night-stars", "night"]);
-        project.Images[0].Edits.Select(static edit => edit.Operation).ShouldBe([StackOperation.Id]);
+        project.Images[0].Edits.Select(static edit => edit.Operation).ShouldBe([CalibrateOperation.Id, GradeOperation.Id, StackOperation.Id]);
         project.Images[1].Edits.Select(static edit => edit.Operation).ShouldBe(
             [CropOperation.Id, GradientOperation.Id, WhiteBalanceOperation.Id, DeblurOperation.Id, RemoveStarsOperation.Id, DenoiseOperation.Id]);
         project.Images[1].Result.ShouldBe("10P_60s");
@@ -349,10 +352,10 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var image = made.Project.Images.Single().Name;
         (await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), image, 0, WhiteBalanceOperation.Id, cancellationToken: ct)).Refusal.ShouldBeNull();
 
-        (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(2, "the stack the project was made with and the step added are both the person's");
+        (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(4, "the calibration, the grade and the stack the project was made with and the step added are all the person's");
 
         var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
-        switched.Replaced.ShouldBe(2);
+        switched.Replaced.ShouldBe(4);
     }
 
     [Fact]
@@ -382,14 +385,14 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", 0, GradientOperation.Id, cancellationToken: ct);
 
         added.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([StackOperation.Id, GradientOperation.Id, CropOperation.Id]);
+            .ShouldBe([CropOperation.Id, GradientOperation.Id, StretchOperation.Id], "the night image starts from the stack's light master, crops it and stretches it");
         var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", -1, DenoiseOperation.Id, cancellationToken: ct);
         first.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits[0].Operation.ShouldBe(DenoiseOperation.Id);
 
         var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night", 0, ct);
 
         removed.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
-            .ShouldBe([StackOperation.Id, GradientOperation.Id, CropOperation.Id]);
+            .ShouldBe([CropOperation.Id, GradientOperation.Id, StretchOperation.Id]);
     }
 
     [Fact]
@@ -419,20 +422,81 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     }
 
     [Fact]
-    public void TheDeepSkyTemplateIsTheMockupsOrderLessTheCalibrationThatWaitsOnTheCalibrateOperation()
+    public void TheDeepSkyTemplateIsTheMockupsOrder()
     {
         StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).ShouldBe(
-            ["Stack", "Crop", "Gradient", "White balance (SPCC)", "Deblur", "Remove stars", "Denoise", "Add stars"]);
+            ["Calibrate", "Grade", "Stack", "Crop", "Gradient", "White balance (SPCC)", "Deblur", "Remove stars", "Denoise", "Add stars"]);
     }
 
     [Fact]
-    public void TheQuickLookTemplateIsStackThenCropWithNoAiStepAndNoSecondImage()
+    public void TheQuickLookTemplateIsStackThenCropOfTheLightMasterWithNoAiStep()
     {
         var images = BuiltInWorkflows.Find(BuiltInWorkflows.QuickLook)!.Build(Facts("night"));
 
-        images.Length.ShouldBe(1);
-        images[0].Edits.Select(static edit => edit.Operation).ShouldBe([StackOperation.Id, CropOperation.Id]);
-        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).ShouldBe(["Stack", "Crop"]);
+        images.Length.ShouldBe(2, "a stack's masters are named by its run, so the crop is an image that starts from one");
+        images[0].Edits.Select(static edit => edit.Operation).ShouldBe([CalibrateOperation.Id, GradeOperation.Id, StackOperation.Id]);
+        images[1].From.ShouldBe(images[0].Name);
+        images[1].Result.ShouldNotBeNullOrEmpty("the crop starts from the light master by name");
+        images[1].Edits.Select(static edit => edit.Operation).ShouldBe([CropOperation.Id, StretchOperation.Id]);
+        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).ShouldBe(["Calibrate", "Grade", "Stack", "Crop", "Stretch and save"]);
+    }
+
+    [Fact]
+    public void NoTemplatePutsAStepAfterOneWhoseResultsAreNamedByItsRun()
+    {
+        // The runner refuses such a step ("cannot come after"): a template that holds one fails at its first run.
+        var catalog = Catalog();
+        foreach (var template in BuiltInWorkflows.All)
+        {
+            foreach (var image in template.Build(Facts("night", track: "c/track.json")))
+            {
+                var edits = image.Edits.ToArray();
+                for (var i = 0; i < edits.Length - 1; i++)
+                {
+                    catalog.TryGet(edits[i].Operation, out var operation).ShouldBeTrue();
+                    operation.ShouldNotBeNull().Description.NamedByRun.ShouldBeFalse(
+                        $"{template.Id}: '{edits[i + 1].Operation}' follows '{edits[i].Operation}' in the image '{image.Name}'");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryStepOfEveryTemplateHasSettingsItsOperationTakes()
+    {
+        // A template's crop with no settings was a rectangle of no size, refused at the first run ("a rectangle needs a width and a height
+        // of at least 1, or set auto") and every step after it blocked, in every template since the mockups were matched (#2575).
+        var catalog = Catalog();
+        foreach (var template in BuiltInWorkflows.All)
+        {
+            foreach (var image in template.Build(Facts("night", track: "c/track.json")))
+            {
+                foreach (var edit in image.Edits)
+                {
+                    catalog.TryGet(edit.Operation, out var operation).ShouldBeTrue();
+                    operation.ShouldNotBeNull().TryReadSettings(edit.Settings?.ToJsonString(), out _, out var refusal)
+                        .ShouldBeTrue($"{template.Id}: '{edit.Operation}' in the image '{image.Name}': {refusal}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ACropAddedByHandStartsWithTheCoverageScanSoItIsNotRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frames = NewCapture();
+        var workdir = WorkbenchProjects.WorkdirOf(frames);
+        var made = await WorkbenchProjects.NewAsync(workdir, frames, ct);
+        var image = made.Project.ShouldNotBeNull().Images.Single().Name;
+
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), image, -1, CropOperation.Id, cancellationToken: ct);
+
+        added.Refusal.ShouldBeNull();
+        var edit = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull().Images.Single().Edits
+            .Single(static each => each.Operation == CropOperation.Id);
+        Catalog().TryGet(CropOperation.Id, out var crop).ShouldBeTrue();
+        crop.ShouldNotBeNull().TryReadSettings(edit.Settings?.ToJsonString(), out _, out var refusal).ShouldBeTrue(refusal);
     }
 
     [Fact]
@@ -452,9 +516,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     [Fact]
     public void TheStepCountsFollowFromTheTemplates()
     {
-        StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).Length.ShouldBe(8);
-        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(2);
-        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(9);
+        StepTitlesOf(BuiltInWorkflows.DeepSkyColour, Facts("night")).Length.ShouldBe(10);
+        StepTitlesOf(BuiltInWorkflows.QuickLook, Facts("night")).Length.ShouldBe(5);
+        StepTitlesOf(BuiltInWorkflows.CometColour, Facts("night", track: "c/track.json")).Length.ShouldBe(11);
     }
 
     [Fact]
@@ -465,7 +529,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
 
         notes.ShouldBe(
         [
-            ("Stack", "master \"night\""), ("Crop", ""), ("Gradient", ""), ("White balance (SPCC)", ""), ("Deblur", ""),
+            ("Calibrate", ""), ("Grade", ""), ("Stack", "master \"night\""), ("Crop", ""), ("Gradient", ""), ("White balance (SPCC)", ""), ("Deblur", ""),
             ("Remove stars", "splits"), ("Denoise", "starless"), ("Add stars", "joins"),
         ]);
 
@@ -499,7 +563,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         rows.ShouldBe(
         [
             (WorkflowRowKind.Source, 0, "comet-track", -1),
-            (WorkflowRowKind.Split, 0, "night-comet-stack", 0),
+            (WorkflowRowKind.Step, 0, "night-comet-stack", 0),
+            (WorkflowRowKind.Step, 0, "night-comet-stack", 1),
+            (WorkflowRowKind.Split, 0, "night-comet-stack", 2),
             (WorkflowRowKind.Step, 1, "night-stars", 0),
             (WorkflowRowKind.Step, 1, "night-stars", 1),
             (WorkflowRowKind.Step, 1, "night-stars", 2),
@@ -522,7 +588,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         rows.ShouldBe(
         [
             (WorkflowRowKind.Source, 0, "comet-track", -1),
-            (WorkflowRowKind.Split, 0, "night-comet-stack", 0),
+            (WorkflowRowKind.Step, 0, "night-comet-stack", 0),
+            (WorkflowRowKind.Step, 0, "night-comet-stack", 1),
+            (WorkflowRowKind.Split, 0, "night-comet-stack", 2),
             (WorkflowRowKind.Branch, 1, "night-stars", -1),
             (WorkflowRowKind.Step, 2, "night-stars", 0),
             (WorkflowRowKind.Step, 2, "night-stars", 1),
@@ -549,8 +617,10 @@ public sealed class WorkbenchWorkflowTests : IDisposable
 
         rows.ShouldBe(
         [
-            // Main.dc.html and Workflow.dc.html: Stack 0; Crop, Gradient, White balance, Deblur, Remove stars 1; Denoise 2; Add stars 1.
+            // Main.dc.html and Workflow.dc.html: Calibrate, Grade, Stack 0; Crop, Gradient, White balance, Deblur, Remove stars 1; Denoise 2; Add stars 1.
             (WorkflowRowKind.Step, 0, "night-stack", 0),
+            (WorkflowRowKind.Step, 0, "night-stack", 1),
+            (WorkflowRowKind.Step, 0, "night-stack", 2),
             (WorkflowRowKind.Step, 1, "night-starless", 0),
             (WorkflowRowKind.Step, 1, "night-starless", 1),
             (WorkflowRowKind.Step, 1, "night-starless", 2),

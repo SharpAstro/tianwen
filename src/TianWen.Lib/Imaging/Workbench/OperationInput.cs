@@ -41,6 +41,34 @@ public sealed class OperationInput
     /// what its <see cref="Path"/> file holds, so a process that is handed the file alone would not see it.</summary>
     public bool IsDerived { get; private init; }
 
+    /// <summary>
+    /// A folder of frames that a Grade step went over (#2649): the file of its finding (<see cref="GradeFinding"/>), which the stack after
+    /// it takes in place of judging the lights itself. Null for any other input.
+    /// </summary>
+    public string? GradesPath { get; private init; }
+
+    /// <summary>This folder of frames with the finding of the Grade step that went over it (<see cref="GradesPath"/>).</summary>
+    public OperationInput WithGrades(string gradesPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(gradesPath);
+        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath, MastersFolder = MastersFolder };
+    }
+
+    /// <summary>
+    /// For a folder of frames in a project: where the project keeps the calibration masters built from it (#2567), so the Calibrate, Grade
+    /// and Stack steps build each master once and the next step finds it there. A master is taken only where it states the very frames of
+    /// its set (<see cref="MasterFrameBuilder.InputSetFingerprint"/>), so a folder shared by the steps never hands one a master of other
+    /// frames. Null outside a project (the verb), where a run builds its masters in its own output.
+    /// </summary>
+    public string? MastersFolder { get; private init; }
+
+    /// <summary>This folder of frames with the project's masters folder (<see cref="MastersFolder"/>).</summary>
+    public OperationInput WithMastersFolder(string mastersFolder)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(mastersFolder);
+        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = mastersFolder };
+    }
+
     /// <summary>The image in <paramref name="path"/>, read when asked for.</summary>
     public static OperationInput FromFile(string path)
     {

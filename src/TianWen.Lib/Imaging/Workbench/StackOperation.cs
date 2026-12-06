@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
@@ -169,39 +170,39 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// <summary>The settings of <see cref="StackSettings"/> as a listing shows them; the comet stack lists these first.</summary>
     internal static ImmutableArray<OperationSetting> SettingsListed { get; } =
         [
-            new OperationSetting("groupFilter", "Stack only the groups whose name holds this; left out, every group."),
-            new OperationSetting("groupExclude", "Leave out the groups whose name holds this; left out, none."),
+            new OperationSetting("groupFilter", "Stack only the groups whose name holds this; left out, every group.") { Label = "Only groups named" },
+            new OperationSetting("groupExclude", "Leave out the groups whose name holds this; left out, none.") { Label = "Leave out groups named" },
             new OperationSetting("groupTemperatureTolerance",
                 "How far apart in sensor temperature, in degrees, two lights of one target may be and still go into one master.",
-                "0 groups by the temperature rounded to the degree; 2 covers a cooled camera's drift over a night (docs/plans/stacking.md)."),
-            new OperationSetting("splitByPierSide", "Stack the frames of each side of the meridian apart."),
-            new OperationSetting("includeMaybeCloud", "Take the frames a session named as suspected cloud too."),
-            new OperationSetting("includeIntegrations", "Take masters of an earlier stack as frames: a mosaic's second stage."),
-            new OperationSetting("qualityRejectSigma", "The sigma of the frame quality gate; 0 runs no relative gate.",
-                "3, the value the dataset bake uses, so one session stacked either way is admitted by the same rule."),
+                "0 groups by the temperature rounded to the degree; 2 covers a cooled camera's drift over a night (docs/plans/stacking.md).") { Label = "Temperature tolerance (°C)" },
+            new OperationSetting("splitByPierSide", "Each side of the meridian is a group of its own.") { Label = "Each side of the meridian apart" },
+            new OperationSetting("includeMaybeCloud", "Take the lights a capture session named as maybe cloud too.") { Label = "Take maybe-cloud lights" },
+            new OperationSetting("includeIntegrations", "Take the masters of an earlier stack as lights: a mosaic's second stage.") { Label = "Take earlier masters as lights" },
+            new OperationSetting("qualityRejectSigma", "How far, in sigma, a light may be worse than its group's typical light before it is left out; 0 leaves none out for quality.",
+                "3, the value the dataset bake uses, so one session stacked either way is admitted by the same rule.") { Label = "Quality cut (sigma)" },
             new OperationSetting("rejectCloud", "Leave out the lights the grade calls cloud or twilight.",
-                "On since two labelled nights read the same through the stacker as through the viewer (docs/plans/stacking.md, section O)."),
-            new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'."),
-            new OperationSetting("centroidDebayer", "The debayer the registration measures stars on."),
-            new OperationSetting("snrMin", "The least signal to noise a star is detected at."),
-            new OperationSetting("minStars", "Under this many stars the detection runs again at a lower level."),
-            new OperationSetting("quadStars", "How many of the brightest stars the registration's quads are made of.",
-                "100: a quad needs the same four stars in both frames, and detections reproduce at the bright end."),
-            new OperationSetting("referenceFrame", "Register on the first frame whose path holds this; left out, the stack chooses its reference."),
-            new OperationSetting("warpInterpolation", "The kernel that places each frame on the reference's grid.",
-                "Clamped Lanczos-3 keeps a 2 px star's width where bilinear adds about a pixel (docs/plans/deconvolver-training.md, R1)."),
-            new OperationSetting("colourAlign", "Place red and blue on green per frame."),
-            new OperationSetting("strategy", "The integration strategy; left out, the stack chooses one by the frames alone, against a fixed nominal computer, and refuses where this computer cannot fit it."),
-            new OperationSetting("stackDebayer", "The debayer the integration runs on."),
-            new OperationSetting("rejectLowSigma", "The pixel rejector's low threshold; left out, its own for the frame count."),
-            new OperationSetting("rejectHighSigma", "The pixel rejector's high threshold; left out, its own for the frame count."),
-            new OperationSetting("hotPixelSigma", "The sigma of the bad pixel mask; 0 masks no pixel."),
-            new OperationSetting("drizzlePixfrac", "A drizzle drop's size, 0 to 1."),
-            new OperationSetting("drizzleMinFrames", "The least matched frames a drizzle runs on."),
-            new OperationSetting("bayerDrizzle", "Let the stack choose a drizzle where the frames allow one."),
-            new OperationSetting("reassign", "Files the person says are another kind of frame than the scan took them for, each as a place inside the folder and a kind (light, dark, flat, bias, darkflat, or ignore to leave the file out)."),
-            new OperationSetting("reject", "Lights left out by hand, each as its place inside the folder; the stack leaves them out before its quality gate draws its lines."),
-            new OperationSetting("keep", "Lights kept by hand, each as its place inside the folder: never left out by the quality gate or the cloud judge, which puts a light the gate dropped back."),
+                "On since two labelled nights read the same through the stacker as through the viewer (docs/plans/stacking.md, section O).") { Label = "Leave out cloud and twilight" },
+            new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'.") { Label = "Darks must match the gain" },
+            new OperationSetting("centroidDebayer", "The debayer algorithm for the copy of each light its stars are found and measured on. VNG, the default, keeps small stars round.") { Label = "Debayer algorithm for stars" },
+            new OperationSetting("snrMin", "The faintest star counted, as signal to noise.") { Label = "Faintest star (signal to noise)" },
+            new OperationSetting("minStars", "Under this many stars the search runs again, fainter.") { Label = "Fewest stars before a deeper search" },
+            new OperationSetting("quadStars", "How many of the brightest stars are used to match each light to the reference (in groups of four, quads).",
+                "100: a quad needs the same four stars in both frames, and detections reproduce at the bright end.") { Label = "Stars used to match lights" },
+            new OperationSetting("referenceFrame", "Align on the first light whose path holds this; left out, the stack picks the reference.") { Label = "Light to align on" },
+            new OperationSetting("warpInterpolation", "The interpolation that resamples each light onto the reference's pixel grid.",
+                "Clamped Lanczos-3 keeps a 2 px star's width where bilinear adds about a pixel (docs/plans/deconvolver-training.md, R1).") { Label = "Resampling" },
+            new OperationSetting("colourAlign", "Line red and blue up on green in each light, so stars have no coloured fringes.") { Label = "Align the colours" },
+            new OperationSetting("strategy", "How the lights are integrated. Left out, the stack picks by the lights alone, so every computer picks the same, and refuses where this one has too little memory for it.") { Label = "Integration method" },
+            new OperationSetting("stackDebayer", "The debayer algorithm for each light before the lights are added together.") { Label = "Debayer algorithm for the stack" },
+            new OperationSetting("rejectLowSigma", "How far below the other lights, in sigma, a pixel may be before it is rejected; left out, chosen by the number of lights.") { Label = "Dark outlier cut" },
+            new OperationSetting("rejectHighSigma", "How far above the other lights, in sigma, a pixel may be before it is rejected (a satellite, a plane); left out, chosen by the number of lights.") { Label = "Bright outlier cut" },
+            new OperationSetting("hotPixelSigma", "How far above its neighbours, in sigma, a pixel may be before it is masked as hot; 0 masks none.") { Label = "Hot pixel cut" },
+            new OperationSetting("drizzlePixfrac", "The drizzle pixfrac: each drop's size as a share of a pixel, 0 to 1.") { Label = "Drizzle pixfrac" },
+            new OperationSetting("drizzleMinFrames", "Under this many aligned lights, no drizzle runs.") { Label = "Fewest lights for drizzle" },
+            new OperationSetting("bayerDrizzle", "Let the stack choose a drizzle where the frames allow one.") { Label = "Bayer drizzle" },
+            new OperationSetting("reassign", "Files the person says are another kind of frame than the scan took them for, each as a place inside the folder and a kind (light, dark, flat, bias, darkflat, or ignore to leave the file out).") { Label = "Kinds set by hand" },
+            new OperationSetting("reject", "Lights left out by hand, each as its place inside the folder; the stack leaves them out before its quality gate draws its lines.") { Label = "Left out by hand" },
+            new OperationSetting("keep", "Lights kept by hand, each as its place inside the folder: never left out by the quality gate or the cloud judge, which puts a light the gate dropped back.") { Label = "Kept by hand" },
         ];
 
     /// <inheritdoc/>
@@ -623,10 +624,22 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             return NamedResults.Refused(OperationOutcome.BadInput($"'{Id}' takes a folder of frames, and {inputs[0].Name} is none"));
         }
 
+        // A Grade step went over the folder (#2649): its verdicts are taken in place of the stack judging the lights again.
+        GradeVerdicts? graded = null;
+        if (inputs[0].GradesPath is { } gradesPath)
+        {
+            if (GradeFinding.Read(gradesPath) is not { } finding)
+            {
+                return NamedResults.Refused(OperationOutcome.BadInput($"the grading of {inputs[0].Name} cannot be read: {gradesPath}"));
+            }
+
+            graded = finding.ToVerdicts();
+        }
+
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var reports = say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes },
+            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, Graded = graded, MastersFolder = inputs[0].MastersFolder },
             pipelineLogger,
             // No plate solve: a solve is a step of its own.
             catalogDb: null,
@@ -682,6 +695,19 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         return beside.ToImmutable();
     }
 
+    /// <summary>Which run a <see cref="FractionReports"/> turns into one bar: what share of it each phase fills.</summary>
+    internal enum FractionScope
+    {
+        /// <summary>A whole stack: masters, measure, register, integrate.</summary>
+        Stack,
+
+        /// <summary>A grading (#2649): the masters and the measure pass.</summary>
+        Grade,
+
+        /// <summary>A calibration (#2567): the masters alone.</summary>
+        Calibrate,
+    }
+
     /// <summary>
     /// The pipeline's phases as one fraction in [0, 1] that never goes down: each phase has a share, and an item-paced
     /// phase fills its share as its items finish. A night with several groups runs the phases again for each, so a
@@ -691,7 +717,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// threads: the fraction is kept with an interlocked maximum, and the stage bookkeeping, which moves once a phase,
     /// behind one short lock that no render thread ever reaches.
     /// </summary>
-    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null) : IProgress<StackingProgress>
+    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null,
+        FractionScope scope = FractionScope.Stack) : IProgress<StackingProgress>
     {
         private long _best;
         private readonly Lock _stage = new();
@@ -699,6 +726,9 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         private long _currentStart;
         private int _lastDone;
         private int _lastTotal;
+        // Each group's share of the run (StackingProgress.RunShareFrom), told on its first tick; the groups run one after another, but the
+        // ticks of one come from many threads.
+        private readonly ConcurrentDictionary<string, (double From, double Span)> _runShares = new(StringComparer.Ordinal);
 
         /// <summary>Closes the stage still open (the pipeline reports nothing after its last phase), so its end line is told.</summary>
         public void Complete()
@@ -769,7 +799,23 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
 
             // The integration's share is split by its own stages, so the bar moves through the combine as the words do
             // and does not stand at the end of the load while the frames are measured and the strips combined.
-            var (from, span) = value switch
+            // A grading run (#2649) ends after the measure pass, so the masters and the measure share the whole bar; a calibration run
+            // (#2567) ends after the masters, which then have the whole bar to themselves.
+            var (from, span) = scope switch
+            {
+                FractionScope.Calibrate => value.Phase switch
+                {
+                    StackingPhase.BuildingMasters => (0.0, 1.0),
+                    _ => (0.0, 0.0),
+                },
+                FractionScope.Grade => value.Phase switch
+                {
+                    StackingPhase.Scanning => (0.0, 0.0),
+                    StackingPhase.BuildingMasters => (0.0, 0.2),
+                    StackingPhase.Measuring => (0.2, 0.8),
+                    _ => (0.99, 0.0),
+                },
+                _ => value switch
             {
                 { Phase: StackingPhase.Scanning } => (0.0, 0.0),
                 { Phase: StackingPhase.BuildingMasters } => (0.0, 0.1),
@@ -781,9 +827,30 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
                 { Phase: StackingPhase.Integrating, Integration.Phase: IntegrationPhase.Finalizing } => (0.9, 0.0),
                 { Phase: StackingPhase.Integrating } => (0.5, 0.4),
                 _ => (0.95, 0.0),
+                },
             };
             var within = value.TotalItems > 0 ? Math.Clamp(value.CompletedItems / (double)value.TotalItems, 0, 1) : 0.0;
+            // Each master fills its own share of the masters' span, weighed by its frames, so the span is not filled by the first master
+            // and then held (pilot's review of #2659).
+            if (value.Phase == StackingPhase.BuildingMasters && value.RunShareSpan > 0)
+            {
+                within = value.RunShareFrom + value.RunShareSpan * within;
+            }
+
             var next = Math.Clamp(from + span * within, 0, 1);
+            // A group's phases fill the bar from where the masters end to the end, once per group; with more than one group each fills its
+            // own share of that span, weighed by its lights, so the first group's end is not the bar's (pilot's review of #2659).
+            if (value.RunShareSpan > 0 && value.Phase != StackingPhase.BuildingMasters)
+            {
+                _runShares[value.GroupSlug] = (value.RunShareFrom, value.RunShareSpan);
+            }
+
+            var groupsFrom = scope == FractionScope.Grade ? 0.2 : 0.1;
+            if (value.Phase is not (StackingPhase.Scanning or StackingPhase.BuildingMasters) && _runShares.TryGetValue(value.GroupSlug, out var share) && next >= groupsFrom)
+            {
+                var inGroup = (next - groupsFrom) / (1 - groupsFrom);
+                next = Math.Clamp(groupsFrom + (1 - groupsFrom) * (share.From + share.Span * inGroup), 0, 1);
+            }
             // The fraction as an integer of millionths, so an interlocked maximum keeps it from going back.
             var scaled = (long)(next * 1_000_000);
             long seen;

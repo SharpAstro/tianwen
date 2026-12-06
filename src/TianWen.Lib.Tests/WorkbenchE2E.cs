@@ -174,6 +174,33 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     }
 
     /// <summary>
+    /// Runs frames until <paramref name="done"/> holds and stops on that frame, drawing none after it: for a test about what is
+    /// still queued for the next frame. A frame starts by applying the tails the jobs handed over (<see cref="WorkbenchActions.TryAdoptStatus"/>),
+    /// so the one more frame <see cref="PumpFramesUntilAsync"/> draws applies a tail of a job that ended quickly enough, which a
+    /// fast runner's job does. As <see cref="PumpUntilAsync"/> it waits between frames only as long as the test's token allows.
+    /// </summary>
+    internal async Task PumpFramesUntilFirstAsync(Func<bool> done, string what, CancellationToken ct)
+    {
+        while (true)
+        {
+            Frame();
+            if (done())
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(10, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"gave up waiting for {what}");
+            }
+        }
+    }
+
+    /// <summary>
     /// Runs frames until <paramref name="done"/> holds, whatever work is still going: for a state that is only there while a run
     /// is, such as a step waiting at its gate. As <see cref="PumpUntilAsync"/> it waits between frames only as long as the test's
     /// token allows.
@@ -284,6 +311,18 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     {
         Host.OpenProject(folder, image);
         await PumpUntilAsync(() => State.View is not null && !State.IsReading, "the project's status", ct);
+    }
+
+    /// <summary>
+    /// Selects the image's first step of this operation, then a frame: a project opens on its first step, which a new project's
+    /// Grade is (#2649), so a test of the stack's panel selects the stack.
+    /// </summary>
+    internal void SelectStepOf(string operation)
+    {
+        var steps = State.View?.Image?.Steps ?? throw new InvalidOperationException("no image on show");
+        var index = steps.Select(static step => step.Operation).ToList().IndexOf(operation);
+        Actions.SelectStep(index >= 0 ? index : throw new InvalidOperationException($"the image has no {operation} step"));
+        Frame();
     }
 
     /// <summary>A left click: press and release through the host, then a frame.</summary>

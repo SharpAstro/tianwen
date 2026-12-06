@@ -173,7 +173,7 @@ public class WorkbenchRecentProjectsTests(ITestOutputHelper output) : IDisposabl
             new ImageReport("second", "f2", "k2", [Step(0, StepState.Kept, last), Step(1, StepState.Ran, finding), Step(2, StepState.WillRun, notYet)], null, false),
         ], null);
 
-        var picture = await WorkbenchRecentProjects.LastResultAsync(report, ct);
+        var picture = await WorkbenchRecentProjects.LastResultAsync(report, null, ct);
 
         var made = picture.ShouldNotBeNull();
         made.Height.ShouldBeGreaterThan(made.Width);
@@ -181,12 +181,38 @@ public class WorkbenchRecentProjectsTests(ITestOutputHelper output) : IDisposabl
 
         // With the last image's result unreadable too, the older image's (wide) result is the picture.
         await File.WriteAllTextAsync(last, "not a fits file", ct);
-        var fallback = (await WorkbenchRecentProjects.LastResultAsync(report, ct)).ShouldNotBeNull();
+        var fallback = (await WorkbenchRecentProjects.LastResultAsync(report, null, ct)).ShouldNotBeNull();
         fallback.Width.ShouldBeGreaterThan(fallback.Height);
 
         // Nothing that can be drawn: no picture, and no exception.
         File.Delete(older);
-        (await WorkbenchRecentProjects.LastResultAsync(report, ct)).ShouldBeNull();
+        (await WorkbenchRecentProjects.LastResultAsync(report, null, ct)).ShouldBeNull();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AStacksMasterInTheStoreIsTheCardsPictureThoughTheStepHasNoOutputOfItsOwn()
+    {
+        // A stack's masters are named by its run: the step has no output, its results are in the project's store. The card showed
+        // "no preview" for a project whose stack had run.
+        var ct = TestContext.Current.CancellationToken;
+        var project = _folders.Create("stacked-").FullName;
+        const string Key = "stack-key";
+        var store = await StepStore.OpenAsync(Path.Combine(project, StepStore.FolderName), ct);
+        var master = await store.AdoptAsync(StepKey.OfResult(Key, "night"), KeptResult("night", 32, 64), [], "stack", ct);
+
+        var finding = Path.Combine(_folders.Create("finding-").FullName, "grades.json");
+        await File.WriteAllTextAsync(finding, "{}", ct);
+        var report = new WorkbenchReport(
+        [
+            new ImageReport("night-stack", "f", "k", [
+                new StepReport(0, "grade", StepState.Kept, "g", finding, [], null, false),
+                new StepReport(1, "stack", StepState.Kept, Key, null, [], null, false) { Results = ["night"] }], null, false),
+        ], null);
+
+        var picture = (await WorkbenchRecentProjects.LastResultAsync(report, project, ct)).ShouldNotBeNull("the master in the store is drawn");
+        picture.Height.ShouldBeGreaterThan(picture.Width);
+        File.Exists(master).ShouldBeTrue();
+        (await WorkbenchRecentProjects.LastResultAsync(report, null, ct)).ShouldBeNull("with no project folder there is no store to look in");
     }
 
     [Fact]

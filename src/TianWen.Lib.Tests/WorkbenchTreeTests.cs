@@ -390,7 +390,14 @@ public sealed class WorkbenchTreeTests : IDisposable
         Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
         var plan = e2e.Actions.EmptyStateWords();
         texts.ShouldContain(t => t.Text == plan && t.Bounds.Y < canvas.Y && t.Bounds.X > run.X + run.Width, "the plan sentence is beside the buttons");
-        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", "Auto ⌄" })
+        // The stretch button names its choice as the mockup's does where the row has room (1600 wide at DPI 1), else the mode alone.
+        var stretch = texts.Any(static t => t.Text == $"{WorkbenchScreen<RgbaImage>.StretchWord}: Auto ⌄") ? $"{WorkbenchScreen<RgbaImage>.StretchWord}: Auto ⌄" : "Auto ⌄";
+        if (dpi == 1f)
+        {
+            stretch.ShouldStartWith(WorkbenchScreen<RgbaImage>.StretchWord, Case.Sensitive, "at 1600 wide the row has room for the word");
+        }
+
+        foreach (var subtle in new[] { "■ Stop", "Fit", "1:1", stretch })
         {
             Same(FillBesideLabel(e2e, Text(subtle)), palette.HeaderBg).ShouldBeTrue($"{subtle} is subtle");
         }
@@ -512,6 +519,21 @@ public sealed class WorkbenchTreeTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.State.View?.Image?.Steps.Length == 3 && !e2e.State.IsReading, "the step gone from the answer", ct);
         (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull().Images.Single().Edits.Select(static e => e.Operation)
             .ShouldBe(["add", "add", "served"]);
+    }
+
+    [Fact]
+    public void TheLegendExplainsEveryMarkTheTreeShowsAndNoneItDoesNot()
+    {
+        // A crop keeps no file and wore an unexplained mark; a step switched off wore another. Each is in the legend only where the tree shows it.
+        var plain = new[] { WorkbenchActions.TreeMarkFor(StepState.Kept, false), WorkbenchActions.TreeMarkFor(StepState.WillRun, false) };
+        StepWording.LegendFor(plain).ShouldBe(StepWording.Legend);
+
+        var withCrop = StepWording.LegendFor([.. plain, WorkbenchActions.TreeMarkFor(StepState.Derived, false)]);
+        withCrop.ShouldContain($"{StepWording.MadeWhenNeededMark} {StepWording.MadeWhenNeeded} · ");
+        withCrop.ShouldNotContain($"{StepWording.OffMark} {StepWording.Off} · ");
+        withCrop[^1].ShouldBe(StepWording.Legend[^1], "the run mark stays last");
+
+        StepWording.LegendFor([WorkbenchActions.TreeMarkFor(StepState.Off, false)]).ShouldContain($"{StepWording.OffMark} {StepWording.Off} · ");
     }
 
     [Fact]

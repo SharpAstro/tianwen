@@ -16,11 +16,20 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Summary">What it does.</param>
 public sealed record WorkbenchSettingControl(OperationSettingField Field, string Value, string Summary)
 {
-    /// <summary>The setting's name as a person reads it: <c>keepOvershoot</c> is "Keep overshoot".</summary>
+    /// <summary>For a list or a record (<see cref="OperationSettingKind.Other"/>): how many entries it holds, read off the settings' JSON
+    /// node; 0 where it is left out or empty. The panel says this count, never the JSON.</summary>
+    public int Entries { get; init; }
+
+    /// <summary>The setting's name as a person reads it: the operation's own words where it gives them, else <c>keepOvershoot</c> is "Keep overshoot".</summary>
     public string Label
     {
         get
         {
+            if (Field.Label is { Length: > 0 } stated)
+            {
+                return stated;
+            }
+
             var text = new System.Text.StringBuilder(Field.Name.Length + 4);
             for (var i = 0; i < Field.Name.Length; i++)
             {
@@ -61,15 +70,56 @@ public sealed partial class WorkbenchActions
         }
 
         var controls = ImmutableArray.CreateBuilder<WorkbenchSettingControl>();
+        var gradeDecides = GradeDecidesFor(image, index);
         foreach (var field in OperationSettingsForm.Describe(operation))
         {
+            if ((gradeDecides && GradeDecidedSettings.Contains(field.Name)) || SetElsewhere.Contains(field.Name))
+            {
+                continue;
+            }
+
             var shown = values.TryGetPropertyValue(field.Name, out var node) && node is not null
                 ? node is JsonValue json && json.TryGetValue<string>(out var text) ? text : node.ToJsonString()
                 : string.Empty;
-            controls.Add(new WorkbenchSettingControl(field, shown, field.Summary));
+            controls.Add(new WorkbenchSettingControl(field, shown, field.Summary)
+            {
+                Entries = node switch { JsonArray list => list.Count, JsonObject record => record.Count, _ => 0 },
+            });
         }
 
         return controls.ToImmutable();
+    }
+
+    /// <summary>
+    /// The settings a person sets in a place of their own, never in the step panel: the frame kinds set by hand (the Frames list's kind
+    /// dropdowns) and the lights left out or kept by hand (Inspect's Reject and Restore). The panel would only show them as a list it
+    /// cannot edit, so it leaves them out; the Frames list says what they are ("Not stacked").
+    /// </summary>
+    internal static readonly ImmutableHashSet<string> SetElsewhere = ImmutableHashSet.Create(StringComparer.Ordinal, "reassign", "reject", "keep");
+
+    /// <summary>The stack's settings a Grade step before it decides instead: the stack takes the grade's verdicts and its own
+    /// quality cut and cloud choice are not read, so the panel does not offer them.</summary>
+    internal static readonly ImmutableHashSet<string> GradeDecidedSettings = ImmutableHashSet.Create(StringComparer.Ordinal, "qualityRejectSigma", "rejectCloud");
+
+    /// <summary>Whether the step at <paramref name="index"/> is a stack (the stack or the comet stack, whose settings are the stack's) with a
+    /// Grade step before it in the same image, whose verdicts it takes; a Grade step
+    /// switched off passes nothing on, so the stack judges for itself again.</summary>
+    internal static bool GradeDecidesFor(ImageReport image, int index)
+    {
+        if (image.Steps[index].Operation is not (StackOperation.Id or CometStackOperation.Id))
+        {
+            return false;
+        }
+
+        for (var earlier = 0; earlier < index; earlier++)
+        {
+            if (image.Steps[earlier] is { State: not StepState.Off } step && string.Equals(step.Operation, GradeOperation.Id, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -153,6 +203,13 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
     }
 
+    /// <summary>Opens or folds the selected step's settings that are not everyday ones.</summary>
+    public void ToggleMoreSettings()
+    {
+        state.MoreSettingsOpen = !state.MoreSettingsOpen;
+        state.NeedsRedraw = true;
+    }
+
     /// <summary>What the selected step gives, as the panel lists it: its result and each extra one, with the state in words.</summary>
     public ImmutableArray<(string Name, string State)> Gives()
     {
@@ -190,8 +247,8 @@ public sealed partial class WorkbenchActions
         StepState.WillRun when step.Changed => StepWording.Stale,
         StepState.WillRun => StepWording.NotRunYet,
         StepState.Refused or StepState.Blocked => StepWording.Refused,
-        StepState.Off => "off",
-        StepState.Derived => "derived",
+        StepState.Off => StepWording.Off,
+        StepState.Derived => StepWording.MadeWhenNeeded,
         _ => step.Words,
     };
 

@@ -156,9 +156,9 @@ public static class BuiltInWorkflows
         {
             Id = QuickLook,
             Title = "Quick look",
-            Summary = "Stacks and crops, nothing more: to see what the night gave.",
+            Summary = "Stacks, crops and brightens it to look at, nothing more: to see what the night gave.",
             Fit = static facts => facts.LightCount > 0
-                ? new(true, $"Fits anything: stack and crop {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps."
+                ? new(true, $"Fits anything: stack, crop and brighten {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps."
                     + (facts.IsCometFolder ? SmearsText : string.Empty))
                 : NoLights,
             Build = BuildQuickLook,
@@ -237,7 +237,7 @@ public static class BuiltInWorkflows
     }
 
     private static ImmutableArray<ProjectImage> BuildStackOnly(WorkflowFacts facts)
-        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] }];
+        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] }];
 
     // "a one-shot colour camera (RGGB)", the pattern only where the files give one.
     private static string CameraText(WorkflowFacts facts)
@@ -283,15 +283,27 @@ public static class BuiltInWorkflows
     private static ProjectEdit Edit(string operation, JsonObject? settings = null, params string[] inputs)
         => new() { Operation = operation, Settings = settings, Inputs = [.. inputs] };
 
+    // A template's crop cuts off the stacking edges by the coverage scan: a crop with no settings is a rectangle of no size, refused.
+    private static ProjectEdit AutoCrop() => Edit(CropOperation.Id, new JsonObject { ["auto"] = true });
+
     private static ImmutableArray<ProjectImage> BuildEmpty(WorkflowFacts facts)
         => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder }];
 
-    // The mockup's Quick look is Stack then Crop; the stretch and save waits on #2285, the calibration on #2567.
+    // The mockup's Quick look: Calibrate, Grade, Stack, Crop, Stretch and save (#2285).
+    // A stack's masters are named by its run, so nothing can follow it in its own image: the crop is an image of its own that starts
+    // from the light master by name, as Deep sky's chain does (one image Stack then Crop was refused at its first run).
     private static ImmutableArray<ProjectImage> BuildQuickLook(WorkflowFacts facts)
-        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id), Edit(CropOperation.Id)] }];
+    {
+        var name = BaseName(facts);
+        return
+        [
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [AutoCrop(), Edit(StretchOperation.Id)] },
+        ];
+    }
 
     // The mockup's order for a colour plate: Stack, Crop, Gradient, White balance, Deblur, Remove stars (splits), Denoise (starless), Add stars (joins).
-    // The Calibrate step waits on #2567. The stars the split gives need no step of their own, so their image has none.
+    // The stars the split gives need no step of their own, so their image has none.
     private static ImmutableArray<ProjectImage> BuildDeepSky(WorkflowFacts facts)
     {
         var name = BaseName(facts);
@@ -299,13 +311,13 @@ public static class BuiltInWorkflows
         var stars = EnhanceChain.StarsOf(name);
         return
         [
-            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
             new ProjectImage
             {
                 Name = starless, From = name + "-stack", Result = facts.LightSlug,
                 Edits =
                 [
-                    Edit(CropOperation.Id),
+                    AutoCrop(),
                     Edit(GradientOperation.Id),
                     Edit(WhiteBalanceOperation.Id),
                     Edit(DeblurOperation.Id),
@@ -320,7 +332,7 @@ public static class BuiltInWorkflows
 
     // One comet run gives the comet master (the slug) and the star layer (slug + "_stars"). The star plate is finished like a deep-sky
     // one (Crop, Gradient, Deblur, Remove stars, Denoise, Add stars); the comet is cropped and its stars removed. The second stack, on
-    // the stars proper, and the Blend step wait on #2568, so the finished comet stays its own image until then. Calibrate waits on #2567.
+    // the stars proper, and the Blend step wait on #2568, so the finished comet stays its own image until then.
     private static ImmutableArray<ProjectImage> BuildComet(WorkflowFacts facts)
     {
         var name = BaseName(facts);
@@ -330,13 +342,13 @@ public static class BuiltInWorkflows
         return
         [
             new ProjectImage { Name = "comet-track", Path = track },
-            new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(CometStackOperation.Id, null, "comet-track")] },
+            new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(CalibrateOperation.Id), Edit(GradeOperation.Id), Edit(CometStackOperation.Id, null, "comet-track")] },
             new ProjectImage
             {
                 Name = starPlate, From = name + "-comet-stack", Result = facts.LightSlug + CometStackOperation.StarsEnding,
                 Edits =
                 [
-                    Edit(CropOperation.Id),
+                    AutoCrop(),
                     Edit(GradientOperation.Id),
                     Edit(DeblurOperation.Id),
                     Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }),
@@ -347,7 +359,7 @@ public static class BuiltInWorkflows
             new ProjectImage
             {
                 Name = name + "-comet", From = name + "-comet-stack", Result = facts.LightSlug,
-                Edits = [Edit(CropOperation.Id), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
+                Edits = [AutoCrop(), Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })],
             },
             new ProjectImage { Name = name, From = starPlate, Edits = [Edit(AddStarsOperation.Id, null, starLayer)] },
         ];
@@ -565,7 +577,7 @@ public static class WorkbenchWorkflows
             {
                 Edits = [.. image.Edits.Select(edit =>
                 {
-                    if (edit.Operation is not (StackOperation.Id or CometStackOperation.Id) || image.From is not null || image.Path != frames)
+                    if (edit.Operation is not (StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id) || image.From is not null || image.Path != frames)
                     {
                         return edit;
                     }
@@ -696,7 +708,9 @@ public static class WorkbenchWorkflows
                 return ($"the project has no image named {missing}", null);
             }
 
-            var edit = new ProjectEdit { Operation = operationId, Inputs = [.. inputs] };
+            // A step starts as its operation says a new one does (a crop by the coverage scan), else at the defaults.
+            var settings = operation.Description.NewStepSettings is { } json ? JsonNode.Parse(json) as JsonObject : null;
+            var edit = new ProjectEdit { Operation = operationId, Settings = settings, Inputs = [.. inputs] };
             return (null, image with { Edits = [.. image.Edits.Take(afterIndex + 1), edit, .. image.Edits.Skip(afterIndex + 1)] });
         }, cancellationToken);
     }

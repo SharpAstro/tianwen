@@ -68,7 +68,7 @@ public static class WorkbenchProjects
     /// <summary>
     /// Makes the project in <paramref name="projectFolder"/> (created when it is not there) for the capture in
     /// <paramref name="framesFolder"/>: one image, named after the capture's folder, whose original is that folder and
-    /// whose one edit is the stack at its defaults. The stack finds its calibration itself, as <c>tianwen stack</c>
+    /// whose edits are the grade and the stack at their defaults (#2649). The stack finds its calibration itself, as <c>tianwen stack</c>
     /// does, so no calibration is written. Refused in words: a folder that already holds a project, a capture folder
     /// that is not there, one that is the project's folder or inside its step store.
     /// </summary>
@@ -118,7 +118,9 @@ public static class WorkbenchProjects
                 {
                     Name = name.Length > 0 ? name : "capture",
                     Path = frames,
-                    Edits = [new ProjectEdit { Operation = StackOperation.Id }],
+                    // The masters are made once (#2567), the lights graded before they are stacked (#2649), so a first look at them has
+                    // their grades and the stack builds no master again.
+                    Edits = [new ProjectEdit { Operation = CalibrateOperation.Id }, new ProjectEdit { Operation = GradeOperation.Id }, new ProjectEdit { Operation = StackOperation.Id }],
                 },
             ],
         };
@@ -127,9 +129,10 @@ public static class WorkbenchProjects
         return new NewProjectResult(made, null);
     }
 
-    // The stack edits of the images that stack this capture: where its reassignments are kept.
+    // The stack and grade edits of the images that stack this capture: where its reassignments are kept, so a file set to another kind is
+    // graded and stacked as that kind (#2649).
     private static bool IsStackEditOf(ProjectImage image, ProjectEdit edit, string frames)
-        => edit.Operation is StackOperation.Id or CometStackOperation.Id
+        => edit.Operation is StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id
             && image.From is null
             && image.Path.Length > 0
             && string.Equals(

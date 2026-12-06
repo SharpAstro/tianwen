@@ -83,7 +83,7 @@ public class NoWallClockDeadlineTests
     /// Walks up from the test binary to the repository's <c>src</c>. Null when the sources are not beside the binary (a packaged
     /// run), and the test then skips: not seeing the source is not a regression.
     /// </summary>
-    private static string? FindSourceRoot()
+    internal static string? FindSourceRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
@@ -101,7 +101,7 @@ public class NoWallClockDeadlineTests
     }
 
     /// <summary>The same source with every comment turned to spaces, newlines kept so a position still names its line.</summary>
-    private static string BlankComments(string text)
+    internal static string BlankComments(string text)
     {
         var chars = text.ToCharArray();
         var i = 0;

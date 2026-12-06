@@ -114,7 +114,7 @@ public static class WorkbenchInspectTable
 
     /// <summary>What the hover says of a value past its line.</summary>
     public static string PastWords(InspectedLight row, InspectColumn column, FrameGateLimits limits)
-        => $"{Name(column)} {Cell(row, column)} is past the gate's line ({Line(limits, column)}); the stack leaves this light out unless you keep it";
+        => $"{Name(column)} {Cell(row, column)} is past the quality cut ({Line(limits, column)}); the stack leaves this light out unless you keep it";
 
     /// <summary>The column's name as its header and its hover say it.</summary>
     public static string Name(InspectColumn column) => column switch
@@ -146,7 +146,7 @@ public static class WorkbenchInspectTable
 
     /// <summary>The hover of <paramref name="row"/>'s outcome cell: <see cref="WhyWords"/>, or, for a light the running grading has not reached, that its numbers come when it ends.</summary>
     public static string OutcomeHover(InspectedLight row, bool gradingUnderWay)
-        => WaitsOnGrading(row, gradingUnderWay) ? "Not graded yet: its numbers come when the grading in the background ends" : WhyWords(row);
+        => WaitsOnGrading(row, gradingUnderWay) ? "Not graded yet: its numbers come when Grade ends" : WhyWords(row);
 
     private static bool WaitsOnGrading(InspectedLight row, bool gradingUnderWay) => gradingUnderWay && row.Outcome == InspectedOutcome.Unmeasured;
 
@@ -158,7 +158,7 @@ public static class WorkbenchInspectTable
     /// numbers come when it ends, since Inspect draws from that run's readings and never grades for itself.
     /// </summary>
     public static string? GradingLine((int Done, int Total) grading)
-        => GradingUnderWay(grading) ? $"{GradingProgress(grading)}. The numbers come when the grading ends." : null;
+        => GradingUnderWay(grading) ? $"{GradingProgress(grading)}. The numbers come when it ends." : null;
 
     /// <summary>
     /// The grading line of an Inspect panel showing <paramref name="inspection"/> beside <paramref name="refusal"/>, or null where it would say nothing true:
@@ -180,7 +180,7 @@ public static class WorkbenchInspectTable
 
     /// <summary>How far the window's grading run is, in the words the frames panel and Inspect both use.</summary>
     public static string GradingProgress((int Done, int Total) grading)
-        => $"Grading in the background: {grading.Done} of {grading.Total} lights";
+        => $"Grade is running: {grading.Done} of {grading.Total} lights";
 
     /// <summary>Why the row left out (or kept) says so, for its hover: the gate's reasons in words.</summary>
     public static string WhyWords(InspectedLight row)

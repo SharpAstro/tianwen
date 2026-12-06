@@ -37,7 +37,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         var (remover, denoiser) = (new Scaling("Test/Remover", 0.5f), new Scaling("Test/Denoiser", 0.8f));
         var enhance = new EnhanceOperation(new SharpenPipeline(starRemover: remover, denoiser: denoiser));
         var catalog = new OperationCatalog(
-            [new FakeStackOperation(), _gate, enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation()]);
+            [new FakeCalibrateOperation(), new FakeGradeOperation(), new FakeStackOperation(), _gate, enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation()]);
         return (catalog, new WorkbenchRunner(catalog));
     }
 
@@ -84,7 +84,9 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
 
         await e2e.OpenProjectAsync(project, ct);
 
-        e2e.State.SelectedStep.ShouldBe(0);
+        e2e.SelectStepOf(StackOperation.Id);
+
+        e2e.State.SelectedStep.ShouldBe(2, "the stack, after the Calibrate and the Grade");
         var panel = string.Join(' ', e2e.PanelText().Split([' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries));
         panel.ShouldContain("The masters come once the stack has run");
         panel.ShouldNotContain("m31_L");
@@ -102,6 +104,8 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
 
         await e2e.OpenProjectAsync(project, ct);
+
+        e2e.SelectStepOf(StackOperation.Id);
 
         var panel = e2e.Actions.Panel().ShouldNotBeNull();
         panel.Masters.ToArray().ShouldBe(["m31_Ha", "m31_L", "m31_R"], "the names the runner answered, in its order");
@@ -133,6 +137,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         routine.Refusal.ShouldBeNull();
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct);
+        e2e.SelectStepOf(StackOperation.Id);
 
         e2e.Click(Buttons(e2e)[1]);
         await e2e.PumpUntilAsync(() => e2e.State.View is { ImageName: not "night-1" } && !e2e.State.IsReading, "the chain's result on show", ct);
@@ -158,13 +163,14 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         var project = await StackedProjectAsync(runner, "m31_L");
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct);
+        e2e.SelectStepOf(StackOperation.Id);
         e2e.Click(Buttons(e2e).Single());
         await e2e.PumpUntilAsync(() => e2e.State.View is { ImageName: not "night-1" } && !e2e.State.IsReading, "the first chain on show", ct);
         var first = e2e.State.View!.ImageName!;
 
         e2e.Actions.ChooseImage("night-1");
         await e2e.PumpUntilAsync(() => e2e.State.View is { ImageName: "night-1" } && !e2e.State.IsReading, "the stack image on show", ct);
-        e2e.State.SelectedStep.ShouldBe(0);
+        e2e.SelectStepOf(StackOperation.Id);
         e2e.Click(Buttons(e2e).Single());
         await e2e.PumpUntilAsync(() => e2e.State.View is { ImageName: not "night-1" } && !e2e.State.IsReading, "the second chain on show", ct);
 
@@ -187,6 +193,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         var project = await StackedProjectAsync(runner, "m31_L");
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct);
+        e2e.SelectStepOf(StackOperation.Id);
         // The window's answer is stale: the master is lost from the store after it was read.
         foreach (var file in Directory.EnumerateFiles(Path.Combine(project, StepStore.FolderName), "*.fits", SearchOption.AllDirectories))
         {
@@ -204,16 +211,27 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
     }
 
     [Theory(Timeout = 300_000)]
-    [InlineData(1f)]
-    [InlineData(1.5f)]
-    public async Task WhileAPressLaysOutItsChainNoOtherProjectOrImageCanBeChosen(float dpi)
+    [InlineData(1f, false)]
+    [InlineData(1.5f, false)]
+    [InlineData(1f, true)]
+    [InlineData(1.5f, true)]
+    public async Task WhileAPressLaysOutItsChainNoOtherProjectOrImageCanBeChosen(float dpi, bool secondImageOfItsOwn)
     {
         var ct = TestContext.Current.CancellationToken;
         var (catalog, runner) = Registered();
         var project = await StackedProjectAsync(runner, "m31_L");
         var other = await StackedProjectAsync(runner, "m31_R");
+        if (secondImageOfItsOwn)
+        {
+            // A second image that starts on its own: the bar offers the image box, which the press must dim as well.
+            var master = WorkbenchFixtures.WriteMaster(project, "second", WorkbenchFixtures.Master(seed: 2));
+            var read = (await WorkbenchProjectFile.ReadAsync(project, ct)).Project.ShouldNotBeNull();
+            await WorkbenchProjectFile.WriteAsync(project, read with { Images = [.. read.Images, WorkbenchFixtures.Picture("second", master, WorkbenchFixtures.Edit(DenoiseOperation.Id))] }, ct);
+        }
+
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct);
+        e2e.SelectStepOf(StackOperation.Id);
         e2e.Click(Buttons(e2e).Single());
         await e2e.PumpUntilAsync(() => e2e.State.View is { ImageName: not "night-1" } && !e2e.State.IsReading, "the chain on show", ct);
         var shown = e2e.State.View!.ImageName!;
@@ -222,10 +240,18 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         e2e.State.IsProcessingMaster = true;
         e2e.Actions.ChoiceWaits.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.Frame();
-        // Open project, New project and the image box are dimmed with the chain's reason on hover, not the run's.
+        // Open project and New project are dimmed with the chain's reason on hover, not the run's. The chain's images go on from the
+        // project's one image, so they are the tree's and the bar offers no box to choose among them (HasImagesOfTheirOwn).
         e2e.RegionOfLabel("Open… ›").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
         e2e.RegionOfLabel("New project").Tooltip.ShouldBe(WorkbenchActions.ChoiceWaitsForTheChain);
-        e2e.Regions().ShouldContain(r => r.Tooltip == $"{shown}. {WorkbenchActions.ChoiceWaitsForTheChain}", "the image box says why, its whole name first");
+        if (secondImageOfItsOwn)
+        {
+            e2e.Regions().ShouldContain(r => r.Tooltip == $"{shown}. {WorkbenchActions.ChoiceWaitsForTheChain}", "the image box says why, its whole name first");
+        }
+        else
+        {
+            e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.ImageChoiceHit }).ShouldBeFalse("no image box to choose with");
+        }
         var pendingBefore = e2e.Tracker.PendingCount;
         e2e.Actions.ChooseProject();
         e2e.Actions.NewProject();
@@ -255,6 +281,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         await WorkbenchProjectFile.WriteAsync(project, read with { Images = [.. read.Images, WorkbenchFixtures.Picture("other", master, WorkbenchFixtures.Edit("gate"))] }, ct);
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct, "night-1");
+        e2e.SelectStepOf(StackOperation.Id);
         var button = Buttons(e2e).ShouldHaveSingleItem();
 
         // The test holds the project file's lock (the routine appends its chain under it), so the press, once let through, stands
@@ -287,7 +314,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         refusal.ShouldContain(WorkbenchActions.ChoiceWaitsForTheRun, Case.Sensitive);
         refusal.ShouldContain("Choose it from the image box.", Case.Sensitive);
         e2e.State.View!.ImageName.ShouldBe("night-1", "the image on show is still the stack's");
-        e2e.State.SelectedStep.ShouldBe(0, "the stack step stays selected so its panel and the refusal stay on screen");
+        e2e.State.SelectedStep.ShouldBe(2, "the stack step stays selected so its panel and the refusal stay on screen");
         (await WorkbenchProjectFile.ReadAsync(project, ct)).Project.ShouldNotBeNull().Images.Length.ShouldBeGreaterThan(2, "the chain was made on disk");
 
         _gate.Release.SetResult();
@@ -308,6 +335,7 @@ public sealed class WorkbenchMastersE2ETests : IDisposable
         await WorkbenchProjectFile.WriteAsync(project, read with { Images = [.. read.Images, WorkbenchFixtures.Picture("other", master, WorkbenchFixtures.Edit("gate"))] }, ct);
         await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog);
         await e2e.OpenProjectAsync(project, ct, "night-1");
+        e2e.SelectStepOf(StackOperation.Id);
         Buttons(e2e).Length.ShouldBe(1);
 
         e2e.Actions.Jobs.TryStart(e2e.State.View!.Folder, "other", 0).ShouldBeTrue();

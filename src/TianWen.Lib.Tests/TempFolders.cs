@@ -77,14 +77,16 @@ public sealed class TempFolders : IDisposable
     /// Twelve random lowercase letters, as long as <see cref="Path.GetRandomFileName"/>'s name so a socket's path stays short, but with no
     /// digit (#1626): a planetary capture's path is read for its telescope folder by folder outward
     /// (<c>PlanetaryCaptureName.TelescopeOfPath</c>), and a random name of a-z0-5 holding <c>4in</c> or <c>102mm</c> named one, which
-    /// failed a test that expected none now and then.
+    /// failed a test that expected none now and then. Nor a <c>p</c>: a capture under any folder whose name holds <c>pipp</c> is flagged
+    /// a PIPP output (<c>PlanetaryCorpus.PathFlags</c>), and a random name holding it flagged every capture of a survey test once.
     /// </summary>
     internal static string RandomName()
     {
+        const string letters = "abcdefghijklmnoqrstuvwxyz";
         Span<char> name = stackalloc char[12];
         for (var i = 0; i < name.Length; i++)
         {
-            name[i] = (char)('a' + Random.Shared.Next(26));
+            name[i] = letters[Random.Shared.Next(letters.Length)];
         }
         return new string(name);
     }

@@ -36,7 +36,14 @@ public enum OperationSettingKind
 /// <param name="Choices">For <see cref="OperationSettingKind.Choice"/>: the values, as the JSON writes them.</param>
 /// <param name="Default">The default as JSON text; null for a setting whose default is none.</param>
 /// <param name="Summary">What it does, from <see cref="OperationDescription.Settings"/>; empty where the operation says nothing of it.</param>
-public sealed record OperationSettingField(string Name, OperationSettingKind Kind, bool Nullable, ImmutableArray<string> Choices, string? Default, string Summary);
+public sealed record OperationSettingField(string Name, OperationSettingKind Kind, bool Nullable, ImmutableArray<string> Choices, string? Default, string Summary)
+{
+    /// <summary>What a panel calls it (<see cref="OperationSetting.Label"/>); null to read it off <see cref="Name"/>.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>Shown with the step rather than folded (<see cref="OperationSetting.Everyday"/>).</summary>
+    public bool Everyday { get; init; }
+}
 
 /// <summary>
 /// An operation's settings as controls, derived from its settings type's <see cref="JsonTypeInfo"/> in
@@ -89,14 +96,19 @@ public static class OperationSettingsForm
                 kind = OperationSettingKind.Other;
             }
 
-            var summary = operation.Description.Settings.FirstOrDefault(setting => string.Equals(setting.Name, property.Name, StringComparison.Ordinal))?.Summary ?? string.Empty;
+            var described = operation.Description.Settings.FirstOrDefault(setting => string.Equals(setting.Name, property.Name, StringComparison.Ordinal));
+            var summary = described?.Summary ?? string.Empty;
             string? fallback = null;
             if (defaults is not null && defaults.TryGetPropertyValue(property.Name, out var node) && node is not null)
             {
                 fallback = node.ToJsonString();
             }
 
-            fields.Add(new OperationSettingField(property.Name, kind, isNullable, choices, fallback, summary));
+            fields.Add(new OperationSettingField(property.Name, kind, isNullable, choices, fallback, summary)
+            {
+                Label = described?.Label,
+                Everyday = described?.Everyday ?? false,
+            });
         }
 
         return fields.ToImmutable();

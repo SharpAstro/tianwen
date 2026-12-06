@@ -54,6 +54,33 @@ public sealed class WorkbenchE2ETests : IDisposable
         return (folder, master);
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task AnIdleHomeScreenAsksForNoFrameAfterItsFirst()
+    {
+        // tianwen-edit drew 32 whole frames a second on an idle Home (20 % of the GPU's 3D engine on the laptop, 2026-12-06): the viewer's
+        // texture upload flag starts set and only an upload clears it, and with no image there is never an upload, so every frame asked
+        // for the next. docs/plans/damage-based-repaint.md has the GUI's half of the same lesson.
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, Runner(), Catalog(), ct);
+        e2e.Frame();
+
+        e2e.Host.WantsFrame().ShouldBeFalse($"nothing changed, yet a frame is owed: texture update {e2e.ViewerState.NeedsTextureUpdate}, the screen wants {e2e.Actions.Wanted()}");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnIdleProjectOnAStepWithNoPictureAsksForNoFrame()
+    {
+        // The other half of the idle Home: a project open on a step that has not run has no picture either, so the same flag stood set.
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("idle", refusedStep: false);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await e2e.PumpUntilAsync(() => !e2e.State.IsReading && e2e.State.Plan is not null, "the plan of the step on show", ct);
+        e2e.Frame();
+
+        e2e.Host.WantsFrame().ShouldBeFalse($"nothing changed, yet a frame is owed: texture update {e2e.ViewerState.NeedsTextureUpdate}, the screen wants {e2e.Actions.Wanted()}");
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task AGivenUpWaitNamesWhereNewProjectStands()
     {
@@ -175,11 +202,16 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Click(e2e.StepCells()[1]);
         e2e.State.SelectedStep.ShouldBe(1);
         var panel = Normalise(e2e.PanelText());
-        panel.ShouldStartWith("Add pedestal On", Case.Insensitive, "the title with the On checkbox beside it, and no step number");
+        panel.ShouldStartWith("Add pedestal", Case.Insensitive, "the title, and no step number");
+        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.StepSwitchHit }).ShouldBeTrue("the step's switch beside it");
         panel.ShouldContain(Normalise(_add.Description.Summary), Case.Insensitive, "what the operation does");
-        panel.ShouldNotContain("Settings", Case.Insensitive, "the mockup has no Settings heading");
+        e2e.TextsIn(e2e.Host.Screen.PanelRect).ShouldNotContain("Settings", "the mockup has no Settings heading");
+        // A setting a person does not change every time is folded under More settings; opened, it is a row by its name, and what it does
+        // is said on hover, never as a paragraph under it.
+        e2e.ClickText(e2e.Texts().Single(static t => t.Text.StartsWith("More settings", StringComparison.Ordinal)).Text);
+        panel = Normalise(e2e.PanelText());
         panel.ShouldContain("amount", Case.Insensitive, "a setting by its name");
-        panel.ShouldContain(Normalise(_add.Description.Settings[0].Summary), Case.Insensitive, "and what it does");
+        e2e.Regions().Any(r => r.Tooltip is { } tip && tip.Contains(_add.Description.Settings[0].Summary, StringComparison.Ordinal)).ShouldBeTrue("and what it does, on hover");
         e2e.Actions.SettingControls().Single().Value.ShouldBe("2", "its value as the operation reads it, in its field");
         panel.ShouldContain("Command line");
         e2e.ClickText("Command line \u2304");
@@ -357,7 +389,27 @@ public sealed class WorkbenchE2ETests : IDisposable
         answer[0].State.ShouldBe(StepState.Kept);
         answer[1].State.ShouldBe(StepState.Kept);
         answer[2].State.ShouldBe(StepState.WillRun);
-        Normalise(e2e.ScreenText()).ShouldContain("The run finished.", Case.Sensitive, "the job strip says how it ended");
+        Normalise(e2e.ScreenText()).ShouldContain("Made 2 steps: Add pedestal.", Case.Sensitive, "the job strip says what the run made, not only that it finished");
+    }
+
+    [Fact]
+    public void AStepARunMadeIsItsProjectsNotAnotherWithTheSameImageName()
+    {
+        // Two projects made from one template have the same image names: a step the run made in one is not a step of the other.
+        var state = WorkbenchJobState.Idle with { Folder = "C:/nights/a/workdir", MadeAt = [("night-stack", 1)] };
+
+        state.MadeStep("C:/nights/a/workdir", "night-stack", 1).ShouldBeTrue();
+        state.MadeStep("C:/nights/b/workdir", "night-stack", 1).ShouldBeFalse("another project's step of the same name and place");
+        state.MadeStep("C:/nights/a/workdir", "night-stack", 2).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AFinishedRunSaysWhatItMadeOrThatNothingNeededMaking()
+    {
+        WorkbenchJobState.FinishedWords([]).ShouldBe("Nothing to make: every step was up to date.");
+        WorkbenchJobState.FinishedWords(["Grade"]).ShouldBe("Made Grade.");
+        WorkbenchJobState.FinishedWords(["Calibrate", "Grade", "Stack"]).ShouldBe("Made 3 steps: Calibrate, Grade and Stack.");
+        WorkbenchJobState.FinishedWords(["Add pedestal", "Add pedestal"]).ShouldBe("Made 2 steps: Add pedestal.");
     }
 
     [Theory(Timeout = 120_000)]
@@ -430,6 +482,8 @@ public sealed class WorkbenchE2ETests : IDisposable
         panel.ShouldContain("Step 2, Remove hot pixels: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
         Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the Log view a step with no image shows");
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");
+        // The taskbar button shows the same run: half done, as the strip says.
+        e2e.Actions.TaskbarProgress().ShouldBe(new WindowProgress(WindowProgressKind.Normal, 0.5f), "the run's fraction on the taskbar button");
         e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse("no start is offered while one runs (the toolbar dims its Run)");
         e2e.Actions.Jobs.TryStart(folder, "m", through: null).ShouldBeFalse();
 
@@ -437,6 +491,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await SettleAsync(e2e, ct);
 
         e2e.Actions.Jobs.State.Outcome.ShouldBe(WorkbenchJobOutcome.Cancelled);
+        e2e.Actions.TaskbarProgress().ShouldBe(WindowProgress.None, "no run, a plain taskbar button");
         Normalise(e2e.ScreenText()).ShouldContain("The run was cancelled.", Case.Sensitive);
         var answer = Image(await Runner().StatusAsync(folder, "m", ct)).Steps;
         answer[0].State.ShouldBe(StepState.Kept, "step 1 finished before the gate");
@@ -560,6 +615,25 @@ public sealed class WorkbenchE2ETests : IDisposable
         }
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task ImagesThatGoOnFromOneAnotherAreTheTreeAndTheBarOffersNoChoiceOfThem()
+    {
+        // The mockup's bar names no image: images that go on from one another are the one tree of steps on the left, each row opening its
+        // image, so a choice of them in the bar said the tree again (10p's "10p_slice-stack" box). Images that start apart still have it.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("lineage-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("add", Amount(1))),
+            new ProjectImage { Name = "m-more", From = "m", Edits = [WorkbenchFixtures.Edit("add", Amount(2))] }), ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct, "m");
+
+        e2e.State.View.ShouldNotBeNull().ImageNames.Length.ShouldBe(2);
+        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: WorkbenchScreen<RgbaImage>.ImageChoiceHit }).ShouldBeFalse("one tree, no choice");
+        e2e.Actions.Tree().Select(static row => row.Row.Image).Distinct().ShouldBe(["m", "m-more"], ignoreOrder: true, "the tree draws both images' steps");
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
@@ -671,7 +745,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         return folder;
     }
 
-    private static OperationCatalog StackCatalog() => new([new StackOperation()]);
+    private static OperationCatalog StackCatalog() => WorkbenchFixtures.CaptureCatalog();
 
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
@@ -709,6 +783,231 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.State.View.ShouldBeNull("the workbench opens after the workflow is chosen (WorkbenchImportScreenTests)");
         e2e.State.NewProjectRefusal.ShouldBeNull();
         e2e.Actions.Jobs.IsRunning.ShouldBeFalse("a press of New project starts no run");
+    }
+
+    // A Quick look project an earlier template wrote (Crop straight after Stack, refused now) whose steps nobody changed; the workdir.
+    private async Task<string> OutgrownQuickLookAsync(CancellationToken ct)
+    {
+        var capture = CaptureFolder();
+        var made = await WorkbenchProjects.NewAsync(capture, ct);
+        made.Refusal.ShouldBeNull();
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        var stack = made.Project.ShouldNotBeNull().Images[0].Edits.Single(static edit => edit.Operation == StackOperation.Id);
+        ImmutableArray<ProjectImage> outgrown = [new ProjectImage { Name = "old", Path = capture, Edits = [stack, WorkbenchFixtures.Edit(CropOperation.Id)] }];
+        await WorkbenchProjectFile.WriteAsync(workdir, new WorkbenchProject
+        {
+            Images = outgrown, Workflow = BuiltInWorkflows.QuickLook, WorkflowOrigin = WorkbenchWorkflows.SignatureOf(outgrown),
+        }, ct);
+        return workdir;
+    }
+
+    private static OperationCatalog RenewalCatalog()
+        => new([new CalibrateOperation(), new GradeOperation(), new StackOperation(), new CropOperation(), new StretchOperation()]);
+
+    [Fact(Timeout = 120_000)]
+    public async Task ARenewalThatEndsAfterAnotherProjectWasOpenedLeavesTheOtherOnShow()
+    {
+        // Pilot's review of #2659 (R8.1): the renewal's tail read its project again over whatever the person opened meanwhile.
+        var ct = TestContext.Current.CancellationToken;
+        var workdir = await OutgrownQuickLookAsync(ct);
+        var catalog = RenewalCatalog();
+        // Settled first, so the Home load's hand-over is not the tail waited for below.
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        // Frames only until the status is adopted (which starts the renewal), and not one more: a frame applies the tails handed over,
+        // so a pump that drew another would apply the renewal's tail once it ended quickly, and the wait below would never end.
+        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
+        var (other, _) = await ProjectAsync();
+        // No frame from here: the renewal ends with its tail waiting for the next frame, and the person opens another project first.
+        while (!e2e.Actions.HasTailForFrame)
+        {
+            await Task.Delay(10, ct);
+        }
+
+        e2e.Actions.OpenProject(other).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal and the open to end", ct);
+        e2e.Frame();
+        e2e.Frame();
+
+        e2e.State.View.ShouldNotBeNull().Folder.ShouldBe(Path.GetFullPath(other), "the renewal does not bring its project back over the one opened since");
+        e2e.State.TreeNote.ShouldBeNull();
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task TheRenewalsNoteGoesWithItsProjectWhenAnotherIsOpened()
+    {
+        // Pilot's review of #2659 (R8.2): the note stayed under the tree of the next project opened.
+        var ct = TestContext.Current.CancellationToken;
+        var workdir = await OutgrownQuickLookAsync(ct);
+        var catalog = RenewalCatalog();
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.State.TreeNote is not null && !e2e.State.IsReading, "the renewed project", ct);
+
+        var (other, _) = await ProjectAsync();
+        e2e.Actions.OpenProject(other).ShouldBeTrue();
+        e2e.State.TreeNote.ShouldBeNull("the open itself drops the note");
+        await e2e.PumpUntilAsync(() => e2e.State.View is { } view && view.Folder == Path.GetFullPath(other) && !e2e.State.IsReading, "the other project", ct);
+
+        e2e.State.TreeNote.ShouldBeNull("the note was said of the renewed project, not this one");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ARenewalThatEndsAfterTheProjectWasClosedLeavesHomeOnShow()
+    {
+        // Pilot's review of #2659 (R8.1, the Close case): a renewal whose tail waits while the person closes the project brings nothing back.
+        var ct = TestContext.Current.CancellationToken;
+        var workdir = await OutgrownQuickLookAsync(ct);
+        var catalog = RenewalCatalog();
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
+        while (!e2e.Actions.HasTailForFrame)
+        {
+            await Task.Delay(10, ct);
+        }
+
+        e2e.Actions.CloseProject().ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal to end", ct);
+
+        e2e.State.View.ShouldBeNull("the renewal does not open the project the person closed");
+        e2e.State.TreeNote.ShouldBeNull();
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AReadOfTheSameProjectWhileTheRenewalRunsEndsOnTheRenewedSteps()
+    {
+        // Pilot's review of #2659 (R8.1, a question): a read of the same project begun while the renewal runs drops the renewal's own
+        // re-read, and may have read the steps from before the renewal wrote them; the project is looked at again, so the window does not
+        // keep the refused step until the next open.
+        var ct = TestContext.Current.CancellationToken;
+        var workdir = await OutgrownQuickLookAsync(ct);
+        var catalog = RenewalCatalog();
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
+        // Nothing has touched the file since it was written: these are always the outgrown steps, before the renewal can write.
+        var outgrown = await File.ReadAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), ct);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
+        while (!e2e.Actions.HasTailForFrame)
+        {
+            await Task.Delay(10, ct);
+        }
+
+        // The renewal has written the steps and its tail waits. A read that read the project before that write is staged by putting the
+        // old steps back for it: it finds the refused step, and its open drops the renewal's own re-read.
+        await File.WriteAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), outgrown, ct);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal and the read to end", ct);
+
+        var view = e2e.State.View.ShouldNotBeNull();
+        view.Folder.ShouldBe(Path.GetFullPath(workdir));
+        view.Reports.SelectMany(static report => report.Steps).ShouldNotContain(static step => step.State == StepState.Refused,
+            "the window shows the renewed steps, not the refused one the read found");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ARenewalOfACometProjectNeverAsksForTheTrack()
+    {
+        // Pilot's review of #2659 (R8.3): a renewal happens on an open nobody pressed anything for, so it makes the comet project with the
+        // comet stack refused at the track's place and never asks for a track, though a workflow the person chooses would.
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Path.Combine(_folders.Create("comet-").FullName, "10P");
+        Directory.CreateDirectory(capture);
+        var night = new DateTimeOffset(2026, 11, 2, 20, 0, 0, TimeSpan.Zero);
+        foreach (var (name, start) in new[] { ("a.fits", night), ("b.fits", night.AddMinutes(30)) })
+        {
+            var meta = new TianWen.Lib.Imaging.ImageMeta("synth", start, TimeSpan.FromSeconds(60), TianWen.Lib.Imaging.FrameType.Light, "",
+                3.76f, 3.76f, 130, TianWen.Lib.Devices.FocuserPositions.None, TianWen.Lib.Imaging.Filter.None, 1, 1, float.NaN,
+                TianWen.Lib.Imaging.SensorType.Monochrome, 0, 0, TianWen.Lib.Imaging.RowOrder.TopDown, 48.2f, 16.3f,
+                ObjectName: "10P/Tempel 2", SiteElevation: 200f);
+            new TianWen.Lib.Imaging.Image([new float[8, 8]], TianWen.Lib.Imaging.BitDepth.Float32, 1f, 0f, 0f, meta).WriteToFitsFile(Path.Combine(capture, name));
+        }
+
+        // An earlier comet workflow's project whose steps nobody changed, with Crop straight after Stack (refused now).
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        ImmutableArray<ProjectImage> outgrown = [new ProjectImage
+        {
+            Name = "old", Path = capture, Edits = [WorkbenchFixtures.Edit(StackOperation.Id), WorkbenchFixtures.Edit(CropOperation.Id)],
+        }];
+        await WorkbenchProjectFile.WriteAsync(workdir, new WorkbenchProject
+        {
+            Images = outgrown, Workflow = BuiltInWorkflows.CometColour, WorkflowOrigin = WorkbenchWorkflows.SignatureOf(outgrown),
+        }, ct);
+        var catalog = RenewalCatalog();
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
+        var asked = 0;
+        e2e.Actions.FetchTrack = (_, _) =>
+        {
+            Interlocked.Increment(ref asked);
+            return Task.FromResult<(TianWen.Lib.Astrometry.Comets.CometTrack? Track, string? Refusal)>((null, "the test answers no track"));
+        };
+        var renewalAsked = 0;
+        e2e.Actions.RenewalFetchTrack = (request, token) =>
+        {
+            Interlocked.Increment(ref renewalAsked);
+            return WorkbenchActions.DeclineTrack(request, token);
+        };
+
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => (e2e.State.TreeNote is not null || e2e.State.TreeRefusal is not null) && e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading,
+            "the renewed comet project", ct);
+
+        e2e.State.TreeRefusal.ShouldBeNull();
+        e2e.State.TreeNote.ShouldBe(WorkbenchActions.RenewedWords(BuiltInWorkflows.Find(BuiltInWorkflows.CometColour).ShouldNotBeNull().Title));
+        Volatile.Read(ref renewalAsked).ShouldBeGreaterThan(0, "the renewal reached the track question through its own seam");
+        Volatile.Read(ref asked).ShouldBe(0, "a renewal never asks for the comet's track");
+        var renewed = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull();
+        renewed.Workflow.ShouldBe(BuiltInWorkflows.CometColour);
+        renewed.Images.ShouldContain(static image => image.Edits.Any(static edit => edit.Operation == CometStackOperation.Id),
+            "the comet project is made, its comet stack refused until a track is at its place");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProjectAnEarlierWorkflowMadeWhoseStepsNobodyChangedTakesTheWorkflowsCurrentStepsWhenOneIsRefused(bool changedByHand)
+    {
+        // 10p_tempel: an earlier Quick look put Crop straight after Stack in one chain, which the runner now refuses. Nobody had changed its
+        // steps, so the workbench writes the workflow's current steps on open and says so; a project with a hand change is left as it is.
+        var ct = TestContext.Current.CancellationToken;
+        var capture = CaptureFolder();
+        var made = await WorkbenchProjects.NewAsync(capture, ct);
+        made.Refusal.ShouldBeNull();
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        var stack = made.Project.ShouldNotBeNull().Images[0].Edits.Single(static edit => edit.Operation == StackOperation.Id);
+        ImmutableArray<ProjectImage> outgrown = [new ProjectImage { Name = "old", Path = capture, Edits = [stack, WorkbenchFixtures.Edit(CropOperation.Id)] }];
+        var origin = WorkbenchWorkflows.SignatureOf(outgrown);
+        var images = changedByHand
+            ? [outgrown[0] with { Edits = [.. outgrown[0].Edits, WorkbenchFixtures.Edit(StretchOperation.Id)] }]
+            : outgrown;
+        await WorkbenchProjectFile.WriteAsync(workdir, new WorkbenchProject { Images = images, Workflow = BuiltInWorkflows.QuickLook, WorkflowOrigin = origin }, ct);
+        var catalog = new OperationCatalog([new CalibrateOperation(), new GradeOperation(), new StackOperation(), new CropOperation(), new StretchOperation()]);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.State.View is not null && !e2e.State.IsReading, "the project's status", ct);
+        if (changedByHand)
+        {
+            // Its refused step stays for the person to see: nothing of theirs is written over. The renewal is decided as the status lands, so
+            // a frame after it has started any that was going to start.
+            e2e.Frame();
+            e2e.Tracker.PendingCount.ShouldBe(0, "no workflow is applied");
+            e2e.State.TreeNote.ShouldBeNull();
+            (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull().Images.Select(static image => image.Name).ShouldBe(["old"]);
+            return;
+        }
+
+        var title = BuiltInWorkflows.Find(BuiltInWorkflows.QuickLook).ShouldNotBeNull().Title;
+        await e2e.PumpUntilAsync(() => e2e.State.TreeNote is not null && !e2e.State.IsReading, "the renewed project", ct);
+        e2e.State.TreeNote.ShouldBe(WorkbenchActions.RenewedWords(title));
+        e2e.Frame();
+        // The note flows a word a piece: read as the words run on.
+        string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain($"Updated to the current {title} steps", Case.Sensitive, "the note is under the tree");
+        var renewed = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull();
+        renewed.Images.ShouldNotContain(static image => image.Edits.Any(static edit => edit.Operation == CropOperation.Id)
+            && image.Edits.Any(static edit => edit.Operation == StackOperation.Id), "no chain holds Crop after Stack any more");
+        WorkbenchWorkflows.HandChanges(renewed).ShouldBe(0);
+        e2e.State.View.ShouldNotBeNull().Reports.SelectMany(static report => report.Steps).ShouldNotContain(static step => step.State == StepState.Refused);
     }
 
     [Theory(Timeout = 120_000)]

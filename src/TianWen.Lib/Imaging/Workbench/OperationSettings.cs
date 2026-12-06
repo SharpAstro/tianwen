@@ -117,6 +117,13 @@ public sealed record ScnrSettings
     public float Amount { get; set; } = 1f;
 }
 
+/// <summary>The settings of <see cref="StretchOperation"/>.</summary>
+public sealed record StretchSettings
+{
+    /// <summary>How bright the sky is made, from above 0 to below 1 (<c>--background</c>): the median each channel is brought to.</summary>
+    public float Background { get; set; } = 0.25f;
+}
+
 /// <summary>The settings of <see cref="DeblurOperation"/>.</summary>
 public sealed record DeblurSettings
 {
@@ -261,6 +268,9 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(PlanetaryComposeSettings))]
 [JsonSerializable(typeof(PlanetarySharpenSettings))]
 [JsonSerializable(typeof(StackSettings))]
+[JsonSerializable(typeof(GradeSettings))]
+[JsonSerializable(typeof(CalibrateSettings))]
+[JsonSerializable(typeof(StretchSettings))]
 [JsonSerializable(typeof(CometStackSettings))]
 [JsonSerializable(typeof(ImmutableArray<FrameReassignment>))]
 public sealed partial class OperationSettingsJsonContext : JsonSerializerContext

@@ -309,6 +309,14 @@ internal sealed class StackSubCommand(
             Description = "Keep a light by hand: its place inside the frames folder. The quality gate and the cloud judge never leave it out (the log says so), which puts back a light they dropped. A light also given to --reject is left out. Repeatable, once for each light (workbench restore).",
             AllowMultipleArgumentsPerToken = false,
         };
+        var gradeOnlyOpt = new Option<bool>("--grade-only")
+        {
+            Description = "Grade the lights and stop: each is calibrated, its stars and sky measured, and judged by the quality gate and the cloud judge as the stack would, and nothing is registered or integrated. --output, required with it, names the file the grades are written to (JSON: every light's numbers and verdict, by group). What a project's Grade step runs (#2649).",
+        };
+        var mastersOnlyOpt = new Option<bool>("--masters-only")
+        {
+            Description = "Make the calibration masters and stop: the darks, flats and bias frames are combined into masters, written to a masters folder beside the --output file, and nothing else is done. --output, required with it, names the file that lists the masters (JSON). A master already there, built from the very same frames, is taken as it is. What a project's Calibrate step runs (#2567).",
+        };
         var noClearNightReferencesOpt = new Option<bool>("--no-clear-night-references")
         {
             Description = "Judge cloud on each group's own baselines alone, never against the clear nights the FITS viewer recorded on this computer. By default --reject-cloud reads them, so a run cloudy from first light to last is judged against a clear one. With this flag the masters follow from the frames and the options alone, which is what a workbench step runs with.",
@@ -394,7 +402,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, mastersOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -483,6 +491,94 @@ internal sealed class StackSubCommand(
             // user has BOTH forced a non-drizzle strategy AND set them
             // -- the previous warning fired too eagerly under auto-pick.
             // (StackOperation.OptionsOf builds them; here only the warning is left.)
+            // One file named by --output, its folder made: what --grade-only and --masters-only write. The default output is the masters'
+            // folder inside the frames folder, which the frames' own folder must never gain a file for (the frames are read, never written).
+            // Null where it is not given, names a folder or its folder cannot be made, each said in words.
+            string? OneFileOutput(string flag, string tag)
+            {
+                if (parseResult.GetValue(outputOpt) is not { Length: > 0 } file)
+                {
+                    consoleHost.WriteError($"{flag} writes one file: name it with --output <file.json> (the frames folder is read, never written)");
+                    return null;
+                }
+
+                if (Directory.Exists(file))
+                {
+                    consoleHost.WriteError($"--output names a folder ({file}): {flag} writes one file, so name the file");
+                    return null;
+                }
+
+                if (Path.GetDirectoryName(Path.GetFullPath(file)) is { Length: > 0 } folder)
+                {
+                    // A folder that cannot be made is said in words, as a write that fails is: never an unhandled exception.
+                    try
+                    {
+                        Directory.CreateDirectory(folder);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        consoleHost.WriteError($"[{tag}] the folder for {file} cannot be made: {ex.Message}");
+                        return null;
+                    }
+                }
+
+                return file;
+            }
+
+            if (parseResult.GetValue(mastersOnlyOpt))
+            {
+                // The Calibrate step's routine (#2567), so the step and this line write the same file.
+                if (OneFileOutput("--masters-only", "calibrate") is not { } mastersFile)
+                {
+                    return 1;
+                }
+
+                var calibrated = await new CalibrateOperation(pipelineLogger).RunAsync(new CalibrateSettings { Reassign = settings.Reassign },
+                    [OperationInput.FromFile(dataRoot)], mastersFile, line => consoleHost.WriteScrollable($"[calibrate] {line}"), ct);
+                if (!calibrated.Succeeded)
+                {
+                    consoleHost.WriteError($"[calibrate] {calibrated.Message}");
+                    return 1;
+                }
+
+                return 0;
+            }
+
+            if (parseResult.GetValue(gradeOnlyOpt))
+            {
+                // The Grade step's routine (#2649), so the step and this line write the same file.
+                var grade = new GradeSettings
+                {
+                    GroupFilter = settings.GroupFilter,
+                    GroupExclude = settings.GroupExclude,
+                    GroupTemperatureTolerance = settings.GroupTemperatureTolerance,
+                    SplitByPierSide = settings.SplitByPierSide,
+                    IncludeMaybeCloud = settings.IncludeMaybeCloud,
+                    IncludeIntegrations = settings.IncludeIntegrations,
+                    QualityRejectSigma = settings.QualityRejectSigma,
+                    RejectCloud = settings.RejectCloud,
+                    RequireGainMatch = settings.RequireGainMatch,
+                    CentroidDebayer = settings.CentroidDebayer,
+                    SnrMin = settings.SnrMin,
+                    MinStars = settings.MinStars,
+                    Reassign = settings.Reassign,
+                };
+                if (OneFileOutput("--grade-only", "grade") is not { } gradesFile)
+                {
+                    return 1;
+                }
+
+                var graded = await new GradeOperation(pipelineLogger).RunAsync(grade, [OperationInput.FromFile(dataRoot)], gradesFile,
+                    line => consoleHost.WriteScrollable($"[grade] {line}"), ct);
+                if (!graded.Succeeded)
+                {
+                    consoleHost.WriteError($"[grade] {graded.Message}");
+                    return 1;
+                }
+
+                return 0;
+            }
+
             if (StackOperation.IgnoresDrizzle(settings)
                 && (settings.DrizzlePixfrac != DefaultDrizzle.Pixfrac || settings.DrizzleMinFrames != DefaultDrizzle.MinFrameCount))
             {

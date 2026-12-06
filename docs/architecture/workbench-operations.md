@@ -153,6 +153,7 @@ its own image, and every setting at its default. An edit names an operation by i
 | `fill-digs` | stored | `image fill-digs` | `input`: the master the stars were removed from. Its own image is the starless plate |
 | `protect-cores` | stored | `image protect-cores` | `input`: the master the stars were removed from. Its own image is the starless plate |
 | `scnr` | stored | `image scnr` | none. Its own image is a stars plate whose colour is balanced in its pixels (`WBAPPLD`); any other is refused |
+| `stretch` | stored | `image stretch` | none. Brightens a linear image to look at (each channel's floor off, its median to `background` by the midtones transfer function), on its unit scale with the canvas ring kept; the header says how per channel (`STRETCH`, `STRBKG`, `STRMIN`n, `STRBAL`n), so `Image.MtfUnstretch` undoes it (`StretchOperation.ReadUndo`, #2285). Quick look's last step |
 | `white-balance` | stored | `image white-balance` | none. Its own image is a colour master; the balance is the stated one or its own WB cards', broadband SPCC only (the enhance's rule) |
 | `match-psf` | stored, one run for several | `image match-psf` | the other masters of the run |
 | `deblur` | stored, one run for several | `image deblur` | the other masters of the run |
@@ -423,6 +424,65 @@ call them and print or show what they answer, so the window and the terminal wri
   refused. It writes the project and runs nothing. It refuses: an image that is not there or has no enabled stack
   step, a stack that has not been run, and a group the stack did not give (the groups it gave are named).
 - `workbench chain` is the same layout for an image whose one edit is an enhance (`WorkbenchProjects.AddChainAsync`).
+
+## The lights graded before the stack (#2649)
+
+`grade` (`GradeOperation`) is `tianwen stack --grade-only` as a step: the stack's own measure pass over a folder of frames
+(scan, group, build the calibration masters, calibrate each light, find its stars, read its sky) and the stack's own
+judges over what it measured (the quality gate, `FrameQualityFilter.Filter`, and the cloud judge, `CloudRejection.Rejected`,
+with the hand rejects and keeps), and then each group ends: nothing is registered or integrated
+(`StackingOptions.MeasureOnly`, `StackingPipeline.JudgeMeasuredAsync`).
+
+- **It writes no pixels.** Its finding (`GradeFinding`) is one JSON file in the store: each group's lights, each with its place in
+  the folder, its `FrameMetrics`, its whole `LightGrade`, the gate's reason and the cloud judge's words, and the gate's lines. The
+  verb writes the same bytes (`WorkbenchGradeTests`).
+- **What it hands on is the folder with the finding** (`OperationInput.GradesPath`, carried to the step worker in
+  `StepRequest.InputGrades`). The stack and the comet stack after it take the finding as `StackingOptions.Graded`
+  (`GradeFinding.ToVerdicts`: every light's gate reasons and why it was left out, by place, and each group's lines). For a group
+  whose every matched light the grade judged, in a group of the same name, the lights it left out go with the fate it gave (quality or cloud), its lines and
+  each light's reasons are recorded in the stack's manifest as the stack's own (so Inspect after the stack draws the quality cut
+  and its marks), and the stack draws no gate and judges no cloud of its own, so the lights stacked are the ones the grade kept on
+  the same numbers. A light kept by hand is stacked all the same. **A group with a light the grade never saw** (the Stack step's
+  settings take lights the Grade step's do not: maybe-cloud lights, integrations, another group filter), **or with a light the
+  grade judged among another group** (the Stack step groups otherwise: a temperature tolerance, a pier side split, whose verdicts
+  are against another group's baselines), **is judged by the stack itself**, with a warning naming how many: never stacked
+  unjudged. It judges with the grade's own cut and cloud choice (`GradeFinding.QualityRejectSigma`, `RejectCloud`, carried in
+  `GradeVerdicts`), never the Stack step's: the Grade step is where they are set, and the Stack step's panel does not offer its
+  own where a Grade step comes before it (`AGroupGradedAsAnotherIsJudgedByTheStackWithTheGradesOwnCut`).
+- **Its settings are the stack's that say which lights there are and how they are measured and judged**, each with the stack's
+  default and name: the group filters, temperature tolerance, pier side, maybe-cloud and integrations, the quality sigma, reject
+  cloud, gain match, the centroid debayer, SNR and minimum stars, and the reassignments (`GradeSettings`, `AsStack`). The hand
+  rejects and keeps stay the stack's and are no part of the grade's key: a reject never grades again.
+- **It reports progress** (`IFindingOperation.FindAsync` with `IProgress<double>`, the stack's `FractionReports` in its grading
+  mode: the masters to 0.2, then the measure pass to 1; `TheGradesFractionRisesThroughTheMeasurePass`). With more than one group
+  each fills its share of the bar, weighed by its lights (`StackingProgress.RunShareFrom`, told on a group's first tick), so the
+  bar goes on moving through every group after the first, in the grading and the stack alike
+  (`TheGradesBarGoesOnMovingThroughTheSecondGroup`). The verb's
+  `--grade-only` needs `--output` naming the finding's file: its default output is the masters' folder inside the frames folder,
+  which is read, never written; a folder named as `--output`, or a parent folder that cannot be made, is refused in words
+  (`GradeOnlyNeedsAFileItCanWriteAndSaysWhyNot`).
+- **Its masters are the project's** (`OperationInput.MastersFolder`, below): built once, by the Calibrate step before it, and taken.
+- Every built-in template and a new project put it before the stack; reassignments are written into it as into the stack.
+
+## The calibration masters made once (#2567)
+
+`calibrate` (`CalibrateOperation`) is `tianwen stack --masters-only` as a step: the stack's own scan and master builders over a folder of
+frames (`StackingOptions.MastersOnly`: the run ends once the bias, dark, dark-flat and flat masters are built), and nothing else.
+
+- **A project keeps one masters folder**, `store/masters` (`StepStore.MastersFolderName`). The runner hands every step that takes the
+  capture folder its place (`OperationInput.MastersFolder`, carried to a step worker in `StepRequest.InputMasters`), and the Calibrate,
+  Grade, Stack and comet-stack steps build into it and read from it (`StackingOptions.MastersFolder`). A master is taken only where it
+  states the very frames of its set (`MasterFrameBuilder.InputSetFingerprint`, the cache's own check), so a folder the steps share never
+  hands one a master of other frames, and a master lost from it is built again by the next step that needs it. It is not an index entry.
+- **Its finding** (`CalibrationFinding`) lists the masters, each with its kind, its file's name in the masters folder and its frame count
+  (`StackingPipeline.Masters`). What it hands on is the folder unchanged: the steps after it find the masters there.
+- **The verb's** `--masters-only` needs `--output` naming the finding's file, refused as `--grade-only` is, and writes the masters to a
+  `masters` folder beside it (`CalibrateOperation.MastersBeside`); the step's finding is the file the verb writes
+  (`TheStepsFindingIsTheFileTheVerbWritesWithTheMastersBesideIt`).
+- **The masters are built once**: after a Calibrate, the Grade and the Stack each take them, and the log says "cached" for each
+  (`TheMastersAreMadeOnceAndTheGradeAndTheStackAfterItTakeThem`).
+- Every built-in template and a new project put it first: Calibrate, Grade, Stack. Its one setting is the kinds set by hand, written into
+  it as into the stack.
 
 ## The stack of a set of frames
 
@@ -750,7 +810,11 @@ bytes (`WorkbenchWorkerModeTests`).
    and calls the one with it with no progress, so a verb and a run reach the same code. An operation that reports none
    keeps the default overload, which is the routine alone. The stack feeds one (`StackOperation.FractionReports`, from the
    pipeline's phases, never going back); the enhance does not yet.
-7. A step in `WorkbenchVerbParityTests`, so its command line and its file are held to the verb's. The enhance's is in
+7. Where its defaults alone are refused (a crop's rectangle of no size), `OperationDescription.NewStepSettings`: the settings a step
+   added by hand starts with (`WorkbenchWorkflows.AddStepAsync`), so it runs at once. Crop starts with the coverage scan, and every
+   template writes its crop the same way; `EveryStepOfEveryTemplateHasSettingsItsOperationTakes` reads every step of every template
+   through its operation's `TryReadSettings`.
+8. A step in `WorkbenchVerbParityTests`, so its command line and its file are held to the verb's. The enhance's is in
    `WorkbenchEnhanceParityTests`: the step and the verb there share one pipeline of stand-in enhancers. A verb that is
    not a `tianwen image` one has the same test beside it (`WorkbenchSolveTests` for `tianwen solve`,
    `WorkbenchStackTests` for `tianwen stack`).

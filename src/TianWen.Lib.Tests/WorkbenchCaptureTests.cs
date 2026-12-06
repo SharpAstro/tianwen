@@ -208,7 +208,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {
-            var catalog = new OperationCatalog([new KnobOperation(), new StackOperation()]);
+            var catalog = new OperationCatalog([new KnobOperation(), new CalibrateOperation(), new GradeOperation(), new StackOperation()]);
             string folder;
             if (scenario == "settings")
             {
@@ -420,7 +420,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         File.WriteAllBytes(Path.Combine(capture, "frame.fits"), new byte[2880]);
         var projects = _folders.Create(scenario == "long-path" ? "astrophotography-projects-for-the-winter-season-" : "projects-").FullName;
         var project = Path.Combine(projects, scenario == "long-path" ? "andromeda-galaxy-narrowband-and-broadband-reprocessing-attempt-two" : "project");
-        var catalog = new OperationCatalog([new StackOperation()]);
+        var catalog = WorkbenchFixtures.CaptureCatalog();
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {
@@ -687,7 +687,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
             File.WriteAllBytes(Path.Combine(capture, group + ".fits"), new byte[2880]);
         }
 
-        var catalog = new OperationCatalog([new FakeStackOperation()]);
+        var catalog = new OperationCatalog([new FakeCalibrateOperation(), new FakeGradeOperation(), new FakeStackOperation()]);
         var runner = new WorkbenchRunner(catalog);
         var project = Path.Combine(_folders.Create("projects-").FullName, "andromeda");
         (await WorkbenchProjects.NewAsync(project, capture, ct)).Refusal.ShouldBeNull();
@@ -697,6 +697,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         {
             await using var e2e = WorkbenchE2E.Start(dpi, runner, catalog, width, height);
             await e2e.OpenProjectAsync(project, ct);
+            e2e.SelectStepOf(StackOperation.Id);
             e2e.Actions.Panel().ShouldNotBeNull().Masters.Length.ShouldBe(groups.Length);
 
             Keep(e2e, $"workbench-masters-{scenario}-{width}x{height}-{theme}-dpi{dpi:0.0}");

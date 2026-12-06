@@ -56,7 +56,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="enhanceProgress">Optional per-step AI-enhance progress sink,
 /// forwarded to the SharpenPipeline during the <c>--enhance</c> pass so the long
 /// deblur / denoise steps aren't a silent terminal.</param>
-public sealed class StackingPipeline(
+public sealed partial class StackingPipeline(
     StackingOptions options,
     ILogger logger,
     ICelestialObjectDB? catalogDb = null,
@@ -323,7 +323,7 @@ public sealed class StackingPipeline(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var outputDir = options.OutputDir;
-        var mastersDir = Path.Combine(outputDir, "masters");
+        var mastersDir = options.MastersFolder ?? Path.Combine(outputDir, "masters");
         Directory.CreateDirectory(outputDir);
         Directory.CreateDirectory(mastersDir);
         // Stale masters from a previous run are wiped once the groups are known (WipeStaleMasters), so
@@ -406,6 +406,13 @@ public sealed class StackingPipeline(
         // 2) Build calibration masters per group
         // -----------------------------------------------------------------
         progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, "", 0, 0));
+        // Each master's share of the masters stage, weighed by its frames (StackingProgress.RunShareFrom on its ticks): a bar over the
+        // stage alone (Calibrate, #2567) moves through every master and does not start again at each.
+        // The frames of the sets the plan makes a master of, never every frame of a kind: a set PlanMasters leaves out (under two frames)
+        // has no share, so the last master's end is the bar's (pilot's review of #2659).
+        _calibrationFrames = new[] { FrameType.Bias, FrameType.Dark, FrameType.DarkFlat, FrameType.Flat }
+            .Sum(type => StackCalibration.PlanMasters(byType.GetValueOrDefault(type)).Sum(static planned => planned.Set.Frames.Count));
+        _calibrationFramesBefore = 0;
         sw.Restart();
         var biasMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Bias), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(list, token, loaded, combined), mastersDir, ct);
         var darkMasters = await BuildMastersAsync(byType.GetValueOrDefault(FrameType.Dark), (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir, ct);
@@ -457,6 +464,11 @@ public sealed class StackingPipeline(
         logger.LogInformation("[masters] {Bias} bias, {Dark} dark, {DarkFlat} dark-flat, {Flat} flat ready in {ElapsedMs} ms",
             biasMasters.Count, darkMasters.Count, darkFlatMasters.Count, flatMasters.Count, sw.ElapsedMilliseconds);
         hostTracker.Log(logger, "masters");
+        if (options.MastersOnly)
+        {
+            // Calibrate (#2567): the masters are what was asked for.
+            yield break;
+        }
 
         // -----------------------------------------------------------------
         // 3) For each lights group, run the integration pipeline
@@ -552,11 +564,16 @@ public sealed class StackingPipeline(
             }
         }
 
+        // Each group's share of the run, weighed by its lights, so a bar over the whole run goes on moving through every group after the first.
+        var plannedLights = plan.SubGroups.Sum(static group => group.Frames.Count);
+        var lightsBefore = 0;
         foreach (var (key, slug, frames) in plan.SubGroups)
         {
             ct.ThrowIfCancellationRequested();
+            var runShare = plannedLights > 0 ? (lightsBefore / (double)plannedLights, frames.Count / (double)plannedLights) : (0.0, 1.0);
+            lightsBefore += frames.Count;
             var result = await ProcessLightGroupAsync(
-                key, slug, frames, darkMasters, flatMasters, biasMasters, outputDir, hostTracker, ct);
+                key, slug, frames, darkMasters, flatMasters, biasMasters, outputDir, hostTracker, runShare, ct);
             yield return result;
         }
 
@@ -612,6 +629,7 @@ public sealed class StackingPipeline(
         List<(MasterGroupKey Key, Image Master)> biasMasters,
         string outputDir,
         HostSnapshotTracker hostTracker,
+        (double From, double Span) runShare,
         CancellationToken ct)
     {
         // The stated memory budget (never part of a step's key: the pixels are the same) is in scope for this group's
@@ -798,13 +816,14 @@ public sealed class StackingPipeline(
             return entry ?? (manifestByEpoch is not null && manifestByEpoch.TryGetValue(frame.Meta.ExposureStartTime.UtcDateTime, out var byEpoch) ? byEpoch : null);
         }
 
-        progress?.Report(new StackingProgress(StackingPhase.Registering, slug, 0, lightList.Count));
         var measureStart = StageTimings.Start();
         long measuredPixels = 0;
         var frameCandidates = new List<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)>(lightList.Count);
         // The viewer's grade of each light, taken here because this is the one place a light is calibrated and its stars found
         // BEFORE normalization (CloudRejection; null when the option is off, so nothing extra is read).
-        var cloudGrades = options.RejectCloud ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
+        // A grading run takes every grade whatever the cloud option says: its answer shows each light's sky (#2649).
+        // A grading went before (#2649): where this group is judged here after all, it is judged with the grading's cut and cloud choice.
+        var cloudGrades = (options.Graded?.RejectCloud ?? options.RejectCloud) || options.MeasureOnly ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
         // Each colour frame's red and blue offsets from green, read off the stars this pass already found (#1993), keyed by the
         // light's own path: the register pass, the quality and cloud filters and the starless swap all rebuild the matched
         // list, and a path survives all of them where an index would not. Null when the option is off.
@@ -831,7 +850,7 @@ public sealed class StackingPipeline(
         var colourFromManifest = 0;
         // The measure pass is the long one (load, calibrate, find the stars, one light after another) and used to say nothing until
         // it ended, which left a status at the share of the phase before it for minutes.
-        progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count));
+        progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count) { RunShareFrom = runShare.From, RunShareSpan = runShare.Span });
         foreach (var lf in lightList)
         {
             ct.ThrowIfCancellationRequested();
@@ -977,6 +996,11 @@ public sealed class StackingPipeline(
         if (colourReadings.Count + colourUnmeasured > 0)
         {
             ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured);
+        }
+
+        if (options.MeasureOnly)
+        {
+            return await JudgeMeasuredAsync(slug, lightList, frameCandidates, cloudGrades, groupSw, timings, ct);
         }
 
         // Digest every candidate ONCE, here, so both the reference lookup and the per-frame
@@ -1407,7 +1431,82 @@ public sealed class StackingPipeline(
             matched = remaining;
         }
 
-        if (options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
+        // A grading went before (#2649): for a group whose every light it judged, what it left out goes here with the fate it gave, its gate's
+        // reasons and lines are recorded as this stack's own (so Inspect after the stack says what the grade said), and the gate and the cloud
+        // judge below stand down, so the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all
+        // the same. A group with a light the grading never saw, or judged among another group (the stack's settings group the lights otherwise:
+        // a temperature tolerance, a pier side split), is judged here as if no grading went before, with the grading's own cut and cloud
+        // choice, and says so: never stacked unjudged, nor on another group's baselines.
+        var takeGrade = false;
+        if (options.Graded is { } graded)
+        {
+            var unseen = 0;
+            var otherGroup = 0;
+            foreach (var m in matched)
+            {
+                if (!graded.Lights.TryGetValue(FrameReassignment.Normalise(PlaceOfLight(m.Light)), out var seen))
+                {
+                    unseen++;
+                }
+                else if (!string.Equals(seen.Group, slug, StringComparison.Ordinal))
+                {
+                    otherGroup++;
+                }
+            }
+
+            if (unseen > 0)
+            {
+                logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): the stack judges this group itself",
+                    unseen, matched.Count);
+            }
+            else if (otherGroup > 0)
+            {
+                logger.LogWarning("  [grade] {Other} of {Total} matched lights were graded in another group (the stack's settings group the lights otherwise): the stack judges this group itself",
+                    otherGroup, matched.Count);
+            }
+            else
+            {
+                takeGrade = true;
+            }
+        }
+
+        if (takeGrade && options.Graded is { } byGrade)
+        {
+            recordedLimits = byGrade.Limits.TryGetValue(slug, out var gradeLimits) ? gradeLimits : null;
+            var remaining = new List<(FrameInfo Light, FrameInfo? Starless, Matrix3x2 Transform, Matrix3x2 StarTransform, FrameMetrics Metrics)>(matched.Count);
+            foreach (var m in matched)
+            {
+                var place = FrameReassignment.Normalise(PlaceOfLight(m.Light));
+                var light = byGrade.Lights[place];
+                frameExtras[m.Light.Path] = (m.Metrics, light.Gate);
+                if (light.LeftOut is not { } why || keptByHand.Contains(place))
+                {
+                    remaining.Add(m);
+                    continue;
+                }
+
+                var gradedName = Path.GetFileNameWithoutExtension(m.Light.Path);
+                logger.LogInformation("  [grade] {Name}: {Why}", gradedName, why.Words);
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+                {
+                    Item = $"{gradedName}: {why.Words}",
+                });
+                var fate = why.Cause == GradedOutCause.Cloud ? FrameFate.SkippedCloud : FrameFate.SkippedQualityReject;
+                for (var f = 0; f < manifestFates.Count; f++)
+                {
+                    if (ReferenceEquals(manifestFates[f].Frame, m.Light))
+                    {
+                        manifestFates[f] = (manifestFates[f].Frame, fate, manifestFates[f].Star);
+                        break;
+                    }
+                }
+            }
+
+            logger.LogInformation("  [grade] {Left} of {Total} matched lights left out by the grading that went before", matched.Count - remaining.Count, matched.Count);
+            matched = remaining;
+        }
+
+        if (!takeGrade && (options.Graded is { } gradedBefore ? gradedBefore.QualityRejectSigma : options.QualityRejectSigma) is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
@@ -1508,7 +1607,7 @@ public sealed class StackingPipeline(
         // Cloud and twilight, by the viewer's verdict over every graded light of the group (the baselines read the whole group,
         // as the viewer's do over a folder), then applied to the frames still matched.
         var leftOutForCloud = 0;
-        if (cloudGrades is { Count: > 0 })
+        if (!takeGrade && cloudGrades is { Count: > 0 })
         {
             // The rig's clear nights the viewer keeps (#1976), so a run cloudy from first light to last is judged against them and not
             // against itself, as the viewer judges it. No IExternal (a host with no data folder) judges on the group's own baselines,
@@ -2993,6 +3092,23 @@ public sealed class StackingPipeline(
     internal static CometRate? FitTrackFile(WCS referenceWcs, CometTrack file, DateTimeOffset firstExposureStart, DateTimeOffset lastExposureEnd)
         => CometRateSolver.SolveCanvasRatePxPerHour(referenceWcs, file.Bracketing(firstExposureStart, lastExposureEnd).AsSpan());
 
+    /// <summary>One calibration master the run built or found already built, as <see cref="Masters"/> lists it.</summary>
+    /// <param name="Kind">The kind of frames it combines.</param>
+    /// <param name="File">Its file's name in the masters folder.</param>
+    /// <param name="Frames">How many frames it combines.</param>
+    /// <param name="WasThere">True where it was found built from the same frames, false where this run built it.</param>
+    public readonly record struct MasterMade(string Kind, string File, int Frames, bool WasThere);
+
+    private readonly List<MasterMade> _masters = [];
+
+    /// <summary>The calibration masters this run built or found built, in the order it took them (bias, dark, dark-flat, flat): what a
+    /// Calibrate step (#2567) lists. Read after the run.</summary>
+    public IReadOnlyList<MasterMade> Masters => _masters;
+
+    // The calibration frames of the run, and those of the masters taken so far: each master's share of the masters stage.
+    private int _calibrationFrames;
+    private int _calibrationFramesBefore;
+
     /// <summary>
     /// One master per calibration set (<see cref="CalibrationEpochs.SplitSets"/>), cached under
     /// <paramref name="mastersDir"/>. The builder is handed the set's own key, the one its master is
@@ -3011,6 +3127,11 @@ public sealed class StackingPipeline(
         {
             var (key, set) = (planned.Key, planned.Set);
             var list = set.Frames;
+            // This master's share of the stage, by its frames; every tick of it says so.
+            var shareFrom = _calibrationFrames > 0 ? _calibrationFramesBefore / (double)_calibrationFrames : 0.0;
+            var shareSpan = _calibrationFrames > 0 ? list.Count / (double)_calibrationFrames : 0.0;
+            _calibrationFramesBefore += list.Count;
+            void Tick(StackingProgress tick) => progress?.Report(tick with { RunShareFrom = shareFrom, RunShareSpan = shareSpan });
             var masterPath = Path.Combine(mastersDir, planned.FileName);
             var fingerprint = MasterFrameBuilder.InputSetFingerprint(list);
 
@@ -3027,8 +3148,10 @@ public sealed class StackingPipeline(
                     && Image.TryReadFitsFile(masterPath, out var cached) && cached is not null)
                 {
                     masters.Add((key, cached));
+                    _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: true));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
-                    progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+                    // Its whole share is done: every frame of it counted, so the bar stands at the share's end, not its start.
+                    Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), list.Count, list.Count)
                     {
                         Item = $"kept {Path.GetFileName(masterPath)} ({list.Count} frames, already built)",
                     });
@@ -3038,18 +3161,18 @@ public sealed class StackingPipeline(
                     Path.GetFileName(masterPath), list.Count);
             }
 
-            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
+            Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
             var buildStart = Stopwatch.GetTimestamp();
             // Each frame read is a tick of its own (done of the set's total), so a master of a hundred frames never stands still.
             var slug = key.Slug();
             var readFile = Path.GetFileName(masterPath);
-            var reads = new SynchronousProgress<int>(done => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, done, list.Count)
+            var reads = new SynchronousProgress<int>(done => Tick(new StackingProgress(StackingPhase.BuildingMasters, slug, done, list.Count)
             {
                 Item = $"{readFile}: read frame {done} of {list.Count}",
             }));
             // And so is each strip of the combine that follows the reads: the median of 200 bias frames of 2048 px stood 5.2 s
             // on the last read's line on DE1 (StackPhaseTimingProbe).
-            var combines = new SynchronousProgress<(int Done, int Total)>(strip => progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, slug, strip.Done, strip.Total)
+            var combines = new SynchronousProgress<(int Done, int Total)>(strip => Tick(new StackingProgress(StackingPhase.BuildingMasters, slug, strip.Done, strip.Total)
             {
                 Unit = "strip",
                 Item = $"{readFile}: combined strip {strip.Done} of {strip.Total}",
@@ -3063,15 +3186,19 @@ public sealed class StackingPipeline(
             var headers = MasterFrameBuilder.ProvenanceHeaders(list);
             MasterFrameBuilder.AddInputSetCards(headers, fingerprint, list.Count);
             master.WriteToFitsFile(masterPath, null, headers);
+            _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: false));
             logger.LogInformation("  built {File} ({Count} input frames, {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}, {Range})",
                 Path.GetFileName(masterPath), list.Count, set.Start, set.End, TemperatureClusters.DescribeRange(list));
-            progress?.Report(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
+            Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
             {
                 Item = $"built {Path.GetFileName(masterPath)} from {list.Count} frames in {Stopwatch.GetElapsedTime(buildStart).TotalSeconds:0.#} s",
             });
         }
         return masters;
     }
+
+    // The kind of frames a master combines, as its set's frames say.
+    private static string KindOf(IReadOnlyList<FrameInfo> set) => set.Count > 0 ? set[0].Meta.FrameType.ToString() : string.Empty;
 
     /// <summary>What a master is being matched FOR, because the three consumers weight different
     /// physics: a DARK must be a plausible light-dark (exposure band excludes mislabeled dark-flats,

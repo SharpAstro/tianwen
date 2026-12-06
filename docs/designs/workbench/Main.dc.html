@@ -117,20 +117,21 @@ button{font:inherit}
           </div>
         </sc-for>
       </div>
+      <!-- Two more marks join the legend only where the tree shows them: ∘ made when needed (a step that keeps no file, a crop) and – off. -->
       <div style="padding: 8px 12px; border-top: 1px solid #2a3039; font-size: 11px" class="dim">✓ up to date · ↻ stale · ○ not run yet · ◐ running · ⚠ refused · ▶ runs every step up to it</div>
     </div>
 
     <!-- A frame group's files, when a group is selected -->
-    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the gate's line over each column, a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. A light of a group the stack's group filter drops reads "left out: the group is left out by the stack's group filter" in the same way. -->
+    <!-- INSPECT: the Lights group's panel (#1644). The metrics table with the quality cut (the gate's line) over each column; before a stack a light the cut keeps reads "kept", after one "stacked", a header press sorts, Previous / Next / Play blink the subs on the canvas, Reject / Restore act on the selected rows. A value past its line carries a mark and the word on hover as well as its colour; unknown guiding says "unknown". A light of a group the stack does not stack (under 4 lights, which the Calibration block says of the group) reads "left out: a group needs 4 or more lights" in the warning colour, never "stacked", and is not offered Restore. A light of a group the stack's group filter drops reads "left out: the group is left out by the stack's group filter" in the same way. -->
     <sc-if value="{{isInspect}}" hint-placeholder-val="{{ false }}">
     <div style="background: #14181e; border-right: 1px solid #2a3039; display: flex; flex-direction: column; min-height: 0">
       <div style="padding: 12px 16px; border-bottom: 1px solid #2a3039">
         <div style="font-size: 16px; font-weight: 600">Inspect: Lights</div>
         <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
-        <div class="dim" style="margin-top: 4px; font-size: 11px">Before stacking, from the grading. {{inspect.gate}}</div>
-        <!-- LOADING: the window grades the lights once, in the background, and Inspect draws from that run's readings (it never grades for itself). While the run goes, the line says how far it is and that the numbers come when it ends, and a light not graded yet reads "grading…" where its outcome stands, never "not measured". The line goes when the run ends. Open this page with #grading to see the state. -->
+        <div class="dim" style="margin-top: 4px; font-size: 11px">Before stacking, from the Grade step. {{inspect.gate}}</div>
+        <!-- LOADING (#2649): the grades are the Grade step's finding, kept in the store; showing Lights runs the chain up to Grade (run to here) when it is not made, and Inspect draws from its finding (it never grades for itself). While the step runs, the line says how far it is and that the numbers come when it ends, and a light not graded yet reads "grading…" where its outcome stands, never "not measured". The line goes when the run ends. Open this page with #grading to see the state. -->
         <sc-if value="{{inspect.grading}}" hint-placeholder-val="{{ false }}">
-        <div class="dim" style="margin-top: 4px; font-size: 11px">Grading in the background: 42 of 135 lights. The numbers come when the grading ends.</div>
+        <div class="dim" style="margin-top: 4px; font-size: 11px">Grade is running: 42 of 135 lights. The numbers come when it ends.</div>
         </sc-if>
       </div>
       <!-- CALIBRATION (#1644): what the lights take for calibration and why, as the STACK takes it (never the dataset bake's choice): a dark is never scaled, a bias stands in only where no dark fits, a flat of another filter is taken with a fix. A row is the role, the master and its state; its reasons are dim words under it; a correction the lights go without, or one that is not their own, is said in the warning colour with what fixes it. A step builds its masters again each run, so none reads as already built. -->
@@ -157,7 +158,7 @@ button{font:inherit}
         <div style="display: flex; gap: 4px; margin-top: 2px"><span style="flex: 1"></span><span style="width: 56px; text-align: right">HFD</span><span style="width: 52px; text-align: right">FWHM</span><span style="width: 62px; text-align: right">Ellipticity</span><span style="width: 48px; text-align: right">Stars</span><span style="width: 52px; text-align: right">Sky</span><span style="width: 66px; text-align: right">Guiding</span><span style="width: 44px; text-align: right">Grade</span></div>
       </div>
       <div style="padding: 4px 16px; font-size: 11px; color: #8b939f; border-bottom: 1px solid #2a3039">
-        <div>gate's line</div>
+        <div>quality cut</div>
         <div style="display: flex; gap: 4px"><span style="flex: 1"></span><span style="width: 56px; text-align: right">≤ 3.10</span><span style="width: 52px; text-align: right">-</span><span style="width: 62px; text-align: right">≤ 0.280</span><span style="width: 48px; text-align: right">≥ 40</span><span style="width: 52px; text-align: right">-</span><span style="width: 66px; text-align: right">≤ 1.40</span><span style="width: 44px; text-align: right">-</span></div>
       </div>
       <div style="overflow: auto; flex: 1; padding: 4px 6px">
@@ -177,8 +178,8 @@ button{font:inherit}
       <div style="padding: 14px 16px; border-bottom: 1px solid #2a3039">
         <div style="font-size: 16px; font-weight: 600">{{group.name}}</div>
         <div class="dim" style="margin-top: 4px">{{group.detail}}</div>
-        <!-- The grade is this panel's, not Import's: lights are graded here in the background, a few at a time, and each row fills in as it is judged. -->
-        <div class="dim" style="margin-top: 4px; font-size: 11px">Grading in the background: 42 of 135 lights</div>
+        <!-- The grade is the Grade step's (#2649), not Import's: showing Lights runs the chain up to Grade where it is not made, and each row fills in as it is judged. -->
+        <div class="dim" style="margin-top: 4px; font-size: 11px">Grade is running: 42 of 135 lights</div>
       </div>
       <!-- USED BY (#1644): which lights groups take these calibration frames, in which role, and why; a set no group takes says so. -->
       <div style="padding: 8px 16px; border-bottom: 1px solid #2a3039; font-size: 12px; line-height: 1.45">
@@ -335,21 +336,23 @@ class Component extends DCLogic {
     this.opening = typeof location !== 'undefined' && location.hash === '#opening';
     // #running shows a step being worked on: its row and its panel say running, and the row offers no play button.
     this.running = typeof location !== 'undefined' && location.hash === '#running';
-    // #grading shows Inspect while the window's grading run goes: the loading line, and a light not graded yet reading "grading…" where its outcome stands.
+    // #grading shows Inspect while the Grade step runs: the loading line, and a light not graded yet reading "grading…" where its outcome stands.
     this.grading = typeof location !== 'undefined' && location.hash === '#grading';
   }
   renderVals() {
     const S = (kind, title, does, state, input, out, runs, gives, served) => ({ kind, title, does, state, input, out, runs, gives, served });
     const steps = {
-      'calibrate': S('', 'Calibrate', 'Subtracts the darks and bias and divides by the flats, frame by frame.', 'uptodate', 'Lights', 'a calibrated light', 'Kept: nothing to run.', [{ name: 'Calibrated lights', state: 'up to date' }], 'TianWen'),
-      'stack': S('', 'Stack on the stars', 'Registers the lights on their stars and integrates them into one master.', 'uptodate', 'Calibrated lights', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'up to date' }], 'TianWen stacker'),
+      'calibrate': S('', 'Calibrate', 'Builds the master dark, flat and bias the lights take. The lights are calibrated in memory by the steps after it; no calibrated copies are written.', 'uptodate', 'Darks, flats, bias', 'the masters', 'Kept: nothing to run.', [{ name: 'Master dark', state: 'up to date' }, { name: 'Master flat', state: 'up to date' }, { name: 'Master bias', state: 'up to date' }], 'TianWen'),
+      // Grade (#2649): the one grading path. Each light calibrated in memory from the masters and judged against its own group; its finding (every light's grade) is kept, so an open never grades again. A hand reject is applied over it and never re-grades.
+      'grade': S('', 'Grade', 'Calibrates each light in memory, measures its stars and sky, and judges it against its own group: cloud, twilight, soft or trailed stars.', 'uptodate', 'Lights, the masters', 'a grade for every light', 'Kept: nothing to run.', [{ name: 'Grades', state: 'up to date' }], 'TianWen'),
+      'stack': S('', 'Stack on the stars', 'Registers the lights the grade kept on their stars and integrates them into one master.', 'uptodate', 'Lights, the masters, the grades', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'up to date' }], 'TianWen stacker'),
       'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'uptodate', 'Master “night”', 'the cropped master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
       'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'uptodate', 'Crop', 'the flattened master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen background extractor'),
       'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'uptodate', 'Gradient', 'the deblurred master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'BlurXTerminator (RC-Astro)'),
       'remove-stars': S('', 'Remove stars', 'Splits the image into a starless plate and a star layer.', 'stale', 'Deblur', 'the starless plate (from before Deblur changed)', 'Runs Remove stars. Steps 1 to 5 are kept.', [{ name: 'Starless plate', state: 'stale' }, { name: 'Stars', state: 'stale' }], 'StarXTerminator (RC-Astro)'),
       'denoise': S('', 'Denoise', 'Smooths the noise in the starless plate. Stars are never denoised.', 'todo', 'Remove stars: starless', '', 'Runs Remove stars, then Denoise. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'NoiseXTerminator (RC-Astro)'),
       'add-stars': S('', 'Add stars', 'Puts the star layer back onto the denoised starless plate.', 'todo', 'Denoise + Stars', '', 'Runs Remove stars, Denoise, then Add stars. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'TianWen'),
-      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'uptodate', 'Calibrated lights', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'up to date' }], 'TianWen stacker'),
+      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'uptodate', 'Lights, the masters, the grades', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'up to date' }], 'TianWen stacker'),
       'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'uptodate', 'Comet master', 'the cropped comet master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
       'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'uptodate', 'Crop', 'the starless comet', 'Kept: nothing to run.', [{ name: 'Starless comet', state: 'up to date' }], 'StarXTerminator (RC-Astro)'),
       'solve': S('', 'Plate solve', 'Finds where the image points on the sky.', 'refused', 'Starless comet', '', 'Refused: a starless comet has no stars to solve on. Solve the star stack instead.', [{ name: 'Finding', state: 'refused' }], 'TianWen solver'),
@@ -383,7 +386,7 @@ class Component extends DCLogic {
     const isLightsGroup = this.state.grp === 'lights';
     // Sample rows of the Inspect table: a mark and a word beside the colour, unknown guiding said as unknown.
     const I = (n, hfd, fwhm, ell, stars, sky, guide, out) => ({ n, hfd, fwhm, ell, stars, sky, guide, out });
-    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'stacked'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'stacked'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the gate'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'stacked'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'stacked'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'put back by you')];
+    const inspectRows = [I('0001', 2.61, 2.9, 0.12, 210, 1204, 'peak 0.62', 'kept'), I('0002', 2.58, 2.8, 0.11, 214, 1198, 'peak 0.71', 'kept'), I('0003', 3.42, 3.9, 0.14, 96, 1760, 'peak 0.80', 'left out by the quality cut'), I('0004', 2.66, 2.9, 0.13, 205, 1210, 'unknown', 'kept'), I('0005', 2.71, 3.0, 0.34, 188, 1215, 'peak 1.62', 'left out by you'), I('0006', 2.64, 2.9, 0.12, 207, 1202, 'peak 0.66', 'kept'), I('0007', 3.25, 3.6, 0.15, 150, 1260, 'peak 0.70', 'put back by you')];
     const gaugeStyle = (bad, w) => 'width:' + w + 'px;text-align:right;font-size:12px' + (bad ? ';color:#e0a64b;font-weight:600' : '');
     // Sample answers of the Calibrate inspection: the picks a lights group takes with their reasons, and what each calibration group is used by.
     const calib = { picks: [
@@ -399,11 +402,11 @@ class Component extends DCLogic {
       rows: inspectRows.map((r, i) => {
         const bad = { hfd: r.hfd > 3.10, ell: r.ell > 0.28, stars: r.stars < 40, guide: r.guide.startsWith('peak') && parseFloat(r.guide.slice(5)) > 1.4 };
         const mk = (b) => b ? ' ▲' : '';
-        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: this.grading && i >= 4 ? 'grading…' : r.out, outStyle: 'font-size:12px;color:' + (this.grading && i >= 4 || r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
+        return { name: '10PTempel2_light_60s_-5C_' + r.n + '.fits', short: r.n + '.fits', cls: 'node' + (this.state.file === i ? ' sel' : ''), hfd: r.hfd.toFixed(2) + mk(bad.hfd), hfdStyle: gaugeStyle(bad.hfd, 56), fwhm: r.fwhm.toFixed(2), ell: r.ell.toFixed(3) + mk(bad.ell), ellStyle: gaugeStyle(bad.ell, 62), stars: r.stars + mk(bad.stars), starsStyle: gaugeStyle(bad.stars, 48), sky: r.sky, guide: r.guide + mk(bad.guide), guideStyle: gaugeStyle(bad.guide, 66) + (r.guide === 'unknown' ? ';color:#8b939f' : ''), mark: i === 3 ? '▶' : '', outcome: this.grading && i >= 4 ? 'grading…' : r.out, outStyle: 'font-size:12px;color:' + (this.grading && i >= 4 || r.out === 'kept' || r.out === 'stacked' || r.out === 'put back by you' ? '#e6e9ee' : '#e0a64b') };
       })
     };
     const tree = [
-      node('calibrate', 0), node('stack', 0, 'master'),
+      node('calibrate', 0), node('grade', 0), node('stack', 0, 'master'),
       node('crop', 1), node('gradient', 1), node('deblur', 1), node('remove-stars', 1, 'splits'),
       node('denoise', 2, 'starless'), node('add-stars', 1, 'joins'),
       node('comet', 0, 'master'), node('comet-crop', 1), node('comet-stars', 1), node('solve', 1),

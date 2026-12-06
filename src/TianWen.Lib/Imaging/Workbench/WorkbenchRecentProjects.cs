@@ -148,7 +148,7 @@ public static class WorkbenchRecentProjects
         }
 
         var report = await runner.StatusAsync(entry.Folder, image: null, cancellationToken).ConfigureAwait(false);
-        return (Describe(entry, report), await LastResultAsync(report, cancellationToken).ConfigureAwait(false));
+        return (Describe(entry, report), await LastResultAsync(report, entry.Folder, cancellationToken).ConfigureAwait(false));
     }
 
     // A picture is made once per kept file: the store's results are written once under their key, so the path, its length and its
@@ -158,51 +158,86 @@ public static class WorkbenchRecentProjects
 
     /// <summary>
     /// The picture of the last kept result of the last image that has one; a finding (a header-only file), a file that cannot be read
-    /// or one that cannot be drawn is passed over for the next older result. Null when no result can be drawn. The picture is decoration:
-    /// nothing but a cancellation escapes, so a card keeps the status it was given.
+    /// or one that cannot be drawn is passed over for the next older result. A step whose results are named by its run (the stack) has
+    /// no output of its own: its masters are found in the project's store, the first named first. Null when no result can be drawn. The
+    /// picture is decoration: nothing but a cancellation escapes, so a card keeps the status it was given.
     /// </summary>
-    internal static async Task<ThumbnailRaster?> LastResultAsync(WorkbenchReport report, CancellationToken cancellationToken)
+    /// <param name="report">The project's status.</param>
+    /// <param name="projectFolder">The project's folder, whose store holds the named results; null finds none of them.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    internal static async Task<ThumbnailRaster?> LastResultAsync(WorkbenchReport report, string? projectFolder, CancellationToken cancellationToken)
     {
+        StepStore? store = null;
         foreach (var image in report.Images.Reverse())
         {
             foreach (var step in image.Steps.Reverse())
             {
-                if (step.State is not (StepState.Kept or StepState.Ran) || step.Output is not { Length: > 0 } output || !File.Exists(output))
+                if (step.State is not (StepState.Kept or StepState.Ran))
                 {
                     continue;
                 }
 
-                try
+                if (step.Output is { Length: > 0 } own)
                 {
-                    var file = new FileInfo(output);
-                    var key = (Path.GetFullPath(output), file.Length, file.LastWriteTimeUtc);
-                    if (Pictures.TryGetValue(key, out var kept))
+                    if (await PictureOfAsync(own, cancellationToken).ConfigureAwait(false) is { } picture)
                     {
-                        return kept;
+                        return picture;
                     }
-
-                    ThumbnailRaster made;
-                    await using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true))
-                    {
-                        made = await ThumbnailRenderer.RenderAsync(stream, PictureEdge, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    if (Pictures.Count >= 2 * Cap)
-                    {
-                        Pictures.Clear();
-                    }
-
-                    Pictures[key] = made;
-                    return made;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                else if (!step.Results.IsDefaultOrEmpty && projectFolder is not null && step.Key.Length > 0)
                 {
-                    // A finding, a file in the middle of being written, or one the renderer cannot draw: the next older result is tried.
+                    store ??= await StepStore.OpenAsync(Path.Combine(projectFolder, StepStore.FolderName), cancellationToken).ConfigureAwait(false);
+                    foreach (var name in step.Results)
+                    {
+                        if (store.Find(StepKey.OfResult(step.Key, name)) is { } master
+                            && await PictureOfAsync(master, cancellationToken).ConfigureAwait(false) is { } picture)
+                        {
+                            return picture;
+                        }
+                    }
                 }
             }
         }
 
         return null;
+    }
+
+    // The picture of one kept file, made once (Pictures); null where it is not there or cannot be drawn.
+    private static async Task<ThumbnailRaster?> PictureOfAsync(string output, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(output))
+        {
+            return null;
+        }
+
+        try
+        {
+            var file = new FileInfo(output);
+            var key = (Path.GetFullPath(output), file.Length, file.LastWriteTimeUtc);
+            if (Pictures.TryGetValue(key, out var kept))
+            {
+                return kept;
+            }
+
+            ThumbnailRaster made;
+            await using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true))
+            {
+                made = await ThumbnailRenderer.RenderAsync(stream, PictureEdge, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (Pictures.Count >= 2 * Cap)
+            {
+                Pictures.Clear();
+            }
+
+            Pictures[key] = made;
+            return made;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A finding, a file in the middle of being written, or one the renderer cannot draw: the next older result is tried.
+            return null;
+        }
     }
 
     /// <summary>The entry as <paramref name="report"/> says it stands (the words are made here, once).</summary>
@@ -214,7 +249,7 @@ public static class WorkbenchRecentProjects
         }
 
         var steps = report.Images.SelectMany(static image => image.Steps).Where(static step => step.State is not StepState.Off).ToList();
-        var upToDate = steps.Count(static step => step.State is StepState.Kept or StepState.Ran or StepState.Derived);
+        var (upToDate, _) = StepStates.CountUpToDate(report.Images);
 
         string? why = null;
         var what = string.Empty;

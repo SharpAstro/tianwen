@@ -178,7 +178,7 @@ public sealed class WorkbenchHost<TSurface>
             ViewerActions.Reprocess(_viewerState);
         }
 
-        if (_viewerState.NeedsTextureUpdate)
+        if (_controller.TextureUploadWantsFrame)
         {
             _viewer.RequestFullFrameDamage();
         }
@@ -194,7 +194,7 @@ public sealed class WorkbenchHost<TSurface>
             _viewer.RequestFullFrameDamage();
         }
 
-        return skyMoved || tooltipDue || State.NeedsRedraw || _viewerState.NeedsRedraw || _viewerState.NeedsTextureUpdate
+        return skyMoved || tooltipDue || State.NeedsRedraw || _viewerState.NeedsRedraw || _controller.TextureUploadWantsFrame
             || _viewerState.RequestedFilePath is not null || _controller.IsLoadPending;
     }
 

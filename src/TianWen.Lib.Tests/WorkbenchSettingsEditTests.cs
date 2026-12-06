@@ -53,6 +53,12 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         e2e.Click(e2e.StepCells()[0]);
         await e2e.PumpUntilAsync(() => e2e.State.SelectedStep == 0 && e2e.State.Plan is { Index: 0 }, "step 1 to be selected", ct);
+        // The settings past the everyday ones are folded under More settings: opened as a person does, so every kind of control is drawn.
+        if (e2e.Texts().Where(static t => t.Text.StartsWith("More settings", StringComparison.Ordinal)).Select(static t => t.Bounds).FirstOrDefault() is { Width: > 0 } more)
+        {
+            e2e.Click(more);
+        }
+
         return e2e;
     }
 
@@ -94,6 +100,28 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         e2e.PanelText().ShouldContain("Flag");
         e2e.PanelText().ShouldNotContain("SETTINGS", Case.Sensitive, "the mockup has no Settings heading");
         e2e.PanelText().ShouldContain("GIVES", Case.Sensitive, "a section label is the small dim upper-case one");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AListSettingIsCountedOffItsJsonNodeAndNeverShownAsJson()
+    {
+        // The panel once sniffed the value's first character for '[' and showed the raw JSON on hover.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await MadeProjectAsync("list");
+        await using (var empty = await OpenAndSelectFirstAsync(1f, folder, ct))
+        {
+            empty.Actions.SettingControls().Single(static c => c.Field.Name == "marks").Entries.ShouldBe(0, "left out is none");
+        }
+
+        var read = (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull();
+        var image = read.Images[0];
+        var edits = image.Edits.SetItem(0, image.Edits[0] with { Settings = new JsonObject { ["marks"] = new JsonArray(1.5, 2.5) } });
+        await WorkbenchProjectFile.WriteAsync(folder, read with { Images = [image with { Edits = edits }] }, ct);
+        await using var e2e = await OpenAndSelectFirstAsync(1f, folder, ct);
+
+        e2e.Actions.SettingControls().Single(static c => c.Field.Name == "marks").Entries.ShouldBe(2);
+        e2e.Regions().ShouldNotContain(static r => r.Tooltip != null && r.Tooltip.Contains("1.5"), "the hover says what the words mean, never the JSON");
+        e2e.PanelText().ShouldNotContain("[1.5");
     }
 
     [Theory(Timeout = 120_000)]
@@ -209,7 +237,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         WriteFrame(capture, "light_0001.fits", FrameType.Light, 60);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
         var workdir = WorkbenchProjects.WorkdirOf(capture);
-        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(new OperationCatalog([new StackOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
+        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(WorkbenchFixtures.CaptureCatalog()), new OperationCatalog([new StackOperation()]), height: 1500);
         await e2e.OpenProjectAsync(workdir, ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder to be read", ct);
 
@@ -264,7 +292,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         WriteFrame(capture, "dark_0001.fits", FrameType.Dark, 0.004);
         WriteFrame(capture, "dark_0002.fits", FrameType.Dark, 0.004);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
-        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(new OperationCatalog([new StackOperation()])), new OperationCatalog([new StackOperation()]), height: 1500);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(WorkbenchFixtures.CaptureCatalog()), new OperationCatalog([new StackOperation()]), height: 1500);
         await e2e.OpenProjectAsync(WorkbenchProjects.WorkdirOf(capture), ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder to be read", ct);
 

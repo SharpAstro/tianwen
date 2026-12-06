@@ -147,8 +147,9 @@ public sealed record InspectedLight(
         _ => Outcome switch
         {
             InspectedOutcome.Unmeasured => "not measured",
-            InspectedOutcome.Stacked => "stacked",
-            InspectedOutcome.LeftOutByGate => "left out by the gate",
+            // Before any stack ran (no fate yet) the light is kept for the stack, not stacked.
+            InspectedOutcome.Stacked => Fate is null ? "kept" : "stacked",
+            InspectedOutcome.LeftOutByGate => "left out by the quality cut",
             // The stack left it out by hand and the person has since taken that back: the next stack takes it.
             InspectedOutcome.LeftOutByHand or InspectedOutcome.KeptByHand => "put back by you",
             _ => "left out: " + LeftOutWords,
@@ -185,8 +186,11 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
     /// <param name="tooSmall">The places of the lights the stack's plan leaves out with a group under <see cref="StackCalibration.MinSubGroupFrames"/>
     /// lights (<see cref="StackCalibration.PlanLightGroups"/>); each reads <see cref="InspectedOutcome.GroupTooSmall"/>. Null where none is.</param>
     /// <param name="filteredOut">The places of the lights the plan leaves out by the group include or exclude filter; each reads <see cref="InspectedOutcome.GroupFilteredOut"/>. Null where none is.</param>
+    /// <param name="graded">The verdicts of the Grade step before the stack (#2649), which decide what the stack leaves out: where given, each light's
+    /// reasons, what it was left out for (cloud too) and the group's lines are the grade's, never drawn again from the stack's sigma, so the panel says
+    /// what the stack will do. A hand reject or keep shows on its row and moves no line, as it moves none in the stack. Null where no grade went before.</param>
     public static LightInspection Before(DetectedGroup group, IReadOnlyDictionary<string, LightGrade> grades, StackSettings settings, IReadOnlySet<string>? tooSmall = null,
-        IReadOnlySet<string>? filteredOut = null)
+        IReadOnlySet<string>? filteredOut = null, GradeVerdicts? graded = null)
     {
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(grades);
@@ -201,7 +205,7 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
         // The lines are drawn over the lights that are graded, not left out by hand and in a group the stack stacks: the stack's gate sees those.
         var judged = files.Where(file => grades.ContainsKey(file.Place) && !rejected.Contains(file.Place) && !Small(file.Place)).ToList();
         var verdicts = CaptureDetection.VerdictsByGroup(files.Where(file => grades.ContainsKey(file.Place)).Select(file => ("group", file.Place, grades[file.Place])));
-        var result = judged.Count == 0 || settings.QualityRejectSigma <= 0f
+        var result = graded is not null || judged.Count == 0 || settings.QualityRejectSigma <= 0f
             ? default(FrameQualityFilterResult?)
             : FrameQualityFilter.Filter(
                 [.. judged.Select(file => grades[file.Place].Metrics)], settings.QualityRejectSigma,
@@ -211,6 +215,25 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
         {
             reasonOf[judged[i].Place] = result?.Reasons[i] ?? FrameRejectReason.Kept;
         }
+
+        // The grade decides (#2649): its reasons for every light it judged, and what it left out for cloud, in place of a gate drawn here.
+        var leftOutOf = new Dictionary<string, GradedOut>(StringComparer.OrdinalIgnoreCase);
+        if (graded is not null)
+        {
+            foreach (var file in files)
+            {
+                if (graded.Lights.TryGetValue(FrameReassignment.Normalise(file.Place), out var light))
+                {
+                    reasonOf[file.Place] = light.Gate;
+                    if (light.LeftOut is { } why)
+                    {
+                        leftOutOf[file.Place] = why;
+                    }
+                }
+            }
+        }
+
+        var gradeLimits = graded is not null && graded.Limits.TryGetValue(group.Slug, out var drawnByGrade) ? drawnByGrade : null;
 
         var rows = ImmutableArray.CreateBuilder<InspectedLight>(files.Count);
         foreach (var file in files)
@@ -228,18 +251,21 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
             var verdict = verdicts.GetValueOrDefault(file.Place);
             // A light with no stars is left out by registration before the gate draws, and no keep puts it in (the stack's keep needs stars).
             // A group too small to stack is left out whole, before anything is measured, and no keep puts it in.
+            // The grade left it out for cloud or twilight: the stack leaves it out with that fate, and a keep by hand puts it back.
+            var cloud = leftOutOf.TryGetValue(file.Place, out var why) && why.Cause == GradedOutCause.Cloud;
             var outcome = hand == HandState.Rejected ? InspectedOutcome.LeftOutByHand
                 : Small(file.Place) ? Unstacked(file.Place)
                 : grade.Metrics.StarCount <= 0 ? InspectedOutcome.LeftOutOtherwise
+                : cloud ? hand == HandState.Kept ? InspectedOutcome.KeptByHand : InspectedOutcome.LeftOutOtherwise
                 : reasons == FrameRejectReason.Kept ? InspectedOutcome.Stacked
                 : hand == HandState.Kept ? InspectedOutcome.KeptByHand
                 : InspectedOutcome.LeftOutByGate;
             rows.Add(new InspectedLight(file.Place, true, grade.Metrics.MedianHfd, grade.Metrics.MedianFwhm, grade.Metrics.MedianEllipticity, grade.Metrics.StarCount,
-                grade.SkyLevel, file.Guiding, verdict.Share, verdict.Causes, reasons, null, hand, outcome));
+                grade.SkyLevel, file.Guiding, verdict.Share, verdict.Causes, reasons, cloud ? FrameFate.SkippedCloud : null, hand, outcome));
         }
 
         return new LightInspection(group.Heading, group.Slug, InspectionBasis.BeforeStacking, rows.ToImmutable(),
-            result?.Limits ?? FrameGateLimits.None, result?.FloorTriggered ?? false);
+            gradeLimits?.ToLimits() ?? result?.Limits ?? FrameGateLimits.None, gradeLimits?.FloorTriggered ?? result?.FloorTriggered ?? false);
     }
 
     /// <summary>
@@ -389,7 +415,11 @@ public static class LightInspector
             return new([], $"the capture folder {frames} does not exist");
         }
 
-        var settings = stack.Settings;
+        // A Grade step before the stack decides the cut and the cloud choice (#2649): where its finding cannot be read below, the lines are
+        // drawn with what is set on Grade, the one place the panel offers them.
+        var settings = stack.GradeBefore() is { } gradeSettings
+            ? stack.Settings with { QualityRejectSigma = gradeSettings.QualityRejectSigma, RejectCloud = gradeSettings.RejectCloud }
+            : stack.Settings;
         var capture = await CaptureDetection.DetectAsync(frames, new CaptureDetectionOptions { Reassigned = settings.Reassign }, cancellationToken);
         var lights = capture.Groups.Where(each => each.Kind == DetectedGroupKind.Lights
             && (string.IsNullOrEmpty(group) || each.Heading.Contains(group, StringComparison.OrdinalIgnoreCase) || each.Slug.Contains(group, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -418,6 +448,20 @@ public static class LightInspector
         var before = lights.Where(each => !manifests.ContainsKey(each.Slug)).ToList();
         // The readings handed in first: the window graded these lights already. Only a light they do not hold is graded here, and only when asked.
         var grades = new Dictionary<string, LightGrade>(readings ?? new Dictionary<string, LightGrade>(), StringComparer.OrdinalIgnoreCase);
+        // A Grade step before the stack in the same image decides what the stack leaves out (#2649): its finding's verdicts and lines are what the
+        // panel shows before the stack, and its numbers stand in for a light the readings do not hold.
+        GradeVerdicts? graded = null;
+        var gradeStep = report.Images.FirstOrDefault(each => each.Name == image.Name)?.Steps
+            .LastOrDefault(each => each.Operation == GradeOperation.Id && (step is null || each.Index < step.Index));
+        if (gradeStep is { State: StepState.Kept or StepState.Ran, Output: { } findingPath } && GradeFinding.Read(findingPath) is { } finding)
+        {
+            graded = finding.ToVerdicts();
+            foreach (var (place, read) in finding.GradesByPlace())
+            {
+                grades.TryAdd(place, read);
+            }
+        }
+
         var ungraded = before.Select(each => each with { Files = [.. each.Files.Where(file => !grades.ContainsKey(file.Place))] }).Where(static each => each.Files.Length > 0).ToList();
         if (grade && ungraded.Count > 0)
         {
@@ -435,7 +479,7 @@ public static class LightInspector
         {
             inspected.Add(manifests.TryGetValue(each.Slug, out var manifest)
                 ? LightInspection.After(each, frames, manifest, settings)
-                : LightInspection.Before(each, grades, settings, tooSmall, filteredOut));
+                : LightInspection.Before(each, grades, settings, tooSmall, filteredOut, graded));
         }
 
         return new InspectResult(inspected.ToImmutable(), null);

@@ -143,4 +143,17 @@ public class TestTempFoldersTests
             PlanetaryCaptureName.TelescopeOfPath(Path.Combine(folder.FullName, "capture.ser")).ApertureMm.ShouldBeNull(folder.FullName);
         }
     }
+
+    // A capture under any folder whose name holds "pipp" is flagged a PIPP output (PlanetaryCorpus.PathFlags), and a random name holding it
+    // flagged every capture of PlanetaryCorpusTests.ASurveyRegistersEveryCaptureAndARerunRepeatsItsBytes on a CI leg (#2659). Six thousand
+    // letters drawn: a name that could hold a p would show one.
+    [Fact]
+    public void AFoldersRandomNameNamesNoPippOutput()
+    {
+        for (var i = 0; i < 500; i++)
+        {
+            var name = TempFolders.RandomName();
+            name.ShouldNotContain("p", Case.Sensitive, "no p, so no random name reads as a PIPP folder");
+        }
+    }
 }

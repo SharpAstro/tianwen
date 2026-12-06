@@ -37,9 +37,14 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
+    // Every operation the templates put in a project made from a capture: Calibrate first (a step whose operation the catalog lacks is
+    // refused and blocks every step after it, so the grading never starts) and Quick look's Stretch and save last.
     private static OperationCatalog Catalog() => new(
     [
+        new CalibrateOperation(),
         new StackOperation(),
+        new GradeOperation(),
+        new StretchOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
         new CropOperation(),
@@ -634,7 +639,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
         e2e.State.Stage.ShouldBe(WorkbenchStage.Workbench);
         e2e.State.Import.ShouldBeNull();
-        e2e.StepCells().Length.ShouldBe(1);
+        e2e.StepCells().Length.ShouldBe(3, "a new project makes its calibration masters, grades its lights, then stacks them");
     }
 
     [Theory(Timeout = 120_000)]
@@ -771,7 +776,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "the project", ct);
             await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "the frames", ct);
             e2e.Actions.SelectFrames("Lights");
-            await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "the grading", ct);
+            await e2e.PumpUntilAsync(() => GradeSettled(e2e), "the Grade step", ct);
             e2e.State.NeedsRedraw = true;
             e2e.Frame();
             Keep(e2e, $"workbench-frames-graded-{width}x{height}-{theme}");
@@ -787,7 +792,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             e2e.Frame();
             // The line wraps in the panel, so it is read as the panel's words with the runs of spaces closed up.
             var panelWords = string.Join(' ', e2e.PanelText().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-            panelWords.ShouldContain("Grading in the background: 3 of 8 lights", Case.Insensitive, $"the panel said: {panelWords}; inspection rows: {e2e.State.Inspection.Length}, inspecting: {e2e.State.Inspecting}");
+            panelWords.ShouldContain("Grade is running: 3 of 8 lights", Case.Insensitive, $"the panel said: {panelWords}; inspection rows: {e2e.State.Inspection.Length}, inspecting: {e2e.State.Inspecting}");
             Keep(e2e, $"workbench-frames-grading-{width}x{height}-{theme}");
         }
         finally
@@ -795,6 +800,12 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         }
     }
+
+    // The project's Grade step has settled: its run is over and the status says where it stands (#2649: the window's one grading path).
+    private static bool GradeSettled(WorkbenchE2E e2e)
+        => !e2e.Actions.Jobs.IsRunning && !e2e.State.IsReading
+            && e2e.State.View?.Reports.SelectMany(static image => image.Steps).FirstOrDefault(static step => step.Operation == GradeOperation.Id)
+                is { State: StepState.Kept or StepState.Ran or StepState.Refused };
 
     // Grades are one capture's: after A's lights are graded, B (the same file names in another folder) is graded on its own and
     // none of A's verdicts lands on B's files by place.
@@ -805,11 +816,11 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var a = await CaptureAsync(ct);
         var b = await CaptureAsync(ct);
         await using var e2e = await StartAtImportAsync(1f, a, ct);
-        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.QuickLook);
         await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "project A", ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "A's frames", ct);
         e2e.Actions.SelectFrames("Lights");
-        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "A's grading", ct);
+        await e2e.PumpUntilAsync(() => GradeSettled(e2e), "A's Grade step", ct);
         // A verdict for each of A's lights, marked so that one landing on a file of B by its place is seen. (The synthetic lights
         // may find too few stars for a grade of their own; what matters is that A's verdicts are A's.)
         var marked = new DetectedGrade(-42f, default);
@@ -821,12 +832,12 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.FakeFolderPicks(b);
         e2e.Click(e2e.RegionOfLabel("New project"));
         await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Import && e2e.State.Import is { Capture: not null, Detecting: false }, "B's Import page", ct);
-        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.QuickLook);
         var bFolder = Path.GetFullPath(b);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Capture: not null } f && string.Equals(Path.GetFullPath(f.Folder), bFolder, StringComparison.OrdinalIgnoreCase),
             "B's frames", ct);
         e2e.Actions.SelectFrames("Lights");
-        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "B's grading", ct);
+        await e2e.PumpUntilAsync(() => GradeSettled(e2e), "B's Grade step", ct);
 
         e2e.State.LightGrades.Values.ShouldNotContain(marked, "B is graded on its own, never with A's verdicts");
         e2e.State.Frames.ShouldNotBeNull().Groups.SelectMany(static g => g.Details).Select(static f => f.Grade).ShouldNotContain((DetectedGrade?)marked);
@@ -841,11 +852,11 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var a = await CaptureAsync(ct);
         var b = await CaptureAsync(ct);
         await using var e2e = await StartAtImportAsync(1f, a, ct);
-        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.QuickLook);
         await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Workbench && e2e.State.View is not null && !e2e.State.IsReading, "project A", ct);
         await e2e.PumpUntilAsync(() => e2e.State.Frames?.Capture is not null, "A's frames", ct);
         e2e.Actions.SelectFrames("Lights");
-        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "A's grading", ct);
+        await e2e.PumpUntilAsync(() => GradeSettled(e2e), "A's Grade step", ct);
         var marked = new DetectedGrade(-42f, default);
         e2e.State.LightGrades = e2e.State.Frames.ShouldNotBeNull().Capture.ShouldNotBeNull().Groups
             .Where(static g => g.Kind == DetectedGroupKind.Lights).SelectMany(static g => g.Files)
@@ -865,12 +876,12 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.FakeFolderPicks(b);
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.HomeNewHit));
         await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Import && e2e.State.Import is { Capture: not null, Detecting: false }, "B's Import page", ct);
-        e2e.Actions.UseWorkflow(BuiltInWorkflows.Empty);
+        e2e.Actions.UseWorkflow(BuiltInWorkflows.QuickLook);
         var bFolder = Path.GetFullPath(b);
         await e2e.PumpUntilAsync(() => e2e.State.Frames is { Capture: not null } f && string.Equals(Path.GetFullPath(f.Folder), bFolder, StringComparison.OrdinalIgnoreCase),
             "B's frames", ct);
         e2e.Actions.SelectFrames("Lights");
-        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: > 0 } run && run.Done == run.Total, "B's grading", ct);
+        await e2e.PumpUntilAsync(() => GradeSettled(e2e), "B's Grade step", ct);
 
         e2e.State.LightGrades.Values.ShouldNotContain(marked, "B is graded on its own");
         e2e.State.PendingSwitch.ShouldBeNull();

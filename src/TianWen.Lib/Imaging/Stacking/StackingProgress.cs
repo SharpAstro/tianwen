@@ -62,6 +62,13 @@ public sealed record GroupResult(
     /// <c>chosen for this computer</c>, or <c>chosen for the nominal computer</c>
     /// (<see cref="StackingOptions.NominalProbe"/>). Empty where there is no strategy.</summary>
     public string StrategyFrom { get; init; } = string.Empty;
+
+    /// <summary>A grading run's answer (<see cref="StackingOptions.MeasureOnly"/>, #2649): every light of the group, what it measured and
+    /// the verdict. Empty for a run that stacks.</summary>
+    public ImmutableArray<MeasuredLight> Measured { get; init; } = [];
+
+    /// <summary>The lines the quality gate drew over the group in a grading run; null where no gate ran.</summary>
+    public ManifestGateLimits? GateLimits { get; init; }
 }
 
 /// <summary>
@@ -130,6 +137,16 @@ public sealed record StackingProgress(
     /// after its frames, the phase's own items, were read); empty for the phase's own.
     /// </summary>
     public string Unit { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Where this group starts in the run, as a share of the lights of every group the run makes, told on the group's first tick (the
+    /// start of its measure pass) and meant for every later tick of the same group: a bar over the whole run weighs each group by its
+    /// lights, so it goes on moving through the groups after the first. 0 on every other tick.
+    /// </summary>
+    public double RunShareFrom { get; init; }
+
+    /// <summary>This group's share of the run's lights, told with <see cref="RunShareFrom"/>; 0 on every tick that tells none.</summary>
+    public double RunShareSpan { get; init; }
 }
 
 /// <summary>

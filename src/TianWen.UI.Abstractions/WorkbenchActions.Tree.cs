@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -40,8 +41,8 @@ public sealed partial class WorkbenchActions
         StepState.Kept or StepState.Ran => "✓",
         StepState.WillRun => changed ? "↻" : "○",
         StepState.Refused or StepState.Blocked => "⚠",
-        StepState.Off => "–",
-        StepState.Derived => "∘",
+        StepState.Off => StepWording.OffMark,
+        StepState.Derived => StepWording.MadeWhenNeededMark,
         _ => "·",
     };
 
@@ -131,8 +132,8 @@ public sealed partial class WorkbenchActions
     /// <summary>How many steps of the whole project are up to date, and how many there are: "9 of 13 up to date" (<see cref="StepWording.Count"/>).</summary>
     public (int Made, int Total) MadeCount()
     {
-        var steps = state.View?.Reports.SelectMany(static r => r.Steps).ToList() ?? [];
-        return (steps.Count(static s => s.State is StepState.Kept or StepState.Ran), steps.Count);
+        // The one count Home's card shows too (StepStates.CountUpToDate): a step made when needed counts once what it reads is made.
+        return state.View is { } view ? StepStates.CountUpToDate(view.Reports) : (0, 0);
     }
 
     /// <summary>
@@ -206,7 +207,7 @@ public sealed partial class WorkbenchActions
         state.InspectCurrent = null;
         state.NeedsRedraw = true;
         RequestCalibration();
-        // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
+        // The grades are the Grade step's: a first look at the lights runs the chain up to it where it is not made (#2649).
         // Inspect, the Lights panel, reads the same lights through the Lib; any other group ends a Play.
         if (name == "Lights")
         {
@@ -219,66 +220,134 @@ public sealed partial class WorkbenchActions
         }
     }
 
-    // The grade is the frame group panel's, not the import's: the lights of the inventory are graded in the background, a few at a time,
-    // each frame released once graded, each judged by LightGrading.Verdict against its own group; the panel fills in as verdicts come.
+    // The grades are the Grade step's (#2649): its finding, kept in the store, is read once the step is made; where it is not, the chain is
+    // run up to it as the row's play mark would run it, without moving the selection off Lights, and the status read after that run
+    // brings the finding in (TryAdoptStatus). Nothing grades in the background: the window has one grading path, the stack's.
     private void StartGrading()
     {
-        if (state.LightsGraded || state.Frames?.Capture is not { } capture)
+        if (state.View is not { } view || GradeStepOf(view) is not { } grade)
         {
             return;
         }
 
-        var total = capture.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).Sum(static g => g.Files.Length);
-        if (total == 0)
+        if (grade.Step.State is StepState.Kept or StepState.Ran && grade.Step.Output is { } finding)
+        {
+            AdoptGradeFinding(finding);
+            return;
+        }
+
+        if (state.LightsGraded || _jobs.IsRunning || grade.Step.State is StepState.Refused or StepState.Blocked or StepState.Off)
         {
             return;
         }
 
+        // Asked once for this capture: the run's end reads the status again, which brings the finding in.
         state.LightsGraded = true;
-        state.Grading = (0, total);
-        state.NeedsRedraw = true;
-        // The grading belongs to the capture folder it was started for: another folder's frames cancel it (ForgetGradesOfAnotherCapture)
-        // and a progress that arrives for a folder no longer on show is dropped.
-        var folder = state.Frames.Folder;
-        var own = new CancellationTokenSource();
-        _gradeCts = own;
-        var progress = new InlineGradeProgress(each => HandToFrame(() => ApplyGrades(folder, each.Done, each.Total, each.Grades)));
-        tracker.RunGuarded(async ct =>
+        _jobs.TryStart(view.Folder, grade.Image, grade.Step.Index);
+    }
+
+    // The project's Grade step and the image it is in; null for a project that has none (one made before #2649).
+    private static (string Image, StepReport Step)? GradeStepOf(WorkbenchView view)
+    {
+        foreach (var image in view.Reports)
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, own.Token);
-            // One run answers the verdicts and the readings they came from, which Inspect draws from (it never grades again).
-            var grading = await CaptureDetection.GradeWithReadingsAsync(capture, new CaptureGradingOptions { Progress = progress }, linked.Token);
+            foreach (var step in image.Steps)
+            {
+                if (string.Equals(step.Operation, GradeOperation.Id, StringComparison.Ordinal))
+                {
+                    return (image.Name, step);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // The finding on show, so a status read that names the same file does not read it again.
+    private string? _adoptedFinding;
+
+    // Reads Grade's finding off the render thread and hands the verdicts and the readings to the frame: the file panel's grade cells and
+    // Inspect's numbers both come from it.
+    private void AdoptGradeFinding(string finding)
+    {
+        if (string.Equals(_adoptedFinding, finding, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _adoptedFinding = finding;
+        tracker.RunGuarded(_ =>
+        {
+            var read = GradeFinding.Read(finding);
             HandToFrame(() =>
             {
-                ApplyGrades(folder, total, total, grading.Verdicts);
-                if (string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
-                {
-                    state.LightReadings = grading.Readings;
-                    if (state.SelectedFrames == "Lights")
-                    {
-                        RequestInspection();
-                    }
-                }
-            });
-        }, appToken, logger, "Grade the lights of the capture in the background",
-            onError: ex => HandToFrame(() =>
-            {
-                if (own.IsCancellationRequested || !string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
+                if (!string.Equals(_adoptedFinding, finding, StringComparison.Ordinal))
                 {
                     return;
                 }
 
+                if (read is null)
+                {
+                    _adoptedFinding = null;
+                    state.TreeRefusal = $"The grades could not be read from {finding}: run Grade again.";
+                    return;
+                }
+
+                var verdicts = read.Verdicts();
                 state.Grading = (0, 0);
-                state.LightsGraded = false;
-                state.TreeRefusal = $"The lights were not graded: {ex.Message}";
-            }),
-            onFinally: () => state.NeedsRedraw = true);
+                state.LightGrades = verdicts;
+                state.LightReadings = read.GradesByPlace();
+                if (state.Frames is { } frames)
+                {
+                    state.Frames = WithGrades(frames, verdicts);
+                }
+
+                if (state.SelectedFrames == "Lights")
+                {
+                    RequestInspection();
+                }
+
+                state.NeedsRedraw = true;
+            });
+            return Task.CompletedTask;
+        }, appToken, logger, "Read the grades of the lights",
+            onError: ex => HandToFrame(() =>
+            {
+                _adoptedFinding = null;
+                state.TreeRefusal = $"The grades could not be read: {ex.Message}";
+            }));
     }
 
-    private sealed class InlineGradeProgress(Action<CaptureGradeProgress> report) : IProgress<CaptureGradeProgress>
+    // While the Grade step runs, the frames panel and Inspect say how far it is, in lights, from the job's own count; at its end the count
+    // is cleared and the finding speaks.
+    private void SyncGradingWithTheJob()
     {
-        public void Report(CaptureGradeProgress value) => report(value);
+        var job = _jobs.State;
+        if (job.Running && state.View is { } view && GradeStepOf(view) is { } grade
+            && string.Equals(grade.Image, job.Image, StringComparison.Ordinal) && grade.Step.Index == job.StepIndex)
+        {
+            var lights = state.Frames?.Capture?.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).Sum(static g => g.Files.Length) ?? 0;
+            (int Done, int Total) now = job.Detail is { Total: > 0 } detail && detail.Phase.StartsWith("calibrating lights", StringComparison.Ordinal)
+                ? (Math.Min(detail.Done, detail.Total), detail.Total)
+                : (0, Math.Max(lights, 1));
+            _gradingFromJob = true;
+            if (now != state.Grading)
+            {
+                state.Grading = now;
+                state.NeedsRedraw = true;
+            }
+        }
+        else if (_gradingFromJob)
+        {
+            // The count this set is cleared once, when the Grade step's run ends; a count set elsewhere is left as it is.
+            _gradingFromJob = false;
+            state.Grading = (0, 0);
+            state.NeedsRedraw = true;
+        }
     }
+
+    // True while state.Grading is the running Grade step's count.
+    private bool _gradingFromJob;
 
     // Takes a grading answer between frames: never an older one over a newer one, and the files of the panel carry the verdicts.
     private void ApplyGrades(string folder, int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
@@ -310,15 +379,12 @@ public sealed partial class WorkbenchActions
 
     private void ForgetGrades()
     {
-        _gradeCts?.Cancel();
-        _gradeCts = null;
+        _adoptedFinding = null;
         state.LightsGraded = false;
         state.LightGrades = ImmutableDictionary<string, DetectedGrade>.Empty;
         state.LightReadings = state.LightReadings.Clear();
         state.Grading = (0, 0);
     }
-
-    private CancellationTokenSource? _gradeCts;
 
     private static WorkbenchFrames WithGrades(WorkbenchFrames frames, IReadOnlyDictionary<string, DetectedGrade> grades)
         => grades.Count == 0
@@ -446,6 +512,7 @@ public sealed partial class WorkbenchActions
 
         var after = selectedStep ? selectedIndex : (view.Image?.Steps.Length ?? 0) - 1;
         state.TreeRefusal = null;
+        state.TreeNote = null;
         tracker.RunGuarded(async ct =>
         {
             var result = await WorkbenchWorkflows.AddStepAsync(view.Folder, catalog, image, after, operationId, null, ct);
@@ -476,6 +543,7 @@ public sealed partial class WorkbenchActions
         }
 
         state.TreeRefusal = null;
+        state.TreeNote = null;
         tracker.RunGuarded(async ct =>
         {
             var result = await WorkbenchWorkflows.RemoveStepAsync(view.Folder, catalog, image, index, ct);
@@ -538,8 +606,51 @@ public sealed partial class WorkbenchActions
         state.NeedsRedraw = true;
     }
 
+    // The projects whose workflow was renewed (or found as it is) this session: each is looked at once, so a step refused for another
+    // reason never renews the project at every status. Touched on the render thread only (TryAdoptStatus).
+    private readonly HashSet<string> _renewChecked = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// How a workflow the person chose asks for a comet's track; null asks JPL Horizons. A renewal never asks it
+    /// (<see cref="DeclineTrack"/>). A test hands a fake to see who asks.
+    /// </summary>
+    internal Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>>? FetchTrack { get; set; }
+
+    /// <summary>
+    /// A renewal's answer to a comet track that is not at hand. A renewal happens on an open nobody pressed anything for, so it never
+    /// asks the network: the comet stack stays refused, as it was, until the person makes the project again.
+    /// </summary>
+    internal static readonly Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> DeclineTrack
+        = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network"));
+
+    /// <summary>What a renewal passes as its answer to the track question; a test replaces it to see that a renewal asks it, and only it.</summary>
+    internal Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> RenewalFetchTrack { get; set; } = DeclineTrack;
+
+    /// <summary>The words under the tree once a project's steps were renewed to its workflow's current ones.</summary>
+    public static string RenewedWords(string workflowTitle)
+        => $"Updated to the current {workflowTitle} steps (none had been changed by hand). Steps that are the same keep their results.";
+
+    /// <summary>
+    /// A project made by a workflow whose steps nobody changed (no hand changes) and one of which is refused, as a step the workflow of an
+    /// earlier version put where it cannot stand (a crop straight after the stack), is written again from its workflow as it is today, once a
+    /// session. Nothing of the person's is lost: there are no hand changes, the frame kinds they set are kept, and a step that is the same
+    /// finds its result by its key. A project whose workflow gives the same steps is left as it is and nothing is said.
+    /// </summary>
+    internal void RenewOutgrownWorkflow(WorkbenchView view)
+    {
+        if (_jobs.IsRunning || view.Project is not { Workflow: { } id } project || BuiltInWorkflows.Find(id) is null
+            || !view.Reports.Any(static report => report.Steps.Any(static step => step.State is StepState.Refused))
+            || WorkbenchWorkflows.HandChanges(project) != 0 || CaptureFolderOf(view) is null || !_renewChecked.Add(view.Folder))
+        {
+            return;
+        }
+
+        ApplyWorkflow(view, id, renewing: project);
+    }
+
     // The Lib's apply routine, with the facts of the capture read afresh (the person's reassignments included), then the project is read again.
-    private void ApplyWorkflow(WorkbenchView view, string id)
+    // Renewing an outgrown project (RenewOutgrownWorkflow), a workflow that gives the steps the project has is no change: nothing is read again.
+    private void ApplyWorkflow(WorkbenchView view, string id, WorkbenchProject? renewing = null)
     {
         var capture = CaptureFolderOf(view);
         if (capture is null)
@@ -550,6 +661,8 @@ public sealed partial class WorkbenchActions
         }
 
         state.TreeRefusal = null;
+        state.TreeNote = null;
+        var asked = Volatile.Read(ref state.ReadNumber);
         tracker.RunGuarded(async ct =>
         {
             var detected = await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
@@ -557,17 +670,52 @@ public sealed partial class WorkbenchActions
                 Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
                 GradeLights = false,
             }, ct);
-            var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), ct);
+            // Renewing happens on an open nobody pressed anything for, so it never asks the network (DeclineTrack); a workflow the person
+            // chose asks through FetchTrack, Horizons where none is given.
+            var options = renewing is not null ? new WorkflowApplyOptions { FetchTrack = RenewalFetchTrack }
+                : FetchTrack is { } fetch ? new WorkflowApplyOptions { FetchTrack = fetch }
+                : null;
+            var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), options, ct);
             if (applied.Refusal is { } refusal)
             {
                 HandToFrame(() => state.TreeRefusal = $"The workflow was not used: {refusal}");
                 return;
             }
 
+            // What a workflow wrote is its origin: the same origin is the same steps, so a renewal that changed nothing says nothing.
+            if (renewing is not null && applied.Project is { } written && written.WorkflowOrigin.SequenceEqual(renewing.WorkflowOrigin))
+            {
+                return;
+            }
+
+            var title = BuiltInWorkflows.Find(id)?.Title ?? id;
             HandToFrame(() =>
             {
+                // A renewal answers for the project it was asked of: one closed, switched or started a run on while it was on its way
+                // is left alone, never brought back or read again over what the person did since. Any open or close since the ask has
+                // bumped the read number, even one whose answer is not yet on show (View still names this project until it is).
+                if (renewing is not null && (Volatile.Read(ref state.ReadNumber) != asked || _jobs.IsRunning
+                    || state.View is not { } shown || !NamesProject(view.Folder, shown.Folder)))
+                {
+                    // A read of this same project began meanwhile (an image chosen): it may have read the steps from before the renewal
+                    // wrote them, so the project is looked at again rather than left with its refused step and no note until the next
+                    // open. Its status, when it lands, looks (TryAdoptStatus); one already on show is looked at now. A renewal that finds
+                    // the steps current says nothing.
+                    if (!_jobs.IsRunning && state.View is { } same && NamesProject(view.Folder, same.Folder))
+                    {
+                        _renewChecked.Remove(view.Folder);
+                        if (!state.IsReading)
+                        {
+                            RenewOutgrownWorkflow(same);
+                        }
+                    }
+
+                    return;
+                }
+
                 state.SelectedStep = -1;
                 state.SelectedFrames = null;
+                state.TreeNote = renewing is null ? null : RenewedWords(title);
                 OpenProjectNow(view.Folder, null);
             });
         }, appToken, logger, "Switch the workflow of the workbench project",
@@ -689,6 +837,24 @@ public sealed partial class WorkbenchActions
             < 3600 => seconds % 60 == 0 ? $"{seconds / 60} min" : $"{seconds / 60} min {seconds % 60} s",
             _ => seconds % 3600 / 60 == 0 ? $"{seconds / 3600} h" : $"{seconds / 3600} h {seconds % 3600 / 60} min",
         };
+    }
+
+    /// <summary>
+    /// What the window's taskbar button shows, from the same run the status strip reads (<see cref="LastRun"/>): the run's fraction while
+    /// its step reports one, a pulse while it does not, and nothing when no run goes. The host applies it to the window only when it
+    /// changes, so a person sees a long stack or grade move while the window is behind others.
+    /// </summary>
+    public WindowProgress TaskbarProgress()
+    {
+        var job = _jobs.State;
+        if (!job.Running)
+        {
+            return WindowProgress.None;
+        }
+
+        return job.Fraction is { } fraction
+            ? new WindowProgress(WindowProgressKind.Normal, (float)Math.Clamp(fraction, 0d, 1d))
+            : new WindowProgress(WindowProgressKind.Indeterminate, 0f);
     }
 
     /// <summary>The last run and where it is, for the status strip: its words, the fraction where the operation reports one, and the outcome.</summary>

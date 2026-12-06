@@ -236,6 +236,12 @@ public sealed partial class WorkbenchActions(
         // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
         // A project is recorded once, when it is opened: another image of the one on show (or a chain added to it) is not another open.
         state.RecordNextView = state.View is not { } shown || !NamesProject(folder, shown.Folder);
+        // The note under the tree belongs to the project it was said of: opening another one drops it.
+        if (state.RecordNextView)
+        {
+            state.TreeNote = null;
+        }
+
         StartRead(state, runner, tracker, logger, appToken, folder, image, "Read the workbench project");
         return true;
     }
@@ -632,6 +638,7 @@ public sealed partial class WorkbenchActions(
         }
 
         TryAdoptFrames();
+        SyncGradingWithTheJob();
         StartHomeLoadIfNeeded();
         if (tracker.TryCollect<WorkbenchPlan>(PlanSlot, out var plan) && plan is not null && TrySelected(out var current, out _, out var planned)
             && string.Equals(plan.Folder, current.Folder, StringComparison.Ordinal)
@@ -681,9 +688,16 @@ public sealed partial class WorkbenchActions(
         }
 
         state.SelectAfterStatus = -1;
+        // A project an earlier workflow made, whose steps nobody changed and one of which is now refused, takes its workflow's current steps.
+        RenewOutgrownWorkflow(view);
         ShowOriginal(view);
         RequestPlan();
         RequestFrames(view);
+        // A status after a run may say the Grade step is made now: the Lights on show take its finding (#2649).
+        if (state.SelectedFrames == "Lights")
+        {
+            StartGrading();
+        }
 
         // A ▶ on a row of an image that was not on show asked for a run: the image is on show and its step selected, so it starts now.
         if (state.RunAfterStatus)
@@ -941,7 +955,7 @@ public sealed partial class WorkbenchActions(
             StepState.Refused => said is null ? "Refused" : $"Refused: {said}",
             StepState.Blocked => said is null ? "Blocked by a step before it" : $"Blocked: {said}",
             StepState.Off => "Switched off; the steps after it take its input. Switch it on to use it",
-            StepState.Derived => "Derived: computed from its input when the step after it asks",
+            StepState.Derived => "Made when needed: it keeps no file, and is worked out from its input when the step after it asks",
             StepState.NotNeeded => "Not run, and not needed",
             _ => step.Words,
         };

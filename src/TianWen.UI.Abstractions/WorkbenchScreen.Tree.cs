@@ -101,7 +101,10 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
         // What a run to the selected step does, beside the buttons: ellipsised in a narrow window with the whole sentence on hover.
         var plan = actions.PlanWords();
-        var parts = new List<Layout.Node>
+        // The mockup's stretch button names what it chooses ("Stretch: Auto"); where the row has no room for the word (the five-way view
+        // switch at 1280 wide, 1.5 dpi) it carries the mode alone, the tooltip naming it.
+        Layout.Node Row(bool named) => Layout.Builder.HStack([.. Parts(named)]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
+        List<Layout.Node> Parts(bool named) => new()
         {
             run,
             running ? stop : stop.Disabled("No run is going"),
@@ -112,9 +115,9 @@ public sealed partial class WorkbenchScreen<TSurface>
                 tooltip: "Fit the picture to the canvas").WAuto(),
             Layout.Builder.Button("1:1", Layout.ButtonKind.Subtle, () => { if (_viewerState is { } v) { ViewerActions.ZoomToActual(v); } }, GuiTheme.Theme,
                 tooltip: "Show one picture pixel for each screen pixel").WAuto(),
-            StretchChoice(),
+            StretchChoice(named),
         };
-        return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
+        return Row(named: true).OrWhenNarrow(Row(named: false));
     }
 
     // The one Run button (toolbar and empty-canvas card): accent while it can go, a plain disabled button with the reason on hover while not.
@@ -167,7 +170,10 @@ public sealed partial class WorkbenchScreen<TSurface>
         _ => "Linear",
     };
 
-    private Layout.Node StretchChoice()
+    /// <summary>The word the stretch button names its choice with, where the toolbar has room for it.</summary>
+    internal const string StretchWord = "Stretch";
+
+    private Layout.Node StretchChoice(bool named)
     {
         var viewerState = _viewerState;
         _stretchMenu.Items = [.. ViewerActions.StretchLinkModes.Select(static mode => DropdownItem.Text(StretchLabel(mode)))];
@@ -180,8 +186,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             }
         };
         var current = StretchLabel(viewerState?.StretchModeOn ?? ViewerActions.DefaultStretchMode);
-        // The button carries the mode alone (the toolbar's five-way view switch leaves no room for a prefix at 1280 wide, 1.5 dpi); the tooltip names what it is.
-        return Layout.Builder.Button($"{current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
+        return Layout.Builder.Button(named ? $"{StretchWord}: {current} ⌄" : $"{current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
             tooltip: $"Stretch: how the picture is stretched for the screen (now {current})", hit: new HitResult.ButtonHit(StretchChoiceHit)).WAuto();
     }
 
@@ -256,7 +261,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 TreeHeader(state, actions).WStar(),
                 Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(_treeScroll).WStar().HStar(),
                 // Each item is one unbreakable piece of the flow (the mark with its word), so the legend wraps between items only.
-                Flow(StepWording.Legend, palette.DimText, tooltip: null, FlowRoom.Tree)
+                Flow(StepWording.LegendFor(items.Select(static item => item.Mark)), palette.DimText, tooltip: null, FlowRoom.Tree)
                     .Pad(Gap, Gap / 2))
             .Bg(palette.PanelBg);
     }
@@ -341,6 +346,11 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (state.TreeRefusal is { } refusal)
         {
             rows.Add(Words(refusal, palette.Error, FlowRoom.Tree).Pad(Gap, 0f));
+        }
+
+        if (state.TreeNote is { } note)
+        {
+            rows.Add(Words(note, palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
         }
 
         return Layout.Builder.VStack([.. rows]).WithGap(Gap).Pad(0f, Gap);
@@ -451,7 +461,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Words(group.Detail, palette.DimText));
         }
 
-        // The grade is this panel's: lights are graded in the background, and the line says how far that is.
+        // The grade is the Grade step's (#2649): while it runs, the line says how far it is.
         if (group.Name == "Lights" && state.Grading is { Total: > 0 } grading && grading.Done < grading.Total)
         {
             rows.Add(Words(WorkbenchInspectTable.GradingProgress(grading), palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));
@@ -613,14 +623,15 @@ public sealed partial class WorkbenchScreen<TSurface>
                 new(StepLogLevel.Detailed, "Detailed") { Hit = new HitResult.ButtonHit("LogLevel:Detailed") },
             ],
             state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
-        // The log is the last run's, which may have covered other steps than the one selected, so the heading names the run and
-        // never the selected step.
-        const string title = "Log of the last run";
+        // The heading says whose log it is: the selected step's own, kept from the run that made it, or the last run's, which may have
+        // covered other steps than the one selected (WorkbenchActions.Log).
+        var log = actions.Log();
+        var title = log.Title;
         var header = Layout.Builder.HStack(
                 Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
                 levels)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
-        return Layout.Builder.VStack(header, LogLines(state, actions).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
+        return Layout.Builder.VStack(header, LogLines(state, actions, log).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
     }
 
     // The Files view: what the step takes and gave, one row each (path, kind, size, state), a left-out frame with why.
@@ -721,16 +732,27 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Fill().WStar(Math.Max(1f - shown, 0.001f)).HStar().Bg(palette.RaisedBg))
             .WFixed(ProgressWidth).HFixed(BaseFontSize * 0.5f).Radius(3f);
         var timing = actions.RunTiming();
-        var strip = Layout.Builder.HStack(
+        // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
+        var count = total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total);
+        var full = Layout.Builder.HStack(
                 // While a run goes the words are the run's own, and the label gives its room to them.
                 Layout.Builder.Text(actions.Jobs.IsRunning ? string.Empty : "Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
-                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(words),
+                // The words at their whole width and a spacer after them: a star child counts as nothing in the width that decides the
+                // form, so words that took the star would let the full form be chosen with no room left for them.
+                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText).WAuto().WithTooltip(words),
+                Layout.Builder.Fill().WStar(),
                 Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
                 bar,
-                // While a run goes the bar and the words say where it is; the count of steps made waits for the run's end, so the words keep the room.
-                Layout.Builder.Text(total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total), BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
+                Layout.Builder.Text(count, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
-        return strip;
+        // A column too narrow for the label, the timing and the count beside the bar (the canvas beside a wide Inspect panel) shows
+        // the words alone before the bar, cut with an ellipsis, and the whole line on hover: never text drawn over text.
+        var whole = string.Join(" · ", new[] { words, timing, count }.Where(static part => part.Length > 0));
+        var narrow = Layout.Builder.HStack(
+                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(whole),
+                bar)
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
+        return full.OrWhenNarrow(narrow);
     }
 
     // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;
@@ -761,14 +783,14 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     // Every line the run said, newest last, in a scroll of its own.
-    private Layout.Node LogLines(WorkbenchState state, WorkbenchActions actions)
+    private Layout.Node LogLines(WorkbenchState state, WorkbenchActions actions, WorkbenchLog log)
     {
         var palette = GuiTheme.Palette;
         var job = actions.Jobs.State;
-        var lines = job.Shown(state.LogLevel);
-        if (lines.IsEmpty)
+        var lines = log.Lines;
+        if (lines.Count == 0)
         {
-            return Words("The run has said nothing yet.", palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
+            return Words(log.Empty, palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
         }
 
         // Only the end of a long log is built each frame: the list is a scroll of its own, and a log of thousands of lines is no layout to
@@ -776,10 +798,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         var first = Math.Max(0, lines.Count - ShownLogLines);
         var nodes = new List<Layout.Node>(lines.Count - first + 1);
         // What the log dropped is counted per level, so the number is of lines this level would have shown.
-        var dropped = job.DroppedAt(state.LogLevel) + first;
+        var dropped = (log.FromTheStore ? 0 : job.DroppedAt(state.LogLevel)) + first;
         if (dropped > 0)
         {
-            nodes.Add(Words($"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
+            // The step's own log says in its first line what it did not keep; here only what is not built into the view is counted.
+            nodes.Add(Words(log.FromTheStore
+                ? $"{dropped} earlier lines are not shown here."
+                : $"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
         }
 
         for (var i = first; i < lines.Count; i++)

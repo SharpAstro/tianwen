@@ -30,6 +30,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     internal const float PanelWidth = 340f;
     private const float Gap = 8f;
     private const float TopBarHeight = 44f;
+
+    /// <summary>What the bar says on Home, where no project names it: the app, as the mockup's Home bar does.</summary>
+    internal const string HomeBarTitle = "Workbench";
     private const float JobLinesHeight = 150f;
 
     private readonly ImageRendererBase<TSurface> _viewer;
@@ -361,7 +364,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
         else if (view is null)
         {
-            // No project: nothing to say here (never a label cut down to a letter); the filler keeps the buttons at the right edge.
+            // No project: the mockup's Home bar names the app, whole (never a label cut down to a letter); the filler keeps the buttons
+            // at the right edge.
+            parts.Add(Layout.Builder.Text(HomeBarTitle, BaseFontSize, palette.BodyText).WAuto());
             parts.Add(Layout.Builder.Fill().WStar().HStar());
         }
         else
@@ -370,7 +375,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
                 .WStar().HStar().WithTooltip(where));
         }
-        if (view is { ImageName: { } name } && view.ImageNames.Length > 1)
+        if (view is { ImageName: { } name } && view.ImageNames.Length > 1 && HasImagesOfTheirOwn(view))
         {
             parts.Add(ImageChoice(view, actions, waits));
         }
@@ -389,7 +394,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var open = Layout.Builder.Button("Open… ›", kind, actions.ChooseProject, GuiTheme.Theme,
             tooltip: waits ?? "Open a workbench project folder");
         var fresh = Layout.Builder.Button("New project", kind, actions.NewProject, GuiTheme.Theme,
-            tooltip: waits ?? "Make a project from a folder of captured frames: it holds one step, the stack");
+            tooltip: waits ?? "Make a project from a folder of captured frames, with the steps of the workflow you choose");
         parts.Add(waits is not null ? fresh.Disabled(waits) : fresh);
         parts.Add(waits is not null ? open.Disabled(waits) : open);
         if (view is not null)
@@ -401,6 +406,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         }
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap, 0f).Bg(palette.HeaderBg);
     }
+
+    // Whether the project holds more than one image that starts on its own (from frames or a file, not from another image's result): only
+    // then is the image choice in the bar. Images that go on from one another are the one tree of steps the panel on the left draws, each
+    // row opening its image, so a choice of them says the tree again (the mockup's bar has none); images that start apart (the red, green
+    // and blue a combine takes) are told apart there by nothing else.
+    internal static bool HasImagesOfTheirOwn(WorkbenchView view)
+        => view.Project is { } project && project.Images.Count(static image => image.From is null && !image.Edits.IsEmpty) > 1;
 
     // Image names are the user's own and can be many and long, so the choice is the engine's dropdown: a box that shows the image on
     // show, ellipsised inside its share of the row with the whole name on hover, and a menu of every image to pick from directly.
@@ -443,17 +455,17 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         var step = panel.Step;
         // The title wraps in the room it has: a sentence is never cut mid-word. Beside it the step's switch.
-        // A checkbox stands in for the mockup's switch until DIR.Lib#156 (switch control) and DIR.Lib#330 (slider with a numeric field) land.
-        var onStyle = CheckboxStyleNow();
+        // The mockup's switch (DSN-1's on/off control); the slider with a numeric field still waits on DIR.Lib#330.
         var waits = actions.Jobs.IsRunning ? "A run is going: the step can be switched when it ends" : null;
-        var on = Layout.Builder.Checkbox("On", step.State is not StepState.Off, actions.SetStepEnabled, onStyle, BaseFontSize,
-                new HitResult.ButtonHit(StepSwitchHit))
-            .WithTooltip(waits ?? "Switch this step off; the steps after it take its input").WFixed(BaseFontSize * 4.5f);
+        var isOn = step.State is not StepState.Off;
+        var on = Layout.Builder.Switch(isOn, actions.SetStepEnabled, GuiTheme.Theme, disabledReason: waits,
+                tooltip: isOn ? "The step is on: switch it off and the steps after it take its input" : "The step is off: switch it on to run it",
+                hit: new HitResult.ButtonHit(StepSwitchHit)).WAuto();
         // The title ends in an ellipsis (the whole title on hover) in the room the switch leaves it, so the switch is always whole beside it
         // and the panel's edge never cuts it (the mockup's place for it, owner's call 2026-11-28).
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(step.Title, BaseFontSize * 1.15f, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(step.Title),
-                waits is null ? on : on.Disabled(waits))
+                on)
             .WithGap(Gap).CrossCenter().WStar());
         if (panel.Summary.Length > 0)
         {
@@ -479,17 +491,36 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             rows.Add(Words(settingsRefusal, palette.Error));
         }
 
+        // The mockup's panel: the few settings a person changes are shown with the step, one row each with what it does on hover; the
+        // rest of the engine's options are folded under More settings, so the panel reads as a step and not as a list of options.
         var controls = actions.SettingControls();
-        if (controls.IsEmpty && panel.SettingsRefusal is null)
+        var everyday = controls.Where(static control => control.Field.Everyday).ToImmutableArray();
+        var more = controls.Where(static control => !control.Field.Everyday).ToImmutableArray();
+        if (everyday.IsEmpty && panel.SettingsRefusal is null)
         {
-            // The mockup's sentence for a step with nothing to set (sel.plain), dim, with no heading.
-            rows.Add(Words("This step has no settings to change.", palette.DimText));
+            // The mockup's sentence for a step with nothing to set (sel.plain), dim, with no heading; one whose options are all folded
+            // runs as it is.
+            rows.Add(Words(more.IsEmpty ? "This step has no settings to change." : "It runs with the recommended settings.", palette.DimText));
         }
 
         var live = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var control in controls)
+        foreach (var control in everyday)
         {
             rows.Add(SettingControl(control, state, actions, waits, live));
+        }
+
+        if (!more.IsEmpty)
+        {
+            var moreOpen = state.MoreSettingsOpen;
+            rows.Add(Layout.Builder.Button(moreOpen ? $"More settings ({more.Length}) ⌃" : $"More settings ({more.Length}) ⌄", Layout.ButtonKind.Subtle,
+                actions.ToggleMoreSettings, GuiTheme.Theme, tooltip: "Every option of this step; hover one to see what it does").WAuto());
+            if (moreOpen)
+            {
+                foreach (var control in more)
+                {
+                    rows.Add(SettingControl(control, state, actions, waits, live));
+                }
+            }
         }
 
         foreach (var stale in _settingMenus.Keys.Where(key => !live.Contains(key)).ToList())
@@ -544,18 +575,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         return Column(rows);
     }
 
-    private static Layout.CheckboxStyle CheckboxStyleNow()
-    {
-        var palette = GuiTheme.Palette;
-        return new Layout.CheckboxStyle(palette.ContentBg, palette.Accent, palette.DimText, GuiTheme.Hover(palette.PanelBg))
-        {
-            CheckedLabelColor = palette.BodyText,
-            RowFill = palette.PanelBg,
-            CheckedRowFill = palette.PanelBg,
-            BoxSize = BaseFontSize * 0.9f,
-        };
-    }
-
     /// <summary>The hit of a setting's control is this followed by the setting's name (a dropdown's, by its key).</summary>
     internal const string SettingHitPrefix = "Setting:";
 
@@ -575,22 +594,28 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var key = $"{state.View?.ImageName}:{state.SelectedStep}:{name}";
         live.Add(key);
         Layout.Node Held(Layout.Node node) => waits is null ? node : node.Disabled(waits);
-        Layout.Node Said(Layout.Node edit)
-            => control.Summary.Length == 0
-                ? edit
-                : Layout.Builder.VStack(edit, Words(control.Summary, palette.DimText)).WithGap(2f).WStar();
+        // What a setting does is said on hover, never as a paragraph under each control: the panel stays a column of controls.
+        var hover = control.Summary.Length > 0 ? $"{control.Label}: {control.Summary}" : control.Label;
+        Layout.Node Said(Layout.Node edit) => edit.WithTooltip(hover);
+        // The label and the control on one row, one height and one middle; the label ends in an ellipsis with the whole on hover.
         Layout.Node Labelled(Layout.Node edit)
-            => Said(Layout.Builder.VStack(Layout.Builder.Text(control.Label, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar().WithTooltip(name), edit)
-                .WithGap(4f).WStar());
+            => Layout.Builder.HStack(
+                    Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
+                    edit.WFixed(BaseFontSize * 9f))
+                .WithGap(Gap).CrossCenter().WStar();
 
         switch (field.Kind)
         {
             case OperationSettingKind.Bool:
             {
-                // A checkbox stands in for the mockup's switch until DIR.Lib#156 (a switch control) lands.
+                // The label on the left (its whole explanation on hover) and a switch on the right, as the mockup draws an on/off setting.
                 var isOn = string.Equals(control.Value, "true", StringComparison.OrdinalIgnoreCase);
-                return Said(Held(Layout.Builder.Checkbox(control.Label, isOn, flag => actions.SetSetting(name, flag ? "true" : "false"), CheckboxStyleNow(),
-                    BaseFontSize, new HitResult.ButtonHit(SettingHitPrefix + name)).WStar()));
+                var flip = Layout.Builder.Switch(isOn, flag => actions.SetSetting(name, flag ? "true" : "false"), GuiTheme.Theme,
+                    disabledReason: waits, tooltip: hover, hit: new HitResult.ButtonHit(SettingHitPrefix + name)).WAuto();
+                return Said(Layout.Builder.HStack(
+                        Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
+                        flip)
+                    .WithGap(Gap).CrossCenter().WStar());
             }
 
             case OperationSettingKind.Choice:
@@ -638,12 +663,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             default:
             {
                 // MISSING: a list or record setting has no control yet (a list of entries with add and remove); until one exists it is
-                // said in words, "none" when empty, never as raw JSON. It is edited in the project file.
-                var empty = control.Value is "" or "[]" or "{}" or "null";
-                var said = empty ? "none" : control.Value.Length > 0 && control.Value[0] is '[' or '{' ? "set in the project file" : control.Value;
+                // said in words: how many entries it holds (the control's count, from the JSON node), never the JSON. It is edited in the
+                // project file.
+                var said = control.Entries switch { 0 => "none", 1 => "1 entry, in project.json", var n => $"{n} entries, in project.json" };
+                var meaning = control.Entries == 0 ? said : $"{control.Label}: this panel cannot edit a list yet; it is set in the project's project.json.";
                 return Said(Layout.Builder.HStack(
                         Layout.Builder.Text(control.Label, BaseFontSize, palette.DimText).WAuto(),
-                        Layout.Builder.Text(said, BaseFontSize, palette.BodyText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(control.Value))
+                        Layout.Builder.Text(said, BaseFontSize, palette.BodyText, TextAlign.Far, trim: TextTrim.End).WStar().WithTooltip(meaning))
                     .WithGap(Gap).CrossCenter().WStar());
             }
         }

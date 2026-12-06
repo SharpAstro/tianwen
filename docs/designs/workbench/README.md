@@ -1,7 +1,11 @@
 # Workbench design (#2553)
 
 The owner's mockup of the redesigned processing app (`tianwen-edit`), kept with the code. Each file is HTML with the
-screen's data in the script at its end; open it in a browser. Copied unchanged from the design session.
+screen's data in the script at its end. **These files are the source of truth; they do not render on their own.** Each loads
+`./support.js`, the runtime the claude.ai design canvas they were drawn on supplies itself, which is that canvas's and is not in
+this repo. To see them, they are published to the owner's canvas ([TianWen Edit workbench](https://claude.ai/artifact/97sgMjwz6yjZfhjp86WJca),
+private to the owner): a change here is published there too (its `project/` folder, one file per screen, and `project/canvas.json`
+for a new screen), and the repo's copy wins where the two differ.
 
 - `Import.dc.html`: New project, what is in the folder. The groups detected on the left, the chosen group's files on the
   right with kind, why, exposure, filter, temperature and grade; a per-file kind dropdown; a "Needs a look" group.

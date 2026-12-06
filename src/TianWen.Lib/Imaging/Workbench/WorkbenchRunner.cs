@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using TianWen.Lib.Imaging.Stacking;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -82,6 +83,16 @@ public sealed record StepReport(
     /// </summary>
     public ImmutableArray<string> Results { get; init; } = [];
 
+    /// <summary>
+    /// True when the step's result is there to be read: it is kept or this run made it, or, for a derived step (which keeps nothing),
+    /// everything it reads is there. A derived step after a step not made yet is not up to date, and one after made steps is, so a
+    /// project whose every step is made counts them all (<see cref="StepStates.CountUpToDate"/>).
+    /// </summary>
+    public bool UpToDate => State is StepState.Kept or StepState.Ran || (State is StepState.Derived && ReadsMade);
+
+    /// <summary>For a derived step: true when everything it reads is there to be read (the runner knows its inputs). False otherwise.</summary>
+    public bool ReadsMade { get; init; }
+
     /// <summary>The state in the words a person reads (<see cref="StepStates.Words"/>).</summary>
     public string Words => StepStates.Words(State);
 }
@@ -89,6 +100,28 @@ public sealed record StepReport(
 /// <summary>The words for a step's state, said once for every host: the command line's output and a window's step bar.</summary>
 public static class StepStates
 {
+    /// <summary>
+    /// The steps of <paramref name="images"/> that are up to date (<see cref="StepReport.UpToDate"/>) of those that are on: the one count
+    /// every host shows ("9 of 13 up to date"), Home's card and the run bar alike. A step switched off is in neither number.
+    /// </summary>
+    public static (int UpToDate, int Total) CountUpToDate(IEnumerable<ImageReport> images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        var (upToDate, total) = (0, 0);
+        foreach (var step in images.SelectMany(static image => image.Steps))
+        {
+            if (step.State is StepState.Off)
+            {
+                continue;
+            }
+
+            total++;
+            upToDate += step.UpToDate ? 1 : 0;
+        }
+
+        return (upToDate, total);
+    }
+
     /// <summary>The state in the words a status or a run prints.</summary>
     public static string Words(StepState state) => state switch
     {
@@ -491,6 +524,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     private static async ValueTask<OperationInput?> EnsureAsync(Node node, StepStore store, Action<string>? say, CancellationToken cancellationToken)
     {
         var handed = await MakeAsync(node, store, say, cancellationToken);
+        if (node is { Step.State: StepState.Ran, Reported: false })
+        {
+            await KeepLogAsync(node, store, cancellationToken);
+        }
+
         if (node is { Progress: { } progress, Step: { State: StepState.Ran or StepState.Kept or StepState.Refused or StepState.Blocked } ended, Reported: false })
         {
             // Once a step: a kept one is told ended with no start, and a step several edit lists reach is told once.
@@ -516,7 +554,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     {
         if (node.File is { } file)
         {
-            return OperationInput.FromFile(file);
+            // A folder of frames is a capture: the steps that calibrate it share the project's masters (#2567).
+            return node.Operation is null && Directory.Exists(file)
+                ? OperationInput.FromFile(file).WithMastersFolder(Path.Combine(store.Folder, StepStore.MastersFolderName))
+                : OperationInput.FromFile(file);
         }
 
         if (node.Producer is { } producer)
@@ -611,9 +652,69 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // so a step makes the same store entries either way.
     private static ValueTask<StepRunResult> RunStepAsync(Node node, IOperation operation, string settings, IReadOnlyList<OperationInput> inputs,
         IReadOnlyList<StepOutputs> outputs, Action<string>? say, IProgress<double>? progress, CancellationToken cancellationToken)
-        => node.Worker is { } worker
-            ? worker.RunAsync(operation, settings, inputs, outputs, say, progress, cancellationToken)
-            : StepExecution.RunAsync(operation, settings, inputs, outputs, say, progress, cancellationToken);
+    {
+        // What the step says while it runs is kept with its result (StepStore.LogPathOf), so its log is there to read on a later run that
+        // only takes it from the store. A step run again starts a log of its own.
+        var lines = node.Lines = new StepLog();
+        Action<string> kept = line =>
+        {
+            lines.Add(StepLogLevel.Normal, line);
+            say?.Invoke(line);
+        };
+        var reports = progress is FractionReport fractions ? fractions.KeepingLinesIn(lines) : progress;
+        return node.Worker is { } worker
+            ? worker.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken)
+            : StepExecution.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken);
+    }
+
+    // The log of a step this call ran, written beside its result. The log is a help to read, never part of the result: a write that
+    // fails leaves the step as it is.
+    private static async ValueTask KeepLogAsync(Node node, StepStore store, CancellationToken cancellationToken)
+    {
+        if (node.Lines is not { } lines || node.Key.Length == 0)
+        {
+            return;
+        }
+
+        var kept = lines.Lines.ToList();
+        if (lines.Dropped > 0)
+        {
+            kept.Insert(0, (StepLogLevel.Normal, $"{lines.Dropped} earlier lines are not kept (a step's log keeps its last {StepLog.MostLines:N0})."));
+        }
+
+        var text = string.Join('\n', kept.Select(static line => (line.Level == StepLogLevel.Detailed ? "D " : "N ") + line.Text.ReplaceLineEndings(" ")));
+        try
+        {
+            var path = store.LogPathOf(node.Key);
+            var temp = path + ".tmp";
+            await File.WriteAllTextAsync(temp, text, cancellationToken);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The step's result is kept; only its log is not.
+        }
+    }
+
+    /// <summary>The log a run of a step kept (<see cref="StepStore.LogPathOf"/>, the file at <paramref name="path"/>), each line with the
+    /// level that shows it; empty where the step was never run with a log kept.</summary>
+    public static ImmutableArray<(StepLogLevel Level, string Text)> ReadStepLog(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        try
+        {
+            return [.. File.ReadAllLines(path).Where(static line => line.Length >= 2)
+                .Select(static line => (line[0] == 'D' ? StepLogLevel.Detailed : StepLogLevel.Normal, line[2..]))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     // A step that writes no pixels: its finding is taken from the store or made into it, and what is handed on is the
     // step's input with the finding applied.
@@ -633,7 +734,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 using var staging = store.Stage(node.FindingKey);
                 Start(node);
-                var outcome = (await RunStepAsync(node, finder, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), null, cancellationToken)).Outcome;
+                var outcome = (await RunStepAsync(node, finder, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), FractionsOf(node), cancellationToken)).Outcome;
                 if (outcome.Succeeded && !File.Exists(staging.Path))
                 {
                     outcome = OperationOutcome.Failed($"'{finder.Description.Id}' reported a finding and wrote no file");
@@ -893,7 +994,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         if (head.Operation is IRunNamedOperation)
         {
-            return $"'{name}' gives results named by its run and no image of its own: export an image that starts from one of them";
+            return $"'{name}' gives one master for each group rather than one image: export one of its masters, or start a chain from one (Process this master, or workbench process)";
         }
 
         try
@@ -1053,19 +1154,55 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             ? new FractionReport(progress, node.ImageName, step.Index, node.Operation?.Description.Id ?? step.Edit.Operation)
             : null;
 
-    private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation) : IProgress<double>, IStepReports
+    private sealed class FractionReport(IProgress<WorkbenchProgress> progress, string image, int index, string operation,
+        StepLog? lines = null) : IProgress<double>, IStepReports
     {
+        /// <summary>The same reports, each line kept in <paramref name="kept"/> too.</summary>
+        public FractionReport KeepingLinesIn(StepLog kept) => new(progress, image, index, operation, kept);
+
         public void Detail(StepProgress value)
             => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Detail) { Step = value });
 
         public void Line(StepLogLevel level, string text)
-            => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Line) { Level = level, Message = text });
+        {
+            lines?.Add(level, text);
+            progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Line) { Level = level, Message = text });
+        }
 
         public void Report(double value)
             => progress.Report(new WorkbenchProgress(image, index, operation, WorkbenchProgressKind.Fraction)
             {
                 Fraction = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1),
             });
+    }
+
+    /// <summary>
+    /// What a step says while it runs, kept with its result (<see cref="StepStore.LogPathOf"/>): its last <see cref="MostLines"/> lines, as the
+    /// job log keeps a run's, and how many came before them. Lines come from the step's own threads.
+    /// </summary>
+    internal sealed class StepLog
+    {
+        /// <summary>The most lines kept, the newest: the job log's own bound.</summary>
+        public const int MostLines = 20_000;
+
+        private readonly ConcurrentQueue<(StepLogLevel Level, string Text)> _lines = new();
+        private int _dropped;
+
+        /// <summary>The lines kept, oldest first.</summary>
+        public IEnumerable<(StepLogLevel Level, string Text)> Lines => _lines;
+
+        /// <summary>How many earlier lines were let go to keep the bound.</summary>
+        public int Dropped => Volatile.Read(ref _dropped);
+
+        /// <summary>Keeps a line, letting the oldest go past the bound.</summary>
+        public void Add(StepLogLevel level, string text)
+        {
+            _lines.Enqueue((level, text));
+            while (_lines.Count > MostLines && _lines.TryDequeue(out _))
+            {
+                Interlocked.Increment(ref _dropped);
+            }
+        }
     }
 
     private static Action<string>? Named(Action<string>? say, Node node)
@@ -1121,6 +1258,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         /// <summary>True once the step's end was told.</summary>
         public bool Reported { get; set; }
+
+        /// <summary>What the step said while this call ran it; null for a step not run. Kept beside its result once it ran.</summary>
+        public StepLog? Lines { get; set; }
 
         /// <summary>For a node that is an extra result of a step: the result's name. Null otherwise.</summary>
         public string? ResultName { get; init; }
@@ -1215,6 +1355,17 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return node;
         }
 
+        // True when what the node stands for is there to be read: an original's file, a result in the store or made by this call, a
+        // finding kept, or a derived step's every input (a derived step keeps nothing, so it is there exactly when what it reads is).
+        private static bool IsMade(Node node) => node switch
+        {
+            { Producer: { } producer } => node.File is not null || producer.Step?.State is StepState.Ran,
+            { Operation: null } => node.File is not null,
+            { Operation: IDerivedOperation } => node.Inputs.All(IsMade),
+            { Operation: IFindingOperation } => node.Finding is not null || node.Step?.State is StepState.Kept or StepState.Ran,
+            _ => node.File is not null || node.Step?.State is StepState.Kept or StepState.Ran,
+        };
+
         public ImageReport Report(StepStore store) => new(
             Image.Name,
             Path.Length > 0 ? Path : Image.Result is { Length: > 0 } result ? $"from {Image.From} ({result})" : $"from {Image.From}",
@@ -1232,6 +1383,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 ServedBy = step.ServedBy,
                 ServedTag = step.ServedTag,
                 Results = step is { State: StepState.Kept or StepState.Ran, Node: { Operation: IRunNamedOperation } named } ? NamesIn(store, named) ?? [] : [],
+                ReadsMade = step is { State: StepState.Derived, Node: { } derived } && IsMade(derived),
             })],
             Refusal,
             Image.Digest is { } digest && Key.Length > 0 && !string.Equals(digest, Key, StringComparison.Ordinal));
@@ -1410,7 +1562,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
                 if (head.Operation is IRunNamedOperation)
                 {
-                    plan.Refusal = $"the image '{origin}', which it starts from, gives results named by its run: say which one with \"result\"";
+                    plan.Refusal = $"'{origin}', which this starts from, gives one master for each group: say which master it starts from (\"result\")";
                     return null;
                 }
 
@@ -1461,6 +1613,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return null;
         }
 
+        // An operation's title for a refusal a person reads; its id where the catalog has none of that name.
+        private string TitleOf(string operation) => operations.TryGet(operation, out var known) ? known.Description.Title : operation;
+
         // True for an operation one of whose results has this name, or could have: a step whose results are named by
         // its run gives whatever its run names, which only its list in the store says.
         private static bool Gives(IOperation operation, string result)
@@ -1471,10 +1626,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         private Node? PlanStep(ImagePlan plan, StepPlan step, Node previous)
         {
             var edit = step.Edit;
-            if (previous.Operation is IRunNamedOperation)
+            if (previous.Operation is IRunNamedOperation runNamed)
             {
-                return Refuse(step, $"'{edit.Operation}' has no image to take: the step before it gives results named by its run, and an image "
-                    + "starts from one of them (\"from\" with \"result\")");
+                var after = runNamed.Description.Title;
+                return Refuse(step, $"{TitleOf(edit.Operation)} cannot come after {after} in one chain: {after} gives one master for each group, so start a "
+                    + "chain from one of its masters (Process this master, or workbench process) and add this step there");
             }
 
             if (!operations.TryGet(edit.Operation, out var operation))
@@ -1524,8 +1680,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
                 if (head.Operation is IRunNamedOperation)
                 {
-                    return Refuse(step, $"it takes the image '{name}', which gives results named by its run and no image of its own: take one "
-                        + "of them through an image that starts from it (\"from\" with \"result\")");
+                    return Refuse(step, $"it takes '{name}', which gives one master for each group rather than one image: start a chain from one of "
+                        + "its masters (Process this master, or workbench process) and take that");
                 }
 
                 inputs.Add(head);

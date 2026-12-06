@@ -94,6 +94,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new ProtectCoresOperation(),
         new ScnrOperation(),
         new WhiteBalanceOperation(),
+        new StretchOperation(),
     ]);
 
     // The real image command over the classical extractor, with what it said.
@@ -293,7 +294,8 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             WorkbenchFixtures.Picture("red-cores", red, WorkbenchFixtures.Edit(ProtectCoresOperation.Id, new JsonObject { ["catalogue"] = "none" }, "green")),
             WorkbenchFixtures.Picture("stars-scnr", stated,
                 WorkbenchFixtures.Edit(WhiteBalanceOperation.Id),
-                WorkbenchFixtures.Edit(ScnrOperation.Id, new JsonObject { ["mode"] = "maximum", ["amount"] = 0.5 }))), ct);
+                WorkbenchFixtures.Edit(ScnrOperation.Id, new JsonObject { ["mode"] = "maximum", ["amount"] = 0.5 })),
+            WorkbenchFixtures.Picture("red-stretched", red, WorkbenchFixtures.Edit(StretchOperation.Id, new JsonObject { ["background"] = 0.2 }))), ct);
         var runner = new WorkbenchRunner(Catalog());
 
         var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
@@ -313,7 +315,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         compared.ShouldBe(
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
-            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id,
+            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
         ]);
     }
 
