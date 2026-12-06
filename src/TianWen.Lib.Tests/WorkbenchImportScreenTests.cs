@@ -37,10 +37,14 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
+    // Every operation the templates put in a project made from a capture: Calibrate first (a step whose operation the catalog lacks is
+    // refused and blocks every step after it, so the grading never starts) and Quick look's Stretch and save last.
     private static OperationCatalog Catalog() => new(
     [
+        new CalibrateOperation(),
         new StackOperation(),
         new GradeOperation(),
+        new StretchOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
         new CropOperation(),
@@ -635,7 +639,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
 
         e2e.State.Stage.ShouldBe(WorkbenchStage.Workbench);
         e2e.State.Import.ShouldBeNull();
-        e2e.StepCells().Length.ShouldBe(2, "a new project grades its lights, then stacks them");
+        e2e.StepCells().Length.ShouldBe(3, "a new project makes its calibration masters, grades its lights, then stacks them");
     }
 
     [Theory(Timeout = 120_000)]
