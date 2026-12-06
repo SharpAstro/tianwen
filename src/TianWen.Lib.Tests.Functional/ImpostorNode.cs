@@ -49,9 +49,10 @@ internal sealed class ImpostorNode : IAsyncDisposable
     /// <param name="localOnly">Whether it says it is local-only: so by default, as every test's own node is started
     /// (<c>--local-only</c>), so that a client compares builds and wires with it and not modes.</param>
     /// <param name="isShared">Whether it says it is reachable from the LAN.</param>
+    /// <param name="refusedShutdowns">How many shutdown requests it answers 503 and ignores before it honours one: a request lost to a loaded machine.</param>
     public static async Task<ImpostorNode> StartAsync(string? socketPath, int wireVersion, bool holdsHardware, CancellationToken cancellationToken,
         TimeSpan firstAnswerDelay = default, string? installFolder = null, DateTimeOffset? buildWrittenUtc = null, int clientsAttached = 0,
-        bool localOnly = true, bool isShared = false)
+        bool localOnly = true, bool isShared = false, int refusedShutdowns = 0)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -96,7 +97,10 @@ internal sealed class ImpostorNode : IAsyncDisposable
         });
         app.MapPost("/api/v1/node/shutdown", () =>
         {
-            Interlocked.Increment(ref impostor._shutdownRequests);
+            if (Interlocked.Increment(ref impostor._shutdownRequests) <= refusedShutdowns)
+            {
+                return Results.StatusCode(503);
+            }
             app.Lifetime.StopApplication();
             return Results.Json(ResponseEnvelope<string>.Accepted("Stopping"), HostingJsonContext.Default.ResponseEnvelopeString, statusCode: 202);
         });

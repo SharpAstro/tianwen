@@ -325,18 +325,26 @@ namespace TianWen.RemoteClient
         /// <summary>Asks the node to stop, then waits until it no longer answers.</summary>
         private async Task<bool> StopAsync(NodeTransport transport, NodeInfoDto running, CancellationToken cancellationToken)
         {
-            using var http = transport.CreateHttpClient();
-            var asked = await new TianWenNodeClient(http, new NodeTimeouts(AskBudget, AskBudget, AskBudget))
-                .ShutdownNodeAsync(cancellationToken).ConfigureAwait(false);
-            if (!asked.IsSuccess)
-            {
-                logger.LogWarning("Asking node pid {Pid} to stop failed: {Error}", running.ProcessId, asked.Error);
-            }
-
             var started = timeProvider.GetTimestamp();
+            var accepted = false;
             while (timeProvider.GetElapsedTime(started) < options.ReadyBudget)
             {
-                if (await AskAsync(transport, cancellationToken) is null)
+                // A shutdown request lost to a loaded machine (a refused or reset connect) is asked again while the node
+                // still answers, and a node is gone only when nothing listens on its socket: one lost ASK is not a stopped
+                // node (#2561, the request failed in 1 ms and the next ask, timing out, was taken as the node having gone).
+                if (!accepted)
+                {
+                    using var http = transport.CreateHttpClient();
+                    var asked = await new TianWenNodeClient(http, new NodeTimeouts(AskBudget, AskBudget, AskBudget))
+                        .ShutdownNodeAsync(cancellationToken).ConfigureAwait(false);
+                    accepted = asked.IsSuccess;
+                    if (!accepted)
+                    {
+                        logger.LogWarning("Asking node pid {Pid} to stop failed: {Error}", running.ProcessId, asked.Error);
+                    }
+                }
+
+                if (await AskAsync(transport, cancellationToken) is null && !(transport.SocketPath is { } path && await NodeSocket.IsListeningAsync(path, cancellationToken).ConfigureAwait(false)))
                 {
                     return true;
                 }
