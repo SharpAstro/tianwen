@@ -237,7 +237,7 @@ public static class BuiltInWorkflows
     }
 
     private static ImmutableArray<ProjectImage> BuildStackOnly(WorkflowFacts facts)
-        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] }];
+        => [new ProjectImage { Name = BaseName(facts), Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] }];
 
     // "a one-shot colour camera (RGGB)", the pattern only where the files give one.
     private static string CameraText(WorkflowFacts facts)
@@ -294,7 +294,7 @@ public static class BuiltInWorkflows
         var name = BaseName(facts);
         return
         [
-            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
             new ProjectImage { Name = name, From = name + "-stack", Result = facts.LightSlug, Edits = [Edit(CropOperation.Id)] },
         ];
     }
@@ -308,7 +308,7 @@ public static class BuiltInWorkflows
         var stars = EnhanceChain.StarsOf(name);
         return
         [
-            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(StackOperation.Id)] },
+            new ProjectImage { Name = name + "-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(StackOperation.Id)] },
             new ProjectImage
             {
                 Name = starless, From = name + "-stack", Result = facts.LightSlug,
@@ -339,7 +339,7 @@ public static class BuiltInWorkflows
         return
         [
             new ProjectImage { Name = "comet-track", Path = track },
-            new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(CometStackOperation.Id, null, "comet-track")] },
+            new ProjectImage { Name = name + "-comet-stack", Path = facts.FramesFolder, Edits = [Edit(GradeOperation.Id), Edit(CometStackOperation.Id, null, "comet-track")] },
             new ProjectImage
             {
                 Name = starPlate, From = name + "-comet-stack", Result = facts.LightSlug + CometStackOperation.StarsEnding,

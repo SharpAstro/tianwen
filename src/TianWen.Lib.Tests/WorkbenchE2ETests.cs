@@ -671,7 +671,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         return folder;
     }
 
-    private static OperationCatalog StackCatalog() => new([new StackOperation()]);
+    private static OperationCatalog StackCatalog() => new([new StackOperation(), new GradeOperation()]);
 
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]

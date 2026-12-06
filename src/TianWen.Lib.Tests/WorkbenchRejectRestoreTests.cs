@@ -28,7 +28,7 @@ public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDis
 
     public void Dispose() => _folders.Dispose();
 
-    private static OperationCatalog Catalog() => new([new StackOperation()]);
+    private static OperationCatalog Catalog() => new([new StackOperation(), new GradeOperation()]);
 
     private async Task<(string Capture, string Workdir)> ProjectAsync()
     {

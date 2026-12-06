@@ -340,6 +340,21 @@ public sealed record StackingOptions(
     public ImmutableArray<string> KeptByHand { get; init; } = ImmutableArray<string>.Empty;
 
     /// <summary>
+    /// Grade only (#2649): each group is scanned, calibrated and measured, and judged by the quality gate and the cloud judge on those
+    /// numbers, and then the group ends: nothing is registered, integrated or written beyond the calibration masters. Each
+    /// <see cref="GroupResult.Measured"/> carries what every light measured and the verdict, which the workbench's Grade step keeps.
+    /// </summary>
+    public bool MeasureOnly { get; init; }
+
+    /// <summary>
+    /// Lights a grading left out (#2649), each as its place inside <see cref="DataRoot"/> with why: a stack handed a Grade step's verdicts
+    /// leaves these out where it leaves out a hand reject, records the fate the grade gave (quality or cloud), and draws no gate and judges
+    /// no cloud of its own, so the lights it stacks are the ones the grade kept. A light kept by hand is stacked all the same. Null for a
+    /// stack no grading went before, which judges for itself; empty for one whose grading left nothing out.
+    /// </summary>
+    public ImmutableDictionary<string, GradedOut>? LeftOutByGrade { get; init; }
+
+    /// <summary>
     /// Judge cloud against the clear nights this computer keeps (<c>LightGradeReferenceStore</c>, #1976), where the
     /// host hands the pipeline its data folder. ON by default. Off judges on the group's own baselines alone, so the
     /// masters follow from the frames and the options: what a workbench step runs with (#2467), and the verb's

@@ -83,6 +83,8 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
             // A derived input (a crop) has no file; the child reads files only, so it is written here, never run in process.
             // One that keeps its input's path (a solve's solution laid on the file) is written too: the file alone lacks the
             // derivation. What sits beside the original (the map sidecars) is carried to the written file.
+            // A folder a Grade step went over carries its finding across too (#2649).
+            request.InputGrades.Add(inputs[i].GradesPath ?? string.Empty);
             if (inputs[i].Path is { } path && !inputs[i].IsDerived)
             {
                 request.Inputs.Add(path);

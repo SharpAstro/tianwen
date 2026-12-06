@@ -28,7 +28,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    private static OperationCatalog Catalog() => new([new StackOperation()]);
+    private static OperationCatalog Catalog() => new([new StackOperation(), new GradeOperation()]);
 
     private static WorkbenchRunner Runner() => new(Catalog());
 

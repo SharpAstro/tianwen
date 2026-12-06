@@ -62,6 +62,13 @@ public sealed record GroupResult(
     /// <c>chosen for this computer</c>, or <c>chosen for the nominal computer</c>
     /// (<see cref="StackingOptions.NominalProbe"/>). Empty where there is no strategy.</summary>
     public string StrategyFrom { get; init; } = string.Empty;
+
+    /// <summary>A grading run's answer (<see cref="StackingOptions.MeasureOnly"/>, #2649): every light of the group, what it measured and
+    /// the verdict. Empty for a run that stacks.</summary>
+    public ImmutableArray<MeasuredLight> Measured { get; init; } = [];
+
+    /// <summary>The lines the quality gate drew over the group in a grading run; null where no gate ran.</summary>
+    public ManifestGateLimits? GateLimits { get; init; }
 }
 
 /// <summary>

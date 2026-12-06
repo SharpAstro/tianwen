@@ -56,7 +56,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="enhanceProgress">Optional per-step AI-enhance progress sink,
 /// forwarded to the SharpenPipeline during the <c>--enhance</c> pass so the long
 /// deblur / denoise steps aren't a silent terminal.</param>
-public sealed class StackingPipeline(
+public sealed partial class StackingPipeline(
     StackingOptions options,
     ILogger logger,
     ICelestialObjectDB? catalogDb = null,
@@ -804,7 +804,8 @@ public sealed class StackingPipeline(
         var frameCandidates = new List<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)>(lightList.Count);
         // The viewer's grade of each light, taken here because this is the one place a light is calibrated and its stars found
         // BEFORE normalization (CloudRejection; null when the option is off, so nothing extra is read).
-        var cloudGrades = options.RejectCloud ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
+        // A grading run takes every grade whatever the cloud option says: its answer shows each light's sky (#2649).
+        var cloudGrades = options.RejectCloud || options.MeasureOnly ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
         // Each colour frame's red and blue offsets from green, read off the stars this pass already found (#1993), keyed by the
         // light's own path: the register pass, the quality and cloud filters and the starless swap all rebuild the matched
         // list, and a path survives all of them where an index would not. Null when the option is off.
@@ -977,6 +978,11 @@ public sealed class StackingPipeline(
         if (colourReadings.Count + colourUnmeasured > 0)
         {
             ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured);
+        }
+
+        if (options.MeasureOnly)
+        {
+            return await JudgeMeasuredAsync(slug, lightList, frameCandidates, cloudGrades, groupSw, timings, ct);
         }
 
         // Digest every candidate ONCE, here, so both the reference lookup and the per-frame
@@ -1407,7 +1413,42 @@ public sealed class StackingPipeline(
             matched = remaining;
         }
 
-        if (options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
+        // A grading went before (#2649): what it left out goes here, with the fate it gave, and the gate and the cloud judge below stand
+        // down, so the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all the same.
+        if (options.LeftOutByGrade is { } byGrade)
+        {
+            var remaining = new List<(FrameInfo Light, FrameInfo? Starless, Matrix3x2 Transform, Matrix3x2 StarTransform, FrameMetrics Metrics)>(matched.Count);
+            foreach (var m in matched)
+            {
+                var place = FrameReassignment.Normalise(PlaceOfLight(m.Light));
+                if (!byGrade.TryGetValue(place, out var why) || keptByHand.Contains(place))
+                {
+                    remaining.Add(m);
+                    continue;
+                }
+
+                var gradedName = Path.GetFileNameWithoutExtension(m.Light.Path);
+                logger.LogInformation("  [grade] {Name}: {Why}", gradedName, why.Words);
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+                {
+                    Item = $"{gradedName}: {why.Words}",
+                });
+                var fate = why.Cause == GradedOutCause.Cloud ? FrameFate.SkippedCloud : FrameFate.SkippedQualityReject;
+                for (var f = 0; f < manifestFates.Count; f++)
+                {
+                    if (ReferenceEquals(manifestFates[f].Frame, m.Light))
+                    {
+                        manifestFates[f] = (manifestFates[f].Frame, fate, manifestFates[f].Star);
+                        break;
+                    }
+                }
+            }
+
+            logger.LogInformation("  [grade] {Left} of {Total} matched lights left out by the grading that went before", matched.Count - remaining.Count, matched.Count);
+            matched = remaining;
+        }
+
+        if (options.LeftOutByGrade is null && options.QualityRejectSigma is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
@@ -1508,7 +1549,7 @@ public sealed class StackingPipeline(
         // Cloud and twilight, by the viewer's verdict over every graded light of the group (the baselines read the whole group,
         // as the viewer's do over a folder), then applied to the frames still matched.
         var leftOutForCloud = 0;
-        if (cloudGrades is { Count: > 0 })
+        if (options.LeftOutByGrade is null && cloudGrades is { Count: > 0 })
         {
             // The rig's clear nights the viewer keeps (#1976), so a run cloudy from first light to last is judged against them and not
             // against itself, as the viewer judges it. No IExternal (a host with no data folder) judges on the group's own baselines,

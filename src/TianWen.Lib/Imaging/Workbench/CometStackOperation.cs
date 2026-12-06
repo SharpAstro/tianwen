@@ -411,9 +411,21 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
                 $"'{Id}' removes the stars from every frame, and no star remover serves here: TianWen's own with its weights installed is one, RC-Astro StarXTerminator installed and licensed another"));
         }
 
+        // A Grade step went over the folder (#2649): its verdicts are taken in place of the stack judging the lights again.
+        ImmutableDictionary<string, GradedOut>? leftOutByGrade = null;
+        if (inputs[0].GradesPath is { } gradesPath)
+        {
+            if (GradeFinding.Read(gradesPath) is not { } finding)
+            {
+                return NamedResults.Refused(OperationOutcome.BadInput($"the grading of {inputs[0].Name} cannot be read: {gradesPath}"));
+            }
+
+            leftOutByGrade = finding.LeftOutByPlace();
+        }
+
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder, track, manifestPath, inherited),
+            OptionsOf(settings, frames, folder, track, manifestPath, inherited) with { LeftOutByGrade = leftOutByGrade },
             pipelineLogger,
             // The catalogue only where the track has to be placed, as the verb hands it only then.
             catalogDb: track is null ? null : catalogDb,

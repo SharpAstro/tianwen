@@ -208,7 +208,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {
-            var catalog = new OperationCatalog([new KnobOperation(), new StackOperation()]);
+            var catalog = new OperationCatalog([new KnobOperation(), new StackOperation(), new GradeOperation()]);
             string folder;
             if (scenario == "settings")
             {
@@ -420,7 +420,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         File.WriteAllBytes(Path.Combine(capture, "frame.fits"), new byte[2880]);
         var projects = _folders.Create(scenario == "long-path" ? "astrophotography-projects-for-the-winter-season-" : "projects-").FullName;
         var project = Path.Combine(projects, scenario == "long-path" ? "andromeda-galaxy-narrowband-and-broadband-reprocessing-attempt-two" : "project");
-        var catalog = new OperationCatalog([new StackOperation()]);
+        var catalog = new OperationCatalog([new StackOperation(), new GradeOperation()]);
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {

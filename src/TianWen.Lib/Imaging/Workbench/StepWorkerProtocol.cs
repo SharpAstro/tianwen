@@ -25,6 +25,10 @@ public sealed class StepRequest
     /// the run for a joint operation).</summary>
     public List<string> Inputs { get; set; } = [];
 
+    /// <summary>For each input in <see cref="Inputs"/>, in the same order, the finding of the Grade step that went over that folder of frames
+    /// (<see cref="OperationInput.GradesPath"/>, #2649), or empty where none did. Shorter than <see cref="Inputs"/> where the rest have none.</summary>
+    public List<string> InputGrades { get; set; } = [];
+
     /// <summary>Where the results go: one place for a step, whose <see cref="StepRequestOutput.Path"/> is the result's file, a
     /// finding's file or a run's folder by the operation's kind; one for each member, in order, for a joint run.</summary>
     public List<StepRequestOutput> Outputs { get; set; } = [];

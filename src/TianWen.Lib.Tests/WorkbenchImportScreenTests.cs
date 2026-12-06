@@ -40,6 +40,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
     private static OperationCatalog Catalog() => new(
     [
         new StackOperation(),
+        new GradeOperation(),
         new CometStackOperation(),
         new WhiteBalanceOperation(),
         new CropOperation(),

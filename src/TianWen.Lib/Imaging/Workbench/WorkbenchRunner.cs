@@ -633,7 +633,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 using var staging = store.Stage(node.FindingKey);
                 Start(node);
-                var outcome = (await RunStepAsync(node, finder, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), null, cancellationToken)).Outcome;
+                var outcome = (await RunStepAsync(node, finder, node.Settings, inputs, [new StepOutputs(staging.Path)], Named(say, node), FractionsOf(node), cancellationToken)).Outcome;
                 if (outcome.Succeeded && !File.Exists(staging.Path))
                 {
                     outcome = OperationOutcome.Failed($"'{finder.Description.Id}' reported a finding and wrote no file");

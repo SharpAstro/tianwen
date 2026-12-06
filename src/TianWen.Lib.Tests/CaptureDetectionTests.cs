@@ -281,7 +281,7 @@ public sealed class CaptureDetectionTests : IDisposable
         var made = await WorkbenchProjects.NewAsync(folder, ct);
         made.Refusal.ShouldBeNull();
         File.Exists(Path.Combine(folder, "workdir", "project.json")).ShouldBeTrue();
-        var runner = new WorkbenchRunner(new OperationCatalog([new StackOperation()]));
+        var runner = new WorkbenchRunner(new OperationCatalog([new StackOperation(), new GradeOperation()]));
         var workdir = WorkbenchProjects.WorkdirOf(folder);
         var before = (await runner.StatusAsync(workdir, cancellationToken: ct)).Images[0].Steps[0].Key;
 

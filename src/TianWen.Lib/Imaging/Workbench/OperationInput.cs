@@ -41,6 +41,19 @@ public sealed class OperationInput
     /// what its <see cref="Path"/> file holds, so a process that is handed the file alone would not see it.</summary>
     public bool IsDerived { get; private init; }
 
+    /// <summary>
+    /// A folder of frames that a Grade step went over (#2649): the file of its finding (<see cref="GradeFinding"/>), which the stack after
+    /// it takes in place of judging the lights itself. Null for any other input.
+    /// </summary>
+    public string? GradesPath { get; private init; }
+
+    /// <summary>This folder of frames with the finding of the Grade step that went over it (<see cref="GradesPath"/>).</summary>
+    public OperationInput WithGrades(string gradesPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(gradesPath);
+        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath };
+    }
+
     /// <summary>The image in <paramref name="path"/>, read when asked for.</summary>
     public static OperationInput FromFile(string path)
     {

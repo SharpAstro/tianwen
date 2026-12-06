@@ -69,7 +69,11 @@ public static class StepWorker
                 return writer.Close(StepLine.OfRefusal(OperationFailure.Input, "the step request names no place for its result, or an empty one"), ExitBroken);
             }
 
-            var inputs = request.Inputs.Select(OperationInput.FromFile).ToList();
+            var inputs = request.Inputs
+                .Select((path, i) => i < request.InputGrades.Count && request.InputGrades[i] is { Length: > 0 } grades
+                    ? OperationInput.FromFile(path).WithGrades(grades)
+                    : OperationInput.FromFile(path))
+                .ToList();
             var outputs = request.Outputs
                 .Select(static place => new StepOutputs(place.Path) { Extra = place.Extra.ToImmutableDictionary(StringComparer.Ordinal) })
                 .ToList();

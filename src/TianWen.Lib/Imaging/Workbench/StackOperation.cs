@@ -623,10 +623,22 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             return NamedResults.Refused(OperationOutcome.BadInput($"'{Id}' takes a folder of frames, and {inputs[0].Name} is none"));
         }
 
+        // A Grade step went over the folder (#2649): its verdicts are taken in place of the stack judging the lights again.
+        ImmutableDictionary<string, GradedOut>? leftOutByGrade = null;
+        if (inputs[0].GradesPath is { } gradesPath)
+        {
+            if (GradeFinding.Read(gradesPath) is not { } finding)
+            {
+                return NamedResults.Refused(OperationOutcome.BadInput($"the grading of {inputs[0].Name} cannot be read: {gradesPath}"));
+            }
+
+            leftOutByGrade = finding.LeftOutByPlace();
+        }
+
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
         var reports = say is null && progress is null ? null : new FractionReports(say is null ? null : new ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
-            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes },
+            OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, LeftOutByGrade = leftOutByGrade },
             pipelineLogger,
             // No plate solve: a solve is a step of its own.
             catalogDb: null,
@@ -691,7 +703,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// threads: the fraction is kept with an interlocked maximum, and the stage bookkeeping, which moves once a phase,
     /// behind one short lock that no render thread ever reaches.
     /// </summary>
-    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null) : IProgress<StackingProgress>
+    internal sealed class FractionReports(IProgress<StackingProgress>? inner, IProgress<double>? fraction, IStepReports? steps = null, bool measureOnly = false) : IProgress<StackingProgress>
     {
         private long _best;
         private readonly Lock _stage = new();
@@ -769,7 +781,14 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
 
             // The integration's share is split by its own stages, so the bar moves through the combine as the words do
             // and does not stand at the end of the load while the frames are measured and the strips combined.
-            var (from, span) = value switch
+            // A grading run (#2649) ends after the measure pass, so the masters and the measure share the whole bar.
+            var (from, span) = measureOnly ? value.Phase switch
+            {
+                StackingPhase.Scanning => (0.0, 0.0),
+                StackingPhase.BuildingMasters => (0.0, 0.2),
+                StackingPhase.Measuring => (0.2, 0.8),
+                _ => (0.99, 0.0),
+            } : value switch
             {
                 { Phase: StackingPhase.Scanning } => (0.0, 0.0),
                 { Phase: StackingPhase.BuildingMasters } => (0.0, 0.1),

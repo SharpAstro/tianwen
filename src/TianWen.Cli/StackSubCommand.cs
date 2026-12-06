@@ -309,6 +309,10 @@ internal sealed class StackSubCommand(
             Description = "Keep a light by hand: its place inside the frames folder. The quality gate and the cloud judge never leave it out (the log says so), which puts back a light they dropped. A light also given to --reject is left out. Repeatable, once for each light (workbench restore).",
             AllowMultipleArgumentsPerToken = false,
         };
+        var gradeOnlyOpt = new Option<bool>("--grade-only")
+        {
+            Description = "Grade the lights and stop: each is calibrated, its stars and sky measured, and judged by the quality gate and the cloud judge as the stack would, and nothing is registered or integrated. --output names the file the grades are written to (JSON: every light's numbers and verdict, by group). What a project's Grade step runs (#2649).",
+        };
         var noClearNightReferencesOpt = new Option<bool>("--no-clear-night-references")
         {
             Description = "Judge cloud on each group's own baselines alone, never against the clear nights the FITS viewer recorded on this computer. By default --reject-cloud reads them, so a run cloudy from first light to last is judged against a clear one. With this flag the masters follow from the frames and the options alone, which is what a workbench step runs with.",
@@ -394,7 +398,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -483,6 +487,36 @@ internal sealed class StackSubCommand(
             // user has BOTH forced a non-drizzle strategy AND set them
             // -- the previous warning fired too eagerly under auto-pick.
             // (StackOperation.OptionsOf builds them; here only the warning is left.)
+            if (parseResult.GetValue(gradeOnlyOpt))
+            {
+                // The Grade step's routine (#2649), so the step and this line write the same file.
+                var grade = new GradeSettings
+                {
+                    GroupFilter = settings.GroupFilter,
+                    GroupExclude = settings.GroupExclude,
+                    GroupTemperatureTolerance = settings.GroupTemperatureTolerance,
+                    SplitByPierSide = settings.SplitByPierSide,
+                    IncludeMaybeCloud = settings.IncludeMaybeCloud,
+                    IncludeIntegrations = settings.IncludeIntegrations,
+                    QualityRejectSigma = settings.QualityRejectSigma,
+                    RejectCloud = settings.RejectCloud,
+                    RequireGainMatch = settings.RequireGainMatch,
+                    CentroidDebayer = settings.CentroidDebayer,
+                    SnrMin = settings.SnrMin,
+                    MinStars = settings.MinStars,
+                    Reassign = settings.Reassign,
+                };
+                var graded = await new GradeOperation(pipelineLogger).RunAsync(grade, [OperationInput.FromFile(dataRoot)], outputDir,
+                    line => consoleHost.WriteScrollable($"[grade] {line}"), ct);
+                if (!graded.Succeeded)
+                {
+                    consoleHost.WriteError($"[grade] {graded.Message}");
+                    return 1;
+                }
+
+                return 0;
+            }
+
             if (StackOperation.IgnoresDrizzle(settings)
                 && (settings.DrizzlePixfrac != DefaultDrizzle.Pixfrac || settings.DrizzleMinFrames != DefaultDrizzle.MinFrameCount))
             {

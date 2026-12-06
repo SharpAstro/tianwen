@@ -112,6 +112,12 @@ public interface IFindingOperation : IOperation
     ValueTask<OperationOutcome> FindAsync(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
         CancellationToken cancellationToken);
 
+    /// <summary>As <see cref="FindAsync(string, IReadOnlyList{OperationInput}, string, Action{string}?, CancellationToken)"/>, with a place to
+    /// report how far the work is, as a fraction in [0, 1]. The runner calls this one; the default reports none.</summary>
+    ValueTask<OperationOutcome> FindAsync(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
+        IProgress<double>? progress, CancellationToken cancellationToken)
+        => FindAsync(canonicalSettings, inputs, findingPath, say, cancellationToken);
+
     /// <summary>The result as an input for the step after it: the step's input with the finding in
     /// <paramref name="findingPath"/> applied. Nothing is read until that step reads it.</summary>
     OperationInput Apply(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string findingPath);
@@ -433,6 +439,12 @@ public abstract class FindingOperation<TSettings> : Operation<TSettings>, IFindi
     public abstract ValueTask<OperationOutcome> FindAsync(TSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
         CancellationToken cancellationToken);
 
+    /// <summary>As <see cref="FindAsync(TSettings, IReadOnlyList{OperationInput}, string, Action{string}?, CancellationToken)"/>, reporting a
+    /// fraction in [0, 1] where the work has one. Override this one for a finding with progress; the default reports none.</summary>
+    public virtual ValueTask<OperationOutcome> FindAsync(TSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
+        IProgress<double>? progress, CancellationToken cancellationToken)
+        => FindAsync(settings, inputs, findingPath, say, cancellationToken);
+
     /// <inheritdoc cref="IFindingOperation.Apply"/>
     public abstract OperationInput Apply(TSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath);
 
@@ -442,6 +454,10 @@ public abstract class FindingOperation<TSettings> : Operation<TSettings>, IFindi
     ValueTask<OperationOutcome> IFindingOperation.FindAsync(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
         CancellationToken cancellationToken)
         => FindAsync(Parse(canonicalSettings), inputs, findingPath, say, cancellationToken);
+
+    ValueTask<OperationOutcome> IFindingOperation.FindAsync(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
+        IProgress<double>? progress, CancellationToken cancellationToken)
+        => FindAsync(Parse(canonicalSettings), inputs, findingPath, say, progress, cancellationToken);
 
     OperationInput IFindingOperation.Apply(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string findingPath)
         => Apply(Parse(canonicalSettings), inputs, findingPath);
