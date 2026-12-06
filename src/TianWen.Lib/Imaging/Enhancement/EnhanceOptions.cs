@@ -15,7 +15,7 @@ namespace TianWen.Lib.Imaging.Enhancement;
 public enum EnhanceBackend
 {
     /// <summary>RC-Astro when the CLI is present AND the product is licensed; otherwise the in-house
-    /// TianWen model where the role has one (the star remover, R7, mono or colour; the denoise role's N2N
+    /// TianWen model where the role has one (the star remover, R9c, mono or colour; the denoise role's N2N
     /// model, 3-channel input), and otherwise the role has no backend and the canonical program leaves it out
     /// (<see cref="SharpenPipeline.CanonicalProgram"/>). The default.</summary>
     Auto = 0,
@@ -25,7 +25,7 @@ public enum EnhanceBackend
     /// product is licensed). Falls back to the in-house model only when the binary is absent.</summary>
     ForceRcAstro = 1,
 
-    /// <summary>Prefer the in-house TianWen model for any role that has one -- the STAR REMOVER (R7's
+    /// <summary>Prefer the in-house TianWen model for any role that has one -- the STAR REMOVER (R9c's
     /// seed 0, which serves mono and colour), the DENOISE role (the <c>tianwen_denoise_osc_convmapb_s2</c> net)
     /// and the whole-frame DEBLUR (E3.4d's deconvolution operator, which also needs its kernel stated,
     /// <see cref="EnhanceTuning.Deconvolution"/>) -- and behave as <see cref="Auto"/> for every other role.

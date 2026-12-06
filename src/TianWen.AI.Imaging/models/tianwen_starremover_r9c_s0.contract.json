@@ -1,7 +1,7 @@
 {
   "contractVersion": 1,
-  "model": "tianwen_starremover_r7b_s0.onnx",
-  "onnxSha256": "aa4bdf13fef3a92254be10557c352021bb5ca94585c7d727b570204b6fca18ca",
+  "model": "tianwen_starremover_r9c_s0.onnx",
+  "onnxSha256": "c95a6bf66613dcfdb47bce55fdacea223627705587a4ee17b807c0aa621bb076",
   "domain": "mtfStretched",
   "stretchMedianTarget": 0.25,
   "inputs": [

@@ -10,7 +10,7 @@ namespace TianWen.AI.Imaging.RcAstro
     /// Registers the RC-Astro CLI-backed enhancers, PREFERRING them whenever the RC-Astro CLI is present
     /// AND the relevant product is licensed on this machine. Where RC-Astro is absent or a product is
     /// unlicensed, a role falls back to TianWen's own model where it has one (the denoise role's N2N
-    /// model, the star remover's R7) and otherwise reports that it cannot serve, so the canonical program
+    /// model, the star remover's R9c) and otherwise reports that it cannot serve, so the canonical program
     /// leaves it out (<see cref="SharpenPipeline.CanonicalProgram"/>).
     /// </summary>
     /// <remarks>
@@ -29,7 +29,7 @@ namespace TianWen.AI.Imaging.RcAstro
             services.TryAddSingleton<IRcAstroCli>(sp =>
                 new RcAstroCli(sp.GetService<ILogger<RcAstroCli>>()));
 
-            // The star remover's in-house lane is R7's seed 0: EnhanceBackend.TianWen selects it, and Auto falls back to it
+            // The star remover's in-house lane is R9c's seed 0: EnhanceBackend.TianWen selects it, and Auto falls back to it
             // where sxt is unlicensed. Opened on first use, never at DI build.
             services.Replace(ServiceDescriptor.Singleton<IStarRemover>(sp =>
                 new DeferredStarRemover(

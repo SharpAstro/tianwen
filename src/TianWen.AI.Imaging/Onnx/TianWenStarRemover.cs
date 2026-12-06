@@ -9,21 +9,23 @@ using TianWen.Lib.Imaging.Enhancement;
 namespace TianWen.AI.Imaging.Onnx;
 
 /// <summary>
-/// TianWen's own star remover as it ships: R7's seed 0 (<see cref="ModelFileName"/>), run by
+/// TianWen's own star remover as it ships: R9c's seed 0 (<see cref="ModelFileName"/>), run by
 /// <see cref="OnnxTianWenStarRemover"/> at its <see cref="OnnxTianWenStarRemover.DefaultViews"/> views and opened on first
 /// use. <c>AddTianWenAi()</c> registers it, <c>AddRcAstroAi()</c> falls back to it where StarXTerminator does not serve,
 /// and <see cref="EnhanceBackend.TianWen"/> chooses it outright.
 /// </summary>
 /// <remarks>
-/// <para><b>Why R7's seed 0.</b> The owner's word of 2026-12-03: promote R7 to the model in use for TianWen's own models,
-/// although its registered read is NEITHER (<c>docs/plans/star-remover-training.md</c>, "R7's read" and "Shipping R7 as
-/// TianWen's own star remover"): every guard held on the mean of its seeds, and the planted stars on the Lagoon's bright
-/// nebula missed their bar (55.85 % left against at most 45.0). Seed 0 is the better of the two there (53.7 against
-/// 58.0), and the two averaged read 55.1, no better than seed 0 alone, so one model ships, not a pair.</para>
+/// <para><b>Why R9c's seed 0.</b> R9c is R7's seed 0, which shipped before it, fine-tuned for 30,000 steps with the
+/// faint stars drawn on bright nebula weighed three times (<c>docs/plans/star-remover-training.md</c>, "R9c's read" and
+/// "R9c's second seed"). On the mean of its two seeds it left 49.05 % of the scorecard's planted Lagoon stars against
+/// R7's 55.85 and its control's 55.6, with every guard held, R7's included; on the held-out L-Quad Lagoon it is level
+/// with R7 to a little better. Adopted at the owner's word (the plan's "Shipping R9c as TianWen's own star remover"). Seed 0 is the better of the
+/// two on all three planted sets, and it is the shipped seed fine-tuned, so one model ships, not a pair.</para>
 ///
-/// <para><b>Mono.</b> R7's training cache holds twelve real mono sessions, each put in all three channels with a plane a
-/// root of three lower (#2612), which is how <see cref="OnnxTianWenStarRemover"/> feeds a mono frame
-/// (<c>monoAsRgb</c>), so a mono frame is served as well as a colour one.</para>
+/// <para><b>Mono.</b> R9c's training cache holds eleven real mono sessions (R7's twelve without the Rosette's
+/// H-alpha), each put in all three channels with a plane a root of three lower (#2612), which is how
+/// <see cref="OnnxTianWenStarRemover"/> feeds a mono frame (<c>monoAsRgb</c>), so a mono frame is served as well as a
+/// colour one.</para>
 ///
 /// <para><b>What the split adds.</b> The model's own output is all <see cref="EnhanceAsync(Image, CancellationToken)"/>
 /// hands back. Core protection (#1658) and, since this remover <see cref="TakesDigFill"/>, the dig fill (#2204) are the
@@ -38,10 +40,10 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
     : IStarRemover, IEnhancerAvailability, IDisposable
 {
     /// <summary>
-    /// The shipped weights: R7's seed 0 (<c>r7b_synth32twgm_s0</c> as trained), 15.4 M parameters on a 256 px tile. A
+    /// The shipped weights: R9c's seed 0 (<c>r9c_w3f5_s0</c> as trained), 15.4 M parameters on a 256 px tile. A
     /// retrain gets a new file name and contract, never these bytes under this one.
     /// </summary>
-    public const string ModelFileName = "tianwen_starremover_r7b_s0.onnx";
+    public const string ModelFileName = "tianwen_starremover_r9c_s0.onnx";
 
     private readonly Lock _gate = new(); // serializes the one-time open and Dispose; a cold path run on the pool (EnhanceAsync), never on a render thread
     private OnnxTianWenStarRemover? _remover;
@@ -49,7 +51,7 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
 
     /// <summary>The name carries the model's file and its views: a retrain or another count of views is other pixels, so
     /// it is another name, and a step's key, which holds what served it, is then another key.</summary>
-    public string Name => $"Star remover (TianWen R7, {ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)";
+    public string Name => $"Star remover (TianWen R9c, {ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)";
 
     /// <summary>The model digs under the stars it takes, so the split fills the digs after it (#2204).</summary>
     public bool TakesDigFill => true;

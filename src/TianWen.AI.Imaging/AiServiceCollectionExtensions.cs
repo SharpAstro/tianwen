@@ -30,7 +30,7 @@ public static class AiServiceCollectionExtensions
     /// <item><see cref="IDenoiseEnhancer"/> -> <see cref="N2nDenoiser"/>, the in-house OSC model; it
     /// declines mono input through <see cref="IEnhancerAvailability"/>, so the canonical program simply
     /// leaves the denoise out there.</item>
-    /// <item><see cref="IStarRemover"/> -> <see cref="TianWenStarRemover"/>, R7's seed 0, for mono and colour
+    /// <item><see cref="IStarRemover"/> -> <see cref="TianWenStarRemover"/>, R9c's seed 0, for mono and colour
     /// input alike; it serves only where its weights and their contract are found.</item>
     /// <item><see cref="IGradientCorrector"/> -> <see cref="FallbackGradientCorrector"/>: <see cref="GraXpertBackgroundExtractor"/>
     /// (GraXpert BGE) when its weights are installed, else the classical <see cref="ClassicalBackgroundExtractor"/>,
@@ -56,7 +56,7 @@ public static class AiServiceCollectionExtensions
         services.TryAddSingleton<IImageDeblurrer>(sp => new OnnxTianWenDeconvolver(
             sp.GetRequiredService<IModelResolver>(),
             sp.GetService<ILogger<OnnxTianWenDeconvolver>>()));
-        // TianWen's own star remover, R7's seed 0 (2026-12-03). Opened on first use, so registering it reads nothing; a
+        // TianWen's own star remover, R9c's seed 0 (R7's of 2026-12-03 before it). Opened on first use, so registering it reads nothing; a
         // host whose install lacks the weights answers that it cannot serve, and the program stays whole-frame there.
         services.TryAddSingleton<IStarRemover>(sp => new TianWenStarRemover(
             sp.GetRequiredService<IModelResolver>(),

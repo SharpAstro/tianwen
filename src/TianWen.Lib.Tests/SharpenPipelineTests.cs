@@ -764,8 +764,8 @@ public class SharpenPipelineTests(ITestOutputHelper output)
 
     /// <summary>
     /// What TianWen ships WITHOUT RC-Astro, end to end: <c>AddTianWenAi()</c> registers TianWen's own
-    /// star remover (R7's seed 0, since 2026-12-03), so the canonical program for a colour frame is the
-    /// split one: gradient correction (GraXpert, else the classical fit), the stars split off by R7 with
+    /// star remover (R9c's seed 0, after R7's of 2026-12-03), so the canonical program for a colour frame is the
+    /// split one: gradient correction (GraXpert, else the classical fit), the stars split off by our remover with
     /// its cores protected and its digs filled, the in-house N2N denoise on the starless plate, and the
     /// stars put back. Before R7 shipped it was the whole-frame program. Gated on both models' weights,
     /// which ship in the repo (LFS).
@@ -791,7 +791,7 @@ public class SharpenPipelineTests(ITestOutputHelper output)
         using var provider = services.BuildServiceProvider();
         var pipeline = provider.GetRequiredService<SharpenPipeline>();
 
-        // Synthetic but realistic: low-key background + a couple of bright Gaussian blobs (stars). Small, since R7 runs
+        // Synthetic but realistic: low-key background + a couple of bright Gaussian blobs (stars). Small, since our remover runs
         // on the CPU on a CI runner: a frame under one tile's interior is four windows of two views (256 x 192 was twelve).
         const int w = 96, h = 72;
         var src = SyntheticRgb(w, h, 0.10f);
