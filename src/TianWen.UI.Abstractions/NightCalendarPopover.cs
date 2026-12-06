@@ -37,17 +37,24 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
     // Design units, scaled by DpiScale in the arrange.
     private const float CellW = 62f;
     private const float CellH = 44f;
-    // The least a cell is squeezed to in a window too small for the full grid: a day number, a word that ends in an
-    // ellipsis, and the pin strip still fit. The rest of the popover (header, weekday row, detail, credit, padding, gaps)
-    // is HeightBesidesRows tall, measured from a painted calendar.
+    // The least a cell is squeezed to in a window too small for the full grid is the engine's measurement of what a
+    // squeezed cell holds: its day number and pin strip inside their padding and the planned night's ring (_floorCellH).
+    // The verdict word joins where the rows are tall enough for it too (_showWord); without it the cell's tooltip names
+    // the verdict, so its tint never says it alone (#2665). The rest of the popover (header, weekday row, detail, credit,
+    // padding, gaps) is the engine's measurement of the content less its six rows, taken each frame: a constant read off
+    // a painted calendar fell short once DIR.Lib drew a row taller, and the forecast line ran past a short window. Where
+    // even the rows at their floor leave too little room, the detail strip shows fewer lines (_detailLineCap).
     private const float MinCellW = 34f;
-    private const float MinCellH = 34f;
-    private const float HeightBesidesRows = 97f;
     private const float WindowMargin = 8f;
 
     // The cell size of this frame: the design size in a roomy window, less in one that cannot seat the full grid.
     private float _cellW = CellW;
     private float _cellH = CellH;
+    // How many lines of the detail strip this frame shows: all of them, but in a window too short for the rows at their floor.
+    private int _detailLineCap = int.MaxValue;
+    // This frame's floor for a cell (design units) and whether its rows are tall enough for the verdict word as well.
+    private float _floorCellH = CellH;
+    private bool _showWord = true;
     private const float Gap = 2f;
     private const float FontSize = 13f;
     private const float SmallFontSize = 11f;
@@ -124,16 +131,70 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         // way where it does not, so the calendar never runs past the window.
         var dpi = DpiScale;
         var roomW = (window.Width / dpi) - (2f * WindowMargin) - 16f - (6f * Gap);
-        var roomH = ((window.Y + window.Height - (anchor.Y + anchor.Height)) / dpi) - WindowMargin - HeightBesidesRows;
         _cellW = Math.Clamp(roomW / 7f, MinCellW, CellW);
-        _cellH = Math.Clamp(roomH / 6f, MinCellH, CellH);
+        // Every frame starts from the open values: a cap or a row height left by the frame before would size this one.
+        _cellH = CellH;
+        _detailLineCap = int.MaxValue;
+        _showWord = true;
+        var detailNight = hovered ?? calendar.Cursor ?? planned;
+        // Everything but the six rows, as the engine measures the content at this width: the rows give way to what is left.
+        // The strip is measured at the most lines any night of the grid gives, never at the hovered night's, so the rows
+        // hold still as the pointer moves between nights; where the window seats the rows above their floor, no night's
+        // detail runs past it, and below that the strip's last lines give way (_detailLineCap).
+        var content = BuildContent(state, calendar.Month, planned, tonight,
+            TallestDetailNight(state, calendar.Month, calendar.Cursor ?? planned), timeProvider, bus, skyMap);
+        var besidesRows = (MeasureLayout(content, new Layout.Size<float>(window.Width, float.MaxValue)).Height / dpi) - (6f * CellH);
+        var roomH = ((window.Y + window.Height - (anchor.Y + anchor.Height)) / dpi) - WindowMargin - besidesRows;
+        _floorCellH = MathF.Min(CellContentHeight(word: false) / dpi, CellH);
+        var fitted = Math.Clamp(roomH / 6f, _floorCellH, CellH);
+        _cellH = fitted;
+        _showWord = fitted >= CellContentHeight(word: true) / dpi;
+        _detailLineCap = int.MaxValue;
+        if (roomH / 6f < _floorCellH)
+        {
+            // The rows are at their floor, which holds a cell's day number and pin strip, and the window still cannot
+            // seat the strip: the strip gives way instead, every night's to the same number of lines, so the calendar stays
+            // inside the window and nothing moves under the pointer.
+            var room = (window.Y + window.Height - (anchor.Y + anchor.Height)) - (WindowMargin * dpi);
+            var tallest = TallestDetailNight(state, calendar.Month, calendar.Cursor ?? planned);
+            for (var cap = DetailLines(state, tallest, _painted, _pinsCurrent).Count - 1; cap >= 1; cap--)
+            {
+                _detailLineCap = cap;
+                var measured = BuildContent(state, calendar.Month, planned, tonight, tallest, timeProvider, bus, skyMap);
+                if (MeasureLayout(measured, new Layout.Size<float>(window.Width, float.MaxValue)).Height <= room)
+                {
+                    break;
+                }
+            }
+        }
 
-        var content = BuildContent(state, calendar.Month, planned, tonight, hovered ?? calendar.Cursor ?? planned,
-            timeProvider, bus, skyMap);
+        content = BuildContent(state, calendar.Month, planned, tonight, detailNight, timeProvider, bus, skyMap);
         var tree = Layout.Builder.Popover(anchor, content, calendar.Popover);
         var arranged = ArrangeLayout(tree, window);
         CollectCells(arranged);
         PaintLayout(arranged, drawFill: DrawFill);
+    }
+
+    /// <summary>
+    /// The night whose detail strip has the most lines among the month's grid and <paramref name="resting"/> (the cursor
+    /// or planned night, which the strip shows with no hover and which may lie in another month than the grid on screen);
+    /// the first of equals, <paramref name="resting"/> first. The strip is measured at its tallest, so the rows do not
+    /// follow the hover and neither the hovered nor the resting strip runs past the window.
+    /// </summary>
+    private DateOnly TallestDetailNight(PlannerState state, DateOnly month, DateOnly resting)
+    {
+        var best = resting;
+        var most = DetailLines(state, resting, _painted, _pinsCurrent).Count;
+        foreach (var night in NightCalendarActions.MonthGrid(month, NightCalendarActions.FirstDayOfWeek))
+        {
+            var count = DetailLines(state, night, _painted, _pinsCurrent).Count;
+            if (count > most)
+            {
+                most = count;
+                best = night;
+            }
+        }
+        return best;
     }
 
     /// <summary>The calendar's keys, through the popover (<see cref="NightCalendarActions.HandleKey"/>).</summary>
@@ -291,7 +352,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
             ? Layout.Builder.Fill(0f, PinStripH, PinsKeyPrefix + night.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
             : Layout.Builder.Spacer();
 
-        var inner = Layout.Builder.VStack(top, word.WStar(), strip.RowH(PinStripH))
+        var inner = (_showWord ? Layout.Builder.VStack(top, word.WStar(), strip.RowH(PinStripH)) : Layout.Builder.VStack(top, strip.RowH(PinStripH)))
             .Pad(4f, 2f)
             .WStar().HStar()
             .Bg(fill)
@@ -307,7 +368,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
             .Pad(ring is null ? 0f : 2f)
             .Bg(ring ?? fill)
             .WFixed(_cellW).HStar();
-        if (CellTooltip(night, _painted) is { } tooltip)
+        if (CellTooltip(night, _painted, withVerdict: !_showWord) is { } tooltip)
         {
             cell = cell.WithTooltip(tooltip);
         }
@@ -355,10 +416,43 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
     }
 
     /// <summary>The cell's tooltip for a night with showers, else null: every shower on its own line.</summary>
-    internal static string? CellTooltip(DateOnly night, NightCalendarData data)
-        => data.Showers.TryGetValue(night, out var showers) && !showers.IsDefaultOrEmpty
-            ? string.Join('\n', PeaksFirst(showers).Select(ShowerLine))
-            : null;
+    internal static string? CellTooltip(DateOnly night, NightCalendarData data, bool withVerdict = false)
+    {
+        var lines = new List<string>(4);
+        // A squeezed cell draws no verdict word: its tooltip says it, so the tint does not carry it alone.
+        if (withVerdict && data.Nights.TryGetValue(night, out var summary))
+        {
+            lines.Add(NightVerdict.For(summary).Label);
+        }
+
+        if (data.Showers.TryGetValue(night, out var showers) && !showers.IsDefaultOrEmpty)
+        {
+            lines.AddRange(PeaksFirst(showers).Select(ShowerLine));
+        }
+
+        return lines.Count > 0 ? string.Join('\n', lines) : null;
+    }
+
+    /// <summary>
+    /// How tall a cell's content is, in device pixels, as the engine measures it: the day number, the verdict word where
+    /// <paramref name="word"/> holds, and the pin strip, inside the cell's padding and the planned night's ring.
+    /// </summary>
+    private float CellContentHeight(bool word)
+    {
+        var palette = GuiTheme.Palette;
+        var day = Layout.Builder.Text("00", FontSize, palette.BodyText);
+        var strip = Layout.Builder.Spacer().RowH(PinStripH);
+        var content = word
+            ? Layout.Builder.VStack(day, Layout.Builder.Text("Moonlit", SmallFontSize, palette.BodyText), strip)
+            : Layout.Builder.VStack(day, strip);
+        // The ring is a wrapper of its own around the padded content, as BuildCell draws it: a second Pad on one node would
+        // replace the first, not nest around it.
+        var ringed = Layout.Builder.VStack(content.Pad(4f, 2f)).Pad(2f);
+        return MeasureLayout(ringed, new Layout.Size<float>(float.MaxValue, float.MaxValue)).Height;
+    }
+
+    /// <summary>This frame's floor for a cell (design units), whether the cells draw their verdict word, and how many lines the detail strip may show.</summary>
+    internal (float FloorCellH, bool ShowsWords, int DetailLineCap) CellFit => (_floorCellH, _showWord, _detailLineCap);
 
     /// <summary>A night's showers with those at their peak first, the major ones ahead, the table's order kept otherwise.</summary>
     private static ImmutableArray<MeteorShowerNight> PeaksFirst(ImmutableArray<MeteorShowerNight> showers)
@@ -381,7 +475,8 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
     private Layout.Node BuildDetail(PlannerState state, DateOnly night)
     {
         var palette = GuiTheme.Palette;
-        var lines = DetailLines(state, night, _painted, _pinsCurrent);
+        var all = DetailLines(state, night, _painted, _pinsCurrent);
+        var lines = all.Count > _detailLineCap ? all.GetRange(0, _detailLineCap) : all;
         var nodes = new Layout.Node[lines.Count];
         for (var i = 0; i < lines.Count; i++)
         {

@@ -65,6 +65,10 @@ two can never disagree:
   month paging. A cell carries the day number, the moon glyph, the verdict as its tint (grey beyond the
   horizon), and the clear dark hours when known. Hover shows the detail: dark window, moon illumination and
   rise/set, cloud, seeing class. A click sets `PlanningDate` to that night and closes the popover.
+  In a window too short for the full grid the cells give way to their floor, the engine's measurement of a day
+  number and the pin strip inside the padding and the ring: the verdict word leaves the cell for its tooltip (the
+  owner's choice, 2026-12-07, #2665), and where even the floor leaves too little room the detail strip under the
+  grid shows fewer lines. Nothing in it is a constant read off a painted calendar.
 - **Built off the render thread** with the Task hand-off (`SkyMapTab`'s Milky Way load is the pattern), keyed
   on (site, month, forecast generation), and never blocking the popover from opening: cells fill in as the
   summaries land.
