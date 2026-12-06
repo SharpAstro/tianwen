@@ -611,8 +611,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The words under the tree once a project's steps were renewed to its workflow's current ones.</summary>
     public static string RenewedWords(string workflowTitle)
-        => $"The {workflowTitle} workflow has changed since this project was made, and its steps were never changed by hand, so they are now "
-            + "the workflow's current steps. A step that is the same keeps what it made.";
+        => $"Updated to the current {workflowTitle} steps (none had been changed by hand). Steps that are the same keep their results.";
 
     /// <summary>
     /// A project made by a workflow whose steps nobody changed (no hand changes) and one of which is refused, as a step the workflow of an

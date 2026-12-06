@@ -825,7 +825,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.State.TreeNote.ShouldBe(WorkbenchActions.RenewedWords(title));
         e2e.Frame();
         // The note flows a word a piece: read as the words run on.
-        string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("workflow has changed since this project was made", Case.Sensitive, "the note is under the tree");
+        string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain($"Updated to the current {title} steps", Case.Sensitive, "the note is under the tree");
         var renewed = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull();
         renewed.Images.ShouldNotContain(static image => image.Edits.Any(static edit => edit.Operation == CropOperation.Id)
             && image.Edits.Any(static edit => edit.Operation == StackOperation.Id), "no chain holds Crop after Stack any more");
