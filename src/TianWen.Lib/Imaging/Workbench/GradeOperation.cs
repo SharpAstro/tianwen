@@ -116,6 +116,12 @@ public sealed class GradeFinding
         => Lights.Where(static light => light.Grade is not null)
             .ToImmutableDictionary(static light => light.Place, static light => light.Grade ?? default, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>What each light's grade reads as among the graded lights of its group, by place: the word the frames panel shows
+    /// (<see cref="CaptureDetection.VerdictsByGroup"/>, the one judge).</summary>
+    public IReadOnlyDictionary<string, DetectedGrade> Verdicts()
+        => CaptureDetection.VerdictsByGroup(Lights.Where(static light => light.Grade is not null)
+            .Select(static light => (light.Group, light.Place, light.Grade ?? default)));
+
     /// <summary>The lights the grading left out and why, by place: what the stack after it leaves out (<see cref="StackingOptions.LeftOutByGrade"/>).</summary>
     public ImmutableDictionary<string, GradedOut> LeftOutByPlace()
         => Lights.Where(static light => light.LeftOut is not null)
@@ -179,19 +185,19 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
         ExtraInputs: [],
         Settings:
         [
-            new OperationSetting("groupFilter", "Grade only the groups whose name holds this; left out, every group."),
-            new OperationSetting("groupExclude", "Leave out the groups whose name holds this; left out, none."),
-            new OperationSetting("groupTemperatureTolerance", "How far apart in sensor temperature, in degrees, two lights of one target may be and still be one group."),
-            new OperationSetting("splitByPierSide", "Each side of the meridian is a group of its own."),
-            new OperationSetting("includeMaybeCloud", "Take the lights a capture session named as maybe cloud too."),
-            new OperationSetting("includeIntegrations", "Take the masters of an earlier stack as lights: a mosaic's second stage."),
-            new OperationSetting("qualityRejectSigma", "How far past the group's typical light a light may be before it is left out, in spreads; 0 leaves none out for quality."),
-            new OperationSetting("rejectCloud", "Leave out the lights taken through cloud or in twilight."),
-            new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'."),
-            new OperationSetting("centroidDebayer", "The colour interpolation the stars are found on."),
-            new OperationSetting("snrMin", "The faintest star counted, as signal over noise."),
-            new OperationSetting("minStars", "Under this many stars the search runs again, fainter."),
-            new OperationSetting("reassign", "The kinds set by hand for files of the folder."),
+            new OperationSetting("groupFilter", "Grade only the groups whose name holds this; left out, every group.") { Label = "Only groups named" },
+            new OperationSetting("groupExclude", "Leave out the groups whose name holds this; left out, none.") { Label = "Leave out groups named" },
+            new OperationSetting("groupTemperatureTolerance", "How far apart in sensor temperature, in degrees, two lights of one target may be and still be one group.") { Label = "Temperature tolerance (°C)" },
+            new OperationSetting("splitByPierSide", "Each side of the meridian is a group of its own.") { Label = "Each side of the meridian apart" },
+            new OperationSetting("includeMaybeCloud", "Take the lights a capture session named as maybe cloud too.") { Label = "Take maybe-cloud lights" },
+            new OperationSetting("includeIntegrations", "Take the masters of an earlier stack as lights: a mosaic's second stage.") { Label = "Take earlier masters as lights" },
+            new OperationSetting("qualityRejectSigma", "How far past the group's typical light a light may be before it is left out, in spreads; 0 leaves none out for quality.") { Label = "Quality cut (spreads)" },
+            new OperationSetting("rejectCloud", "Leave out the lights taken through cloud or in twilight.") { Label = "Leave out cloud and twilight" },
+            new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'.") { Label = "Darks must match the gain" },
+            new OperationSetting("centroidDebayer", "The colour interpolation the stars are found on.") { Label = "Colour interpolation for stars" },
+            new OperationSetting("snrMin", "The faintest star counted, as signal over noise.") { Label = "Faintest star (signal to noise)" },
+            new OperationSetting("minStars", "Under this many stars the search runs again, fainter.") { Label = "Fewest stars before a deeper search" },
+            new OperationSetting("reassign", "The kinds set by hand for files of the folder.") { Label = "Kinds set by hand" },
         ])
     {
         Summary = "Calibrates each light, measures its stars and sky, and judges it against the others of its group: soft, trailed or too few stars, cloud, twilight.",

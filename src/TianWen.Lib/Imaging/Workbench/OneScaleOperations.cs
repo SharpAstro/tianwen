@@ -209,7 +209,7 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
         Id, Version: 2, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
-            new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise)."),
+            new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise).") { Label = "Strength", Everyday = true },
         ])
     { Summary = "Smooths the noise in the image while it keeps the detail.",
         Joint = true,
@@ -458,12 +458,12 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "
-                + "or a bright knot a remover takes as a star stays in the starless plate (#1658)."),
+                + "or a bright knot a remover takes as a star stays in the starless plate (#1658).") { Label = "Protect bright cores", Everyday = true },
             new OperationSetting("catalogue", "The star catalogue asked for the stars inside a protected core, which then stay removed (a plate-solved "
                 + "master only): auto, embedded or none."),
-            new OperationSetting("fillDigs", "Fill the holes TianWen's own models dig under the stars they take (#2204). RC-Astro's plate is never touched."),
+            new OperationSetting("fillDigs", "Fill the holes TianWen's own models dig under the stars they take (#2204). RC-Astro's plate is never touched.") { Label = "Fill digs", Everyday = true },
             new OperationSetting("keepOvershoot", "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars are "
-                + "never negative and plate plus stars is the input (#2433)."),
+                + "never negative and plate plus stars is the input (#2433).") { Label = "Keep overshoot", Everyday = true },
         ])
     { Summary = "Splits the image into a starless plate and a star layer.",
         Joint = true,

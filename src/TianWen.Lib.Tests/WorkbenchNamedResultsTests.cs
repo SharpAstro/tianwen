@@ -250,10 +250,10 @@ public sealed class WorkbenchNamedResultsTests : IDisposable
         Of(report, "night").Steps[0].State.ShouldBe(StepState.Ran, Said(report));
         Of(report, "after").Steps[0].State.ShouldBe(StepState.Kept, "the same set under the same settings is the same step");
         Of(report, "after").Steps[1].State.ShouldBe(StepState.Refused);
-        Of(report, "after").Steps[1].Message.ShouldNotBeNull().ShouldContain("has no image to take");
-        Of(report, "whole").Refusal.ShouldNotBeNull().ShouldContain("say which one");
+        Of(report, "after").Steps[1].Message.ShouldNotBeNull().ShouldContain("cannot come after");
+        Of(report, "whole").Refusal.ShouldNotBeNull().ShouldContain("say which master it starts from");
         Of(report, "m").Steps[0].State.ShouldBe(StepState.Refused);
-        Of(report, "m").Steps[0].Message.ShouldNotBeNull().ShouldContain("no image of its own");
+        Of(report, "m").Steps[0].Message.ShouldNotBeNull().ShouldContain("rather than one image");
         Of(report, "ser").Steps[0].State.ShouldBe(StepState.Refused);
         Of(report, "ser").Steps[0].Message.ShouldNotBeNull().ShouldContain("is no FITS image");
         split.Runs.ShouldBe(1);
@@ -261,7 +261,7 @@ public sealed class WorkbenchNamedResultsTests : IDisposable
         // The step has no image to export either.
         var export = await runner.RunAsync(project, new WorkbenchRunOptions { Image = "night", ExportPath = Path.Combine(project, "out", "night.fits") }, ct);
 
-        export.Refusal.ShouldNotBeNull().ShouldContain("export an image that starts from one of them");
+        export.Refusal.ShouldNotBeNull().ShouldContain("export one of its masters");
         File.Exists(Path.Combine(project, "out", "night.fits")).ShouldBeFalse();
     }
 

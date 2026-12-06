@@ -632,6 +632,7 @@ public sealed partial class WorkbenchActions(
         }
 
         TryAdoptFrames();
+        SyncGradingWithTheJob();
         StartHomeLoadIfNeeded();
         if (tracker.TryCollect<WorkbenchPlan>(PlanSlot, out var plan) && plan is not null && TrySelected(out var current, out _, out var planned)
             && string.Equals(plan.Folder, current.Folder, StringComparison.Ordinal)
@@ -684,6 +685,11 @@ public sealed partial class WorkbenchActions(
         ShowOriginal(view);
         RequestPlan();
         RequestFrames(view);
+        // A status after a run may say the Grade step is made now: the Lights on show take its finding (#2649).
+        if (state.SelectedFrames == "Lights")
+        {
+            StartGrading();
+        }
 
         // A ▶ on a row of an image that was not on show asked for a run: the image is on show and its step selected, so it starts now.
         if (state.RunAfterStatus)

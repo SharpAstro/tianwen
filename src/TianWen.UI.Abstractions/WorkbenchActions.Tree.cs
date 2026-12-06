@@ -206,7 +206,7 @@ public sealed partial class WorkbenchActions
         state.InspectCurrent = null;
         state.NeedsRedraw = true;
         RequestCalibration();
-        // Grading reads the pixels of the lights, so it is asked once, at the first look at them, in the background.
+        // The grades are the Grade step's: a first look at the lights runs the chain up to it where it is not made (#2649).
         // Inspect, the Lights panel, reads the same lights through the Lib; any other group ends a Play.
         if (name == "Lights")
         {
@@ -219,66 +219,134 @@ public sealed partial class WorkbenchActions
         }
     }
 
-    // The grade is the frame group panel's, not the import's: the lights of the inventory are graded in the background, a few at a time,
-    // each frame released once graded, each judged by LightGrading.Verdict against its own group; the panel fills in as verdicts come.
+    // The grades are the Grade step's (#2649): its finding, kept in the store, is read once the step is made; where it is not, the chain is
+    // run up to it as the row's play mark would run it, without moving the selection off Lights, and the status read after that run
+    // brings the finding in (TryAdoptStatus). Nothing grades in the background: the window has one grading path, the stack's.
     private void StartGrading()
     {
-        if (state.LightsGraded || state.Frames?.Capture is not { } capture)
+        if (state.View is not { } view || GradeStepOf(view) is not { } grade)
         {
             return;
         }
 
-        var total = capture.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).Sum(static g => g.Files.Length);
-        if (total == 0)
+        if (grade.Step.State is StepState.Kept or StepState.Ran && grade.Step.Output is { } finding)
+        {
+            AdoptGradeFinding(finding);
+            return;
+        }
+
+        if (state.LightsGraded || _jobs.IsRunning || grade.Step.State is StepState.Refused or StepState.Blocked or StepState.Off)
         {
             return;
         }
 
+        // Asked once for this capture: the run's end reads the status again, which brings the finding in.
         state.LightsGraded = true;
-        state.Grading = (0, total);
-        state.NeedsRedraw = true;
-        // The grading belongs to the capture folder it was started for: another folder's frames cancel it (ForgetGradesOfAnotherCapture)
-        // and a progress that arrives for a folder no longer on show is dropped.
-        var folder = state.Frames.Folder;
-        var own = new CancellationTokenSource();
-        _gradeCts = own;
-        var progress = new InlineGradeProgress(each => HandToFrame(() => ApplyGrades(folder, each.Done, each.Total, each.Grades)));
-        tracker.RunGuarded(async ct =>
+        _jobs.TryStart(view.Folder, grade.Image, grade.Step.Index);
+    }
+
+    // The project's Grade step and the image it is in; null for a project that has none (one made before #2649).
+    private static (string Image, StepReport Step)? GradeStepOf(WorkbenchView view)
+    {
+        foreach (var image in view.Reports)
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, own.Token);
-            // One run answers the verdicts and the readings they came from, which Inspect draws from (it never grades again).
-            var grading = await CaptureDetection.GradeWithReadingsAsync(capture, new CaptureGradingOptions { Progress = progress }, linked.Token);
+            foreach (var step in image.Steps)
+            {
+                if (string.Equals(step.Operation, GradeOperation.Id, StringComparison.Ordinal))
+                {
+                    return (image.Name, step);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // The finding on show, so a status read that names the same file does not read it again.
+    private string? _adoptedFinding;
+
+    // Reads Grade's finding off the render thread and hands the verdicts and the readings to the frame: the file panel's grade cells and
+    // Inspect's numbers both come from it.
+    private void AdoptGradeFinding(string finding)
+    {
+        if (string.Equals(_adoptedFinding, finding, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _adoptedFinding = finding;
+        tracker.RunGuarded(_ =>
+        {
+            var read = GradeFinding.Read(finding);
             HandToFrame(() =>
             {
-                ApplyGrades(folder, total, total, grading.Verdicts);
-                if (string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
-                {
-                    state.LightReadings = grading.Readings;
-                    if (state.SelectedFrames == "Lights")
-                    {
-                        RequestInspection();
-                    }
-                }
-            });
-        }, appToken, logger, "Grade the lights of the capture in the background",
-            onError: ex => HandToFrame(() =>
-            {
-                if (own.IsCancellationRequested || !string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal))
+                if (!string.Equals(_adoptedFinding, finding, StringComparison.Ordinal))
                 {
                     return;
                 }
 
+                if (read is null)
+                {
+                    _adoptedFinding = null;
+                    state.TreeRefusal = $"The grades could not be read from {finding}: run Grade again.";
+                    return;
+                }
+
+                var verdicts = read.Verdicts();
                 state.Grading = (0, 0);
-                state.LightsGraded = false;
-                state.TreeRefusal = $"The lights were not graded: {ex.Message}";
-            }),
-            onFinally: () => state.NeedsRedraw = true);
+                state.LightGrades = verdicts;
+                state.LightReadings = read.GradesByPlace();
+                if (state.Frames is { } frames)
+                {
+                    state.Frames = WithGrades(frames, verdicts);
+                }
+
+                if (state.SelectedFrames == "Lights")
+                {
+                    RequestInspection();
+                }
+
+                state.NeedsRedraw = true;
+            });
+            return Task.CompletedTask;
+        }, appToken, logger, "Read the grades of the lights",
+            onError: ex => HandToFrame(() =>
+            {
+                _adoptedFinding = null;
+                state.TreeRefusal = $"The grades could not be read: {ex.Message}";
+            }));
     }
 
-    private sealed class InlineGradeProgress(Action<CaptureGradeProgress> report) : IProgress<CaptureGradeProgress>
+    // While the Grade step runs, the frames panel and Inspect say how far it is, in lights, from the job's own count; at its end the count
+    // is cleared and the finding speaks.
+    private void SyncGradingWithTheJob()
     {
-        public void Report(CaptureGradeProgress value) => report(value);
+        var job = _jobs.State;
+        if (job.Running && state.View is { } view && GradeStepOf(view) is { } grade
+            && string.Equals(grade.Image, job.Image, StringComparison.Ordinal) && grade.Step.Index == job.StepIndex)
+        {
+            var lights = state.Frames?.Capture?.Groups.Where(static g => g.Kind == DetectedGroupKind.Lights).Sum(static g => g.Files.Length) ?? 0;
+            (int Done, int Total) now = job.Detail is { Total: > 0 } detail && detail.Phase.StartsWith("calibrating lights", StringComparison.Ordinal)
+                ? (Math.Min(detail.Done, detail.Total), detail.Total)
+                : (0, Math.Max(lights, 1));
+            _gradingFromJob = true;
+            if (now != state.Grading)
+            {
+                state.Grading = now;
+                state.NeedsRedraw = true;
+            }
+        }
+        else if (_gradingFromJob)
+        {
+            // The count this set is cleared once, when the Grade step's run ends; a count set elsewhere is left as it is.
+            _gradingFromJob = false;
+            state.Grading = (0, 0);
+            state.NeedsRedraw = true;
+        }
     }
+
+    // True while state.Grading is the running Grade step's count.
+    private bool _gradingFromJob;
 
     // Takes a grading answer between frames: never an older one over a newer one, and the files of the panel carry the verdicts.
     private void ApplyGrades(string folder, int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
@@ -310,15 +378,12 @@ public sealed partial class WorkbenchActions
 
     private void ForgetGrades()
     {
-        _gradeCts?.Cancel();
-        _gradeCts = null;
+        _adoptedFinding = null;
         state.LightsGraded = false;
         state.LightGrades = ImmutableDictionary<string, DetectedGrade>.Empty;
         state.LightReadings = state.LightReadings.Clear();
         state.Grading = (0, 0);
     }
-
-    private CancellationTokenSource? _gradeCts;
 
     private static WorkbenchFrames WithGrades(WorkbenchFrames frames, IReadOnlyDictionary<string, DetectedGrade> grades)
         => grades.Count == 0

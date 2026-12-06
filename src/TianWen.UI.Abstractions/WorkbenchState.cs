@@ -105,6 +105,9 @@ public sealed class WorkbenchState
     /// <summary>True while the command line is unfolded under the selected step's panel (it is folded away otherwise).</summary>
     public bool CommandLineOpen { get; set; }
 
+    /// <summary>The panel shows a step's settings that are not everyday ones (folded by default: the mockup's panel shows a few controls).</summary>
+    public bool MoreSettingsOpen { get; set; }
+
     /// <summary>The file of a frame group shown on the canvas (a click on a file of the panel's list); null for none.</summary>
     public string? PreviewFrame { get; set; }
 

@@ -22,7 +22,15 @@ public enum OperationOutputKind
 /// <param name="Summary">What it does.</param>
 /// <param name="Measurement">What its default rests on, where that was measured (the plan's rule 4); null for a setting
 /// with no default to defend, such as a rectangle.</param>
-public sealed record OperationSetting(string Name, string Summary, string? Measurement = null);
+public sealed record OperationSetting(string Name, string Summary, string? Measurement = null)
+{
+    /// <summary>What a panel calls it, in plain words; null to read it off <see cref="Name"/> (<c>keepOvershoot</c> is "Keep overshoot").</summary>
+    public string? Label { get; init; }
+
+    /// <summary>A setting a person changes often: a panel shows it with the step; the rest are folded under More settings (the mockup's
+    /// panel shows a step's few controls, not every option of its engine).</summary>
+    public bool Everyday { get; init; }
+}
 
 /// <summary>An image an operation takes besides the one its edit list holds: a linear fit's reference.</summary>
 /// <param name="Name">What the input is, for a message and a listing.</param>

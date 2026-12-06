@@ -16,11 +16,16 @@ namespace TianWen.UI.Abstractions;
 /// <param name="Summary">What it does.</param>
 public sealed record WorkbenchSettingControl(OperationSettingField Field, string Value, string Summary)
 {
-    /// <summary>The setting's name as a person reads it: <c>keepOvershoot</c> is "Keep overshoot".</summary>
+    /// <summary>The setting's name as a person reads it: the operation's own words where it gives them, else <c>keepOvershoot</c> is "Keep overshoot".</summary>
     public string Label
     {
         get
         {
+            if (Field.Label is { Length: > 0 } stated)
+            {
+                return stated;
+            }
+
             var text = new System.Text.StringBuilder(Field.Name.Length + 4);
             for (var i = 0; i < Field.Name.Length; i++)
             {
@@ -150,6 +155,13 @@ public sealed partial class WorkbenchActions
     public void ToggleCommandLine()
     {
         state.CommandLineOpen = !state.CommandLineOpen;
+        state.NeedsRedraw = true;
+    }
+
+    /// <summary>Opens or folds the selected step's settings that are not everyday ones.</summary>
+    public void ToggleMoreSettings()
+    {
+        state.MoreSettingsOpen = !state.MoreSettingsOpen;
         state.NeedsRedraw = true;
     }
 

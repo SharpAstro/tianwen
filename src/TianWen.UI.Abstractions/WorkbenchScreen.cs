@@ -479,17 +479,36 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             rows.Add(Words(settingsRefusal, palette.Error));
         }
 
+        // The mockup's panel: the few settings a person changes are shown with the step, one row each with what it does on hover; the
+        // rest of the engine's options are folded under More settings, so the panel reads as a step and not as a list of options.
         var controls = actions.SettingControls();
-        if (controls.IsEmpty && panel.SettingsRefusal is null)
+        var everyday = controls.Where(static control => control.Field.Everyday).ToImmutableArray();
+        var more = controls.Where(static control => !control.Field.Everyday).ToImmutableArray();
+        if (everyday.IsEmpty && panel.SettingsRefusal is null)
         {
-            // The mockup's sentence for a step with nothing to set (sel.plain), dim, with no heading.
-            rows.Add(Words("This step has no settings to change.", palette.DimText));
+            // The mockup's sentence for a step with nothing to set (sel.plain), dim, with no heading; one whose options are all folded
+            // runs as it is.
+            rows.Add(Words(more.IsEmpty ? "This step has no settings to change." : "It runs with the recommended settings.", palette.DimText));
         }
 
         var live = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var control in controls)
+        foreach (var control in everyday)
         {
             rows.Add(SettingControl(control, state, actions, waits, live));
+        }
+
+        if (!more.IsEmpty)
+        {
+            var moreOpen = state.MoreSettingsOpen;
+            rows.Add(Layout.Builder.Button(moreOpen ? $"More settings ({more.Length}) ⌃" : $"More settings ({more.Length}) ⌄", Layout.ButtonKind.Subtle,
+                actions.ToggleMoreSettings, GuiTheme.Theme, tooltip: "Every option of this step; hover one to see what it does").WAuto());
+            if (moreOpen)
+            {
+                foreach (var control in more)
+                {
+                    rows.Add(SettingControl(control, state, actions, waits, live));
+                }
+            }
         }
 
         foreach (var stale in _settingMenus.Keys.Where(key => !live.Contains(key)).ToList())
@@ -575,13 +594,15 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var key = $"{state.View?.ImageName}:{state.SelectedStep}:{name}";
         live.Add(key);
         Layout.Node Held(Layout.Node node) => waits is null ? node : node.Disabled(waits);
-        Layout.Node Said(Layout.Node edit)
-            => control.Summary.Length == 0
-                ? edit
-                : Layout.Builder.VStack(edit, Words(control.Summary, palette.DimText)).WithGap(2f).WStar();
+        // What a setting does is said on hover, never as a paragraph under each control: the panel stays a column of controls.
+        var hover = control.Summary.Length > 0 ? $"{control.Label}: {control.Summary}" : control.Label;
+        Layout.Node Said(Layout.Node edit) => edit.WithTooltip(hover);
+        // The label and the control on one row, one height and one middle; the label ends in an ellipsis with the whole on hover.
         Layout.Node Labelled(Layout.Node edit)
-            => Said(Layout.Builder.VStack(Layout.Builder.Text(control.Label, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar().WithTooltip(name), edit)
-                .WithGap(4f).WStar());
+            => Layout.Builder.HStack(
+                    Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
+                    edit.WFixed(BaseFontSize * 9f))
+                .WithGap(Gap).CrossCenter().WStar();
 
         switch (field.Kind)
         {

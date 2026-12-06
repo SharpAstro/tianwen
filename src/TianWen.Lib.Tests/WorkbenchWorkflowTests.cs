@@ -350,10 +350,10 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var image = made.Project.Images.Single().Name;
         (await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), image, 0, WhiteBalanceOperation.Id, cancellationToken: ct)).Refusal.ShouldBeNull();
 
-        (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(2, "the stack the project was made with and the step added are both the person's");
+        (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(3, "the grade and the stack the project was made with and the step added are all the person's");
 
         var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
-        switched.Replaced.ShouldBe(2);
+        switched.Replaced.ShouldBe(3);
     }
 
     [Fact]
@@ -442,7 +442,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     [Fact]
     public void NoTemplatePutsAStepAfterOneWhoseResultsAreNamedByItsRun()
     {
-        // The runner refuses such a step ("has no image to take"): a template that holds one fails at its first run.
+        // The runner refuses such a step ("cannot come after"): a template that holds one fails at its first run.
         var catalog = Catalog();
         foreach (var template in BuiltInWorkflows.All)
         {

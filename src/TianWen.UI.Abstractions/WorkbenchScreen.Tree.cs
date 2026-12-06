@@ -451,7 +451,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Words(group.Detail, palette.DimText));
         }
 
-        // The grade is this panel's: lights are graded in the background, and the line says how far that is.
+        // The grade is the Grade step's (#2649): while it runs, the line says how far it is.
         if (group.Name == "Lights" && state.Grading is { Total: > 0 } grading && grading.Done < grading.Total)
         {
             rows.Add(Words(WorkbenchInspectTable.GradingProgress(grading), palette.DimText, FlowRoom.Panel, BaseFontSize * 0.85f));

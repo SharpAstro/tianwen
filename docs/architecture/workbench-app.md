@@ -204,6 +204,15 @@ The panel has no run button of its own (the toolbar's and the row's ▶ are the 
 button, drawn with the accent as the mockup does: the empty state's Run is the owner's call). The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
 (`RunOn`, `SetRunOn`) with no control until a place for them is designed.
 
+**A step's few settings show; the rest are folded** (the owner, 2026-12-06: "these options are very cluttered, a lot of text with
+the occasional input box"). An operation marks the settings a person changes often as everyday ones (`OperationSetting.Everyday`:
+Denoise's strength, Remove stars' protect cores, fill digs and keep overshoot, as the mockup draws them); the panel shows those with
+the step and folds every other option behind **More settings (N)** (`WorkbenchState.MoreSettingsOpen`). A step whose options are
+all folded says "It runs with the recommended settings."; one with none, the mockup's "This step has no settings to change.". Each
+setting is one row, its label beside its control on one height and one middle, and what it does is on hover, never a paragraph
+under it. A label is the operation's own plain words where it gives them (`OperationSetting.Label`: "Faintest star (signal to
+noise)" for `snrMin`), else read off the property's name.
+
 **Settings are controls the Lib derives**, never written by hand per operation. `OperationSettingsForm.Describe(operation)` reads the
 operation's `JsonTypeInfo` from `OperationSettingsJsonContext` (`IOperation.SettingsContract`) and gives each setting a name, a
 kind, whether it can be left out, its choices and its default, with the summary from `OperationDescription.Settings`; no
@@ -228,8 +237,11 @@ answer; what was typed and not saved is dropped when the field loses focus.
 **A frame group's panel** lists its files: the name (a press shows the file on the canvas, through the viewer's own load path,
 `WorkbenchActions.Wanted` handing the viewer the file and `WorkbenchViewDriver` asking for it between frames, off the render
 thread), the same kind dropdown as the Import page (`WorkbenchActions.ReassignFrame`, `WorkbenchProjects.ReassignAsync`, then the
-frames and the project are read again, so the stack step reads stale), and its grade as a short word on the row, dim when not graded (grading reads the
-pixels, so it runs in the background, asked once at the first look at the Lights: `WorkbenchActions.StartGrading`, with a "Grading in the background: N of M lights" line while it runs). Under the list the selected file's details stand as a few dim
+frames and the project are read again, so the stack step reads stale), and its grade as a short word on the row, dim when not graded. The grades are the project's Grade step's (#2649): the first look at
+the Lights reads its finding where the step is made, and where it is not runs the chain up to it without moving the selection
+(`WorkbenchActions.StartGrading`, `_jobs.TryStart`); the status read after that run brings the finding in. While it runs the line says
+"Grade is running: N of M lights", the count taken from the job's own progress (`SyncGradingWithTheJob`). A project with no Grade step
+(one made before #2649) shows no grades until one is added before its stack. Under the list the selected file's details stand as a few dim
 lines (exposure, filter, temperature, gain, camera, and why it is taken for its kind). A step has no picture of its own: that is said once, on the canvas,
 not again in the panel (only a comparison the viewer could not keep is said in the panel). A project created from no built-in workflow is titled "Custom workflow" in the tree's header.
 
@@ -446,9 +458,8 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
 (`LightInspection`, `InspectedLight`): HFD, FWHM, ellipticity, stars, background, the guiding of its own exposure (unknown where its cards
 state none), the grade, the gate's reasons, the person's hand state and what becomes of the light, with the group's `FrameGateLimits`.
 
-- **Before a stack** the numbers are the grading's: the window grades once (`CaptureDetection.GradeWithReadingsAsync`, verdicts and
-  readings from one run) and hands the readings to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no
-  pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). The lines are drawn by `FrameQualityFilter.Filter`, the
+- **Before a stack** the numbers are the Grade step's finding (#2649: `GradeFinding.GradesByPlace`, verdicts from
+  `GradeFinding.Verdicts`), handed to `InspectAsync` (`readings`), so a look at the lights or a Reject or Restore reads no pixel again; the verb grades for itself with `--grade` (`ReadGradesAsync`). The lines are drawn by `FrameQualityFilter.Filter`, the
   stack's own routine, over the graded lights not left out by hand. A light not graded reads unmeasured, never good; a light the grading
   found no stars on is left out by registration, where no keep reaches. A light of a group the stack does not stack (under
   `StackCalibration.MinSubGroupFrames`, 4) reads "left out: a group needs 4 or more lights" (`InspectedOutcome.GroupTooSmall`), graded or
@@ -499,9 +510,9 @@ it, the words for outcome and why); the screen only draws them and the actions (
 - **Inspection is read off the render thread** (`RequestInspection`, `tracker.RunGuarded`); an answer to an older ask is dropped by a
   generation counter, and a refusal is said in the panel. The ask walks headers and the project only ("Reading the lights' headers."
   for that instant); it grades nothing.
-- **While the grading runs.** Before a stack the numbers are the window's one grading run's readings, which come when it ends
-  (`WorkbenchState.LightReadings`; its end asks again). Until then the panel says "Grading in the background: N of M lights. The numbers
-  come when the grading ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
+- **While Grade runs.** Before a stack the numbers are the Grade step's finding, which comes when it ends
+  (`WorkbenchState.LightReadings`; the status read after its run asks again). Until then the panel says "Grade is running: N of M lights.
+  The numbers come when it ends." (`WorkbenchInspectTable.GradingLine`, the frames panel's progress words plus the tail), and a light the run
   has not reached reads "grading…" where its outcome stands (`OutcomeCell`, hover `OutcomeHover`), never "not measured". The line goes
   with the run; a group the stack already answered for waits on nothing and shows none of it.
 - **Blink.** Previous and Next (Left and Right, `.WithShortcut`) step through the shown order, wrapping, and show the light on the canvas

@@ -893,7 +893,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         if (head.Operation is IRunNamedOperation)
         {
-            return $"'{name}' gives results named by its run and no image of its own: export an image that starts from one of them";
+            return $"'{name}' gives one master for each group rather than one image: export one of its masters, or start a chain from one (Process this master, or workbench process)";
         }
 
         try
@@ -1410,7 +1410,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
                 if (head.Operation is IRunNamedOperation)
                 {
-                    plan.Refusal = $"the image '{origin}', which it starts from, gives results named by its run: say which one with \"result\"";
+                    plan.Refusal = $"'{origin}', which this starts from, gives one master for each group: say which master it starts from (\"result\")";
                     return null;
                 }
 
@@ -1461,6 +1461,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return null;
         }
 
+        // An operation's title for a refusal a person reads; its id where the catalog has none of that name.
+        private string TitleOf(string operation) => operations.TryGet(operation, out var known) ? known.Description.Title : operation;
+
         // True for an operation one of whose results has this name, or could have: a step whose results are named by
         // its run gives whatever its run names, which only its list in the store says.
         private static bool Gives(IOperation operation, string result)
@@ -1471,10 +1474,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         private Node? PlanStep(ImagePlan plan, StepPlan step, Node previous)
         {
             var edit = step.Edit;
-            if (previous.Operation is IRunNamedOperation)
+            if (previous.Operation is IRunNamedOperation runNamed)
             {
-                return Refuse(step, $"'{edit.Operation}' has no image to take: the step before it gives results named by its run, and an image "
-                    + "starts from one of them (\"from\" with \"result\")");
+                var after = runNamed.Description.Title;
+                return Refuse(step, $"{TitleOf(edit.Operation)} cannot come after {after} in one chain: {after} gives one master for each group, so start a "
+                    + "chain from one of its masters (Process this master, or workbench process) and add this step there");
             }
 
             if (!operations.TryGet(edit.Operation, out var operation))
@@ -1524,8 +1528,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
                 if (head.Operation is IRunNamedOperation)
                 {
-                    return Refuse(step, $"it takes the image '{name}', which gives results named by its run and no image of its own: take one "
-                        + "of them through an image that starts from it (\"from\" with \"result\")");
+                    return Refuse(step, $"it takes '{name}', which gives one master for each group rather than one image: start a chain from one of "
+                        + "its masters (Process this master, or workbench process) and take that");
                 }
 
                 inputs.Add(head);

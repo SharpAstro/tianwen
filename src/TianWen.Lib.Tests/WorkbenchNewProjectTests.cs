@@ -55,6 +55,44 @@ internal sealed class FakeStackOperation : RunNamedOperation<AddSettings>
 }
 
 /// <summary>
+/// The Grade step a new project puts before its stack (#2649), standing in for <see cref="GradeOperation"/> beside
+/// <see cref="FakeStackOperation"/>: it reads no pixel and finds no light, so the stack after it takes every frame.
+/// </summary>
+internal sealed class FakeGradeOperation : FindingOperation<AddSettings>
+{
+    public override OperationDescription Description { get; } = new(
+        GradeOperation.Id, Version: 1, Title: "Grade", Verb: "none", OperationOutputKind.Finding, ExtraInputs: [], Settings: [])
+    {
+        TakesFrameSet = true,
+    };
+
+    protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
+
+    public override ImmutableArray<string> CommandLine(AddSettings settings, IReadOnlyList<string> inputs, string output)
+        => [Description.Id, inputs[0], "-o", output];
+
+    public override ValueTask<OperationOutcome> FindAsync(AddSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath, Action<string>? say,
+        CancellationToken cancellationToken)
+    {
+        new GradeFinding().Write(findingPath);
+        return ValueTask.FromResult(OperationOutcome.Done);
+    }
+
+    public override ValueTask<OperationOutcome> RunAsync(AddSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
+        CancellationToken cancellationToken)
+        => FindAsync(settings, inputs, outputPath, say, cancellationToken);
+
+    public override OperationInput Apply(AddSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath)
+        => inputs[0].WithGrades(findingPath);
+
+    public override OperationOutcome Write(AddSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath, string outputPath)
+    {
+        File.Copy(findingPath, outputPath, overwrite: true);
+        return OperationOutcome.Done;
+    }
+}
+
+/// <summary>
 /// A project made from a capture folder (#2547): the Lib routine and the verb that call it, the names of the masters a kept
 /// stack step gives, and "process this master", which adds the enhance's chain of single steps starting from one.
 /// </summary>
@@ -82,7 +120,7 @@ public sealed class WorkbenchNewProjectTests : IDisposable
         var (remover, denoiser) = (new Scaling("Test/Remover", 0.5f), new Scaling("Test/Denoiser", 0.8f));
         var enhance = new EnhanceOperation(new SharpenPipeline(starRemover: remover, denoiser: denoiser));
         var catalog = new OperationCatalog(
-            [new FakeStackOperation(), enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation()]);
+            [new FakeGradeOperation(), new FakeStackOperation(), enhance, new RemoveStarsOperation(remover), new DenoiseOperation(denoiser), new AddStarsOperation()]);
         return (catalog, new WorkbenchRunner(catalog), enhance);
     }
 
@@ -173,11 +211,9 @@ public sealed class WorkbenchNewProjectTests : IDisposable
         image.Name.ShouldBe("night-1");
         image.Path.ShouldBe(Path.GetFullPath(frames));
         image.From.ShouldBeNull();
-        var edit = image.Edits.ShouldHaveSingleItem();
-        edit.Operation.ShouldBe(StackOperation.Id);
-        edit.Enabled.ShouldBeTrue();
-        edit.Settings.ShouldBeNull();
-        edit.Inputs.ShouldBeEmpty();
+        // The lights are graded before the stack (#2649), each step at its defaults.
+        image.Edits.Select(static edit => edit.Operation).ToArray().ShouldBe([GradeOperation.Id, StackOperation.Id]);
+        image.Edits.ShouldAllBe(static edit => edit.Enabled && edit.Settings == null && edit.Inputs.IsEmpty);
     }
 
     [Fact(Timeout = 60_000)]
@@ -273,15 +309,17 @@ public sealed class WorkbenchNewProjectTests : IDisposable
         var (_, runner, _) = Registered();
 
         var before = await runner.StatusAsync(project, cancellationToken: ct);
-        before.Images[0].Steps[0].Results.ShouldBeEmpty("a step not made names nothing");
+        // Step 0 is the Grade (#2649), step 1 the stack.
+        before.Images[0].Steps[1].Results.ShouldBeEmpty("a step not made names nothing");
 
         var ran = await runner.RunAsync(project, cancellationToken: ct);
         ran.Succeeded.ShouldBeTrue(ran.Refusal);
-        ran.Images[0].Steps[0].Results.ToArray().ShouldBe(["m31_L", "m31_R"]);
+        ran.Images[0].Steps[1].Results.ToArray().ShouldBe(["m31_L", "m31_R"]);
+        ran.Images[0].Steps[0].Results.ShouldBeEmpty("a finding names no result");
 
         var kept = await runner.StatusAsync(project, cancellationToken: ct);
-        kept.Images[0].Steps[0].State.ShouldBe(StepState.Kept);
-        kept.Images[0].Steps[0].Results.ToArray().ShouldBe(["m31_L", "m31_R"]);
+        kept.Images[0].Steps[1].State.ShouldBe(StepState.Kept);
+        kept.Images[0].Steps[1].Results.ToArray().ShouldBe(["m31_L", "m31_R"]);
     }
 
     [Fact(Timeout = 600_000)]

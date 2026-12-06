@@ -286,6 +286,18 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         await PumpUntilAsync(() => State.View is not null && !State.IsReading, "the project's status", ct);
     }
 
+    /// <summary>
+    /// Selects the image's first step of this operation, then a frame: a project opens on its first step, which a new project's
+    /// Grade is (#2649), so a test of the stack's panel selects the stack.
+    /// </summary>
+    internal void SelectStepOf(string operation)
+    {
+        var steps = State.View?.Image?.Steps ?? throw new InvalidOperationException("no image on show");
+        var index = steps.Select(static step => step.Operation).ToList().IndexOf(operation);
+        Actions.SelectStep(index >= 0 ? index : throw new InvalidOperationException($"the image has no {operation} step"));
+        Frame();
+    }
+
     /// <summary>A left click: press and release through the host, then a frame.</summary>
     internal void Click(RectF32 rect)
     {

@@ -424,6 +424,31 @@ call them and print or show what they answer, so the window and the terminal wri
   step, a stack that has not been run, and a group the stack did not give (the groups it gave are named).
 - `workbench chain` is the same layout for an image whose one edit is an enhance (`WorkbenchProjects.AddChainAsync`).
 
+## The lights graded before the stack (#2649)
+
+`grade` (`GradeOperation`) is `tianwen stack --grade-only` as a step: the stack's own measure pass over a folder of frames
+(scan, group, build the calibration masters, calibrate each light, find its stars, read its sky) and the stack's own
+judges over what it measured (the quality gate, `FrameQualityFilter.Filter`, and the cloud judge, `CloudRejection.Rejected`,
+with the hand rejects and keeps), and then each group ends: nothing is registered or integrated
+(`StackingOptions.MeasureOnly`, `StackingPipeline.JudgeMeasuredAsync`).
+
+- **It writes no pixels.** Its finding (`GradeFinding`) is one JSON file in the store: each group's lights, each with its place in
+  the folder, its `FrameMetrics`, its whole `LightGrade`, the gate's reason and the cloud judge's words, and the gate's lines. The
+  verb writes the same bytes (`WorkbenchGradeTests`).
+- **What it hands on is the folder with the finding** (`OperationInput.GradesPath`, carried to the step worker in
+  `StepRequest.InputGrades`). The stack and the comet stack after it take the finding as `StackingOptions.LeftOutByGrade`: the
+  lights it left out go with the fate it gave (quality or cloud), and the stack draws no gate and judges no cloud of its own, so
+  the lights stacked are the ones the grade kept on the same numbers. A light kept by hand is stacked all the same.
+- **Its settings are the stack's that say which lights there are and how they are measured and judged**, each with the stack's
+  default and name: the group filters, temperature tolerance, pier side, maybe-cloud and integrations, the quality sigma, reject
+  cloud, gain match, the centroid debayer, SNR and minimum stars, and the reassignments (`GradeSettings`, `AsStack`). The hand
+  rejects and keeps stay the stack's and are no part of the grade's key: a reject never grades again.
+- **It reports progress** (`IFindingOperation.FindAsync` with `IProgress<double>`, the stack's `FractionReports` in its grading
+  mode: the masters to 0.2, then the measure pass to 1).
+- **Its masters are built in a work folder beside the finding and taken away**; the stack after it builds them again. Calibrate as
+  a step that keeps them (#2567) is what removes the second build.
+- Every built-in template and a new project put it before the stack; reassignments are written into it as into the stack.
+
 ## The stack of a set of frames
 
 `stack` (`StackOperation`) is `tianwen stack` as a step: a folder of a night's lights with its calibration frames is

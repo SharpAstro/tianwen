@@ -209,7 +209,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
     // The panel's words in reading order; a sentence is a flow of words, one leaf each, so they are joined by single spaces.
     private static string PanelWords(WorkbenchE2E e2e) => System.Text.RegularExpressions.Regex.Replace(e2e.PanelText(), @"\s+", " ");
 
-    // The window grades the lights once, in the background, and Inspect draws from that run's readings, which come when it ends. While it
+    // The Grade step grades the lights once (#2649), and Inspect draws from its finding, which comes when it ends. While it
     // runs, the panel says how far it is and that the numbers come at its end, and each light it has not reached reads "grading…"; at the
     // end the line goes and the lights have their numbers. The loading state the UI rules ask to try, through the Lib's own answer, at
     // every size, DPI and palette, cutting nothing silently, and kept (to PILOT_TEST_CAPTURE when set) to be looked at.
@@ -235,7 +235,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         await using var e2e = await OpenLightsAsync(dpi, workdir, ct, width, height);
         // The window's own grading of the three lights ends first, with the inspection it asks at its end, so nothing of it lands over what
         // the test sets.
-        await e2e.PumpUntilAsync(() => e2e.State.Grading is { Total: 4, Done: 4 } && e2e.State.LightReadings.Count == 4 && !e2e.State.Inspecting,
+        await e2e.PumpUntilAsync(() => !e2e.Actions.Jobs.IsRunning && e2e.State.LightReadings.Count == 4 && !e2e.State.Inspecting,
             "the grading and the inspection asked at its end", ct);
         var readings = e2e.State.LightReadings;
 
@@ -246,7 +246,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         await e2e.PumpUntilAsync(() => !e2e.State.Inspecting, "the inspection with no readings", ct);
         e2e.State.Inspection.ShouldHaveSingleItem().Rows.ShouldAllBe(static row => row.Outcome == InspectedOutcome.Unmeasured);
         var words = PanelWords(e2e);
-        words.ShouldContain("Grading in the background: 1 of 4 lights. The numbers come when the grading ends.", Case.Sensitive, $"the panel said: {words}");
+        words.ShouldContain("Grade is running: 1 of 4 lights. The numbers come when it ends.", Case.Sensitive, $"the panel said: {words}");
         // Every row in view (at 1280x800 and DPI 1.5 the list scrolls) says so, by its name's row.
         var rowsShown = e2e.Texts().Count(static t => t.Text.Trim() is "0001.fits" or "0002.fits" or "0003.fits" or "0004.fits");
         rowsShown.ShouldBeGreaterThan(0, $"the panel said: {words}");
@@ -263,7 +263,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         await e2e.PumpUntilAsync(() => !e2e.State.Inspecting, "the inspection with the readings", ct);
         e2e.State.Inspection.ShouldHaveSingleItem().Rows.ShouldAllBe(static row => row.Measured);
         words = PanelWords(e2e);
-        words.ShouldNotContain("Grading in the background", Case.Sensitive, $"the run has ended; the panel said: {words}");
+        words.ShouldNotContain("Grade is running", Case.Sensitive, $"the run has ended; the panel said: {words}");
         words.ShouldNotContain("The numbers come", Case.Sensitive);
         e2e.Texts().ShouldNotContain(static t => t.Text.Trim() == WorkbenchInspectTable.GradingWord, "every light has its numbers");
         AssertNothingCutSilently(e2e);
