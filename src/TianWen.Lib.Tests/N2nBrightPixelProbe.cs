@@ -24,8 +24,9 @@ namespace TianWen.Lib.Tests;
 /// <see cref="N2nLinearRunner.MaxMoveInSigmas"/>, so the moves over 32 times a pixel's noise are the ones the bound would
 /// hold (#2652: what a model trained to make no such move would have to learn); unset, the shipped bound is in force.
 /// <c>TIANWEN_N2N_BRIGHT_MAP=&lt;stem&gt;</c> also writes every channel-pixel's signed move in its own noise
-/// (<c>&lt;stem&gt;_moves.fits</c>), its stretched input (<c>_stretched.fits</c>) and the noise it was measured in
-/// (<c>_sigma.fits</c>), NaN where nothing was counted, so where the large moves sit can be read beyond the listed few.
+/// (<c>&lt;stem&gt;_moves.fits</c>) and the noise it was measured in (<c>_sigma.fits</c>), both NaN where nothing was
+/// counted, and every pixel's stretched input (<c>_stretched.fits</c>), so where the large moves sit can be read beyond the
+/// listed few.
 /// </summary>
 [Collection("Imaging")]
 public class N2nBrightPixelProbe(ITestOutputHelper output)
@@ -80,7 +81,9 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
         long counted = 0;
         var raised = new List<(int C, int X, int Y, float In, float Out, double Sigmas)>();
         var outPeak = 0f;
+        // The three maps, only when asked for: on V1045 Ori they are about 380 MB together.
         var mapStem = Environment.GetEnvironmentVariable(MapVar);
+        var mapped = !string.IsNullOrWhiteSpace(mapStem);
         var moveMap = new float[channels][,];
         var levelMap = new float[channels][,];
         var sigmaMap = new float[channels][,];
@@ -89,22 +92,31 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
             var src = input.GetChannelSpan(c);
             var dst = denoised.GetChannelSpan(c);
             var str = stretched.GetChannelSpan(c);
-            moveMap[c] = new float[height, width];
-            levelMap[c] = new float[height, width];
-            sigmaMap[c] = new float[height, width];
+            if (mapped)
+            {
+                moveMap[c] = new float[height, width];
+                levelMap[c] = new float[height, width];
+                sigmaMap[c] = new float[height, width];
+            }
             for (var i = 0; i < src.Length; i++)
             {
                 var a = src[i];
                 var b = dst[i];
-                moveMap[c][i / width, i % width] = float.NaN;
-                levelMap[c][i / width, i % width] = str[i];
-                sigmaMap[c][i / width, i % width] = float.NaN;
+                if (mapped)
+                {
+                    moveMap[c][i / width, i % width] = float.NaN;
+                    levelMap[c][i / width, i % width] = str[i];
+                    sigmaMap[c][i / width, i % width] = float.NaN;
+                }
                 if (!float.IsFinite(a) || !float.IsFinite(b) || (absent is { } ring && ring[i / width, i % width])) continue;
                 outPeak = MathF.Max(outPeak, b);
                 var sigma = calibrations[c].SigmaAt(a, N2nLinearRunner.MasterPlaneDepth);
                 var moved = Math.Abs(b - a) / sigma;
-                moveMap[c][i / width, i % width] = (float)((b - a) / sigma);
-                sigmaMap[c][i / width, i % width] = (float)sigma;
+                if (mapped)
+                {
+                    moveMap[c][i / width, i % width] = (float)((b - a) / sigma);
+                    sigmaMap[c][i / width, i % width] = (float)sigma;
+                }
                 counted++;
                 for (var k = 0; k < Multiples.Length; k++)
                 {
@@ -123,7 +135,7 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
                 }
             }
         }
-        if (!string.IsNullOrWhiteSpace(mapStem))
+        if (mapped)
         {
             foreach (var (suffix, planes) in new[] { ("moves", moveMap), ("stretched", levelMap), ("sigma", sigmaMap) })
             {

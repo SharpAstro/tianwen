@@ -767,12 +767,15 @@ noise (the runner's calibration at the pixel's input level). On four starless pl
 - **The held-out eta Car master of 2026-02-20 reproduces it:** 13 channel-pixels raised by more than 0.1 and the output
   peaking at 1.0 on a plate whose peak is 0.347. The worst went from 0.132 to 1.0, 9,812 times its own noise: it sat at
   0.998 stretched, the net answered 0.9998 to 1.0017, and the inverse stretch, steep there (slope 57 to 162), sends
-  anything at 1 to the ceiling. V1045 Ori raised 96 by more than 0.1; the Tarantula's plate rebuilt the same way (no
-  SPCC, peak 0.41) none by 0.1, but its furthest moves are the issue's pixels, (1460, 1504) and the green group near
+  anything at 1 to the ceiling. V1045 Ori raised 96 by more than 0.1; the Tarantula's plate rebuilt the same way (SPCC
+  white balance 0.411 / 1.000 / 1.476 applied, peak 0.41) none by 0.1, but its furthest moves are the issue's pixels, (1460, 1504) and the green group near
   (1575, 820), at 0.975 to 0.995 stretched, 145 to 544 times their noise.
 - **Where large moves sit:** 99.9 percent of moves are under 6 times a pixel's noise. Above 32 times, no pixel under 0.5
   stretched moved on eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range,
-  plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000.
+  plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000. (Read at one view on
+  StarXTerminator's plates. At four views, 2026-12-07, its plates hold a few outside the top tenth too: on the Lagoon 1
+  under 0.5 and 4 at 0.87 to 0.90, lowered 48 to 64 sigma, on V1045 Ori 1 at 0.65, lowered 34; and the TianWen plates'
+  thin-covered border breaks it, below.)
 
 **The fix, `N2nLinearRunner.MaxMoveInSigmas`:** the output is held within 32 times each pixel's own noise, either way, in
 linear units, before the blend. A denoiser that removes noise moves a pixel by about that noise, so the bound leaves the
@@ -809,7 +812,8 @@ master (`maps_read.py`).
   object, the clipped core at about (1774, 2313), 47 by 50 px, stretched input 0.99.
 - **eta Car: eta Carinae and the Keyhole's knots.** StarXTerminator's 110 of 113 sit in objects all three plates
   share: eta Carinae itself (about (1461, 1412); on R7's and R9c's plates the very same values, 0.09 to 0.12 thrown to
-  1.0, because core protection puts the input back) and four knots round it at 0.97 to 0.99. R7's other 46 and R9c's
+  1.0, because core protection puts the input back; 60 channel-pixels) and seven smaller groups round it at 0.97 to
+  0.99 (14, 9, 8, 8, 7, 3 and 1). R7's other 46 and R9c's
   other 54 are the moves under 0.5 stretched (below).
 - **The Tarantula: its core,** round (1461, 1510): all 186 of R7's, 141 of R9c's 145 (the other 4 on R7's plate too)
   and 73 of StarXTerminator's 107. StarXTerminator's plate adds objects of its own, 22 channel-pixels at (1575, 821),
@@ -827,20 +831,20 @@ training cells #2652 needs are cores at the top of the range first, a compact br
 at all.
 
 - **The moves under 0.5 stretched, eta Car's R7 and R9c plates: the stack's thin border.** All 46 and 54 are raised,
-  all sit 4 to 7 px from the frame's edge against the canvas ring, in green, at 0.1 to 0.4 of the plate's sky, and the
-  master's coverage plane reads 1 to 3 of its 54 frames there. The frame noise the bound uses under-reads the local
-  noise there by about sqrt(54 / 3), 4.2, so these lifts toward the sky of 32 to 53 frame sigma are 8 to 13 local
-  sigma, which the bound now
-  holds back. That breaks the premise above ("above 32 times, no pixel under 0.5 stretched moved"), which was read on
+  in green, at 0.1 to 0.4 of the plate's sky, 1 to 4 px from the canvas ring (3 to 7 px from the image's border), where
+  the master's coverage plane reads 1 or 3 of its 54 frames: 1 for 21 channel-pixels on each plate, 3 for the other 25
+  (R7) and 33 (R9c). The frame noise the bound uses under-reads the local noise there by sqrt(54 / coverage), 7.3 at 1
+  and 4.2 at 3, so these lifts toward the sky of 32 to 53 frame sigma are about 4 to 13 local sigma (4.4 to 5.9 at
+  coverage 1, 7.6 to 12.6 at coverage 3; `border_check.py`), which the bound now holds back. That breaks the premise above ("above 32 times, no pixel under 0.5 stretched moved"), which was read on
   StarXTerminator's plates only, at the thin-covered border of the plates the TianWen line hands the denoiser (what a
   host without RC-Astro gets); away from the border it holds on these plates too. It is the Horsehead corner's case and
   #2652's second item, the bound's noise from coverage, which the investigator below takes on.
-- The plates, the probe's output, the maps and their readings (`probe_read.py`, `maps_read.py`) are scratch,
-  `C:/temp/e2/n2n-r9c/`.
+- The plates, the probe's output, the maps and their readings (`probe_read.py`, `maps_read.py`, `border_check.py`) are
+  scratch, `C:/temp/e2/n2n-r9c/`.
 - **What follows.** The owner, the same day, asked for the known faults to be taught out rather than checked after: an
-  investigator works on #2652's training change (what the training tiles show of the top of the range, a loss in linear
-  units there, headroom in the stretch) and on its second item, the bound's noise from coverage. Nothing is registered
-  yet.
+  investigator worked on #2652's training change (what the training tiles show of the top of the range, a loss in linear
+  units there, headroom in the stretch) and on its second item, the bound's noise from coverage. The training arm, E18,
+  was registered and launched the same day as #2673.
 
 ## 9. Run log
 
