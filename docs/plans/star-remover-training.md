@@ -14644,8 +14644,9 @@ instruments, on both of R9c's seeds beside R7's. R9c holds each of them as R7 do
   | the Helix (2026-08-31) | 0.725 | 0.723 / 0.725; 0.725 / 0.726 | 0.721 / 0.725; 0.723 / 0.726 |
   | the Helix (2026-07-17) | 0.846 | 0.850 / 0.846; 0.850 / 0.847 | 0.850 / 0.846; 0.849 / 0.847 |
 
-  R9c takes a little less of the Orion core than R7 (both seeds under both, as trained and through the chain) and
-  paints it green as R7 does. As trained, the green covers the whole bright inner nebula, not only the clipped
+  R9c takes a little less of the Orion core than R7, seed for seed (0.478 under 0.515 and 0.387 under 0.428 as trained;
+  0.319 under 0.333 and 0.277 under 0.304 through the chain) and on the seeds' mean (0.43 against 0.47 as trained,
+  0.30 against 0.32 through the chain), though not both seeds under both, and paints it green as R7 does. As trained, the green covers the whole bright inner nebula, not only the clipped
   Trapezium; through the chain core protection puts the white core back with green discs round it (#2642).
 - **The plates, the scripts and the sheets** are scratch: `C:/temp/e2/n2n-r9c/` (`bright_read.py`, `r9c_heldout.py`,
   `r9c_split_heldout.py`, `heldout/` and `split-heldout/` for the sheets), the plates beside R7's and R8's in the
