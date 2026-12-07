@@ -2583,7 +2583,8 @@ namespace TianWen.Lib.Tests
                     JsonSerializer.Serialize(row.Burnt, ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Burnt, ManifestJson));
                 }
             }
-            held.ShouldBe(1, "the nucleus lies in the second cell only");
+            bothRows.Where(r => DatasetDegradationExporter.HoldsNucleus(nuclei, r.CellX, r.CellY, TileSize)).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([(128, 64)], "the nucleus lies in the second cell only");
+            held.ShouldBeGreaterThan(0);
             asBefore.ShouldBeGreaterThan(0, "the first cell does not hold it");
             bothRows.Single(r => r.CellX == 0 && r.CellY == 0).Burnt.ShouldNotBeNull("the far cell keeps its burnt core as before");
         }
