@@ -20,7 +20,12 @@
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File','C:/temp/e2/r10/chain.ps1','-Variant','arm' -NoNewWindow
 param([Parameter(Mandatory)][ValidateSet('arm', 'ctl')][string]$Variant)
 $ErrorActionPreference = 'Stop'
-$bin = 'D:/temp/tianwen-scratch/r10/bin/tianwen.exe'
+# The owner's choice of 2026-12-07 ("Switch to the fix"): every step not yet run takes the binary with the nucleus-disc fix
+# (RealPairMask.AddNucleusDiscs), bin-fix (the denoiser branch at bin-fix/HEAD.txt). The arm's 138 were exported by the first
+# binary (bin, its HEAD.txt); measured, the fixed binary writes the same synthetic data byte for byte (the composed proof
+# export, 1,210 files and 484 rows) and changes only the teacher's nucleus-cell masks (13 of 26 cells, 4,358 counted pixels
+# removed, none added; D:/temp/tianwen-scratch/r10-review, C:/temp/e2/r10/review_compare.py).
+$bin = 'D:/temp/tianwen-scratch/r10/bin-fix/tianwen.exe'
 $n = 'C:/temp/e2/r10/nuclei'
 $w = "D:/temp/tianwen-scratch/r10-$Variant"
 $log = "C:/temp/e2/r10/chain-$Variant.log"
@@ -57,7 +62,7 @@ function SetWellCovered([string]$cache) {
 }
 New-Item -ItemType Directory -Force $w | Out-Null
 try {
-    Say "R10 $Variant with $bin at $(Get-Content 'D:/temp/tianwen-scratch/r10/bin/HEAD.txt')"
+    Say "R10 $Variant with $bin at $(Get-Content (Join-Path (Split-Path $bin) 'HEAD.txt'))"
     # 1. the 138
     if (-not (Test-Path "$w/synth/export.done")) {
         Step 'export 138'

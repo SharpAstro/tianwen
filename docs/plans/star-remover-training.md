@@ -14829,10 +14829,15 @@ area with a sky-noise black point, removes them while R9c's every guard holds.
 lr 5e-5, 30,000 steps, `--ground-weight 3 --ground-sigma 5`), only the caches and the starting weights changed. The data:
 R9c's two caches rebuilt by R9c's export and prepare lines through one frozen binary (this branch), with:
 
-*On the record:* that binary is the merge "Merge the denoiser branch (#2652) into R10", which predates the nucleus-disc
-fix (`RealPairMask.AddNucleusDiscs`). The launched teacher caches (`--keep-nuclei` on the real-pairs export, in `chain.ps1`)
-therefore count each nucleus disc wholesale, foreign saturated and kept zones included, not by the rule stated above.
-Whether the arm's teacher cache is re-exported with the fixed mask is the owner's call.
+*On the record, two binaries:* the launched binary is the merge "Merge the denoiser branch (#2652) into R10", which
+predates the nucleus-disc fix (`RealPairMask.AddNucleusDiscs`) and counted each nucleus disc wholesale, foreign saturated
+and kept zones included. The owner chose, the same evening, to run every data step not yet run with the fix ("Switch to
+the fix", amended on #2674): the arm's 138 synthetic sessions were exported by the first binary; R8's nine, the teacher's
+export, both prepares and the whole control by the denoiser branch with the fix (`retrain/r10/chain.ps1` names both).
+Measured first, each export through both binaries (`review_compare.py`, scratch `C:/temp/e2/r10`): the composed proof
+export (all five switches at full share, three of R8's sessions) is the same byte for byte, 1,210 files and 484 rows; on the
+four nucleus sessions' 26 teacher cells every tile is the same, and 13 masks differ, 4,358 counted pixels removed and none
+added, of 352,990. So the two binaries differ in R10's data only there.
 
 - **arm:** `--giant-stars 0.1` (one giant saturated star, 6 to 24 px top, in a tenth of the draws), `--burnt-cores 0.35`
   (a burnt-out core kept in the truth in that share of the cells with nebula), `--keep-nuclei` with the store's and R8's

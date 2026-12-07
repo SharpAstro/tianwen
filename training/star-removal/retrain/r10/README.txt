@@ -18,7 +18,11 @@ The three scripts here are the ones that run, copied from C:/temp/e2/r10/ as lau
      r10_s0 from R9c's seed 0 and r10_s1 from R9c's seed 1 on the arm's caches; r10ctl_s0 from R9c's seed 0 on the
      control's. R10's line has --gate-every 0, so the trainer's gate and plateau name clash (#2677) cannot reach it.
 
-The binary: the star-remover-r10-compose branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r10/bin with
-its commit in HEAD.txt (the merge "Merge the denoiser branch (#2652) into R10").
+The binaries: the star-remover-r10-compose branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r10/bin with
+its commit in HEAD.txt (the merge "Merge the denoiser branch (#2652) into R10"), exported the arm's 138 synthetic
+sessions. Every later step (R8's nine, the teacher, both prepares, the whole control) runs bin-fix, the denoiser branch
+with the nucleus-disc fix, at the owner's choice of the same evening (#2674's amendment): the arm's chain was stopped at a
+step boundary and resumed by resume-with-fix.ps1. review-compare.ps1 and review_compare.py measured what the switch
+changes: the synthetic data not at all, the teacher's nucleus-cell masks in 13 of 26 cells.
 
 Paths are this machine's scratch, as in ../r7/ and ../r9c/.
