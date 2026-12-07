@@ -41,6 +41,7 @@ $content = $content -replace 'Path="src/\.\./', 'Path="'
 $siblings = @"
   <Folder Name="/Siblings/">
     <Project Path="../DIR.Lib/src/DIR.Lib/DIR.Lib.csproj" />
+    <Project Path="../DIR.Lib/src/DIR.Lib.Testing/DIR.Lib.Testing.csproj" />
     <!-- Fonts.Lib is transitive via DIR.Lib's own UseLocalFontsLib switch, but VS
          needs it explicitly in the solution to resolve DIR.Lib's MathLayout code
          (SharpAstro.Fonts.Tables.OpenTypeMath) against source instead of the older
