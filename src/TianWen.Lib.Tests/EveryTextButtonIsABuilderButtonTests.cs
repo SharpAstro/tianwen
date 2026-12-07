@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DIR.Lib.Testing;
 using Shouldly;
@@ -13,7 +12,7 @@ namespace TianWen.Lib.Tests;
 /// clickable with a <c>HitResult.ButtonHit</c>. A hand-made one has its own height, font and padding, so two
 /// buttons side by side differ and a row that holds one is cropped; the engine's button is one look.
 /// <para>
-/// The scan is DIR.Lib.Testing's <c>HandMadeTextButtonScan</c>. It reads the C# of TianWen.UI.Abstractions, .Shared, .Gui, .FitsViewer and .Workbench. For each
+/// The scan is DIR.Lib.Testing's <c>HandMadeTextButtonScan</c>; a missing project folder (a renamed UI project) throws DirectoryNotFoundException, so it reads as a broken scan, not a clean one. It reads the C# of TianWen.UI.Abstractions, .Shared, .Gui, .FitsViewer and .Workbench. For each
 /// <c>.Clickable(</c>, <c>.Pressable(</c> and <c>.Follows(</c> of a <c>new HitResult.ButtonHit(...)</c> it walks the fluent chain back to its root call and reports
 /// the site when the root is <c>Builder.Text</c> (a local assigned from one too), inside a local helper (<c>Btn</c>, <c>ActionBtn</c>,
 /// <c>Button</c>, <c>ChoiceRow</c>) too. A site is keyed by file name and the ButtonHit argument as written,
