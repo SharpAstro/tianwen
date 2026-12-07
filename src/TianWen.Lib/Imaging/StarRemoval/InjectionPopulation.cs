@@ -182,6 +182,35 @@ public sealed class InjectionPopulation
     /// <summary>Per channel <see cref="FallbackClipFraction"/> of the master's brightest pixel, on its unit scale.</summary>
     public ImmutableArray<double> FallbackClips => _fallbackClips;
 
+    /// <summary>
+    /// What a giant star (#2292, <see cref="GiantStarDraw"/>) is drawn at: the colour of one star of the saturated pool, one
+    /// number of <paramref name="rng"/> (of the unsaturated pool where the master has no saturated star), and per channel the
+    /// highest of the saturated pool's clip levels there, or <see cref="FallbackClips"/> where no pool star clipped that
+    /// channel. The highest, not the median: a measured star's level is its own brightest pixel, which the stack leaves far
+    /// under the sensor's for most of them (2026-12-07, two training sessions: medians 0.03 to 0.30 of the unit scale, the
+    /// highest 0.89 to 1.0), and a star as bright as a giant is clipped at the sensor's. Every channel takes a level: a giant
+    /// clips wherever its light passes it.
+    /// </summary>
+    public (ImmutableArray<double> Colour, ImmutableArray<double> Clips) GiantSource(Random rng)
+    {
+        var pool = _saturated.Length > 0 ? _saturated : _amplitudes;
+        var colour = pool[rng.Next(pool.Length)].Amplitudes;
+        var clips = ImmutableArray.CreateBuilder<double>(_channels);
+        for (var c = 0; c < _channels; c++)
+        {
+            var highest = 0.0;
+            foreach (var s in _saturated)
+            {
+                if (s.Clips.Length == _channels && double.IsFinite(s.Clips[c]) && s.Clips[c] > highest)
+                {
+                    highest = s.Clips[c];
+                }
+            }
+            clips.Add(highest > 0.0 ? highest : _fallbackClips[c]);
+        }
+        return (colour, clips.MoveToImmutable());
+    }
+
     /// <summary>Stars the elongation is measured on.</summary>
     public int MomentPool => _moments.Length;
 

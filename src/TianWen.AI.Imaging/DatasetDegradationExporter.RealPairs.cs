@@ -81,7 +81,9 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.HaloOverPlate), options.HaloOverPlate),
             (nameof(Options.StarBeta), options.StarBeta is not null),
             (nameof(Options.StarBetaDraw), options.StarBetaDraw is not null),
+            (nameof(Options.GiantStars), options.GiantStars is not null),
             (nameof(Options.KeptCores), options.KeptCores),
+            (nameof(Options.BurntCores), options.BurntCores is not null),
             (nameof(Options.FaintStarFloor), options.FaintStarFloor is not null),
             (nameof(Options.ChannelNoiseCorrelation), options.ChannelNoiseCorrelation),
             (nameof(Options.ChannelNoiseStructure), options.ChannelNoiseStructure),
@@ -135,6 +137,7 @@ public static partial class DatasetDegradationExporter
         HashSet<(int X, int Y)>? extraCells,
         string outTileManifest,
         string outDegManifest,
+        ImmutableArray<GalaxyNuclei.Nucleus> keptNuclei,
         ILogger? logger,
         CancellationToken cancellationToken)
     {
@@ -145,6 +148,7 @@ public static partial class DatasetDegradationExporter
         }
         Image? plate = null;
         Image? unitPlate = null;
+        Image? keptPlate = null;
         Image? unitMaster = null;
         Image? plateStretched = null;
         Image? masterStretched = null;
@@ -175,7 +179,8 @@ public static partial class DatasetDegradationExporter
                     $"{sessionId}: the subtracted footprint is {subtracted.GetLength(1)} by {subtracted.GetLength(0)}, its master {master.Width} by {master.Height}");
             }
             var channels = master.ChannelCount;
-            var counted = RealPairMask.Counted(subtracted, catalogue, fwhm, EitherAbsent(master.AbsentPixels(), plate.AbsentPixels()));
+            var absentPixels = EitherAbsent(master.AbsentPixels(), plate.AbsentPixels());
+            var counted = RealPairMask.Counted(subtracted, catalogue, fwhm, absentPixels);
 
             // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
             (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
@@ -192,7 +197,17 @@ public static partial class DatasetDegradationExporter
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
                 options.StretchWellCovered, wellCoverage, wellArea);
-            plateStretched = unitPlate.MtfStretchWith(origMin, balances);
+            // #1658: a listed galaxy nucleus, the light this plate took there against the master, put back into the truth, and its
+            // disc added to the loss mask (RealPairMask.AddNucleusDiscs: wholesale, less the zones of other kept or saturated sources
+            // and the absent pixels), since the plate is a truth there now. The stretch above is the plate's as it came.
+            var nucleusProfiles = NucleusProfiles(sessionId, keptNuclei, master, divisor, unitPlate, truthPlanes: null, logger);
+            if (!nucleusProfiles.IsDefaultOrEmpty)
+            {
+                keptPlate = GalaxyNuclei.WithNucleiPutBack(unitPlate, nucleusProfiles, unitMaster);
+                RealPairMask.AddNucleusDiscs(counted, nucleusProfiles, catalogue, fwhm, absentPixels);
+            }
+            var truthPlate = keptPlate ?? unitPlate;
+            plateStretched = truthPlate.MtfStretchWith(origMin, balances);
             masterStretched = unitMaster.MtfStretchWith(origMin, balances);
 
             var tileRows = ImmutableArray.CreateBuilder<DatasetTileExporter.TileManifestRow>();
@@ -244,7 +259,7 @@ public static partial class DatasetDegradationExporter
                 var sigmaFile = SigmaPathFor(file);
 
                 var cleanMad = DatasetTileExporter.WriteTile(plateStretched, origin, size, Path.Combine(tilesDir, cleanFile), sessionId);
-                WriteMasterSigmaTile(unitPlate, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, SigmaPathFor(cleanFile)));
+                WriteMasterSigmaTile(truthPlate, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, SigmaPathFor(cleanFile)));
                 DatasetTileExporter.WriteTile(masterStretched, origin, size, Path.Combine(tilesDir, file), sessionId);
                 WriteMasterSigmaTile(unitMaster, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, sigmaFile));
                 WritePlaneFile(keep, Path.Combine(tilesDir, StarRemovalMasks.KeepPathFor(file)));
@@ -322,6 +337,7 @@ public static partial class DatasetDegradationExporter
             // Always stretches of their own (MtfStretchWith), never the frames they were made from.
             masterStretched?.Release();
             plateStretched?.Release();
+            keptPlate?.Release();
             if (!ReferenceEquals(unitMaster, master))
             {
                 unitMaster?.Release();

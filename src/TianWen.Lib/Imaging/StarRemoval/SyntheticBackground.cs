@@ -193,6 +193,10 @@ public sealed class SyntheticBackground
     /// <summary>The channels.</summary>
     public int Channels => _coarse.Length;
 
+    /// <summary>The plate's kept part in <paramref name="channel"/>, the whole frame row-major: what every cell holds under its
+    /// texture, so a nucleus's light the cell lacks is the master less this (<see cref="GalaxyNuclei"/>, #1658).</summary>
+    public ReadOnlyMemory<float> CoarsePlane(int channel) => _coarse[channel];
+
     /// <summary>The first starlet scale index kept for a PSF of <paramref name="fwhm"/> pixels: the smallest whose
     /// 2^j px reaches <see cref="KeepFromFwhm"/> widths.</summary>
     public static int FirstKeptScale(double fwhm) => Math.Clamp((int)Math.Ceiling(Math.Log2(KeepFromFwhm * Math.Max(0.5, fwhm))), 1, ScaleCount);
