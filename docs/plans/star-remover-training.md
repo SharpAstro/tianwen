@@ -14667,10 +14667,11 @@ the small arc a corner leaves. The sheet shows no edge.
 Electra 17,325, Merope 14,758; its log protects no core, so #2308 does not arise with R9c, and no step after the model
 changes these stars.
 
-**A draft arm, R9g, not registered** (the controller's to register and sequence): R9c's fine-tune from R9c's seed 0, on R8's
-cache rebuilt with `--giant-stars 0.1`, beside a control fine-tuned the same on R8's cache. Its predictions, guards and
-commands are in the scratch notes `C:/temp/e2/fix-brightstars/README.md`; the scripts are `census.py`, `star_tops.py`,
-`top_vs_left.py`, `bracket.py`, `proof_look.py` and `arm/` there.
+**A draft arm, R9g, never run alone:** R9c's fine-tune from R9c's seed 0, on R8's cache rebuilt with `--giant-stars
+0.1`, beside a control fine-tuned the same on R8's cache. Its predictions, guards and commands are in the scratch notes
+`C:/temp/e2/fix-brightstars/README.md`; the scripts are `census.py`, `star_tops.py`, `top_vs_left.py`, `bracket.py`,
+`proof_look.py` and `arm/` there. The option trains in R10 below, with the burnt cores: each alone teaches the other's
+opposite (a giant's flat top is taken, a burnt core's is kept).
 
 #### A burnt-out emission core kept in the training truth (#2642, 2026-12-07)
 
@@ -14730,7 +14731,8 @@ was run for it.
   rows), and with it every row equals the plain export's but for `Burnt`. Over R8's whole training set
   (`dose_estimate.py`) 21.6 % of the cells hold nebula a core can be raised from.
 
-**The arm, a draft for the controller (not registered, not launched).** One change on R9c's line.
+**The arm, a draft never run alone** (it trains in R10 below, composed with the other options; its predictions and
+kill line are R10's third). One change on R9c's line.
 
 - **Data.** R8's chain (`retrain/r8/chain.ps1`) with the build of this change (its Release `TianWen.Cli` copied to
   `D:/temp/tianwen-scratch/bh-bin-bc1`) and `--burnt-cores 0.35` on both exports: synth32 re-exported by
@@ -14768,6 +14770,125 @@ was run for it.
   the denoiser's overshoot) and the controller's well-covered-pixels option (stretch statistics and cell placement from
   the well-covered area, a contract flag), each its own switch on the same export line, so one export can carry them
   all; the read above is then of the composition, and each part needs its own control to be named.
+
+#### Galaxy nuclei kept in the training truth (#1658, 2026-12-07)
+
+**The finding.** R7 and R9c take a galaxy's nucleus as a star, and no training truth ever kept one. On NGC 1365 (held
+out, `m31_nucleus.py` at (2031, 1406), as trained) they take 37.0 / 18.3 / 16.6 % of the central 6 px (R / G / B) and 13
+/ 6 / 5 % from 6 to 12 px, every seed of both within 0.2 points, where StarXTerminator takes none; of R9c seed 0's 0.433
+of the 400 px box (the judge 0.297), 0.102 is taken within 24 px of the nucleus against the judge's 0.005. On M31 R9c
+takes 11.3 / 13.3 / 10.4 % of the central 6 px, over the plan's 5 % nucleus guard. Read the same day by one of the four
+investigators; scratch `C:/temp/e2/fix-nuclei`, its `README.md` the long form.
+
+- **Every truth takes it.** The classical plate builder keeps 0 to 7 % of the peak on 50 of the 57 catalogued nuclei of
+  100 sigma or more in the training masters (`plate_at_nuclei.py`). The synthetic background keeps the plate only from 4
+  PSF widths up and redraws the finer scales with the plate's sources masked, so a synthetic cell holds a median 4 % of
+  the real nucleus, in input and target alike. The teacher's `--off med` takes the largest compact extra of any member
+  off bright nebula, so one member taking a nucleus is enough: 22 of 22 nuclei in the teacher's plates keep 0 to 11 %.
+  The only lesson the data holds is "a bright compact blob is a star".
+- **The cue is there.** A nucleus's half-light radius is about twice a star's (NGC 1365 2.0 px against its bright stars'
+  1.0, M31 4.0 against 2.0), and the ring at the FWHM rounded up holds 0.18 to 0.85 of a nucleus's peak against a
+  median 0.01 to 0.09 for stars. R9c's ground weight is not the cause (R7 takes the same 37.0 %). The dose is small: 8 of
+  R8's 133 training sessions and 4 of the teacher's 105 hold a listed nucleus, about 20 synthetic and 10 teacher cells
+  of about 9,500 in a sample.
+- **The option** (off by default). `GalaxyNuclei`: the catalogued galaxies on a solved master, kept where a peak of 100
+  pixel sigma or more lies within 4 px and the FWHM ring still holds 0.12 of it (a star does not); the light a truth
+  lacks there is put back as per-ring medians of master less truth (a star off-centre stays taken, the noise is left
+  out), never negative, tapered to zero at a radius read off the profile (8 to 48 px). Nuclei within each other's reach
+  are measured brightest first, and the sum is held to what the master holds over the truth (NGC 7174 and 7176, a pair
+  in one envelope, came back at 1.15 times the master before that cap). `tianwen dataset galaxy-nuclei --bake --plates
+  --out <nuclei.tsv> --cells-out <cells.tsv>` lists them and the bake cells holding one at least 24 px inside;
+  `dataset degrade --keep-nuclei <nuclei.tsv>` puts each into the synthetic cell's noise-free level before noise and
+  stars, and into the teacher's plate for real pairs (its disc counts in the loss mask). A session the list does not
+  name exports byte for byte as before. The lists are `training/star-removal/retrain/nuclei/`: the store's bake 35
+  nuclei in 10 sessions, R8's 35 in 3.
+- **The proof export** (the nucleus cells only, by R8's synthetic line and R5's teacher line): synthetic, plain, the
+  nucleus is in neither side (height 0.009 / 0.009, stretched, input / target); kept, 0.342 / 0.343, the drawn stars in
+  the input only. Teacher, plain, the truth takes it (0.193 in, 0.003 out); kept, 0.193 / 0.193. **Seen at 1:1, the
+  teacher's truth at 135 mm takes small galaxies whole**, arms and HII regions too (M83, NGC 5253, the 10P pair); the
+  option puts back the round part only (the nucleus and the disc's azimuthal median), so a galaxy's knots stay taken. A
+  truth that keeps a small galaxy's structure needs a galaxy mask in the teacher's combine; not done here.
+- **What it cannot settle:** the dose, about 1.8 % of the synthetic cells and 0.9 % of the teacher's holding a kept
+  nucleus. Its draft arm, R9n, never ran alone: it trains in R10 below.
+
+#### R10: the known faults taught in the training truth (#2674, 2026-12-07)
+
+Registered and launched as [#2674](https://github.com/SharpAstro/tianwen/issues/2674) at the owner's word ("Launch
+both", after the four investigators' reports; earlier the same day: "really need to make sure we fix the issues we
+know", "the teacher [should] teach the model to avoid these things in the first place", and "should we only feed
+autocropped plates? ... also for training"). The faults: #2292 (the brightest stars' cores left), #1658 (galaxy nuclei
+taken), #2642 (a burnt-out emission core taken and turned green), #2309 (the one-pixel black point).
+
+**What it asks.** Whether teaching the three faults in the training truth, and taking the stretch from the well-covered
+area with a sky-noise black point, removes them while R9c's every guard holds.
+
+**The recipe.** R9c's training line word for word (`retrain/r9c/run.ps1`, the frozen trainer `frozen/r9a-run`, cosine,
+lr 5e-5, 30,000 steps, `--ground-weight 3 --ground-sigma 5`), only the caches and the starting weights changed. The data:
+R9c's two caches rebuilt by R9c's export and prepare lines through one frozen binary (this branch), with:
+
+- **arm:** `--giant-stars 0.1` (one giant saturated star, 6 to 24 px top, in a tenth of the draws), `--burnt-cores 0.35`
+  (a burnt-out core kept in the truth in that share of the cells with nebula), `--keep-nuclei` with the store's and R8's
+  nucleus lists and their cells (catalogued nuclei kept in the truth of synthetic and teacher cells alike; a cell holding
+  one draws no burnt core), `--stretch-well-covered` and `--black-point-sigma 40` (every stretch statistic from the area
+  covered by 95 % of the frames, the black point 40 sky sigma under the median, #2309's depth);
+- **control:** the same build and the same cells (the nucleus cells included), only `--stretch-well-covered
+  --black-point-sigma 40`.
+
+The giants and burnt cores are synthetic-only; the teacher's real pairs take the nuclei and the stretch. The frozen
+prepares predate the well-covered key, so the chain writes `"stretch_well_covered": true` into each cache's meta (they
+carry the black point themselves, checked on the proof export). Runs: `r10_s0` from R9c's seed 0 and `r10_s1` from R9c's
+seed 1 (`--seed 1`, as R9c's seed 1 from R7's) on the arm's caches; `r10ctl_s0` from R9c's seed 0 on the control's.
+Through the shared GPU lock, interleaved with the denoiser's E18 (#2673). The scripts: `retrain/r10/`.
+
+**Proof before registration** (2026-12-07, CPU): the five switches on three of R8's sessions export without a failure;
+at 1:1 the M83 cell's target keeps NGC 5236's nucleus and arms and loses the stars and a giant, burnt cores stay in their
+targets, and the stretch moves (sky 0.30 to 0.33 stretched). The composition's two rules (a burnt core placed before a
+nucleus; none in a cell holding one) are pinned by `DatasetDegradationExporterTests`
+(`ACellHoldingAListedNucleusDrawsNoBurntCoreAndEveryOtherCellIsAsBefore`, `HoldsNucleusCountsACellAndItsMarginOnly`).
+
+**Predictions** (as trained at one view, on the mean of R10's two seeds against R9c's mean unless said):
+
+1. **The brightest stars** (#2292): the eight Pleiads whose stretched top is 19 px or more keep at most 10 % of their
+   master's 0-8 px ring on every one (R9c s0: 18 to 96 %), and at most 20 % at 8-22 px (R9c s0: 57 to 97 %); over the
+   26 listed stars the geometric mean of R10 over R9c is at most 0.3 at 0-8 px and at most 0.8 at 22-40 px. The control
+   keeps 50 % or more on at least five of the eight.
+2. **Galaxy nuclei** (#1658): NGC 1365's central 6 px taken at most 18 / 9 / 8 % (R9c 37.0-37.2 / 18.3-18.4 /
+   16.6-16.7); NGC 1365's 400 px box at most 0.39 taken (R9c 0.433 / 0.416, the judge 0.297), at most 0.05 of it within
+   24 px of the nucleus; M31's nucleus taken at most 5 % in every channel (R9c s0: 11.3 / 13.3 / 10.4).
+3. **The burnt-out core** (#2642): C/2025 R3's frame, the Orion core's 400 px box at most 0.25 taken as trained (R9c
+   0.478 / 0.387) and at most 0.22 through the chain (R9c 0.319 / 0.277); the core's G/R at most 0.60 on each seed (the
+   input's 0.48); red at 8-13 px at least 0.90 of the input's in the net's units. The control is expected to remove most
+   of the green (the black point) but not the take.
+
+**Kill lines**, per fault, each judged alone: (1) four or more of the eight Pleiads left over 25 %, or the control meets
+prediction 1; (2) NGC 1365's box above 0.41 or M31's nucleus above 10 %; (3) the comet box above 0.35 as trained. A
+fault whose kill line fires keeps its option out of any later recipe; the others are read on their own.
+
+**Guards** (on the mean of R10's seeds; any failing guard stops R10 from shipping):
+
+- The scorecard's planted stars on bright nebula, as trained: each set no more than 2 points over R9c's mean (Lagoon
+  49.05, psf stamps 50.3, donor stamps 37.1).
+- R7's guards as R9c's read took them, through the chain unless said: Tarantula crowded flat at least 94.0; Gaia BP 17-19
+  removed, level aside, at least 94.3; Sagittarius crowded flat at least 96.3; Andromeda dark flat at least 95 and dug at
+  most 3 %; Tarantula dark flat at least 91; the glow's green median within 450 / 500 of zero; purity at most 3.1; the
+  field-light guard at most 98 and 106 %; light added on each master's nebula as trained at most 1.0 %; the brightest
+  tenth of the Tarantula's peaks standing as trained at least 11 of 77; faint stars left on the Lagoon's core and 30
+  Doradus as trained at most 37 and 27 %; the Lagoon's broad light taken as trained at most 2.67; the 205 plants on dark
+  sky at most 12.0 %.
+- The question, the held-out L-Quad Lagoon 2026-07-06 (270 plants), colour and the channels' mean, at 1 and 2 views: no
+  row more than 2.4 points over R9c s0's.
+- Clipped stars still go: the 14 listed stars under 15 px stay within their R9c rings plus 10 sigma.
+
+**Attribution.** The arm against the control is the data fixes; the control against R9c is the stretch. Every number is
+reported for all three.
+
+**What it cannot settle.** Real burnt cores lumpier than the drawn ones; the dose of nuclei (about 30 cells in the
+synthetic cache); the wing past 128 px; diffraction spikes (none drawn).
+
+**Cost.** Two exports and four prepares on the CPU (about 6 to 8 hours a variant, the arm first), caches of about 31 GB
+on C: and 27 GB on D: a variant; three 30,000-step runs on the 1070 (about 3 hours each). Kept on this machine rather
+than Azure: each variant's caches are about 56 GB to upload, about 15 hours at the owner's upload cap of the day, against
+3 hours a run here, and the exports are the longer part either way.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
