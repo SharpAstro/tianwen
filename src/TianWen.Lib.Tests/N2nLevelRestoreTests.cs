@@ -11,12 +11,19 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// #2652 (E18a): the runner's per-chunk level restore, as shipped (<see cref="N2nLevelRestore.Stretched"/>), as one linear
-/// pedestal (<see cref="N2nLevelRestore.Pedestal"/>) and off (<see cref="N2nLevelRestore.None"/>), and the scorer's copy of
-/// it (<c>n2n_smoke.restore_level</c>) held to it on a real tile.
+/// #2652 (E18a): the runner's per-chunk level restore, as one linear pedestal (<see cref="N2nLevelRestore.Pedestal"/>, the
+/// default since the owner adopted it, 2026-12-07), as shipped before it (<see cref="N2nLevelRestore.Stretched"/>, kept for
+/// a probe) and off (<see cref="N2nLevelRestore.None"/>), and the scorer's copy of it (<c>n2n_smoke.restore_level</c>) held
+/// to it on a real tile.
 /// </summary>
 public class N2nLevelRestoreTests(ITestOutputHelper output)
 {
+    /// <summary>The owner's choice after E18a ("Adopt it", 2026-12-07): the runner restores the level as one linear
+    /// pedestal unless a probe asks otherwise. The denoiser's name says so (<c>N2nDenoiserTests.TheNameFitsTheHeaderCardWhole</c>).</summary>
+    [Fact]
+    public void TheRunnersDefaultIsTheLinearPedestal()
+        => N2nLinearRunner.DefaultLevelRestore.ShouldBe(N2nLevelRestore.Pedestal);
+
     // A chunk's stretched source: sky about the median, one core near the top.
     private static float[] Source() => [0.20f, 0.24f, 0.25f, 0.26f, 0.30f, 0.997f];
 

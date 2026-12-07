@@ -114,7 +114,8 @@ internal static class N2nLinearRunner
     /// <para><b>The top of the stretch is two things</b> (#2652, docs/plans/denoiser-training.md, "Bright pixels on a
     /// starless plate are thrown to the ceiling"): the net's own move at a compact core, told its surroundings' noise by
     /// the low-passed plane, and the level restore (<see cref="N2nLevelRestore"/>), which as a stretched constant made
-    /// four fifths of the moves over 32 on twelve starless plates.</para>
+    /// four fifths of the moves over 32 on twelve starless plates; as one linear pedestal, the default since 2026-12-07,
+    /// it makes almost none (7,309 to 1,576, against 1,565 with no restore), so what the bound still holds is the net's.</para>
     /// </remarks>
     internal const double MaxMoveInSigmas = 32.0;
 
@@ -125,6 +126,12 @@ internal static class N2nLinearRunner
     /// the coverage the best-covered quarter of the pixels reaches.
     /// </summary>
     internal const double CoverageReferenceQuantile = 1.0 - StretchedNoise.EstimateQuantile;
+
+    /// <summary>
+    /// How <see cref="Run"/> puts each chunk's level back when a caller does not say: one linear pedestal, adopted at the
+    /// owner's word ("Adopt it", 2026-12-07) after E18a; the remarks on <see cref="RestoreLevel"/> say why.
+    /// </summary>
+    internal const N2nLevelRestore DefaultLevelRestore = N2nLevelRestore.Pedestal;
 
     /// <summary>
     /// How much noisier each pixel is than the frame's calibration says, from the master's coverage plane (#2652):
@@ -321,7 +328,8 @@ internal static class N2nLinearRunner
     /// <param name="coverage">The master's coverage plane on the input's own grid, or null: where it is given, the bound
     /// (<see cref="MaxMoveInSigmas"/>) takes each pixel's noise as the frame's scaled by its coverage
     /// (<see cref="CoverageNoiseScales"/>, #2652). It changes nothing the net sees.</param>
-    /// <param name="levelRestore">How each chunk's level is put back (<see cref="N2nLevelRestore"/>).</param>
+    /// <param name="levelRestore">How each chunk's level is put back (<see cref="N2nLevelRestore"/>): one linear pedestal
+    /// unless a probe asks for another (<see cref="RestoreLevel"/>'s remarks say why).</param>
     /// <param name="wellCoveredStretch">The stretch's statistics from the well-covered area alone
     /// (<see cref="WellCoveredStretch"/>), as a model whose contract says so was trained (<see cref="ModelContract.StretchWellCovered"/>);
     /// the area is <paramref name="coverage"/>'s crop where it is given and the autocrop estimate otherwise.</param>
@@ -338,7 +346,7 @@ internal static class N2nLinearRunner
         CancellationToken ct = default,
         double maxMoveInSigmas = MaxMoveInSigmas,
         Image? coverage = null,
-        N2nLevelRestore levelRestore = N2nLevelRestore.Stretched,
+        N2nLevelRestore levelRestore = DefaultLevelRestore,
         bool wellCoveredStretch = false)
     {
         if ((strengthInputName is null) == (planeInputName is null))
@@ -683,9 +691,15 @@ internal static class N2nLinearRunner
     /// inverse stretch multiplies whatever is added there 30 to 160 times, so the constant alone moved V1045 Ori's cores
     /// by hundreds of their own sigma: on twelve starless plates it made 5,700 of the 7,300 moves over 32 times a pixel's
     /// noise. <see cref="N2nLevelRestore.Pedestal"/> puts the same offset back as one linear constant, which changes the
-    /// sky by 0.002 to 0.006 of a pixel's noise and leaves a core where the net put it. <see cref="N2nLevelRestore.Stretched"/>
-    /// stays the default until the owner chooses: other pixels for the same settings need the enhance's stored steps
-    /// keyed anew.</para>
+    /// sky by 0.002 to 0.006 of a pixel's noise and leaves a core where the net put it.</para>
+    ///
+    /// <para><b>So the pedestal is the default</b>, adopted at the owner's word ("Adopt it", 2026-12-07) after E18a
+    /// (docs/plans/denoiser-training.md, "E18a's result"): on the twelve starless plates it leaves 1,576 moves over 32 own
+    /// sigma against the stretched constant's 7,309 (the rest are the net's own, as with no restore at all), and on E17's
+    /// eval it lowers the bright levels' error left by up to 0.01 for at most 0.004 of bright detail kept. The eval cannot
+    /// see the stretched constant at all, which is why it was never caught there. Other pixels for the same settings, so
+    /// <see cref="N2nDenoiser.Name"/> says the restore and every stored enhance step keys anew.
+    /// <see cref="N2nLevelRestore.Stretched"/> stays selectable for a probe that compares the two.</para>
     /// </remarks>
     /// <returns>The offset that was added at the chunk's median level, 0 when nothing was (a non-finite median leaves the
     /// chunk alone, and <see cref="N2nLevelRestore.None"/> adds nothing).</returns>
@@ -729,16 +743,17 @@ internal static class N2nLinearRunner
 /// </summary>
 internal enum N2nLevelRestore
 {
-    /// <summary>The chunk's median offset added to every pixel in the stretched domain, what every run did until #2652. At
-    /// the top of the stretch the inverse multiplies it 30 to 160 times, so a core moves by hundreds of its own sigma
-    /// that the net never made.</summary>
+    /// <summary>The chunk's median offset added to every pixel in the stretched domain, what every run did until #2652
+    /// (adopted out 2026-12-07; kept for a probe). At the top of the stretch the inverse multiplies it 30 to 160 times, so
+    /// a core moves by hundreds of its own sigma that the net never made.</summary>
     Stretched = 0,
 
     /// <summary>The same level as one linear pedestal: the chunk's two medians' difference in linear units, added to each
     /// output pixel in linear and stretched back, so the median lands where the constant puts it. The sky's correction is
-    /// the stretched constant's to first order; a core at the top of the stretch keeps the net's own answer. (First
-    /// measured, 2026-12-07, in a first-order form that read the stretch's slope off the noisy source pixel, which lets the
-    /// input's noise modulate the restore; in linear this one is a constant.)</summary>
+    /// the stretched constant's to first order; a core at the top of the stretch keeps the net's own answer. The default
+    /// since the owner adopted it, 2026-12-07, after E18a. (First measured in a first-order form that read the stretch's
+    /// slope off the noisy source pixel, which lets the input's noise modulate the restore; in linear this one is a
+    /// constant.)</summary>
     Pedestal = 1,
 
     /// <summary>No restore: the net's own output, for a probe that separates the net's move from the restore's.</summary>

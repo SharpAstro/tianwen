@@ -792,7 +792,8 @@ channel-pixels moved over 32 times their own noise, 7,096 of them at 0.97 stretc
   restore at all 1,565; on V1045 Ori's large clipped region it falls from 1,522-2,282 to 141-253 per plate. The sky moves
   by 0.002 to 0.006 of a pixel's own noise against the shipped restore (no restore at all: 0.07 to 0.11). No training can
   remove this share: it is added after the net. (These pedestal counts are a first-order form that read the slope off the
-  noisy source pixel; `Pedestal` is now the exact one, the medians' difference added in linear, and E18a measures it.)
+  noisy source pixel; `Pedestal` is now the exact one, the medians' difference added in linear, and E18a measures it.
+  Adopted as the default at the owner's word, 2026-12-07: E18a, "Adopted".)
 - **The rest is the net's, and it is told the wrong noise there.** The plane states the noise at a LOW-PASSED level (2 px,
   then the plane at 4 px), so at a compact core it states the surroundings' stretched noise: at eta Car's core 219 to 374
   times the core's own, at the Lagoon's 128 to 224 times. The net moves the core by 1 to 7.5 of the sigmas it is told, which
@@ -3535,8 +3536,14 @@ Read by `e18a_read.py` (`C:\temp\e2\e18a-read.txt`), twelve fields, both conditi
   1,576 pedestal).
 
 So the pedestal removes the runner's share of the top-of-stretch moves, lowers the bright levels' error left by up to
-0.01, and costs at most 0.004 of bright detail kept and 0.1 of star spend on the eval. Adoption is the owner's call; the
-default is unchanged.
+0.01, and costs at most 0.004 of bright detail kept and 0.1 of star spend on the eval. Adoption is the owner's call.
+
+**Adopted** (2026-12-07). Asked after this read whether the shipped denoiser should switch to the linear level restore,
+the owner answered "Adopt it". `N2nLevelRestore.Pedestal`, the exact form measured here, is now the default of
+`N2nLinearRunner.Run` and so of `N2nDenoiser`; `Stretched` stays selectable for a probe (`N2nBrightPixelProbe`, the
+scorer's `@stretched`). The denoiser's name says the restore (`... x4, bound 32x, linear level`, 64 characters, inside the
+`ENHDENOI` card's 68), and the name is in every enhance step's key (`ServedBy`), so every stored enhance step that ran
+the denoiser keys anew and none is reused across the change.
 
 ### The well-covered stretch: one option, in the contract (2026-12-07)
 

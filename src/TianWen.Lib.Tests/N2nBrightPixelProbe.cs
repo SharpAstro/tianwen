@@ -40,10 +40,11 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
     /// <summary>
     /// #2652: how much of the large moves at the top of the stretch is the net's and how much the runner's per-chunk level
     /// restore, which adds one stretched-domain constant to every pixel of a chunk. The runner on the plate three times at
-    /// the shipped views with no bound: the level restored as shipped (<see cref="N2nLevelRestore.Stretched"/>), as one
-    /// linear pedestal (<see cref="N2nLevelRestore.Pedestal"/>), and not at all (<see cref="N2nLevelRestore.None"/>, the
-    /// net's own move). Each counts the moves over k times the pixel's own noise by stretched input level, as
-    /// <see cref="ReportPixelsTheDenoiserRaises"/> does, and the sky's level against the shipped run's.
+    /// the shipped views with no bound: the level restored as shipped until 2026-12-07 (<see cref="N2nLevelRestore.Stretched"/>,
+    /// the "shipped" rows below), as one linear pedestal (<see cref="N2nLevelRestore.Pedestal"/>, the default since), and
+    /// not at all (<see cref="N2nLevelRestore.None"/>, the net's own move). Each counts the moves over k times the pixel's
+    /// own noise by stretched input level, as <see cref="ReportPixelsTheDenoiserRaises"/> does, and the sky's level against
+    /// the stretched restore's.
     /// </summary>
     [Fact]
     public async Task CompareTheLevelRestoresAtTheTop()

@@ -281,19 +281,22 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     /// <summary>
     /// The name says what served the denoise step, and the enhance writes it into the <c>ENHDENOI</c> header card, which
     /// cuts at <see cref="TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText"/> characters: the whole name has to
-    /// fit, views and bound included, at the default and at the widest settings. Asks nothing of the model files.
+    /// fit, views, bound and level restore included, at the default and at the widest settings. Asks nothing of the model
+    /// files.
     /// </summary>
     [Theory]
     [InlineData(N2nDenoiser.DefaultViews, N2nLinearRunner.MaxMoveInSigmas)]
     [InlineData(8, 0.25)]
     [InlineData(1, 128.0)]
+    [InlineData(8, 99.75)]
     public void TheNameFitsTheHeaderCardWhole(int views, double maxMoveInSigmas)
     {
         using var denoiser = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: maxMoveInSigmas, views: views);
         output.WriteLine($"{denoiser.Name} ({denoiser.Name.Length} characters)");
         denoiser.Name.Length.ShouldBeLessThanOrEqualTo(TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText);
         denoiser.Name.ShouldContain(N2nDenoiser.ModelFileName);
-        denoiser.Name.ShouldContain($"{views} view");
+        denoiser.Name.ShouldContain($" x{views},");
+        denoiser.Name.ShouldEndWith(", linear level", Case.Sensitive, "the restore the runner applies (N2nLevelRestore.Pedestal, adopted 2026-12-07)");
     }
 
     /// <summary>
@@ -727,7 +730,8 @@ public class N2nDenoiserTests(ITestOutputHelper output)
 
         var denoiser = provider.GetRequiredService<IDenoiseEnhancer>();
         denoiser.ShouldBeOfType<N2nDenoiser>();
-        denoiser.Name.ShouldContain("N2N");
+        // The weights' file names the model (the "N2N " prefix left the name for the restore's words, 2026-12-07).
+        denoiser.Name.ShouldContain(N2nDenoiser.ModelFileName);
         ((IEnhancerAvailability)denoiser).CanServe(1, EnhanceOptions.Default).ShouldBeFalse();
     }
 

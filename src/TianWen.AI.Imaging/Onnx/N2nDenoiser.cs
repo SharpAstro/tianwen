@@ -111,11 +111,17 @@ public sealed class N2nDenoiser(
     private bool _wellCoveredStretch;
 
     /// <summary>The name carries the model's file: a retrain is a new file (its contract), so it is a new name, and a
-    /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views and the
-    /// noise bound (#1708) are in it too, since both change the pixels for the same settings. It fits the
-    /// <c>ENHDENOI</c> header card whole (<c>EnhanceOperation.MaxCardText</c>, 68 characters), which says what served
-    /// the step wherever the file goes: the file's name already says TianWen, denoise and one-shot colour.</summary>
-    public string Name => $"N2N {ModelFileName}, {views} view{(views == 1 ? "" : "s")}, bound {maxMoveInSigmas:0.##}x noise";
+    /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views
+    /// (<c>x4</c>), the noise bound (#1708) and the level restore are in it too, since each changes the pixels for the same
+    /// settings: <c>linear level</c> is <see cref="N2nLevelRestore.Pedestal"/>, adopted 2026-12-07 (#2652, the remarks on
+    /// <see cref="N2nLinearRunner.RestoreLevel"/>), so no step stored under the stretched restore is reused. It fits the
+    /// <c>ENHDENOI</c> header card whole (<c>EnhanceOperation.MaxCardText</c>, 68 characters; 64 at the defaults), which
+    /// says what served the step wherever the file goes: the file's name already says TianWen, denoise and one-shot
+    /// colour.</summary>
+    public string Name => $"{ModelFileName} x{views}, bound {maxMoveInSigmas:0.##}x, linear level";
+
+    // The restore Name words as "linear level": the two change together, or a stored step is reused for other pixels.
+    private const N2nLevelRestore LevelRestore = N2nLevelRestore.Pedestal;
 
     /// <summary>
     /// Serves 3-channel input whose weights resolve with a contract beside them, and nothing else: a mono
@@ -235,13 +241,15 @@ public sealed class N2nDenoiser(
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
             result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, wellCoveredStretch: _wellCoveredStretch);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, levelRestore: LevelRestore,
+                wellCoveredStretch: _wellCoveredStretch);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
             result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, wellCoveredStretch: _wellCoveredStretch);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, levelRestore: LevelRestore,
+                wellCoveredStretch: _wellCoveredStretch);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
