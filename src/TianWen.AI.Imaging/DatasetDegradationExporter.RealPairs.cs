@@ -82,6 +82,7 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.StarBeta), options.StarBeta is not null),
             (nameof(Options.StarBetaDraw), options.StarBetaDraw is not null),
             (nameof(Options.KeptCores), options.KeptCores),
+            (nameof(Options.BurntCores), options.BurntCores is not null),
             (nameof(Options.FaintStarFloor), options.FaintStarFloor is not null),
             (nameof(Options.ChannelNoiseCorrelation), options.ChannelNoiseCorrelation),
             (nameof(Options.ChannelNoiseStructure), options.ChannelNoiseStructure),
