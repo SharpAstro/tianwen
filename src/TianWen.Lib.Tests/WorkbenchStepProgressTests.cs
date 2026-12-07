@@ -11,6 +11,7 @@ using DIR.Lib;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
@@ -171,16 +172,16 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     }
 
     /// <summary>A step that tells the strip and the log what a stack would, then waits at a gate.</summary>
-    internal sealed class ReportingOperation(int items, string group = "g", bool realistic = false) : Operation<AddSettings>
+    internal sealed class ReportingOperation(int items, string group = "g", bool realistic = false, string id = "report") : Operation<AddSettings>
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override OperationDescription Description { get; } = new(
-            "report", Version: 1, Title: "Stack", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [], Settings: [])
+            id, Version: 1, Title: "Stack", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [], Settings: [])
         {
-            Summary = "Tells where it stands (a test step).",
+            Summary = realistic ? "Aligns the lights of the capture and averages them into one master." : "Tells where it stands (a test step).",
         };
 
         protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
@@ -216,7 +217,7 @@ public sealed class WorkbenchStepProgressTests : IDisposable
                     : $"Light_{i}.fits: registered");
             }
 
-            steps.Detail(new StepProgress("registering lights", group, 42, 135));
+            steps.Detail(new StepProgress("registering lights", group, realistic ? items : 42, 135));
             progress.Report(0.22);
             Started.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken);
@@ -365,7 +366,7 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
             {
                 await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Detail is not null, "the step reporting where it stands", ct);
                 e2e.Frame();
-                e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 42 of 135");
+                e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 36 of 135");
                 e2e.ScreenText().ShouldNotContain("percent", Case.Insensitive);
                 // The running step reads running in its tree row and its panel (no play button, no "Not run yet"), and no word says "made".
                 var row = e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0);
@@ -436,10 +437,88 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
             step.Release.TrySetResult();
             await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0).Running, "the step finishing", ct);
             e2e.Actions.ChooseView(WorkbenchViewKind.Files);
-            e2e.Frame();
-            e2e.Frame();
+            await SettleFilesAsync(e2e, ct);
+            var files = e2e.Actions.Files().ShouldNotBeNull();
+            files.Rows.ShouldContain(static r => r.Role == WorkbenchFileRoles.Result, "the finished step's result is listed");
             Keep(e2e, $"workbench-files-{width}x{height}-{theme}");
-            e2e.Actions.Files().ShouldNotBeNull();
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    // The panel reads "Up to date" and every file's size has landed (both arrive off the render thread after the run), so a capture
+    // is of one state and not of whichever the pump caught. The wait is measured: how long the panel stays at "Not run yet".
+    private static async Task SettleFilesAsync(WorkbenchE2E e2e, CancellationToken ct)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var frames = 0;
+        await e2e.PumpFramesUntilAsync(() =>
+        {
+            frames++;
+            return e2e.Actions.Panel()!.Step.StateLine != StepWording.NotRunYetLine
+                && e2e.Actions.Files() is { } list
+                && list.Rows.All(r => e2e.Actions.FileSize(r.FullPath) != "-" || !File.Exists(r.FullPath));
+        }, "the panel and the sizes of the Files view settled", ct);
+        TestContext.Current.SendDiagnosticMessage($"Files view settled after {watch.ElapsedMilliseconds} ms and {frames} frames");
+        e2e.Frame();
+        e2e.Frame();
+    }
+
+    // The Files view of a stack step over a capture folder: a row per frame taken, the frames left out with why, the result. Kept
+    // like the others, at both widths and in every theme (Night included, where the ink of the kind and size columns is the check).
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(CaptureCases))]
+    public async Task AStackStepsFilesListFramesTakenAndLeftOutWithWhy(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var step = new WorkbenchStepProgressTests.ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true, id: StackOperation.Id);
+        var catalog = new OperationCatalog([step]);
+        var folder = _folders.Create("workbench-stack-files-capture-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit(StackOperation.Id))), ct);
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
+            await e2e.OpenProjectAsync(folder, ct);
+            e2e.Click(e2e.StepCells()[0]);
+            await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
+            e2e.ClickRun();
+            await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted, "the step starting", ct);
+            step.Release.TrySetResult();
+            await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0).Running, "the step finishing", ct);
+
+            var capture = Path.Combine(folder, "capture");
+            Directory.CreateDirectory(capture);
+            DetectedFile Frame(int i, FrameType kind, string why)
+            {
+                var name = $"Light_{i:0000}.fits";
+                File.WriteAllBytes(Path.Combine(capture, name), new byte[2880 * (1 + i % 3)]);
+                return new DetectedFile(name, Path.Combine(capture, name), kind, kind, why, false, false, 60, "L", -10f, 121, "ASI2600MM");
+            }
+
+            var taken = Enumerable.Range(1, 4).Select(i => Frame(i, FrameType.Light, "IMAGETYP = Light")).ToImmutableArray();
+            var left = ImmutableArray.Create(
+                Frame(5, FrameType.None, "only 11 stars matched the reference"),
+                Frame(6, FrameType.None, "a different exposure (30 s) from the group's 60 s"),
+                Frame(7, FrameType.None, "its kind is unknown"));
+            e2e.State.Frames = new WorkbenchFrames(capture,
+            [
+                new("Lights", [.. taken.Select(static f => f.Place)]) { Details = taken },
+                new("Not stacked", [.. left.Select(static f => f.Place)]) { Details = left },
+            ]);
+            e2e.Actions.ChooseView(WorkbenchViewKind.Files);
+            await SettleFilesAsync(e2e, ct);
+
+            var list = e2e.Actions.Files().ShouldNotBeNull();
+            list.Taken.ShouldBe(4);
+            list.LeftOut.ShouldBe(3);
+            list.Rows.ShouldContain(static r => r.Role == WorkbenchFileRoles.Result);
+            list.Rows.Where(static r => r.Role == WorkbenchFileRoles.LeftOut).Select(static r => r.Why).ShouldAllBe(static why => !string.IsNullOrEmpty(why));
+            Keep(e2e, $"workbench-files-stack-{width}x{height}-{theme}");
         }
         finally
         {

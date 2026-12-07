@@ -108,7 +108,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 ? Layout.Builder.Grid(2, cards).WithGaps(Gap, Gap).WithAutoRows().WStar()
                 : Layout.Builder.VStack(cards).WithGap(Gap).WStar());
             rows.Add(Words("Forget only takes a project off this list; its folder and every result stay where they are.", palette.DimText, FlowRoom.Home, BaseFontSize * 0.9f));
-            page = Layout.Builder.VStack([.. rows]).WithGap(Gap * 2).Pad(HomePadX, HomePadY).WithScroll(_homeScroll).WStar().HStar();
+            page = Layout.Builder.VStack([.. rows]).WithGap(Gap * 2).Pad(HomePadX, HomePadY).WithScroll(Themed(_homeScroll)).WStar().HStar();
         }
 
         return Layout.Builder.VStack(TopBar(state, actions).WStar().HFixed(TopBarHeight), page)
