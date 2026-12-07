@@ -191,7 +191,7 @@ public static partial class DatasetDegradationExporter
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage);
+                options.StretchWellCovered, wellCoverage, wellArea);
             plateStretched = unitPlate.MtfStretchWith(origMin, balances);
             masterStretched = unitMaster.MtfStretchWith(origMin, balances);
 

@@ -204,9 +204,10 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the one denoise, the enhance's gated passes
     /// (<see cref="NarrowbandCombination.DenoisePassesAsync"/>, up to three, each kept while it takes enough off the coarse sky
-    /// noise) where it ran one pass, so the same settings give other pixels.</remarks>
+    /// noise) where it ran one pass, so the same settings give other pixels. Version 3 (2026-12-07, #2652): each member's coverage
+    /// plane reaches the denoise, as it does the sharpen's, so a master's thin border is held to its own noise.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 2, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 3, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise).") { Label = "Strength", Everyday = true },
@@ -275,7 +276,28 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
                 "no denoiser serves this input here. Register one with AddRcAstroAi() (NoiseXTerminator, else TianWen's own N2N model on colour data).");
         }
 
-        var denoised = await NarrowbandCombination.DenoiseAsync(masters, denoiser, options, cancellationToken);
+        // Each member's own coverage plane (its sidecar, or what a crop cut from its source's), so the thin border is held to the
+        // coverage-scaled noise as image sharpen holds it (#2652). A plane on another grid than its member gets none.
+        var denoised = new Image[masters.Count];
+        for (var i = 0; i < masters.Count; i++)
+        {
+            var coverage = members[i].ReadCoverage();
+            if (coverage is { } plane && (plane.Width != masters[i].Width || plane.Height != masters[i].Height))
+            {
+                plane.Release();
+                coverage = null;
+            }
+            try
+            {
+                denoised[i] = (await NarrowbandCombination.DenoisePassesAsync([masters[i]], denoiser, DenoiseVariant.Default, options,
+                    progress: null, logger: null, coverage, cancellationToken))[0];
+            }
+            finally
+            {
+                coverage?.Release();
+            }
+        }
+
         for (var i = 0; i < denoised.Length; i++)
         {
             say?.Invoke(string.Create(CultureInfo.InvariantCulture,

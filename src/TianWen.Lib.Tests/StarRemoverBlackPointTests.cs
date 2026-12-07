@@ -144,6 +144,42 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         asked.BlackPointSigma.ShouldBe(60);
     }
 
+    /// <summary>A copy of the stand-in model whose contract states the stretch measured over the well-covered area.</summary>
+    private string CopyWellCovered(string modelPath)
+    {
+        var folder = _temp.Create("wellcovered");
+        var copy = Path.Combine(folder.FullName, Path.GetFileName(modelPath));
+        File.Copy(modelPath, copy);
+        var text = File.ReadAllText(ModelContract.PathBeside(modelPath));
+        const string median = "\"stretchMedianTarget\": 0.25,";
+        text.ShouldContain(median);
+        File.WriteAllText(ModelContract.PathBeside(copy), text.Replace(median, $"{median} \"stretchWellCovered\": true,", StringComparison.Ordinal));
+        return copy;
+    }
+
+    [Fact]
+    public void ModelsWhoseContractsDisagreeOnTheStretchAreaAreRefusedAndTheAreaAskedForIsTheOneUsed()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var every = CopyWithBlackPoint(modelPath, depth: null);
+        var well = CopyWellCovered(modelPath);
+
+        Should.Throw<NotSupportedException>(() => OnnxTianWenStarRemover.Open([every, well], views: 1)).Message.ShouldContain("one stretch area");
+
+        using var agreed = OnnxTianWenStarRemover.Open([well, CopyWellCovered(modelPath)], views: 1);
+        agreed.WellCoveredStretch.ShouldBeTrue();
+        using var silent = OnnxTianWenStarRemover.Open([every], views: 1);
+        silent.WellCoveredStretch.ShouldBeFalse();
+        using var asked = OnnxTianWenStarRemover.Open([every], views: 1, wellCoveredStretch: true);
+        asked.WellCoveredStretch.ShouldBeTrue();
+        using var overridden = OnnxTianWenStarRemover.Open([well], views: 1, wellCoveredStretch: false);
+        overridden.WellCoveredStretch.ShouldBeFalse();
+    }
+
     /// <summary>A contract's depth is refused with the contract, not at the first frame's stretch.</summary>
     [Theory]
     [InlineData(0)]
