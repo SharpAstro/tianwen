@@ -113,7 +113,8 @@ store** shows that kept log, headed "Log of Grade, from the run that made it", r
 run's lines, the same ones and live, with the job log's count of what it dropped. So does a run that is going, nothing selected,
 and a step with no kept log (not made, refused, made before logs were kept), all headed "Log of the last run". The **Files view** (`WorkbenchActions.Files.cs`) lists
 the step's inputs and results with path, kind, size and state; a stack step lists the frames taken and the frames left out
-with why. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
+with why (the Needs a look group is not listed, its files sit in another group). A step with named results lists those masters, not its
+`.results.json` record; a master is a name only, so its size is a dash and Reveal has no file for it. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
 `RevealFile`); long paths break at separators with the whole path on hover; sizes are read off the render thread.
 
 ### The project tree

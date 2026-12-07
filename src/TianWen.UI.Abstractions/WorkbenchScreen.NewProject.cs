@@ -315,7 +315,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Words(note, palette.DimText, FlowRoom.Groups).Pad(Gap, 0f));
         }
 
-        return Layout.Builder.VStack([.. rows]).WithGap(4f).Pad(Gap * 1.5f, Gap * 2).Bg(palette.PanelBg).WithScroll(_groupScroll);
+        return Layout.Builder.VStack([.. rows]).WithGap(4f).Pad(Gap * 1.5f, Gap * 2).Bg(palette.PanelBg).WithScroll(Themed(_groupScroll));
     }
 
     // The inventory line over the groups: how many headers were read, of how many objects, and that no pixel was read.
@@ -382,7 +382,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         return Layout.Builder.VStack(
                 heading,
-                Layout.Builder.VStack([.. rows]).WithGap(1f).WStar().WithScroll(_fileScroll).HStar())
+                Layout.Builder.VStack([.. rows]).WithGap(1f).WStar().WithScroll(Themed(_fileScroll)).HStar())
             .WStar().HStar().Bg(palette.ContentBg);
     }
 
@@ -571,7 +571,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         cards.Add(EmptyWorkflowButton(import, actions));
 
         return Layout.Builder.HStack(
-                Layout.Builder.VStack([.. cards]).WithGap(Gap * 1.25f).Pad(Gap * 3, Gap * 2.5f).WithScroll(_workflowScroll).WStar().HStar(),
+                Layout.Builder.VStack([.. cards]).WithGap(Gap * 1.25f).Pad(Gap * 3, Gap * 2.5f).WithScroll(Themed(_workflowScroll)).WStar().HStar(),
                 Preview(import).WFixed(PreviewWidth).HStar())
             .WStar().HStar();
     }
@@ -642,7 +642,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Words("Every step can be changed, switched off or removed in the workbench, and steps added anywhere.", palette.DimText, FlowRoom.Preview));
         }
 
-        return Layout.Builder.VStack([.. rows]).WithGap(Gap).Pad(Gap * 2.5f).Bg(palette.PanelBg).WithScroll(_previewScroll);
+        return Layout.Builder.VStack([.. rows]).WithGap(Gap).Pad(Gap * 2.5f).Bg(palette.PanelBg).WithScroll(Themed(_previewScroll));
     }
 
     private Layout.Node WorkflowFooter(WorkbenchImport? import, WorkbenchActions actions)

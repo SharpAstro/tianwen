@@ -148,7 +148,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 // The header and the list share one inset (InspectInset outside, InspectInset inside each row), so a column's header, its
                 // gate's line and its cells end at one edge.
                 InspectHeader(state, actions).Pad(InspectInset, 0f).WStar(),
-                Layout.Builder.VStack([.. list]).WithGap(2f).Pad(InspectInset, 0f).WithScroll(_inspectScroll).WStar().HStar(),
+                Layout.Builder.VStack([.. list]).WithGap(2f).Pad(InspectInset, 0f).WithScroll(Themed(_inspectScroll)).WStar().HStar(),
                 footer.Pad(Gap).WStar())
             .WithGap(0f).Bg(palette.PanelBg).WStar().HStar();
     }
