@@ -233,9 +233,10 @@ namespace TianWen.AI.Imaging
         /// black point was set for this pair's stretch (<see cref="Options.BlackPointSigma"/>); null where it is the
         /// channel's minimum, as every export before 2026-11-21 wrote. A model trained on such rows states the same
         /// number in its contract.</param>
-        /// <param name="StretchWellCovered">Noise mode: true where this pair's unit range and stretch statistics were read over
+        /// <param name="StretchWellCovered">True where this pair's unit range and stretch statistics were read over
         /// the master's well-covered area alone and its cell lies inside it (<see cref="Options.StretchWellCovered"/>); null
-        /// otherwise, as every export before 2026-12-07 wrote. A model trained on such rows says so in its contract.</param>
+        /// otherwise, and then not written, so a row without the option is the bytes it always was. A model trained on such rows
+        /// says so in its contract.</param>
         public sealed record DegradationRow(
             string Tile,
             string SessionId,
@@ -289,7 +290,7 @@ namespace TianWen.AI.Imaging
             double? NoiseScale = null,
             double[]? PlateNoiseRatio = null,
             double? StretchBlackPointSigma = null,
-            bool? StretchWellCovered = null);
+            [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StretchWellCovered = null);
 
         /// <summary>The extension of a tile's conditioning-plane sidecar, beside the tile.</summary>
         public const string SigmaTileExtension = ".sigma.f16";
@@ -501,9 +502,11 @@ namespace TianWen.AI.Imaging
         /// (<c>ModelContract.StretchBlackPointSigma</c>), so the depth an export is written at has to reach that contract.
         /// A session whose master has no sky noise to read fails, as one that does not read as linear does. Draws no random
         /// number.</param>
-        /// <param name="StretchWellCovered">Noise mode (the owner's rule of 2026-12-07, <c>WellCoveredStretch</c>): read the
-        /// unit range's peak and the stretch's statistics over each master's well-covered area alone (its coverage sidecar's
-        /// crop, else the autocrop estimate) and take only cells whose tile lies inside it. Off (the default) is every export
+        /// <param name="StretchWellCovered">Every mode (the owner's rule of 2026-12-07, <c>WellCoveredStretch</c>): read the
+        /// unit range's peak and the stretch's statistics (the black point, the median and, under <see cref="BlackPointSigma"/>,
+        /// the sky noise its depth is counted in; in stars mode the plate's and the master's alike) over each master's
+        /// well-covered area alone (its coverage sidecar's crop, else the autocrop estimate) and take only cells whose tile lies
+        /// inside it. Off (the default) is every export
         /// before it, to the bit. It composes with <see cref="BlackPointSigma"/>: that one sets where the black point lies, this
         /// one which pixels every statistic is read on. A model trained on it states it in its contract
         /// (<c>ModelContract.StretchWellCovered</c>). Draws no random number.</param>
@@ -852,25 +855,8 @@ namespace TianWen.AI.Imaging
                 throw new IOException($"retained master for {sessionId} could not be read");
             }
 
-            // The well-covered stretch (Options.StretchWellCovered): the master's well-covered area, from its coverage
-            // sidecar where the store kept one, else the autocrop estimate; the cells are those whose tile lies inside it.
-            Image? coverage = null;
-            PixelRect? wellCovered = null;
-            if (options.StretchWellCovered)
-            {
-                coverage = IntegrationFitsWriter.TryReadCoverageMap(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), out var plane) ? plane : null;
-                var area = WellCoveredStretch.Area(master, coverage);
-                wellCovered = area;
-                var inside = cells.Where(c => c.X >= area.X && c.Y >= area.Y && c.X + c.TileSize <= area.Right && c.Y + c.TileSize <= area.Bottom).ToList();
-                var keptListed = extraCells?.Where(p => inside.Any(c => c.X == p.X && c.Y == p.Y)).ToHashSet();
-                logger?.LogInformation("[degrade] {Session}: well-covered stretch over {Area} ({From}); {Kept} of {Cells} cells inside it{Listed}",
-                    sessionId, area, coverage is null ? "the autocrop estimate" : "the coverage plane", inside.Count, cells.Count,
-                    extraCells is { Count: > 0 } ? $", {keptListed?.Count ?? 0} of {extraCells.Count} listed" : "");
-                cells = inside;
-                extraCells = keptListed;
-            }
-
-            var selected = SelectCells(options, sessionId, cells, extraCells);
+            var (coverage, wellCovered, wellCells, wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
 
             var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
@@ -1086,6 +1072,29 @@ namespace TianWen.AI.Imaging
         /// The cells a session exports: its seeded sample and then its listed cells, in canonical row-major order. One rule
         /// for every mode.
         /// </summary>
+        /// <summary>
+        /// The well-covered stretch's part of a session (<see cref="Options.StretchWellCovered"/>), for every mode: the master's
+        /// coverage plane where the store kept one, its well-covered area (<see cref="WellCoveredStretch.Area"/>: the plane's
+        /// crop, else the autocrop estimate), and the cells and listed cells whose tile lies inside it, said in the log. Off,
+        /// no plane, no area, and the cells as given. The caller releases the plane.
+        /// </summary>
+        private static (Image? Coverage, PixelRect? Area, IReadOnlyList<CellSpec> Cells, HashSet<(int X, int Y)>? Extra) WellCoveredCells(
+            Options options, string sessionId, Image master, IReadOnlyList<CellSpec> cells, HashSet<(int X, int Y)>? extraCells, ILogger? logger)
+        {
+            if (!options.StretchWellCovered)
+            {
+                return (null, null, cells, extraCells);
+            }
+            var coverage = IntegrationFitsWriter.TryReadCoverageMap(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), out var plane) ? plane : null;
+            var area = WellCoveredStretch.Area(master, coverage);
+            var inside = cells.Where(c => c.X >= area.X && c.Y >= area.Y && c.X + c.TileSize <= area.Right && c.Y + c.TileSize <= area.Bottom).ToList();
+            var keptListed = extraCells?.Where(p => inside.Any(c => c.X == p.X && c.Y == p.Y)).ToHashSet();
+            logger?.LogInformation("[degrade] {Session}: well-covered stretch over {Area} ({From}); {Kept} of {Cells} cells inside it{Listed}",
+                sessionId, area, coverage is null ? "the autocrop estimate" : "the coverage plane", inside.Count, cells.Count,
+                extraCells is { Count: > 0 } ? $", {keptListed?.Count ?? 0} of {extraCells.Count} listed" : "");
+            return (coverage, area, inside, keptListed);
+        }
+
         private static List<CellSpec> SelectCells(Options options, string sessionId, IReadOnlyList<CellSpec> cells, HashSet<(int X, int Y)>? extraCells)
         {
             // Subsetting is a seeded SAMPLE, not a prefix. The P0 cells arrive sorted row-major, so

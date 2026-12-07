@@ -66,6 +66,46 @@ public class WellCoveredStretchProbe(ITestOutputHelper output)
         Moves("denoised plate", plate, offRun.Output, onRun.Output, area);
     }
 
+    /// <summary>
+    /// The star remover's export stretch (<c>DatasetDegradationExporter.StarsStretch</c>, the master's parameters) on a master
+    /// and its starless plate, four ways: the minimum, 40 sky sigma, 40 sky sigma over the well-covered area, and 40 sky sigma
+    /// on the master and plate CROPPED to that area. The third equals the fourth when the border no longer has any part in the
+    /// stretch. Opt-in: <c>TIANWEN_WELLCOVERED_STARS_MASTER</c> and <c>TIANWEN_WELLCOVERED_STARS_PLATE</c>. CPU only.
+    /// </summary>
+    [Fact]
+    public void ReportWhetherTheBorderSetsTheStarsStretch()
+    {
+        var masterPath = Environment.GetEnvironmentVariable("TIANWEN_WELLCOVERED_STARS_MASTER");
+        var platePath = Environment.GetEnvironmentVariable("TIANWEN_WELLCOVERED_STARS_PLATE");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(masterPath) || string.IsNullOrWhiteSpace(platePath), "TIANWEN_WELLCOVERED_STARS_MASTER / _PLATE not set");
+        Image.TryReadFitsFile(masterPath!, out var master).ShouldBeTrueForProbe(output, "could not read the master");
+        Image.TryReadFitsFile(platePath!, out var plate).ShouldBeTrueForProbe(output, "could not read the plate");
+        if (master is null || plate is null) return;
+        var coverage = IntegrationFitsWriter.TryReadCoverageMap(masterPath!, out var c) ? c : null;
+        var area = WellCoveredStretch.Area(master, coverage);
+        var inv = CultureInfo.InvariantCulture;
+        output.WriteLine($"{masterPath}: {master.Width}x{master.Height}, well-covered {area} from {(coverage is null ? "the autocrop estimate" : "the coverage plane")}");
+
+        string Row(string what, Image m, Image p, double? depth, bool wellCovered, Image? cov, float divisor)
+        {
+            var unitPlate = DatasetTileExporter.ToUnitRange(p, divisor);
+            var (min, balances, _) = DatasetDegradationExporter.StarsStretch("probe", m, divisor, unitPlate, fromMaster: true, depth, wellCovered, cov);
+            return $"  {what,-34} divisor {divisor.ToString("G6", inv)}; black points {string.Join(" / ", min.Select(v => v.ToString("G6", inv)))}; " +
+                $"balances {string.Join(" / ", balances.Select(v => v.ToString("G6", inv)))}";
+        }
+
+        output.WriteLine(Row("minimum, whole frame", master, plate, null, false, null, DatasetTileExporter.UnitDivisor(master)));
+        output.WriteLine(Row("40 sky sigma, whole frame", master, plate, 40, false, null, DatasetTileExporter.UnitDivisor(master)));
+        output.WriteLine(Row("minimum, well-covered", master, plate, null, true, coverage, DatasetTileExporter.UnitDivisor(master, area)));
+        output.WriteLine(Row("40 sky sigma, well-covered", master, plate, 40, true, coverage, DatasetTileExporter.UnitDivisor(master, area)));
+        // The cropped frame's divisor is its data's peak alone (the area form over the whole crop), as the well-covered one is.
+        var croppedMaster = master.Crop(area);
+        var croppedPlate = plate.Crop(area);
+        var croppedDivisor = DatasetTileExporter.UnitDivisor(croppedMaster, new TianWen.Lib.Geometry.PixelRect(0, 0, croppedMaster.Width, croppedMaster.Height));
+        output.WriteLine(Row("40 sky sigma, cropped to the area", croppedMaster, croppedPlate, 40, false, null, croppedDivisor));
+        output.WriteLine(Row("minimum, cropped to the area", croppedMaster, croppedPlate, null, false, null, croppedDivisor));
+    }
+
     /// <summary>Each channel's black point and balance both ways, and the frame's peak over the whole and the area.</summary>
     private void Describe(string what, Image image, Image? coverage)
     {

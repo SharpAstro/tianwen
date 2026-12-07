@@ -826,9 +826,11 @@ StarXTerminator's 25,666 to 0. Pinned by `N2nNoiseBoundTests` and, through the m
 the plate's grid (a default method that ignores it, so NoiseXTerminator and every fake are unchanged; `DeferredEnhancer`
 forwards it; the N2N denoiser reads it). Hosts: `image sharpen` reads the sidecar beside its input when it is on the input's
 grid; `stack --enhance` hands the stacker's own plane (`IntegrationResult.Coverage`, the master's grid); the workbench's
-enhance reads the sidecar beside an input FILE (a crop step writes its cropped sidecars beside its output), and its
-`Version` is 4, so no stored enhance is reused. Left: an input cropped in memory (a derived workbench input) has no plane
-yet, nor do the hosted and GUI enhances (`HostedImageEnhancer`, `EnhanceActions`).
+enhance reads its input's plane (`OperationInput.ReadCoverage`: a file's sidecar, a crop step writing its cropped sidecars
+beside its output, or a crop derived in memory cutting its source's plane by the same rectangle), and its `Version` is 4,
+so no stored enhance is reused; the hosted enhance (`HostedImageEnhancer`) and the GUI's (`EnhanceActions`, cut by its
+crop) read the sidecar beside the file. One rule for the file hosts: `SharpenCoverage.For` (the sidecar, cut as the input
+was, only on the input's grid).
 
 ## 9. Run log
 
@@ -3545,11 +3547,20 @@ checked both ways, absent in every shipped contract, so the shipped models keep 
 the well-covered area alone, the coverage plane's crop where the frame comes with one (`Image.CoverageCropRectangle`) and
 the autocrop estimate otherwise; `ChunkedNafnetRunner.InputStretchParameters(..., wellCovered, coverage)` is the one place
 it enters the stretch, and both runners take it from the contract (`N2nDenoiser`, `OnnxTianWenStarRemover.Open`, which
-also takes an override for measurement). In training, `tianwen dataset degrade --stretch-well-covered` (noise and blur
-modes) reads each master's unit range and statistics over its area and keeps only cells inside it, recorded per row
-(`StretchWellCovered`); `n2n_smoke.py --prepare` carries it to `meta.json` and `n2n_export.py` into the contract. Not yet:
-the stars mode's stretch, and the P0 bake (`DatasetTileExporter`), whose tiles already sit inside the all-frames
-rectangle but whose statistics read the whole frame. Pinned by `WellCoveredStretchTests` and `ModelContractTests`.
+also takes an override for measurement). In training, `tianwen dataset degrade --stretch-well-covered` (every mode,
+the star remover's stars export too) reads each master's unit range and statistics over its area and keeps only cells
+inside it, recorded per row (`StretchWellCovered`, not written when off); `n2n_smoke.py --prepare` carries it to
+`meta.json` and `n2n_export.py` into the contract. Not yet: the P0 bake (`DatasetTileExporter`), whose tiles already sit
+inside the all-frames rectangle but whose statistics read the whole frame. Pinned by `WellCoveredStretchTests` and
+`ModelContractTests`.
+
+**The stars export, measured** (2026-12-07, R8's M83 2025-03-07 session, CPU). With the option off a stars export is
+byte for byte what it was (R8's line at `--cells 8 --draws 2`: 52 files, identical). With it on and
+`--black-point-sigma 40`, the master's stretch (`StarsStretch`, `WellCoveredStretchProbe.ReportWhetherTheBorderSetsTheStarsStretch`)
+equals the stretch of the master and plate CROPPED to the area: black points and balances agree to 0.13 % (the sky
+noise's block grid falls differently), so the border no longer has any part in it. On the whole frame at 40 sigma the
+unit range's peak lies in the border (93,943 against 85,356 inside), so the sky sits 10 % lower in the unit range and
+every balance is 10 % smaller than the area's.
 
 **It composes with the sky-noise black point (#2309), and the scan says which removes what.** Over the 201 masters of
 `2026-10-12-full` with a coverage plane (`edge_rules.py`, 408 channels readable under both rules), the share by which the

@@ -2089,8 +2089,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var stretchWellCoveredOpt = new Option<bool>("--stretch-well-covered")
         {
-            Description = "--mode noise or blur (the owner's rule of 2026-12-07): read each master's unit range and stretch statistics " +
-                          "over its well-covered area alone (its coverage sidecar's crop, else the autocrop estimate) and keep only " +
+            Description = "Every mode (the owner's rule of 2026-12-07): read each master's unit range and stretch statistics (black " +
+                          "point, median and, with --black-point-sigma, the sky noise; in stars mode the plate's and the master's) over " +
+                          "its well-covered area alone (its coverage sidecar's crop, else the autocrop estimate) and keep only " +
                           "cells inside it. On the eval bake a thin-covered border pixel set the black point in 53 of 54 channels. " +
                           "Every row records it, and a model trained on the export states it in its contract (stretchWellCovered). " +
                           "Without it every statistic reads the whole covered frame, as every export before wrote.",
@@ -2465,11 +2466,6 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
             var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
-            if (stretchWellCovered && mode is not (DatasetDegradationExporter.DegradationMode.Noise or DatasetDegradationExporter.DegradationMode.Blur))
-            {
-                consoleHost.WriteError("--stretch-well-covered is wired for --mode noise and blur; the stars mode's stretch is not yet");
-                return 1;
-            }
 
             var options = new DatasetDegradationExporter.Options(
                 BakeRoot: parseResult.Required(bakeOpt),

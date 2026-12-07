@@ -148,6 +148,7 @@ public static partial class DatasetDegradationExporter
         Image? unitMaster = null;
         Image? plateStretched = null;
         Image? masterStretched = null;
+        Image? wellCoverage = null;
         try
         {
             if (!Image.TryReadFitsFile(stars.PlatePath(sessionId), out plate))
@@ -176,7 +177,9 @@ public static partial class DatasetDegradationExporter
             var channels = master.ChannelCount;
             var counted = RealPairMask.Counted(subtracted, catalogue, fwhm, EitherAbsent(master.AbsentPixels(), plate.AbsentPixels()));
 
-            var selected = SelectCells(options, sessionId, cells, extraCells);
+            // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
+            (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
             Directory.CreateDirectory(tilesDir);
             var stackedFrames = ReadStackCount(RetainedMasterStore.PathFor(options.BakeRoot, sessionId));
@@ -184,10 +187,11 @@ public static partial class DatasetDegradationExporter
 
             // Both sides on the MASTER's scale and stretched with one set of parameters: the master's own by default, which
             // is what inference stretches this master with, so the input tile is the tile a runner cuts from it.
-            var divisor = DatasetTileExporter.UnitDivisor(master);
+            var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
-            var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma);
+            var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
+                options.StretchWellCovered, wellCoverage);
             plateStretched = unitPlate.MtfStretchWith(origMin, balances);
             masterStretched = unitMaster.MtfStretchWith(origMin, balances);
 
@@ -289,7 +293,8 @@ public static partial class DatasetDegradationExporter
                     InjectionShortfall: 0,
                     Stretch: options.StretchFromMaster ? "master" : "plate",
                     StretchSkySlopeRatio: skySlopeRatio,
-                    StretchBlackPointSigma: options.BlackPointSigma));
+                    StretchBlackPointSigma: options.BlackPointSigma,
+                    StretchWellCovered: options.StretchWellCovered ? true : null));
                 injectionRows.Add(new InjectionRow(
                     Tile: tile, SessionId: sessionId, CellX: cell.X, CellY: cell.Y, Draw: 0,
                     Placement: RealPairsLabel, Profile: RealPairsLabel, Requested: 0, Placed: 0, SaturatedFallback: false, Stars: []));
@@ -327,6 +332,7 @@ public static partial class DatasetDegradationExporter
             }
             plate?.Release();
             master.Release();
+            wellCoverage?.Release();
         }
     }
 
