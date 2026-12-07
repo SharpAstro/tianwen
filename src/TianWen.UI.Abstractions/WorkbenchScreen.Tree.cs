@@ -269,8 +269,10 @@ public sealed partial class WorkbenchScreen<TSurface>
     private static Layout.Node Legend(ImmutableArray<WorkbenchTreeRow> items)
     {
         var legend = string.Concat(StepWording.LegendFor(items.Select(static item => item.Mark))).TrimEnd(' ', '·');
-        return Layout.Builder.Text(legend, BaseFontSize * 0.85f, ReadableDim(GuiTheme.Palette), trim: TextTrim.End)
-            .WStar().WithTooltip(legend).Pad(Gap, Gap / 2);
+        // The text is held in a row so the padding is the row's: a leaf's own padding left it at the window's edge.
+        return Layout.Builder.HStack(Layout.Builder.Text(legend, BaseFontSize * 0.85f, ReadableDim(GuiTheme.Palette), trim: TextTrim.End)
+                .WStar().WithTooltip(legend))
+            .Pad(Gap, Gap / 2).WStar();
     }
 
     // "Opening 10p_tempel: reading the frames' fingerprints, 212 of 540" over a bar that fills with it. Nothing is a guess: the words and the
@@ -344,7 +346,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         var oneRow = Layout.Builder.HStack(Title(whole: true), Layout.Builder.Fill().WStar(), addShown, removeShown)
             .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar();
         var twoRows = Layout.Builder.VStack(
-                Layout.Builder.HStack(Title(whole: false)).CrossCenter().WStar(),
+                // The chevron stays beside a name that fits the row; only a name wider than the tree is cut, the chevron at the row's end.
+                Layout.Builder.HStack(Title(whole: true), Layout.Builder.Fill().WStar()).CrossCenter().WStar()
+                    .OrWhenNarrow(Layout.Builder.HStack(Title(whole: false)).CrossCenter().WStar()),
                 Layout.Builder.HStack(Layout.Builder.Fill().WStar(), addShown, removeShown).WithGap(Gap / 2).CrossCenter().WStar())
             .WithGap(Gap / 4).Pad(Gap, 0f).WStar();
         var rows = new List<Layout.Node> { oneRow.OrWhenNarrow(twoRows) };
