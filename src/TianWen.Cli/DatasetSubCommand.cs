@@ -517,6 +517,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildPlateMasksCommand(),
                 BuildStarShapesCommand(),
                 BuildBrightCellsCommand(),
+                BuildGalaxyNucleiCommand(),
                 BuildNoiseCheckCommand(),
                 BuildNoisePlanesCommand(),
                 BuildPairCommand(),
@@ -1937,6 +1938,23 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "PSF widths across over a broad bulge, in a redder star's colour, kept in the target so a remover learns to keep " +
                           "it (#1658, sized from M31's nucleus), from a stream of its own.",
         };
+        var keepNucleiOpt = new Option<string>("--keep-nuclei")
+        {
+            Description = "--background synthetic or real: a nuclei list (tianwen dataset galaxy-nuclei). About each listed catalogued " +
+                          "galaxy nucleus the light the truth lacks against the master (a ring median, so a star there stays taken) is " +
+                          "put back, so the target keeps the nucleus as the input holds it (#1658). A session the list does not name " +
+                          "exports as without it. Pair it with that command's --cells-out as --extra-cells, so the cells holding the " +
+                          "nuclei are exported.",
+        };
+        var burntCoresOpt = new Option<double?>("--burnt-cores")
+        {
+            Description = "--background synthetic (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
+                          "own nebula, smoothed at 2 PSF widths, added back inside a window of 3 to 12 PSF widths about its brightest " +
+                          "pixel (5 noise sigma or more, else no core) until its first channel stands 0.5 to 3 times that channel's clip " +
+                          "(each channel's brightest master pixel), then the whole cell clipped per channel as a stack clips it, so the " +
+                          "target keeps the clipped core and the stars on it clip with it. From a stream of its own; recorded per draw in " +
+                          "injections.jsonl (Burnt). Off by default.",
+        };
         var measureInjectionOpt = new Option<bool>("--measure-injection")
         {
             Description = "--mode stars: read every draw's injected stars back (fitted FWHM and beta, saturated plateaus and edges " +
@@ -2051,6 +2069,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "star's beta is in injections.jsonl (Beta). Not with --star-beta, --channel-relations or --channel-wing-cut. " +
                           "Off by default.",
         };
+        var giantStarsOpt = new Option<string?>("--giant-stars")
+        {
+            Description = "--mode stars (#2292): share[,minTop,maxTop]: that share of the draws, in (0, 1], gains one giant saturated star, its " +
+                          "flat top minTop to maxTop px in radius (default 6 to 24, log-uniform) with a shoulder and a far wing carried unbroken to the tile's farthest pixel, " +
+                          "in the colour of one of the master's saturated stars and clipped at the master's own saturation in every " +
+                          "channel; its centre at least 16 px inside the tile. Drawn on the cell's background, so the clean tile is that " +
+                          "background whole; from a stream of its own, so the draw's other stars, background and noise are what they are " +
+                          "without it. Its injections.jsonl row says Giant. No spikes are drawn. Off by default.",
+        };
         var noiseScaleOpt = new Option<double?>("--noise-scale")
         {
             Description = "--mode stars: every plate cell carried at this many times the master's noise, as if stacked from " +
@@ -2110,7 +2137,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, noiseScaleOpt, keptCoresOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, stretchWellCoveredOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, stretchWellCoveredOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2165,6 +2192,20 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 consoleHost.WriteError("--kept-cores draws into the synthetic background; it needs --background synthetic");
                 return 1;
+            }
+            var burntCores = parseResult.GetValue(burntCoresOpt);
+            if (burntCores is { } burntShare)
+            {
+                if (backgroundText != "synthetic")
+                {
+                    consoleHost.WriteError("--burnt-cores raises the synthetic background's own nebula; it needs --background synthetic");
+                    return 1;
+                }
+                if (!BurntCores.IsShare(burntShare))
+                {
+                    consoleHost.WriteError($"--burnt-cores {burntShare}: the share of cells is in (0, 1]");
+                    return 1;
+                }
             }
             SyntheticBackground.Steering? degradeSteering = null;
             if (parseResult.GetValue(degradeSteerOpt) is { } degradeSteerText)
@@ -2359,6 +2400,21 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
                 starBetaDraw = new StarBetaDraw(share, low, high, channelSpread);
             }
+            GiantStarDraw? giantStars = null;
+            if (parseResult.GetValue(giantStarsOpt) is { } giantText)
+            {
+                if (GiantStarDraw.TryParse(giantText) is not { } giantDraw)
+                {
+                    consoleHost.WriteError($"--giant-stars takes share[,minTop,maxTop] with a share in (0, 1] and top radii min <= max in [2, 64] px, got '{giantText}'");
+                    return 1;
+                }
+                if (mode != DatasetDegradationExporter.DegradationMode.Stars)
+                {
+                    consoleHost.WriteError("--giant-stars draws injected stars; it needs --mode stars");
+                    return 1;
+                }
+                giantStars = giantDraw;
+            }
             var starBeta = parseResult.GetValue(starBetaOpt);
             if (starBeta is { } heldBeta)
             {
@@ -2526,10 +2582,18 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 Say: Say,
                 BrightMeasured: parseResult.GetValue(brightMeasuredOpt),
                 RealPairs: realPairs,
+                KeepNucleiPath: parseResult.GetValue(keepNucleiOpt),
+                GiantStars: giantStars,
+                BurntCores: burntCores,
                 StretchWellCovered: stretchWellCovered);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");
+                return 1;
+            }
+            if (DatasetDegradationExporter.KeepNucleiRefusal(options) is { } nucleiRefusal)
+            {
+                consoleHost.WriteError($"--keep-nuclei: {nucleiRefusal}");
                 return 1;
             }
 
@@ -2636,6 +2700,90 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                      .. filters.Select(static f => $"session filter: {f}")],
                     listed);
                 consoleHost.WriteScrollable($"[bright-cells] list: {outPath}");
+            }
+            return 0;
+        });
+        return command;
+    }
+
+    /// <summary>
+    /// <c>tianwen dataset galaxy-nuclei</c> (#1658): the catalogued galaxies' nuclei on a bake's solved masters
+    /// (<see cref="DatasetDegradationExporter.ListGalaxyNucleiAsync"/>), written as the nuclei list the degrade export's
+    /// <c>--keep-nuclei</c> reads and the cell list its <c>--extra-cells</c> and a trainer's prepare read.
+    /// </summary>
+    private Command BuildGalaxyNucleiCommand()
+    {
+        var bakeOpt = new Option<string>("--bake") { Description = "The bake whose retained masters and P0 cells are read.", Required = true };
+        var platesOpt = new Option<string>("--plates")
+        {
+            Description = "The starless-plates store (tianwen dataset starless-plates) whose field profiles give each master's star FWHM.",
+            Required = true,
+        };
+        var outOpt = new Option<string>("--out", "-o") { Description = "The nuclei list to write (session TAB name TAB x TAB y TAB peak sigma TAB extended share). Omit to count only." };
+        var cellsOutOpt = new Option<string>("--cells-out") { Description = "The cell list of the bake's cells holding a listed nucleus (x TAB y TAB session id)." };
+        var sessionFilterOpt = SessionSubstringOption("Case-insensitive substring of the session id (repeatable). None reads every session of the bake.");
+        var minSigmaOpt = new Option<double>("--min-sigma")
+        {
+            Description = "A nucleus stands at least this many pixel sigma over its 30 to 50 px annulus.",
+            DefaultValueFactory = _ => GalaxyNuclei.DefaultMinPeakSigma,
+        };
+        var marginOpt = new Option<int>("--margin")
+        {
+            Description = "A listed cell holds its nucleus at least this many pixels inside its edge.",
+            DefaultValueFactory = _ => GalaxyNuclei.DefaultCellMarginPx,
+        };
+        var command = new Command("galaxy-nuclei",
+            "List the catalogued galaxies' nuclei on a bake's plate-solved masters, and the cells holding them, for a training " +
+            "export that keeps them in its truth (#1658).")
+        {
+            Options = { bakeOpt, platesOpt, outOpt, cellsOutOpt, sessionFilterOpt, minSigmaOpt, marginOpt },
+        };
+        command.SetAction(async (parseResult, ct) =>
+        {
+            if (objectDb is null)
+            {
+                consoleHost.WriteError("galaxy-nuclei needs the object catalogue, which this host did not provide");
+                return 1;
+            }
+            await objectDb.InitDBAsync(waitForTycho2BulkLoad: false, ct);
+            var bake = parseResult.Required(bakeOpt);
+            var plates = parseResult.Required(platesOpt);
+            var filters = parseResult.GetValue(sessionFilterOpt) ?? [];
+            var minSigma = parseResult.GetValue(minSigmaOpt);
+            var margin = parseResult.GetValue(marginOpt);
+            var listing = await DatasetDegradationExporter.ListGalaxyNucleiAsync(bake, plates, objectDb, [.. filters], minSigma, margin, logger, ct, Say);
+            foreach (var row in listing.Nuclei)
+            {
+                consoleHost.WriteScrollable(string.Create(CultureInfo.InvariantCulture,
+                    $"[galaxy-nuclei] {row.Nucleus.Name,-10} {row.Nucleus.PeakSigma,7:F0} sigma, {row.Nucleus.ExtendedShare:F2} at the FWHM ring, x{row.Nucleus.X} y{row.Nucleus.Y}, {row.Cells.Length} cells  {row.SessionId}"));
+            }
+            foreach (var unsolved in listing.Unsolved)
+            {
+                consoleHost.WriteScrollable($"[galaxy-nuclei] no plate solution, not read: {unsolved}");
+            }
+            consoleHost.WriteScrollable(
+                $"[galaxy-nuclei] {listing.Nuclei.Length} nuclei in {listing.Nuclei.Select(static r => r.SessionId).Distinct().Count()} of {listing.Sessions} sessions " +
+                $"({listing.Unsolved.Length} without a plate solution), {listing.Nuclei.Sum(static r => r.Cells.Length)} cells holding one");
+            string[] header =
+            [
+                $"tianwen dataset galaxy-nuclei --bake {bake} --plates {plates} --min-sigma {minSigma.ToString(CultureInfo.InvariantCulture)} --margin {margin}",
+                $"rule: a catalogued galaxy within {GalaxyNuclei.SearchPx} px of a peak {minSigma.ToString(CultureInfo.InvariantCulture)} pixel sigma or more over its " +
+                $"{GalaxyNuclei.AnnulusInnerPx} to {GalaxyNuclei.AnnulusOuterPx} px annulus, holding {GalaxyNuclei.MinExtendedShare.ToString(CultureInfo.InvariantCulture)} of it at the field FWHM rounded up",
+                .. filters.Select(static f => $"session filter: {f}"),
+            ];
+            if (parseResult.GetValue(outOpt) is { } outPath)
+            {
+                GalaxyNucleusList.Write(outPath, header, listing.Nuclei.Select(static r => (r.SessionId, r.Nucleus)));
+                consoleHost.WriteScrollable($"[galaxy-nuclei] list: {outPath}");
+            }
+            if (parseResult.GetValue(cellsOutOpt) is { } cellsPath)
+            {
+                var cells = listing.Nuclei
+                    .SelectMany(static r => r.Cells.Select(c => (r.SessionId, c.X, c.Y)))
+                    .Distinct()
+                    .OrderBy(static c => c.SessionId, StringComparer.Ordinal).ThenBy(static c => c.Y).ThenBy(static c => c.X);
+                DatasetCellList.Write(cellsPath, header, cells);
+                consoleHost.WriteScrollable($"[galaxy-nuclei] cells: {cellsPath}");
             }
             return 0;
         });

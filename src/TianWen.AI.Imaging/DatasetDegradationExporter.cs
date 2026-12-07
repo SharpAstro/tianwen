@@ -572,6 +572,26 @@ namespace TianWen.AI.Imaging
         /// its masks (<c>--extra-cache</c>, <c>--extra-loss-mask</c>). A cell with no counted pixel inside the rim is not
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
+        /// <param name="KeepNucleiPath">Stars mode with a synthetic background or real pairs (#1658): a
+        /// <see cref="GalaxyNucleusList"/> (<c>tianwen dataset galaxy-nuclei</c>). About each listed nucleus of a session the
+        /// light its truth lacks against the master is put back (<see cref="GalaxyNuclei"/>), so the nucleus stands in the
+        /// target as in the input: into every synthetic cell's noise-free level before its noise and stars (measured against
+        /// the background's coarse part, which the cell holds under its texture), or into a real pair's plate (measured against
+        /// that plate), whose loss mask then adds the nucleus's disc (less the zones of other kept or saturated sources and the absent pixels). A session the list does not name is exported as without
+        /// it, byte for byte. Draws no random number. Null, every export is what it was.</param>
+        /// <param name="GiantStars">Stars mode (#2292): a share of the draws gains one giant saturated star, its flat top 6 to 24 px
+        /// in radius by default, with a shoulder and a far wing rendered unbroken to the tile's farthest pixel, in the colour of one of the master's
+        /// saturated stars and clipped at the master's own saturation (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw"/>):
+        /// no training cache held a star as large as the Pleiads the remover leaves whole. Drawn on the cell's background, so
+        /// the clean tile is that background whole; from a stream of its own, so every other star, the background and the noise
+        /// are what they are without it. Its row in injections.jsonl says <c>Giant</c>. Null, every export is what it was.</param>
+        /// <param name="BurntCores">With <paramref name="SyntheticBackground"/> (#2642): this share of the cells, in (0, 1], has its
+        /// own smoothed nebula raised past a channel's clip about its brightest pixel and the whole cell clipped per channel as
+        /// a stack clips it, the
+        /// target keeping the clipped core and every draw's stars clipped with it
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.BurntCores"/>), from a stream of its own, so every other cell and draw is
+        /// the one it was without it. Each core is in its draws' injections.jsonl rows (<c>Burnt</c>). Null, every export is
+        /// what it was.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -636,6 +656,9 @@ namespace TianWen.AI.Imaging
             bool NoiseAsRecorded = false,
             double? BlackPointSigma = null,
             bool RealPairs = false,
+            string? KeepNucleiPath = null,
+            TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null,
+            double? BurntCores = null,
             bool StretchWellCovered = false);
 
         /// <summary>
@@ -718,6 +741,10 @@ namespace TianWen.AI.Imaging
             {
                 throw new ArgumentException(realPairsRefusal, nameof(options));
             }
+            if (KeepNucleiRefusal(options) is { } nucleiRefusal)
+            {
+                throw new ArgumentException(nucleiRefusal, nameof(options));
+            }
             SessionFilter.Require(options.SessionFilters);
             if (Path.GetFullPath(options.BakeRoot).Equals(Path.GetFullPath(options.OutDir), StringComparison.OrdinalIgnoreCase))
             {
@@ -753,6 +780,9 @@ namespace TianWen.AI.Imaging
             var extraCells = options.ExtraCellsPath is { } extraPath
                 ? DatasetCellList.Read(extraPath)
                 : new Dictionary<string, HashSet<(int X, int Y)>>(StringComparer.Ordinal);
+            var keptNuclei = options.KeepNucleiPath is { } nucleiPath
+                ? GalaxyNucleusList.Read(nucleiPath)
+                : new Dictionary<string, ImmutableArray<GalaxyNuclei.Nucleus>>(StringComparer.Ordinal);
 
             var sessions = SessionFilter.Select([.. cellsBySession.Keys.OrderBy(static s => s, StringComparer.Ordinal)], options.SessionFilters);
             var matched = sessions.Count;
@@ -808,9 +838,11 @@ namespace TianWen.AI.Imaging
                 try
                 {
                     var result = stars is not null && options.RealPairs
-                        ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken)
+                        ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
+                            keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
                         : stars is not null
-                        ? await ExportStarsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken)
+                        ? await ExportStarsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
+                            keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
                         : await ExportSessionAsync(options, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken);
                     results.Add(result);
                     worstParity = Math.Max(worstParity, result.ParityMaxAbsDiff);
