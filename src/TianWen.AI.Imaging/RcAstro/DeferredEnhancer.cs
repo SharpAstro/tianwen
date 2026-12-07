@@ -179,5 +179,12 @@ namespace TianWen.AI.Imaging.RcAstro
             => Require(options.Backend) is IDenoiseEnhancer denoiser
                 ? denoiser.EnhanceAsync(input, variant, options, progress, cancellationToken)
                 : EnhanceAsync(input, options, progress, cancellationToken);
+
+        /// <summary>The coverage handed on to whichever denoiser serves (#2652); one that reads none ignores it.</summary>
+        public Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+            IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+            => Require(options.Backend) is IDenoiseEnhancer denoiser
+                ? denoiser.EnhanceWithCoverageAsync(input, coverage, variant, options, progress, cancellationToken)
+                : EnhanceAsync(input, options, progress, cancellationToken);
     }
 }

@@ -98,7 +98,10 @@ public static class EnhanceActions
         // What a backend refused, asked right after the program was shaped by it: a refused StarXTerminator is the
         // whole-frame program, so no star split and no Stars dial, and it used to say only "whole frame".
         var refusals = pipeline.RefusalsFor(options);
-        var request = new SharpenRequest(input, program.ToSteps());
+        // The master's coverage beside the document's file, cut as the input was, on the input's grid: the denoise's bound
+        // reads each pixel's noise from it (#2652, SharpenCoverage). Read here, on the run's own thread.
+        var coverage = SharpenCoverage.For(source.FilePath, input.Width, input.Height, crop);
+        var request = new SharpenRequest(input, program.ToSteps(), Coverage: coverage);
         // The popover's rows are the run's own steps from here, each marked done or running as the progress below moves.
         state.EnhanceRunSteps = EnhanceChoices.Rows(request.Steps);
 
@@ -133,6 +136,10 @@ public static class EnhanceActions
         {
             state.StatusMessage = $"Enhance failed: {StatusText.FromException(ex)}";
             return null;
+        }
+        finally
+        {
+            coverage?.Release();
         }
 
         if (result.Final is not { } enhanced)

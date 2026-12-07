@@ -116,10 +116,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// is the guarded split (cores protected, the plate held at or under its input) and the denoise the gated passes it
     /// already ran, now on the plate's own scale. The same settings give other pixels. Version 3 (2026-12-03): its star
     /// removal runs StarXTerminator at its largest tile overlap, 0.5 (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's
-    /// own remover at two views where it ran eight; the same settings give other pixels again.</remarks>
+    /// own remover at two views where it ran eight; the same settings give other pixels again. Version 4 (2026-12-07,
+    /// #2652): the input's coverage plane (a file's sidecar, or a crop derived in memory cutting its source's) goes to the
+    /// denoise, whose bound then reads each pixel's noise from it, so a thin-covered border comes out otherwise.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 3,
+        Version: 4,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,
@@ -365,7 +367,24 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         try
         {
             // Composite only: every intermediate plate is released as soon as the chain has consumed it.
-            result = await pipeline.ProcessAsync(new SharpenRequest(start.Normalised, program.ToSteps(), SharpenIntermediates.None), options, null, cancellationToken);
+            // The input's coverage plane, on its grid: an input file's sidecar (a crop step writes its cropped sidecars beside
+            // its output), or a crop derived in memory cutting its source's (OperationInput.ReadCoverage). The denoise's bound
+            // reads each pixel's noise from it (#2652).
+            var coverage = inputs[0].ReadCoverage();
+            if (coverage is { } plane && (plane.Width != start.Normalised.Width || plane.Height != start.Normalised.Height))
+            {
+                plane.Release();
+                coverage = null;
+            }
+            try
+            {
+                result = await pipeline.ProcessAsync(new SharpenRequest(start.Normalised, program.ToSteps(), SharpenIntermediates.None, coverage),
+                    options, null, cancellationToken);
+            }
+            finally
+            {
+                coverage?.Release();
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

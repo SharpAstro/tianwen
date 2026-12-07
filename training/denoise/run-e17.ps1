@@ -19,7 +19,10 @@ param(
     [string]$Lists = 'C:\temp\e2\e16b-lists',
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe",
     [string]$Model = "$PSScriptRoot\..\..\src\TianWen.AI.Imaging\models\tianwen_denoise_osc_convmapb_s2.onnx",
-    [string]$Tag = 'e17'
+    [string]$Tag = 'e17',
+    # Scores these models (slug=path#vN, n2n_starsplit.py's form) in place of the shipped model's four view counts: how a
+    # later arm (E18, #2652) is scored on E17's rebuilt eval with E17's own lines. Unset, E17 as it ran.
+    [string[]]$Models = @()
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -91,7 +94,7 @@ try {
     # 2. Score. One run per field holds all four view counts, so they share the field's cells, masks and solves.
     if (Stop-Requested 'scoring') { return }
     if (Test-Path $Tianwen) { $env:TIANWEN_CLI = (Resolve-Path $Tianwen).Path }
-    $models = @(foreach ($v in 1, 2, 4, 8) { "convmapb_s2_v$v=$Model#v$v" })
+    $models = if ($Models) { $Models } else { @(foreach ($v in 1, 2, 4, 8) { "convmapb_s2_v$v=$Model#v$v" }) }
     "scoring with n2n_starsplit.py sha256 $((Get-FileHash n2n_starsplit.py).Hash.Substring(0, 12)), n2n_smoke.py $((Get-FileHash n2n_smoke.py).Hash.Substring(0, 12))" | Tee-Object -FilePath $log -Append
     $failed = @()
     foreach ($cond in @('orc', 'est')) {

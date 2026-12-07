@@ -487,11 +487,16 @@ public static partial class DatasetDegradationExporter
     /// <para>With <paramref name="blackPointSigma"/> each side's black point lies that many sky-noise sigma under its own
     /// median (#2309) and not at its minimum; the plate's deepest holes then no longer set its stretch, and the ratio is
     /// read between the two stretches as they are written.</para>
+    /// <para>With <paramref name="wellCovered"/> (<see cref="Options.StretchWellCovered"/>) every statistic of both sides, the
+    /// black point, the median and the sky noise a depth is counted in, is read over the master's well-covered area alone
+    /// (<paramref name="coverage"/>'s crop, else the autocrop estimate); the plate lies on the master's grid.</para>
     /// </summary>
     internal static (float[] OrigMin, double[] Balances, double[] SkySlopeRatio) StarsStretch(
-        string sessionId, Image master, float divisor, Image unitPlate, bool fromMaster, double? blackPointSigma = null)
+        string sessionId, Image master, float divisor, Image unitPlate, bool fromMaster, double? blackPointSigma = null,
+        bool wellCovered = false, Image? coverage = null)
     {
-        var (plateApplied, plateMin, plateBalances) = ChunkedNafnetRunner.InputStretchParameters(unitPlate, unitPlate.AbsentPixels(), blackPointSigma);
+        var (plateApplied, plateMin, plateBalances) = ChunkedNafnetRunner.InputStretchParameters(unitPlate, unitPlate.AbsentPixels(), blackPointSigma,
+            wellCovered, coverage);
         if (!plateApplied || plateMin is null || plateBalances is null)
         {
             throw new InvalidOperationException($"{sessionId}: the starless plate did not read as linear, so it is not a valid injection target");
@@ -504,7 +509,8 @@ public static partial class DatasetDegradationExporter
         double[]? masterBalances;
         try
         {
-            (masterApplied, masterMin, masterBalances) = ChunkedNafnetRunner.InputStretchParameters(unitMaster, unitMaster.AbsentPixels(), blackPointSigma);
+            (masterApplied, masterMin, masterBalances) = ChunkedNafnetRunner.InputStretchParameters(unitMaster, unitMaster.AbsentPixels(), blackPointSigma,
+                wellCovered, coverage);
         }
         finally
         {
@@ -550,6 +556,7 @@ public static partial class DatasetDegradationExporter
         Image? plate = null;
         Image? unitPlate = null;
         Image? plateStretched = null;
+        Image? wellCoverage = null;
         try
         {
             if (!Image.TryReadFitsFile(stars.PlatePath(sessionId), out plate))
@@ -568,7 +575,9 @@ public static partial class DatasetDegradationExporter
                 logger?.LogWarning("[degrade] {Session}: the PSF store measured no profile for {Borrowed}", sessionId, borrowed);
             }
 
-            var selected = SelectCells(options, sessionId, cells, extraCells);
+            // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
+            (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
             var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
             Directory.CreateDirectory(tilesDir);
@@ -580,9 +589,10 @@ public static partial class DatasetDegradationExporter
 
             // The plate on its MASTER's scale, and both sides stretched with one set of parameters: the master's own by default
             // (StretchFromMaster), which is what inference stretches the master with (#1776), or the plate's (the target's, H6).
-            var divisor = DatasetTileExporter.UnitDivisor(master);
+            var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
-            var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma);
+            var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
+                options.StretchWellCovered, wellCoverage);
             logger?.LogInformation("[degrade] {Session}: stretched with the {Source}'s parameters, the black point {BlackPoint}; the master's slope at its sky over the plate's {Ratio}",
                 sessionId, options.StretchFromMaster ? "master" : "plate",
                 options.BlackPointSigma is { } depth
@@ -852,6 +862,7 @@ public static partial class DatasetDegradationExporter
                         NoiseStructureShrink = noiseStructure?.Shrink,
                         NoiseScale = options.NoiseScale,
                         PlateNoiseRatio = plateNoiseRatio,
+                        StretchWellCovered = options.StretchWellCovered ? true : null,
                     });
                     injectionRows.Add(injection);
                     tileRows.Add(new DatasetTileExporter.TileManifestRow(
@@ -900,6 +911,7 @@ public static partial class DatasetDegradationExporter
             }
             plate?.Release();
             master.Release();
+            wellCoverage?.Release();
         }
     }
 

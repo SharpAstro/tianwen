@@ -250,7 +250,7 @@ public static class NarrowbandCombination
     /// </summary>
     public static Task<Image[]> DenoiseAsync(
         IReadOnlyList<Image> planes, IDenoiseEnhancer denoiser, EnhanceOptions options, CancellationToken cancellationToken = default)
-        => DenoisePassesAsync(planes, denoiser, DenoiseVariant.Default, options, progress: null, logger: null, cancellationToken);
+        => DenoisePassesAsync(planes, denoiser, DenoiseVariant.Default, options, progress: null, logger: null, coverage: null, cancellationToken);
 
     /// <summary>
     /// The one denoise, for the single step and the enhance program alike (the owner's choice, 2026-11-26): every plane through
@@ -263,11 +263,26 @@ public static class NarrowbandCombination
     /// is that many passes, ungated. A single-pixel noise estimate cannot gate this: one pass on the Sculptor took 70 % off at
     /// 1 px and only 37 % at 32 px, so the blotches a second pass removes are invisible to it.
     /// </summary>
+    /// <param name="coverage">The master's coverage plane on the planes' grid, or null (#2652): every pass hands it to the
+    /// denoiser (<see cref="IDenoiseEnhancer.EnhanceWithCoverageAsync"/>), so one that holds its moves to each pixel's noise
+    /// reads that noise where the stack is thin. A plane on another grid gets none, and the log says so.</param>
     public static async Task<Image[]> DenoisePassesAsync(
         IReadOnlyList<Image> planes, IDenoiseEnhancer denoiser, DenoiseVariant variant, EnhanceOptions options, IProgress<float>? progress,
-        ILogger? logger, CancellationToken cancellationToken = default)
+        ILogger? logger, Image? coverage, CancellationToken cancellationToken = default)
     {
-        Task<Image> Pass(Image input) => denoiser.EnhanceAsync(input, variant, options, progress, cancellationToken);
+        Task<Image> Pass(Image input)
+        {
+            if (coverage is { } plane)
+            {
+                if (plane.Width == input.Width && plane.Height == input.Height)
+                {
+                    return denoiser.EnhanceWithCoverageAsync(input, plane, variant, options, progress, cancellationToken);
+                }
+                logger?.LogWarning("Denoise: the coverage plane is {CW}x{CH} and the plane {W}x{H}; the denoise runs without it",
+                    plane.Width, plane.Height, input.Width, input.Height);
+            }
+            return denoiser.EnhanceAsync(input, variant, options, progress, cancellationToken);
+        }
 
         var current = (await ThroughOneScaleAsync(planes, Pass, headroom: 1f, declaresUnitScale: false, cancellationToken)).Planes;
         var stated = options.Tuning?.DenoiseIterations;

@@ -456,12 +456,19 @@ def main():
         if half_a_planes is None:
             print(f'{a.cache} holds no half-A planes for these cells, so there is no anchor to read')
         return
+    # E18a: a model spec ending @stretched or @pedestal adds the C# runner's level restore to each tile (S.restore_level);
+    # the pedestal reads each half-A tile's stretch balance off the export's manifest (TIANWEN_BAKES, as the masters are).
+    half_a_balances = None
+    if any(S.model_restore(spec.split('=', 1)[1])[1] == 'pedestal' for spec in a.models):
+        roots = [b for b in os.environ.get('TIANWEN_BAKES', '').split(os.pathsep) if b]
+        half_a_balances = S.tile_balances(meta, idx, S.SLOT_HALF_A, roots)
     for spec in a.models:
         slug, ckpt = spec.split('=', 1)
+        ckpt, restore = S.model_restore(ckpt)
         ckpt, views = S.model_views(ckpt)
         cond_map = S.is_cond_map(a.cache, ckpt)
         out = S.crop(S.denoise(a.cache, ckpt, half_a, dev, planes=half_a_planes if cond_map else None, views=views,
-                               replicate_mono=a.replicate_mono))
+                               replicate_mono=a.replicate_mono, restore=restore, balances=half_a_balances))
         pts = {k: [(0.0, 0.0)] for k in pops}
         for al in alphas:
             blend = raw + al * (out - raw)

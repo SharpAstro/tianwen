@@ -43,6 +43,16 @@ public interface IDenoiseEnhancer : IImageEnhancer
     /// </summary>
     Task<Image> EnhanceAsync(Image input, DenoiseVariant variant, EnhanceOptions options, IProgress<float>? progress = null, CancellationToken cancellationToken = default)
         => EnhanceAsync(input, variant, cancellationToken);
+
+    /// <summary>
+    /// The options overload with the master's coverage plane on <paramref name="input"/>'s grid (#2652): how many frames (or
+    /// how much drizzle weight) reached each pixel, so a denoiser that holds its moves to each pixel's noise can read that
+    /// noise where the stack is thin (TianWen's N2N model, <c>N2nLinearRunner.CoverageNoiseScales</c>). The default ignores
+    /// the plane, which is right for a denoiser that bounds nothing by the noise (RC-Astro NoiseXTerminator).
+    /// </summary>
+    Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+        IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        => EnhanceAsync(input, variant, options, progress, cancellationToken);
 }
 
 /// <summary>

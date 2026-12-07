@@ -107,13 +107,21 @@ public sealed class N2nDenoiser(
     private readonly System.Threading.Lock _gate = new(); // serializes lazy InferenceSession creation and Dispose; session build is a one-time cold path, not a hot-path hand-off
     private InferenceSession? _session;
     private bool _disposed;
+    // Set with the session, under _gate, from the model's contract (ModelContract.StretchWellCovered).
+    private bool _wellCoveredStretch;
 
     /// <summary>The name carries the model's file: a retrain is a new file (its contract), so it is a new name, and a
-    /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views and the
-    /// noise bound (#1708) are in it too, since both change the pixels for the same settings. It fits the
-    /// <c>ENHDENOI</c> header card whole (<c>EnhanceOperation.MaxCardText</c>, 68 characters), which says what served
-    /// the step wherever the file goes: the file's name already says TianWen, denoise and one-shot colour.</summary>
-    public string Name => $"N2N {ModelFileName}, {views} view{(views == 1 ? "" : "s")}, bound {maxMoveInSigmas:0.##}x noise";
+    /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views
+    /// (<c>x4</c>), the noise bound (#1708) and the level restore are in it too, since each changes the pixels for the same
+    /// settings: <c>linear level</c> is <see cref="N2nLevelRestore.Pedestal"/>, adopted 2026-12-07 (#2652, the remarks on
+    /// <see cref="N2nLinearRunner.RestoreLevel"/>), so no step stored under the stretched restore is reused. It fits the
+    /// <c>ENHDENOI</c> header card whole (<c>EnhanceOperation.MaxCardText</c>, 68 characters; 64 at the defaults), which
+    /// says what served the step wherever the file goes: the file's name already says TianWen, denoise and one-shot
+    /// colour.</summary>
+    public string Name => $"{ModelFileName} x{views}, bound {maxMoveInSigmas:0.##}x, linear level";
+
+    // The restore Name words as "linear level": the two change together, or a stored step is reused for other pixels.
+    private const N2nLevelRestore LevelRestore = N2nLevelRestore.Pedestal;
 
     /// <summary>
     /// Serves 3-channel input whose weights resolve with a contract beside them, and nothing else: a mono
@@ -155,6 +163,14 @@ public sealed class N2nDenoiser(
             ? EnhanceAsync(input, options.Tuning?.DenoiseStrength ?? defaultStrength, cancellationToken)
             : throw RefuseVariant(variant);
 
+    /// <summary>The pipeline path with the master's coverage plane (#2652): the bound reads each pixel's noise from it
+    /// (<see cref="EnhanceAsync(Image, float, Image?, CancellationToken)"/>).</summary>
+    public Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+        IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        => variant is DenoiseVariant.Default
+            ? EnhanceAsync(input, options.Tuning?.DenoiseStrength ?? defaultStrength, coverage, cancellationToken)
+            : throw RefuseVariant(variant);
+
     private static ArgumentOutOfRangeException RefuseVariant(DenoiseVariant variant) => new(
         nameof(variant), variant,
         $"{nameof(N2nDenoiser)} ships a single weight bundle; only {nameof(DenoiseVariant.Default)} is available.");
@@ -170,7 +186,21 @@ public sealed class N2nDenoiser(
     /// reasons, of which the disqualifying one is that fabricated point sources RISE as that dial
     /// is turned down.</para>
     /// </param>
-    public async Task<Image> EnhanceAsync(Image input, float strength, CancellationToken cancellationToken = default)
+    public Task<Image> EnhanceAsync(Image input, float strength, CancellationToken cancellationToken = default)
+        => EnhanceAsync(input, strength, coverage: null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="EnhanceAsync(Image, float, CancellationToken)"/> with the master's coverage plane, on the input's own
+    /// grid: the noise bound then takes each pixel's noise as the frame's scaled by its coverage
+    /// (<see cref="N2nLinearRunner.CoverageNoiseScales"/>, #2652), so a corner few frames reached is held to its own,
+    /// larger noise instead of the full stack's. A null coverage is the plain call. The net is fed the same either way.
+    /// </summary>
+    /// <param name="input">Source image, linear, normalised to about [0, 1].</param>
+    /// <param name="strength">In (0, 1], the blend toward the denoised result.</param>
+    /// <param name="coverage">The coverage plane (<c>IntegrationFitsWriter.TryReadCoverageMap</c>), cropped as the input
+    /// was, or null.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    public async Task<Image> EnhanceAsync(Image input, float strength, Image? coverage, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(input);
@@ -197,10 +227,10 @@ public sealed class N2nDenoiser(
                 nameof(input));
         }
 
-        return await Task.Run(() => RunPipeline(input, strength, cancellationToken), cancellationToken);
+        return await Task.Run(() => RunPipeline(input, strength, coverage, cancellationToken), cancellationToken);
     }
 
-    private Image RunPipeline(Image input, float strength, CancellationToken ct)
+    private Image RunPipeline(Image input, float strength, Image? coverage, CancellationToken ct)
     {
         var (channels, srcW, srcH) = input.Shape;
         var session = AcquireSession();
@@ -211,13 +241,15 @@ public sealed class N2nDenoiser(
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
             result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, levelRestore: LevelRestore,
+                wellCoveredStretch: _wellCoveredStretch);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
             result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, levelRestore: LevelRestore,
+                wellCoveredStretch: _wellCoveredStretch);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
@@ -226,11 +258,12 @@ public sealed class N2nDenoiser(
             "N2nDenoiser.EnhanceAsync: {Model} {W}x{H}x{C} strength={Strength} tile={Tile} overlap={Overlap} views={Views} chunks={Chunks} " +
             "stretch={Stretched} ({StretchMs}ms) prep={Prep}ms infer={Infer}ms stitch={Stitch}ms unstretch+blend={Unstretch}ms " +
             "throughput={Mpps:F2} Mp/s total={Total}ms level-restore |offset| median={OffsetMedian:E2} max={OffsetMax:E2} " +
-            "held to {MaxSigmas}x own noise: {Bound}",
+            "held to {MaxSigmas}x own noise ({NoiseFrom}): {Bound}",
             ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, views, result.ChunkCount,
             result.StretchApplied, result.StretchMs, result.PrepMs, result.InferMs, result.StitchMs, result.UnstretchMs,
             throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs,
             maxMoveInSigmas,
+            coverage is null ? "the frame's" : "the frame's, scaled by coverage",
             result.BoundPixels is { } held ? $"{held} channel-pixels" : "bound off (no noise estimate)");
 
         return result.Output;
@@ -261,15 +294,21 @@ public sealed class N2nDenoiser(
             var contract = ModelContract.LoadBeside(modelPath);
             using var options = ExecutionProviderResolver.CreateSessionOptions(deviceId: 0, logger: logger);
             var session = new InferenceSession(modelPath, options);
-            var problems = contract.Check(modelPath, Feed(OnnxIoNames.IsImagePlusPlane(session)), ModelGraph.From(session));
+            // The stretch area is the model's own (its contract), as the star remover takes its black point: the runner can
+            // measure either way, and a model is fed the way it was trained.
+            var wellCovered = contract.StretchWellCovered == true;
+            var problems = contract.Check(modelPath, Feed(OnnxIoNames.IsImagePlusPlane(session)) with { StretchWellCovered = wellCovered },
+                ModelGraph.From(session));
             if (problems.Length > 0)
             {
                 session.Dispose();
                 throw ModelContractException.Refused(ModelFileName, ModelContract.PathBeside(modelPath), problems);
             }
             logger?.LogInformation(
-                "N2nDenoiser: {Model} matches its contract (v{Version}, domain {Domain}, weights {Sha})",
-                ModelFileName, contract.ContractVersion, contract.Domain, contract.OnnxSha256);
+                "N2nDenoiser: {Model} matches its contract (v{Version}, domain {Domain}, weights {Sha}, stretch measured {Area})",
+                ModelFileName, contract.ContractVersion, contract.Domain, contract.OnnxSha256,
+                wellCovered ? "over the well-covered area" : "over every covered pixel");
+            _wellCoveredStretch = wellCovered;
             return session;
         }
         catch (ModelContractException e)

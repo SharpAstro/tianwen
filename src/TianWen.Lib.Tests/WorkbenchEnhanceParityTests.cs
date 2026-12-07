@@ -496,7 +496,9 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // deblur with headroom, the guarded star split, the gated denoise on the plate's own scale), which changes pixels.
         // Version 3 has version 2's program, step for step too; what changed is the star removal under RemoveStarsStep
         // (StarXTerminator at tile overlap 0.5, TianWen's own remover at two views), which changes pixels again.
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(3, "this test pins version 3's program: pin the new one with the new number");
+        // Version 4 has version 3's program, step for step; what changed is that an input file's coverage sidecar reaches
+        // the denoise's bound (#2652).
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(4, "this test pins version 4's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [

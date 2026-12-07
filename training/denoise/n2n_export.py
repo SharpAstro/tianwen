@@ -209,6 +209,11 @@ def write_contract(path, cache=None):
     black_point = cache_black_point(cache)
     if black_point is not None:
         contract["stretchBlackPointSigma"] = black_point
+    # The well-covered stretch (2026-12-07, ModelContract.StretchWellCovered), stated only when the cache was cut that way.
+    if cache:
+        with io.open(os.path.join(cache, "meta.json"), encoding="utf-8") as f:
+            if json.load(f).get(S.WELL_COVERED_KEY):
+                contract["stretchWellCovered"] = True
     out = os.path.splitext(path)[0] + ".contract.json"
     with io.open(out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(contract, f, indent=2)

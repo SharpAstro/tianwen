@@ -665,7 +665,7 @@ public sealed class SharpenPipeline(
                         // The one denoise, image denoise's (the owner's choice, 2026-11-26): the gated passes, on the
                         // plate's own scale (a deblurred plate keeps its lifted light above 1.0).
                         var raw = HoldRing((await NarrowbandCombination.DenoisePassesAsync([inputPlate], Require(denoiser), denoiseStep.Variant,
-                            options, stepProgress, logger, cancellationToken))[0], inputPlate);
+                            options, stepProgress, logger, request.Coverage, cancellationToken))[0], inputPlate);
                         if (denoiseStep.Blend < 1f)
                         {
                             denoisedStarless = inputPlate.Lerp(raw, denoiseStep.Blend);
@@ -704,7 +704,7 @@ public sealed class SharpenPipeline(
                         // The one denoise, image denoise's gated passes, as the split program's starless denoise runs them,
                         // each pass on the frame's own scale (a deblurred frame keeps its lifted stars above 1.0, #2504).
                         var raw = HoldRing((await NarrowbandCombination.DenoisePassesAsync([inputPlate], Require(denoiser), denoiseFrame.Variant,
-                            options, stepProgress, logger, cancellationToken))[0], inputPlate);
+                            options, stepProgress, logger, request.Coverage, cancellationToken))[0], inputPlate);
                         if (denoiseFrame.Blend < 1f)
                         {
                             final = inputPlate.Lerp(raw, denoiseFrame.Blend);
@@ -2123,7 +2123,12 @@ public sealed record LinearEnhanceProgram
 /// <see cref="SharpenIntermediates.StarsAndStarlessLineage"/> when a caller
 /// wants per-plate outputs (e.g. dual-stretch TIFF export) without paying
 /// for the gradient-corrected plate.</param>
-public sealed record SharpenRequest(Image Source, ImmutableArray<SharpenStep> Steps, SharpenIntermediates KeepIntermediates = SharpenIntermediates.All)
+/// <param name="Coverage">The master's coverage plane on <paramref name="Source"/>'s grid (cropped as the source was), or
+/// null: the denoise steps hand it to the denoiser (<see cref="IDenoiseEnhancer.EnhanceWithCoverageAsync"/>), so TianWen's
+/// own holds its moves to each pixel's noise where the stack is thin (#2652). No other step reads it, and the pipeline
+/// never releases it.</param>
+public sealed record SharpenRequest(Image Source, ImmutableArray<SharpenStep> Steps, SharpenIntermediates KeepIntermediates = SharpenIntermediates.All,
+    Image? Coverage = null)
 {
     /// <summary>The split program with EVERY role, per Frank Sackenheim: gradient correction, remove
     /// stars, sharpen stars, deconvolve starless, denoise starless, recombine, all at default blend. A
