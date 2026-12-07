@@ -806,10 +806,14 @@ public static partial class DatasetDegradationExporter
                 double cleanMad;
                 if (synthetic is not null)
                 {
+                    // #2642 with #1658: a cell that holds a listed nucleus draws no burnt core. A burnt core raises the cell's
+                    // brightest nebula, which on a galaxy is its inner disc, so it would clip the very region the nucleus cell is
+                    // there to teach (the composed proof export of 2026-12-07 put one 46 px from M83's nucleus at 2.5 times the clip).
+                    var holdsNucleus = HoldsNucleus(keptNuclei, cell.X, cell.Y, cell.TileSize);
                     (background, knots, core, burnt, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
                         stackedFrames, DrawSeed(options.Seed, sessionId, cell.X, cell.Y, -1), origMin, balances,
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
-                        sceneCalibrations: recorded, nuclei: putNuclei, burntCores: burntCores);
+                        sceneCalibrations: recorded, nuclei: putNuclei, burntCores: holdsNucleus ? null : burntCores);
                 }
                 else if (options.NoiseScale is { } scale)
                 {
@@ -1207,6 +1211,27 @@ public static partial class DatasetDegradationExporter
                 : new BurntCoreRow(burnt.X, burnt.Y, burnt.SigmaMajorPx, burnt.SigmaMinorPx, burnt.AngleRad * 180.0 / Math.PI, burnt.Over,
                     burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels, burnt.Lumps, burnt.LaneDepth));
         return (row, injection);
+    }
+
+    /// <summary>How far outside a cell a listed nucleus still counts as the cell's (<see cref="HoldsNucleus"/>): a galaxy's inner
+    /// disc reaches past its nucleus, and a burnt core is up to 12 PSF widths across.</summary>
+    internal const int NucleusCellMarginPx = 64;
+
+    /// <summary>Whether a listed nucleus (#1658) lies in the cell at (<paramref name="cellX"/>, <paramref name="cellY"/>) of
+    /// <paramref name="tileSize"/> or within <see cref="NucleusCellMarginPx"/> of it, which is where a burnt core (#2642) is not
+    /// drawn.</summary>
+    internal static bool HoldsNucleus(ImmutableArray<GalaxyNuclei.Nucleus> nuclei, int cellX, int cellY, int tileSize)
+    {
+        if (nuclei.IsDefaultOrEmpty) return false;
+        foreach (var n in nuclei)
+        {
+            if (n.X >= cellX - NucleusCellMarginPx && n.X < cellX + tileSize + NucleusCellMarginPx
+                && n.Y >= cellY - NucleusCellMarginPx && n.Y < cellY + tileSize + NucleusCellMarginPx)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's

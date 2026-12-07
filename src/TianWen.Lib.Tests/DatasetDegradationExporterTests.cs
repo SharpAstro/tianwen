@@ -2536,6 +2536,62 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// R10's composition of #2642 with #1658: a cell that holds a listed nucleus draws no burnt core, since on a galaxy the
+        /// cell's brightest nebula is its inner disc and a core there would clip what the nucleus cell teaches (the composed
+        /// proof export of 2026-12-07 put one 46 px from M83's nucleus). Every other cell's draws are the burnt-cores-only
+        /// export's, core included.
+        /// </summary>
+        [Fact]
+        public async Task ACellHoldingAListedNucleusDrawsNoBurntCoreAndEveryOtherCellIsAsBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            var list = NucleusListFor(bake, "nuclei-burnt.tsv", SessionId, out var at);
+            var burntOnly = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "burnt-only"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0);
+            var both = burntOnly with { OutDir = Path.Combine(_root, "burnt-and-nuclei"), KeepNucleiPath = list };
+            foreach (var options in new[] { burntOnly, both })
+            {
+                (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var nuclei = ImmutableArray.Create(new GalaxyNuclei.Nucleus("NGC 1", at.X, at.Y, 500, 0.5));
+            var onlyRows = ReadInjectionRows(burntOnly.OutDir);
+            var bothRows = ReadInjectionRows(both.OutDir);
+            bothRows.Length.ShouldBe(onlyRows.Length);
+            onlyRows.ShouldContain(static r => r.Burnt != null, "the fixture's nebula draws burnt cores at share 1");
+            var held = 0;
+            foreach (var row in bothRows)
+            {
+                if (DatasetDegradationExporter.HoldsNucleus(nuclei, row.CellX, row.CellY, TileSize))
+                {
+                    held++;
+                    row.Burnt.ShouldBeNull($"cell x{row.CellX} y{row.CellY} holds the listed nucleus");
+                }
+                else
+                {
+                    var before = onlyRows.Single(r => r.Tile == row.Tile);
+                    JsonSerializer.Serialize(row.Burnt, ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Burnt, ManifestJson));
+                }
+            }
+            held.ShouldBeGreaterThan(0, "the nucleus lies in the first cell");
+        }
+
+        [Fact]
+        public void HoldsNucleusCountsACellAndItsMarginOnly()
+        {
+            var nuclei = ImmutableArray.Create(new GalaxyNuclei.Nucleus("NGC 1", 300, 300, 500, 0.5));
+            DatasetDegradationExporter.HoldsNucleus(nuclei, 256, 256, 256).ShouldBeTrue("inside");
+            DatasetDegradationExporter.HoldsNucleus(nuclei, 0, 0, 256).ShouldBeTrue("44 px past the cell's edge, inside the margin");
+            DatasetDegradationExporter.HoldsNucleus(nuclei, 0, 0, 200).ShouldBeFalse("100 px past it, outside the 64 px margin");
+            DatasetDegradationExporter.HoldsNucleus(ImmutableArray<GalaxyNuclei.Nucleus>.Empty, 256, 256, 256).ShouldBeFalse();
+            DatasetDegradationExporter.HoldsNucleus(default, 256, 256, 256).ShouldBeFalse();
+        }
+
+        /// <summary>
         /// #1658: a listed nucleus is put into every synthetic cell that holds it, in the target as in the input, and nothing
         /// else moves: no injected star, no pixel past the largest radius a profile can have, and an export whose list names
         /// another session only is the plain export to the byte.
