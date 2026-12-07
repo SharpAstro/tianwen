@@ -278,21 +278,28 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
 
         // Each member's own coverage plane (its sidecar, or what a crop cut from its source's), so the thin border is held to the
         // coverage-scaled noise as image sharpen holds it (#2652). A plane on another grid than its member gets none.
-        var denoised = new Image[masters.Length];
-        for (var i = 0; i < masters.Length; i++)
+        // All the masters still go through ONE run on one scale, as the doc says; the coverage planes ride beside them.
+        var coverages = new Image?[masters.Length];
+        Image[] denoised;
+        try
         {
-            var coverage = members[i].ReadCoverage();
-            if (coverage is { } plane && (plane.Width != masters[i].Width || plane.Height != masters[i].Height))
+            for (var i = 0; i < masters.Length; i++)
             {
-                plane.Release();
-                coverage = null;
+                var coverage = members[i].ReadCoverage();
+                if (coverage is { } plane && (plane.Width != masters[i].Width || plane.Height != masters[i].Height))
+                {
+                    plane.Release();
+                    coverage = null;
+                }
+                coverages[i] = coverage;
             }
-            try
-            {
-                denoised[i] = (await NarrowbandCombination.DenoisePassesAsync([masters[i]], denoiser, DenoiseVariant.Default, options,
-                    progress: null, logger: null, coverage, cancellationToken))[0];
-            }
-            finally
+
+            denoised = await NarrowbandCombination.DenoisePassesAsync(masters, denoiser, DenoiseVariant.Default, options,
+                progress: null, logger: null, coverages, cancellationToken);
+        }
+        finally
+        {
+            foreach (var coverage in coverages)
             {
                 coverage?.Release();
             }

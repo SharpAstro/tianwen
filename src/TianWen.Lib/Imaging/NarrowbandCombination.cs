@@ -266,13 +266,27 @@ public static class NarrowbandCombination
     /// <param name="coverage">The master's coverage plane on the planes' grid, or null (#2652): every pass hands it to the
     /// denoiser (<see cref="IDenoiseEnhancer.EnhanceWithCoverageAsync"/>), so one that holds its moves to each pixel's noise
     /// reads that noise where the stack is thin. A plane on another grid gets none, and the log says so.</param>
-    public static async Task<Image[]> DenoisePassesAsync(
+    public static Task<Image[]> DenoisePassesAsync(
         IReadOnlyList<Image> planes, IDenoiseEnhancer denoiser, DenoiseVariant variant, EnhanceOptions options, IProgress<float>? progress,
         ILogger? logger, Image? coverage, CancellationToken cancellationToken = default)
+        => DenoisePassesAsync(planes, denoiser, variant, options, progress, logger, [.. planes.Select(_ => coverage)], cancellationToken);
+
+    /// <summary>
+    /// As the overload with one coverage plane, with one per plane (<paramref name="coverages"/>[i] is <paramref name="planes"/>[i]'s,
+    /// or null), the planes still going through ONE scale and one run.
+    /// </summary>
+    public static async Task<Image[]> DenoisePassesAsync(
+        IReadOnlyList<Image> planes, IDenoiseEnhancer denoiser, DenoiseVariant variant, EnhanceOptions options, IProgress<float>? progress,
+        ILogger? logger, IReadOnlyList<Image?> coverages, CancellationToken cancellationToken = default)
     {
-        Task<Image> Pass(Image input)
+        if (coverages.Count != planes.Count)
         {
-            if (coverage is { } plane)
+            throw new ArgumentException("One coverage entry (or null) per plane.", nameof(coverages));
+        }
+
+        Task<Image> Pass(Image? plane, Image input)
+        {
+            if (plane is not null)
             {
                 if (plane.Width == input.Width && plane.Height == input.Height)
                 {
@@ -284,7 +298,7 @@ public static class NarrowbandCombination
             return denoiser.EnhanceAsync(input, variant, options, progress, cancellationToken);
         }
 
-        var current = (await ThroughOneScaleAsync(planes, Pass, headroom: 1f, declaresUnitScale: false, cancellationToken)).Planes;
+        var current = (await ThroughOneScaleAsync(planes, (k, input) => Pass(coverages[k], input), headroom: 1f, declaresUnitScale: false, cancellationToken)).Planes;
         var stated = options.Tuning?.DenoiseIterations;
         var passes = Math.Clamp(stated ?? SharpenPipeline.MaxDenoisePasses, 1, SharpenPipeline.MaxDenoisePasses);
         var noise = new MultiScaleNoise?[current.Length];
@@ -301,7 +315,7 @@ public static class NarrowbandCombination
 
         for (var pass = 2; pass <= passes && going.Count > 0; pass++)
         {
-            var (next, _, passedThrough) = await ThroughOneScaleAsync([.. going.Select(i => current[i])], Pass, headroom: 1f,
+            var (next, _, passedThrough) = await ThroughOneScaleAsync([.. going.Select(i => current[i])], (k, input) => Pass(coverages[going[k]], input), headroom: 1f,
                 declaresUnitScale: false, cancellationToken);
             if (passedThrough)
             {
@@ -379,8 +393,14 @@ public static class NarrowbandCombination
     // others carry what their input says and nothing more, so a file nothing lifted keeps its bytes. `enhance` is the one
     // call of the enhancer, with whatever options and progress its caller runs it under; PassedThrough says the enhancer
     // handed back every input it was given (a deblurrer present but unlicensed), so the caller can say it did nothing.
-    private static async Task<(Image[] Planes, long AtCeiling, bool PassedThrough)> ThroughOneScaleAsync(
+    private static Task<(Image[] Planes, long AtCeiling, bool PassedThrough)> ThroughOneScaleAsync(
         IReadOnlyList<Image> planes, Func<Image, Task<Image>> enhance, float headroom, bool declaresUnitScale,
+        CancellationToken cancellationToken)
+        => ThroughOneScaleAsync(planes, (_, input) => enhance(input), headroom, declaresUnitScale, cancellationToken);
+
+    // As above, `enhance` also told the index of the plane in `planes` it is handed, for a call that carries something per plane.
+    private static async Task<(Image[] Planes, long AtCeiling, bool PassedThrough)> ThroughOneScaleAsync(
+        IReadOnlyList<Image> planes, Func<int, Image, Task<Image>> enhance, float headroom, bool declaresUnitScale,
         CancellationToken cancellationToken)
     {
         var peak = 0f;
@@ -429,7 +449,7 @@ public static class NarrowbandCombination
                 scaled[c] = dst;
             }
             var input = new Image(scaled, BitDepth.Float32, 1f / headroom, 0f, 0f, plane.ImageMeta);
-            var output = await enhance(input);
+            var output = await enhance(i, input);
             if (ReferenceEquals(output, input))
             {
                 passedThrough++;
