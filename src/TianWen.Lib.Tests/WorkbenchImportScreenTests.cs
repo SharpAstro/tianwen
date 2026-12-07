@@ -54,6 +54,8 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         new DenoiseOperation(),
         new ScnrOperation(),
         new AddStarsOperation(),
+        // The comet workflow ends in Blend: without it the preview drew its id ("blend") where the app draws its title.
+        new BlendOperation(),
     ]);
 
     private static WorkbenchRunner Runner() => new(Catalog());

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -192,7 +193,9 @@ public sealed class WorkbenchTreeTests : IDisposable
         words.ShouldBe("Runs Add pedestal, then Deblur stars. Step 1 is kept.", "what running it does, with the kept step numbers");
         e2e.Actions.EffectiveView().ShouldBe(WorkbenchViewKind.Log, "a step with no image shows its Log until the image arrives");
         Joined(e2e).ShouldNotContain("has no output yet", Case.Insensitive);
-        Joined(e2e).ShouldContain(words, Case.Sensitive);
+        // The sentence is the Run button's hover text, never a second line beside the button that says what it does.
+        e2e.RegionOfLabel("▶ Run to “Deblur stars”").Tooltip.ShouldBe(words);
+        Joined(e2e).ShouldNotContain(words, Case.Sensitive);
 
         // The toolbar's Run is the only one: the empty canvas card and its second button are gone.
         var plays = e2e.Texts().Where(static t => t.Text == "▶ Run to “Deblur stars”").ToArray();
@@ -246,7 +249,8 @@ public sealed class WorkbenchTreeTests : IDisposable
     public async Task TheTreeHeaderIsOneRowOfTheWorkflowNamePlusStepAndRemove(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
-        var folder = await ProjectAsync("header");
+        // A workflow's name that fits beside the buttons ("Quick look"); a longer one ("Custom workflow") takes a row of its own, whole.
+        var folder = await ProjectAsync("header", fromAWorkflow: true);
         await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 0, ct);
@@ -384,12 +388,12 @@ public sealed class WorkbenchTreeTests : IDisposable
         Same(FillBesideLabel(e2e, open), palette.HeaderBg).ShouldBeTrue("Open… › is subtle");
         Text("New project").Y.ShouldBeLessThan(Text("Output").Y, "the top bar is above the toolbar");
 
-        // Toolbar: Run to the step in curly quotes (the accent: it can go), the plan sentence beside the buttons, three views always.
+        // Toolbar: Run to the step in curly quotes (the accent: it can go), its plan on hover and not beside it, three views always.
         var run = texts.Where(t => t.Text == "▶ Run to “Deblur stars”").OrderBy(static t => t.Bounds.Y).First().Bounds;
         run.Y.ShouldBeLessThan(canvas.Y);
         Same(FillBesideLabel(e2e, run), palette.HeaderBg).ShouldBeFalse("the Run button is the accent");
         var plan = e2e.Actions.EmptyStateWords();
-        texts.ShouldContain(t => t.Text == plan && t.Bounds.Y < canvas.Y && t.Bounds.X > run.X + run.Width, "the plan sentence is beside the buttons");
+        texts.ShouldNotContain(t => t.Text == plan, "the plan sentence is the Run button's tooltip, not a line beside it");
         // The stretch button names its choice as the mockup's does where the row has room (1600 wide at DPI 1), else the mode alone.
         var stretch = texts.Any(static t => t.Text == $"{WorkbenchScreen<RgbaImage>.StretchWord}: Auto ⌄") ? $"{WorkbenchScreen<RgbaImage>.StretchWord}: Auto ⌄" : "Auto ⌄";
         if (dpi == 1f)
@@ -416,12 +420,19 @@ public sealed class WorkbenchTreeTests : IDisposable
         // Bottom: the run bar inside the canvas column, then the full-width strip with the pixel readout and where the results are kept.
         var log = Text("Log of the last run");
         log.X.ShouldBeGreaterThanOrEqualTo(canvas.X, "the run bar is inside the canvas column");
-        var kept = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal)).Bounds;
+        var keptText = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal));
+        keptText.Text.ShouldBe($"Results kept in {Path.Combine(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)), StepStore.FolderName)}", "the project's own folder, the top bar carrying the whole path");
+        var kept = keptText.Bounds;
         kept.Y.ShouldBeGreaterThan(log.Y, "the strip is under the run bar");
-        var pixel = texts.Single(t => t.Text == "x — y — · R — G — B —").Bounds;
+        (kept.X + kept.Width).ShouldBeGreaterThan(e2e.Renderer.Width * 0.8f, "the results' folder is at the right");
+        texts.ShouldNotContain(t => t.Text.StartsWith("x ", StringComparison.Ordinal), "the Log shows no picture, so the strip shows no pixel readout");
+
+        // On the Input view the readout is back, at the window's left edge under the tree, on the strip's one middle.
+        e2e.Actions.ChooseView(WorkbenchViewKind.Original);
+        e2e.Frame();
+        var pixel = e2e.Texts().Single(t => t.Text == "x — y — · R — G — B —").Bounds;
         pixel.X.ShouldBeLessThan(canvas.X, "the pixel readout starts at the window's left edge, under the tree");
         pixel.Y.ShouldBe(kept.Y, 1.5f, "one strip, one middle");
-        (kept.X + kept.Width).ShouldBeGreaterThan(e2e.Renderer.Width * 0.8f, "the results' folder is at the right");
     }
 
     [Theory(Timeout = 120_000)]

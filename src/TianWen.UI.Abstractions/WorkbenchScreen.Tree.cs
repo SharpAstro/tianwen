@@ -99,8 +99,6 @@ public sealed partial class WorkbenchScreen<TSurface>
         var run = RunButton(actions, runLabel, title);
         var stop = Layout.Builder.Button("■ Stop", Layout.ButtonKind.Subtle, actions.CancelRun, GuiTheme.Theme,
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
-        // What a run to the selected step does, beside the buttons: ellipsised in a narrow window with the whole sentence on hover.
-        var plan = actions.PlanWords();
         // The mockup's stretch button names what it chooses ("Stretch: Auto"); where the row has no room for the word (the five-way view
         // switch at 1280 wide, 1.5 dpi) it carries the mode alone, the tooltip naming it.
         Layout.Node Row(bool named) => Layout.Builder.HStack([.. Parts(named)]).WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
@@ -108,7 +106,8 @@ public sealed partial class WorkbenchScreen<TSurface>
         {
             run,
             running ? stop : stop.Disabled("No run is going"),
-            Hover(Layout.Builder.Text(plan, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), plan),
+            // What a run to the selected step does is the Run button's tooltip: a sentence beside the button said the button again.
+            Layout.Builder.Fill().WStar().HStar(),
             ViewChoice(actions),
             Layout.Builder.Fill().WFixed(1f).HFixed(BaseFontSize * 1.4f).Bg(palette.Separator),
             Layout.Builder.Button("Fit", Layout.ButtonKind.Subtle, () => { if (_viewerState is { } v) { ViewerActions.ZoomToFit(v); } }, GuiTheme.Theme,
@@ -127,7 +126,8 @@ public sealed partial class WorkbenchScreen<TSurface>
         var running = actions.Jobs.IsRunning;
         var canRun = offer.CanRun;
         var tooltip = running ? "A run is going: the next one can start when it ends"
-            : offer.CanRun ? $"Make {title ?? "the selected step"}, taking each step before it from the store where it is kept" : offer.Label;
+            : offer.CanRun ? actions.PlanWords() is { Length: > 0 } plan ? plan : $"Run to {title ?? "the selected step"}, taking each step before it from the store where it is kept"
+            : offer.Label;
         var run = Layout.Builder.Button(label, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: tooltip).WAuto();
         return canRun ? run : run.Disabled(tooltip);
     }
@@ -260,10 +260,17 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.VStack(
                 TreeHeader(state, actions).WStar(),
                 Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(Themed(_treeScroll)).WStar().HStar(),
-                // Each item is one unbreakable piece of the flow (the mark with its word), so the legend wraps between items only.
-                Flow(StepWording.LegendFor(items.Select(static item => item.Mark)), palette.DimText, tooltip: null, FlowRoom.Tree)
-                    .Pad(Gap, Gap / 2))
+                Legend(items))
             .Bg(palette.PanelBg);
+    }
+
+    // The key to the tree's marks on one line under it, cut with an ellipsis where the panel is narrow and whole on hover: wrapped, it took
+    // three lines of the tree's room at every width for something read once.
+    private static Layout.Node Legend(ImmutableArray<WorkbenchTreeRow> items)
+    {
+        var legend = string.Concat(StepWording.LegendFor(items.Select(static item => item.Mark))).TrimEnd(' ', '·');
+        return Layout.Builder.Text(legend, BaseFontSize * 0.85f, ReadableDim(GuiTheme.Palette), trim: TextTrim.End)
+            .WStar().WithTooltip(legend).Pad(Gap, Gap / 2);
     }
 
     // "Opening 10p_tempel: reading the frames' fingerprints, 212 of 540" over a bar that fills with it. Nothing is a guess: the words and the
@@ -312,26 +319,35 @@ public sealed partial class WorkbenchScreen<TSurface>
             tooltip: "Add a step after the selected one, from the operations there are", hit: new HitResult.ButtonHit(AddStepHit)).WAuto();
         var remove = Layout.Builder.Button("Remove", Layout.ButtonKind.Subtle, actions.RemoveSelected, GuiTheme.Theme,
             tooltip: "Remove the selected step").WAuto();
-        // The name takes the room the two buttons leave and ends in an ellipsis (the whole name on hover), so Remove is never cut at a narrow tree.
-        // The chevron is a node of its own, so an ellipsised name never loses the only mark that says the name opens a menu.
+        // The name is whole beside + Step and Remove where the tree has the room; where it has not, the buttons go to a row of their own
+        // under it and the name takes the whole row ("Custom wor…" was the workflow's name at every width). Narrower still, it ends in an
+        // ellipsis with the whole name on hover, so Remove is never cut. The chevron is a node of its own, so an ellipsised name never loses
+        // the only mark that says the name opens a menu.
         var titleInk = hasProject && waits is null ? palette.BodyText : palette.DimText;
-        var titleText = Layout.Builder.HStack(
-                Layout.Builder.Text(actions.WorkflowTitle, BaseFontSize, titleInk, trim: TextTrim.End).WStar(),
-                Layout.Builder.Text("⌄", BaseFontSize, palette.DimText, TextAlign.Center).WFixed(BaseFontSize * 1.2f))
-            .WithGap(2f).CrossCenter().WStar().Pad(Gap / 2, 0f);
-        var title = hasProject && waits is null
-            ? titleText.BgHover(GuiTheme.Hover(palette.PanelBg)).Radius(4f)
-                .WithTooltip($"{actions.WorkflowTitle} ⌄ (the workflow this project's steps came from; choose another to switch to it)")
-                .Clickable(new HitResult.ButtonHit(WorkflowChoiceHit), _ => _workflowMenu.Popover.Toggle(), CursorKind.Pointer)
-            : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "the project is being opened or could not be read"})");
-        var rows = new List<Layout.Node>
+        Layout.Node Title(bool whole)
         {
-            Layout.Builder.HStack(
-                    title,
-                    waits is not null || !hasProject ? add.Disabled(waits ?? (actions.Opening is { } opening ? "The project is being opened: steps can be added when the answer is in" : "The project could not be read: steps cannot be added")) : add,
-                    waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove)
-                .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar(),
-        };
+            var name = Layout.Builder.Text(actions.WorkflowTitle, BaseFontSize, titleInk, trim: TextTrim.End);
+            var titleText = Layout.Builder.HStack(
+                    whole ? name.WAuto() : name.WStar(),
+                    Layout.Builder.Text("⌄", BaseFontSize, palette.DimText, TextAlign.Center).WFixed(BaseFontSize * 1.2f))
+                .WithGap(2f).CrossCenter().Pad(Gap / 2, 0f);
+            titleText = whole ? titleText.WAuto() : titleText.WStar();
+            return hasProject && waits is null
+                ? titleText.BgHover(GuiTheme.Hover(palette.PanelBg)).Radius(4f)
+                    .WithTooltip($"{actions.WorkflowTitle} ⌄ (the workflow this project's steps came from; choose another to switch to it)")
+                    .Clickable(new HitResult.ButtonHit(WorkflowChoiceHit), _ => _workflowMenu.Popover.Toggle(), CursorKind.Pointer)
+                : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "the project is being opened or could not be read"})");
+        }
+
+        var addShown = waits is not null || !hasProject ? add.Disabled(waits ?? (actions.Opening is { } opening ? "The project is being opened: steps can be added when the answer is in" : "The project could not be read: steps cannot be added")) : add;
+        var removeShown = waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove;
+        var oneRow = Layout.Builder.HStack(Title(whole: true), Layout.Builder.Fill().WStar(), addShown, removeShown)
+            .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar();
+        var twoRows = Layout.Builder.VStack(
+                Layout.Builder.HStack(Title(whole: false)).CrossCenter().WStar(),
+                Layout.Builder.HStack(Layout.Builder.Fill().WStar(), addShown, removeShown).WithGap(Gap / 2).CrossCenter().WStar())
+            .WithGap(Gap / 4).Pad(Gap, 0f).WStar();
+        var rows = new List<Layout.Node> { oneRow.OrWhenNarrow(twoRows) };
         if (state.PendingSwitch is { } pending)
         {
             rows.Add(Layout.Builder.VStack(
@@ -756,15 +772,20 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     // The pixel under the pointer on the left (dashes when the pointer is off the picture) and where the results are kept on the right;
-    // 24 px across the whole window.
+    // 24 px across the whole window. The Log and Files views show no picture, so they show no readout; the strip keeps its height.
+    // The results' place is named from the project's own folder ("workdir\store", as the mockup words it), the top bar already
+    // carrying the whole path; the whole path is on hover.
     private Layout.Node PixelStrip(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
-        var kept = state.View is { } view ? $"Results kept in {Path.Combine(view.Folder, StepStore.FolderName)}" : string.Empty;
-        var pixel = PixelWords(_viewerState?.CursorPixelInfo);
+        var (kept, whole) = state.View is { } view
+            ? ($"Results kept in {Path.Combine(Path.GetFileName(Path.TrimEndingDirectorySeparator(view.Folder)), StepStore.FolderName)}",
+                $"Results kept in {Path.Combine(view.Folder, StepStore.FolderName)}")
+            : (string.Empty, string.Empty);
+        var pixel = actions.EffectiveView() is WorkbenchViewKind.Log or WorkbenchViewKind.Files ? string.Empty : PixelWords(_viewerState?.CursorPixelInfo);
         return Layout.Builder.HStack(
-                Layout.Builder.Text(pixel, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WAuto().WithTooltip(pixel),
-                Hover(Layout.Builder.Text(kept, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar(), kept))
+                Hover(Layout.Builder.Text(pixel, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WAuto(), pixel),
+                Hover(Layout.Builder.Text(kept, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar(), whole))
             .WithGap(Gap * 2f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
     }
 

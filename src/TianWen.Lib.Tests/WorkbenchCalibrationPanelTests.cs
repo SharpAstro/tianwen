@@ -152,6 +152,13 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
 
         Has(Joined(e2e), "Taken by no lights group");
         e2e.State.Calibration.ShouldNotBeNull().Groups.ShouldHaveSingleItem().Of(CalibrationRole.Dark).IsMissing.ShouldBeTrue();
+
+        // The Lights panel, folded, says why it goes without a dark beside a Darks group that lists four: never a bare "no dark".
+        await ShowAsync(e2e, "Lights", ct);
+        e2e.State.CalibrationOpen.ShouldBeFalse();
+        var folded = Joined(e2e);
+        Has(folded, "no dark");
+        Has(folded, "no dark: none of the");
     }
 
     private static FrameInfo Synth(FrameType type, string folder, int index, double exposure, string objectName, string filter, int gain = 100, string calStat = "", int days = 0)

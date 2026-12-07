@@ -81,7 +81,7 @@ public sealed class WorkbenchOpeningTests : IDisposable
         e2e.Regions().Count(static r => r.Result is HitResult.ButtonHit hit && hit.Action.StartsWith("TreeStep:", StringComparison.Ordinal))
             .ShouldBe(3, "the steps of project.json are listed at once");
         // The legend under the tree is a key and says "not run yet" always; no step row or result does before the answer.
-        e2e.Texts().Where(static t => t.Text.Contains("not run yet", StringComparison.OrdinalIgnoreCase) && !t.Text.StartsWith('○'))
+        e2e.Texts().Where(static t => t.Text.Contains("not run yet", StringComparison.OrdinalIgnoreCase) && !t.Text.StartsWith('✓'))
             .ShouldBeEmpty("no step is called not run yet before the answer");
         e2e.Texts().Count(static t => t.Text == "·").ShouldBeGreaterThanOrEqualTo(3, "each step wears the not-yet-known mark, not 'not run yet'");
 

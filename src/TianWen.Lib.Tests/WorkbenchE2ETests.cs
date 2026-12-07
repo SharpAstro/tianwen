@@ -389,7 +389,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         answer[0].State.ShouldBe(StepState.Kept);
         answer[1].State.ShouldBe(StepState.Kept);
         answer[2].State.ShouldBe(StepState.WillRun);
-        Normalise(e2e.ScreenText()).ShouldContain("Made 2 steps: Add pedestal.", Case.Sensitive, "the job strip says what the run made, not only that it finished");
+        Normalise(e2e.ScreenText()).ShouldContain("Ran 2 steps: Add pedestal.", Case.Sensitive, "the job strip says what the run ran, not only that it finished");
+
+        // Step 2 is up to date and so is step 1: the plan says nothing runs, and does not list step 1 as if it alone were kept.
+        await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 1 } && e2e.StepWords(1) == answer[1].Words, "the plan of the kept step", ct);
+        e2e.Actions.EmptyStateWords().ShouldBe("Up to date: nothing to run.");
     }
 
     [Fact]
@@ -406,10 +410,10 @@ public sealed class WorkbenchE2ETests : IDisposable
     [Fact]
     public void AFinishedRunSaysWhatItMadeOrThatNothingNeededMaking()
     {
-        WorkbenchJobState.FinishedWords([]).ShouldBe("Nothing to make: every step was up to date.");
-        WorkbenchJobState.FinishedWords(["Grade"]).ShouldBe("Made Grade.");
-        WorkbenchJobState.FinishedWords(["Calibrate", "Grade", "Stack"]).ShouldBe("Made 3 steps: Calibrate, Grade and Stack.");
-        WorkbenchJobState.FinishedWords(["Add pedestal", "Add pedestal"]).ShouldBe("Made 2 steps: Add pedestal.");
+        WorkbenchJobState.FinishedWords([]).ShouldBe("Nothing to run: every step was up to date.");
+        WorkbenchJobState.FinishedWords(["Grade"]).ShouldBe("Ran Grade: it is up to date.");
+        WorkbenchJobState.FinishedWords(["Calibrate", "Grade", "Stack"]).ShouldBe("Ran 3 steps: Calibrate, Grade and Stack.");
+        WorkbenchJobState.FinishedWords(["Add pedestal", "Add pedestal"]).ShouldBe("Ran 2 steps: Add pedestal.");
     }
 
     [Theory(Timeout = 120_000)]
@@ -479,8 +483,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpFramesUntilAsync(() => _gate.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the step at its gate", ct);
 
         var panel = Normalise(e2e.ScreenText());
-        panel.ShouldContain("Step 2, Remove hot pixels: 50 percent", Case.Sensitive, "the running step, and its fraction in words");
+        panel.ShouldContain("Step 2, Remove hot pixels: 50 %", Case.Sensitive, "the running step, and its fraction in words");
         Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the Log view a step with no image shows");
+        // The step's line is as the step said it: the log names the step in its own "Step 2, ..." lines, never by the runner's "[m 2 gate]".
+        e2e.Actions.Jobs.State.Lines.ShouldContain("at the gate");
+        e2e.Actions.Jobs.State.Lines.ShouldNotContain(static l => l.StartsWith('['));
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");
         // The taskbar button shows the same run: half done, as the strip says.
         e2e.Actions.TaskbarProgress().ShouldBe(new WindowProgress(WindowProgressKind.Normal, 0.5f), "the run's fraction on the taskbar button");

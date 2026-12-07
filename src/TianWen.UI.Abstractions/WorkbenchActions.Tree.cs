@@ -774,9 +774,13 @@ public sealed partial class WorkbenchActions
 
         var runs = steps.Take(selected + 1).Where(static s => s.State is StepState.WillRun).Select(static s => s.Title).ToList();
         var kept = steps.Take(selected).Where(static s => s.State is StepState.Kept or StepState.Ran).Select(static s => s.Index + 1).ToArray();
-        var text = runs.Count == 0
-            ? "Kept: nothing to run."
-            : $"Runs {JoinWords(runs)}.";
+        // Nothing to run means the selected step is up to date too, so the steps before it are not listed as if they alone were kept.
+        if (runs.Count == 0)
+        {
+            return "Up to date: nothing to run.";
+        }
+
+        var text = $"Runs {JoinWords(runs)}.";
         return kept.Length == 0 ? text : $"{text} {(kept.Length == 1 ? "Step" : "Steps")} {Ranges(kept)} {(kept.Length == 1 ? "is" : "are")} kept.";
     }
 
@@ -786,7 +790,7 @@ public sealed partial class WorkbenchActions
     /// <summary>The target of the capture the project was made from, for the top bar; empty while the capture is unread or names none.</summary>
     public string Target => state.Frames?.Target ?? string.Empty;
 
-    /// <summary>The plan sentence beside the toolbar's buttons; empty where no step is selected.</summary>
+    /// <summary>The plan sentence the toolbar's Run says on hover; empty where no step is selected.</summary>
     public string PlanWords() => SelectedStepTitle is null ? string.Empty : EmptyStateWords();
 
     /// <summary>The frame detail of the file the canvas shows from a frame group, or null.</summary>
