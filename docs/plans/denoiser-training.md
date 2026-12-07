@@ -773,9 +773,10 @@ noise (the runner's calibration at the pixel's input level). On four starless pl
 - **Where large moves sit:** 99.9 percent of moves are under 6 times a pixel's noise. Above 32 times, no pixel under 0.5
   stretched moved on eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range,
   plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000. (Read at one view on
-  StarXTerminator's plates. At four views, 2026-12-07, its plates hold a few outside the top tenth too: on the Lagoon 1
-  under 0.5 and 4 at 0.87 to 0.90, lowered 48 to 64 sigma, on V1045 Ori 1 at 0.65, lowered 34; and the TianWen plates'
-  thin-covered border breaks it, below.)
+  StarXTerminator's plates. At four views, 2026-12-07, its plates hold a few outside the top tenth too: on the Lagoon the
+  one under 0.5 is a pixel on the image's left edge, (0, 234) at stretched 0.000, raised 47 sigma, whose coverage the
+  autocropped master does not record, and 4 at 0.87 to 0.90 are lowered 48 to 64 sigma; on V1045 Ori 1 at 0.65 is
+  lowered 34. The thin-covered border of eta Car's TianWen plates breaks it too, below.)
 
 **The fix, `N2nLinearRunner.MaxMoveInSigmas`:** the output is held within 32 times each pixel's own noise, either way, in
 linear units, before the blend. A denoiser that removes noise moves a pixel by about that noise, so the bound leaves the
