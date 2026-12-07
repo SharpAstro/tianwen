@@ -14604,6 +14604,74 @@ and lanes as the section above, other weights.
   the clipped emission core turned green) were not read again on R9c and stand until they are. RC-Astro stays
   preferred under Auto where it serves.
 
+#### Giant stars: no training tile held one (2026-12-07, #2292)
+
+**The finding.** R7's and R9c's raw plates leave the 0 to 8 px core of Maia, Merope, Alcyone and Electra (both Pleiades
+nights) at 15,000 to 20,000 times the master's pixel noise, that is the master's own core, where StarXTerminator leaves 10
+to 60. The cause is the training data: **no tile either cache holds shows a flat top that large.** Measured in the stretched
+tile, as the model sees it (`census.py`: the brightest channel at 0.95 or over and the luminance 0.3 over the truth, each
+connected top's radius sqrt(area / pi); `star_tops.py` reads the listed stars the same way on their masters):
+
+| | largest flat top, px | tops of 10 px and over |
+|---|---|---|
+| R8's cache `r2-synth32n` (R9c's), 5,640 cells x 4 draws, 42,266 drawn tops | 13.4 (12.2 on a training session) | 8, one of them on a training session |
+| the teacher's real tiles `r2-teach1`, 4,520 cells, 7,700 real tops | 10.6 | 3 (one star, three cells) |
+| the 26 stars of `bright_star_list.tsv` on their masters | Alcyone 24.2, Electra 21.0, Maia 20.3, Merope 19.0 | 22 of 26 |
+
+**What the model leaves follows the top's size** (the 0 to 8 px ring left, as a share of the master's, R7's and R9c's
+four seeds as trained): the 14 stars whose top is 14.9 px or less are left at 0.1 to 6 % (the Pleiads Asterope and 22
+Tauri among them); the four from 18.6 to 18.8 px (Taygeta of both nights, Merope and Atlas of 2022-01-04) at 0.7 to 48 %;
+the eight of 19 px and over at 18 to 110 %. Within the range a training tile shows, the model takes the core; past it, it
+leaves it, and how much is the seed's
+(R4h's seed 0 leaves Maia of 2022-01-05 at 13,846 sigma and seed 1, on the same data, at 666).
+
+**The other candidates, measured and set aside.** (1) The teacher keeps the cores: its compact rule cannot take a top over
+9 px wide that the median member keeps, but its cache holds no such top (10.6 px at most), and inside its largest it keeps
+8 to 10 % of the light, inside 4 to 8 px tops 1.5 to 3 %; a small pull, not the 90 % left. (2) The stretch flattens them:
+the trainer feeds the exported tile as it is (no clamp, `n2n_smoke.py`), and the export stretches with the master's own
+parameters as inference does; the stretch widens a top by about 1.45 (Maia 13.9 px linear, 20.3 stretched) in training and
+inference alike. (3) A star wider than the window: the tops are at most 24 px in radius in a 256 px window, and the core
+inside 8 px is left whole, which no window edge explains; the far wing past about 128 px is a separate limit (above, R4f's
+entry). (4) The truth holds the cores: the synthetic truth holds 16 tops of its own in 22,560 draws.
+
+**The option** (`dataset degrade --giant-stars share[,minTop,maxTop]`, `GiantStarDraw`, off by default): that share of the
+draws gains one giant saturated star, its linear flat top 6 to 24 px in radius (log-uniform), drawn as a steep Moffat
+shoulder and a shallow Moffat aureole rendered to the tile's farthest pixel (the star's own reach, `InjectedStar.ReachPx`;
+every other star keeps the 128 px cap), in the colour of one of the master's saturated stars and
+clipped at the highest of their clip levels in every channel (the sensor's level; a measured star's own level is its
+brightest pixel, which the stack leaves far under it for most: medians 0.03 to 0.30 of the unit scale on two training
+sessions, the highest 0.89 to 1.0, and a first proof export at the median drew grey tops); its centre at least 16 px inside the tile; on the cell's
+background, so the clean tile is that background whole. It draws from a stream of its own and is rendered after every other
+star, so a draw's other stars, background and noise are the ones without it (`GiantStarsLeaveTheTruthAndTheOtherStarsAsTheyWereAndAddOneGiantADraw`).
+The shape's ranges bracket the ring profiles of the 22 listed stars from 22 to 170 px (each star's percentile 14 to 92 in
+the drawn spread at its own top; `bracket.py`), the two that train among them; set by looking at those stars, so a
+shape range, not their pixels. No spikes are drawn. **The proof export** (synth32's line on two training sessions, 40 cells x
+4 draws, the branch's binary): without the option it is synth32 byte for byte (800 of 800 tiles and planes, 320 of 320
+injection rows); with `--giant-stars 1` the 320 giants' stretched tops run from 6.9 to 37.6 px (median 15.6), and inside
+them the truth holds a median of -0.02 % of the input's light over the tile's median: the background, the giant gone.
+
+**No edge in the wing** (`edge.py`: the stretched luminance over the sky in 2 px rings from 80 to 140 px, a giant's input
+less its truth, a real star's master less its sky at 300 to 400 px, as `star_tops.py` stretches it). The 22 listed stars'
+median ring falls from 0.041 at 100 px to 0.030 at 126 px, and their largest step between adjacent rings is at most 0.0078
+(p90 0.0072). The wing cut at 128 px stood as a hard-edged disc on the first proof sheet; rolled off from 96 to 127 px, the
+giants' median ring still fell from 0.031 to 0.0002 over the same span, with steps to 0.037 (p90 0.017): a disc with an
+edge no real star has, which a model could learn in place of the star. Rendered to the tile's farthest pixel, the giants'
+median ring falls from 0.033 at 100 px to 0.023 at 126 px (the real stars' 1.4 times, theirs 1.45) and on to 0.019 at
+140 px. Their largest steps are at most 0.0114 (p90 0.0067), on the three giants whose wing at 80 to 90 px stands at 0.30 to
+0.40, brighter than any listed star there (p90 0.156); as a share of the ring the step falls by, the giants' median is 4.2 %
+and the real stars' 6.2 % (p90 6.9 and 7.3 %), and the three of 302 over the real stars' largest (11.5 %) are rings read on
+the small arc a corner leaves. The sheet shows no edge.
+
+**What a user sees.** The product's chain (R9c's seed 0, two views, core protection, dig fill) on the Pleiades of
+2022-01-05 leaves the same as the raw plate: Maia 17,304 sigma inside 8 px (raw 17,507), Alcyone 19,397 (19,980),
+Electra 17,325, Merope 14,758; its log protects no core, so #2308 does not arise with R9c, and no step after the model
+changes these stars.
+
+**A draft arm, R9g, not registered** (the controller's to register and sequence): R9c's fine-tune from R9c's seed 0, on R8's
+cache rebuilt with `--giant-stars 0.1`, beside a control fine-tuned the same on R8's cache. Its predictions, guards and
+commands are in the scratch notes `C:/temp/e2/fix-brightstars/README.md`; the scripts are `census.py`, `star_tops.py`,
+`top_vs_left.py`, `bracket.py`, `proof_look.py` and `arm/` there.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
