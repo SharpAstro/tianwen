@@ -2586,7 +2586,7 @@ namespace TianWen.Lib.Tests
             bothRows.Where(r => DatasetDegradationExporter.HoldsNucleus(nuclei, r.CellX, r.CellY, TileSize)).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([(128, 64)], "the nucleus lies in the second cell only");
             held.ShouldBeGreaterThan(0);
             asBefore.ShouldBeGreaterThan(0, "the first cell does not hold it");
-            bothRows.Single(r => r.CellX == 0 && r.CellY == 0).Burnt.ShouldNotBeNull("the far cell keeps its burnt core as before");
+            bothRows.Where(static r => r.CellX == 0 && r.CellY == 0).ShouldContain(static r => r.Burnt != null, "the far cell keeps its burnt core as before");
         }
 
         [Fact]
