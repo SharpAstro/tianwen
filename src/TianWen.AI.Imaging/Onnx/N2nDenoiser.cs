@@ -170,7 +170,21 @@ public sealed class N2nDenoiser(
     /// reasons, of which the disqualifying one is that fabricated point sources RISE as that dial
     /// is turned down.</para>
     /// </param>
-    public async Task<Image> EnhanceAsync(Image input, float strength, CancellationToken cancellationToken = default)
+    public Task<Image> EnhanceAsync(Image input, float strength, CancellationToken cancellationToken = default)
+        => EnhanceAsync(input, strength, coverage: null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="EnhanceAsync(Image, float, CancellationToken)"/> with the master's coverage plane, on the input's own
+    /// grid: the noise bound then takes each pixel's noise as the frame's scaled by its coverage
+    /// (<see cref="N2nLinearRunner.CoverageNoiseScales"/>, #2652), so a corner few frames reached is held to its own,
+    /// larger noise instead of the full stack's. A null coverage is the plain call. The net is fed the same either way.
+    /// </summary>
+    /// <param name="input">Source image, linear, normalised to about [0, 1].</param>
+    /// <param name="strength">In (0, 1], the blend toward the denoised result.</param>
+    /// <param name="coverage">The coverage plane (<c>IntegrationFitsWriter.TryReadCoverageMap</c>), cropped as the input
+    /// was, or null.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    public async Task<Image> EnhanceAsync(Image input, float strength, Image? coverage, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(input);
@@ -197,10 +211,10 @@ public sealed class N2nDenoiser(
                 nameof(input));
         }
 
-        return await Task.Run(() => RunPipeline(input, strength, cancellationToken), cancellationToken);
+        return await Task.Run(() => RunPipeline(input, strength, coverage, cancellationToken), cancellationToken);
     }
 
-    private Image RunPipeline(Image input, float strength, CancellationToken ct)
+    private Image RunPipeline(Image input, float strength, Image? coverage, CancellationToken ct)
     {
         var (channels, srcW, srcH) = input.Shape;
         var session = AcquireSession();
@@ -211,13 +225,13 @@ public sealed class N2nDenoiser(
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
             result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
             result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
@@ -226,11 +240,12 @@ public sealed class N2nDenoiser(
             "N2nDenoiser.EnhanceAsync: {Model} {W}x{H}x{C} strength={Strength} tile={Tile} overlap={Overlap} views={Views} chunks={Chunks} " +
             "stretch={Stretched} ({StretchMs}ms) prep={Prep}ms infer={Infer}ms stitch={Stitch}ms unstretch+blend={Unstretch}ms " +
             "throughput={Mpps:F2} Mp/s total={Total}ms level-restore |offset| median={OffsetMedian:E2} max={OffsetMax:E2} " +
-            "held to {MaxSigmas}x own noise: {Bound}",
+            "held to {MaxSigmas}x own noise ({NoiseFrom}): {Bound}",
             ModelFileName, srcW, srcH, channels, strength, result.TileSize, overlap, views, result.ChunkCount,
             result.StretchApplied, result.StretchMs, result.PrepMs, result.InferMs, result.StitchMs, result.UnstretchMs,
             throughputMpps, result.TotalMs, result.LevelOffsetMedianAbs, result.LevelOffsetMaxAbs,
             maxMoveInSigmas,
+            coverage is null ? "the frame's" : "the frame's, scaled by coverage",
             result.BoundPixels is { } held ? $"{held} channel-pixels" : "bound off (no noise estimate)");
 
         return result.Output;

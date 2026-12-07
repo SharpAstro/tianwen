@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
@@ -9,6 +10,7 @@ using Shouldly;
 using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.Onnx;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Degradation;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -26,12 +28,122 @@ namespace TianWen.Lib.Tests;
 public class N2nBrightPixelProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_N2N_BRIGHT_FITS";
+    private const string CoverageVar = "TIANWEN_N2N_BRIGHT_COVERAGE";
+    private const string ModelVar = "TIANWEN_N2N_BRIGHT_MODEL";
     private const float RaisedBy = 0.1f;
     private const int Listed = 12;
     /// <summary>A pixel raised by more than this many times its own noise is listed too, so the mechanism can be read on a
     /// plate where nothing crosses <see cref="RaisedBy"/>.</summary>
     private const double ListedFromSigmas = 32;
     private static readonly double[] Multiples = [3, 4, 6, 8, 12, 16, 24, 32, 64, 128];
+
+    /// <summary>
+    /// #2652: how much of the large moves at the top of the stretch is the net's and how much the runner's per-chunk level
+    /// restore, which adds one stretched-domain constant to every pixel of a chunk. The runner on the plate three times at
+    /// the shipped views with no bound: the level restored as shipped (<see cref="N2nLevelRestore.Stretched"/>), as one
+    /// linear pedestal (<see cref="N2nLevelRestore.Pedestal"/>), and not at all (<see cref="N2nLevelRestore.None"/>, the
+    /// net's own move). Each counts the moves over k times the pixel's own noise by stretched input level, as
+    /// <see cref="ReportPixelsTheDenoiserRaises"/> does, and the sky's level against the shipped run's.
+    /// </summary>
+    [Fact]
+    public async Task CompareTheLevelRestoresAtTheTop()
+    {
+        var path = Environment.GetEnvironmentVariable(PathVar);
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(path), $"{PathVar} not set");
+        var resolver = new ModelResolver();
+        Assert.SkipUnless(resolver.TryResolve(N2nDenoiser.ModelFileName, out var modelPath) && modelPath is not null,
+            $"{N2nDenoiser.ModelFileName} not resolvable");
+        var ct = TestContext.Current.CancellationToken;
+        Image.TryReadFitsFile(path!, out var input).ShouldBeTrueForProbe(output, "could not read the plate");
+        if (input is null) return;
+        var (channels, width, height) = input.Shape;
+        var inv = CultureInfo.InvariantCulture;
+
+        // A candidate's export in place of the shipped weights (E18, #2652), with no contract asked of it: a mapped graph.
+        if (Environment.GetEnvironmentVariable(ModelVar) is { Length: > 0 } candidate)
+        {
+            File.Exists(candidate).ShouldBeTrueForProbe(output, $"{ModelVar} names no file");
+            modelPath = candidate;
+        }
+        output.WriteLine($"model {modelPath}");
+        using var options = TianWen.AI.Inference.ExecutionProviderResolver.CreateSessionOptions(deviceId: 0);
+        using var session = new InferenceSession(modelPath, options);
+        var (imageName, planeName, outputName) = OnnxIoNames.ImagePlusPlane(session);
+        var absent = input.AbsentPixels();
+        var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent);
+        var (_, calibrations) = N2nLinearRunner.FrameNoise(input, applied, origMin, balances, absent);
+        double[] levelEdges = [0.5, 0.9, 0.97, 0.99];
+        output.WriteLine($"{path}: {width}x{height}x{channels}, peak {input.MaxValue.ToString("G4", inv)}, {N2nDenoiser.DefaultViews} views, no bound");
+        // #2652 item 2: with the master's coverage plane named (TIANWEN_N2N_BRIGHT_COVERAGE, on the plate's grid), every count
+        // is also made against the noise the bound now takes, the frame's scaled by sqrt(reference / coverage).
+        float[][]? coverageScales = null;
+        if (Environment.GetEnvironmentVariable(CoverageVar) is { Length: > 0 } coveragePath)
+        {
+            Image.TryReadFitsFile(coveragePath, out var coverage).ShouldBeTrueForProbe(output, "could not read the coverage plane");
+            if (coverage is not null)
+            {
+                coverageScales = N2nLinearRunner.CoverageNoiseScales(coverage, channels, width, height);
+                output.WriteLine($"  coverage {coveragePath}: peak {coverage.MaxValue.ToString("G4", inv)}, largest noise scale " +
+                    coverageScales.Max(s => s.Max()).ToString("F2", inv));
+            }
+        }
+
+        Image? shipped = null;
+        foreach (var mode in new[] { N2nLevelRestore.Stretched, N2nLevelRestore.Pedestal, N2nLevelRestore.None })
+        {
+            var result = await Task.Run(() => N2nLinearRunner.Run(input, session, imageName, null, planeName, outputName, blend: 1f,
+                overlap: 64, views: N2nDenoiser.DefaultViews, ct: ct, maxMoveInSigmas: double.PositiveInfinity, levelRestore: mode), ct);
+            var outImage = result.Output;
+            var above = new long[Multiples.Length, levelEdges.Length + 1];
+            var aboveScaled = new long[Multiples.Length, levelEdges.Length + 1];
+            long counted = 0;
+            double skyShift = 0;
+            long skyCount = 0;
+            for (var c = 0; c < channels; c++)
+            {
+                var src = input.GetChannelSpan(c);
+                var dst = outImage.GetChannelSpan(c);
+                var str = stretched.GetChannelSpan(c);
+                var hasReference = shipped is not null;
+                var reference = shipped is { } s ? s.GetChannelSpan(c) : default;
+                for (var i = 0; i < src.Length; i++)
+                {
+                    if (!float.IsFinite(src[i]) || !float.IsFinite(dst[i]) || (absent is { } ring && ring[i / width, i % width])) continue;
+                    counted++;
+                    var moved = Math.Abs(dst[i] - src[i]) / calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
+                    var bin = 0;
+                    while (bin < levelEdges.Length && str[i] >= levelEdges[bin]) bin++;
+                    var scaled = coverageScales is { } scales ? moved / scales[c][i] : moved;
+                    for (var k = 0; k < Multiples.Length; k++)
+                    {
+                        if (moved > Multiples[k]) above[k, bin]++;
+                        if (scaled > Multiples[k]) aboveScaled[k, bin]++;
+                    }
+                    if (hasReference && str[i] < 0.5)
+                    {
+                        skyShift += Math.Abs(dst[i] - reference[i]) / calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
+                        skyCount++;
+                    }
+                }
+            }
+            output.WriteLine($"  restore {mode}: level offsets |median| {result.LevelOffsetMedianAbs:E2}, max {result.LevelOffsetMaxAbs:E2}" +
+                (skyCount > 0 ? $"; under 0.5 stretched, mean |difference from Stretched| {(skyShift / skyCount).ToString("E2", inv)} of a pixel's own noise" : ""));
+            foreach (var k in new[] { 8, 32, 64, 128 })
+            {
+                var q = Array.IndexOf(Multiples, (double)k);
+                var total = Enumerable.Range(0, levelEdges.Length + 1).Sum(b => above[q, b]);
+                output.WriteLine($"    k {k,4}: {total,8} ({(1e5 * total / counted).ToString("F2", inv)} per 1e5); by stretched input <0.5 / 0.5-0.9 / 0.9-0.97 / 0.97-0.99 / >=0.99: " +
+                    string.Join(" / ", Enumerable.Range(0, levelEdges.Length + 1).Select(b => above[q, b])));
+                if (coverageScales is not null)
+                {
+                    var totalScaled = Enumerable.Range(0, levelEdges.Length + 1).Sum(b => aboveScaled[q, b]);
+                    output.WriteLine($"      in coverage-scaled noise: {totalScaled,8}; by stretched input: " +
+                        string.Join(" / ", Enumerable.Range(0, levelEdges.Length + 1).Select(b => aboveScaled[q, b])));
+                }
+            }
+            if (mode == N2nLevelRestore.Stretched) shipped = outImage;
+        }
+    }
 
     [Fact]
     public async Task ReportPixelsTheDenoiserRaises()
@@ -116,7 +228,11 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
         using var session = new InferenceSession(modelPath);
         var (imageName, planeName, outputName) = OnnxIoNames.ImagePlusPlane(session);
         const int tile = 256;
-        output.WriteLine("  c     x     y   linear in -> out   sigmas   stretched in   net raw out   unstretched   inverse slope");
+        // #2652: beside the move, the noise the net was TOLD there (the chunk's plane at the pixel, stretched, in the
+        // plane's luminance convention) and the pixel's OWN stretched noise in the same convention (the plane's formula at
+        // the pixel's own level, neither low-pass applied), and the net's raw move in units of what it was told.
+        output.WriteLine("  c     x     y   linear in -> out   sigmas   stretched in   net raw out   unstretched   inverse slope" +
+            "   told sigma    own sigma   told/own   raw move in told sigmas");
         foreach (var p in raised.OrderByDescending(r => r.Sigmas).Take(Listed))
         {
             var x0 = Math.Clamp(p.X - tile / 2, 0, Math.Max(0, width - tile));
@@ -149,8 +265,18 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
             var unstretched = Image.MidtonesTransferFunction(1.0 - beta, yOut) + min;
             // dx/dy of the inverse stretch at the input's stretched value: what one stretched unit costs in linear units.
             var slope = 1.0 / Image.MidtonesTransferFunctionSlope(beta, Image.MidtonesTransferFunction(1.0 - beta, yIn));
+            var local = (p.Y - y0) * tile + (p.X - x0);
+            var told = cond[local] / StretchedNoise.PlaneScale;
+            var ownSq = 0.0;
+            for (var c = 0; c < channels; c++)
+            {
+                var s = StretchedNoise.SigmaAt(chw[c * tile * tile + local], stretches[c], calibrations[c], N2nLinearRunner.MasterPlaneDepth);
+                ownSq += s * s;
+            }
+            var own = Math.Sqrt(ownSq) / channels;
             output.WriteLine(string.Create(inv,
-                $"  {p.C} {p.X,5} {p.Y,5}   {p.In,7:F4} -> {p.Out,7:F4}  {p.Sigmas,7:F0}   {yIn,12:F5}   {yOut,11:F5}   {unstretched,11:F4}   {slope,13:F1}"));
+                $"  {p.C} {p.X,5} {p.Y,5}   {p.In,7:F4} -> {p.Out,7:F4}  {p.Sigmas,7:F0}   {yIn,12:F5}   {yOut,11:F5}   {unstretched,11:F4}   {slope,13:F1}" +
+                $"   {told,10:E2}   {own,10:E2}   {told / own,8:F0}   {(yOut - yIn) / told,8:F2}"));
         }
     }
 }

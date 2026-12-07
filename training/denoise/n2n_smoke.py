@@ -281,6 +281,66 @@ def add_speckle(loss, args, pred, x, y, plane):
     return loss + args.speckle_weight * term, term
 
 
+# #2652's --top-hinge (docs/plans/denoiser-training.md, "Bright pixels on a starless plate are thrown to the ceiling"): the
+# stored plane states the noise at a LOW-PASSED level (StretchedNoise.Plane: the level blurred at 2 px, the plane at 4 px),
+# so at a compact bright core it states its surroundings' stretched noise, 100 to 1000 times the core's own, and the stretched
+# L2 weighs a move of one plane sigma there like one in the sky. Past the top of the stretch the inverse multiplies that move
+# 30 to 160 times, and the runner's bound (N2nLinearRunner.MaxMoveInSigmas, 32 of the pixel's OWN noise) is what holds it.
+TOP_LEVEL_PX = (2.0 ** 2 + 4.0 ** 2) ** 0.5   # the plane's two low-passes composed, for the level the plane was read at
+TOP_SKY = 0.25                                # the exporter's stretch puts each channel's median here (AiNafnetInputs.TargetMedian)
+
+
+def stretched_noise_shape(s):
+    """How a pixel's own stretched noise goes with its stretched level s, up to a factor fixed per tile: the shot model the
+    exporter injects (LinearDegradation.NoiseCalibration.SigmaAt: variance linear in the level, clamped to 0.25 to 1000 of
+    the background's) through the stretch's slope, in the small-balance limit every linear master stands in, where the MTF
+    is s = x / (x + m) with m three times the median above the floor: ds/dx = (1 - s)^2 / m and x over the median is
+    3 s / (1 - s). Against the exact ratio (test_n2n_top_hinge) it is within 6 percent to 0.5 at balances from 2.3e-4 to
+    3e-2, to 0.8 up to 1e-2 and to 0.97 at eta Car's 2.3e-4, and never over it: where the linear level nears the ceiling, which the limit leaves
+    out, a bright-sky master's top is held tighter than the runner holds it, and there a draw and its truth hold the same
+    fp16 value anyway. The cache records no balance (prepare's --bake would, but its proof reads a ringed master's floor
+    otherwise than the exporter, #1401), which is why the limit and not the exact form. A torch tensor in, the same out."""
+    s = s.clamp(0.0, 1.0 - 1e-6)
+    return (1.0 - s) ** 2 * (3.0 * s / (1.0 - s)).clamp(0.25, 1000.0).sqrt()
+
+
+def own_noise(y, plane):
+    """Each channel's OWN stretched noise per pixel [B, C, H, W] of a draw whose truth is y [B, C, H, W] and whose stored plane
+    is plane [B, H, W] (PLANE_SCALE units): the plane's sigma, which is the channels' mean's (times the root of the channel
+    count for one channel's), carried from the level the plane was read at (y low-passed at TOP_LEVEL_PX) to the pixel's own
+    by stretched_noise_shape. On a flat patch the two levels agree and this is the plane; on a core of a few pixels at 0.997
+    it is a few thousandths of it, which is the pixel noise the runner's bound measures a move in."""
+    import torch
+    told = plane.float().unsqueeze(1) / PLANE_SCALE * float(y.shape[1]) ** 0.5
+    level = _blur(y.float(), _gauss_kernel(TOP_LEVEL_PX, y.device))
+    return told * stretched_noise_shape(y.float()) / stretched_noise_shape(level).clamp_min(1e-12)
+
+
+def top_hinge_term(pred, y, plane, sigmas):
+    """--top-hinge's term: the squared excess of |pred - y| over `sigmas` times each channel-pixel's own noise (own_noise),
+    as a mean over the channel-pixels inside the rim the pixel term leaves out, in the tile's stretched units. Zero wherever
+    the output stays within the runner's bound of the truth, so on the sky, where a move is about one sigma, it is nothing;
+    it acts where the plain objective is blind, on a move of a plane sigma or two at a core whose own noise is a thousandth
+    of the plane's. No floor at the fp16 step: at the top a draw and its truth sit on the same fp16 value (their noise is
+    far under the step), so the term asks for the draw's own value, and where they straddle a step it is label noise with
+    zero mean. Returns (term, share of channel-pixels over the bound)."""
+    import torch
+    own = own_noise(y, plane)
+    excess = ((pred - y).abs() - sigmas * own).clamp_min(0.0)[:, :, BORDER:-BORDER, BORDER:-BORDER]
+    return (excess ** 2).mean(), float((excess > 0).float().mean())
+
+
+def add_top_hinge(loss, args, pred, y, plane):
+    """(loss, term, share) with --top-hinge's weighted term joined to `loss`, for the training step and the held-out objective
+    alike. Off (weight 0) it returns `loss` itself and Nones before touching anything, so a run without the option is the run
+    it always was. `plane` is the draw's stored noise plane (a numpy array [B, H, W]), read only when on."""
+    if not getattr(args, "top_hinge", 0.0):
+        return loss, None, None
+    import torch
+    term, share = top_hinge_term(pred, y, torch.from_numpy(np.ascontiguousarray(plane)).to(pred.device), args.top_sigmas)
+    return loss + args.top_hinge * term, term, share
+
+
 FLUX_HUBER = 0.5     # R3o: the flux term is r^2 up to |r| = 0.5 and linear past it (flux_term)
 
 
@@ -403,6 +463,9 @@ def resume_fingerprint(args, meta):
     if getattr(args, "crowd_weight", 0.0):
         fp.update(crowd_weight=args.crowd_weight, crowd_sigma=args.crowd_sigma, crowd_radius=args.crowd_radius,
                   crowd_from=args.crowd_from, crowd_full=args.crowd_full)
+    # #2652: only when set, so every earlier checkpoint still resumes.
+    if getattr(args, "top_hinge", 0.0):
+        fp.update(top_hinge=args.top_hinge, top_sigmas=args.top_sigmas)
     if getattr(args, "speckle_weight", 0.0):
         fp.update(speckle_weight=args.speckle_weight, speckle_sigma=args.speckle_sigma)
     if getattr(args, "flux_loss", None):
@@ -1995,6 +2058,14 @@ def train(args):
         print(f"objective: drawn stars' pixels (star layer low-passed at 1 px, {args.ground_sigma:g} times its noise, grown by "
               f"one pixel) on ground {args.ground_level:g} or brighter weighed {args.ground_weight:g} times (--ground-weight, "
               f"R9a)")
+    if args.top_hinge:
+        if sigma_planes is None:
+            raise SystemExit("--top-hinge reads each pixel's own noise off the draw's stored plane: it needs --cond-map's planes")
+        if not args.top_hinge > 0.0 or not args.top_sigmas > 0.0:
+            raise SystemExit("--top-hinge takes a weight over 0 and --top-sigmas a bound over 0")
+        print(f"objective: + {args.top_hinge:g} x the squared excess of |output - truth| over {args.top_sigmas:g} times each "
+              f"channel-pixel's own noise (the stored plane carried to the pixel's own level; --top-hinge, #2652), in the "
+              f"held-out objective too")
     if args.crowd_weight:
         if sigma_planes is None:
             raise SystemExit("--crowd-weight counts the star layer's peaks in the draw's own noise: it needs --cond-map's planes")
@@ -2377,6 +2448,7 @@ def train(args):
                                            else nn.functional.mse_loss(dp, dy))
                         obj = obj + args.band_loss * band / len(band_scales)
                     obj, _ = add_speckle(obj, args, pred, x, y, star_v)
+                    obj, _, _ = add_top_hinge(obj, args, pred, y, star_v)
                     total += float(obj.item()) * len(vi)
             return total / (2 * len(cells))
 
@@ -2404,6 +2476,7 @@ def train(args):
     running = []
     running_star = []
     running_speckle = []
+    running_top = []
     running_flux = []
     flux_w = None
     regime_steps = defaultdict(int)
@@ -2732,6 +2805,11 @@ def train(args):
         loss, sp_term = add_speckle(loss, args, pred, x, y, plane_now)
         if sp_term is not None:
             running_speckle.append(float(sp_term.item()))
+        # #2652's --top-hinge: the move past the runner's bound in each pixel's own noise (top_hinge_term), logged beside the
+        # other terms. Off, none of this runs and the step is the one it always was.
+        loss, th_term, th_share = add_top_hinge(loss, args, pred, y, plane_now)
+        if th_term is not None:
+            running_top.append((float(th_term.item()), th_share))
 
         # R3o's --flux-loss: each star's flux left in or dug, one number per footprint (flux_term). Its weight is set ONCE,
         # as the star term's: equal to the pixel term on the first batch with a footprint, then fixed. The held-out
@@ -2850,6 +2928,10 @@ def train(args):
                 star_note += f"  speckle {np.mean(running_speckle[-args.log_every:]):.4e}"
             if args.flux_loss and running_flux:
                 star_note += f"  flux {np.mean(running_flux[-args.log_every:]):.4e}"
+            if args.top_hinge and running_top:
+                recent = running_top[-args.log_every:]
+                star_note += (f"  top {np.mean([t for t, _ in recent]):.4e} over the bound "
+                              f"{np.mean([s for _, s in recent]):.2e}")
             print(f"  step {step:6d}/{steps}  loss {np.mean(running[-args.log_every:]):.5f}{star_note}  "
                   f"{step*args.batch/el:5.1f} tiles/s  elapsed {el/60:5.1f} min", flush=True)
 
@@ -3379,6 +3461,14 @@ if __name__ == "__main__":
                         "at the removed stars' sites, in the pixel term's units, times this weight; 0 (default) is off and "
                         "leaves the run, its fingerprint and its step untouched. Sites are the local maxima of the star "
                         "layer (draw less truth) at or above --speckle-sigma. Needs --cond-map")
+    p.add_argument("--top-hinge", type=float, default=0.0,
+                   help="#2652: add this weight times the squared excess of |output - truth| over --top-sigmas times each "
+                        "channel-pixel's OWN noise (the stored plane carried from its low-passed level to the pixel's, "
+                        "own_noise) to the objective, training and the plateau's held-out objective alike: the runner's "
+                        "bound as a loss, where the plain stretched L2 cannot see a core's move. 0 (default) is off and "
+                        "leaves the run, its fingerprint and its step untouched. Needs --cond-map")
+    p.add_argument("--top-sigmas", type=float, default=32.0,
+                   help="#2652: --top-hinge's bound, in each channel-pixel's own noise (N2nLinearRunner.MaxMoveInSigmas)")
     p.add_argument("--oversample-sessions", default=None,
                    help="#1947: a file of session ids (one a line, as meta.json names them, '#' a comment) whose training "
                         "cells --oversample-factor draws more often; a listed session the training cells do not hold is refused")

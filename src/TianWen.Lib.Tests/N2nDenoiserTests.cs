@@ -553,6 +553,73 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// #2652: with the master's coverage handed in, the bound holds each pixel to its noise scaled by its coverage. The
+    /// left half of the plate at 64 frames and the right at 4: the reference is the upper quartile, 64, so the right
+    /// half's cap is four times the left's. Every covered pixel stays within its own scaled cap; the left half comes out
+    /// exactly as it does with no coverage; and the right half lets through moves the plain cap held, so the coverage
+    /// reaches the bound.
+    /// </summary>
+    [Fact]
+    public async Task TheBoundFollowsTheMastersCoverage()
+    {
+        if (!HasModel(out var skip)) { Assert.Skip(skip); return; }
+
+        const double cap = 0.25;
+        var plate = BuildPlateFrom(LoadFixture());
+        var (channels, width, height) = plate.Shape;
+        var counts = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                counts[y, x] = x < width / 2 ? 64f : 4f;
+            }
+        }
+        var coverage = new Image([counts], BitDepth.Float32, 64f, 0f, 0f, plate.ImageMeta);
+        using var enhancer = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: cap);
+        var ct = TestContext.Current.CancellationToken;
+        var plain = await enhancer.EnhanceAsync(plate, 1.0f, ct);
+        var scaled = await enhancer.EnhanceAsync(plate, 1.0f, coverage, ct);
+
+        var absent = plate.AbsentPixels();
+        var (_, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(plate, absent);
+        var (_, calibrations) = N2nLinearRunner.FrameNoise(plate, applied, origMin, balances, absent);
+        var loosened = 0;
+        for (var c = 0; c < channels; c++)
+        {
+            var src = plate.GetChannelSpan(c);
+            var dst = scaled.GetChannelSpan(c);
+            var held = plain.GetChannelSpan(c);
+            for (var i = 0; i < src.Length; i++)
+            {
+                if (!float.IsFinite(src[i]) || !float.IsFinite(dst[i]) || (absent is { } ring && ring[i / width, i % width]))
+                {
+                    continue;
+                }
+                var thin = i % width >= width / 2;
+                var sigma = calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
+                var move = Math.Abs((double)dst[i] - src[i]);
+                move.ShouldBeLessThanOrEqualTo(cap * (thin ? 4 : 1) * sigma * (1 + 1e-5) + 1e-6,
+                    $"channel {c} pixel {i}: {src[i]} became {dst[i]}");
+                if (!thin)
+                {
+                    dst[i].ShouldBe(held[i], 1e-6f, $"channel {c} pixel {i}: full coverage keeps the frame's own bound");
+                }
+                else if (move > cap * sigma * (1 + 1e-3))
+                {
+                    loosened++;
+                }
+            }
+        }
+        output.WriteLine($"{loosened} channel-pixels of the thin half moved past the plain cap");
+        loosened.ShouldBeGreaterThan(0, "the thin half was held as the deep half is, so the coverage did not reach the bound");
+
+        plain.Release();
+        scaled.Release();
+        plate.Release();
+    }
+
+    /// <summary>
     /// The user-facing dial is a blend, so it must be exactly linear in the model's output and
     /// must reach the untouched input as it goes to zero. Both are checked against the model's own
     /// full-strength answer rather than against a fixture, so this holds for any future checkpoint.
