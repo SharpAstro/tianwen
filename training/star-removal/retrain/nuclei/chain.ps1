@@ -10,6 +10,9 @@
 #   4. the two caches by the prepare lines R9c's caches were made with (retrain/r8/chain.ps1 step 5, the teacher's
 #      r5-prepare.ps1), each plus --exclude-cells and --extra-cells over the nucleus cells, so every cell R9c's caches
 #      picked is picked again and the nucleus cells join.
+# NOT RUN, and as written it would refuse as R10's first run did: it hands the joined store and R8 lists to both prepares,
+# and 'listed cells are not in this root' follows for the cells no root holds. R10 fixed that with a per-root filter
+# (../r10/cells_in_root.py); copy that step in before running this chain.
 # Nothing trains or uploads here. Resumable (a step is skipped when its done-file exists); stop between steps with
 # C:/temp/e2/fix-nuclei/chain.stop.
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File','<this file>' -NoNewWindow
