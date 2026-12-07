@@ -821,13 +821,14 @@ quietest quarter of the blocks), never under 1. On eta Car 2026-02-20 (coverage 
 scale up to 7.35), the moves under 0.5 stretched over 32 times the frame's noise, all raised and 4 to 7 px from the canvas
 ring, fall from 54 to 0 on R9c's plate and 46 to 0 on R7's; over 8 times, from 17,194 to 26, 12,225 to 22 and
 StarXTerminator's 25,666 to 0. Pinned by `N2nNoiseBoundTests` and, through the model, `TheBoundFollowsTheMastersCoverage`.
-**What is left is the plumbing, not the rule:** the enhance hands the denoiser an image and nothing else.
-`SharpenRequest` would carry the coverage beside its source; the denoise steps (one per pass in
-`NarrowbandCombination.DenoisePassesAsync`) would hand it to a denoiser that takes one, through `DeferredEnhancer` to the
-in-house fallback; each host would read it (`IntegrationFitsWriter.TryReadCoverageMap` beside the master for `image
-sharpen`, the stacker's own plane for `stack --enhance`, the stack step's output in the workbench) and crop it with the
-master's crop rectangle, since an enhance runs on the autocropped master; and the coverage would enter the enhance step's
-key.
+**The plumbing (2026-12-07):** `SharpenRequest.Coverage` carries the plane; both denoise steps hand it to every pass
+(`NarrowbandCombination.DenoisePassesAsync`), which gives it to `IDenoiseEnhancer.EnhanceWithCoverageAsync` where it lies on
+the plate's grid (a default method that ignores it, so NoiseXTerminator and every fake are unchanged; `DeferredEnhancer`
+forwards it; the N2N denoiser reads it). Hosts: `image sharpen` reads the sidecar beside its input when it is on the input's
+grid; `stack --enhance` hands the stacker's own plane (`IntegrationResult.Coverage`, the master's grid); the workbench's
+enhance reads the sidecar beside an input FILE (a crop step writes its cropped sidecars beside its output), and its
+`Version` is 4, so no stored enhance is reused. Left: an input cropped in memory (a derived workbench input) has no plane
+yet, nor do the hosted and GUI enhances (`HostedImageEnhancer`, `EnhanceActions`).
 
 ## 9. Run log
 
@@ -3510,3 +3511,27 @@ readable fields as `e17_read.py` reads them (`e18a_read.py`).
   (the first-order form gave 1,580, the net alone 1,565), and the sky within 0.01 of a pixel's own noise of the shipped
   restore on average; bound on, the bound holds exactly those pixels (its count equals the bound-off count, one plate run
   with the bound to show it).
+
+#### E18a's result (2026-12-07): between the registered lines, every move toward less error
+
+Read by `e18a_read.py` (`C:\temp\e2\e18a-read.txt`), twelve fields, both conditions.
+
+- **D1 holds**: `none` reproduces E17's four-view rows on all 408 numbers per condition, none beyond one printed place.
+- **P1 holds**: `stretched` equals `none` to the printed digit (408 numbers, both conditions). The eval cannot see the
+  shipped restore at all.
+- **P2 misses as written, toward less error.** The largest mean move is 0.010, not under 0.005, and it is a fall of the
+  error left at the bright levels: at 0.60 and up 0.847 to 0.840, 0.930 to 0.920 and 1.007 to 1.000 (`orc`, 3 fields;
+  `est` 0.843 to 0.833 and 1.010 to 1.000), at 0.45-0.60 the 2-4 px band 1.000 to 0.992 (5 fields). No error left row
+  worsens by more than 0.0017 (`est`, 0.30-0.45, 1-2 px). Detail kept moves by at most 0.002 except `est`'s 1-2 px at
+  0.45-0.60, 0.990 to 0.986 (5 fields, one field moving by a printed unit). The Gaia stars' spend rises 0.02 to 0.10, R
+  falls 0.02 to 0.05 points.
+- **Verdict by the registered lines: neither.** Not "safe" (P2's size, and `est`'s bright detail kept at -0.004 against
+  the 0.002 bar), not "not safe" (no error left worse by 0.01, no bright detail kept down by 0.005).
+- **The plates hold their prediction**: the exact pedestal leaves 1,576 moves over 32 own sigma on the twelve plates
+  (1,392 at 0.97 and up, the net's own, as with no restore) against the shipped restore's 7,309; the sky moves 0.0015 to
+  0.0055 of a pixel's own noise on average; with the bound on it holds exactly those counts on every plate (7,309 shipped,
+  1,576 pedestal).
+
+So the pedestal removes the runner's share of the top-of-stretch moves, lowers the bright levels' error left by up to
+0.01, and costs at most 0.004 of bright detail kept and 0.1 of star spend on the eval. Adoption is the owner's call; the
+default is unchanged.

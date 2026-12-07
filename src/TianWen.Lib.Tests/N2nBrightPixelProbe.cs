@@ -143,6 +143,14 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
             }
             if (mode == N2nLevelRestore.Stretched) shipped = outImage;
         }
+        // The bound on (E18a): with the shipped bound the pixels it holds are the over-32 moves counted above, the same test
+        // on the same calibration.
+        foreach (var mode in new[] { N2nLevelRestore.Stretched, N2nLevelRestore.Pedestal })
+        {
+            var bounded = await Task.Run(() => N2nLinearRunner.Run(input, session, imageName, null, planeName, outputName, blend: 1f,
+                overlap: 64, views: N2nDenoiser.DefaultViews, ct: ct, levelRestore: mode), ct);
+            output.WriteLine($"  restore {mode} with the bound ({N2nLinearRunner.MaxMoveInSigmas}x): {bounded.BoundPixels} channel-pixels held");
+        }
     }
 
     [Fact]

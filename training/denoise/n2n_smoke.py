@@ -603,8 +603,11 @@ def tile_balances(meta, idx, slot, roots):
     tiles-manifest.jsonl rows (StretchBalance) in the first of `roots` that holds the cell. A cell no root holds refuses."""
     import json
     frame = SLOT_FRAMES[slot]
+    import re
     want = {(meta["keys"][i][0], int(meta["keys"][i][1]), int(meta["keys"][i][2])): j for j, i in enumerate(idx)}
-    sessions = {k[0] for k in want}
+    # A cheap filter on the raw line before it is parsed: each id's leading run of characters JSON never escapes (the
+    # exporter writes '+' as +, so a whole id need not appear verbatim). The parsed id is matched whole below.
+    sessions = {re.split(r"[^A-Za-z0-9/_\-. ]", k[0])[0] for k in want}
     out = np.full((len(idx), CH), np.nan, dtype=np.float64)
     for root in roots:
         path = os.path.join(root, "tiles-manifest.jsonl")
@@ -1131,6 +1134,28 @@ def describe_black_point(sigma):
     return "each channel's minimum" if sigma is None else f"{sigma:g} sky-noise sigma under each channel's median"
 
 
+WELL_COVERED_KEY = "stretch_well_covered"
+
+
+def load_well_covered(root):
+    """Whether an export read every master's unit range and stretch statistics over its well-covered area alone (the
+    owner's rule of 2026-12-07, `StretchWellCovered` of `degradations.jsonl`, C# WellCoveredStretch): True, or False for
+    every export before it and every row without the field. One value for a whole export, as the black point is."""
+    path = os.path.join(root, "degradations.jsonl")
+    if not os.path.exists(path):
+        return False
+    seen = set()
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                seen.add(bool(json.loads(line).get("StretchWellCovered")))
+    if len(seen) > 1:
+        raise SystemExit(f"{path}: some rows read the stretch over the well-covered area and some over the whole frame; "
+                         f"one cache is one domain")
+    return next(iter(seen), False)
+
+
 def load_kernel_rows(root):
     """The operator's kernel per degraded tile, keyed by tile path like `load_psf01`.
 
@@ -1471,6 +1496,10 @@ def prepare(args):
     if black_point is not None:
         meta[BLACK_POINT_KEY] = black_point
     print(f"  stretched from {describe_black_point(black_point)}")
+    # The well-covered stretch (2026-12-07), likewise only when on, so an older cache is the file it always was.
+    if load_well_covered(args.root):
+        meta[WELL_COVERED_KEY] = True
+        print("  stretch statistics and unit range read over each master's well-covered area")
     with open(os.path.join(args.cache, "meta.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=1)
     gb = os.path.getsize(path) / 2**30
