@@ -7,12 +7,11 @@ using System.Linq;
 namespace TianWen.Lib.Imaging.StarRemoval;
 
 /// <summary>
-/// One giant saturated star's radial shape (#2292): a wide steep Moffat that makes the shoulder past the flat top and a faint
-/// shallow Moffat, the aureole, that carries the far wing, both rolled off to nothing between <see cref="TaperFromPx"/> and
-/// <see cref="ReachPx"/>, inside the render's reach (<see cref="StarInjection.MaxRadiusPx"/>): cut there instead, a bright
-/// aureole stood as a hard-edged disc 128 px round (the first proof export, 2026-12-07). <see cref="TopPx"/> is where the light
-/// falls to the clip once the star's amplitude is set by it (<see cref="GiantStarDraw.Draw"/>); inside it every channel the
-/// star clips is flat.
+/// One giant saturated star's radial shape, peak 1 (#2292): a wide steep Moffat that makes the shoulder past the flat top and a
+/// faint shallow Moffat, the aureole, that carries the far wing, unbroken to the tile's farthest pixel (the giant's own render
+/// reach, <see cref="GiantStarDraw.ReachFor"/>): a wing ended at the render's 128 px, cut or rolled off, stood as a disc with an
+/// edge no real star has (the proof exports of 2026-12-07). <see cref="TopPx"/> is where the light falls to the clip once the
+/// star's amplitude is set by it (<see cref="GiantStarDraw.Draw"/>); inside it every channel the star clips is flat.
 /// </summary>
 /// <param name="TopPx">The flat top's radius, pixels: where the brightest channel meets its clip.</param>
 /// <param name="CoreScale">The shoulder Moffat's alpha over <paramref name="TopPx"/>: the smaller, the sharper the edge.</param>
@@ -32,64 +31,29 @@ public readonly record struct GiantShape(double TopPx, double CoreScale, double 
 
     private double Aureole(double r) => Math.Pow(1.0 + ((r * r) / (AureoleAlphaPx * AureoleAlphaPx)), -AureoleBeta);
 
-    /// <summary>Where the roll-off starts, pixels: three quarters of the render's reach.</summary>
-    public const double TaperFromPx = 96.0;
-
-    /// <summary>Where the light is nothing, pixels.</summary>
-    public const int ReachPx = StarInjection.MaxRadiusPx - 1;
-
-    /// <summary>The halo table's entries (<see cref="Profile"/>): past the farthest pixel a saturated star's render can reach
-    /// (<see cref="StarInjection.MaxRadiusPx"/> and one), so no drawn pixel lies past the table, where the shoulder would stand
-    /// alone.</summary>
-    public const int TableLength = StarInjection.MaxRadiusPx + 3;
-
     /// <summary>The aureole's level at the centre, a fraction of the shoulder's peak, solved so that its light at three top
     /// radii is <see cref="AureoleAt3Top"/> of the star's at the top's edge.</summary>
     public double AureoleFraction
         => AureoleAt3Top * Core(TopPx) / (Aureole(3.0 * TopPx) - (AureoleAt3Top * Aureole(TopPx)));
 
-    /// <summary>The aureole's own light at radius <paramref name="r"/>, before the roll-off.</summary>
+    /// <summary>The aureole's own light at radius <paramref name="r"/>.</summary>
     public double AureoleAt(double r) => AureoleFraction * Aureole(r);
 
-    /// <summary>1 inside <see cref="TaperFromPx"/>, 0 from <see cref="ReachPx"/> on, a smoothstep between.</summary>
-    public static double Taper(double r)
-    {
-        var t = Math.Clamp((r - TaperFromPx) / (ReachPx - TaperFromPx), 0.0, 1.0);
-        return 1.0 - (t * t * (3.0 - (2.0 * t)));
-    }
-
     /// <summary>The star's light at radius <paramref name="r"/> before any clip, in units of the shoulder's peak.</summary>
-    public double LightAt(double r) => (Core(r) + AureoleAt(r)) * Taper(r);
+    public double LightAt(double r) => Core(r) + AureoleAt(r);
 
-    /// <summary>
-    /// The profile the injector draws it with, round: the shoulder as the profile's Moffat, exact, and under it a halo table
-    /// (<see cref="OuterHalo.Table"/>, a pixel a step, read linearly between) holding the aureole times the roll-off less the
-    /// shoulder's share the roll-off takes, so the two sum to <see cref="LightAt"/>. Inside <see cref="TaperFromPx"/> the
-    /// table is the aureole alone; the shoulder is never carried by the table, whose linear reading could not follow it near a
-    /// top where the amplitude is many orders of magnitude over the clip.
-    /// </summary>
-    public StarProfile Profile
-    {
-        get
-        {
-            var table = new float[TableLength];
-            for (var k = 0; k < table.Length; k++)
-            {
-                var keep = Taper(k);
-                table[k] = (float)((AureoleAt(k) * keep) - (Core(k) * (1.0 - keep)));
-            }
-            return new StarProfile(
-                StarProfileFamily.Moffat, 2.0 * CoreAlphaPx * Math.Sqrt(Math.Pow(2.0, 1.0 / CoreBeta) - 1.0), CoreBeta, 1.0, 0.0,
-                Outer: new OuterHalo(0.0, 0.0, 0.0, [.. table], GiantStarDraw.Source));
-        }
-    }
+    /// <summary>The profile the injector draws it with, round: the shoulder as the profile's Moffat and the aureole as its outer
+    /// halo's, both exact at every radius.</summary>
+    public StarProfile Profile => new StarProfile(
+        StarProfileFamily.Moffat, 2.0 * CoreAlphaPx * Math.Sqrt(Math.Pow(2.0, 1.0 / CoreBeta) - 1.0), CoreBeta, 1.0, 0.0,
+        Outer: new OuterHalo(AureoleFraction, AureoleAlphaPx, AureoleBeta, default, GiantStarDraw.Source));
 }
 
 /// <summary>
 /// #2292: a <see cref="Share"/> of the draws gains ONE giant saturated star, its flat top <see cref="MinTopPx"/> to
-/// <see cref="MaxTopPx"/> px in radius (log-uniform), with a shoulder and a far wing rolled off inside the render's reach
-/// (<see cref="GiantShape.TaperFromPx"/> to <see cref="GiantShape.ReachPx"/>), drawn on the cell's own background, so the clean tile, the truth, is that background
-/// whole. Measured 2026-12-07 (docs/plans/star-remover-training.md, "Giant stars"): the cores our remover leaves at master level,
+/// <see cref="MaxTopPx"/> px in radius (log-uniform), with a shoulder and a far wing rendered to the tile's farthest pixel
+/// (<see cref="ReachFor"/>, past the 128 px every other star stops at), drawn on the cell's own background, so the clean tile,
+/// the truth, is that background whole. Measured 2026-12-07 (docs/plans/star-remover-training.md, "Giant stars"): the cores our remover leaves at master level,
 /// Maia, Merope, Alcyone, Electra and Atlas of the Pleiades, have flat tops of 19 to 24 px in the stretched tile (13 to 16 px
 /// linear), where R8's training cache holds none over 13.4 px and only one over 10 px on a training session, and the teacher's
 /// real tiles none over 10.6 px: the model never saw such a star and its answer to one is the seed's (R4h's seed 0 leaves
@@ -124,6 +88,11 @@ public sealed record GiantStarDraw
 
     /// <summary>The places tried for a giant's centre, each two numbers of the stream whatever came of the earlier ones.</summary>
     public const int PlaceTries = 8;
+
+    /// <summary>A giant's render reach in a <paramref name="size"/>-pixel tile (<see cref="InjectedStar.ReachPx"/>): past the
+    /// tile's farthest pixel from any centre <see cref="EdgeMarginPx"/> inside it, so its wing never ends inside the tile (the
+    /// render stops only where the light falls under the noise floor, as every star's does).</summary>
+    public static int ReachFor(int size) => (int)Math.Ceiling(Math.Sqrt(2.0) * (size - EdgeMarginPx)) + 2;
 
     /// <param name="share">The share of draws that gain a giant, in (0, 1].</param>
     /// <param name="minTopPx">The smallest top radius, in [2, 64] px.</param>
@@ -238,6 +207,6 @@ public sealed record GiantStarDraw
         var profile = shape.Profile;
         return new InjectedStar(centre.X, centre.Y,
             [.. colour.Select(k => double.IsFinite(k) && k > 0.0 ? amplitude * k / brightest : 0.0)],
-            [.. Enumerable.Repeat(profile, channels)], Saturated: true, clips);
+            [.. Enumerable.Repeat(profile, channels)], Saturated: true, clips, ReachPx: ReachFor(size));
     }
 }

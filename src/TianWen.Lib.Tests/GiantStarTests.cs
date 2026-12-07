@@ -70,19 +70,15 @@ public class GiantStarTests
             shape.AureoleAt3Top.ShouldBeInRange(GiantStarDraw.MinAureoleAt3Top, GiantStarDraw.MaxAureoleAt3Top);
             shape.AureoleFraction.ShouldBeGreaterThan(0.0);
 
-            // The profile the injector draws (the shoulder's Moffat and the table under it) is the shape's light, at every
-            // whole radius the table holds, to its float precision.
+            // The profile the injector draws (the shoulder's Moffat and the aureole as its outer halo) is the shape's light.
             var profile = shape.Profile;
             var atTop = shape.LightAt(shape.TopPx);
-            foreach (var r in new[] { 0, 1, 3, 10, 30, 60, 95, 100, 110, 120 })
+            foreach (var r in new[] { 0.0, 1.0, 0.5 * shape.TopPx, shape.TopPx, 60.0, 127.5, 200.0, 340.0 })
             {
-                (profile.At(r, 0.0) + profile.Outer.AtRadius(r)).ShouldBe(shape.LightAt(r), (1e-6 * shape.LightAt(r)) + (1e-7 * atTop), $"r {r}");
+                (profile.At(r, 0.0) + profile.Outer.AtRadius(r)).ShouldBe(shape.LightAt(r), 1e-12 * shape.LightAt(0.0), $"r {r}");
             }
-            // Rolled off: nothing from the reach on, out past the farthest pixel a render reaches.
-            for (var r = (double)GiantShape.ReachPx; r <= StarInjection.MaxRadiusPx + 1; r += 0.5)
-            {
-                Math.Abs(profile.At(r, 0.0) + profile.Outer.AtRadius(r)).ShouldBeLessThan(1e-5 * atTop, $"r {r}");
-            }
+            // And it reaches past the 128 px every other star stops at, above a noise floor of a millionth of the clip.
+            profile.RadiusAtFraction(1e-6 * atTop).ShouldBeGreaterThan(StarInjection.MaxRadiusPx);
             // The aureole's own light at three top radii is the drawn share of the light at the top.
             (shape.AureoleAt(3.0 * shape.TopPx) / atTop).ShouldBe(shape.AureoleAt3Top, 1e-9);
             // It falls: past the top every ring is dimmer than the one inside it.
@@ -108,7 +104,8 @@ public class GiantStarTests
         star.X.ShouldBeInRange(GiantStarDraw.EdgeMarginPx, Size - GiantStarDraw.EdgeMarginPx);
         star.Y.ShouldBeInRange(GiantStarDraw.EdgeMarginPx, Size - GiantStarDraw.EdgeMarginPx);
 
-        var floors = new double[] { 1e-6, 1e-6, 1e-6 };
+        // A floor far under any wing here, so what is read is the profile and not where the render stops for the noise.
+        var floors = new double[] { 1e-9, 1e-9, 1e-9 };
         var render = StarInjection.Render(below, Size, Size, null, [star], floors, new Random(5));
         // The brightest channel (green) is flat at its clip out to the drawn top, within the virtual subs' scatter of a pixel.
         TopAlongX(render.Planes[1], star, clips[1]).ShouldBe(top, 1.5);
@@ -124,26 +121,33 @@ public class GiantStarTests
         var far = render.Planes[1][((int)Math.Round(star.Y) * Size) + farX] - Sky;
         far.ShouldBeGreaterThan(1e-5f * (float)(clips[1] - Sky));
         far.ShouldBeLessThan(0.25f * (float)(clips[1] - Sky), "and it has fallen far under the clip");
-        // No rim: along the row, on the side the tile holds most of, the light only falls from 90 px out, and from the
-        // reach on nothing is drawn (a first version cut a bright aureole at the render's 128 px as a hard-edged disc).
-        var row = (int)Math.Round(star.Y) * Size;
-        var step = star.X < Size / 2 ? 1 : -1;
-        var previous = float.PositiveInfinity;
-        for (var d = 90; d < Size; d++)
+        // No edge: along the row and along the diagonal to the tile's farthest corner, the light falls from 60 px out to the
+        // tile's edge, never to the sky, and never by more over 2 px than a wing falling as r^-10 (the steepest shoulder) does
+        // there, about 20 % at 90 px. A first version cut the wing at the render's 128 px (a hard-edged disc) and a second
+        // rolled it off from 96 to 127 px (a softer disc, still an edge no real star has).
+        var cornerX = star.X < Size / 2 ? Size - 1 : 0;
+        var cornerY = star.Y < Size / 2 ? Size - 1 : 0;
+        var (sx, sy) = ((double)Math.Sign(cornerX - star.X), (double)Math.Sign(cornerY - star.Y));
+        foreach (var (ux, uy) in new[] { (sx, 0.0), (sx / Math.Sqrt(2.0), sy / Math.Sqrt(2.0)) })
         {
-            var x = (int)Math.Round(star.X) + (step * d);
-            if (x < 0 || x >= Size)
+            var previous = double.NaN;
+            for (var d = 60; ; d += 2)
             {
-                break;
+                var x = (int)Math.Round(star.X + (ux * d));
+                var y = (int)Math.Round(star.Y + (uy * d));
+                if (x < 0 || x >= Size || y < 0 || y >= Size)
+                {
+                    break;
+                }
+                var v = render.Planes[1][(y * Size) + x] - Sky;
+                v.ShouldBeGreaterThan(0f, $"{d} px out: the wing reaches the tile's edge");
+                if (double.IsFinite(previous) && d >= 90)
+                {
+                    // 0.7, not 0.8: a sample's pixel lies up to 0.7 px off its radius, so two neighbours can be 2.7 px apart.
+                    (v / previous).ShouldBeGreaterThan(0.7, $"{d} px out: no step");
+                }
+                previous = v;
             }
-            var v = render.Planes[1][row + x];
-            v.ShouldBeLessThanOrEqualTo(previous + 1e-7f, $"{d} px out");
-            // Two pixels past the reach, so no virtual sub's offset centre (a quarter pixel's scatter) still reaches it.
-            if (Math.Abs(x - star.X) >= GiantShape.ReachPx + 2)
-            {
-                v.ShouldBe(Sky, 1e-6f * (float)(clips[1] - Sky), $"{d} px out, past the reach");
-            }
-            previous = v;
         }
     }
 
