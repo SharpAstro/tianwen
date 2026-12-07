@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
+using DIR.Lib.Testing;
 using Shouldly;
 using Xunit;
 
@@ -13,9 +13,9 @@ namespace TianWen.Lib.Tests;
 /// clickable with a <c>HitResult.ButtonHit</c>. A hand-made one has its own height, font and padding, so two
 /// buttons side by side differ and a row that holds one is cropped; the engine's button is one look.
 /// <para>
-/// The scan reads the C# of TianWen.UI.Abstractions, .Shared, .Gui, .FitsViewer and .Workbench. For each
-/// <c>.Clickable(new HitResult.ButtonHit(...), ...)</c> it walks the fluent chain back to its root call and reports
-/// the site when the root is <c>Builder.Text</c>, inside a local helper (<c>Btn</c>, <c>ActionBtn</c>,
+/// The scan is DIR.Lib.Testing's <c>HandMadeTextButtonScan</c>. It reads the C# of TianWen.UI.Abstractions, .Shared, .Gui, .FitsViewer and .Workbench. For each
+/// <c>.Clickable(</c>, <c>.Pressable(</c> and <c>.Follows(</c> of a <c>new HitResult.ButtonHit(...)</c> it walks the fluent chain back to its root call and reports
+/// the site when the root is <c>Builder.Text</c> (a local assigned from one too), inside a local helper (<c>Btn</c>, <c>ActionBtn</c>,
 /// <c>Button</c>, <c>ChoiceRow</c>) too. A site is keyed by file name and the ButtonHit argument as written,
 /// with a count where one key repeats in a file. A <c>Clickable</c> whose hit is not written out as a
 /// <c>new HitResult.ButtonHit(...)</c> (a hit passed in as a variable, a SlotHit) is not seen.
@@ -60,279 +60,13 @@ public class EveryTextButtonIsABuilderButtonTests
         ("SkyMapTab.Orrery.cs", "OrreryScaleAction", "a toggle whose label names the mode in force (Distances: auto or true): it steps a value"),
         ("WorkbenchScreen.NewProject.cs", "KindHitPrefix + place", "the compact kind cell of a file row: dim text that opens the kind menu, a dropdown row"),
         ("WorkbenchScreen.Tree.cs", "\"Frame:\" + file.Place", "the name cell of a file row in the tree: a list row that shows the frame"),
+        ("MountJogControls.cs", "$\"{idPrefix}MountMove{glyph}\"", "an arrow-glyph jog pad that starts a move on press and stops it on release (a press-and-hold DragCapture), which Builder.Button's click does not do"),
         ("ObjectInfoPanel.cs", "\"ObjectInfoClose\"", "the close X mark in the panel's corner, a glyph with no label, not a text button"),
         ("SkyMapTab.Search.cs", "\"SearchClose\"", "the close X mark of the search window's title bar, a glyph with no label, not a text button"),
         ("WorkbenchScreen.Tree.cs", "PlayHitPrefix + $\"{image}:{index}\"", "the run mark of a step row, a glyph shown only on the selected or hovered row inside a list row, not a labelled button"),
     ];
 
-    private static readonly Dictionary<string, int> NotAButton = Tally(NotAButtonSites.Select(e => (e.File, e.Hit)));
-
-    private static Dictionary<string, int> Tally(IEnumerable<(string File, string Hit)> entries)
-    {
-        var tally = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var (file, hit) in entries)
-        {
-            var key = $"{file}|{hit}";
-            tally[key] = tally.GetValueOrDefault(key) + 1;
-        }
-
-        return tally;
-    }
-
-    /// <summary>One hand-made site: where, and the ButtonHit argument as written.</summary>
-    internal readonly record struct Site(int Line, string HitArgument);
-
-    /// <summary>
-    /// Every <c>.Clickable(new HitResult.ButtonHit(arg), ...)</c> of <paramref name="source"/> whose fluent chain
-    /// starts at <c>Builder.Text</c>.
-    /// </summary>
-    internal static List<Site> FindHandMadeTextButtons(string source)
-    {
-        var sites = new List<Site>();
-        const string marker = ".Clickable(";
-        var from = 0;
-        while (source.IndexOf(marker, from, StringComparison.Ordinal) is var at and >= 0)
-        {
-            from = at + marker.Length;
-            var open = at + marker.Length - 1;
-            var close = MatchForward(source, open);
-            if (close < 0)
-            {
-                continue;
-            }
-
-            var argStart = open + 1;
-            while (argStart < close && char.IsWhiteSpace(source[argStart]))
-            {
-                argStart++;
-            }
-
-            const string hit = "new HitResult.ButtonHit(";
-            if (string.CompareOrdinal(source, argStart, hit, 0, hit.Length) != 0)
-            {
-                continue;
-            }
-
-            var hitOpen = argStart + hit.Length - 1;
-            var hitClose = MatchForward(source, hitOpen);
-            if (hitClose < 0)
-            {
-                continue;
-            }
-
-            if (ChainRoot(source, at) == "Text")
-            {
-                var arg = Normalise(source.Substring(hitOpen + 1, hitClose - hitOpen - 1));
-                sites.Add(new Site(1 + source.Take(at).Count(c => c == '\n'), arg));
-            }
-        }
-
-        return sites;
-    }
-
-    private static string Normalise(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-    /// <summary>Index of the ')' matching the '(' at <paramref name="open"/>, strings skipped; -1 if none.</summary>
-    private static int MatchForward(string s, int open)
-    {
-        var depth = 0;
-        for (var i = open; i < s.Length; i++)
-        {
-            switch (s[i])
-            {
-                case '"':
-                    i = SkipStringForward(s, i);
-                    if (i < 0)
-                    {
-                        return -1;
-                    }
-
-                    break;
-                case '(':
-                    depth++;
-                    break;
-                case ')':
-                    if (--depth == 0)
-                    {
-                        return i;
-                    }
-
-                    break;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int SkipStringForward(string s, int quote)
-    {
-        for (var i = quote + 1; i < s.Length; i++)
-        {
-            if (s[i] == '\\')
-            {
-                i++;
-            }
-            else if (s[i] == '"')
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
-    /// The name of the call that starts the fluent chain whose last link is the '.' at
-    /// <paramref name="dot"/>, or "" when the chain starts at something that is not a call.
-    /// </summary>
-    private static string ChainRoot(string s, int dot)
-    {
-        var i = dot - 1;
-        while (true)
-        {
-            i = SkipWhitespaceBack(s, i);
-            if (i < 0 || s[i] != ')')
-            {
-                return "";
-            }
-
-            var open = MatchBackward(s, i);
-            if (open < 0)
-            {
-                return "";
-            }
-
-            var end = SkipWhitespaceBack(s, open - 1);
-            if (end >= 0 && s[end] == '>')
-            {
-                // a generic call: Name<T>(...)
-                var lt = s.LastIndexOf('<', end);
-                if (lt < 0)
-                {
-                    return "";
-                }
-
-                end = lt - 1;
-            }
-
-            var start = end;
-            while (start >= 0 && (char.IsLetterOrDigit(s[start]) || s[start] == '_'))
-            {
-                start--;
-            }
-
-            if (start == end)
-            {
-                return "";
-            }
-
-            var name = s.Substring(start + 1, end - start);
-            var before = SkipWhitespaceBack(s, start);
-            if (before >= 0 && s[before] == '.')
-            {
-                var receiver = SkipWhitespaceBack(s, before - 1);
-                if (receiver >= 0 && s[receiver] == ')')
-                {
-                    i = receiver;
-                    continue;
-                }
-            }
-
-            return name;
-        }
-    }
-
-    private static int SkipWhitespaceBack(string s, int i)
-    {
-        while (i >= 0 && char.IsWhiteSpace(s[i]))
-        {
-            i--;
-        }
-
-        return i;
-    }
-
-    private static int MatchBackward(string s, int close)
-    {
-        var depth = 0;
-        for (var i = close; i >= 0; i--)
-        {
-            switch (s[i])
-            {
-                case '"':
-                    i = SkipStringBackward(s, i);
-                    if (i < 0)
-                    {
-                        return -1;
-                    }
-
-                    break;
-                case ')':
-                    depth++;
-                    break;
-                case '(':
-                    if (--depth == 0)
-                    {
-                        return i;
-                    }
-
-                    break;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int SkipStringBackward(string s, int quote)
-    {
-        for (var i = quote - 1; i >= 0; i--)
-        {
-            if (s[i] == '"' && (i == 0 || s[i - 1] != '\\'))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static IEnumerable<string> SourceFiles(string sourceRoot)
-    {
-        foreach (var project in Projects)
-        {
-            var dir = Path.Combine(sourceRoot, project);
-            if (!Directory.Exists(dir))
-            {
-                continue;
-            }
-
-            foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
-            {
-                if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                    || file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                yield return file;
-            }
-        }
-    }
-
-    private static Dictionary<string, int> CountSites(string sourceRoot)
-    {
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var file in SourceFiles(sourceRoot))
-        {
-            foreach (var site in FindHandMadeTextButtons(File.ReadAllText(file)))
-            {
-                var key = $"{Path.GetFileName(file)}|{site.HitArgument}";
-                counts[key] = counts.GetValueOrDefault(key) + 1;
-            }
-        }
-
-        return counts;
-    }
+    private static readonly Dictionary<string, int> NotAButton = HandMadeTextButtonScan.Tally(NotAButtonSites.Select(e => (e.File, e.Hit)));
 
     [Fact]
     public void NoTextButtonIsMadeByHandOutsideTheLists()
@@ -342,18 +76,9 @@ public class EveryTextButtonIsABuilderButtonTests
             return;
         }
 
-        var counts = CountSites(root);
-        var report = new StringBuilder();
-        foreach (var (key, count) in counts.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-        {
-            var allowed = NotAButton.GetValueOrDefault(key);
-            if (count > allowed)
-            {
-                report.AppendLine($"[\"{key.Replace("\"", "\\\"")}\"] = {count} (listed {allowed})");
-            }
-        }
+        var counts = HandMadeTextButtonScan.CountSites(HandMadeTextButtonScan.SourceFiles(root, Projects));
 
-        report.ToString().ShouldBeEmpty(
+        string.Join(Environment.NewLine, HandMadeTextButtonScan.Unlisted(counts, NotAButton)).ShouldBeEmpty(
             "a Builder.Text leaf is made clickable with a ButtonHit. Use Layout.Builder.Button, or, if it is not a "
             + "button (a list row, a cycle cell, a [+] header), list it in NotAButton with the reason.");
     }
@@ -366,54 +91,15 @@ public class EveryTextButtonIsABuilderButtonTests
             return;
         }
 
-        var counts = CountSites(root);
-        var stale = NotAButton
-            .Where(e => counts.GetValueOrDefault(e.Key) < e.Value)
-            .Select(e => $"NotAButton: {e.Key} lists {e.Value}, the scan finds {counts.GetValueOrDefault(e.Key)}")
-            .ToArray();
+        var counts = HandMadeTextButtonScan.CountSites(HandMadeTextButtonScan.SourceFiles(root, Projects));
 
-        stale.ShouldBeEmpty("lower or delete these entries: the work they stood for is done, and the list may only shrink");
+        string.Join(Environment.NewLine, HandMadeTextButtonScan.Stale(counts, NotAButton))
+            .ShouldBeEmpty("lower or delete these entries: the work they stood for is done, and the list may only shrink");
     }
 
     [Fact]
     public void EveryNotAButtonEntrySaysWhy()
     {
         NotAButtonSites.Where(e => e.Why.Length < 12).ShouldBeEmpty("every NotAButton entry says why it is not a button");
-    }
-
-    [Fact]
-    public void TheScannerFlagsAPlantedTextButton()
-    {
-        const string planted = """
-            var node = Layout.Builder.Text("Go", 12f, color, TextAlign.Center, TextAlign.Center)
-                .Bg(bg).BgHover(Hover(bg))
-                .Clickable(new HitResult.ButtonHit("X"), _ => Go());
-            """;
-
-        FindHandMadeTextButtons(planted).ShouldBe([new Site(3, "\"X\"")]);
-    }
-
-    [Fact]
-    public void TheScannerFlagsAHelperThatBuildsOne()
-    {
-        const string planted = """
-            Layout.Node Btn(string label, string action, Action<InputModifier> onClick) =>
-                Layout.Builder.Text(label, 12f, c, TextAlign.Center, TextAlign.Center)
-                    .Bg(bg).Clickable(new HitResult.ButtonHit(action), onClick);
-            """;
-
-        FindHandMadeTextButtons(planted).Select(s => s.HitArgument).ShouldBe(["action"]);
-    }
-
-    [Fact]
-    public void TheScannerPassesABuilderButton()
-    {
-        const string planted = """
-            var node = Layout.Builder.Button("Go", hit: new HitResult.ButtonHit("X"), onClick: _ => Go());
-            var other = Layout.Builder.Icon(kind, 12f, c).Clickable(new HitResult.ButtonHit("Y"), _ => Go());
-            var row = Layout.Builder.HStack(a, b).Clickable(new HitResult.SlotHit<int>(1), null);
-            """;
-
-        FindHandMadeTextButtons(planted).ShouldBeEmpty();
     }
 }
