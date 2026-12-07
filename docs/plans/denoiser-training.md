@@ -3414,10 +3414,19 @@ stored step from before is not reused.
 with turning it, to 6e-4 on DirectML against one view's 2e-2 to 3e-2. The plane itself is mirror-symmetric to 1.5e-7,
 so the rest is the GPU graph's own rounding of a turned tile; the CPU run the scorers made is exact.
 
-### E18: the runner's bound taught to the net (#2652), DRAFT pre-registration (2026-12-07)
+### E18: the runner's bound taught to the net (#2652), pre-registered 2026-12-07
 
-Tracked by [#2652](https://github.com/SharpAstro/tianwen/issues/2652), item 1. Written by an investigator, NOT launched: the
-controller sequences training. `training/denoise/run-e18.ps1` carries it as its header.
+Tracked by [#2652](https://github.com/SharpAstro/tianwen/issues/2652), item 1; registered and launched as
+[#2673](https://github.com/SharpAstro/tianwen/issues/2673) at the owner's word ("Launch both", 2026-12-07), beside R10.
+Written by an investigator; `training/denoise/run-e18.ps1` carries it as its header. The trainer is a frozen copy of this
+branch's `training/denoise`.
+
+**Starts.** The first (15:22) trained nothing: the shared GPU lock's wrapper had a parameter block, and PowerShell bound
+the trainer's `--out` as its own `-OutVariable`. The second (15:39) died at step 1000, at the first held-out probe after a
+gate: the gate wrote its verdict into `score`, the name of the held-out objective's function in the same scope, and the
+probe called a number. The objective became a function of that name on 2026-10-21 ("the synthetic clusters as training
+tiles"); E16b (2026-09-30) asked for the gate and the plateau schedule together before it existed. The fix renames the verdict (`test_n2n_gate_and_plateau` fails without it), the frozen trainer was copied again
+with that file alone changed, and the third start (17:23) runs the registered line unchanged.
 
 **What it asks.** Whether the net can be taught not to make the move at the top of the stretch ("Bright pixels on a starless
 plate are thrown to the ceiling" above: the plane tells a compact core its surroundings' noise, and the stretched L2 cannot
