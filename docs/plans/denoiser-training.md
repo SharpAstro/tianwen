@@ -818,8 +818,8 @@ move", never "the right move under one step". E18 below is the training arm; the
 **The bound's noise from coverage (#2652 item 2).** `N2nLinearRunner.CoverageNoiseScales`: where the master's coverage
 plane is handed in (`N2nDenoiser.EnhanceAsync(input, strength, coverage, ct)`), each pixel's noise is the frame's times
 sqrt(reference / coverage), the reference the upper quartile of the covered pixels' coverage (the calibration reads the
-quietest quarter of the blocks), never under 1. On eta Car 2026-02-20 (coverage 1 to 3 frames of 54 at the frame's edge,
-scale up to 7.35), the moves under 0.5 stretched over 32 times the frame's noise, all raised and 4 to 7 px from the canvas
+quietest quarter of the blocks), never under 1. On eta Car 2026-02-20 (coverage 1 or 3 frames of 54 at the frame's edge,
+scale up to 7.35), the moves under 0.5 stretched over 32 times the frame's noise, all raised and 1 to 4 px from the canvas
 ring, fall from 54 to 0 on R9c's plate and 46 to 0 on R7's; over 8 times, from 17,194 to 26, 12,225 to 22 and
 StarXTerminator's 25,666 to 0. Pinned by `N2nNoiseBoundTests` and, through the model, `TheBoundFollowsTheMastersCoverage`.
 **The plumbing (2026-12-07):** `SharpenRequest.Coverage` carries the plane; both denoise steps hand it to every pass
@@ -831,7 +831,11 @@ enhance reads its input's plane (`OperationInput.ReadCoverage`: a file's sidecar
 beside its output, or a crop derived in memory cutting its source's plane by the same rectangle), and its `Version` is 4,
 so no stored enhance is reused; the hosted enhance (`HostedImageEnhancer`) and the GUI's (`EnhanceActions`, cut by its
 crop) read the sidecar beside the file. One rule for the file hosts: `SharpenCoverage.For` (the sidecar, cut as the input
-was, only on the input's grid).
+was, only on the input's grid). The stand-alone denoise (`image denoise` and the Deep sky template's denoise step,
+`DenoiseOperation`, `Version` 3) reads each member's plane the same way and hands each plane its own; a denoise after a
+gradient or star-removal step finds no sidecar beside its input and runs without one. `image denoise --colour` and
+`image combine` (`ColourComposition`) do not read one: their colour image is built from planes of several masters, which
+need not share a grid or a coverage.
 
 ## 9. Run log
 

@@ -103,12 +103,13 @@ internal static class N2nLinearRunner
     /// than 0.1.</para>
     /// <para><b>Why 32.</b> A denoiser that removes noise moves a pixel by about the noise it carries: on those plates and
     /// the Tarantula's 99.9 percent of moves are under 6 times it. Above 32 times, no pixel under 0.5 stretched moved on
-    /// StarXTerminator's plates of eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the
-    /// stretched range, plus one frame corner on the Horsehead. The bound binds on 1 to 5 pixels in 100,000 there and leaves
-    /// the sky alone.</para>
+    /// StarXTerminator's plates of eta Car, V1045 Ori or the Tarantula at one view; every such move sat in the top tenth of
+    /// the stretched range, plus one frame corner on the Horsehead. (At four views a few fall outside it on those plates
+    /// too: on the Lagoon's 1 under 0.5 and 4 at 0.87 to 0.90, on V1045 Ori's 1 at 0.65.) The bound binds on 1 to 5 pixels
+    /// in 100,000 there and leaves the sky alone.</para>
     /// <para><b>Where coverage is thin the frame's noise is not the pixel's</b> (#2652). On the TianWen star remover's eta
-    /// Car plates 46 to 54 channel-pixels under 0.5 stretched moved over 32 times the frame's noise, all raised, 4 to 7 px
-    /// from the canvas ring, where the master's coverage is 1 to 3 frames of 54: their own noise is about 4 times the
+    /// Car plates 46 to 54 channel-pixels under 0.5 stretched moved over 32 times the frame's noise, all raised, 1 to 4 px
+    /// from the canvas ring, where the master's coverage is 1 or 3 frames of 54: their own noise is 7.3 or 4.2 times the
     /// frame's there. Measured against the frame's noise scaled by <see cref="CoverageNoiseScales"/>, none is over 32 (R9c's
     /// plate: 54 to 0; over 8, 17,194 to 26). So where a coverage plane is handed in, the bound takes it.</para>
     /// <para><b>The top of the stretch is two things</b> (#2652, docs/plans/denoiser-training.md, "Bright pixels on a
