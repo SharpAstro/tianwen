@@ -258,4 +258,41 @@ public class GiantStarTests
         // Eight tries miss the bright half only with probability 1/256 each draw.
         inTheNebula.ShouldBeGreaterThanOrEqualTo(48);
     }
+
+    /// <summary>Ground above half the clip (a burnt core the truth keeps) is never a giant's place: in a tile whose left third
+    /// stands at two thirds of the clip and whose middle third holds a nebula under half of it, the giant stands in the nebula
+    /// and never on the near-clipped third.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundNeverStandsOnGroundOverHalfItsClip()
+    {
+        const double clip = 0.9;
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size / 3; x++)
+            {
+                below[0][(y * Size) + x] = (float)(clip * 2 / 3);
+            }
+            for (var x = Size / 3; x < 2 * Size / 3; x++)
+            {
+                below[0][(y * Size) + x] = 3 * Sky;
+            }
+        }
+        var onNebula = new GiantStarDraw(1.0) { OnBrightestBackground = true };
+        var inTheNebula = 0;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var star = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [clip]);
+            if (star is null)
+            {
+                continue;
+            }
+            (star.X >= Size / 3.0).ShouldBeTrue($"seed {seed}: a giant stood on the near-clipped third at x {star.X:F0}");
+            if (star.X < 2 * Size / 3.0)
+            {
+                inTheNebula++;
+            }
+        }
+        inTheNebula.ShouldBeGreaterThanOrEqualTo(40);
+    }
 }

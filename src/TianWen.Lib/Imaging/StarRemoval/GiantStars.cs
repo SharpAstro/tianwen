@@ -89,6 +89,11 @@ public sealed record GiantStarDraw
     /// <summary>The places tried for a giant's centre, each two numbers of the stream whatever came of the earlier ones.</summary>
     public const int PlaceTries = 8;
 
+    /// <summary>With <see cref="OnBrightestBackground"/>, the brightest ground a giant may stand on, as a share of its top
+    /// channel's clip: the giant stands at least as high again above it, and a burnt core or clipped knot the truth keeps
+    /// is never its place. With no try under it, the first valid try is taken, as without the option.</summary>
+    public const double MaxGroundShareOfClip = 0.5;
+
     /// <summary>A giant's render reach in a <paramref name="size"/>-pixel tile (<see cref="InjectedStar.ReachPx"/>): past the
     /// tile's farthest pixel from any centre <see cref="EdgeMarginPx"/> inside it, so its wing never ends inside the tile (the
     /// render stops only where the light falls under the noise floor, as every star's does).</summary>
@@ -212,7 +217,19 @@ public sealed record GiantStarDraw
         }
         var held = rng.NextDouble() < Share;
         var shape = DrawShape(rng);
+        // The channel that sets the top; read before the places (it takes no number of the stream), so the brightest-ground
+        // placement can leave the giant room to stand above its ground.
+        var brightest = 0.0;
+        var m = -1;
+        for (var c = 0; c < channels; c++)
+        {
+            if (double.IsFinite(colour[c]) && colour[c] > brightest)
+            {
+                (brightest, m) = (colour[c], c);
+            }
+        }
         (double X, double Y)? at = null;
+        (double X, double Y)? first = null;
         var atLight = double.NegativeInfinity;
         var span = size - (2 * EdgeMarginPx) - 1;
         for (var t = 0; t < PlaceTries; t++)
@@ -223,12 +240,19 @@ public sealed record GiantStarDraw
             {
                 continue;
             }
+            first ??= (x, y);
             if (!OnBrightestBackground)
             {
-                at ??= (x, y);
                 continue;
             }
             var place = ((int)Math.Round(y) * size) + (int)Math.Round(x);
+            // Ground at more than half the clip (a burnt core the truth keeps, a clipped knot) is no place for a giant: its
+            // top would merge with the kept plateau and the truth would keep a clipped top with a halo round it, the
+            // opposite of what the giant teaches (R11's proof, 2026-12-08).
+            if (m >= 0 && !(below[m][place] <= MaxGroundShareOfClip * clips[m]))
+            {
+                continue;
+            }
             var light = 0.0;
             for (var c = 0; c < channels; c++)
             {
@@ -239,20 +263,8 @@ public sealed record GiantStarDraw
                 (at, atLight) = ((x, y), light);
             }
         }
-        if (!held || at is not { } centre)
-        {
-            return null;
-        }
-        var brightest = 0.0;
-        var m = -1;
-        for (var c = 0; c < channels; c++)
-        {
-            if (double.IsFinite(colour[c]) && colour[c] > brightest)
-            {
-                (brightest, m) = (colour[c], c);
-            }
-        }
-        if (m < 0)
+        at ??= first;
+        if (!held || at is not { } centre || m < 0)
         {
             return null;
         }
