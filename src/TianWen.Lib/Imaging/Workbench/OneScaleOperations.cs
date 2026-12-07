@@ -278,8 +278,8 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
 
         // Each member's own coverage plane (its sidecar, or what a crop cut from its source's), so the thin border is held to the
         // coverage-scaled noise as image sharpen holds it (#2652). A plane on another grid than its member gets none.
-        var denoised = new Image[masters.Count];
-        for (var i = 0; i < masters.Count; i++)
+        var denoised = new Image[masters.Length];
+        for (var i = 0; i < masters.Length; i++)
         {
             var coverage = members[i].ReadCoverage();
             if (coverage is { } plane && (plane.Width != masters[i].Width || plane.Height != masters[i].Height))
