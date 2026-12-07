@@ -250,7 +250,7 @@ public class WellCoveredStretchTests
         var everyPixel = DatasetDegradationExporter.StarsStretch("every", master, everyDivisor, DatasetTileExporter.ToUnitRange(plate, everyDivisor), fromMaster: true);
 
         divisor.ShouldBeGreaterThan(1f);
-        divisor.ShouldBeLessThan(2f, "the area's peak (1.45), not the border pixel's 8");
+        divisor.ShouldBeLessThan(2f, "the area's peak (1.2), not the border pixel's 8");
         byArea.OrigMin.ShouldBe(byCoverage.OrigMin);
         byArea.Balances.ShouldBe(byCoverage.Balances);
         byArea.SkySlopeRatio.ShouldBe(byCoverage.SkySlopeRatio, "the plate's side is read over the same area");
