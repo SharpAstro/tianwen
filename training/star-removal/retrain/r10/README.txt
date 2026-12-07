@@ -8,7 +8,10 @@ The three scripts here are the ones that run, copied from C:/temp/e2/r10/ as lau
    ran as C:/temp/e2/r10/export-synth.ps1, over ../../synth-sessions.txt), R8's nine by R8's export line, one synthetic
    root as ../r8/chain.ps1's step 3 joins them, the teacher's 113 real pairs, and the two prepares by R9c's lines with
    the nucleus cells added (--exclude-cells / --extra-cells). The nucleus lists it reads from C:/temp/e2/r10/nuclei are
-   ../nuclei/*.tsv byte for byte. The prepares predate the well-covered key, so the chain writes
+   ../nuclei/*.tsv byte for byte. Each prepare gets the listed cells its own root holds (cells_in_root.py, the count
+   pinned: 75 synthetic, 26 teacher). The first run handed both the joined store and R8 lists and the synthetic prepare
+   refused it: the store list also covers sessions no export holds (M33 2021-12-29, Leo Triplet 2022-03-26), and one 10P
+   and one Centaurus A edge tile are in neither root (the investigator's 77 and 28 less those two). The prepares predate the well-covered key, so the chain writes
    "stretch_well_covered": true into each cache's meta.json after checking the black point (40) is there.
      arm: --giant-stars 0.1 --burnt-cores 0.35 --keep-nuclei <list> --extra-cells <cells> --stretch-well-covered
           --black-point-sigma 40 (the giants and burnt cores on the synthetic exports only)
