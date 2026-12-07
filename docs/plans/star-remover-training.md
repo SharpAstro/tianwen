@@ -14829,6 +14829,11 @@ area with a sky-noise black point, removes them while R9c's every guard holds.
 lr 5e-5, 30,000 steps, `--ground-weight 3 --ground-sigma 5`), only the caches and the starting weights changed. The data:
 R9c's two caches rebuilt by R9c's export and prepare lines through one frozen binary (this branch), with:
 
+*On the record:* that binary is the merge "Merge the denoiser branch (#2652) into R10", which predates the nucleus-disc
+fix (`RealPairMask.AddNucleusDiscs`). The launched teacher caches (`--keep-nuclei` on the real-pairs export, in `chain.ps1`)
+therefore count each nucleus disc wholesale, foreign saturated and kept zones included, not by the rule stated above.
+Whether the arm's teacher cache is re-exported with the fixed mask is the owner's call.
+
 - **arm:** `--giant-stars 0.1` (one giant saturated star, 6 to 24 px top, in a tenth of the draws), `--burnt-cores 0.35`
   (a burnt-out core kept in the truth in that share of the cells with nebula), `--keep-nuclei` with the store's and R8's
   nucleus lists and their cells (catalogued nuclei kept in the truth of synthetic and teacher cells alike; a cell holding
