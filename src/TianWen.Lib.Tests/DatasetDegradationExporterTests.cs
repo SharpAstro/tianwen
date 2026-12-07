@@ -1971,6 +1971,116 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2642: with <c>BurntCores</c> the cell's own nebula is raised past its first channel's clip and the TARGET keeps it,
+        /// clipped; every draw is clipped with it, so on the plateau a draw is its target and nowhere does it pass the plateau;
+        /// the stars are the plain export's, star for star; and away from the core the target is the plain export's to the
+        /// byte. The fixture's plate gets an H-alpha-like nebula (red over green 2.3) both cells hold.
+        /// </summary>
+        [Fact]
+        public async Task ABurntCoreStaysInTheTargetClippedAndEveryDrawClipsWithIt()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+
+            // A core drawn well past its clip, so the plateau is there to read: the first seed whose export draws one.
+            DatasetDegradationExporter.Options? found = null;
+            for (var seed = 1; seed <= 16 && found is null; seed++)
+            {
+                var candidate = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"stars-burnt-{seed}"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
+                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                    SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0);
+                (await DatasetDegradationExporter.RunAsync(candidate, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                if (ReadInjectionRows(candidate.OutDir).Any(static i => i.Burnt is { Over: > 1.3 }))
+                {
+                    found = candidate;
+                }
+            }
+            var burnt = found.ShouldNotBeNull("no seed from 1 to 16 drew a core past 1.3 times its clip");
+            var plain = burnt with { OutDir = Path.Combine(_root, "stars-burnt-plain"), BurntCores = null };
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var burntRows = ReadInjectionRows(burnt.OutDir);
+            var plainRows = ReadInjectionRows(plain.OutDir);
+            burntRows.Length.ShouldBe(plainRows.Length);
+            burntRows.ShouldAllBe(static r => r.Burnt != null, "both cells hold the nebula, and the share is 1");
+            plainRows.ShouldAllBe(static r => r.Burnt == null);
+            for (var i = 0; i < burntRows.Length; i++)
+            {
+                JsonSerializer.Serialize(burntRows[i] with { Burnt = null }, ManifestJson)
+                    .ShouldBe(JsonSerializer.Serialize(plainRows[i], ManifestJson), "the core moves no star, knot or kept core");
+            }
+
+            var checkedCores = 0;
+            foreach (var row in ReadDegradationRows(burnt.OutDir))
+            {
+                var core = burntRows.Single(r => r.Tile == row.Tile).Burnt.ShouldNotBeNull();
+                var clean = ReadTileChannels(burnt.OutDir, CleanTileOf(row));
+                var plainClean = ReadTileChannels(plain.OutDir, CleanTileOf(row));
+                var drawn = ReadTileChannels(burnt.OutDir, row.Tile);
+                var first = core.FirstClipped;
+                first.ShouldBe(0, "an H-alpha-like nebula clips in red first");
+
+                // Away from the window's cut the target is the plain export's.
+                var reach = ((BurntCores.WindowCutSigmas + BurntCores.MaxLumpOffset) * core.SigmaMajorPx) + 2;
+                for (var y = 0; y < TileSize; y++)
+                {
+                    for (var x = 0; x < TileSize; x++)
+                    {
+                        if (Math.Abs(x - core.X) > reach || Math.Abs(y - core.Y) > reach)
+                        {
+                            var i = (y * TileSize) + x;
+                            for (var c = 0; c < 3; c++)
+                            {
+                                clean[c][i].ShouldBe(plainClean[c][i], $"channel {c} at ({x}, {y}), outside the core");
+                            }
+                        }
+                    }
+                }
+                if (core.Over <= 1.0)
+                {
+                    continue;
+                }
+                checkedCores++;
+                // The target holds the clipped core: its first channel's top is a plateau the plain target never reached.
+                var top = clean[first].Max();
+                top.ShouldBeGreaterThan(plainClean[first].Max(), "the core raises the nebula");
+                var plateau = Enumerable.Range(0, clean[first].Length).Where(i => clean[first][i] == top).ToArray();
+                plateau.Length.ShouldBeGreaterThanOrEqualTo(10, $"a core drawn {core.Over:F2} times its clip holds a plateau");
+                // On the plateau the draw is its target, the stars clipped into it; nowhere does the draw pass it.
+                foreach (var i in plateau)
+                {
+                    drawn[first][i].ShouldBe(top, $"pixel {i} on the plateau");
+                }
+                drawn[first].Max().ShouldBeLessThanOrEqualTo(top);
+            }
+            checkedCores.ShouldBeGreaterThan(0);
+        }
+
+        // The fixture's plate (BuildPlatesStoreAsync's sky) with a round nebula of the given peak per channel added.
+        private static void WriteNebulaPlate(string platesRoot, int cx, int cy, double sigma, double[] peak)
+        {
+            var planes = new float[3][,];
+            for (var c = 0; c < 3; c++)
+            {
+                var p = new float[H, W];
+                for (var y = 0; y < H; y++)
+                {
+                    for (var x = 0; x < W; x++)
+                    {
+                        var r2 = ((x - cx) * (x - cx)) + ((y - cy) * (y - cy));
+                        p[y, x] = (float)(900.0 + (c * 120.0) + (140.0 * x / (W - 1)) + (60.0 * y / (H - 1)) + (peak[c] * Math.Exp(-r2 / (2 * sigma * sigma))));
+                    }
+                }
+                planes[c] = p;
+            }
+            var plate = new Image(planes, BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
+            plate.WriteToFitsFile(Path.Combine(platesRoot, "plates", DatasetTileExporter.Sanitize(SessionId) + "_plate.fits"));
+            plate.Release();
+        }
+
+        /// <summary>
         /// #2218: the faint stars' cap is read at the RECORDED level, as the knots and kept cores are, so the plate's bound
         /// moves no faint star. The catalogue here is large enough to fit the luminosity function the faint stars are drawn
         /// from, and the cap is one that cuts a draw's faint stars partway (some kept, some dropped), which is where a cap
@@ -2742,6 +2852,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
                 (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
+                (nameof(DatasetDegradationExporter.Options.BurntCores), options with { BurntCores = 0.15 }),
                 (nameof(DatasetDegradationExporter.Options.FaintStarFloor), options with { FaintStarFloor = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),

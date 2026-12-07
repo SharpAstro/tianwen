@@ -572,6 +572,13 @@ namespace TianWen.AI.Imaging
         /// no training cache held a star as large as the Pleiads the remover leaves whole. Drawn on the cell's background, so
         /// the clean tile is that background whole; from a stream of its own, so every other star, the background and the noise
         /// are what they are without it. Its row in injections.jsonl says <c>Giant</c>. Null, every export is what it was.</param>
+        /// <param name="BurntCores">With <paramref name="SyntheticBackground"/> (#2642): this share of the cells, in (0, 1], has its
+        /// own smoothed nebula raised past a channel's clip about its brightest pixel and the whole cell clipped per channel as
+        /// a stack clips it, the
+        /// target keeping the clipped core and every draw's stars clipped with it
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.BurntCores"/>), from a stream of its own, so every other cell and draw is
+        /// the one it was without it. Each core is in its draws' injections.jsonl rows (<c>Burnt</c>). Null, every export is
+        /// what it was.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -637,7 +644,8 @@ namespace TianWen.AI.Imaging
             double? BlackPointSigma = null,
             bool RealPairs = false,
             string? KeepNucleiPath = null,
-            TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null);
+            TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null,
+            double? BurntCores = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

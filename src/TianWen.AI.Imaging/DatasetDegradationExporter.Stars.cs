@@ -144,7 +144,17 @@ public static partial class DatasetDegradationExporter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KeptCoreRow? Core = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FaintCapped = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingClamped = 0,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingUnreached = 0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingUnreached = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BurntCoreRow? Burnt = null);
+
+    /// <summary>A cell's burnt-out emission core (<see cref="BurntCore"/>, #2642), in the cell's coordinates, the same in every
+    /// draw of it: the window's centre, its Gaussian sigma along both axes in pixels, its major axis's angle in degrees, the
+    /// first channel's drawn height over its clip, the scale the smoothed nebula was added at, that nebula's height at the
+    /// centre in noise sigma before, which channel clips first, each channel's clip on the master's unit scale, how many
+    /// pixels the noise-free core put at or past a clip, the lumps beside the main one and the dark lane's depth (0 for
+    /// none).</summary>
+    public sealed record BurntCoreRow(double X, double Y, double SigmaMajorPx, double SigmaMinorPx, double AngleDeg, double Over, double Gain,
+        double NebulaSigma, int FirstClipped, double[] Clip, int ClippedPixels, int Lumps, double LaneDepth);
 
     /// <summary>A cell's kept core (<see cref="KeptCore"/>, #1658), in the cell's coordinates, the same in every draw of it:
     /// its FWHM across both axes in pixels, its major axis's angle in degrees, the bulge's share and scale, the peak drawn in
@@ -272,6 +282,17 @@ public static partial class DatasetDegradationExporter
             if (options.HaloOverPlate && options.OuterHaloPath is not null)
             {
                 throw new ArgumentException("the halo over the plate is the outer halo; it cannot be given with an OuterHaloPath", nameof(options));
+            }
+            if (options.BurntCores is { } burntShare)
+            {
+                if (!options.SyntheticBackground)
+                {
+                    throw new ArgumentException("a burnt core raises the synthetic background's own nebula; give SyntheticBackground too", nameof(options));
+                }
+                if (!BurntCores.IsShare(burntShare))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(options), burntShare, "the share of cells with a burnt core is in (0, 1]");
+                }
             }
             Dictionary<string, StarShapeRow>? shapes = null;
             ChannelWingEnvelope? wingEnvelope = null;
@@ -710,6 +731,18 @@ public static partial class DatasetDegradationExporter
                 putNuclei = (planes, size, x0, y0) => GalaxyNuclei.AddTo(profiles, planes, size, x0, y0,
                     (c, x, y) => (master.GetChannelSpan(c)[(y * width) + x] * inv) - coarse[c].Span[(y * width) + x]);
             }
+            // #2642: a burnt-out emission core, the cell's own brightest nebula raised past a channel's clip, in a share of the
+            // synthetic background's cells; the clip is each channel's brightest pixel on the master's unit scale, where a
+            // stack of this master clips.
+            var burntCores = synthetic is not null && options.BurntCores is { } burntShare
+                ? new BurntCores(synthetic.Fwhm, [.. population.FallbackClips.Select(static f => f / InjectionPopulation.FallbackClipFraction)], burntShare)
+                : null;
+            if (burntCores is not null)
+            {
+                logger?.LogInformation("[degrade] {Session}: burnt cores in {Share:P0} of the cells with nebula of {Min} sigma or more, clipped at {Clips}",
+                    sessionId, burntCores.Share, BurntCores.MinNebulaSigma,
+                    string.Join(" / ", burntCores.Clips.Select(static c => c.ToString("G4", CultureInfo.InvariantCulture))));
+            }
             var drawnWith = options.Profile == StarProfileFamily.Field && field is { } f
                 ? f.Channels.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2} + table {p.Table.Length}"))
                 : psf.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2}"));
@@ -768,14 +801,15 @@ public static partial class DatasetDegradationExporter
                 float[][]? background = null;
                 var knots = ImmutableArray<SyntheticBackground.Knot>.Empty;
                 KeptCore? core = null;
+                BurntCore? burnt = null;
                 float[][]? plateCell = null;
                 double cleanMad;
                 if (synthetic is not null)
                 {
-                    (background, knots, core, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
+                    (background, knots, core, burnt, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
                         stackedFrames, DrawSeed(options.Seed, sessionId, cell.X, cell.Y, -1), origMin, balances,
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
-                        sceneCalibrations: recorded, nuclei: putNuclei);
+                        sceneCalibrations: recorded, nuclei: putNuclei, burntCores: burntCores);
                 }
                 else if (options.NoiseScale is { } scale)
                 {
@@ -804,7 +838,7 @@ public static partial class DatasetDegradationExporter
                     var seed = DrawSeed(options.Seed, sessionId, cell.X, cell.Y, draw);
                     var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, cell, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
-                        noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded);
+                        noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt);
                     degRows.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
@@ -974,7 +1008,8 @@ public static partial class DatasetDegradationExporter
         ChannelNoiseStructure? noiseStructure = null,
         float[][]? plateCell = null,
         double noiseScale = 1.0,
-        LinearDegradation.NoiseCalibration[]? sceneCalibrations = null)
+        LinearDegradation.NoiseCalibration[]? sceneCalibrations = null,
+        BurntCore? burnt = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1072,6 +1107,13 @@ public static partial class DatasetDegradationExporter
             planes[c] = plane;
             levelPlanes[c] = level;
         }
+        if (burnt is not null)
+        {
+            // #2642: a cell with a burnt core is a stack that clipped, and its sensor clipped the sum: the stars on the core,
+            // and their noise, go into the clip with it, so on the plateau the draw is the target.
+            BurntCores.ClipInPlace(planes, burnt.Clip.AsSpan());
+            BurntCores.ClipInPlace(levelPlanes, burnt.Clip.AsSpan());
+        }
 
         if (measures is not null)
         {
@@ -1160,7 +1202,10 @@ public static partial class DatasetDegradationExporter
                     core.BulgeScale, core.DrawnSigma, [.. core.Peak], core.Capped),
             FaintCapped: faintDrawn.Length - faintKept,
             WingClamped: plan.WingClamped,
-            WingUnreached: plan.WingUnreached);
+            WingUnreached: plan.WingUnreached,
+            Burnt: burnt is null ? null
+                : new BurntCoreRow(burnt.X, burnt.Y, burnt.SigmaMajorPx, burnt.SigmaMinorPx, burnt.AngleRad * 180.0 / Math.PI, burnt.Over,
+                    burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels, burnt.Lumps, burnt.LaneDepth));
         return (row, injection);
     }
 
@@ -1179,14 +1224,18 @@ public static partial class DatasetDegradationExporter
     /// injected draw's is). Returns the noisy linear planes the cell's draws inject into, the knots, the kept core (#1658,
     /// with <paramref name="keptCores"/>, drawn from a stream of its own) and the clean tile's MAD. A pixel on the canvas ring
     /// keeps the plate's own value, so the ring stays what it was. <paramref name="sceneCalibrations"/>, where given, is the
-    /// level the knots and kept cores are sized against in place of the one in <paramref name="calibrations"/>.
+    /// level the knots and kept cores are sized against in place of the one in <paramref name="calibrations"/>. With
+    /// <paramref name="burntCores"/> (#2642) a share of the cells has its brightest nebula raised past a channel's clip, from a
+    /// stream of its own; the noise is drawn at the raised level and the cell then clipped per channel, so a plateau carries
+    /// no noise, as a stack's does where every sub clipped.
     /// </summary>
-    private static (float[][] Planes, ImmutableArray<SyntheticBackground.Knot> Knots, KeptCore? Core, double CleanMad) SyntheticCell(
+    private static (float[][] Planes, ImmutableArray<SyntheticBackground.Knot> Knots, KeptCore? Core, BurntCore? Burnt, double CleanMad) SyntheticCell(
         Options options, SyntheticBackground synthetic, Image unitPlate, BitMatrix? absent, CellSpec cell,
         LinearDegradation.NoiseCalibration[] calibrations, double masterDepth, int stackedFrames, int seed,
         float[] origMin, double[] balances, string tilePath, string sigmaPath, string sessionId, KeptCores? keptCores = null,
         ChannelNoiseCorrelation? noiseCorrelation = null, ChannelNoiseStructure? noiseStructure = null,
-        LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, Action<float[][], int, int, int>? nuclei = null)
+        LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, Action<float[][], int, int, int>? nuclei = null,
+        BurntCores? burntCores = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1195,6 +1244,9 @@ public static partial class DatasetDegradationExporter
         var noiseSigma = (sceneCalibrations ?? calibrations).Select(k => k.SigmaAt(k.BackgroundAdu, masterDepth)).ToArray();
         var level = synthetic.Cell(cell.X, cell.Y, size, noiseSigma, new Random(seed), out var knots);
         var core = keptCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x7f4a7c15));
+        // #2642 before #1658: a burnt core raises the cell's brightest NEBULA, so it is placed before a nucleus is put in the
+        // level, where it could otherwise pick the nucleus and clip it; a cell without a listed nucleus is the same either way.
+        var burnt = burntCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x2c1b3c6d));
         // #1658: a listed nucleus is in the level, so the noise below is drawn at its light and the stars land on it.
         nuclei?.Invoke(level, size, cell.X, cell.Y);
         var (shape, warpSigma) = DrawNoiseShape(options, seed);
@@ -1221,6 +1273,12 @@ public static partial class DatasetDegradationExporter
                     var ring = fx < 0 || fy < 0 || fx >= unitPlate.Width || fy >= unitPlate.Height || (absent is { } a && a[fy, fx]);
                     var l = ring ? plate[i] : level[c][i];
                     var v = ring ? plate[i] : (float)(l + (calibrations[c].SigmaAt(l, masterDepth) * field[i]));
+                    if (burnt is not null && !ring)
+                    {
+                        var clip = (float)burnt.Clip[c];
+                        v = Math.Min(v, clip);
+                        l = Math.Min(l, clip);
+                    }
                     plane[i] = v;
                     noisyPlane[y, x] = v;
                     levelPlane[y, x] = l;
@@ -1241,7 +1299,7 @@ public static partial class DatasetDegradationExporter
             var cleanMad = DatasetTileExporter.WriteTile(noisyStretched, PixelPoint.Empty, size, tilePath, sessionId);
             levelStretched = levelImage.MtfStretchWith(origMin, balances);
             WriteSigmaTile(levelStretched, origMin, balances, calibrations, masterDepth, sigmaPath);
-            return (noisy, knots, core, cleanMad);
+            return (noisy, knots, core, burnt, cleanMad);
         }
         finally
         {

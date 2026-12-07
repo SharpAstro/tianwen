@@ -1946,6 +1946,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "exports as without it. Pair it with that command's --cells-out as --extra-cells, so the cells holding the " +
                           "nuclei are exported.",
         };
+        var burntCoresOpt = new Option<double?>("--burnt-cores")
+        {
+            Description = "--background synthetic (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
+                          "own nebula, smoothed at 2 PSF widths, added back inside a window of 3 to 12 PSF widths about its brightest " +
+                          "pixel (5 noise sigma or more, else no core) until its first channel stands 0.5 to 3 times that channel's clip " +
+                          "(each channel's brightest master pixel), then the whole cell clipped per channel as a stack clips it, so the " +
+                          "target keeps the clipped core and the stars on it clip with it. From a stream of its own; recorded per draw in " +
+                          "injections.jsonl (Burnt). Off by default.",
+        };
         var measureInjectionOpt = new Option<bool>("--measure-injection")
         {
             Description = "--mode stars: read every draw's injected stars back (fitted FWHM and beta, saturated plateaus and edges " +
@@ -2119,7 +2128,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2174,6 +2183,20 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 consoleHost.WriteError("--kept-cores draws into the synthetic background; it needs --background synthetic");
                 return 1;
+            }
+            var burntCores = parseResult.GetValue(burntCoresOpt);
+            if (burntCores is { } burntShare)
+            {
+                if (backgroundText != "synthetic")
+                {
+                    consoleHost.WriteError("--burnt-cores raises the synthetic background's own nebula; it needs --background synthetic");
+                    return 1;
+                }
+                if (!BurntCores.IsShare(burntShare))
+                {
+                    consoleHost.WriteError($"--burnt-cores {burntShare}: the share of cells is in (0, 1]");
+                    return 1;
+                }
             }
             SyntheticBackground.Steering? degradeSteering = null;
             if (parseResult.GetValue(degradeSteerOpt) is { } degradeSteerText)
@@ -2550,7 +2573,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BrightMeasured: parseResult.GetValue(brightMeasuredOpt),
                 RealPairs: realPairs,
                 KeepNucleiPath: parseResult.GetValue(keepNucleiOpt),
-                GiantStars: giantStars);
+                GiantStars: giantStars,
+                BurntCores: burntCores);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");
