@@ -80,7 +80,14 @@ public sealed partial class WorkbenchActions
         {
             foreach (var group in frames.Groups)
             {
-                var notStacked = group.Name is "Not stacked" or "Needs a look";
+                // "Needs a look" is a second view of files that sit in another group (a light with no dark, a file of unknown kind
+                // among the ones not stacked); listing it too would show each of them twice, a light as taken and as left out.
+                if (group.Name == "Needs a look")
+                {
+                    continue;
+                }
+
+                var notStacked = group.Name == "Not stacked";
                 if (group.Details.IsEmpty)
                 {
                     rows.AddRange(group.Files.Select(file => new WorkbenchFileRow(
@@ -109,7 +116,8 @@ public sealed partial class WorkbenchActions
         }
 
         var words = step.Words;
-        if (step.Output is { Length: > 0 } output)
+        // A step the run names its results for keeps a record of them in Output (a .results.json), which is not a master: its rows follow.
+        if (step.Output is { Length: > 0 } output && step.Results.Length == 0)
         {
             rows.Add(new WorkbenchFileRow(WorkbenchFileRoles.Result, output, output, step.Operation == StackOperation.Id ? "Master" : "Image",
                 step.State is StepState.Kept or StepState.Ran ? (step.ChangedSinceLastRun ? "stale" : "up to date") : words, null,

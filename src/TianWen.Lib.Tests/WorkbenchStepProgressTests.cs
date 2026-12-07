@@ -52,6 +52,31 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     private static StackingProgress Tick(StackingPhase phase, string group, int done, int total, string item = "")
         => new(phase, group, done, total) { Item = item };
 
+    // The Workbench scrollers and the dim ink go through Themed and ReadableDim, so Night keeps its "no blue anywhere" and its
+    // readable text; a scroller or a dim line that goes back to the defaults fails here.
+    [Fact]
+    public void AWorkbenchScrollerSpendsNoBlueAtNightAndDimInkIsReadableThere()
+    {
+        try
+        {
+            GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+            var scroll = WorkbenchScreen<RgbaImage>.Themed(new ListScrollController());
+
+            scroll.TrackColor.ShouldBe(GuiTheme.Palette.Separator);
+            scroll.ThumbColor.ShouldBe(GuiTheme.Palette.SeparatorStrong);
+            scroll.TrackColor.Blue.ShouldBe((byte)0);
+            scroll.ThumbColor.Blue.ShouldBe((byte)0);
+            WorkbenchScreen<RgbaImage>.ReadableDim(GuiTheme.Palette).ShouldBe(GuiTheme.Palette.BodyText);
+
+            GuiTheme.Apply(UiThemeState.Light, desktopIsDark: true);
+            WorkbenchScreen<RgbaImage>.ReadableDim(GuiTheme.Palette).ShouldBe(GuiTheme.Palette.DimText, "only Night's dim ink is under the body bar");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
     [Fact]
     public void EachPhaseSaysItsWordsAndCountsToTheStrip()
     {
@@ -368,6 +393,12 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
                 e2e.Frame();
                 e2e.ScreenText().ShouldContain("Stack, 10P/Tempel 2 (60 s): registering lights, 36 of 135");
                 e2e.ScreenText().ShouldNotContain("percent", Case.Insensitive);
+                // The strip while the run goes (its own words and bar), over the Files view so the picture is not the Log's; the Log
+                // captures below are of the same run, at both levels.
+                e2e.Actions.ChooseView(WorkbenchViewKind.Files);
+                e2e.Frame();
+                e2e.Frame();
+                Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
                 // The running step reads running in its tree row and its panel (no play button, no "Not run yet"), and no word says "made".
                 var row = e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0);
                 row.Running.ShouldBeTrue();
@@ -380,7 +411,6 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
                 e2e.Actions.Panel()!.Step.StateLine.ShouldNotBe(StepWording.NotRunYetLine);
                 e2e.ScreenText().ShouldContain("up to date");
                 e2e.ScreenText().ShouldNotContain("made", Case.Insensitive);
-                Keep(e2e, $"workbench-strip-{width}x{height}-{theme}");
 
                 e2e.Actions.ChooseView(WorkbenchViewKind.Log);
                 e2e.Frame();
@@ -466,63 +496,104 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         e2e.Frame();
     }
 
-    // The Files view of a stack step over a capture folder: a row per frame taken, the frames left out with why, the result. Kept
-    // like the others, at both widths and in every theme (Night included, where the ink of the kind and size columns is the check).
+    // The Files view of a stack step over a capture folder, read the way the product reads it (CaptureDetection over real FITS files
+    // in <capture>, the project in its workdir): a row per frame taken, the frames left out with the words the view gives, and the
+    // masters the stack named. Kept like the others, at both widths and in every theme (Night included, where the ink of the kind
+    // and size columns is the check). What the view lists as left out is what detection finds not stackable: a frame whose IMAGETYP
+    // is not a stacked kind, or whose kind is open. A frame the stack rejects while registering is in the Log, not here.
     [Theory(Timeout = 180_000)]
     [MemberData(nameof(CaptureCases))]
     public async Task AStackStepsFilesListFramesTakenAndLeftOutWithWhy(uint width, uint height, UiThemeState theme)
     {
         var ct = TestContext.Current.CancellationToken;
-        var step = new WorkbenchStepProgressTests.ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true, id: StackOperation.Id);
+        var step = new NamedStackOperation("10P/Tempel 2 (60 s)");
         var catalog = new OperationCatalog([step]);
-        var folder = _folders.Create("workbench-stack-files-capture-").FullName;
-        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
-        await WorkbenchProjectFile.WriteAsync(folder,
-            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit(StackOperation.Id))), ct);
+        var capture = _folders.Create("workbench-stack-files-capture-").FullName;
+        var start = new DateTimeOffset(2026, 11, 2, 20, 0, 0, TimeSpan.Zero);
+        void Write(string name, FrameType kind, int minute)
+        {
+            var meta = new ImageMeta("synth", start.AddMinutes(minute), TimeSpan.FromSeconds(60), kind, "",
+                3.76f, 3.76f, 130, TianWen.Lib.Devices.FocuserPositions.None, Filter.Luminance, 1, 1, -10f, SensorType.Monochrome, 0, 0,
+                RowOrder.TopDown, 48.2f, 16.3f, ObjectName: "10P/Tempel 2", SiteElevation: 200f);
+            var path = Path.Combine(capture, name);
+            new Image([new float[8, 8 + minute]], BitDepth.Float32, 1f, 0f, 0f, meta).WriteToFitsFile(path);
+        }
+
+        for (var i = 1; i <= 4; i++)
+        {
+            Write($"Light_{i:0000}.fits", FrameType.Light, i);
+        }
+
+        Write("Light_0005.fits", FrameType.Focus, 5);
+        Write("Light_0006.fits", FrameType.Scout, 6);
+        // No IMAGETYP card and no folder word: the kind is open, and the pixels are not read.
+        Write("Light_0007.fits", FrameType.None, 7);
+
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        Directory.CreateDirectory(workdir);
+        await WorkbenchProjectFile.WriteAsync(workdir,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", capture, WorkbenchFixtures.Edit(StackOperation.Id))), ct);
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {
             await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
-            await e2e.OpenProjectAsync(folder, ct);
-            e2e.Click(e2e.StepCells()[0]);
+            await e2e.OpenProjectAsync(workdir, ct);
+            e2e.SelectStepOf(StackOperation.Id);
+            await e2e.PumpFramesUntilAsync(() => e2e.State.Frames?.Capture is not null, "the capture folder read", ct);
             await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
             e2e.ClickRun();
             await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted, "the step starting", ct);
             step.Release.TrySetResult();
             await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Tree().Single(static r => r.Row.EditIndex == 0).Running, "the step finishing", ct);
-
-            var capture = Path.Combine(folder, "capture");
-            Directory.CreateDirectory(capture);
-            DetectedFile Frame(int i, FrameType kind, string why)
-            {
-                var name = $"Light_{i:0000}.fits";
-                File.WriteAllBytes(Path.Combine(capture, name), new byte[2880 * (1 + i % 3)]);
-                return new DetectedFile(name, Path.Combine(capture, name), kind, kind, why, false, false, 60, "L", -10f, 121, "ASI2600MM");
-            }
-
-            var taken = Enumerable.Range(1, 4).Select(i => Frame(i, FrameType.Light, "IMAGETYP = Light")).ToImmutableArray();
-            var left = ImmutableArray.Create(
-                Frame(5, FrameType.None, "only 11 stars matched the reference"),
-                Frame(6, FrameType.None, "a different exposure (30 s) from the group's 60 s"),
-                Frame(7, FrameType.None, "its kind is unknown"));
-            e2e.State.Frames = new WorkbenchFrames(capture,
-            [
-                new("Lights", [.. taken.Select(static f => f.Place)]) { Details = taken },
-                new("Not stacked", [.. left.Select(static f => f.Place)]) { Details = left },
-            ]);
             e2e.Actions.ChooseView(WorkbenchViewKind.Files);
             await SettleFilesAsync(e2e, ct);
 
             var list = e2e.Actions.Files().ShouldNotBeNull();
             list.Taken.ShouldBe(4);
             list.LeftOut.ShouldBe(3);
-            list.Rows.ShouldContain(static r => r.Role == WorkbenchFileRoles.Result);
-            list.Rows.Where(static r => r.Role == WorkbenchFileRoles.LeftOut).Select(static r => r.Why).ShouldAllBe(static why => !string.IsNullOrEmpty(why));
+            // The Needs a look group is a second view of these same files: each frame is one row, a light with no dark not also left out.
+            list.Rows.Select(static r => r.Place).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(list.Rows.Count(), "no file is listed twice");
+            var left = list.Rows.Where(static r => r.Role == WorkbenchFileRoles.LeftOut).ToDictionary(static r => r.Place, static r => r.Why);
+            left["Light_0005.fits"].ShouldBe("IMAGETYP = Focus");
+            left["Light_0006.fits"].ShouldBe("IMAGETYP = Scout");
+            left["Light_0007.fits"].ShouldBe("its kind is unknown: set it in the frames panel");
+            list.Rows.Where(static r => r.Role == WorkbenchFileRoles.Result).Select(static r => r.Place).ShouldBe(["10P/Tempel 2 (60 s)"], "the master the stack named, and no row for the record of it");
             Keep(e2e, $"workbench-files-stack-{width}x{height}-{theme}");
         }
         finally
         {
             GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    // The stack, as far as the workbench can tell: it names one master for the group and waits to be released.
+    private sealed class NamedStackOperation(string group) : RunNamedOperation<AddSettings>
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override OperationDescription Description { get; } = new(
+            StackOperation.Id, Version: 1, Title: "Stack", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [], Settings: [])
+        {
+            NamedByRun = true,
+            TakesFrameSet = true,
+            Summary = "Aligns the lights of the capture and averages them into one master.",
+        };
+
+        protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
+
+        public override ImmutableArray<string> CommandLine(AddSettings settings, IReadOnlyList<string> inputs, string output)
+            => [Description.Id, inputs[0], "-o", output];
+
+        public override async ValueTask<NamedResults> RunIntoAsync(AddSettings settings, IReadOnlyList<OperationInput> inputs, string folder, Action<string>? say,
+            CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            var file = Path.Combine(folder, "master_group.fits");
+            OperationOutput.Write(WorkbenchFixtures.Master(seed: 1), file, null);
+            return new NamedResults(OperationOutcome.Done, [new NamedResult(group, file, [])]);
         }
     }
 
