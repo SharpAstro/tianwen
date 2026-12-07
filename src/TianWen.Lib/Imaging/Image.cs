@@ -1045,6 +1045,10 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     /// the image perfectly usable. See the frame-ownership notes on <see cref="Image"/> for which
     /// convention a given frame arrived under.
     /// </remarks>
+    /// <summary>Whether <see cref="Release"/> was called on this image (also for a self-owned frame, where it frees
+    /// nothing): for a test that pins who releases what.</summary>
+    internal bool IsReleased => _released;
+
     public void Release()
     {
         // Set before the exchange so a concurrent TryLease that reads a null buffer array cannot then

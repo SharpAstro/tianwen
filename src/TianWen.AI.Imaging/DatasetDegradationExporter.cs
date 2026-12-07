@@ -1120,12 +1120,24 @@ namespace TianWen.AI.Imaging
             }
             var coverage = IntegrationFitsWriter.TryReadCoverageMap(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), out var plane) ? plane : null;
             var area = WellCoveredStretch.Area(master, coverage);
-            var inside = cells.Where(c => TileInside(c.X, c.Y, c.TileSize, area)).ToList();
-            var keptListed = extraCells?.Where(p => inside.Any(c => c.X == p.X && c.Y == p.Y)).ToHashSet();
+            var (inside, keptListed) = CellsInside(area, cells, static c => (c.X, c.Y, c.TileSize), extraCells);
             logger?.LogInformation("[degrade] {Session}: well-covered stretch over {Area} ({From}); {Kept} of {Cells} cells inside it{Listed}",
                 sessionId, area, coverage is null ? "the autocrop estimate" : "the coverage plane", inside.Count, cells.Count,
                 extraCells is { Count: > 0 } ? $", {keptListed?.Count ?? 0} of {extraCells.Count} listed" : "");
             return (coverage, area, inside, keptListed);
+        }
+
+        /// <summary>
+        /// <see cref="WellCoveredCells"/>' rule on any cell type: the cells whose whole tile lies inside <paramref name="area"/>
+        /// (<see cref="TileInside"/>), in their order, and the listed cells among them. A listed cell whose tile straddles the
+        /// area's edge, or lies outside it, is dropped with its tile; null stays null.
+        /// </summary>
+        internal static (List<T> Inside, HashSet<(int X, int Y)>? Listed) CellsInside<T>(
+            PixelRect area, IReadOnlyList<T> cells, Func<T, (int X, int Y, int TileSize)> at, HashSet<(int X, int Y)>? listed)
+        {
+            var inside = cells.Where(c => at(c) is var (x, y, tile) && TileInside(x, y, tile, area)).ToList();
+            var kept = listed?.Where(p => inside.Any(c => at(c) is var (x, y, _) && x == p.X && y == p.Y)).ToHashSet();
+            return (inside, kept);
         }
 
         /// <summary>

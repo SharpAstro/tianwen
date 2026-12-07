@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
@@ -89,5 +92,97 @@ public sealed class SharpenCoverageTests : IDisposable
         plane[0, 0, 0].ShouldBe(604f, 0.5f);
         plane.Release();
         image.Release();
+    }
+
+    /// <summary>A master of a flat sky (a zero master would read as all absent) with the coverage sidecar of <see cref="Master"/>.</summary>
+    private string MasterWithSky()
+    {
+        var path = Master();
+        var sky = new float[H, W];
+        for (var y = 0; y < H; y++)
+        {
+            for (var x = 0; x < W; x++)
+            {
+                sky[y, x] = 0.1f + (0.001f * ((x + (3 * y)) % 7));
+            }
+        }
+        new Image([sky], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { SensorType = SensorType.Monochrome }).WriteToFitsFile(path, null);
+        return path;
+    }
+
+    /// <summary>
+    /// #2652, image denoise (<see cref="DenoiseOperation"/>, the Deep sky template's denoise step): each member hands its own
+    /// coverage plane to the denoiser, a plane on another grid than its member is dropped and that member denoised without
+    /// one, a crop derived in memory hands its cut of its source's plane, and every plane read is released.
+    /// </summary>
+    [Fact]
+    public async Task TheStandAloneDenoiseHandsEachMemberItsOwnPlaneAndReleasesEveryOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var outDir = _temp.Create("denoise-out").FullName;
+        var read = new List<Image>();
+        Image? Tracked(Image? plane)
+        {
+            if (plane is not null)
+            {
+                read.Add(plane);
+            }
+            return plane;
+        }
+        var own = MasterWithSky();
+        var withOwn = OperationInput.FromFile(own);
+        var offGrid = OperationInput.FromFile(MasterWithSky())
+            .WithCoverage(() => Tracked(new Image([new float[H + 1, W]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta())));
+        var tracked = withOwn.WithCoverage(() => Tracked(withOwn.ReadCoverage()));
+        var denoiser = new CoverageRecorder();
+
+        var outcome = await new DenoiseOperation(denoiser).RunJointAsync(new DenoiseSettings(), [tracked, offGrid],
+            [new StepOutputs(Path.Combine(outDir, "own.fits")), new StepOutputs(Path.Combine(outDir, "off.fits"))], say: null, ct);
+
+        outcome.ShouldBe(OperationOutcome.Done);
+        // One call per member per pass, in the members' order (the gate may run further passes; each hands the same planes).
+        denoiser.Calls.Count.ShouldBeGreaterThanOrEqualTo(2);
+        denoiser.Calls.Count.ShouldBe(2 * (denoiser.Calls.Count / 2));
+        for (var i = 0; i < denoiser.Calls.Count; i += 2)
+        {
+            denoiser.Calls[i].Size.ShouldBe((W, H));
+            denoiser.Calls[i].At32.ShouldNotBeNull().ShouldBe(302f, 0.5f, "the member's own sidecar, its value at x 2, y 3");
+            denoiser.Calls[i + 1].At32.ShouldBeNull("a plane on another grid is dropped and the member denoised without one");
+        }
+        read.Count.ShouldBe(2);
+        read.ShouldAllBe(static p => p.IsReleased, "every plane read is released, the dropped one too");
+
+        // A crop derived in memory, on its own grid: its cut of the source's plane.
+        var crop = new CropOperation().Derive(new CropSettings { Auto = false, X = 4, Y = 6, Width = 32, Height = 24 }, [OperationInput.FromFile(own)]);
+        var cropped = new CoverageRecorder();
+        (await new DenoiseOperation(cropped).RunJointAsync(new DenoiseSettings(), [crop], [new StepOutputs(Path.Combine(outDir, "crop.fits"))], say: null, ct))
+            .ShouldBe(OperationOutcome.Done);
+        cropped.Calls.Count.ShouldBeGreaterThanOrEqualTo(1);
+        foreach (var call in cropped.Calls)
+        {
+            call.Size.ShouldBe((32, 24));
+            call.At00.ShouldNotBeNull().ShouldBe(604f, 0.5f, "the cut starts at the crop's corner");
+        }
+    }
+
+    private sealed class CoverageRecorder : IDenoiseEnhancer
+    {
+        /// <summary>Each call's input size and its coverage plane's values at (0, 0) and at x 2, y 3, or null with none.</summary>
+        public List<((int W, int H) Size, float? At00, float? At32)> Calls { get; } = [];
+
+        public string Name => "Test/CoverageRecorder";
+
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
+        {
+            Calls.Add(((input.Width, input.Height), null, null));
+            return Task.FromResult(input.Affine(1.0, 0.0));
+        }
+
+        public Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+            IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        {
+            Calls.Add(((input.Width, input.Height), coverage[0, 0, 0], coverage[0, 3, 2]));
+            return Task.FromResult(input.Affine(1.0, 0.0));
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using Shouldly;
 using TianWen.AI.Imaging;
@@ -194,5 +195,65 @@ public class WellCoveredStretchTests
         var (_, byCoverage, _) = ChunkedNafnetRunner.InputStretchParameters(frame, absent, blackPointSigma: null, wellCovered: true, Coverage());
 
         byArea.ShouldBe(byCoverage);
+    }
+
+    /// <summary>The cell rule <c>WellCoveredCells</c> applies (lifted out as <see cref="DatasetDegradationExporter.CellsInside"/>,
+    /// since its cells are the exporter's own private type): a listed cell inside the area is kept, and one whose tile
+    /// straddles the edge is dropped with that tile; no list stays no list.</summary>
+    [Fact]
+    public void AListedCellInsideTheAreaIsKeptAndOneOutsideIsDroppedWithItsTile()
+    {
+        var area = new PixelRect(16, 16, 512, 512);
+        (int X, int Y, int TileSize)[] cells = [(16, 16, 256), (272, 272, 256), (300, 16, 256), (0, 300, 256)];
+        HashSet<(int X, int Y)> listed = [(272, 272), (300, 16)];
+
+        var (inside, kept) = DatasetDegradationExporter.CellsInside(area, cells, static c => c, listed);
+
+        inside.ShouldBe([(16, 16, 256), (272, 272, 256)]);
+        kept.ShouldNotBeNull().ShouldBe([(272, 272)], ignoreOrder: true);
+        DatasetDegradationExporter.CellsInside(area, cells, static c => c, null).Listed.ShouldBeNull();
+    }
+
+    /// <summary>A stars pair's stretch (<c>StarsStretch</c>) under the option with the area handed down: a thin border
+    /// holding a pixel 8 times the area's peak and a junk pixel at the bottom sets neither side, both sides read over that
+    /// one rectangle, and the result is the coverage plane's own, as R10's export takes it from the master.</summary>
+    [Fact]
+    public void AStarsPairsStretchWithTheAreaHandedDownIsTheCoveragePlanesOnBothSides()
+    {
+        Image Pair(float level)
+        {
+            var frame = Frame();
+            var data = new float[3][,];
+            for (var c = 0; c < 3; c++)
+            {
+                data[c] = new float[Size, Size];
+                var src = frame.GetChannelSpan(c);
+                for (var i = 0; i < src.Length; i++)
+                {
+                    data[c][i / Size, i % Size] = src[i] * level;
+                }
+                data[c][Size - 4, Size / 2] = 0.08f * level;
+            }
+            return new Image(data, BitDepth.Float32, 0.08f * level, 0f, 0f, default);
+        }
+        // In counts (a hundred times the unit frame), so the unit divisor is a peak and not its floor of 1.
+        var master = Pair(100f);
+        var plate = Pair(97f);
+        var area = WellCoveredStretch.Area(master, Coverage());
+        var divisor = DatasetTileExporter.UnitDivisor(master, area);
+        var unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
+
+        var byArea = DatasetDegradationExporter.StarsStretch("area", master, divisor, unitPlate, fromMaster: true, wellCovered: true, area: area);
+        var byCoverage = DatasetDegradationExporter.StarsStretch("coverage", master, divisor, unitPlate, fromMaster: true, wellCovered: true, coverage: Coverage());
+        // Without the option the unit range is the whole frame's, as an export without it takes it.
+        var everyDivisor = DatasetTileExporter.UnitDivisor(master);
+        var everyPixel = DatasetDegradationExporter.StarsStretch("every", master, everyDivisor, DatasetTileExporter.ToUnitRange(plate, everyDivisor), fromMaster: true);
+
+        divisor.ShouldBeGreaterThan(1f);
+        divisor.ShouldBeLessThan(2f, "the area's peak (1.45), not the border pixel's 8");
+        byArea.OrigMin.ShouldBe(byCoverage.OrigMin);
+        byArea.Balances.ShouldBe(byCoverage.Balances);
+        byArea.SkySlopeRatio.ShouldBe(byCoverage.SkySlopeRatio, "the plate's side is read over the same area");
+        byArea.OrigMin.ShouldNotBe(everyPixel.OrigMin, "over every pixel the border's junk pixel is the black point");
     }
 }
