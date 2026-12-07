@@ -73,11 +73,12 @@ public sealed class BurntCores
     public const int MaxLumps = 3;
 
     /// <summary>A lump's smallest size against the main one, its farthest centre in main sigmas, its smallest weight.</summary>
-    public const double MinLumpScale = 0.35, MaxLumpOffset = 0.9, MinLumpWeight = 0.3;
+    public const double MinLumpScale = 0.35, MaxLumpOffset = 1.5, MinLumpWeight = 0.3;
 
     /// <summary>The share of cores with a dark lane across them, the lane's depth range (the light it takes at its axis), its
-    /// Gaussian half-width range in main sigmas, and its axis's distance from the centre in minor sigmas.</summary>
-    public const double LaneShare = 0.5, MinLaneDepth = 0.5, MaxLaneDepth = 0.9, MinLaneWidth = 0.15, MaxLaneWidth = 0.4,
+    /// Gaussian sigma range in main sigmas (never a hairline: the probe's first lanes, at 0.15 to 0.4, read as a scratch),
+    /// and its axis's distance from the centre in minor sigmas.</summary>
+    public const double LaneShare = 0.5, MinLaneDepth = 0.5, MaxLaneDepth = 0.9, MinLaneWidth = 0.3, MaxLaneWidth = 0.8,
         MinLaneOffset = 0.3, MaxLaneOffset = 1.2;
 
     /// <summary>How many numbers <see cref="AddTo"/> takes from its stream, always.</summary>
