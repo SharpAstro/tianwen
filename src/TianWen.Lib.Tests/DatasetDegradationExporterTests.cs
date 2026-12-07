@@ -2309,6 +2309,172 @@ namespace TianWen.Lib.Tests
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, RealPairs: true);
 
+        // #1658: the fixture's brightest master pixel at least 64 px inside the first cell (0, 0), a compact source the plate
+        // lacks, which a nuclei list then names as the session's one nucleus. The fixture holds no galaxy; the exporter does
+        // not judge what the list names, so any source the truth lacks stands for one.
+        private string NucleusListFor(string bake, string name, string sessionId, out (int X, int Y) at)
+        {
+            RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
+            var lum = GalaxyNuclei.Luminance(master);
+            master.Release();
+            var best = (X: -1, Y: -1);
+            for (var y = 64; y < TileSize - 64; y++)
+            {
+                for (var x = 64; x < TileSize - 64; x++)
+                {
+                    if (best.X < 0 || lum[(y * W) + x] > lum[(best.Y * W) + best.X])
+                    {
+                        best = (x, y);
+                    }
+                }
+            }
+            at = best;
+            var path = Path.Combine(_root, name);
+            GalaxyNucleusList.Write(path, ["fixture"], [(sessionId, new GalaxyNuclei.Nucleus("NGC 1", best.X, best.Y, 500, 0.5))]);
+            return path;
+        }
+
+        // The pixels of a CHW tile of three channels, each as its channel mean, and whether each lies within `reach` of (cx, cy).
+        private static (float[] Mean, bool[] Near) TileMeanAndReach(string root, string tile, double cx, double cy, int reach)
+        {
+            var planes = ReadTileChannels(root, tile);
+            var mean = new float[TileSize * TileSize];
+            var near = new bool[mean.Length];
+            for (var i = 0; i < mean.Length; i++)
+            {
+                mean[i] = (planes[0][i] + planes[1][i] + planes[2][i]) / 3f;
+                var (x, y) = (i % TileSize, i / TileSize);
+                near[i] = ((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) < (double)reach * reach;
+            }
+            return (mean, near);
+        }
+
+        /// <summary>
+        /// #1658: a listed nucleus is put into every synthetic cell that holds it, in the target as in the input, and nothing
+        /// else moves: no injected star, no pixel past the largest radius a profile can have, and an export whose list names
+        /// another session only is the plain export to the byte.
+        /// </summary>
+        [Fact]
+        public async Task AListedNucleusStandsInASyntheticCellsTargetAndInputAndNothingElseMoves()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var list = NucleusListFor(bake, "nuclei.tsv", SessionId, out var at);
+            var elsewhereList = NucleusListFor(bake, "nuclei-elsewhere.tsv", "Another/None/Target/2026-01-02|TestCam|Target|None", out _);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "nuclei-plain"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true);
+            var kept = plain with { OutDir = Path.Combine(_root, "nuclei-kept"), KeepNucleiPath = list };
+            var elsewhere = plain with { OutDir = Path.Combine(_root, "nuclei-elsewhere"), KeepNucleiPath = elsewhereList };
+            DatasetDegradationExporter.KeepNucleiRefusal(kept).ShouldBeNull();
+            foreach (var options in new[] { plain, kept, elsewhere })
+            {
+                (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var keptInjections = File.ReadAllText(Path.Combine(kept.OutDir, DatasetDegradationExporter.InjectionManifestFileName));
+            keptInjections.ShouldBe(File.ReadAllText(Path.Combine(plain.OutDir, DatasetDegradationExporter.InjectionManifestFileName)), "no star moves");
+            var tiles = Directory.GetFiles(plain.OutDir, "*.f16", SearchOption.AllDirectories);
+            tiles.Length.ShouldBeGreaterThan(0);
+            foreach (var tile in tiles)
+            {
+                File.ReadAllBytes(tile.Replace(plain.OutDir, elsewhere.OutDir))
+                    .ShouldBeTheSameBytesAs(File.ReadAllBytes(tile), "a session the list does not name is the plain export's");
+            }
+
+            var holding = 0;
+            foreach (var row in ReadDegradationRows(plain.OutDir))
+            {
+                var (cx, cy) = (at.X - row.CellX, at.Y - row.CellY);
+                foreach (var tile in new[] { CleanTileOf(row), row.Tile })
+                {
+                    var (before, near) = TileMeanAndReach(plain.OutDir, tile, cx, cy, GalaxyNuclei.MaxRadiusPx);
+                    var (after, _) = TileMeanAndReach(kept.OutDir, tile, cx, cy, GalaxyNuclei.MaxRadiusPx);
+                    for (var i = 0; i < before.Length; i++)
+                    {
+                        if (!near[i])
+                        {
+                            after[i].ShouldBe(before[i], $"{tile} x{i % TileSize} y{i / TileSize}: past every profile's reach nothing moves");
+                        }
+                    }
+                    if (cx is < 0 or >= TileSize || cy is < 0 or >= TileSize)
+                    {
+                        continue;
+                    }
+                    holding++;
+                    var noise = MadOf(before);
+                    var centre = (cy * TileSize) + cx;
+                    (after[centre] - before[centre]).ShouldBeGreaterThan(10f * noise, $"{tile}: the nucleus stands in the cell, the target as the input");
+                }
+            }
+            holding.ShouldBeGreaterThanOrEqualTo(2, "the first cell's clean tile and its draws hold the nucleus");
+        }
+
+        /// <summary>
+        /// #1658: a listed nucleus is put back into a real pair's plate and its disc counted in the loss mask; the input, the
+        /// master's own cell, does not move, nor does any target pixel past the largest radius a profile can have.
+        /// </summary>
+        [Fact]
+        public async Task AListedNucleusIsPutBackIntoARealPairsPlateAndCounted()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var list = NucleusListFor(bake, "nuclei-real.tsv", SessionId, out var at);
+            var plain = RealPairOptions(bake, Path.Combine(_root, "real-plain"), platesRoot);
+            var kept = plain with { OutDir = Path.Combine(_root, "real-kept"), KeepNucleiPath = list };
+            DatasetDegradationExporter.KeepNucleiRefusal(kept).ShouldBeNull();
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(kept, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var held = false;
+            foreach (var row in ReadDegradationRows(plain.OutDir))
+            {
+                File.ReadAllBytes(Path.Combine(kept.OutDir, row.Tile))
+                    .ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, row.Tile)), "the input is the master's own cell");
+                var (cx, cy) = (at.X - row.CellX, at.Y - row.CellY);
+                var (before, near) = TileMeanAndReach(plain.OutDir, CleanTileOf(row), cx, cy, GalaxyNuclei.MaxRadiusPx);
+                var (after, _) = TileMeanAndReach(kept.OutDir, CleanTileOf(row), cx, cy, GalaxyNuclei.MaxRadiusPx);
+                var (input, _) = TileMeanAndReach(plain.OutDir, row.Tile, cx, cy, GalaxyNuclei.MaxRadiusPx);
+                var keepBefore = ReadKeepMask(plain.OutDir, row.Tile);
+                var keepAfter = ReadKeepMask(kept.OutDir, row.Tile);
+                for (var i = 0; i < before.Length; i++)
+                {
+                    if (!near[i])
+                    {
+                        after[i].ShouldBe(before[i], $"{row.Tile} x{i % TileSize} y{i / TileSize}: past every profile's reach the plate is as it was");
+                        keepAfter[i].ShouldBe(keepBefore[i]);
+                    }
+                }
+                if (cx is < 0 or >= TileSize || cy is < 0 or >= TileSize)
+                {
+                    continue;
+                }
+                held = true;
+                var centre = (cy * TileSize) + cx;
+                (input[centre] - before[centre]).ShouldBeGreaterThan(10f * MadOf(before), "the plate lacks the source the master holds");
+                after[centre].ShouldBe(input[centre], 0.1f * (input[centre] - before[centre]), "the plate holds it again, near the master's own height");
+                keepAfter[centre].ShouldBeTrue("the nucleus's disc counts in the loss");
+            }
+            held.ShouldBeTrue("the first cell holds the nucleus");
+        }
+
+        // A tile's pixel noise: the MAD of neighbouring pixels' differences along its rows, over root two, which the sky's
+        // gradient does not reach.
+        private static float MadOf(float[] tile)
+        {
+            var diffs = new float[TileSize * (TileSize - 1)];
+            var n = 0;
+            for (var y = 0; y < TileSize; y++)
+            {
+                for (var x = 1; x < TileSize; x++)
+                {
+                    diffs[n++] = Math.Abs(tile[(y * TileSize) + x] - tile[(y * TileSize) + x - 1]);
+                }
+            }
+            Array.Sort(diffs);
+            return Math.Max(1e-4f, 1.4826f * diffs[diffs.Length / 2] / MathF.Sqrt(2f));
+        }
+
         /// <summary>
         /// Real pairs end to end (star-remover-training.md, "Real pairs"): nothing is drawn. A cell's one draw is the tile the
         /// bake itself cut from the master, its clean tile the one a drawn export takes from the plate, and beside the draw

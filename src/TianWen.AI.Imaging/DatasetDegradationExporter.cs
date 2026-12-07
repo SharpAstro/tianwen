@@ -559,6 +559,13 @@ namespace TianWen.AI.Imaging
         /// its masks (<c>--extra-cache</c>, <c>--extra-loss-mask</c>). A cell with no counted pixel inside the rim is not
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
+        /// <param name="KeepNucleiPath">Stars mode with a synthetic background or real pairs (#1658): a
+        /// <see cref="GalaxyNucleusList"/> (<c>tianwen dataset galaxy-nuclei</c>). About each listed nucleus of a session the
+        /// light its truth lacks against the master is put back (<see cref="GalaxyNuclei"/>), so the nucleus stands in the
+        /// target as in the input: into every synthetic cell's noise-free level before its noise and stars (measured against
+        /// the background's coarse part, which the cell holds under its texture), or into a real pair's plate (measured against
+        /// that plate), whose loss mask then counts the nucleus's disc. A session the list does not name is exported as without
+        /// it, byte for byte. Draws no random number. Null, every export is what it was.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -622,7 +629,8 @@ namespace TianWen.AI.Imaging
             bool BrightMeasured = false,
             bool NoiseAsRecorded = false,
             double? BlackPointSigma = null,
-            bool RealPairs = false);
+            bool RealPairs = false,
+            string? KeepNucleiPath = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -704,6 +712,10 @@ namespace TianWen.AI.Imaging
             {
                 throw new ArgumentException(realPairsRefusal, nameof(options));
             }
+            if (KeepNucleiRefusal(options) is { } nucleiRefusal)
+            {
+                throw new ArgumentException(nucleiRefusal, nameof(options));
+            }
             SessionFilter.Require(options.SessionFilters);
             if (Path.GetFullPath(options.BakeRoot).Equals(Path.GetFullPath(options.OutDir), StringComparison.OrdinalIgnoreCase))
             {
@@ -739,6 +751,9 @@ namespace TianWen.AI.Imaging
             var extraCells = options.ExtraCellsPath is { } extraPath
                 ? DatasetCellList.Read(extraPath)
                 : new Dictionary<string, HashSet<(int X, int Y)>>(StringComparer.Ordinal);
+            var keptNuclei = options.KeepNucleiPath is { } nucleiPath
+                ? GalaxyNucleusList.Read(nucleiPath)
+                : new Dictionary<string, ImmutableArray<GalaxyNuclei.Nucleus>>(StringComparer.Ordinal);
 
             var sessions = SessionFilter.Select([.. cellsBySession.Keys.OrderBy(static s => s, StringComparer.Ordinal)], options.SessionFilters);
             var matched = sessions.Count;
@@ -794,9 +809,11 @@ namespace TianWen.AI.Imaging
                 try
                 {
                     var result = stars is not null && options.RealPairs
-                        ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken)
+                        ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
+                            keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
                         : stars is not null
-                        ? await ExportStarsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken)
+                        ? await ExportStarsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
+                            keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
                         : await ExportSessionAsync(options, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken);
                     results.Add(result);
                     worstParity = Math.Max(worstParity, result.ParityMaxAbsDiff);
