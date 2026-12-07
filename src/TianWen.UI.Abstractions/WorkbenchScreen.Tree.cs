@@ -281,7 +281,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     private static Layout.Node SectionLabel(string text)
-        => Layout.Builder.Text(text, BaseFontSize * 0.8f, GuiTheme.Palette.DimText).WStar().Pad(Gap, 0f);
+        => Layout.Builder.Text(text, BaseFontSize * 0.8f, ReadableDim(GuiTheme.Palette)).WStar().Pad(Gap, 0f);
 
     // The workflow's name with the dropdown that switches it, then + Step and Remove; the question a switch asks before it replaces the
     // person's changes, and why the last change was refused, when there is one.
@@ -628,7 +628,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var log = actions.Log();
         var title = log.Title;
         var header = Layout.Builder.HStack(
-                Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
+                Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WStar(), title),
                 levels)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
         return Layout.Builder.VStack(header, LogLines(state, actions, log).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();

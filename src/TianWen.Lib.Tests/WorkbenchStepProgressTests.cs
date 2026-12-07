@@ -52,31 +52,6 @@ public sealed class WorkbenchStepProgressTests : IDisposable
     private static StackingProgress Tick(StackingPhase phase, string group, int done, int total, string item = "")
         => new(phase, group, done, total) { Item = item };
 
-    // The Workbench scrollers and the dim ink go through Themed and ReadableDim, so Night keeps its "no blue anywhere" and its
-    // readable text; a scroller or a dim line that goes back to the defaults fails here.
-    [Fact]
-    public void AWorkbenchScrollerSpendsNoBlueAtNightAndDimInkIsReadableThere()
-    {
-        try
-        {
-            GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
-            var scroll = WorkbenchScreen<RgbaImage>.Themed(new ListScrollController());
-
-            scroll.TrackColor.ShouldBe(GuiTheme.Palette.Separator);
-            scroll.ThumbColor.ShouldBe(GuiTheme.Palette.SeparatorStrong);
-            scroll.TrackColor.Blue.ShouldBe((byte)0);
-            scroll.ThumbColor.Blue.ShouldBe((byte)0);
-            WorkbenchScreen<RgbaImage>.ReadableDim(GuiTheme.Palette).ShouldBe(GuiTheme.Palette.BodyText);
-
-            GuiTheme.Apply(UiThemeState.Light, desktopIsDark: true);
-            WorkbenchScreen<RgbaImage>.ReadableDim(GuiTheme.Palette).ShouldBe(GuiTheme.Palette.DimText, "only Night's dim ink is under the body bar");
-        }
-        finally
-        {
-            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
-        }
-    }
-
     [Fact]
     public void EachPhaseSaysItsWordsAndCountsToTheStrip()
     {
@@ -356,6 +331,31 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
+    // The Workbench scrollers and the dim ink go through Themed and ReadableDim, so Night keeps its "no blue anywhere" and its
+    // readable text; a scroller or a dim line that goes back to the defaults fails here.
+    [Fact]
+    public void AWorkbenchScrollerSpendsNoBlueAtNightAndDimInkIsReadableThere()
+    {
+        try
+        {
+            GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+            var scroll = WorkbenchScreen<RgbaImage>.Themed(new ListScrollController());
+
+            scroll.TrackColor.ShouldBe(GuiTheme.Palette.Separator);
+            scroll.ThumbColor.ShouldBe(GuiTheme.Palette.SeparatorStrong);
+            scroll.TrackColor.Blue.ShouldBe((byte)0);
+            scroll.ThumbColor.Blue.ShouldBe((byte)0);
+            WorkbenchScreen<RgbaImage>.ReadableDim(GuiTheme.Palette).ShouldBe(GuiTheme.Palette.BodyText);
+
+            GuiTheme.Apply(UiThemeState.Light, desktopIsDark: true);
+            WorkbenchScreen<RgbaImage>.ReadableDim(GuiTheme.Palette).ShouldBe(GuiTheme.Palette.DimText, "only Night's dim ink is under the body bar");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
     public static TheoryData<uint, uint, UiThemeState> CaptureCases => new()
     {
         { 1280, 800, UiThemeState.Light },
@@ -516,7 +516,7 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
                 3.76f, 3.76f, 130, TianWen.Lib.Devices.FocuserPositions.None, Filter.Luminance, 1, 1, -10f, SensorType.Monochrome, 0, 0,
                 RowOrder.TopDown, 48.2f, 16.3f, ObjectName: "10P/Tempel 2", SiteElevation: 200f);
             var path = Path.Combine(capture, name);
-            new Image([new float[8, 8 + minute]], BitDepth.Float32, 1f, 0f, 0f, meta).WriteToFitsFile(path);
+            new Image([new float[8, 8]], BitDepth.Float32, 1f, 0f, 0f, meta).WriteToFitsFile(path);
         }
 
         for (var i = 1; i <= 4; i++)
