@@ -116,6 +116,47 @@ public sealed record GiantStarDraw
     /// <summary>The largest top radius drawn, pixels.</summary>
     public double MaxTopPx { get; }
 
+    /// <summary>The aureole's Moffat exponent range, drawn uniform; <see cref="MinAureoleBeta"/> to <see cref="MaxAureoleBeta"/>
+    /// unless set. R11 draws 1.0 to 1.8 (a far wing falling as r^-2 to r^-3.6): R10's 0.5 to 1.3 was bracketed on the listed
+    /// stars' ring medians, and on the Pleiades those rings hold Merope's reflection nebula, so R10 drew giants whose glow was
+    /// the nebula's and learned to take a nebula round a bright star (M45, 2026-12-08).</summary>
+    public (double Min, double Max) AureoleBetaRange { get; init; } = (MinAureoleBeta, MaxAureoleBeta);
+
+    /// <summary>The aureole's light at three top radii over the clip, its range, drawn log-uniform;
+    /// <see cref="MinAureoleAt3Top"/> to <see cref="MaxAureoleAt3Top"/> unless set (R11: 0.001 to 0.02).</summary>
+    public (double Min, double Max) AureoleAt3TopRange { get; init; } = (MinAureoleAt3Top, MaxAureoleAt3Top);
+
+    /// <summary>Whether a giant's centre is the place of brightest background among its tries (the sum of the channels of
+    /// the noise-free background there) rather than the first: R11's giants stand in a cell's nebula where it has one, so
+    /// the truth, which keeps the background whole, shows the model a bright star's light taken and the nebula round it kept.
+    /// The tries take the stream's numbers as before either way.</summary>
+    public bool OnBrightestBackground { get; init; }
+
+    /// <summary>Whether the two aureole ranges are ranges a draw can take: exponents min &lt;= max in (0, 10], and the light at
+    /// three top radii min &lt;= max in (0, 1).</summary>
+    public static bool IsAureole((double Min, double Max) beta, (double Min, double Max) at3)
+        => beta.Min > 0.0 && beta.Max <= 10.0 && beta.Min <= beta.Max && at3.Min > 0.0 && at3.Max < 1.0 && at3.Min <= at3.Max;
+
+    /// <summary>Reads <c>betaMin,betaMax,at3Min,at3Max</c> (the CLI's --giant-aureole); null for text that is not one.</summary>
+    public static ((double Min, double Max) Beta, (double Min, double Max) At3)? TryParseAureole(string text)
+    {
+        var parts = text.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length != 4)
+        {
+            return null;
+        }
+        var values = new double[4];
+        for (var i = 0; i < 4; i++)
+        {
+            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+            {
+                return null;
+            }
+        }
+        (double, double) beta = (values[0], values[1]), at3 = (values[2], values[3]);
+        return IsAureole(beta, at3) ? (beta, at3) : null;
+    }
+
     /// <summary>Whether the three are a draw.</summary>
     public static bool IsDraw(double share, double minTopPx, double maxTopPx)
         => share > 0.0 && share <= 1.0 && minTopPx >= 2.0 && maxTopPx <= 64.0 && minTopPx <= maxTopPx;
@@ -146,8 +187,10 @@ public sealed record GiantStarDraw
         var top = Math.Exp(Math.Log(MinTopPx) + ((Math.Log(MaxTopPx) - Math.Log(MinTopPx)) * rng.NextDouble()));
         var coreScale = MinCoreScale + ((MaxCoreScale - MinCoreScale) * rng.NextDouble());
         var coreBeta = MinCoreBeta + ((MaxCoreBeta - MinCoreBeta) * rng.NextDouble());
-        var aureoleBeta = MinAureoleBeta + ((MaxAureoleBeta - MinAureoleBeta) * rng.NextDouble());
-        var at3 = Math.Exp(Math.Log(MinAureoleAt3Top) + ((Math.Log(MaxAureoleAt3Top) - Math.Log(MinAureoleAt3Top)) * rng.NextDouble()));
+        var (betaMin, betaMax) = AureoleBetaRange;
+        var (at3Min, at3Max) = AureoleAt3TopRange;
+        var aureoleBeta = betaMin + ((betaMax - betaMin) * rng.NextDouble());
+        var at3 = Math.Exp(Math.Log(at3Min) + ((Math.Log(at3Max) - Math.Log(at3Min)) * rng.NextDouble()));
         return new GiantShape(top, coreScale, coreBeta, aureoleBeta, at3);
     }
 
@@ -170,14 +213,30 @@ public sealed record GiantStarDraw
         var held = rng.NextDouble() < Share;
         var shape = DrawShape(rng);
         (double X, double Y)? at = null;
+        var atLight = double.NegativeInfinity;
         var span = size - (2 * EdgeMarginPx) - 1;
         for (var t = 0; t < PlaceTries; t++)
         {
             var x = EdgeMarginPx + (span * rng.NextDouble());
             var y = EdgeMarginPx + (span * rng.NextDouble());
-            if (at is null && span > 0 && !(absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]))
+            if (span <= 0 || (absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]))
             {
-                at = (x, y);
+                continue;
+            }
+            if (!OnBrightestBackground)
+            {
+                at ??= (x, y);
+                continue;
+            }
+            var place = ((int)Math.Round(y) * size) + (int)Math.Round(x);
+            var light = 0.0;
+            for (var c = 0; c < channels; c++)
+            {
+                light += below[c][place];
+            }
+            if (double.IsFinite(light) && light > atLight)
+            {
+                (at, atLight) = ((x, y), light);
             }
         }
         if (!held || at is not { } centre)

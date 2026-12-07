@@ -186,4 +186,76 @@ public class GiantStarTests
         // A clip that does not stand above the background draws none either.
         draw.Draw(new Random(7), Size, below, null, [1.0], [Sky]).ShouldBeNull();
     }
+
+    [Theory]
+    [InlineData("1.0,1.8,0.001,0.02", 1.0, 1.8, 0.001, 0.02)]
+    [InlineData("0.5, 1.3, 0.001, 0.08", 0.5, 1.3, 0.001, 0.08)]
+    public void TheAureoleRangesParse(string text, double betaMin, double betaMax, double at3Min, double at3Max)
+    {
+        var parsed = GiantStarDraw.TryParseAureole(text).ShouldNotBeNull();
+        parsed.Beta.ShouldBe((betaMin, betaMax));
+        parsed.At3.ShouldBe((at3Min, at3Max));
+    }
+
+    [Theory]
+    [InlineData("1.0,1.8,0.001")]
+    [InlineData("1.8,1.0,0.001,0.02")]
+    [InlineData("1.0,1.8,0.02,0.001")]
+    [InlineData("0,1.8,0.001,0.02")]
+    [InlineData("1.0,1.8,0.001,1.0")]
+    [InlineData("a,b,c,d")]
+    public void TheAureoleRefusesWhatIsNoRange(string text) => GiantStarDraw.TryParseAureole(text).ShouldBeNull();
+
+    /// <summary>R11's ranges are the ones drawn, and the shape takes the same numbers of the stream as R10's: a draw of the
+    /// default ranges and one of R11's leave the stream at the same place and differ only in the aureole.</summary>
+    [Fact]
+    public void TheAureoleRangesAreTheOnesDrawnFromTheSameNumbers()
+    {
+        var r10 = new GiantStarDraw(1.0);
+        var r11 = r10 with { AureoleBetaRange = (1.0, 1.8), AureoleAt3TopRange = (0.001, 0.02) };
+        var a = new Random(5);
+        var b = new Random(5);
+        for (var i = 0; i < 500; i++)
+        {
+            var old = r10.DrawShape(a);
+            var shape = r11.DrawShape(b);
+            (shape.TopPx, shape.CoreScale, shape.CoreBeta).ShouldBe((old.TopPx, old.CoreScale, old.CoreBeta));
+            shape.AureoleBeta.ShouldBeInRange(1.0, 1.8);
+            shape.AureoleAt3Top.ShouldBeInRange(0.001, 0.02);
+        }
+        a.NextDouble().ShouldBe(b.NextDouble());
+    }
+
+    /// <summary>With <see cref="GiantStarDraw.OnBrightestBackground"/> the giant stands where the background is brightest among
+    /// its tries (here a bright half of the tile), not at the first try, and the draw leaves the stream where the plain draw does.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundStandsInTheBrightHalfAndTakesTheSameNumbers()
+    {
+        // The right half of the tile holds a nebula at three times the sky.
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = Size / 2; x < Size; x++)
+            {
+                below[0][(y * Size) + x] = 3 * Sky;
+            }
+        }
+        var plain = new GiantStarDraw(1.0);
+        var onNebula = plain with { OnBrightestBackground = true };
+        var inTheNebula = 0;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var a = new Random(seed);
+            var b = new Random(seed);
+            plain.Draw(a, Size, below, null, [1.0], [0.9]).ShouldNotBeNull();
+            var star = onNebula.Draw(b, Size, below, null, [1.0], [0.9]).ShouldNotBeNull();
+            a.NextDouble().ShouldBe(b.NextDouble(), "the placement reads the same tries");
+            if (star.X >= Size / 2)
+            {
+                inTheNebula++;
+            }
+        }
+        // Eight tries miss the bright half only with probability 1/256 each draw.
+        inTheNebula.ShouldBeGreaterThanOrEqualTo(48);
+    }
 }
