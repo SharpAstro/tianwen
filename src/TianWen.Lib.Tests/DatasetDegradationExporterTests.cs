@@ -2222,6 +2222,82 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2292's <c>GiantStars</c>: off, no row says Giant; on, every draw gains one giant row, its flat top as wide as asked
+        /// in the draw tile, while the clean tiles (the truth) and their planes are byte for byte the ones without it and every
+        /// other star keeps its place, brightness and clip, since the giant draws from a stream of its own.
+        /// </summary>
+        [Fact]
+        public async Task GiantStarsLeaveTheTruthAndTheOtherStarsAsTheyWereAndAddOneGiantADraw()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "giant-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0);
+            var on = off with { OutDir = Path.Combine(_root, "giant-on"), GiantStars = new GiantStarDraw(1.0, 10.0, 10.0) };
+            foreach (var o in new[] { off, on })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            File.ReadAllText(Path.Combine(off.OutDir, DatasetDegradationExporter.InjectionManifestFileName))
+                .ShouldNotContain("\"Giant\"", Case.Sensitive, "off, no row says anything of a giant");
+            var rows = ReadDegradationRows(off.OutDir);
+            rows.Length.ShouldBeGreaterThan(0);
+            foreach (var row in rows)
+            {
+                var clean = CleanTileOf(row);
+                File.ReadAllBytes(Path.Combine(on.OutDir, clean)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, clean)), $"the truth: {clean}");
+                var plane = DatasetDegradationExporter.SigmaPathFor(clean);
+                File.ReadAllBytes(Path.Combine(on.OutDir, plane)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, plane)), plane);
+            }
+
+            var before = ReadInjectionRows(off.OutDir);
+            var after = ReadInjectionRows(on.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var tops = new System.Collections.Generic.List<double>();
+            foreach (var (b, a) in before.Zip(after))
+            {
+                var giants = a.Stars.Where(static s => s.Giant).ToArray();
+                giants.Length.ShouldBe(1, $"{a.Tile}: one giant a draw at a share of 1");
+                var others = a.Stars.Where(static s => !s.Giant).ToArray();
+                others.Length.ShouldBe(b.Stars.Length);
+                for (var i = 0; i < others.Length; i++)
+                {
+                    (others[i].X, others[i].Y).ShouldBe((b.Stars[i].X, b.Stars[i].Y), "the other stars keep their places");
+                    others[i].Amplitude.ShouldBe(b.Stars[i].Amplitude, "and their brightness");
+                    others[i].Saturated.ShouldBe(b.Stars[i].Saturated);
+                }
+                var giant = giants[0];
+                giant.Saturated.ShouldBeTrue();
+                giant.ClipLevel.ShouldNotBeNull().ShouldAllBe(static v => double.IsFinite(v) && v > 0);
+                giant.OuterHalo.ShouldNotBeNull().ShouldAllBe(static h => h.Rig == GiantStarDraw.Source && h.Fraction > 0 && h.Beta > 0);
+
+                // Read the giant's flat top back off the draw tile: the pixels of the brightest channel at its top, in a
+                // window round its centre.
+                var draw = ReadTileChannels(on.OutDir, a.Tile);
+                var size = (int)Math.Round(Math.Sqrt(draw[0].Length));
+                var c = Array.IndexOf(giant.Amplitude, giant.Amplitude.Max());
+                var peak = draw[c][((int)Math.Round(giant.Y) * size) + (int)Math.Round(giant.X)];
+                var flat = 0;
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        if (Math.Abs(x - giant.X) <= 20 && Math.Abs(y - giant.Y) <= 20 && draw[c][(y * size) + x] >= peak - 0.002f)
+                        {
+                            flat++;
+                        }
+                    }
+                }
+                tops.Add(Math.Sqrt(flat / Math.PI));
+            }
+            // The stretched tile holds the top a little wider than the linear 10 px (the stretch lifts the shoulder too), never
+            // narrower than about the linear top less the virtual subs' scatter.
+            tops.ShouldAllBe(static t => t >= 8.5 && t <= 16.0, string.Join(", ", tops));
+        }
+
+        /// <summary>
         /// A plate store from before profiles were kept has no field profile, and its amplitudes mean nothing with another
         /// profile: the default (field) refuses the session and names the fix; the PSF store's Moffat still draws from it.
         /// </summary>
@@ -2498,6 +2574,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.HaloOverPlate), options with { HaloOverPlate = true }),
                 (nameof(DatasetDegradationExporter.Options.StarBeta), options with { StarBeta = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
+                (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
                 (nameof(DatasetDegradationExporter.Options.FaintStarFloor), options with { FaintStarFloor = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),

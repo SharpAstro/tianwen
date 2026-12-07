@@ -2051,6 +2051,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "star's beta is in injections.jsonl (Beta). Not with --star-beta, --channel-relations or --channel-wing-cut. " +
                           "Off by default.",
         };
+        var giantStarsOpt = new Option<string?>("--giant-stars")
+        {
+            Description = "--mode stars (#2292): share[,minTop,maxTop]: that share of the draws, in (0, 1], gains one giant saturated star, its " +
+                          "flat top minTop to maxTop px in radius (default 6 to 24, log-uniform) with a shoulder and a far wing to 128 px, " +
+                          "in the colour of one of the master's saturated stars and clipped at the master's own saturation in every " +
+                          "channel; its centre at least 16 px inside the tile. Drawn on the cell's background, so the clean tile is that " +
+                          "background whole; from a stream of its own, so the draw's other stars, background and noise are what they are " +
+                          "without it. Its injections.jsonl row says Giant. No spikes are drawn. Off by default.",
+        };
         var noiseScaleOpt = new Option<double?>("--noise-scale")
         {
             Description = "--mode stars: every plate cell carried at this many times the master's noise, as if stacked from " +
@@ -2101,7 +2110,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, noiseScaleOpt, keptCoresOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2350,6 +2359,21 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
                 starBetaDraw = new StarBetaDraw(share, low, high, channelSpread);
             }
+            GiantStarDraw? giantStars = null;
+            if (parseResult.GetValue(giantStarsOpt) is { } giantText)
+            {
+                if (GiantStarDraw.TryParse(giantText) is not { } giantDraw)
+                {
+                    consoleHost.WriteError($"--giant-stars takes share[,minTop,maxTop] with a share in (0, 1] and top radii min <= max in [2, 64] px, got '{giantText}'");
+                    return 1;
+                }
+                if (mode != DatasetDegradationExporter.DegradationMode.Stars)
+                {
+                    consoleHost.WriteError("--giant-stars draws injected stars; it needs --mode stars");
+                    return 1;
+                }
+                giantStars = giantDraw;
+            }
             var starBeta = parseResult.GetValue(starBetaOpt);
             if (starBeta is { } heldBeta)
             {
@@ -2515,7 +2539,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 StarBetaDraw: starBetaDraw,
                 Say: Say,
                 BrightMeasured: parseResult.GetValue(brightMeasuredOpt),
-                RealPairs: realPairs);
+                RealPairs: realPairs,
+                GiantStars: giantStars);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

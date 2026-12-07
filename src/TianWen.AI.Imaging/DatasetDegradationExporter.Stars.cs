@@ -118,13 +118,15 @@ public static partial class DatasetDegradationExporter
     /// <paramref name="Lobe"/> is part of the star before it (<see cref="InjectedStar.Lobe"/>): the eval does not score it.
     /// <paramref name="HaloGain"/> is each channel's wing factor where the export drew one (R2s2), null where it drew the
     /// measured profile. A <paramref name="Faint"/> star is one under the catalogue's limit, drawn from the master's luminosity
-    /// function (S2); the field is written only when true, so an export without faint stars writes the rows it always did.</summary>
+    /// function (S2); the field is written only when true, so an export without faint stars writes the rows it always did. A
+    /// <paramref name="Giant"/> is #2292's giant saturated star (<see cref="Options.GiantStars"/>), written only when true.</summary>
     public sealed record InjectedStarRow(
         double X, double Y, double[] Amplitude, double[] FwhmPx, double[] Beta, double AxisRatio, double PositionAngleDeg,
         bool Saturated, double[]? ClipLevel, bool Lobe = false, double[]? HaloGain = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Faint = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OuterHaloRow[]? OuterHalo = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Measured = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Measured = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Giant = false);
 
     /// <summary>One channel's outer halo (<see cref="TianWen.Lib.Imaging.StarRemoval.OuterHalo"/>, #1870) as drawn under a star: its
     /// rig's key, its centre value as a fraction of the star's peak, its scale radius in pixels and its Moffat exponent.</summary>
@@ -996,7 +998,14 @@ public static partial class DatasetDegradationExporter
         var noiseDepth = masterDepth * noiseScale;
         var floors = calibrations.Select(k => InjectionFloorSigma * k.SigmaAt(k.BackgroundAdu, masterDepth)).ToArray();
         var local = plan.Stars.Select(s => s with { X = s.X - cell.X, Y = s.Y - cell.Y }).ToArray();
-        var render = StarInjection.Render(basePlanes, size, size, cellAbsent, local, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
+        // #2292's giant star, from a stream of its own and rendered after every other star (a saturated star's virtual subs
+        // take their numbers in the stars' order), so the draw's other stars are the ones it makes without it. It is not in
+        // `local`, which the faint stars' cap and the measures read.
+        var giant = options.GiantStars is { } giants
+            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent)
+            : null;
+        var drawn = giant is null ? local : [.. local, giant];
+        var render = StarInjection.Render(basePlanes, size, size, cellAbsent, drawn, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
         // The faint stars (S2) on top, in a pass of their own with a stream of their own, so the other stars render as they do
         // without them, virtual subs and all; cut in their drawn order where the tile's faint light reaches the cap.
         var faintDrawn = plan.Faint.Select(s => s with { X = s.X - cell.X, Y = s.Y - cell.Y }).ToArray();
@@ -1114,7 +1123,7 @@ public static partial class DatasetDegradationExporter
             Tile: row.Tile, SessionId: sessionId, CellX: cell.X, CellY: cell.Y, Draw: draw,
             Placement: options.Placement.ToString(), Profile: options.Profile.ToString(), Requested: plan.Requested, Placed: plan.Placed,
             SaturatedFallback: plan.SaturatedFallback,
-            Stars: [.. local.Concat(faintLocal).Select(s => new InjectedStarRow(
+            Stars: [.. local.Concat(faintLocal).Concat(giant is null ? [] : [giant]).Select(s => new InjectedStarRow(
                 s.X, s.Y,
                 [.. s.Amplitudes],
                 [.. s.Profiles.Select(static p => p.FwhmPx)],
@@ -1127,7 +1136,8 @@ public static partial class DatasetDegradationExporter
                 s.Profiles.Any(static p => p.HaloLogGain != 0.0) ? [.. s.Profiles.Select(static p => p.HaloGain)] : null,
                 s.Faint,
                 s.Profiles.Any(static p => !p.Outer.IsNone) ? [.. s.Profiles.Select(p => new OuterHaloRow(p.Outer.Source ?? cell.Camera, p.Outer.Fraction, p.Outer.AlphaPx, p.Outer.Beta))] : null,
-                s.Measured))],
+                s.Measured,
+                ReferenceEquals(s, giant)))],
             Knots: background is null ? null
                 : [.. knots.Select(static k => new InjectedKnotRow(k.X, k.Y, k.SigmaMajorPx, k.SigmaMinorPx, k.AngleRad * 180.0 / Math.PI, k.Peak))],
             RelationFrom: plan.RelationFrom,
@@ -1138,6 +1148,15 @@ public static partial class DatasetDegradationExporter
             WingClamped: plan.WingClamped,
             WingUnreached: plan.WingUnreached);
         return (row, injection);
+    }
+
+    /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's
+    /// own saturated stars (<see cref="InjectionPopulation.GiantSource"/>), or null where the draw gains none. Takes the same
+    /// count of numbers from <paramref name="rng"/> whatever it draws.</summary>
+    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent)
+    {
+        var (colour, clips) = population.GiantSource(rng);
+        return giants.Draw(rng, size, basePlanes, absent, colour, clips);
     }
 
     /// <summary>

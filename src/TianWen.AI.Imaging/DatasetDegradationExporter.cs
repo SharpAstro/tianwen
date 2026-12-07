@@ -559,6 +559,12 @@ namespace TianWen.AI.Imaging
         /// its masks (<c>--extra-cache</c>, <c>--extra-loss-mask</c>). A cell with no counted pixel inside the rim is not
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
+        /// <param name="GiantStars">Stars mode (#2292): a share of the draws gains one giant saturated star, its flat top 6 to 24 px
+        /// in radius by default, with a shoulder and a far wing to the render's reach, in the colour of one of the master's
+        /// saturated stars and clipped at the master's own saturation (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw"/>):
+        /// no training cache held a star as large as the Pleiads the remover leaves whole. Drawn on the cell's background, so
+        /// the clean tile is that background whole; from a stream of its own, so every other star, the background and the noise
+        /// are what they are without it. Its row in injections.jsonl says <c>Giant</c>. Null, every export is what it was.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -622,7 +628,8 @@ namespace TianWen.AI.Imaging
             bool BrightMeasured = false,
             bool NoiseAsRecorded = false,
             double? BlackPointSigma = null,
-            bool RealPairs = false);
+            bool RealPairs = false,
+            TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

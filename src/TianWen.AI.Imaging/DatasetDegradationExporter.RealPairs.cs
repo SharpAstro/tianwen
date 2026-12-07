@@ -81,6 +81,7 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.HaloOverPlate), options.HaloOverPlate),
             (nameof(Options.StarBeta), options.StarBeta is not null),
             (nameof(Options.StarBetaDraw), options.StarBetaDraw is not null),
+            (nameof(Options.GiantStars), options.GiantStars is not null),
             (nameof(Options.KeptCores), options.KeptCores),
             (nameof(Options.FaintStarFloor), options.FaintStarFloor is not null),
             (nameof(Options.ChannelNoiseCorrelation), options.ChannelNoiseCorrelation),

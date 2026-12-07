@@ -182,6 +182,26 @@ public sealed class InjectionPopulation
     /// <summary>Per channel <see cref="FallbackClipFraction"/> of the master's brightest pixel, on its unit scale.</summary>
     public ImmutableArray<double> FallbackClips => _fallbackClips;
 
+    /// <summary>
+    /// What a giant star (#2292, <see cref="GiantStarDraw"/>) is drawn at: the colour of one star of the saturated pool, one
+    /// number of <paramref name="rng"/> (of the unsaturated pool where the master has no saturated star), and per channel the
+    /// median of the saturated pool's clip levels there, the master's own saturation, or <see cref="FallbackClips"/> where no
+    /// pool star clipped that channel. Every channel takes a level: a giant clips wherever its light passes it.
+    /// </summary>
+    public (ImmutableArray<double> Colour, ImmutableArray<double> Clips) GiantSource(Random rng)
+    {
+        var pool = _saturated.Length > 0 ? _saturated : _amplitudes;
+        var colour = pool[rng.Next(pool.Length)].Amplitudes;
+        var clips = ImmutableArray.CreateBuilder<double>(_channels);
+        for (var c = 0; c < _channels; c++)
+        {
+            var levels = _saturated.Where(s => s.Clips.Length == _channels && double.IsFinite(s.Clips[c]) && s.Clips[c] > 0)
+                .Select(s => (float)s.Clips[c]).ToList();
+            clips.Add(levels.Count > 0 ? MedianOf(levels) : _fallbackClips[c]);
+        }
+        return (colour, clips.MoveToImmutable());
+    }
+
     /// <summary>Stars the elongation is measured on.</summary>
     public int MomentPool => _moments.Length;
 
