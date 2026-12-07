@@ -43,6 +43,26 @@ public static class RealPairMask
             throw new ArgumentException("the absent pixels are not the footprint's shape", nameof(absent));
         }
 
+        var blocked = Blocked(catalogue, fwhm, height, width);
+
+        var counted = new BitMatrix(height, width);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                counted[y, x] = subtracted[y, x] && !blocked[y, x] && absent?[y, x] != true;
+            }
+        }
+        return counted;
+    }
+
+    /// <summary>
+    /// The pixels inside the zones round the sources of <paramref name="catalogue"/> that the plate keeps: the sky within
+    /// <see cref="KeptSourceFwhm"/> PSF widths of a source left in it, and within <see cref="SaturatedReachPx"/> pixels of a
+    /// saturated star.
+    /// </summary>
+    public static BitMatrix Blocked(IReadOnlyList<FittedStar> catalogue, double fwhm, int height, int width)
+    {
         var blocked = new BitMatrix(height, width);
         foreach (var star in catalogue)
         {
@@ -55,16 +75,7 @@ public static class RealPairMask
                 Stamp(blocked, star.X, star.Y, SaturatedReachPx);
             }
         }
-
-        var counted = new BitMatrix(height, width);
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                counted[y, x] = subtracted[y, x] && !blocked[y, x] && absent?[y, x] != true;
-            }
-        }
-        return counted;
+        return blocked;
     }
 
     // Sets the disc of the radius round a position (pixel centres at integers), cut at the frame's edge.

@@ -580,7 +580,7 @@ namespace TianWen.AI.Imaging
         /// that plate), whose loss mask then counts the nucleus's disc. A session the list does not name is exported as without
         /// it, byte for byte. Draws no random number. Null, every export is what it was.</param>
         /// <param name="GiantStars">Stars mode (#2292): a share of the draws gains one giant saturated star, its flat top 6 to 24 px
-        /// in radius by default, with a shoulder and a far wing rolled off inside the render's reach, in the colour of one of the master's
+        /// in radius by default, with a shoulder and a far wing rendered unbroken to the tile's farthest pixel, in the colour of one of the master's
         /// saturated stars and clipped at the master's own saturation (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw"/>):
         /// no training cache held a star as large as the Pleiads the remover leaves whole. Drawn on the cell's background, so
         /// the clean tile is that background whole; from a stream of its own, so every other star, the background and the noise

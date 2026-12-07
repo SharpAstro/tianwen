@@ -2547,7 +2547,11 @@ namespace TianWen.Lib.Tests
             var bake = BuildBakeWithHalves();
             var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
             WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
-            var list = NucleusListFor(bake, "nuclei-burnt.tsv", SessionId, out var at);
+            // Near the master's far corner: inside the 64 px margin of cell (128, 64), outside that of cell (0, 0), so one cell holds
+            // it and the other does not and both branches of the exporter's choice run. The exporter does not judge what a list names.
+            var at = (X: 360, Y: 300);
+            var list = Path.Combine(_root, "nuclei-burnt.tsv");
+            GalaxyNucleusList.Write(list, ["fixture"], [(SessionId, new GalaxyNuclei.Nucleus("NGC 1", at.X, at.Y, 500, 0.5))]);
             var burntOnly = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "burnt-only"),
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 1,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
@@ -2564,6 +2568,7 @@ namespace TianWen.Lib.Tests
             bothRows.Length.ShouldBe(onlyRows.Length);
             onlyRows.ShouldContain(static r => r.Burnt != null, "the fixture's nebula draws burnt cores at share 1");
             var held = 0;
+            var asBefore = 0;
             foreach (var row in bothRows)
             {
                 if (DatasetDegradationExporter.HoldsNucleus(nuclei, row.CellX, row.CellY, TileSize))
@@ -2573,11 +2578,14 @@ namespace TianWen.Lib.Tests
                 }
                 else
                 {
+                    asBefore++;
                     var before = onlyRows.Single(r => r.Tile == row.Tile);
                     JsonSerializer.Serialize(row.Burnt, ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Burnt, ManifestJson));
                 }
             }
-            held.ShouldBeGreaterThan(0, "the nucleus lies in the first cell");
+            held.ShouldBe(1, "the nucleus lies in the second cell only");
+            asBefore.ShouldBeGreaterThan(0, "the first cell does not hold it");
+            bothRows.Single(r => r.CellX == 0 && r.CellY == 0).Burnt.ShouldNotBeNull("the far cell keeps its burnt core as before");
         }
 
         [Fact]

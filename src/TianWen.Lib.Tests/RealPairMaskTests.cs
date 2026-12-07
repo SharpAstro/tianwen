@@ -148,4 +148,20 @@ public class RealPairMaskTests
         Should.Throw<ArgumentOutOfRangeException>(() => RealPairMask.Counted(footprint, [], double.NaN));
         Should.Throw<ArgumentException>(() => RealPairMask.Counted(footprint, [], Fwhm, new BitMatrix(H, W + 1)));
     }
+
+    [Fact]
+    public void BlockedIsTheZonesOfKeptSourcesAndSaturatedStarsOnly()
+    {
+        var catalogue = new[]
+        {
+            Star(40, 40, StarFitOutcome.Subtracted),
+            Star(80, 40, StarFitOutcome.Subtracted, saturated: true),
+            Star(120, 40, StarFitOutcome.Subtracted, saturated: false) with { },
+        };
+        var blocked = RealPairMask.Blocked(catalogue, Fwhm, H, W);
+        blocked[40, 40].ShouldBeFalse("a plainly subtracted star blocks nothing");
+        blocked[40, 80].ShouldBeTrue("a saturated star's centre");
+        blocked[40, 80 + 29].ShouldBeTrue("inside its 30 px reach");
+        blocked[40, 80 + 31].ShouldBeFalse("outside it");
+    }
 }

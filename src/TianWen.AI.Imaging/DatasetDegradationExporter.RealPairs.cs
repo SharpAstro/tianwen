@@ -179,7 +179,8 @@ public static partial class DatasetDegradationExporter
                     $"{sessionId}: the subtracted footprint is {subtracted.GetLength(1)} by {subtracted.GetLength(0)}, its master {master.Width} by {master.Height}");
             }
             var channels = master.ChannelCount;
-            var counted = RealPairMask.Counted(subtracted, catalogue, fwhm, EitherAbsent(master.AbsentPixels(), plate.AbsentPixels()));
+            var absentPixels = EitherAbsent(master.AbsentPixels(), plate.AbsentPixels());
+            var counted = RealPairMask.Counted(subtracted, catalogue, fwhm, absentPixels);
 
             // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
             (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
@@ -205,13 +206,19 @@ public static partial class DatasetDegradationExporter
                 foreach (var profile in nucleusProfiles)
                 {
                     var r = profile.RadiusPx;
+                    // The disc is a truth, so it counts wholesale except where the plate still holds someone else's light: the zone
+                    // of a source the catalogue lists beyond half the disc's radius (the nucleus's own entry lies inside it, and its
+                    // saturated zone is why the disc overrides the mask), and the absent pixels.
+                    var foreign = RealPairMask.Blocked(
+                        [.. catalogue.Where(star => Math.Sqrt(((star.X - profile.X) * (star.X - profile.X)) + ((star.Y - profile.Y) * (star.Y - profile.Y))) > r * 0.5)],
+                        fwhm, master.Height, master.Width);
                     for (var y = Math.Max(0, profile.Y - r); y <= Math.Min(master.Height - 1, profile.Y + r); y++)
                     {
                         for (var x = Math.Max(0, profile.X - r); x <= Math.Min(master.Width - 1, profile.X + r); x++)
                         {
                             if (((x - profile.X) * (x - profile.X)) + ((y - profile.Y) * (y - profile.Y)) < r * r)
                             {
-                                counted[y, x] = true;
+                                counted[y, x] = !foreign[y, x] && absentPixels?[y, x] != true;
                             }
                         }
                     }
