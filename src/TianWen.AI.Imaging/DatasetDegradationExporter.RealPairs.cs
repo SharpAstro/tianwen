@@ -195,7 +195,7 @@ public static partial class DatasetDegradationExporter
             var nucleusProfiles = NucleusProfiles(sessionId, keptNuclei, master, divisor, unitPlate, truthPlanes: null, logger);
             if (!nucleusProfiles.IsDefaultOrEmpty)
             {
-                keptPlate = GalaxyNuclei.WithNucleiPutBack(unitPlate, nucleusProfiles);
+                keptPlate = GalaxyNuclei.WithNucleiPutBack(unitPlate, nucleusProfiles, unitMaster);
                 foreach (var profile in nucleusProfiles)
                 {
                     var r = profile.RadiusPx;

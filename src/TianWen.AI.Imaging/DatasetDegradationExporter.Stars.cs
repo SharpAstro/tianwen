@@ -696,11 +696,18 @@ public static partial class DatasetDegradationExporter
                     sessionId, KeptCores.Share, keptCores.Colours.Length);
             }
             // #1658: a listed galaxy nucleus, the light the background's coarse part lacks there against the master, put back
-            // into every cell's level, so the cell's input and target hold it alike.
-            var nucleusProfiles = synthetic is not null
-                ? NucleusProfiles(sessionId, keptNuclei, master, divisor, unitTruth: null,
-                    [.. Enumerable.Range(0, synthetic.Channels).Select(synthetic.CoarsePlane)], logger)
-                : [];
+            // into every cell's level (never more than the master holds over that coarse part), so the cell's input and target
+            // hold it alike.
+            Action<float[][], int, int, int>? putNuclei = null;
+            if (synthetic is not null && !keptNuclei.IsDefaultOrEmpty)
+            {
+                var coarse = Enumerable.Range(0, synthetic.Channels).Select(synthetic.CoarsePlane).ToArray();
+                var profiles = NucleusProfiles(sessionId, keptNuclei, master, divisor, unitTruth: null, coarse, logger);
+                var inv = 1f / divisor;
+                var width = master.Width;
+                putNuclei = (planes, size, x0, y0) => GalaxyNuclei.AddTo(profiles, planes, size, x0, y0,
+                    (c, x, y) => (master.GetChannelSpan(c)[(y * width) + x] * inv) - coarse[c].Span[(y * width) + x]);
+            }
             var drawnWith = options.Profile == StarProfileFamily.Field && field is { } f
                 ? f.Channels.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2} + table {p.Table.Length}"))
                 : psf.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2}"));
@@ -766,7 +773,7 @@ public static partial class DatasetDegradationExporter
                     (background, knots, core, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
                         stackedFrames, DrawSeed(options.Seed, sessionId, cell.X, cell.Y, -1), origMin, balances,
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
-                        sceneCalibrations: recorded, nuclei: nucleusProfiles);
+                        sceneCalibrations: recorded, nuclei: putNuclei);
                 }
                 else if (options.NoiseScale is { } scale)
                 {
@@ -1160,7 +1167,7 @@ public static partial class DatasetDegradationExporter
         LinearDegradation.NoiseCalibration[] calibrations, double masterDepth, int stackedFrames, int seed,
         float[] origMin, double[] balances, string tilePath, string sigmaPath, string sessionId, KeptCores? keptCores = null,
         ChannelNoiseCorrelation? noiseCorrelation = null, ChannelNoiseStructure? noiseStructure = null,
-        LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, ImmutableArray<GalaxyNuclei.Profile> nuclei = default)
+        LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, Action<float[][], int, int, int>? nuclei = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1170,13 +1177,7 @@ public static partial class DatasetDegradationExporter
         var level = synthetic.Cell(cell.X, cell.Y, size, noiseSigma, new Random(seed), out var knots);
         var core = keptCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x7f4a7c15));
         // #1658: a listed nucleus is in the level, so the noise below is drawn at its light and the stars land on it.
-        if (!nuclei.IsDefaultOrEmpty)
-        {
-            foreach (var nucleus in nuclei)
-            {
-                GalaxyNuclei.AddTo(nucleus, level, size, cell.X, cell.Y);
-            }
-        }
+        nuclei?.Invoke(level, size, cell.X, cell.Y);
         var (shape, warpSigma) = DrawNoiseShape(options, seed);
         var noiseRng = new Random(seed ^ 0x5bd1e995);
         var fields = NoiseFieldsFor(shape, warpSigma, size, stackedFrames, noiseRng, channels, noiseCorrelation,

@@ -115,7 +115,7 @@ public sealed class GalaxyNucleiTests
         var truth = Frame(-1, static _ => { }, channels: 3);
 
         var profile = GalaxyNuclei.MeasureProfile(reference, truth, 100, 100, pixelSigma: 1.0);
-        var kept = GalaxyNuclei.WithNucleiPutBack(truth, [profile]);
+        var kept = GalaxyNuclei.WithNucleiPutBack(truth, [profile], reference);
 
         profile.RadiusPx.ShouldBeInRange(GalaxyNuclei.MinRadiusPx, GalaxyNuclei.MaxRadiusPx);
         double[] colour = [1.0, 0.8, 0.6];
@@ -130,6 +130,50 @@ public sealed class GalaxyNucleiTests
             var nucleusThere = 300 * colour[c] * Math.Exp(-49 / (2 * NucleusSigma * NucleusSigma));
             (k[star] - t[star]).ShouldBeLessThan((float)(nucleusThere + 1.0), $"channel {c}: the star 7 px out stays taken, only the nucleus's wing is there");
             (r[star] - t[star]).ShouldBeGreaterThan(700f * (float)colour[c], "the reference does hold the star");
+        }
+    }
+
+    [Fact]
+    public void ATruthNeverHoldsMoreThanTheMasterWhereTwoNucleiShareAnEnvelope()
+    {
+        // An interacting pair 8 px apart in a common envelope, all of it taken by the truth. Each round profile holds some of
+        // the envelope and of the other nucleus, so their sum stands over the master at the pair (NGC 7174 and NGC 7176 came
+        // back at 1.15 times the master on 2026-12-07 before the cap); put back, it is held to the master's own light.
+        var reference = Frame(-1, p =>
+        {
+            AddSource(p, 100, 100, NucleusSigma, 300);
+            AddSource(p, 108, 100, NucleusSigma, 200);
+            AddSource(p, 104, 100, 8.0, 150);
+        });
+        var truth = Frame(-1, static _ => { });
+        GalaxyNuclei.Nucleus[] pair = [new("NGC 7174", 108, 100, 300, 0.5), new("NGC 7176", 100, 100, 400, 0.5)];
+
+        var measured = GalaxyNuclei.MeasureProfiles(pair, (n, done) => GalaxyNuclei.MeasureProfile(reference, truth, n.X, n.Y, 1.0, done));
+        var alone = pair.Select(n => GalaxyNuclei.MeasureProfile(reference, truth, n.X, n.Y, 1.0)).ToArray();
+
+        measured.Select(static m => m.Nucleus.Name).ShouldBe(["NGC 7176", "NGC 7174"], "the brightest is measured first");
+        var r = reference.GetChannelSpan(0);
+        var t = truth.GetChannelSpan(0);
+        var uncapped = 0.0;
+        foreach (var (x, y) in new[] { (100, 100), (108, 100) })
+        {
+            var sum = alone.Sum(p => p.ValueAt(0, Math.Sqrt(((x - p.X) * (x - p.X)) + ((y - p.Y) * (y - p.Y)))));
+            uncapped = Math.Max(uncapped, sum / (r[(y * Size) + x] - t[(y * Size) + x]));
+        }
+        uncapped.ShouldBeGreaterThan(1.1, "the round profiles' sum alone stands over the master at the pair");
+
+        foreach (var profiles in new[] { alone, measured.Select(static m => m.Profile).ToArray() })
+        {
+            var kept = GalaxyNuclei.WithNucleiPutBack(truth, profiles, reference).GetChannelSpan(0);
+            for (var i = 0; i < kept.Length; i++)
+            {
+                kept[i].ShouldBeLessThanOrEqualTo(r[i] + 1e-3f, $"x{i % Size} y{i / Size}: never more than the master holds");
+            }
+            foreach (var (x, y) in new[] { (100, 100), (108, 100) })
+            {
+                var i = (y * Size) + x;
+                (kept[i] - t[i]).ShouldBe(r[i] - t[i], 0.01 * (r[i] - t[i]), $"x{x} y{y}: the pair's peaks at the master's own height");
+            }
         }
     }
 
@@ -152,7 +196,7 @@ public sealed class GalaxyNucleiTests
         var profile = GalaxyNuclei.MeasureProfile(reference, truth, 100, 100, pixelSigma: 1.0);
 
         profile.Rings[0].ShouldAllBe(static v => v == 0f, "the truth holds more than the reference everywhere");
-        var kept = GalaxyNuclei.WithNucleiPutBack(truth, [profile]);
+        var kept = GalaxyNuclei.WithNucleiPutBack(truth, [profile], reference);
         kept.GetChannelSpan(0).ToArray().ShouldBe(truth.GetChannelSpan(0).ToArray());
     }
 
@@ -165,7 +209,7 @@ public sealed class GalaxyNucleiTests
         profile.Rings.ShouldAllBe(r => r.Length == profile.RadiusPx + 1 && r[profile.RadiusPx] == 0f);
         profile.ValueAt(0, profile.RadiusPx - 0.01).ShouldBeLessThan(0.01f * profile.Rings[0][0], "the taper ends at the radius with no step");
 
-        var kept = GalaxyNuclei.WithNucleiPutBack(truth, [profile]);
+        var kept = GalaxyNuclei.WithNucleiPutBack(truth, [profile], reference);
         var changedFar = 0;
         for (var c = 0; c < 2; c++)
         {
@@ -199,7 +243,8 @@ public sealed class GalaxyNucleiTests
                 }
             }
         }
-        GalaxyNuclei.AddTo(profile, planes, cell, x0, y0);
+        GalaxyNuclei.AddTo([profile], planes, cell, x0, y0,
+            (c, x, y) => reference.GetChannelSpan(c)[(y * Size) + x] - truth.GetChannelSpan(c)[(y * Size) + x]);
         for (var c = 0; c < 2; c++)
         {
             var k = kept.GetChannelSpan(c);

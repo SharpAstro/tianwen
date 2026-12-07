@@ -178,21 +178,20 @@ public static partial class DatasetDegradationExporter
         try
         {
             var sigma = GalaxyNuclei.PixelSigma(GalaxyNuclei.Luminance(unitMaster), unitMaster.Width, unitMaster.Height);
-            var profiles = ImmutableArray.CreateBuilder<GalaxyNuclei.Profile>(nuclei.Length);
             foreach (var nucleus in nuclei)
             {
                 if (nucleus.X < 0 || nucleus.Y < 0 || nucleus.X >= master.Width || nucleus.Y >= master.Height)
                 {
                     throw new InvalidOperationException($"{sessionId}: listed nucleus {nucleus.Name} at x{nucleus.X} y{nucleus.Y} is off its {master.Width} by {master.Height} master");
                 }
-                profiles.Add(truthPlanes is not null
-                    ? GalaxyNuclei.MeasureProfile(unitMaster, truthPlanes, nucleus.X, nucleus.Y, sigma)
-                    : GalaxyNuclei.MeasureProfile(unitMaster, unitTruth ?? throw new ArgumentNullException(nameof(unitTruth)), nucleus.X, nucleus.Y, sigma));
             }
-            var built = profiles.MoveToImmutable();
-            logger?.LogInformation("[degrade] {Session}: {Count} galaxy nuclei kept in the truth ({Nuclei})", sessionId, built.Length,
-                string.Join(", ", nuclei.Zip(built, static (n, p) => string.Create(CultureInfo.InvariantCulture, $"{n.Name} at x{n.X} y{n.Y} to {p.RadiusPx} px"))));
-            return built;
+            // The brightest first, each against the truth with the ones before it put back: a pair's shared light goes back once.
+            var measured = GalaxyNuclei.MeasureProfiles(nuclei, (nucleus, done) => truthPlanes is not null
+                ? GalaxyNuclei.MeasureProfile(unitMaster, truthPlanes, nucleus.X, nucleus.Y, sigma, done)
+                : GalaxyNuclei.MeasureProfile(unitMaster, unitTruth ?? throw new ArgumentNullException(nameof(unitTruth)), nucleus.X, nucleus.Y, sigma, done));
+            logger?.LogInformation("[degrade] {Session}: {Count} galaxy nuclei kept in the truth ({Nuclei})", sessionId, measured.Length,
+                string.Join(", ", measured.Select(static m => string.Create(CultureInfo.InvariantCulture, $"{m.Nucleus.Name} at x{m.Nucleus.X} y{m.Nucleus.Y} to {m.Profile.RadiusPx} px"))));
+            return [.. measured.Select(static m => m.Profile)];
         }
         finally
         {

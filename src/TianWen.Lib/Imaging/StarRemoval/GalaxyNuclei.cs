@@ -22,7 +22,10 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// pixel ring of the reference (the master) less the truth, per channel, never negative and tapered to zero at the radius
 /// (<see cref="MeasureProfile(Image, Image, int, int, double)"/>). The median over a ring leaves out a star that sits
 /// off-centre in it (the truth took that star and keeps it taken) and the noise; what it keeps is the round light the truth
-/// lacks, which at a nucleus is the nucleus. A bar or an arm covering less than half a ring is left as the truth has it.</para>
+/// lacks, which at a nucleus is the nucleus. A bar or an arm covering less than half a ring is left as the truth has it.
+/// Where it is put back (<see cref="AddTo"/>, <see cref="WithNucleiPutBack"/>), the profiles' sum is held to the light the
+/// truth lacks at that pixel, so the truth never holds more than the master: a round profile over an elongated nucleus, or
+/// an interacting pair sharing an envelope, comes back at the master's own height and no higher.</para>
 /// <para><b>Which nuclei.</b> A catalogued galaxy (<see cref="GalaxyTypes"/>) whose position, through the master's WCS, lands
 /// within <see cref="SearchPx"/> of a luminance peak standing <see cref="DefaultMinPeakSigma"/> pixel sigma or more over its
 /// <see cref="AnnulusInnerPx"/> to <see cref="AnnulusOuterPx"/> px annulus, and whose ring at the field FWHM rounded up (the
@@ -269,8 +272,12 @@ public static class GalaxyNuclei
     /// first whose luminance falls under <see cref="RadiusFloorSigma"/> times <paramref name="pixelSigma"/> (the reference
     /// luminance's), held to <see cref="MinRadiusPx"/> to <see cref="MaxRadiusPx"/>; the rings are tapered from half the
     /// radius to zero at it (a raised cosine), so the light put back ends inside a known radius with no step.
+    /// <paramref name="putBack"/>, the profiles of the frame's nuclei already measured, are read as part of the truth: two
+    /// nuclei within each other's reach (an interacting pair) would otherwise each put back the light of both, which
+    /// stood 1.15 times the master's at NGC 7174 and NGC 7176 on 2026-12-07. Measure the brightest first
+    /// (<see cref="MeasureProfiles"/>).
     /// </summary>
-    public static Profile MeasureProfile(Image reference, Image truth, int x, int y, double pixelSigma)
+    public static Profile MeasureProfile(Image reference, Image truth, int x, int y, double pixelSigma, IReadOnlyList<Profile>? putBack = null)
     {
         if (reference.Shape != truth.Shape)
         {
@@ -279,16 +286,18 @@ public static class GalaxyNuclei
         var planes = new float[truth.ChannelCount][];
         for (var c = 0; c < planes.Length; c++)
         {
-            planes[c] = RingMedians(reference.GetChannelSpan(c), truth.GetChannelSpan(c), reference.Width, reference.Height, x, y, MaxRadiusPx, subtract: true);
+            planes[c] = RingMedians(reference.GetChannelSpan(c), truth.GetChannelSpan(c), reference.Width, reference.Height, x, y, MaxRadiusPx, subtract: true,
+                c, putBack);
         }
         return Tapered(x, y, planes, pixelSigma);
     }
 
     /// <summary>
-    /// <see cref="MeasureProfile(Image, Image, int, int, double)"/> against a truth given as row-major planes of the
-    /// reference's size (a synthetic background's coarse part, <see cref="SyntheticBackground.CoarsePlane"/>).
+    /// <see cref="MeasureProfile(Image, Image, int, int, double, IReadOnlyList{Profile})"/> against a truth given as
+    /// row-major planes of the reference's size (a synthetic background's coarse part, <see cref="SyntheticBackground.CoarsePlane"/>).
     /// </summary>
-    public static Profile MeasureProfile(Image reference, IReadOnlyList<ReadOnlyMemory<float>> truthPlanes, int x, int y, double pixelSigma)
+    public static Profile MeasureProfile(Image reference, IReadOnlyList<ReadOnlyMemory<float>> truthPlanes, int x, int y, double pixelSigma,
+        IReadOnlyList<Profile>? putBack = null)
     {
         if (truthPlanes.Count != reference.ChannelCount || truthPlanes.Any(p => p.Length != reference.Width * reference.Height))
         {
@@ -297,43 +306,56 @@ public static class GalaxyNuclei
         var planes = new float[truthPlanes.Count][];
         for (var c = 0; c < planes.Length; c++)
         {
-            planes[c] = RingMedians(reference.GetChannelSpan(c), truthPlanes[c].Span, reference.Width, reference.Height, x, y, MaxRadiusPx, subtract: true);
+            planes[c] = RingMedians(reference.GetChannelSpan(c), truthPlanes[c].Span, reference.Width, reference.Height, x, y, MaxRadiusPx, subtract: true,
+                c, putBack);
         }
         return Tapered(x, y, planes, pixelSigma);
     }
 
     /// <summary>
-    /// Adds <paramref name="profile"/> to the <paramref name="size"/> px cell at (<paramref name="x0"/>, <paramref name="y0"/>)
-    /// whose row-major planes are <paramref name="planes"/>; a pixel at or past the profile's radius is not touched.
+    /// The profiles of a frame's <paramref name="nuclei"/>, the brightest first, each measured by
+    /// <paramref name="measure"/> (a <c>MeasureProfile</c> call) with the ones before it read as put back, so light two
+    /// nuclei share is put back once. In the brightest-first order, each nucleus with the profile it was given.
     /// </summary>
-    public static void AddTo(Profile profile, float[][] planes, int size, int x0, int y0)
+    public static ImmutableArray<(Nucleus Nucleus, Profile Profile)> MeasureProfiles(IEnumerable<Nucleus> nuclei,
+        Func<Nucleus, IReadOnlyList<Profile>, Profile> measure)
     {
-        var r = profile.RadiusPx;
-        for (var y = Math.Max(0, profile.Y - r - y0); y <= Math.Min(size - 1, profile.Y + r - y0); y++)
+        var done = new List<Profile>();
+        var built = ImmutableArray.CreateBuilder<(Nucleus, Profile)>();
+        foreach (var nucleus in nuclei.OrderByDescending(static n => n.PeakSigma))
         {
-            for (var x = Math.Max(0, profile.X - r - x0); x <= Math.Min(size - 1, profile.X + r - x0); x++)
-            {
-                var d = Math.Sqrt(Math.Pow(x + x0 - profile.X, 2) + Math.Pow(y + y0 - profile.Y, 2));
-                if (d >= r)
-                {
-                    continue;
-                }
-                for (var c = 0; c < planes.Length; c++)
-                {
-                    planes[c][(y * size) + x] += profile.ValueAt(c, d);
-                }
-            }
+            var profile = measure(nucleus, done);
+            done.Add(profile);
+            built.Add((nucleus, profile));
         }
+        return built.ToImmutable();
     }
 
     /// <summary>
-    /// A new frame: <paramref name="truth"/> with every profile of <paramref name="profiles"/> added (a pixel that is not
-    /// finite keeps its value), its channels' filters, pedestal and metadata kept. The truth itself is not changed.
+    /// Adds the light of <paramref name="profiles"/> to the <paramref name="size"/> px cell at (<paramref name="x0"/>,
+    /// <paramref name="y0"/>) whose row-major planes are <paramref name="planes"/>. At a pixel inside any profile's radius
+    /// the profiles' sum there is added, held to <paramref name="deficit"/> (channel, frame x, frame y): the light the truth
+    /// lacks there against the master (taken as zero where it is negative or not finite), so a truth never holds more than
+    /// the master does: a round profile over a galaxy that is not round, or two profiles sharing an envelope, is cut to the
+    /// master's own light. A pixel past every radius is not touched.
     /// </summary>
-    public static Image WithNucleiPutBack(Image truth, IReadOnlyList<Profile> profiles)
+    public static void AddTo(IReadOnlyList<Profile> profiles, float[][] planes, int size, int x0, int y0, Func<int, int, int, float> deficit)
+        => PutBack(profiles, planes.Length, x0, y0, size, size, deficit, (c, x, y, v) => planes[c][(y * size) + x] += v);
+
+    /// <summary>
+    /// A new frame: <paramref name="truth"/> with the light of <paramref name="profiles"/> put back as
+    /// <see cref="AddTo"/> puts it, held to what <paramref name="reference"/> (the master, on the truth's scale) holds over
+    /// the truth; a pixel that is not finite keeps its value; its channels' filters, pedestal and metadata kept. Neither
+    /// frame is changed.
+    /// </summary>
+    public static Image WithNucleiPutBack(Image truth, IReadOnlyList<Profile> profiles, Image reference)
     {
+        if (reference.Shape != truth.Shape)
+        {
+            throw new ArgumentException($"the truth is {truth.Shape}, its reference {reference.Shape}", nameof(reference));
+        }
         var (channels, width, height) = truth.Shape;
-        var built = ImmutableArray.CreateBuilder<Channel>(channels);
+        var planes = new float[channels][,];
         for (var c = 0; c < channels; c++)
         {
             var src = truth.GetChannelSpan(c);
@@ -345,21 +367,21 @@ public static class GalaxyNuclei
                     plane[y, x] = src[(y * width) + x];
                 }
             }
-            foreach (var profile in profiles)
+            planes[c] = plane;
+        }
+        PutBack(profiles, channels, 0, 0, width, height,
+            (c, x, y) => reference.GetChannelSpan(c)[(y * width) + x] - truth.GetChannelSpan(c)[(y * width) + x],
+            (c, x, y, v) =>
             {
-                var r = profile.RadiusPx;
-                for (var y = Math.Max(0, profile.Y - r); y <= Math.Min(height - 1, profile.Y + r); y++)
+                if (float.IsFinite(planes[c][y, x]))
                 {
-                    for (var x = Math.Max(0, profile.X - r); x <= Math.Min(width - 1, profile.X + r); x++)
-                    {
-                        var d = Math.Sqrt(Math.Pow(x - profile.X, 2) + Math.Pow(y - profile.Y, 2));
-                        if (d < r && float.IsFinite(plane[y, x]))
-                        {
-                            plane[y, x] += profile.ValueAt(c, d);
-                        }
-                    }
+                    planes[c][y, x] += v;
                 }
-            }
+            });
+        var built = ImmutableArray.CreateBuilder<Channel>(channels);
+        for (var c = 0; c < channels; c++)
+        {
+            var plane = planes[c];
             var min = float.PositiveInfinity;
             var max = float.NegativeInfinity;
             foreach (var v in plane)
@@ -380,9 +402,42 @@ public static class GalaxyNuclei
         return new Image(built.MoveToImmutable(), BitDepth.Float32, truth.Pedestal, truth.ImageMeta);
     }
 
-    // The median over each one pixel ring about (cx, cy), out to maxRadius, of a (less b where subtract), over the finite
-    // pixels in the frame; a ring with none reads 0.
-    private static float[] RingMedians(ReadOnlySpan<float> a, ReadOnlySpan<float> b, int width, int height, int cx, int cy, int maxRadius, bool subtract)
+    // Every pixel of the region (x0, y0, width by height, frame coordinates) inside any profile's radius, once: the profiles'
+    // sum there per channel, held to the deficit, handed to add with region coordinates.
+    private static void PutBack(IReadOnlyList<Profile> profiles, int channels, int x0, int y0, int width, int height,
+        Func<int, int, int, float> deficit, Action<int, int, int, float> add)
+    {
+        var seen = new HashSet<long>();
+        foreach (var p in profiles)
+        {
+            var r = p.RadiusPx;
+            for (var y = Math.Max(y0, p.Y - r); y <= Math.Min(y0 + height - 1, p.Y + r); y++)
+            {
+                for (var x = Math.Max(x0, p.X - r); x <= Math.Min(x0 + width - 1, p.X + r); x++)
+                {
+                    if (((x - p.X) * (x - p.X)) + ((y - p.Y) * (y - p.Y)) >= r * r || !seen.Add(((long)y << 32) | (uint)x))
+                    {
+                        continue;
+                    }
+                    for (var c = 0; c < channels; c++)
+                    {
+                        var sum = 0f;
+                        foreach (var q in profiles)
+                        {
+                            sum += q.ValueAt(c, Math.Sqrt(((x - q.X) * (x - q.X)) + ((y - q.Y) * (y - q.Y))));
+                        }
+                        var lacks = deficit(c, x, y);
+                        add(c, x - x0, y - y0, Math.Min(sum, float.IsFinite(lacks) ? Math.Max(0f, lacks) : 0f));
+                    }
+                }
+            }
+        }
+    }
+
+    // The median over each one pixel ring about (cx, cy), out to maxRadius, of a (less b where subtract, b holding the
+    // channel's share of every putBack profile too), over the finite pixels in the frame; a ring with none reads 0.
+    private static float[] RingMedians(ReadOnlySpan<float> a, ReadOnlySpan<float> b, int width, int height, int cx, int cy, int maxRadius, bool subtract,
+        int channel = 0, IReadOnlyList<Profile>? putBack = null)
     {
         var rings = new List<float>[maxRadius + 1];
         for (var k = 0; k <= maxRadius; k++)
@@ -400,6 +455,13 @@ public static class GalaxyNuclei
                 }
                 var i = (y * width) + x;
                 var v = subtract ? a[i] - b[i] : a[i];
+                if (subtract && putBack is { Count: > 0 })
+                {
+                    foreach (var p in putBack)
+                    {
+                        v -= p.ValueAt(channel, Math.Sqrt(((x - p.X) * (x - p.X)) + ((y - p.Y) * (y - p.Y))));
+                    }
+                }
                 if (float.IsFinite(v))
                 {
                     rings[k].Add(v);
