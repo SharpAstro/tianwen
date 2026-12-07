@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.InteropServices;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -189,9 +191,7 @@ public static class GalaxyNuclei
         {
             return 0.0;
         }
-        var arr = diffs.ToArray();
-        Array.Sort(arr);
-        return 1.4826 * arr[arr.Length / 2] / Math.Sqrt(2.0);
+        return 1.4826 * StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(diffs), diffs.Count / 2) / Math.Sqrt(2.0);
     }
 
     /// <summary>
@@ -475,9 +475,7 @@ public static class GalaxyNuclei
             {
                 continue;
             }
-            var arr = rings[k].ToArray();
-            Array.Sort(arr);
-            medians[k] = (arr.Length & 1) == 1 ? arr[arr.Length / 2] : 0.5f * (arr[(arr.Length / 2) - 1] + arr[arr.Length / 2]);
+            medians[k] = StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(rings[k]));
         }
         return medians;
     }
@@ -501,9 +499,7 @@ public static class GalaxyNuclei
         {
             return 0f;
         }
-        var arr = values.ToArray();
-        Array.Sort(arr);
-        return arr[arr.Length / 2];
+        return StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(values), values.Count / 2);
     }
 
     // The deficit's rings clipped at zero, the radius read off their luminance, and the taper applied.
