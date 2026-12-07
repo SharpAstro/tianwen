@@ -14636,8 +14636,8 @@ entry). (4) The truth holds the cores: the synthetic truth holds 16 tops of its 
 
 **The option** (`dataset degrade --giant-stars share[,minTop,maxTop]`, `GiantStarDraw`, off by default): that share of the
 draws gains one giant saturated star, its linear flat top 6 to 24 px in radius (log-uniform), drawn as a steep Moffat
-shoulder and a shallow Moffat aureole, rolled off from 96 to 127 px (inside the render's 128; cut there, a bright aureole
-stood as a hard-edged disc in the first proof export), in the colour of one of the master's saturated stars and
+shoulder and a shallow Moffat aureole rendered to the tile's farthest pixel (the star's own reach, `InjectedStar.ReachPx`;
+every other star keeps the 128 px cap), in the colour of one of the master's saturated stars and
 clipped at the highest of their clip levels in every channel (the sensor's level; a measured star's own level is its
 brightest pixel, which the stack leaves far under it for most: medians 0.03 to 0.30 of the unit scale on two training
 sessions, the highest 0.89 to 1.0, and a first proof export at the median drew grey tops); its centre at least 16 px inside the tile; on the cell's
@@ -14649,6 +14649,18 @@ shape range, not their pixels. No spikes are drawn. **The proof export** (synth3
 4 draws, the branch's binary): without the option it is synth32 byte for byte (800 of 800 tiles and planes, 320 of 320
 injection rows); with `--giant-stars 1` the 320 giants' stretched tops run from 6.9 to 37.6 px (median 15.6), and inside
 them the truth holds a median of -0.02 % of the input's light over the tile's median: the background, the giant gone.
+
+**No edge in the wing** (`edge.py`: the stretched luminance over the sky in 2 px rings from 80 to 140 px, a giant's input
+less its truth, a real star's master less its sky at 300 to 400 px, as `star_tops.py` stretches it). The 22 listed stars'
+median ring falls from 0.041 at 100 px to 0.030 at 126 px, and their largest step between adjacent rings is at most 0.0078
+(p90 0.0072). The wing cut at 128 px stood as a hard-edged disc on the first proof sheet; rolled off from 96 to 127 px, the
+giants' median ring still fell from 0.031 to 0.0002 over the same span, with steps to 0.037 (p90 0.017): a disc with an
+edge no real star has, which a model could learn in place of the star. Rendered to the tile's farthest pixel, the giants'
+median ring falls from 0.033 at 100 px to 0.023 at 126 px (the real stars' 1.4 times, theirs 1.45) and on to 0.019 at
+140 px. Their largest steps are at most 0.0114 (p90 0.0067), on the three giants whose wing at 80 to 90 px stands at 0.30 to
+0.40, brighter than any listed star there (p90 0.156); as a share of the ring the step falls by, the giants' median is 4.2 %
+and the real stars' 6.2 % (p90 6.9 and 7.3 %), and the three of 302 over the real stars' largest (11.5 %) are rings read on
+the small arc a corner leaves. The sheet shows no edge.
 
 **What a user sees.** The product's chain (R9c's seed 0, two views, core protection, dig fill) on the Pleiades of
 2022-01-05 leaves the same as the raw plate: Maia 17,304 sigma inside 8 px (raw 17,507), Alcyone 19,397 (19,980),
