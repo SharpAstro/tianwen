@@ -780,6 +780,37 @@ sky alone and catches only the steep top of the stretch (and the corner). With i
 0.345 and V1045 Ori's at 1.392 against its input's 1.429, none raised by 0.1; the runner logs how many pixels it held.
 Training the overshoot out stays open as #2652, since the bound treats the symptom at the one place it can do harm.
 
+**Which remover's plate: none of them is the cause (2026-12-07).** #2652 named "the star remover's leftovers on real
+starless plates" as candidate training cells. To test it, the shipped denoiser (four views since E17) was run on each
+remover's plate of four masters with the bound off (`TIANWEN_N2N_BRIGHT_BOUND=off`, added to the probe for this): R9c's
+and R7's plates (`image sharpen --no-recombine --no-denoise --ai-backend tianwen`, one build each, the same steps), and
+StarXTerminator's (the plates above, and the L-Quad Lagoon's made the same way). eta Car 2026-02-20 and V1045 Ori
+2026-01-18 are in both TianWen removers' training lists; the Tarantula of 2026-10-17 and the L-Quad Lagoon of
+2026-07-06 are in neither.
+
+| plate | raised by more than 0.1 | moves over 32 sigma, per 100,000 | of them at stretched input 0.97 or above |
+|---|---|---|---|
+| eta Car: StarXTerminator / R7 / R9c | 15 / 14 / 14 | 0.40 / 0.52 / 0.54 | 102 of 113 / 97 of 147 / 95 of 153 |
+| V1045 Ori | 79 / 139 / 138 | 4.83 / 7.24 / 7.07 | 1,521 of 1,522 / all 2,282 / all 2,228 |
+| Tarantula | 0 / 0 / 0 | 0.40 / 0.69 / 0.54 | 75 of 107 / 183 of 186 / 143 of 145 |
+| L-Quad Lagoon | 8 / 0 / 0 | 0.51 / 0.57 / 0.53 | 80 of 135 / 149 of 150 / 141 of 141 |
+
+- **The same pixels on every plate.** The furthest moves are the same objects whichever remover made the plate: eta
+  Carinae itself (x 1460 to 1463, y 1411 to 1414; on R7's and R9c's plates the very same values, 0.09 to 0.12 thrown
+  to 1.0, because core protection puts the input back there) and a clipped core in V1045 Ori's field (x 1757 to 1781,
+  y 2313 to 2328, 0.65 to 0.78). R9c's counts are within 4 % of R7's on three masters and 22 % under on the Tarantula
+  (145 pixels against 186). StarXTerminator's plates have somewhat fewer (0.4 to 4.8 per 100,000 against 0.5 to 7.2),
+  through another program (BlurXTerminator's deblur before the removal, which the TianWen line leaves out), at the same
+  objects. So the move is the denoiser's answer to a bright clipped core that every remover keeps, not to a star's
+  remains, and the training cells #2652 needs are cores at the top of the range, not leftovers.
+- **The rest of the over-32 moves on eta Car** (about 50 on the TianWen plates, none on StarXTerminator's) sit under 0.5
+  stretched; they were not looked at.
+- The plates, the probe's output and its reading (`probe_read.py`) are scratch, `C:/temp/e2/n2n-r9c/`.
+- **What follows.** The owner, the same day, asked for the known faults to be taught out rather than checked after: an
+  investigator works on #2652's training change (what the training tiles show of the top of the range, a loss in linear
+  units there, headroom in the stretch) and on its second item, the bound's noise from coverage. Nothing is registered
+  yet.
+
 ## 9. Run log
 
 ### E0.5, 2026-09-02: H0 on the seam-report master

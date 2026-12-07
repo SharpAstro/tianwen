@@ -14601,8 +14601,70 @@ and lanes as the section above, other weights.
   so every step it serves is a new key, as R7's were.
 - **What it is not.** It still misses R7's planted bar of 45.0 (49.05 on the mean of its seeds) and leaves more than
   StarXTerminator (42.4). R7's limits in the section above (the brightest stars on the raw line, NGC 1365's nucleus,
-  the clipped emission core turned green) were not read again on R9c and stand until they are. RC-Astro stays
-  preferred under Auto where it serves.
+  the clipped emission core turned green) were read again on R9c the same day and all three stand (the next section).
+  RC-Astro stays preferred under Auto where it serves.
+
+#### R7's limits read again on R9c (2026-12-07)
+
+R9c's ship note left R7's three limits standing until they were read on R9c. They were read the same day with R7's own
+instruments, on both of R9c's seeds beside R7's. R9c holds each of them as R7 does.
+
+- **The brightest stars** (each seed's scoring wrote `bright-stars.txt`: 26 stars, ring medians less sky in the
+  master's pixel sigma, here the mean of the three channels over the 26; plates as trained):
+
+  | ring | the judge | R7 seed 0 / 1 | R9c seed 0 / 1 |
+  |---|---|---|---|
+  | 0 to 8 px | 11.9 | 4,455 / 4,756 | 4,471 / 4,245 |
+  | 8 to 22 px | 11.7 | 1,218 / 1,305 | 1,273 / 1,326 |
+  | 22 to 40 px | 10.9 | 172 / 167 | 174 / 170 |
+
+  Star by star, on the mean of each model's seeds, R9c leaves 0.94 of R7's core (the geometric mean of the ratios), less
+  on 16 of the 26 stars; 0.99 of it at 8 to 22 px and 1.01 at 22 to 40. Maia, Merope, Alcyone and Electra keep 15,000
+  to 20,000 sigma at their cores on both models, where the judge leaves 10 to 60 (#2292).
+- **The held-out masters of 2026-12-01** (`r7_heldout.py` with R9c's seeds; light taken from a 400 px box as a share
+  of its light above sky; as trained):
+
+  | box | the judge | R7 seed 0 / 1 | R9c seed 0 / 1 |
+  |---|---|---|---|
+  | NGC 253 (Sculptor) | 0.228 | 0.260 / 0.269 | 0.269 / 0.281 |
+  | NGC 1365 | 0.297 | 0.429 / 0.415 | 0.433 / 0.416 |
+  | NGC 1399 and 1404 | 0.708 | 0.691 / 0.678 | 0.693 / 0.677 |
+  | the Helix | 0.235 | 0.249 / 0.251 | 0.250 / 0.256 |
+  | 30 Doradus (QHY294) | 0.384 | 0.356 / 0.349 | 0.361 / 0.352 |
+
+  At 1:1 R9c takes NGC 1365's nucleus and bar exactly as R7 does; the judge keeps them (#1658).
+- **The newer split's held-out masters** (`r8_split_heldout.py` with R9c's seeds; the same measure; as trained, then
+  through the chain):
+
+  | box | the judge | R7 seed 0 / 1, as trained; chain | R9c seed 0 / 1, as trained; chain |
+  |---|---|---|---|
+  | the Orion Nebula's core in C/2025 R3's frame | 0.121 | 0.515 / 0.428; 0.333 / 0.304 | 0.478 / 0.387; 0.319 / 0.277 |
+  | Omega Centauri's core | 0.869 | 0.360 / 0.332; 0.360 / 0.336 | 0.353 / 0.350; 0.352 / 0.349 |
+  | NGC 1962 | 0.358 | 0.348 / 0.346; 0.323 / 0.322 | 0.352 / 0.347; 0.325 / 0.325 |
+  | the Helix (2026-08-31) | 0.725 | 0.723 / 0.725; 0.725 / 0.726 | 0.721 / 0.725; 0.723 / 0.726 |
+  | the Helix (2026-07-17) | 0.846 | 0.850 / 0.846; 0.850 / 0.847 | 0.850 / 0.846; 0.849 / 0.847 |
+
+  R9c takes a little less of the Orion core than R7 (both seeds under both, as trained and through the chain) and
+  paints it green as R7 does. As trained, the green covers the whole bright inner nebula, not only the clipped
+  Trapezium; through the chain core protection puts the white core back with green discs round it (#2642).
+- **The plates, the scripts and the sheets** are scratch: `C:/temp/e2/n2n-r9c/` (`bright_read.py`, `r9c_heldout.py`,
+  `r9c_split_heldout.py`, `heldout/` and `split-heldout/` for the sheets), the plates beside R7's and R8's in the
+  folders those scripts name. R7's plates were reused, not made again.
+- **What follows.** The owner, the same day: "really need to make sure we fix the issues we know", and that the
+  teacher should teach the model to avoid them in the first place rather than a check after it. Earlier sections of this
+  plan already place each failure in what training shows the model:
+  - **the brightest stars:** the drawn stars stop at a 14 px core and a 45 px halo with no spikes, the classical plate
+    keeps a brightest star's pedestal and spikes as sky, and the teacher keeps its median member's answer on any core
+    wider than 9 px (`teacher_combine.py` pools only narrower extras);
+  - **a galaxy's nucleus:** "the synthetic backgrounds hold no bright compact core that is not a star, so the loss never
+    meets one", and the teacher takes M31's nucleus; kept cores (R2x) kept it but dug 39 % of bright stars and was
+    killed;
+  - **a clipped emission core:** the plate builder fills clipped nebula round a saturated star (the Trapezium) from its
+    boundary, so the truth removes it, and no training cell holds a pixel that bright.
+
+  One investigator per failure, and one for the denoiser's ceiling (`denoiser-training.md`, the same day), works out
+  the fix in the training data: an option off by default each, so the three of the remover can go into one export and
+  one arm. Nothing is registered yet.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
