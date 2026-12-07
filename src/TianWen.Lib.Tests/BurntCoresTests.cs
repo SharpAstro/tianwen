@@ -84,7 +84,15 @@ public sealed class BurntCoresTests
             // At the centre the first channel stands Over times its clip above the sky.
             var centre = (int)((core.Y * Size) + core.X);
             var height = (planes[0][centre] - core.Sky[0]) / (Clips[0] - core.Sky[0]);
-            height.ShouldBe(core.Over, 1e-4 * core.Over);
+            if (core.LaneDepth == 0)
+            {
+                height.ShouldBe(core.Over, 1e-4 * core.Over);
+            }
+            else
+            {
+                height.ShouldBeLessThanOrEqualTo(core.Over * (1 + 1e-4), "a lane only darkens");
+                height.ShouldBeGreaterThanOrEqualTo(core.Over * (1 - BurntCores.MaxLaneDepth) * 0.999);
+            }
 
             // The light added has the nebula's colour: this nebula's is the same everywhere, so smoothing keeps it.
             var compared = 0;
@@ -152,7 +160,7 @@ public sealed class BurntCoresTests
             core.SigmaMinorPx.ShouldBeGreaterThan(BurntCores.MinAxisRatio * BurntCores.MinWindowWidths * Fwhm * 0.999, "a minor axis of a star's width would draw a star");
             (widest, narrowest) = (Math.Max(widest, core.SigmaMajorPx), Math.Min(narrowest, core.SigmaMajorPx));
 
-            var reach = BurntCores.WindowCutSigmas * core.SigmaMajorPx;
+            var reach = (BurntCores.WindowCutSigmas + BurntCores.MaxLumpOffset) * core.SigmaMajorPx;
             for (var y = 0; y < Size; y++)
             {
                 for (var x = 0; x < Size; x++)
@@ -188,16 +196,19 @@ public sealed class BurntCoresTests
                 planes[c].Max().ShouldBeLessThanOrEqualTo((float)Clips[c], $"channel {c} never passes its own clip");
             }
             var plateau = planes[0].Count(v => v == (float)Clips[0]);
-            if (core.Over > 1.0)
+            var flattened = Enumerable.Range(0, Size * Size).Count(i => Enumerable.Range(0, 3).Any(c => planes[c][i] == (float)Clips[c]));
+            core.ClippedPixels.ShouldBe(flattened, "the row counts each pixel a clip flattened, once");
+            clippedCores += core.Over > 1.0 ? 1 : 0;
+            if (core.Over * (1 - core.LaneDepth) > 1.0)
             {
-                clippedCores++;
-                plateau.ShouldBeGreaterThan(0, $"a core drawn {core.Over:F2} times the clip has a plateau");
-                var flattened = Enumerable.Range(0, Size * Size).Count(i => Enumerable.Range(0, 3).Any(c => planes[c][i] == (float)Clips[c]));
-                core.ClippedPixels.ShouldBe(flattened, "the row counts each pixel a clip flattened, once");
+                // Even with its lane across the centre the core stands past the clip there.
+                plateau.ShouldBeGreaterThan(0, $"a core drawn {core.Over:F2} times the clip, lane {core.LaneDepth:F2}, has a plateau");
                 lowered.ShouldBeGreaterThan(0);
             }
-            else
+            else if (core.Over <= 1.0 && core.Lumps == 0)
             {
+                // One ellipse over a nebula brightest at its centre peaks at the centre (a lane only darkens); lumps can stand
+                // higher elsewhere.
                 plateau.ShouldBe(0, $"a core drawn {core.Over:F2} times the clip stays under it");
             }
         }
@@ -207,7 +218,7 @@ public sealed class BurntCoresTests
     }
 
     [Fact]
-    public void ACoreTakesTheSameFiveNumbersFromItsStreamWhateverTheCellHolds()
+    public void ACoreTakesTheSameNumbersFromItsStreamWhateverTheCellHolds()
     {
         var cores = new BurntCores(Fwhm, Clips, share: 0.5);
         for (var seed = 0; seed < 40; seed++)
@@ -217,11 +228,11 @@ public sealed class BurntCoresTests
                 var random = new Random(seed);
                 cores.AddTo(planes, Size, Noise, random);
                 var reference = new Random(seed);
-                for (var k = 0; k < 5; k++)
+                for (var k = 0; k < BurntCores.NumbersDrawn; k++)
                 {
                     reference.NextDouble();
                 }
-                random.NextDouble().ShouldBe(reference.NextDouble(), "the next draw after a core is the stream's sixth number");
+                random.NextDouble().ShouldBe(reference.NextDouble(), "the next draw after a core is the stream's next number");
             }
         }
     }

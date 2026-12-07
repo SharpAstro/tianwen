@@ -8,11 +8,13 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// the window's centre (the cell's brightest smoothed nebula), its Gaussian sigma along both axes in pixels and its major
 /// axis's angle, the drawn height in the channel that clips first (<see cref="Over"/>: the centre's level above the cell's
 /// sky over that channel's clip above the sky), the scale the smoothed nebula was added at, the centre's smoothed nebula in
-/// noise sigma before, which channel clips first, the cell's sky and each channel's clip on the master's unit scale, and how
-/// many of the cell's pixels the noise-free core put at or past a clip in any channel.
+/// noise sigma before, which channel clips first, the cell's sky and each channel's clip on the master's unit scale, how
+/// many of the cell's pixels the noise-free core put at or past a clip in any channel, how many lumps beside the main one
+/// the window holds, and the dark lane's depth (0 for none).
 /// </summary>
 public sealed record BurntCore(double X, double Y, double SigmaMajorPx, double SigmaMinorPx, double AngleRad, double Over, double Gain,
-    double NebulaSigma, int FirstClipped, ImmutableArray<double> Sky, ImmutableArray<double> Clip, int ClippedPixels);
+    double NebulaSigma, int FirstClipped, ImmutableArray<double> Sky, ImmutableArray<double> Clip, int ClippedPixels,
+    int Lumps = 0, double LaneDepth = 0);
 
 /// <summary>
 /// #2642's training half (docs/plans/star-remover-training.md, "A burnt-out emission core kept in the training truth"): in a
@@ -25,9 +27,11 @@ public sealed record BurntCore(double X, double Y, double SigmaMajorPx, double S
 /// 0.92 stretched) it takes the core in all three channels alike, and the per-channel unstretch then paints it green.
 /// <para>The core is the nebula's own: the cell's light above its sky, smoothed with a Gaussian of
 /// <see cref="SmoothWidths"/> PSF widths (so no compact knot or star-sized lump is raised), is added back at one scale inside
-/// an elliptical Gaussian window of <see cref="MinWindowWidths"/> to <see cref="MaxWindowWidths"/> PSF widths (log-uniform),
-/// centred on that smoothed nebula's brightest pixel. Every added pixel has the smoothed nebula's colour there, and the
-/// nebula round the core rises with it, as round a real burnt core. A cell whose smoothed nebula nowhere stands
+/// a window centred on that smoothed nebula's brightest pixel: an elliptical Gaussian of <see cref="MinWindowWidths"/> to
+/// <see cref="MaxWindowWidths"/> PSF widths (log-uniform) with up to <see cref="MaxLumps"/> smaller lumps beside it, and in
+/// <see cref="LaneShare"/> of the cores a dark lane across it (the Orion core's bay is one), so a core is irregular as real
+/// ones are and never a star's round profile. Every added pixel has the smoothed nebula's colour there, and the nebula
+/// round the core rises with it, as round a real burnt core. A cell whose smoothed nebula nowhere stands
 /// <see cref="MinNebulaSigma"/> noise sigma above its sky has none to burn and gets no core. Every number is drawn first from
 /// the caller's stream, a stream of its own, so with the cores off every other draw of the export is the one it was, and a
 /// cell without a core is the cell.</para>
@@ -62,6 +66,22 @@ public sealed class BurntCores
 
     /// <summary>The window is cut where it falls under exp(-<see cref="WindowCutSigmas"/>^2 / 2).</summary>
     public const double WindowCutSigmas = 4.0;
+
+    /// <summary>The most lumps beside the main one (0 to this, uniform). A lump is an elliptical Gaussian of
+    /// <see cref="MinLumpScale"/> to 1 times the main one's size, centred up to <see cref="MaxLumpOffset"/> main sigmas
+    /// from the centre, at <see cref="MinLumpWeight"/> to 1 of its weight.</summary>
+    public const int MaxLumps = 3;
+
+    /// <summary>A lump's smallest size against the main one, its farthest centre in main sigmas, its smallest weight.</summary>
+    public const double MinLumpScale = 0.35, MaxLumpOffset = 0.9, MinLumpWeight = 0.3;
+
+    /// <summary>The share of cores with a dark lane across them, the lane's depth range (the light it takes at its axis), its
+    /// Gaussian half-width range in main sigmas, and its axis's distance from the centre in minor sigmas.</summary>
+    public const double LaneShare = 0.5, MinLaneDepth = 0.5, MaxLaneDepth = 0.9, MinLaneWidth = 0.15, MaxLaneWidth = 0.4,
+        MinLaneOffset = 0.3, MaxLaneOffset = 1.2;
+
+    /// <summary>How many numbers <see cref="AddTo"/> takes from its stream, always.</summary>
+    public const int NumbersDrawn = 5 + 1 + (MaxLumps * 6) + 6;
 
     /// <param name="psfFwhm">The master's PSF width in pixels.</param>
     /// <param name="clips">Per channel the level a stack of this master clips at, on its unit scale (the channel's brightest
@@ -119,6 +139,19 @@ public sealed class BurntCores
         var major = PsfFwhm * MinWindowWidths * Math.Pow(MaxWindowWidths / MinWindowWidths, random.NextDouble());
         var minor = major * (MinAxisRatio + ((1 - MinAxisRatio) * random.NextDouble()));
         var angle = random.NextDouble() * Math.PI;
+        var lumps = Math.Min(MaxLumps, (int)(random.NextDouble() * (MaxLumps + 1)));
+        // Each lump: its centre's distance and direction from the main one, its size, axis ratio, angle and weight; all
+        // MaxLumps are drawn, used or not.
+        Span<double> lump = stackalloc double[MaxLumps * 6];
+        for (var k = 0; k < lump.Length; k++)
+        {
+            lump[k] = random.NextDouble();
+        }
+        var hasLane = random.NextDouble() < LaneShare;
+        var laneDepth = MinLaneDepth + ((MaxLaneDepth - MinLaneDepth) * random.NextDouble());
+        var laneWidthUnit = MinLaneWidth + ((MaxLaneWidth - MinLaneWidth) * random.NextDouble());
+        var laneOffsetUnit = (MinLaneOffset + ((MaxLaneOffset - MinLaneOffset) * random.NextDouble())) * (random.NextDouble() < 0.5 ? -1 : 1);
+        var laneAngle = random.NextDouble() * Math.PI;
         var channels = planes.Length;
         if (!holds || channels == 0 || size <= 2 * RimPx)
         {
@@ -184,23 +217,61 @@ public sealed class BurntCores
         var room0 = Clip(first) - sky[first];
         var gain = Math.Max(0.0, ((over * room0) - (planes[first][spot] - sky[first])) / nebula[first][spot]);
 
+        // The window: the main ellipse at the centre and its lumps, normalised to 1 at the centre; then the lane.
+        var parts = new (double X, double Y, double Major, double Minor, double Sin, double Cos, double Weight)[1 + lumps];
         var (sin, cos) = Math.SinCos(angle);
-        var reach = (int)Math.Ceiling(WindowCutSigmas * major);
+        parts[0] = (sx, sy, major, minor, sin, cos, 1.0);
+        for (var k = 0; k < lumps; k++)
+        {
+            var at = lump.Slice(k * 6, 6);
+            var (ds, dc) = Math.SinCos(2 * Math.PI * at[1]);
+            var scale = MinLumpScale + ((1 - MinLumpScale) * at[2]);
+            var lumpMajor = major * scale;
+            var lumpMinor = lumpMajor * (MinAxisRatio + ((1 - MinAxisRatio) * at[3]));
+            var (ls, lc) = Math.SinCos(at[4] * Math.PI);
+            parts[k + 1] = (sx + (MaxLumpOffset * at[0] * major * dc), sy + (MaxLumpOffset * at[0] * major * ds), lumpMajor, lumpMinor, ls, lc,
+                MinLumpWeight + ((1 - MinLumpWeight) * at[5]));
+        }
         var cut = WindowCutSigmas * WindowCutSigmas;
+        double Window(int x, int y)
+        {
+            var w = 0.0;
+            foreach (var p in parts)
+            {
+                var dx = x - p.X;
+                var dy = y - p.Y;
+                var u = ((dx * p.Cos) + (dy * p.Sin)) / p.Major;
+                var v = ((-dx * p.Sin) + (dy * p.Cos)) / p.Minor;
+                var r2 = (u * u) + (v * v);
+                if (r2 < cut)
+                {
+                    w += p.Weight * Math.Exp(-0.5 * r2);
+                }
+            }
+            return w;
+        }
+        var atCentre = Window(sx, sy);
+        var (laneSin, laneCos) = Math.SinCos(laneAngle);
+        var laneWidth = laneWidthUnit * major;
+        var laneOffset = laneOffsetUnit * minor;
+        var reach = (int)Math.Ceiling((WindowCutSigmas + MaxLumpOffset) * major);
         for (var y = Math.Max(0, sy - reach); y <= Math.Min(size - 1, sy + reach); y++)
         {
             for (var x = Math.Max(0, sx - reach); x <= Math.Min(size - 1, sx + reach); x++)
             {
-                var dx = x - sx;
-                var dy = y - sy;
-                var u = ((dx * cos) + (dy * sin)) / major;
-                var v = ((-dx * sin) + (dy * cos)) / minor;
-                var r2 = (u * u) + (v * v);
-                if (r2 >= cut)
+                var window = Window(x, y);
+                if (window <= 0)
                 {
                     continue;
                 }
-                var w = gain * Math.Exp(-0.5 * r2);
+                window /= atCentre;
+                if (hasLane)
+                {
+                    // Distance from the lane's axis: a line at laneAngle, laneOffset from the centre.
+                    var across = ((x - sx) * -laneSin) + ((y - sy) * laneCos) - laneOffset;
+                    window *= 1.0 - (laneDepth * Math.Exp(-0.5 * across * across / (laneWidth * laneWidth)));
+                }
+                var w = gain * window;
                 var i = (y * size) + x;
                 for (var c = 0; c < channels; c++)
                 {
@@ -229,7 +300,8 @@ public sealed class BurntCores
                 }
             }
         }
-        return new BurntCore(sx, sy, major, minor, angle, over, gain, standing, first, [.. sky], clips.MoveToImmutable(), clipped);
+        return new BurntCore(sx, sy, major, minor, angle, over, gain, standing, first, [.. sky], clips.MoveToImmutable(), clipped,
+            lumps, hasLane ? laneDepth : 0.0);
     }
 
     private double Clip(int c) => c < Clips.Length ? Clips[c] : Clips[^1];

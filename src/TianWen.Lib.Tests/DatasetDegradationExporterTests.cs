@@ -2023,7 +2023,7 @@ namespace TianWen.Lib.Tests
                 first.ShouldBe(0, "an H-alpha-like nebula clips in red first");
 
                 // Away from the window's cut the target is the plain export's.
-                var reach = (BurntCores.WindowCutSigmas * core.SigmaMajorPx) + 2;
+                var reach = ((BurntCores.WindowCutSigmas + BurntCores.MaxLumpOffset) * core.SigmaMajorPx) + 2;
                 for (var y = 0; y < TileSize; y++)
                 {
                     for (var x = 0; x < TileSize; x++)
