@@ -1,7 +1,8 @@
 R10, R9c fine-tuned on training data that teaches the known faults out (#2674, registered and launched 2026-12-07 at
 the owner's word). The plan: docs/plans/star-remover-training.md, "R10: the known faults taught in the training truth".
 
-The three scripts here are the ones that run, copied from C:/temp/e2/r10/ as launched:
+The four scripts here are the ones that run, copied from C:/temp/e2/r10/ (data.ps1 and run.ps1 as launched; chain.ps1 and
+cells_in_root.py are the 21:09 versions made after the launch, which the first run's refusal called for):
 
 1. data.ps1 runs chain.ps1 for the arm and then the control, one after the other so the two exports never share the CPU.
 2. chain.ps1 builds one variant's two caches: synth32's 138 sessions by ../../export-synth.ps1 (byte for byte the copy it
@@ -11,7 +12,9 @@ The three scripts here are the ones that run, copied from C:/temp/e2/r10/ as lau
    ../nuclei/*.tsv byte for byte. Each prepare gets the listed cells its own root holds (cells_in_root.py, the count
    pinned: 75 synthetic, 26 teacher). The first run handed both the joined store and R8 lists and the synthetic prepare
    refused it: the store list also covers sessions no export holds (M33 2021-12-29, Leo Triplet 2022-03-26), and one 10P
-   and one Centaurus A edge tile are in neither root (the investigator's 77 and 28 less those two). The prepares predate the well-covered key, so the chain writes
+   and one Centaurus A edge tile are in neither root (the kept-nuclei investigator's chain, ../nuclei/chain.ps1, counted
+   77 and 28 cells; less those two, 75 and 26 are kept). cells_in_root.py is the fourth script, called by chain.ps1.
+   The prepares predate the well-covered key, so the chain writes
    "stretch_well_covered": true into each cache's meta.json after checking the black point (40) is there.
      arm: --giant-stars 0.1 --burnt-cores 0.35 --keep-nuclei <list> --extra-cells <cells> --stretch-well-covered
           --black-point-sigma 40 (the giants and burnt cores on the synthetic exports only)
