@@ -237,6 +237,10 @@ namespace TianWen.AI.Imaging
         /// the master's well-covered area alone and its cell lies inside it (<see cref="Options.StretchWellCovered"/>); null
         /// otherwise, and then not written, so a row without the option is the bytes it always was. A model trained on such rows
         /// says so in its contract.</param>
+        /// <param name="StretchBlackPointQuantile">Stars mode (R11): the quantile of each channel's pixels its black point was
+        /// set at for this pair's stretch (<see cref="Options.BlackPointQuantile"/>); null, and then not written, under the
+        /// other two rules, so a row without it is the bytes it always was. A model trained on such rows states it in its
+        /// contract.</param>
         public sealed record DegradationRow(
             string Tile,
             string SessionId,
@@ -290,7 +294,8 @@ namespace TianWen.AI.Imaging
             double? NoiseScale = null,
             double[]? PlateNoiseRatio = null,
             double? StretchBlackPointSigma = null,
-            [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StretchWellCovered = null);
+            [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StretchWellCovered = null,
+            [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? StretchBlackPointQuantile = null);
 
         /// <summary>The extension of a tile's conditioning-plane sidecar, beside the tile.</summary>
         public const string SigmaTileExtension = ".sigma.f16";
@@ -510,6 +515,11 @@ namespace TianWen.AI.Imaging
         /// before it, to the bit. It composes with <see cref="BlackPointSigma"/>: that one sets where the black point lies, this
         /// one which pixels every statistic is read on. A model trained on it states it in its contract
         /// (<c>ModelContract.StretchWellCovered</c>). Draws no random number.</param>
+        /// <param name="BlackPointQuantile">Stars mode (R11, #2309): set each channel's black point at this quantile of its
+        /// pixels (<c>Image.MtfStretchParametersFromQuantile</c>, 1e-5 in R11): the minimum's rule with the frame's few darkest
+        /// pixels left out, so one pit in a star no longer decides a channel's stretch, and a frame with no such pixel is
+        /// stretched almost as before. Never with <see cref="BlackPointSigma"/>. A model trained on it states it in its contract
+        /// (<c>ModelContract.StretchBlackPointQuantile</c>). Draws no random number.</param>
         /// <param name="OuterHaloPath">Stars mode (#1870): a <c>halo-profiles.json</c> (training/star-removal/domain/halo_profile.py); every
         /// injected star is drawn with a second, wide, faint Moffat under its profile
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.OuterHalo"/>), fitted in C# per rig (the master's camera) to that file's LINEAR
@@ -659,7 +669,8 @@ namespace TianWen.AI.Imaging
             string? KeepNucleiPath = null,
             TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null,
             double? BurntCores = null,
-            bool StretchWellCovered = false);
+            bool StretchWellCovered = false,
+            double? BlackPointQuantile = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -765,8 +776,15 @@ namespace TianWen.AI.Imaging
             // Read whether or not --force re-exports the sessions: the rows already there say which black point the folder
             // was written with, and a stars export by another rule is refused before any work.
             var exportedBlackPoints = new HashSet<double?>();
-            var exported = await ReadExportedSessionsAsync(outDegManifest, exportedBlackPoints, cancellationToken);
-            if (options.Mode == DegradationMode.Stars && AnotherBlackPointRefusal(exportedBlackPoints, options.BlackPointSigma) is { } refusal)
+            var exportedQuantiles = new HashSet<double?>();
+            var exported = await ReadExportedSessionsAsync(outDegManifest, exportedBlackPoints, exportedQuantiles, cancellationToken);
+            if (options.BlackPointSigma is not null && options.BlackPointQuantile is not null)
+            {
+                throw new ArgumentException("a black point is set by a depth in sky-noise sigma or by a quantile, not both", nameof(options));
+            }
+            if (options.Mode == DegradationMode.Stars
+                && (AnotherBlackPointRefusal(exportedBlackPoints, options.BlackPointSigma)
+                    ?? AnotherBlackPointQuantileRefusal(exportedQuantiles, options.BlackPointQuantile)) is { } refusal)
             {
                 throw new InvalidOperationException($"{options.OutDir}: {refusal}");
             }
@@ -2441,8 +2459,27 @@ namespace TianWen.AI.Imaging
             return null;
         }
 
+        /// <summary>
+        /// <see cref="AnotherBlackPointRefusal"/> for the quantile rule (R11): rows written at another quantile, or with none,
+        /// do not take an export at <paramref name="asked"/>, nor rows at a quantile an export without one.
+        /// </summary>
+        internal static string? AnotherBlackPointQuantileRefusal(IEnumerable<double?> exported, double? asked)
+        {
+            static string Describe(double? quantile)
+                => quantile is { } q ? $"at the {q} quantile of each channel's pixels" : "with no quantile";
+            foreach (var there in exported)
+            {
+                if (there != asked)
+                {
+                    return $"the folder already holds rows whose black point lies {Describe(there)} and this export sets it {Describe(asked)}; "
+                        + "one folder holds one rule, so export into an empty folder";
+                }
+            }
+            return null;
+        }
+
         private static async Task<HashSet<string>> ReadExportedSessionsAsync(
-            string degradationManifest, HashSet<double?> blackPoints, CancellationToken cancellationToken)
+            string degradationManifest, HashSet<double?> blackPoints, HashSet<double?> quantiles, CancellationToken cancellationToken)
         {
             var done = new HashSet<string>(StringComparer.Ordinal);
             if (!File.Exists(degradationManifest))
@@ -2462,6 +2499,7 @@ namespace TianWen.AI.Imaging
                 {
                     done.Add(row.SessionId);
                     blackPoints.Add(row.StretchBlackPointSigma);
+                    quantiles.Add(row.StretchBlackPointQuantile);
                 }
             }
             return done;

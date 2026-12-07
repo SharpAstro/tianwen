@@ -495,10 +495,10 @@ public static partial class DatasetDegradationExporter
     /// </summary>
     internal static (float[] OrigMin, double[] Balances, double[] SkySlopeRatio) StarsStretch(
         string sessionId, Image master, float divisor, Image unitPlate, bool fromMaster, double? blackPointSigma = null,
-        bool wellCovered = false, Image? coverage = null, PixelRect? area = null)
+        bool wellCovered = false, Image? coverage = null, PixelRect? area = null, double? blackPointQuantile = null)
     {
         var (plateApplied, plateMin, plateBalances) = ChunkedNafnetRunner.InputStretchParameters(unitPlate, unitPlate.AbsentPixels(), blackPointSigma,
-            wellCovered, coverage, area);
+            wellCovered, coverage, area, blackPointQuantile);
         if (!plateApplied || plateMin is null || plateBalances is null)
         {
             throw new InvalidOperationException($"{sessionId}: the starless plate did not read as linear, so it is not a valid injection target");
@@ -512,7 +512,7 @@ public static partial class DatasetDegradationExporter
         try
         {
             (masterApplied, masterMin, masterBalances) = ChunkedNafnetRunner.InputStretchParameters(unitMaster, unitMaster.AbsentPixels(), blackPointSigma,
-                wellCovered, coverage, area);
+                wellCovered, coverage, area, blackPointQuantile);
         }
         finally
         {
@@ -594,12 +594,10 @@ public static partial class DatasetDegradationExporter
             var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage, wellArea);
+                options.StretchWellCovered, wellCoverage, wellArea, options.BlackPointQuantile);
             logger?.LogInformation("[degrade] {Session}: stretched with the {Source}'s parameters, the black point {BlackPoint}; the master's slope at its sky over the plate's {Ratio}",
                 sessionId, options.StretchFromMaster ? "master" : "plate",
-                options.BlackPointSigma is { } depth
-                    ? string.Create(CultureInfo.InvariantCulture, $"{depth:0.###} sky-noise sigma under each channel's median")
-                    : "at each channel's minimum",
+                StarRemoverRunner.DescribeBlackPoint(options.BlackPointSigma, options.BlackPointQuantile),
                 string.Join(" / ", skySlopeRatio.Select(static r => r.ToString("F2", CultureInfo.InvariantCulture))));
             plateStretched = unitPlate.MtfStretchWith(origMin, balances);
 
@@ -865,6 +863,7 @@ public static partial class DatasetDegradationExporter
                         NoiseScale = options.NoiseScale,
                         PlateNoiseRatio = plateNoiseRatio,
                         StretchWellCovered = options.StretchWellCovered ? true : null,
+                        StretchBlackPointQuantile = options.BlackPointQuantile,
                     });
                     injectionRows.Add(injection);
                     tileRows.Add(new DatasetTileExporter.TileManifestRow(

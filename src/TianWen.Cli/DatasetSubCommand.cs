@@ -2114,6 +2114,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "contract (stretchBlackPointSigma), so that the remover stretches a frame the same way. Without it " +
                           "the black point is the minimum, as every export before 2026-11-21 wrote.",
         };
+        var blackPointQuantileOpt = new Option<double?>("--black-point-quantile")
+        {
+            Description = "--mode stars (R11, #2309): set each channel's black point at this quantile of its pixels (1e-5 in R11), " +
+                          "the minimum's rule with the frame's few darkest pixels left out: one pit in a star set the comet frame's " +
+                          "green black point 209 sky sigma under its sky where red's lay at 34, and at 1e-5 the three lie at 25. " +
+                          "Every row records it, and a model trained on the export states it in its contract " +
+                          "(stretchBlackPointQuantile). Never with --black-point-sigma.",
+        };
         var stretchWellCoveredOpt = new Option<bool>("--stretch-well-covered")
         {
             Description = "Every mode (the owner's rule of 2026-12-07): read each master's unit range and stretch statistics (black " +
@@ -2137,7 +2145,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, stretchWellCoveredOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2521,6 +2529,25 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(blackPointRefusal);
                 return 1;
             }
+            var blackPointQuantile = parseResult.GetValue(blackPointQuantileOpt);
+            if (blackPointQuantile is { } quantile)
+            {
+                if (mode != DatasetDegradationExporter.DegradationMode.Stars)
+                {
+                    consoleHost.WriteError("--black-point-quantile sets the stars mode's stretch; it needs --mode stars");
+                    return 1;
+                }
+                if (!(quantile > 0 && quantile < 0.5))
+                {
+                    consoleHost.WriteError($"--black-point-quantile {quantile}: a black point's quantile lies in (0, 0.5)");
+                    return 1;
+                }
+                if (blackPointSigma is not null)
+                {
+                    consoleHost.WriteError("--black-point-quantile and --black-point-sigma are two rules for one black point; give one");
+                    return 1;
+                }
+            }
             var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
 
             var options = new DatasetDegradationExporter.Options(
@@ -2585,7 +2612,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 KeepNucleiPath: parseResult.GetValue(keepNucleiOpt),
                 GiantStars: giantStars,
                 BurntCores: burntCores,
-                StretchWellCovered: stretchWellCovered);
+                StretchWellCovered: stretchWellCovered,
+                BlackPointQuantile: blackPointQuantile);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

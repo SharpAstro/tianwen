@@ -716,10 +716,11 @@ class ExtraCache:
         self.sigma, self.has, self.keep = sigma, has, keep
 
     @classmethod
-    def open(cls, cache, channels, need_sigma, need_keep, black_point=None):
+    def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None):
         """Opens `cache` as an extra cache for a main cache of `channels`, refusing one that cannot join: a cache of real subs,
         another channel count, no draw, a plane or mask the run needs and the cache lacks, or tiles stretched from another
-        black point than the main cache's `black_point` (#2309: one model has one domain, stated once in its contract)."""
+        black point than the main cache's `black_point` and `black_point_quantile` (#2309: one model has one domain, stated
+        once in its contract)."""
         meta = json.load(open(os.path.join(cache, "meta.json"), encoding="utf-8"))
         if not meta.get("injected"):
             raise SystemExit(f"--extra-cache {cache} holds real subs; only an injected (synthetic) cache has a truth to train toward")
@@ -728,6 +729,10 @@ class ExtraCache:
         if meta.get(BLACK_POINT_KEY) != black_point:
             raise SystemExit(f"--extra-cache {cache} is stretched from {describe_black_point(meta.get(BLACK_POINT_KEY))}, "
                              f"the main cache from {describe_black_point(black_point)}")
+        if meta.get(BLACK_POINT_QUANTILE_KEY) != black_point_quantile:
+            raise SystemExit(f"--extra-cache {cache} is stretched from "
+                             f"{describe_black_point_quantile(meta.get(BLACK_POINT_QUANTILE_KEY))}, the main cache from "
+                             f"{describe_black_point_quantile(black_point_quantile)}")
         mm = np.memmap(os.path.join(cache, "tiles.f16"), dtype=np.float16, mode="r",
                        shape=(meta["cells"], meta.get("slots", SLOTS_SUBS_ONLY), channels, TILE, TILE))
         out = cls(cache, mm, meta)
@@ -1134,6 +1139,32 @@ def describe_black_point(sigma):
     return "each channel's minimum" if sigma is None else f"{sigma:g} sky-noise sigma under each channel's median"
 
 
+BLACK_POINT_QUANTILE_KEY = "stretch_black_point_quantile"
+
+
+def load_black_point_quantile(root):
+    """The quantile of each channel's pixels an export's stretch set every black point at (R11, #2309):
+    `StretchBlackPointQuantile` of `degradations.jsonl`, or None where the rows carry none, which is every export before
+    it. One value for a whole export, as the depth is, and never beside a depth."""
+    path = os.path.join(root, "degradations.jsonl")
+    if not os.path.exists(path):
+        return None
+    seen = set()
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                seen.add(json.loads(line).get("StretchBlackPointQuantile"))
+    if len(seen) > 1:
+        raise SystemExit(f"{path}: its rows are stretched from more than one black point quantile ({sorted(seen, key=str)}); "
+                         f"one cache is one domain")
+    return next(iter(seen), None)
+
+
+def describe_black_point_quantile(quantile):
+    return "no quantile" if quantile is None else f"the {quantile:g} quantile of each channel's pixels"
+
+
 WELL_COVERED_KEY = "stretch_well_covered"
 
 
@@ -1495,7 +1526,15 @@ def prepare(args):
     black_point = load_black_point_sigma(args.root)
     if black_point is not None:
         meta[BLACK_POINT_KEY] = black_point
-    print(f"  stretched from {describe_black_point(black_point)}")
+    # R11: the black point at a quantile, likewise kept only when set, and never beside a depth.
+    black_quantile = load_black_point_quantile(args.root)
+    if black_quantile is not None:
+        if black_point is not None:
+            raise SystemExit(f"{args.root}: its rows state a black point both as a depth and as a quantile; one cache is one domain")
+        meta[BLACK_POINT_QUANTILE_KEY] = black_quantile
+        print(f"  stretched from {describe_black_point_quantile(black_quantile)}")
+    else:
+        print(f"  stretched from {describe_black_point(black_point)}")
     # The well-covered stretch (2026-12-07), likewise only when on, so an older cache is the file it always was.
     if load_well_covered(args.root):
         meta[WELL_COVERED_KEY] = True
@@ -2269,7 +2308,7 @@ def train(args):
         # R4g's --extra-loss-mask: the extra cache's rows carry D4's mask though the main cache's do not (its truths are
         # stored plates, which keep sources of their own; the main cache's are synthetic and keep none).
         extra = ExtraCache.open(args.extra_cache, CH, sigma_planes is not None, keep_planes is not None or args.extra_loss_mask,
-                                black_point=meta.get(BLACK_POINT_KEY))
+                                black_point=meta.get(BLACK_POINT_KEY), black_point_quantile=meta.get(BLACK_POINT_QUANTILE_KEY))
         share = extra_share(n_train, draws, extra.n_train, extra.draws)
         print(f"extra cache ON: {extra.n_train} training cells x {extra.draws} draw(s) of {args.extra_cache}, "
               f"{share:.1%} of the training draw, each regressing onto its own truth; "

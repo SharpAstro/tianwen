@@ -148,6 +148,13 @@ internal sealed record ModelContract
     /// same rule and the same depth.</summary>
     public double? StretchBlackPointSigma { get; init; }
 
+    /// <summary>For <see cref="ModelDomain.MtfStretched"/>, the quantile of each channel's measured pixels its black point
+    /// lay at in every training tile (<c>Image.MtfStretchParametersFromQuantile</c>, #2309, R11): the minimum's rule with
+    /// a frame's few darkest pixels left out. Absent where the black point was the channel's minimum or a depth
+    /// (<see cref="StretchBlackPointSigma"/>); a contract states at most one of the two, and the runner must use the same
+    /// rule and the same quantile.</summary>
+    public double? StretchBlackPointQuantile { get; init; }
+
     /// <summary>For <see cref="ModelDomain.MtfStretched"/>, whether every training frame's stretch statistics (black point,
     /// median and unit range) were measured over its well-covered area alone (<see cref="WellCoveredStretch"/>, the owner's
     /// rule of 2026-12-07). Absent, which is false, for every model trained before it, whose statistics read every covered
@@ -275,6 +282,19 @@ internal sealed record ModelContract
         {
             problems.Add($"it states a black point {stated} sky-noise sigma under the median, and a depth is a finite number over 0");
         }
+        // The quantile's rule both ways as well: a silent side is the minimum (or the depth, checked above).
+        if (!SameBlackPoint(feed.StretchBlackPointQuantile, StretchBlackPointQuantile))
+        {
+            problems.Add($"the runner sets each channel's black point {DescribeQuantile(feed.StretchBlackPointQuantile)} and the graph was trained with it {DescribeQuantile(StretchBlackPointQuantile)}");
+        }
+        if (StretchBlackPointQuantile is { } quantile && !(quantile > 0 && quantile < 0.5))
+        {
+            problems.Add($"it states a black point at the {quantile} quantile, and a quantile for a black point lies in (0, 0.5)");
+        }
+        if (StretchBlackPointSigma is not null && StretchBlackPointQuantile is not null)
+        {
+            problems.Add("it states a black point both as a depth in sky-noise sigma and as a quantile; a model was trained under one rule");
+        }
 
         var described = Inputs.IsDefault ? [] : Inputs;
         foreach (var role in described.GroupBy(i => i.Role, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key))
@@ -400,6 +420,9 @@ internal sealed record ModelContract
 
     private static string DescribeBlackPoint(double? sigma)
         => sigma is { } depth ? $"{depth} sky-noise sigma under its median" : "at its minimum";
+
+    private static string DescribeQuantile(double? quantile)
+        => quantile is { } q ? $"at the {q} quantile of its pixels" : "with no quantile (at its minimum or by a depth)";
 
     private static string DescribeArea(bool wellCovered)
         => wellCovered ? "over the well-covered area alone" : "over every covered pixel";
