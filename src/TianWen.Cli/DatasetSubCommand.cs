@@ -2087,6 +2087,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "contract (stretchBlackPointSigma), so that the remover stretches a frame the same way. Without it " +
                           "the black point is the minimum, as every export before 2026-11-21 wrote.",
         };
+        var stretchWellCoveredOpt = new Option<bool>("--stretch-well-covered")
+        {
+            Description = "--mode noise or blur (the owner's rule of 2026-12-07): read each master's unit range and stretch statistics " +
+                          "over its well-covered area alone (its coverage sidecar's crop, else the autocrop estimate) and keep only " +
+                          "cells inside it. On the eval bake a thin-covered border pixel set the black point in 53 of 54 channels. " +
+                          "Every row records it, and a model trained on the export states it in its contract (stretchWellCovered). " +
+                          "Without it every statistic reads the whole covered frame, as every export before wrote.",
+        };
 
         var faintStarsOpt = new Option<string?>("--faint-stars")
         {
@@ -2101,7 +2109,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, noiseScaleOpt, keptCoresOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, noiseScaleOpt, keptCoresOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, stretchWellCoveredOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2456,6 +2464,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(blackPointRefusal);
                 return 1;
             }
+            var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
+            if (stretchWellCovered && mode is not (DatasetDegradationExporter.DegradationMode.Noise or DatasetDegradationExporter.DegradationMode.Blur))
+            {
+                consoleHost.WriteError("--stretch-well-covered is wired for --mode noise and blur; the stars mode's stretch is not yet");
+                return 1;
+            }
 
             var options = new DatasetDegradationExporter.Options(
                 BakeRoot: parseResult.Required(bakeOpt),
@@ -2515,7 +2529,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 StarBetaDraw: starBetaDraw,
                 Say: Say,
                 BrightMeasured: parseResult.GetValue(brightMeasuredOpt),
-                RealPairs: realPairs);
+                RealPairs: realPairs,
+                StretchWellCovered: stretchWellCovered);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

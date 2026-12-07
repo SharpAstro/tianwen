@@ -1443,7 +1443,22 @@ internal sealed partial class ImageSubCommand(
                   noRecombine  ? SharpenIntermediates.All
                 : dualStretch  ? SharpenIntermediates.StarsAndStarlessLineage
                 :                SharpenIntermediates.None;
-            var request = new SharpenRequest(normalised, ImmutableArray.CreateRange(steps), KeepIntermediates: keepIntermediates);
+            // The master's coverage beside the input (#2652), handed to the denoise where it lies on the input's grid: an
+            // autocropped copy has no sidecar of its own grid and runs as before.
+            Image? coverage = null;
+            if (IntegrationFitsWriter.TryReadCoverageMap(input, out var coveragePlane))
+            {
+                if (coveragePlane.Width == normalised.Width && coveragePlane.Height == normalised.Height)
+                {
+                    coverage = coveragePlane;
+                    consoleHost.WriteScrollable($"[sharpen] coverage plane beside the input: the denoise's bound reads each pixel's noise from it");
+                }
+                else
+                {
+                    coveragePlane.Release();
+                }
+            }
+            var request = new SharpenRequest(normalised, ImmutableArray.CreateRange(steps), KeepIntermediates: keepIntermediates, Coverage: coverage);
 
             var spDesc = ghsSp is { } spv ? spv.ToString("F3") : "auto";
             var targetLabel = ghsAutoTarget == Image.GhsConvergeTarget.Mode ? "mode" : "med";

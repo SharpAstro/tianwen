@@ -22,6 +22,11 @@ internal sealed record ModelFeed(ModelDomain Domain, double? StretchMedianTarget
     /// <see cref="ModelContract.StretchBlackPointSigma"/> both ways, so a model trained under one rule is never fed
     /// under the other.</summary>
     public double? StretchBlackPointSigma { get; init; }
+
+    /// <summary>For <see cref="ModelDomain.MtfStretched"/>, whether the runner measures the stretch's statistics over the
+    /// frame's well-covered area alone (<see cref="WellCoveredStretch"/>); false where it reads every covered pixel, as every
+    /// runner did before the option. Checked against <see cref="ModelContract.StretchWellCovered"/> both ways.</summary>
+    public bool StretchWellCovered { get; init; }
 }
 
 /// <summary>One input a runner fills.</summary>

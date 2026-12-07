@@ -232,7 +232,17 @@ public class NarrowbandCombinationTests
     {
         public List<(int Channels, float? Strength)> Calls { get; } = [];
 
+        /// <summary>The coverage planes handed in (#2652), by size.</summary>
+        public List<(int Width, int Height)> Coverages { get; } = [];
+
         public string Name => "Test/Denoise";
+
+        public Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+            IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        {
+            Coverages.Add((coverage.Width, coverage.Height));
+            return EnhanceAsync(input, options, progress, cancellationToken);
+        }
 
         public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
             => EnhanceAsync(input, EnhanceOptions.Default, null, cancellationToken);
@@ -284,6 +294,27 @@ public class NarrowbandCombinationTests
         denoised[1][0, 0, 9].ShouldBe(0.5f * (green[0, 0, 9] + 200f), 1e-2f);
         denoised[2][0, 0, 3].ShouldBe(0.5f * (blue[0, 0, 3] + 200f), 1e-2f);
         float.IsNaN(denoised[0][0, 0, 4]).ShouldBeTrue();
+    }
+
+    /// <summary>#2652: the master's coverage plane reaches every denoise pass when it lies on the plate's grid, and a plane
+    /// on another grid is not handed on (the pass runs as it did).</summary>
+    [Fact]
+    public async Task TheCoverageReachesTheDenoiserOnItsGridAndNotOffIt()
+    {
+        var plate = Plane(1000f, nanAt: -1);
+        var options = new EnhanceOptions(Tuning: new EnhanceTuning(DenoiseIterations: 1));
+        var ct = TestContext.Current.CancellationToken;
+        var onGrid = new Image([new float[plate.Height, plate.Width]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
+        var offGrid = new Image([new float[plate.Height + 1, plate.Width]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
+
+        var on = new RecordingDenoiser();
+        await NarrowbandCombination.DenoisePassesAsync([plate], on, DenoiseVariant.Default, options, null, null, onGrid, ct);
+        var off = new RecordingDenoiser();
+        await NarrowbandCombination.DenoisePassesAsync([plate], off, DenoiseVariant.Default, options, null, null, offGrid, ct);
+
+        on.Coverages.ShouldBe([(plate.Width, plate.Height)]);
+        off.Coverages.ShouldBeEmpty();
+        off.Calls.Count.ShouldBe(1, "the pass still ran, without the plane");
     }
 
     /// <summary>A line goes into a broadband channel above its own background, and its counts are worth the exposure

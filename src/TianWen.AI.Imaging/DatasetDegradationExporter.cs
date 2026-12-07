@@ -233,6 +233,9 @@ namespace TianWen.AI.Imaging
         /// black point was set for this pair's stretch (<see cref="Options.BlackPointSigma"/>); null where it is the
         /// channel's minimum, as every export before 2026-11-21 wrote. A model trained on such rows states the same
         /// number in its contract.</param>
+        /// <param name="StretchWellCovered">Noise mode: true where this pair's unit range and stretch statistics were read over
+        /// the master's well-covered area alone and its cell lies inside it (<see cref="Options.StretchWellCovered"/>); null
+        /// otherwise, as every export before 2026-12-07 wrote. A model trained on such rows says so in its contract.</param>
         public sealed record DegradationRow(
             string Tile,
             string SessionId,
@@ -285,7 +288,8 @@ namespace TianWen.AI.Imaging
             double? NoiseStructureShrink = null,
             double? NoiseScale = null,
             double[]? PlateNoiseRatio = null,
-            double? StretchBlackPointSigma = null);
+            double? StretchBlackPointSigma = null,
+            bool? StretchWellCovered = null);
 
         /// <summary>The extension of a tile's conditioning-plane sidecar, beside the tile.</summary>
         public const string SigmaTileExtension = ".sigma.f16";
@@ -497,6 +501,12 @@ namespace TianWen.AI.Imaging
         /// (<c>ModelContract.StretchBlackPointSigma</c>), so the depth an export is written at has to reach that contract.
         /// A session whose master has no sky noise to read fails, as one that does not read as linear does. Draws no random
         /// number.</param>
+        /// <param name="StretchWellCovered">Noise mode (the owner's rule of 2026-12-07, <c>WellCoveredStretch</c>): read the
+        /// unit range's peak and the stretch's statistics over each master's well-covered area alone (its coverage sidecar's
+        /// crop, else the autocrop estimate) and take only cells whose tile lies inside it. Off (the default) is every export
+        /// before it, to the bit. It composes with <see cref="BlackPointSigma"/>: that one sets where the black point lies, this
+        /// one which pixels every statistic is read on. A model trained on it states it in its contract
+        /// (<c>ModelContract.StretchWellCovered</c>). Draws no random number.</param>
         /// <param name="OuterHaloPath">Stars mode (#1870): a <c>halo-profiles.json</c> (training/star-removal/domain/halo_profile.py); every
         /// injected star is drawn with a second, wide, faint Moffat under its profile
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.OuterHalo"/>), fitted in C# per rig (the master's camera) to that file's LINEAR
@@ -622,7 +632,8 @@ namespace TianWen.AI.Imaging
             bool BrightMeasured = false,
             bool NoiseAsRecorded = false,
             double? BlackPointSigma = null,
-            bool RealPairs = false);
+            bool RealPairs = false,
+            bool StretchWellCovered = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -841,6 +852,24 @@ namespace TianWen.AI.Imaging
                 throw new IOException($"retained master for {sessionId} could not be read");
             }
 
+            // The well-covered stretch (Options.StretchWellCovered): the master's well-covered area, from its coverage
+            // sidecar where the store kept one, else the autocrop estimate; the cells are those whose tile lies inside it.
+            Image? coverage = null;
+            PixelRect? wellCovered = null;
+            if (options.StretchWellCovered)
+            {
+                coverage = IntegrationFitsWriter.TryReadCoverageMap(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), out var plane) ? plane : null;
+                var area = WellCoveredStretch.Area(master, coverage);
+                wellCovered = area;
+                var inside = cells.Where(c => c.X >= area.X && c.Y >= area.Y && c.X + c.TileSize <= area.Right && c.Y + c.TileSize <= area.Bottom).ToList();
+                var keptListed = extraCells?.Where(p => inside.Any(c => c.X == p.X && c.Y == p.Y)).ToHashSet();
+                logger?.LogInformation("[degrade] {Session}: well-covered stretch over {Area} ({From}); {Kept} of {Cells} cells inside it{Listed}",
+                    sessionId, area, coverage is null ? "the autocrop estimate" : "the coverage plane", inside.Count, cells.Count,
+                    extraCells is { Count: > 0 } ? $", {keptListed?.Count ?? 0} of {extraCells.Count} listed" : "");
+                cells = inside;
+                extraCells = keptListed;
+            }
+
             var selected = SelectCells(options, sessionId, cells, extraCells);
 
             var slug = DatasetTileExporter.Sanitize(sessionId);
@@ -864,8 +893,12 @@ namespace TianWen.AI.Imaging
             {
                 // The clean side, once: the unit divisor and the MTF parameters measured here are the
                 // domain BOTH sides of every pair live in.
-                unitMaster = DatasetTileExporter.ToUnitRange(master);
-                var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unitMaster);
+                // Under the well-covered stretch the unit range's peak and the stretch's statistics are both the area's.
+                unitMaster = wellCovered is { } area
+                    ? DatasetTileExporter.ToUnitRange(master, DatasetTileExporter.UnitDivisor(master, area))
+                    : DatasetTileExporter.ToUnitRange(master);
+                var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unitMaster, unitMaster.AbsentPixels(),
+                    blackPointSigma: null, options.StretchWellCovered, coverage);
                 cleanStretched = stretched;
                 if (!applied || origMin is null || balances is null)
                 {
@@ -981,6 +1014,7 @@ namespace TianWen.AI.Imaging
                     unitMaster?.Release();
                 }
                 master.Release();
+                coverage?.Release();
             }
         }
 
@@ -1849,7 +1883,8 @@ namespace TianWen.AI.Imaging
                     WarpSigma: drawShape == NoiseShape.Warped ? drawSigma : null,
                     SigmaTile: $"tiles/{slug}/{sigmaFile}",
                     OneSubSigmaPerChannel: channelCalibrations is { } perChannel ? [.. perChannel.Select(static k => k.OneSubSigmaAdu)] : null,
-                    BackgroundPerChannel: channelCalibrations is { } perChannelBg ? [.. perChannelBg.Select(static k => k.BackgroundAdu)] : null);
+                    BackgroundPerChannel: channelCalibrations is { } perChannelBg ? [.. perChannelBg.Select(static k => k.BackgroundAdu)] : null,
+                    StretchWellCovered: options.StretchWellCovered ? true : null);
             }
             finally
             {

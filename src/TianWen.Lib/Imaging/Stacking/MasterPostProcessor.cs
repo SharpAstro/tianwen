@@ -625,8 +625,10 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             }
             // --split-plates keeps the stars / starless lineage so the SAME pass
             // feeds the per-plate TIFF export; otherwise discard intermediates.
+            // The stacker's own coverage plane, on the master's grid, for the denoise's bound (#2652).
             var request = new SharpenRequest(master.Master, program.ToSteps(),
-                KeepIntermediates: keepPlates ? SharpenIntermediates.StarsAndStarlessLineage : SharpenIntermediates.None);
+                KeepIntermediates: keepPlates ? SharpenIntermediates.StarsAndStarlessLineage : SharpenIntermediates.None,
+                Coverage: master.Coverage);
             var sharpenResult = await sharpenPipeline.ProcessAsync(request, enhanceOptions, enhanceProgress, ct);
             if (sharpenResult.Final is not { } enhancedMaster)
             {

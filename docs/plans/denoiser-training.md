@@ -3535,3 +3535,49 @@ Read by `e18a_read.py` (`C:\temp\e2\e18a-read.txt`), twelve fields, both conditi
 So the pedestal removes the runner's share of the top-of-stretch moves, lowers the bright levels' error left by up to
 0.01, and costs at most 0.004 of bright detail kept and 0.1 of star spend on the eval. Adoption is the owner's call; the
 default is unchanged.
+
+### The well-covered stretch: one option, in the contract (2026-12-07)
+
+The owner asked that models be fed only well-covered pixels, in training and at inference. **Built** as one option shared
+by the star remover and the denoiser, off by default and stated in the model contract (`ModelContract.StretchWellCovered`,
+checked both ways, absent in every shipped contract, so the shipped models keep their behaviour exactly):
+`WellCoveredStretch` measures the stretch's statistics (black point, median and, in training, the unit range's peak) over
+the well-covered area alone, the coverage plane's crop where the frame comes with one (`Image.CoverageCropRectangle`) and
+the autocrop estimate otherwise; `ChunkedNafnetRunner.InputStretchParameters(..., wellCovered, coverage)` is the one place
+it enters the stretch, and both runners take it from the contract (`N2nDenoiser`, `OnnxTianWenStarRemover.Open`, which
+also takes an override for measurement). In training, `tianwen dataset degrade --stretch-well-covered` (noise and blur
+modes) reads each master's unit range and statistics over its area and keeps only cells inside it, recorded per row
+(`StretchWellCovered`); `n2n_smoke.py --prepare` carries it to `meta.json` and `n2n_export.py` into the contract. Not yet:
+the stars mode's stretch, and the P0 bake (`DatasetTileExporter`), whose tiles already sit inside the all-frames
+rectangle but whose statistics read the whole frame. Pinned by `WellCoveredStretchTests` and `ModelContractTests`.
+
+**It composes with the sky-noise black point (#2309), and the scan says which removes what.** Over the 201 masters of
+`2026-10-12-full` with a coverage plane (`edge_rules.py`, 408 channels readable under both rules), the share by which the
+thin border moves (median - black point), from which each channel's balance is set:
+
+| black point | median | p90 | p99 | max | channels over 5 % |
+|---|---|---|---|---|---|
+| each channel's minimum (shipped) | 245 % | 567 % | 977 % | 1,877 % | 374 |
+| 40 sky sigma under the median | 0.4 % | 3.2 % | 17 % | 30 % | 21 |
+
+The sky-noise black point removes nearly all of it: what is left is the border's pull on the median (0.03 sky sigma
+median) and on the sky noise's 20 % quantile. Only the area removes the unit range's: the frame's peak lies in the border
+on 99 of 408 channels by more than 1 %, 6 by more than 2 times, up to 9.2 times. With both, the border has no part in the
+stretch. The comet frame's green cast (C/2025 R3) comes from a negative pixel in a saturated star's pit 656 px from the
+edge, inside the well-covered area, so the area alone leaves it and the sky-noise black point removes it (the clipped-core
+investigator's R/G 1.02 to 1.09).
+
+**What it does to the shipped models, forced on** (`WellCoveredStretchProbe`, no training; R9c on the master, the denoiser
+on its R9c starless plate, moves in each pixel's own noise):
+
+| master | outside the area | balances, off to on | R9c inside: mean / p99.9 | denoiser inside: mean / p99.9 | denoiser's bound held, off / on |
+|---|---|---|---|---|---|
+| eta Car 2026-02-20 (coverage plane) | 10 % | 2.5 to 3.7 times smaller | 0.11 / 1.3 | 0.32 / 2.3 | 99 / 153 |
+| V1045 Ori 2026-01-18 (coverage plane) | 29 % | 3.8 to 4.6 times smaller | 0.07 / 1.4 | 0.31 / 4.3 | 2,228 / 6,407 |
+| Tarantula 2026-10-17 (estimate) | 5 % | 2 to 3 % smaller | 0.01 / 0.15 | 0.00 / 0.00 | 145 / 145 |
+| L-Quad Lagoon 2026-07-06, autocropped (estimate) | 5 % | 1 to 4 % smaller | 0.02 / 0.15 | 0.00 / 0.00 | 141 / 141 |
+
+Where a thin border sets the black point (the two eval-bake masters), the option stretches the frame three to four times
+harder, which the shipped weights never saw: the denoiser moves the sky a third of a sigma and its bound holds 1.5 to 3
+times as many pixels. So the option is a training switch, as the contract makes it: forced on the shipped models it is
+another domain. An autocropped frame barely moves.

@@ -107,6 +107,8 @@ public sealed class N2nDenoiser(
     private readonly System.Threading.Lock _gate = new(); // serializes lazy InferenceSession creation and Dispose; session build is a one-time cold path, not a hot-path hand-off
     private InferenceSession? _session;
     private bool _disposed;
+    // Set with the session, under _gate, from the model's contract (ModelContract.StretchWellCovered).
+    private bool _wellCoveredStretch;
 
     /// <summary>The name carries the model's file: a retrain is a new file (its contract), so it is a new name, and a
     /// step's key, which holds what served it (<c>SharpenPipeline.DescribeRoles</c>), is then a new key. The views and the
@@ -153,6 +155,14 @@ public sealed class N2nDenoiser(
     public Task<Image> EnhanceAsync(Image input, DenoiseVariant variant, EnhanceOptions options, IProgress<float>? progress = null, CancellationToken cancellationToken = default)
         => variant is DenoiseVariant.Default
             ? EnhanceAsync(input, options.Tuning?.DenoiseStrength ?? defaultStrength, cancellationToken)
+            : throw RefuseVariant(variant);
+
+    /// <summary>The pipeline path with the master's coverage plane (#2652): the bound reads each pixel's noise from it
+    /// (<see cref="EnhanceAsync(Image, float, Image?, CancellationToken)"/>).</summary>
+    public Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+        IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        => variant is DenoiseVariant.Default
+            ? EnhanceAsync(input, options.Tuning?.DenoiseStrength ?? defaultStrength, coverage, cancellationToken)
             : throw RefuseVariant(variant);
 
     private static ArgumentOutOfRangeException RefuseVariant(DenoiseVariant variant) => new(
@@ -225,13 +235,13 @@ public sealed class N2nDenoiser(
         {
             var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
             result = N2nLinearRunner.Run(input, session, imageInput, null, planeInput, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, wellCoveredStretch: _wellCoveredStretch);
         }
         else
         {
             var (imageInput, strengthInput, output) = OnnxIoNames.ImagePlusScalar(session);
             result = N2nLinearRunner.Run(input, session, imageInput, strengthInput, null, output, blend: strength, overlap: overlap,
-                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage);
+                views: views, ct: ct, maxMoveInSigmas: maxMoveInSigmas, coverage: coverage, wellCoveredStretch: _wellCoveredStretch);
         }
 
         var megapixels = (channels * srcW * (double)srcH) / 1_000_000.0;
@@ -276,15 +286,21 @@ public sealed class N2nDenoiser(
             var contract = ModelContract.LoadBeside(modelPath);
             using var options = ExecutionProviderResolver.CreateSessionOptions(deviceId: 0, logger: logger);
             var session = new InferenceSession(modelPath, options);
-            var problems = contract.Check(modelPath, Feed(OnnxIoNames.IsImagePlusPlane(session)), ModelGraph.From(session));
+            // The stretch area is the model's own (its contract), as the star remover takes its black point: the runner can
+            // measure either way, and a model is fed the way it was trained.
+            var wellCovered = contract.StretchWellCovered == true;
+            var problems = contract.Check(modelPath, Feed(OnnxIoNames.IsImagePlusPlane(session)) with { StretchWellCovered = wellCovered },
+                ModelGraph.From(session));
             if (problems.Length > 0)
             {
                 session.Dispose();
                 throw ModelContractException.Refused(ModelFileName, ModelContract.PathBeside(modelPath), problems);
             }
             logger?.LogInformation(
-                "N2nDenoiser: {Model} matches its contract (v{Version}, domain {Domain}, weights {Sha})",
-                ModelFileName, contract.ContractVersion, contract.Domain, contract.OnnxSha256);
+                "N2nDenoiser: {Model} matches its contract (v{Version}, domain {Domain}, weights {Sha}, stretch measured {Area})",
+                ModelFileName, contract.ContractVersion, contract.Domain, contract.OnnxSha256,
+                wellCovered ? "over the well-covered area" : "over every covered pixel");
+            _wellCoveredStretch = wellCovered;
             return session;
         }
         catch (ModelContractException e)

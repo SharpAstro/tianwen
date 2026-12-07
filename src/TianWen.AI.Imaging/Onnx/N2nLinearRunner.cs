@@ -322,6 +322,9 @@ internal static class N2nLinearRunner
     /// (<see cref="MaxMoveInSigmas"/>) takes each pixel's noise as the frame's scaled by its coverage
     /// (<see cref="CoverageNoiseScales"/>, #2652). It changes nothing the net sees.</param>
     /// <param name="levelRestore">How each chunk's level is put back (<see cref="N2nLevelRestore"/>).</param>
+    /// <param name="wellCoveredStretch">The stretch's statistics from the well-covered area alone
+    /// (<see cref="WellCoveredStretch"/>), as a model whose contract says so was trained (<see cref="ModelContract.StretchWellCovered"/>);
+    /// the area is <paramref name="coverage"/>'s crop where it is given and the autocrop estimate otherwise.</param>
     public static N2nRunResult Run(
         Image input,
         InferenceSession session,
@@ -335,7 +338,8 @@ internal static class N2nLinearRunner
         CancellationToken ct = default,
         double maxMoveInSigmas = MaxMoveInSigmas,
         Image? coverage = null,
-        N2nLevelRestore levelRestore = N2nLevelRestore.Stretched)
+        N2nLevelRestore levelRestore = N2nLevelRestore.Stretched,
+        bool wellCoveredStretch = false)
     {
         if ((strengthInputName is null) == (planeInputName is null))
         {
@@ -389,7 +393,8 @@ internal static class N2nLinearRunner
         //    auto-detect says the frame is already there (see the class remarks). Both measure covered
         //    pixels only; the canvas ring is found once here and handed back untouched in step 5.
         var absent = input.AbsentPixels();
-        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent);
+        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent, blackPointSigma: null,
+            wellCoveredStretch, coverage);
         // The frame's own noise, once: a plane graph's whole-frame half of the conditioning (see the class remarks), and for
         // every graph what the output is held to (MaxMoveInSigmas). A scalar graph needs no plane, so a frame whose noise
         // cannot be estimated still runs there, unbounded, as it did before the bound.

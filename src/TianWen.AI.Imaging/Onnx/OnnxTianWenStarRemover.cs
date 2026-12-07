@@ -56,18 +56,25 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     private readonly int _views;
     private readonly bool _monoAsRgb;
     private readonly double? _blackPointSigma;
+    private readonly bool _wellCoveredStretch;
     private readonly ILogger? _logger;
 
     /// <summary>The depth every frame's black point is set by, in sky-noise sigma under each channel's median; null is
     /// each channel's minimum. It is the models' contracts' unless <see cref="Open"/> was given another.</summary>
     internal double? BlackPointSigma => _blackPointSigma;
 
-    private OnnxTianWenStarRemover(ImmutableArray<StarRemoverRunner.Model> models, int views, bool monoAsRgb, double? blackPointSigma, ILogger? logger)
+    /// <summary>Whether every frame's stretch statistics are read over its well-covered area alone
+    /// (<see cref="WellCoveredStretch"/>). The models' contracts' unless <see cref="Open"/> was given another.</summary>
+    internal bool WellCoveredStretch => _wellCoveredStretch;
+
+    private OnnxTianWenStarRemover(ImmutableArray<StarRemoverRunner.Model> models, int views, bool monoAsRgb, double? blackPointSigma,
+        bool wellCoveredStretch, ILogger? logger)
     {
         _models = models;
         _views = views;
         _monoAsRgb = monoAsRgb;
         _blackPointSigma = blackPointSigma;
+        _wellCoveredStretch = wellCoveredStretch;
         _logger = logger;
     }
 
@@ -101,9 +108,11 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// <para><paramref name="blackPointSigma"/> overrides that and runs the models OUTSIDE the domain their contracts
     /// state. It exists for measurement (a model trained from the minimum, read at a fixed depth: #2309's reads), is
     /// said in the log, and is no way to use a model.</para>
+    /// <para>The stretch area is the models' own the same way (<see cref="ModelContract.StretchWellCovered"/>), and
+    /// <paramref name="wellCoveredStretch"/> overrides it for the same purpose and with the same warning.</para>
     /// </remarks>
     public static OnnxTianWenStarRemover Open(IReadOnlyList<string> modelPaths, int views = DefaultViews, bool monoAsRgb = false, ILogger? logger = null,
-        double? blackPointSigma = null)
+        double? blackPointSigma = null, bool? wellCoveredStretch = null)
     {
         if (modelPaths.Count == 0)
         {
@@ -119,6 +128,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         }
         var models = ImmutableArray.CreateBuilder<StarRemoverRunner.Model>(modelPaths.Count);
         var trainedBlackPoints = new List<double?>(modelPaths.Count);
+        var trainedAreas = new List<bool>(modelPaths.Count);
         try
         {
             foreach (var path in modelPaths)
@@ -132,7 +142,8 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     session.Dispose();
                     throw new NotSupportedException($"{file}: a star remover here takes an image and its noise plane; this graph does not.");
                 }
-                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma), ModelGraph.From(session));
+                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma) with { StretchWellCovered = contract.StretchWellCovered == true },
+                    ModelGraph.From(session));
                 if (problems.Length > 0)
                 {
                     session.Dispose();
@@ -147,6 +158,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                 }
                 models.Add(new StarRemoverRunner.Model(file, session, imageInput, planeInput, output, tile));
                 trainedBlackPoints.Add(contract.StretchBlackPointSigma);
+                trainedAreas.Add(contract.StretchWellCovered == true);
                 logger?.LogInformation("OnnxTianWenStarRemover: {Model} matches its contract (weights {Sha}), tile {Tile}, black point {BlackPoint}",
                     file, contract.OnnxSha256, tile, StarRemoverRunner.DescribeBlackPoint(contract.StretchBlackPointSigma));
             }
@@ -157,6 +169,10 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
             if (trainedBlackPoints.Distinct().Count() != 1)
             {
                 throw new NotSupportedException("the models must share one black point: their windows are averaged in one stretched frame.");
+            }
+            if (trainedAreas.Distinct().Count() != 1)
+            {
+                throw new NotSupportedException("the models must share one stretch area: their windows are averaged in one stretched frame.");
             }
         }
         catch
@@ -173,7 +189,13 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
             logger?.LogWarning("OnnxTianWenStarRemover: the black point is set {Asked} where the models were trained with it {Trained}; this is a measurement outside their contract",
                 StarRemoverRunner.DescribeBlackPoint(asked), StarRemoverRunner.DescribeBlackPoint(trained));
         }
-        return new OnnxTianWenStarRemover(models.MoveToImmutable(), views, monoAsRgb, blackPointSigma ?? trained, logger);
+        var trainedArea = trainedAreas[0];
+        if (wellCoveredStretch is { } askedArea && askedArea != trainedArea)
+        {
+            logger?.LogWarning("OnnxTianWenStarRemover: the stretch is measured over {Asked} where the models were trained with it over {Trained}; this is a measurement outside their contract",
+                askedArea ? "the well-covered area" : "every covered pixel", trainedArea ? "the well-covered area" : "every covered pixel");
+        }
+        return new OnnxTianWenStarRemover(models.MoveToImmutable(), views, monoAsRgb, blackPointSigma ?? trained, wellCoveredStretch ?? trainedArea, logger);
     }
 
     /// <summary>
@@ -200,7 +222,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         switch (input.ChannelCount)
         {
             case 3:
-                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _logger, ct);
+                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _logger, ct);
             case 1 when _monoAsRgb:
                 _logger?.LogInformation("{Name}: a mono frame put in all three channels, the mean of the three taken back (R7 and R9c were trained so; the R2 line was not)", Name);
                 var (_, w, h) = input.Shape;
@@ -212,7 +234,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     grey.CopyTo(MemoryMarshal.CreateSpan(ref rgb[c][0, 0], w * h));
                 }
                 var colour = new Image(rgb, BitDepth.Float32, input.MaxValue, input.MinValue, input.Pedestal, input.ImageMeta);
-                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _logger, ct);
+                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _logger, ct);
                 var mean = new float[h, w];
                 var dst = MemoryMarshal.CreateSpan(ref mean[0, 0], w * h);
                 ReadOnlySpan<float> r = starless.GetChannelSpan(0), g = starless.GetChannelSpan(1), b = starless.GetChannelSpan(2);
@@ -369,8 +391,11 @@ internal static class StarRemoverRunner
 
     /// <summary>The whole frame through every model and view. <paramref name="blackPointSigma"/> is the depth the
     /// frame's stretch sets each channel's black point at, <see langword="null"/> for the channel's minimum
-    /// (<see cref="ChunkedNafnetRunner.InputStretchParameters(Image, BitMatrix?, double?)"/>).</summary>
-    public static Image Run(Image input, ImmutableArray<Model> models, int viewCount, double? blackPointSigma, ILogger? logger, CancellationToken ct)
+    /// (<see cref="ChunkedNafnetRunner.InputStretchParameters(Image, BitMatrix?, double?)"/>); with
+    /// <paramref name="wellCoveredStretch"/> the stretch's statistics are read over the frame's well-covered area alone
+    /// (<see cref="WellCoveredStretch"/>, from the autocrop estimate).</summary>
+    public static Image Run(Image input, ImmutableArray<Model> models, int viewCount, double? blackPointSigma, bool wellCoveredStretch,
+        ILogger? logger, CancellationToken ct)
     {
         var (channels, width, height) = input.Shape;
         var tile = models[0].Tile;
@@ -384,7 +409,7 @@ internal static class StarRemoverRunner
 
         // Into the training domain, and the frame's noise once (the denoiser runner's steps 0 and its plane half).
         var absent = input.AbsentPixels();
-        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent, blackPointSigma);
+        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent, blackPointSigma, wellCoveredStretch);
         if (origMin is not null && balances is not null)
         {
             // What the frame was stretched with, so a run's log can be read against the export's own line for the session.
