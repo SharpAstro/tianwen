@@ -1,8 +1,8 @@
 # E18 (docs/plans/denoiser-training.md, run log, "E18"; #2652 item 1): the runner's bound taught to the net. The shipped
 # weights (convmapb_s2, rebuilt from the ONNX by n2n_from_onnx.py) fine-tuned on E16b's arm cache with --top-hinge, the
 # squared excess of |output - truth| over 32 times each channel-pixel's own noise, against a control fine-tuned the same
-# way without it. The plan's entry is the record; this header is its copy. DRAFT: written 2026-12-07 by an investigator,
-# NOT launched; the controller sequences training (one trainer on the 1070 at a time).
+# way without it. The plan's entry is the record; this header is its copy. Written 2026-12-07 by an investigator, launched
+# the same day at the owner's word (#2673); the GPU is taken through C:/temp/e2/gpu-run.ps1, one trainer at a time.
 #
 # ---------------------------------------------------------------------------------------------------
 # ARMS. Both from convmapb_s2 (--init-from), E16b's line otherwise, with --lr 5e-5 --steps 20000 --max-decays 2

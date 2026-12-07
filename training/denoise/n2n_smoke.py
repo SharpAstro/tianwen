@@ -3129,23 +3129,26 @@ def train(args):
                 passed = structure_ok and np.isfinite(m["fwhm_ratio"]) and m["fwhm_ratio"] >= 1.0
                 # Closest to the truth width from ABOVE. Doing nothing scores the input's own
                 # ratio, which is the worst answer rather than a free pass.
-                score = m["fwhm_ratio"] if np.isfinite(m["fwhm_ratio"]) else float("inf")
+                gate_score = m["fwhm_ratio"] if np.isfinite(m["fwhm_ratio"]) else float("inf")
             else:
                 structure_ok = (m["spurious_over_floor"] <= args.gate_max_spurious
                                 and m["faint_amp"] >= args.gate_min_faint_amp)
                 passed = structure_ok and m["noise"] <= args.gate_max_noise
-                score = m["noise"]
+                gate_score = m["noise"]
+            # Not `score`: that is the held-out objective's function in this same scope, and a number under its name
+            # made the next held-out probe call a float (E18's first try died at step 1000;
+            # test_n2n_gate_and_plateau).
             mark = "pass" if passed else "FAIL"
-            if passed and (best[3] is None or score < best[0]):
-                best = (score, step, m,
+            if passed and (best[3] is None or gate_score < best[0]):
+                best = (gate_score, step, m,
                         {k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
                 mark = "pass *"
-            if structure_ok and (best_struct[3] is None or score < best_struct[0]):
-                best_struct = (score, step, m,
+            if structure_ok and (best_struct[3] is None or gate_score < best_struct[0]):
+                best_struct = (gate_score, step, m,
                                {k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
             fmt = (n2n_deconv_gate.DeconvGate.format if psf01_labels is not None
                    else n2n_gate.Gate.format)
-            print(f"  gate {step:6d}   {fmt(m)}   {score:6.3f}  {mark}",
+            print(f"  gate {step:6d}   {fmt(m)}   {gate_score:6.3f}  {mark}",
                   flush=True)
             # The observed sessions print on the SAME schedule with an "obs" tag and no verdict
             # column, so the two trajectories are aligned step-for-step in one log and neither can
