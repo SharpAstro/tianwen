@@ -14636,7 +14636,8 @@ entry). (4) The truth holds the cores: the synthetic truth holds 16 tops of its 
 
 **The option** (`dataset degrade --giant-stars share[,minTop,maxTop]`, `GiantStarDraw`, off by default): that share of the
 draws gains one giant saturated star, its linear flat top 6 to 24 px in radius (log-uniform), drawn as a steep Moffat
-shoulder and a shallow Moffat aureole to the render's 128 px, in the colour of one of the master's saturated stars and
+shoulder and a shallow Moffat aureole, rolled off from 96 to 127 px (inside the render's 128; cut there, a bright aureole
+stood as a hard-edged disc in the first proof export), in the colour of one of the master's saturated stars and
 clipped at the highest of their clip levels in every channel (the sensor's level; a measured star's own level is its
 brightest pixel, which the stack leaves far under it for most: medians 0.03 to 0.30 of the unit scale on two training
 sessions, the highest 0.89 to 1.0, and a first proof export at the median drew grey tops); its centre at least 16 px inside the tile; on the cell's
@@ -14644,8 +14645,15 @@ background, so the clean tile is that background whole. It draws from a stream o
 star, so a draw's other stars, background and noise are the ones without it (`GiantStarsLeaveTheTruthAndTheOtherStarsAsTheyWereAndAddOneGiantADraw`).
 The shape's ranges bracket the ring profiles of the 22 listed stars from 22 to 170 px (each star's percentile 14 to 92 in
 the drawn spread at its own top; `bracket.py`), the two that train among them; set by looking at those stars, so a
-shape range, not their pixels. No spikes are drawn. A proof export (two training sessions, the branch's binary) is in the
-scratch notes below.
+shape range, not their pixels. No spikes are drawn. **The proof export** (synth32's line on two training sessions, 40 cells x
+4 draws, the branch's binary): without the option it is synth32 byte for byte (800 of 800 tiles and planes, 320 of 320
+injection rows); with `--giant-stars 1` the 320 giants' stretched tops run from 6.9 to 37.6 px (median 15.6), and inside
+them the truth holds a median of -0.02 % of the input's light over the tile's median: the background, the giant gone.
+
+**What a user sees.** The product's chain (R9c's seed 0, two views, core protection, dig fill) on the Pleiades of
+2022-01-05 leaves the same as the raw plate: Maia 17,304 sigma inside 8 px (raw 17,507), Alcyone 19,397 (19,980),
+Electra 17,325, Merope 14,758; its log protects no core, so #2308 does not arise with R9c, and no step after the model
+changes these stars.
 
 **A draft arm, R9g, not registered** (the controller's to register and sequence): R9c's fine-tune from R9c's seed 0, on R8's
 cache rebuilt with `--giant-stars 0.1`, beside a control fine-tuned the same on R8's cache. Its predictions, guards and
