@@ -103,8 +103,13 @@ public static partial class DatasetDegradationExporter
                 logger?.LogWarning("[galaxy-nuclei] {Session}: no retained master, skipped", sessionId);
                 continue;
             }
-            var field = await StarlessFieldProfile.ReadAsync(StarlessFieldProfile.PathFor(platesDir, DatasetTileExporter.Sanitize(sessionId)), cancellationToken)
-                ?? throw new InvalidOperationException($"{sessionId}: the plates store has no field profile; give it one with tianwen dataset starless-plates --profiles-only");
+            // A session with no plate (a meridian flip's half, left out of a store) is one no Stars export takes either.
+            if (await StarlessFieldProfile.ReadAsync(StarlessFieldProfile.PathFor(platesDir, DatasetTileExporter.Sanitize(sessionId)), cancellationToken) is not { } field)
+            {
+                logger?.LogWarning("[galaxy-nuclei] {Session}: the plates store has no field profile, skipped", sessionId);
+                say?.Invoke($"[galaxy-nuclei] no field profile in the plates store, not read: {sessionId}");
+                continue;
+            }
             if (!Image.TryReadFitsFile(masterPath, out var master, out var wcs))
             {
                 throw new IOException($"retained master for {sessionId} could not be read");
