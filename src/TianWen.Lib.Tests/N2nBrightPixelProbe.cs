@@ -20,12 +20,20 @@ namespace TianWen.Lib.Tests;
 /// the stretched domain the net works in, the net's raw output there (one tile centred on the pixel), and what the
 /// inverse stretch makes of it. Beside that it measures how far the denoiser moves every pixel in units of that pixel's own
 /// noise (the runner's own calibration, <see cref="N2nLinearRunner.FrameNoise"/>), which is what a guard would bound.
-/// Opt-in: <c>TIANWEN_N2N_BRIGHT_FITS</c> names the plate.
+/// Opt-in: <c>TIANWEN_N2N_BRIGHT_FITS</c> names the plate. <c>TIANWEN_N2N_BRIGHT_BOUND=off</c> runs the net without
+/// <see cref="N2nLinearRunner.MaxMoveInSigmas"/>, so the moves over 32 times a pixel's noise are the ones the bound would
+/// hold (#2652: what a model trained to make no such move would have to learn); unset, the shipped bound is in force.
+/// <c>TIANWEN_N2N_BRIGHT_MAP=&lt;stem&gt;</c> also writes every channel-pixel's signed move in its own noise
+/// (<c>&lt;stem&gt;_moves.fits</c>) and the noise it was measured in (<c>_sigma.fits</c>), both NaN where nothing was
+/// counted, and every pixel's stretched input (<c>_stretched.fits</c>), so where the large moves sit can be read beyond the
+/// listed few.
 /// </summary>
 [Collection("Imaging")]
 public class N2nBrightPixelProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_N2N_BRIGHT_FITS";
+    private const string BoundVar = "TIANWEN_N2N_BRIGHT_BOUND";
+    private const string MapVar = "TIANWEN_N2N_BRIGHT_MAP";
     private const float RaisedBy = 0.1f;
     private const int Listed = 12;
     /// <summary>A pixel raised by more than this many times its own noise is listed too, so the mechanism can be read on a
@@ -48,7 +56,9 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
         var (channels, width, height) = input.Shape;
         var inv = CultureInfo.InvariantCulture;
 
-        using var denoiser = new N2nDenoiser(resolver);
+        var unbounded = string.Equals(Environment.GetEnvironmentVariable(BoundVar), "off", StringComparison.OrdinalIgnoreCase);
+        using var denoiser = new N2nDenoiser(resolver, maxMoveInSigmas: unbounded ? double.PositiveInfinity : N2nLinearRunner.MaxMoveInSigmas);
+        output.WriteLine(denoiser.Name);
         var denoised = await denoiser.EnhanceAsync(input, 1.0f, ct);
 
         var absent = input.AbsentPixels();
@@ -71,19 +81,42 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
         long counted = 0;
         var raised = new List<(int C, int X, int Y, float In, float Out, double Sigmas)>();
         var outPeak = 0f;
+        // The three maps, only when asked for: on V1045 Ori they are about 380 MB together.
+        var mapStem = Environment.GetEnvironmentVariable(MapVar);
+        var mapped = !string.IsNullOrWhiteSpace(mapStem);
+        var moveMap = new float[channels][,];
+        var levelMap = new float[channels][,];
+        var sigmaMap = new float[channels][,];
         for (var c = 0; c < channels; c++)
         {
             var src = input.GetChannelSpan(c);
             var dst = denoised.GetChannelSpan(c);
             var str = stretched.GetChannelSpan(c);
+            if (mapped)
+            {
+                moveMap[c] = new float[height, width];
+                levelMap[c] = new float[height, width];
+                sigmaMap[c] = new float[height, width];
+            }
             for (var i = 0; i < src.Length; i++)
             {
                 var a = src[i];
                 var b = dst[i];
+                if (mapped)
+                {
+                    moveMap[c][i / width, i % width] = float.NaN;
+                    levelMap[c][i / width, i % width] = str[i];
+                    sigmaMap[c][i / width, i % width] = float.NaN;
+                }
                 if (!float.IsFinite(a) || !float.IsFinite(b) || (absent is { } ring && ring[i / width, i % width])) continue;
                 outPeak = MathF.Max(outPeak, b);
                 var sigma = calibrations[c].SigmaAt(a, N2nLinearRunner.MasterPlaneDepth);
                 var moved = Math.Abs(b - a) / sigma;
+                if (mapped)
+                {
+                    moveMap[c][i / width, i % width] = (float)((b - a) / sigma);
+                    sigmaMap[c][i / width, i % width] = (float)sigma;
+                }
                 counted++;
                 for (var k = 0; k < Multiples.Length; k++)
                 {
@@ -101,6 +134,14 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
                     raised.Add((c, i % width, i / width, a, b, (b - a) / sigma));
                 }
             }
+        }
+        if (mapped)
+        {
+            foreach (var (suffix, planes) in new[] { ("moves", moveMap), ("stretched", levelMap), ("sigma", sigmaMap) })
+            {
+                new Image(planes, BitDepth.Float32, 1.0f, 0f, 0f, input.ImageMeta).WriteToFitsFile($"{mapStem}_{suffix}.fits");
+            }
+            output.WriteLine($"  maps written: {mapStem}_moves.fits, _stretched.fits, _sigma.fits");
         }
         output.WriteLine($"  output peak {outPeak.ToString("G4", inv)}; {raised.Count(r => r.Out - r.In > RaisedBy)} channel-pixels raised by more than {RaisedBy}, " +
             $"{raised.Count} by that or more than {ListedFromSigmas} times their own noise");

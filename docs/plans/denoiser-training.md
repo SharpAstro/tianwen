@@ -767,18 +767,85 @@ noise (the runner's calibration at the pixel's input level). On four starless pl
 - **The held-out eta Car master of 2026-02-20 reproduces it:** 13 channel-pixels raised by more than 0.1 and the output
   peaking at 1.0 on a plate whose peak is 0.347. The worst went from 0.132 to 1.0, 9,812 times its own noise: it sat at
   0.998 stretched, the net answered 0.9998 to 1.0017, and the inverse stretch, steep there (slope 57 to 162), sends
-  anything at 1 to the ceiling. V1045 Ori raised 96 by more than 0.1; the Tarantula's plate rebuilt the same way (no
-  SPCC, peak 0.41) none by 0.1, but its furthest moves are the issue's pixels, (1460, 1504) and the green group near
+  anything at 1 to the ceiling. V1045 Ori raised 96 by more than 0.1; the Tarantula's plate rebuilt the same way (SPCC
+  white balance 0.411 / 1.000 / 1.476 applied, peak 0.41) none by 0.1, but its furthest moves are the issue's pixels, (1460, 1504) and the green group near
   (1575, 820), at 0.975 to 0.995 stretched, 145 to 544 times their noise.
 - **Where large moves sit:** 99.9 percent of moves are under 6 times a pixel's noise. Above 32 times, no pixel under 0.5
   stretched moved on eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range,
-  plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000.
+  plus 80 pixels in one frame corner of the Horsehead. Above 32 they number 1 to 5 in 100,000. (Read at one view on
+  StarXTerminator's plates. At four views, 2026-12-07, its plates hold a few outside the top tenth too: on the Lagoon the
+  one under 0.5 is a pixel on the image's left edge, (0, 234) at stretched 0.000, raised 47 sigma, whose coverage the
+  autocropped master does not record, and 4 at 0.87 to 0.90 are lowered 48 to 64 sigma; on V1045 Ori 1 at 0.65 is
+  lowered 34. The thin-covered border of eta Car's TianWen plates breaks it too, below.)
 
 **The fix, `N2nLinearRunner.MaxMoveInSigmas`:** the output is held within 32 times each pixel's own noise, either way, in
 linear units, before the blend. A denoiser that removes noise moves a pixel by about that noise, so the bound leaves the
 sky alone and catches only the steep top of the stretch (and the corner). With it the eta Car plate's output peaks at
 0.345 and V1045 Ori's at 1.392 against its input's 1.429, none raised by 0.1; the runner logs how many pixels it held.
 Training the overshoot out stays open as #2652, since the bound treats the symptom at the one place it can do harm.
+
+**Which remover's plate: mostly none of them is the cause (2026-12-07).** #2652 named "the star remover's leftovers on
+real starless plates" as candidate training cells. To test it, the shipped denoiser (four views since E17) was run on
+each remover's plate of four masters with the bound off (`TIANWEN_N2N_BRIGHT_BOUND=off`, added to the probe for this):
+R9c's and R7's plates (`image sharpen --no-recombine --no-denoise --ai-backend tianwen`, one build each, the same
+steps), and StarXTerminator's (the plates above, and the L-Quad Lagoon's made the same way). eta Car 2026-02-20 and
+V1045 Ori 2026-01-18 are in both TianWen removers' training lists; the Tarantula of 2026-10-17 and the L-Quad Lagoon of
+2026-07-06 are in neither. The two lines apply the same SPCC white balance where they apply one (the Tarantula and the
+Lagoon); SCNR acts on the star layer only; what differs on the starless plate besides the remover is
+BlurXTerminator's deblur, which runs before StarXTerminator and not on the TianWen line. Every count is of
+channel-pixels.
+
+| plate | raised by more than 0.1 | moves over 32 sigma, per 100,000 | of them at stretched input 0.97 or above |
+|---|---|---|---|
+| eta Car: StarXTerminator / R7 / R9c | 15 / 14 / 14 | 0.40 / 0.52 / 0.54 | 102 of 113 / 97 of 147 / 95 of 153 |
+| V1045 Ori | 79 / 139 / 138 | 4.83 / 7.24 / 7.07 | 1,521 of 1,522 / all 2,282 / all 2,228 |
+| Tarantula | 0 / 0 / 0 | 0.40 / 0.69 / 0.54 | 75 of 107 / 183 of 186 / 143 of 145 |
+| L-Quad Lagoon | 8 / 0 / 0 | 0.51 / 0.57 / 0.53 | 80 of 135 / 149 of 150 / 141 of 141 |
+
+The 15 and 79 raised by more than 0.1 on StarXTerminator's eta Car and V1045 Ori plates are the 13 and 96 above on the
+same plates: the 2026-12-05 probe ran the net at one view, before E17's four views were adopted.
+
+Where every over-32 move sits: the probe wrote each plate's moves as a map (`TIANWEN_N2N_BRIGHT_MAP`), and the moves
+were grouped into objects (8-connected after growing each by 2 px) and matched across the three removers' plates of a
+master (`maps_read.py`).
+
+- **V1045 Ori: one core.** Every move on R7's and R9c's plates, and 1,508 of StarXTerminator's 1,522, sit in one
+  object, the clipped core at about (1774, 2313), 47 by 50 px, stretched input 0.99.
+- **eta Car: eta Carinae and the Keyhole's knots.** StarXTerminator's 110 of 113 sit in objects all three plates
+  share: eta Carinae itself (about (1461, 1412); on R7's and R9c's plates the very same values, 0.09 to 0.12 thrown to
+  1.0, because core protection puts the input back; 60 channel-pixels) and seven smaller groups round it at 0.97 to
+  0.99 (14, 9, 8, 8, 7, 3 and 1). R7's other 46 and R9c's
+  other 54 are the moves under 0.5 stretched (below).
+- **The Tarantula: its core,** round (1461, 1510): all 186 of R7's, 141 of R9c's 145 (the other 4 on R7's plate too)
+  and 73 of StarXTerminator's 107. StarXTerminator's plate adds objects of its own, 22 channel-pixels at (1575, 821),
+  the green group the 2026-12-05 probe listed.
+- **The L-Quad Lagoon: its core, and one spot on StarXTerminator's plate.** All of R7's 150 and R9c's 141 sit in
+  objects all three plates share, round (1477, 1505) and (1485, 1534). StarXTerminator's plate holds 60 of its 135 in
+  objects of its own, 32 at (1220, 2289), 0.41 thrown to 1.008 (5,260 sigma), the source of its 8 raised by more than
+  0.1; no TianWen plate has it.
+
+So on R7's and R9c's plates every over-32 move above 0.5 stretched sits on a bright clipped core that the other
+removers' plates hold too, and R9c's counts are R7's within 6 % on three masters (eta Car +4 %, V1045 Ori -2 %, the
+Lagoon -6 %) and 22 % under on the Tarantula (145 against 186). On StarXTerminator's plates the remover does add to
+it, where it (after BlurXTerminator's deblur) leaves a bright compact spot: on the Lagoon and the Tarantula here. The
+training cells #2652 needs are cores at the top of the range first, a compact bright spot second, a faint leftover not
+at all.
+
+- **The moves under 0.5 stretched, eta Car's R7 and R9c plates: the stack's thin border.** All 46 and 54 are raised,
+  in green, at 0.1 to 0.4 of the plate's sky, 1 to 4 px from the canvas ring (3 to 7 px from the image's border), where
+  the master's coverage plane reads 1 or 3 of its 54 frames: 1 for 21 channel-pixels on each plate, 3 for the other 25
+  (R7) and 33 (R9c). The frame noise the bound uses under-reads the local noise there by sqrt(54 / coverage), 7.3 at 1
+  and 4.2 at 3, so these lifts toward the sky of 32 to 53 frame sigma are about 4 to 13 local sigma (4.4 to 5.9 at
+  coverage 1, 7.6 to 12.6 at coverage 3; `border_check.py`), which the bound now holds back. That breaks the premise above ("above 32 times, no pixel under 0.5 stretched moved"), which was read on
+  StarXTerminator's plates only, at the thin-covered border of the plates the TianWen line hands the denoiser (what a
+  host without RC-Astro gets); away from the border it holds on these plates too. It is the Horsehead corner's case and
+  #2652's second item, the bound's noise from coverage, which the investigator below takes on.
+- The plates, the probe's output, the maps and their readings (`probe_read.py`, `maps_read.py`, `border_check.py`) are
+  scratch, `C:/temp/e2/n2n-r9c/`.
+- **What follows.** The owner, the same day, asked for the known faults to be taught out rather than checked after: an
+  investigator worked on #2652's training change (what the training tiles show of the top of the range, a loss in linear
+  units there, headroom in the stretch) and on its second item, the bound's noise from coverage. The training arm, E18,
+  was registered and launched the same day as #2673.
 
 ## 9. Run log
 
