@@ -70,17 +70,23 @@ public class GiantStarTests
             shape.AureoleAt3Top.ShouldBeInRange(GiantStarDraw.MinAureoleAt3Top, GiantStarDraw.MaxAureoleAt3Top);
             shape.AureoleFraction.ShouldBeGreaterThan(0.0);
 
-            // The profile the injector draws is the shape's light, the shoulder as the profile and the aureole as its halo.
+            // The profile the injector draws (the shoulder's Moffat and the table under it) is the shape's light, at every
+            // whole radius the table holds, to its float precision.
             var profile = shape.Profile;
-            foreach (var r in new[] { 0.0, 0.5 * shape.TopPx, shape.TopPx, 2.0 * shape.TopPx, 100.0 })
+            var atTop = shape.LightAt(shape.TopPx);
+            foreach (var r in new[] { 0, 1, 3, 10, 30, 60, 95, 100, 110, 120 })
             {
-                (profile.At(r, 0.0) + profile.Outer.AtRadius(r)).ShouldBe(shape.LightAt(r), 1e-12 * shape.LightAt(0.0));
+                (profile.At(r, 0.0) + profile.Outer.AtRadius(r)).ShouldBe(shape.LightAt(r), (1e-6 * shape.LightAt(r)) + (1e-7 * atTop), $"r {r}");
+            }
+            // Rolled off: nothing from the reach on, out past the farthest pixel a render reaches.
+            for (var r = (double)GiantShape.ReachPx; r <= StarInjection.MaxRadiusPx + 1; r += 0.5)
+            {
+                Math.Abs(profile.At(r, 0.0) + profile.Outer.AtRadius(r)).ShouldBeLessThan(1e-5 * atTop, $"r {r}");
             }
             // The aureole's own light at three top radii is the drawn share of the light at the top.
-            var aureoleAt3 = profile.Outer.AtRadius(3.0 * shape.TopPx);
-            (aureoleAt3 / shape.LightAt(shape.TopPx)).ShouldBe(shape.AureoleAt3Top, 1e-9);
+            (shape.AureoleAt(3.0 * shape.TopPx) / atTop).ShouldBe(shape.AureoleAt3Top, 1e-9);
             // It falls: past the top every ring is dimmer than the one inside it.
-            shape.LightAt(1.5 * shape.TopPx).ShouldBeLessThan(shape.LightAt(shape.TopPx));
+            shape.LightAt(1.5 * shape.TopPx).ShouldBeLessThan(atTop);
             shape.LightAt(4.0 * shape.TopPx).ShouldBeLessThan(shape.LightAt(2.0 * shape.TopPx));
         }
     }
@@ -118,6 +124,27 @@ public class GiantStarTests
         var far = render.Planes[1][((int)Math.Round(star.Y) * Size) + farX] - Sky;
         far.ShouldBeGreaterThan(1e-5f * (float)(clips[1] - Sky));
         far.ShouldBeLessThan(0.25f * (float)(clips[1] - Sky), "and it has fallen far under the clip");
+        // No rim: along the row, on the side the tile holds most of, the light only falls from 90 px out, and from the
+        // reach on nothing is drawn (a first version cut a bright aureole at the render's 128 px as a hard-edged disc).
+        var row = (int)Math.Round(star.Y) * Size;
+        var step = star.X < Size / 2 ? 1 : -1;
+        var previous = float.PositiveInfinity;
+        for (var d = 90; d < Size; d++)
+        {
+            var x = (int)Math.Round(star.X) + (step * d);
+            if (x < 0 || x >= Size)
+            {
+                break;
+            }
+            var v = render.Planes[1][row + x];
+            v.ShouldBeLessThanOrEqualTo(previous + 1e-7f, $"{d} px out");
+            // Two pixels past the reach, so no virtual sub's offset centre (a quarter pixel's scatter) still reaches it.
+            if (Math.Abs(x - star.X) >= GiantShape.ReachPx + 2)
+            {
+                v.ShouldBe(Sky, 1e-6f * (float)(clips[1] - Sky), $"{d} px out, past the reach");
+            }
+            previous = v;
+        }
     }
 
     [Fact]

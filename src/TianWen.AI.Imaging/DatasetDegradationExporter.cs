@@ -560,7 +560,7 @@ namespace TianWen.AI.Imaging
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
         /// <param name="GiantStars">Stars mode (#2292): a share of the draws gains one giant saturated star, its flat top 6 to 24 px
-        /// in radius by default, with a shoulder and a far wing to the render's reach, in the colour of one of the master's
+        /// in radius by default, with a shoulder and a far wing rolled off inside the render's reach, in the colour of one of the master's
         /// saturated stars and clipped at the master's own saturation (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw"/>):
         /// no training cache held a star as large as the Pleiads the remover leaves whole. Drawn on the cell's background, so
         /// the clean tile is that background whole; from a stream of its own, so every other star, the background and the noise

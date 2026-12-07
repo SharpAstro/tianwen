@@ -2054,7 +2054,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var giantStarsOpt = new Option<string?>("--giant-stars")
         {
             Description = "--mode stars (#2292): share[,minTop,maxTop]: that share of the draws, in (0, 1], gains one giant saturated star, its " +
-                          "flat top minTop to maxTop px in radius (default 6 to 24, log-uniform) with a shoulder and a far wing to 128 px, " +
+                          "flat top minTop to maxTop px in radius (default 6 to 24, log-uniform) with a shoulder and a far wing rolled off from 96 to 127 px, " +
                           "in the colour of one of the master's saturated stars and clipped at the master's own saturation in every " +
                           "channel; its centre at least 16 px inside the tile. Drawn on the cell's background, so the clean tile is that " +
                           "background whole; from a stream of its own, so the draw's other stars, background and noise are what they are " +

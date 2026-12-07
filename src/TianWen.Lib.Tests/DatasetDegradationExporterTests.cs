@@ -2271,7 +2271,7 @@ namespace TianWen.Lib.Tests
                 var giant = giants[0];
                 giant.Saturated.ShouldBeTrue();
                 giant.ClipLevel.ShouldNotBeNull().ShouldAllBe(static v => double.IsFinite(v) && v > 0);
-                giant.OuterHalo.ShouldNotBeNull().ShouldAllBe(static h => h.Rig == GiantStarDraw.Source && h.Fraction > 0 && h.Beta > 0);
+                giant.OuterHalo.ShouldNotBeNull().ShouldAllBe(static h => h.Rig == GiantStarDraw.Source);
 
                 // Read the giant's flat top back off the draw tile: the pixels of the brightest channel at its top, in a
                 // window round its centre.
