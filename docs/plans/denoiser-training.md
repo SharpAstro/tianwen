@@ -902,7 +902,7 @@ at all.
 - **What follows.** The owner, the same day, asked for the known faults to be taught out rather than checked after: an
   investigator worked on #2652's training change (what the training tiles show of the top of the range, a loss in linear
   units there, headroom in the stretch) and on its second item, the bound's noise from coverage. The training arm, E18,
-  was registered and launched the same day as #2673.
+  was registered and launched the same day as #2673, and read that evening: killed ("E18's result" below).
 
 ## 9. Run log
 
@@ -3559,6 +3559,46 @@ them, so an arm with both is the two switches set together, and its control is t
 `TIANWEN_N2N_BRIGHT_FITS=<plate>` through the GPU lock, `N2nBrightPixelProbe.CompareTheLevelRestoresAtTheTop`, read by the
 "None" rows (`C:/temp/e2/fix-denoise-top/restore_read.py`). The eval: `run-e17.ps1 -Tag e18 -Models ...` (four views),
 `n2n_starsplit.py` underneath, on E17's rebuilt caches.
+
+#### E18's result (2026-12-07): KILLED by prediction 1's line
+
+Read by `training/denoise/e18_probe_read.py` (the plates' "None" rows at k 32, as `restore_read.py` reads them) and
+`e18_eval_read.py` (the eval, as `e17_read.py` reads E17), the arm and the control each the mean of its two seeds. All
+four runs stopped at step 8,500 of 20,000 on the plateau schedule (`--max-decays 2`; the held-out objective's best at
+step 2,500 in each) and their final weights were scored, as registered. The eval's shipped rows reproduce E17's
+`convmapb_s2_v4` rows to the printed digit (350 numbers per condition).
+
+| the net's own moves over 32 own sigma on the twelve plates, restore None | shipped | control s0 / s1 | arm s0 / s1 |
+|---|---|---|---|
+| at 0.97 stretched and up | 1,392 | 2,983 / 2,690 | 3,718 / 972 |
+| under 0.97 | 173 | 240 / 215 | 135 / 152 |
+| of the first row, on V1045's three plates | 644 | 2,174 / 1,840 | 3,114 / 400 |
+
+- **Prediction 1 misses and the kill fires.** The arm keeps 82.7 percent of the control's moves at the top (2,345 against
+  2,837); at most 10 percent was predicted and the kill is above 50. The seeds split: seed 0 has 125 percent of its
+  control's, seed 1 36 percent.
+- **Prediction 2 holds**: under 0.97 the arm has 143.5 against the control's 227.5 (250 allowed).
+- **Prediction 3 misses on one line, under its kill.** Error left rises over the control's by up to 0.043 (orc) and 0.044
+  (est), at 0.60 and up in the 0-1 px band (0.877 against 0.834 under orc); 0.02 was predicted and the kill is 0.05.
+  Detail kept 1-2 px at the two bright levels holds (0.991 and 1.001 under orc), the stars' spend at 10 percent removed
+  moves -0.13 (orc) and -0.10 (est), R +0.15 and +0.18.
+
+**Outside the registration, for the record** (none changes the verdict):
+- **Fine-tuning alone doubled the moves at the top.** The control was expected near the baseline and has 2,837 against the
+  shipped weights' 1,392; 2,007 of them are on V1045's plates (644 shipped). E16b's line from the shipped weights moves
+  the net at a core by itself.
+- **The seeds differ by more than the arm moves.** V1045's plates read 3,114 and 400 for the arm's two seeds. Without them
+  the arm has 588 against the control's 830 (71 percent); that cut was chosen after seeing the table, so it is a pointer,
+  not a test.
+- **What the term did on its own cells is not separated from fine-tuning.** In the arm's logs the hinge (the log's `top`, before
+  the weight) falls from 1.4e-10 and 1.7e-10 at step 200 to 4.1e-12 and 5.7e-12 at step 8,500, and the share of channel-pixels over the
+  bound from 4.8e-5 to 1.9e-5, both seeds alike. The control's log prints neither, so how much of that fall is the
+  hinge's and how much is fine-tuning's cannot be read.
+
+**What follows.** Nothing ships from E18: the runner's bound (`MaxMoveInSigmas`) stays the guard on the net's moves at the
+top, and the pedestal restore (E18a) stays adopted. `--top-hinge` stays in the trainer, off by default, its parity check
+standing. Whether training cells with plate-like cores (a clipped core with no star field around it) would teach the move
+away is the registration's "what it cannot settle"; nothing is registered for it.
 
 ### E18a: is the pedestal restore safe to adopt? Pre-registered 2026-12-07, before any score
 
