@@ -20,12 +20,15 @@ namespace TianWen.Lib.Tests;
 /// the stretched domain the net works in, the net's raw output there (one tile centred on the pixel), and what the
 /// inverse stretch makes of it. Beside that it measures how far the denoiser moves every pixel in units of that pixel's own
 /// noise (the runner's own calibration, <see cref="N2nLinearRunner.FrameNoise"/>), which is what a guard would bound.
-/// Opt-in: <c>TIANWEN_N2N_BRIGHT_FITS</c> names the plate.
+/// Opt-in: <c>TIANWEN_N2N_BRIGHT_FITS</c> names the plate. <c>TIANWEN_N2N_BRIGHT_BOUND=off</c> runs the net without
+/// <see cref="N2nLinearRunner.MaxMoveInSigmas"/>, so the moves over 32 times a pixel's noise are the ones the bound would
+/// hold (#2652: what a model trained to make no such move would have to learn); unset, the shipped bound is in force.
 /// </summary>
 [Collection("Imaging")]
 public class N2nBrightPixelProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_N2N_BRIGHT_FITS";
+    private const string BoundVar = "TIANWEN_N2N_BRIGHT_BOUND";
     private const float RaisedBy = 0.1f;
     private const int Listed = 12;
     /// <summary>A pixel raised by more than this many times its own noise is listed too, so the mechanism can be read on a
@@ -48,7 +51,9 @@ public class N2nBrightPixelProbe(ITestOutputHelper output)
         var (channels, width, height) = input.Shape;
         var inv = CultureInfo.InvariantCulture;
 
-        using var denoiser = new N2nDenoiser(resolver);
+        var unbounded = string.Equals(Environment.GetEnvironmentVariable(BoundVar), "off", StringComparison.OrdinalIgnoreCase);
+        using var denoiser = new N2nDenoiser(resolver, maxMoveInSigmas: unbounded ? double.PositiveInfinity : N2nLinearRunner.MaxMoveInSigmas);
+        output.WriteLine(denoiser.Name);
         var denoised = await denoiser.EnhanceAsync(input, 1.0f, ct);
 
         var absent = input.AbsentPixels();
