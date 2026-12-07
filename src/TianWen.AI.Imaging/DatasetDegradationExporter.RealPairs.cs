@@ -135,6 +135,7 @@ public static partial class DatasetDegradationExporter
         HashSet<(int X, int Y)>? extraCells,
         string outTileManifest,
         string outDegManifest,
+        ImmutableArray<GalaxyNuclei.Nucleus> keptNuclei,
         ILogger? logger,
         CancellationToken cancellationToken)
     {
@@ -145,6 +146,7 @@ public static partial class DatasetDegradationExporter
         }
         Image? plate = null;
         Image? unitPlate = null;
+        Image? keptPlate = null;
         Image? unitMaster = null;
         Image? plateStretched = null;
         Image? masterStretched = null;
@@ -188,7 +190,29 @@ public static partial class DatasetDegradationExporter
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma);
-            plateStretched = unitPlate.MtfStretchWith(origMin, balances);
+            // #1658: a listed galaxy nucleus, the light this plate took there against the master, put back into the truth, and its
+            // disc counted in the loss mask, since the plate is a truth there now. The stretch above is the plate's as it came.
+            var nucleusProfiles = NucleusProfiles(sessionId, keptNuclei, master, divisor, unitPlate, truthPlanes: null, logger);
+            if (!nucleusProfiles.IsDefaultOrEmpty)
+            {
+                keptPlate = GalaxyNuclei.WithNucleiPutBack(unitPlate, nucleusProfiles);
+                foreach (var profile in nucleusProfiles)
+                {
+                    var r = profile.RadiusPx;
+                    for (var y = Math.Max(0, profile.Y - r); y <= Math.Min(master.Height - 1, profile.Y + r); y++)
+                    {
+                        for (var x = Math.Max(0, profile.X - r); x <= Math.Min(master.Width - 1, profile.X + r); x++)
+                        {
+                            if (((x - profile.X) * (x - profile.X)) + ((y - profile.Y) * (y - profile.Y)) < r * r)
+                            {
+                                counted[y, x] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            var truthPlate = keptPlate ?? unitPlate;
+            plateStretched = truthPlate.MtfStretchWith(origMin, balances);
             masterStretched = unitMaster.MtfStretchWith(origMin, balances);
 
             var tileRows = ImmutableArray.CreateBuilder<DatasetTileExporter.TileManifestRow>();
@@ -240,7 +264,7 @@ public static partial class DatasetDegradationExporter
                 var sigmaFile = SigmaPathFor(file);
 
                 var cleanMad = DatasetTileExporter.WriteTile(plateStretched, origin, size, Path.Combine(tilesDir, cleanFile), sessionId);
-                WriteMasterSigmaTile(unitPlate, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, SigmaPathFor(cleanFile)));
+                WriteMasterSigmaTile(truthPlate, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, SigmaPathFor(cleanFile)));
                 DatasetTileExporter.WriteTile(masterStretched, origin, size, Path.Combine(tilesDir, file), sessionId);
                 WriteMasterSigmaTile(unitMaster, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, sigmaFile));
                 WritePlaneFile(keep, Path.Combine(tilesDir, StarRemovalMasks.KeepPathFor(file)));
@@ -317,6 +341,7 @@ public static partial class DatasetDegradationExporter
             // Always stretches of their own (MtfStretchWith), never the frames they were made from.
             masterStretched?.Release();
             plateStretched?.Release();
+            keptPlate?.Release();
             if (!ReferenceEquals(unitMaster, master))
             {
                 unitMaster?.Release();
