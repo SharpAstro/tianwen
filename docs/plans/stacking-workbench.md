@@ -1,6 +1,6 @@
 # Stacking Workbench: from a folder of frames to a finished picture, in one window
 
-**Status: W0 DECIDED 2026-11-22, W1 DONE 2026-11-23 (the operation contract, the step store, the project and the runner, with twenty-three operations; the last leg was #2490), W10 PARTIAL (image crop and the W10 audit are done), the rest NOT STARTED.** A plan the owner decided W0 of (the owner, 2026-10-17: "do we already have a milestone
+**Status: W0 DECIDED 2026-11-22, W1 DONE 2026-11-23 (the operation contract, the step store, the project and the runner, with twenty-three operations; the last leg was #2490), W10 PARTIAL (image crop and the W10 audit are done), W5 PARTIAL 2026-12-07 (Grade is a step between Calibrate and Stack, shipped in #2659; the registration-residual gate, #2650, is open), the rest NOT STARTED.** A plan the owner decided W0 of (the owner, 2026-10-17: "do we already have a milestone
 for a GUI based stacking app? not just planetary etc", then "yeah lets do that"). Milestone `stacking-workbench`.
 
 **Re-cut 2026-11-19** from a stacker into the processing application: image editing as operations, a non-destructive edit list,

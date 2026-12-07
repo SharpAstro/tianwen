@@ -14799,7 +14799,10 @@ investigators; scratch `C:/temp/e2/fix-nuclei`, its `README.md` the long form.
   in one envelope, came back at 1.15 times the master before that cap). `tianwen dataset galaxy-nuclei --bake --plates
   --out <nuclei.tsv> --cells-out <cells.tsv>` lists them and the bake cells holding one at least 24 px inside;
   `dataset degrade --keep-nuclei <nuclei.tsv>` puts each into the synthetic cell's noise-free level before noise and
-  stars, and into the teacher's plate for real pairs (its disc counts in the loss mask). A session the list does not
+  stars, and into the teacher's plate for real pairs (its disc is added to the loss mask: wholesale, less the zones of
+  every other kept or saturated source the catalogue lists beyond the nucleus's own entry, which is taken within half
+  the radius of its centre and never under 8 px, and less the absent pixels; a disc only adds, so two overlapping
+  nuclei do not clear one another, `RealPairMask.AddNucleusDiscs`). A session the list does not
   name exports byte for byte as before. The lists are `training/star-removal/retrain/nuclei/`: the store's bake 35
   nuclei in 10 sessions, R8's 35 in 3.
 - **The proof export** (the nucleus cells only, by R8's synthetic line and R5's teacher line): synthetic, plain, the

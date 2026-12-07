@@ -259,7 +259,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         return Layout.Builder.VStack(
                 TreeHeader(state, actions).WStar(),
-                Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(_treeScroll).WStar().HStar(),
+                Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(Themed(_treeScroll)).WStar().HStar(),
                 // Each item is one unbreakable piece of the flow (the mark with its word), so the legend wraps between items only.
                 Flow(StepWording.LegendFor(items.Select(static item => item.Mark)), palette.DimText, tooltip: null, FlowRoom.Tree)
                     .Pad(Gap, Gap / 2))
@@ -281,7 +281,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     }
 
     private static Layout.Node SectionLabel(string text)
-        => Layout.Builder.Text(text, BaseFontSize * 0.8f, GuiTheme.Palette.DimText).WStar().Pad(Gap, 0f);
+        => Layout.Builder.Text(text, BaseFontSize * 0.8f, ReadableDim(GuiTheme.Palette)).WStar().Pad(Gap, 0f);
 
     // The workflow's name with the dropdown that switches it, then + Step and Remove; the question a switch asks before it replaces the
     // person's changes, and why the last change was refused, when there is one.
@@ -628,7 +628,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var log = actions.Log();
         var title = log.Title;
         var header = Layout.Builder.HStack(
-                Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), title),
+                Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WStar(), title),
                 levels)
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
         return Layout.Builder.VStack(header, LogLines(state, actions, log).WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
@@ -643,12 +643,12 @@ public sealed partial class WorkbenchScreen<TSurface>
         var counts = list is null ? string.Empty
             : $": {list.Taken} taken, {list.LeftOut} left out, {list.Results} {(list.Results == 1 ? "result" : "results")}";
         var summary = $"Files of {title}{counts}";
-        var header = Layout.Builder.HStack(Hover(Layout.Builder.Text(summary, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WStar(), summary))
+        var header = Layout.Builder.HStack(Hover(Layout.Builder.Text(summary, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WStar(), summary))
             .CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
         var rows = new List<Layout.Node>();
         if (list is null || list.Rows.IsEmpty)
         {
-            rows.Add(Words("This step has no files yet: its input is read when it runs.", palette.DimText, FlowRoom.JobLines));
+            rows.Add(Words("This step has no files yet: its input is read when it runs.", ReadableDim(palette), FlowRoom.JobLines));
         }
         else
         {
@@ -679,11 +679,11 @@ public sealed partial class WorkbenchScreen<TSurface>
 
             if (list.Rows.Length > shown)
             {
-                rows.Add(Words($"{list.Rows.Length - shown} more files are not listed here.", palette.DimText, FlowRoom.JobLines));
+                rows.Add(Words($"{list.Rows.Length - shown} more files are not listed here.", ReadableDim(palette), FlowRoom.JobLines));
             }
         }
 
-        var body = Layout.Builder.VStack([.. rows]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(_filesScroll);
+        var body = Layout.Builder.VStack([.. rows]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(Themed(_filesScroll));
         return Layout.Builder.VStack(header, body.WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
     }
 
@@ -692,12 +692,12 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var palette = GuiTheme.Palette;
         var size = BaseFontSize * 0.9f;
-        var stateColour = row.State is "left out" ? palette.Warn : row.State is "taken" or "up to date" ? palette.Success : palette.DimText;
+        var stateColour = row.State is "left out" ? palette.Warn : row.State is "taken" or "up to date" ? palette.Success : ReadableDim(palette);
         var parts = new List<Layout.Node>
         {
             Layout.Builder.Text(row.Place, size, palette.BodyText, trim: TextTrim.Start).WStar().WithTooltip(row.FullPath),
-            Layout.Builder.Text(row.Kind, size, palette.DimText, trim: TextTrim.End).WFixed(BaseFontSize * 6f),
-            Layout.Builder.Text(actions.FileSize(row.FullPath), size, palette.DimText, TextAlign.Far).WFixed(BaseFontSize * 5.5f),
+            Layout.Builder.Text(row.Kind, size, ReadableDim(palette), trim: TextTrim.End).WFixed(BaseFontSize * 6f),
+            Layout.Builder.Text(actions.FileSize(row.FullPath), size, ReadableDim(palette), TextAlign.Far).WFixed(BaseFontSize * 5.5f),
             Layout.Builder.Text(row.State, size, stateColour, trim: TextTrim.End).WFixed(BaseFontSize * 6f),
         };
         if (row.IsPicture)
@@ -736,14 +736,14 @@ public sealed partial class WorkbenchScreen<TSurface>
         var count = total == 0 || actions.Jobs.IsRunning ? string.Empty : StepWording.Count(made, total);
         var full = Layout.Builder.HStack(
                 // While a run goes the words are the run's own, and the label gives its room to them.
-                Layout.Builder.Text(actions.Jobs.IsRunning ? string.Empty : "Last run:", BaseFontSize * 0.9f, palette.DimText).WAuto(),
+                Layout.Builder.Text(actions.Jobs.IsRunning ? string.Empty : "Last run:", BaseFontSize * 0.9f, ReadableDim(palette)).WAuto(),
                 // The words at their whole width and a spacer after them: a star child counts as nothing in the width that decides the
                 // form, so words that took the star would let the full form be chosen with no room left for them.
                 Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText).WAuto().WithTooltip(words),
                 Layout.Builder.Fill().WStar(),
-                Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.End).WAuto(), timing),
+                Hover(Layout.Builder.Text(timing, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WAuto(), timing),
                 bar,
-                Layout.Builder.Text(count, BaseFontSize * 0.9f, palette.DimText, TextAlign.Far).WAuto())
+                Layout.Builder.Text(count, BaseFontSize * 0.9f, ReadableDim(palette), TextAlign.Far).WAuto())
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         // A column too narrow for the label, the timing and the count beside the bar (the canvas beside a wide Inspect panel) shows
         // the words alone before the bar, cut with an ellipsis, and the whole line on hover: never text drawn over text.
@@ -790,7 +790,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var lines = log.Lines;
         if (lines.Count == 0)
         {
-            return Words(log.Empty, palette.DimText, FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
+            return Words(log.Empty, ReadableDim(palette), FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
         }
 
         // Only the end of a long log is built each frame: the list is a scroll of its own, and a log of thousands of lines is no layout to
@@ -804,13 +804,13 @@ public sealed partial class WorkbenchScreen<TSurface>
             // The step's own log says in its first line what it did not keep; here only what is not built into the view is counted.
             nodes.Add(Words(log.FromTheStore
                 ? $"{dropped} earlier lines are not shown here."
-                : $"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", palette.DimText, FlowRoom.JobLines));
+                : $"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", ReadableDim(palette), FlowRoom.JobLines));
         }
 
         for (var i = first; i < lines.Count; i++)
         {
             // An item line sits under its stage's line, one step in, so the stages still read down the left edge.
-            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, palette.DimText, FlowRoom.JobLines));
+            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, ReadableDim(palette), FlowRoom.JobLines));
         }
 
         if (lines.Count != _jobLinesDrawn || state.LogLevel != _jobLevelDrawn)
@@ -827,7 +827,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             _jobScroll.ScrollToEnd();
         }
 
-        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(_jobScroll);
+        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(Themed(_jobScroll));
     }
 
     /// <summary>Scrolls the log to its first line, which is where the "earlier lines" note stands; a test reads that note there.</summary>

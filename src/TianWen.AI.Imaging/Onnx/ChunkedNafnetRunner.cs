@@ -7,6 +7,7 @@ using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using TianWen.Lib;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Stat;
 
@@ -360,8 +361,8 @@ public static class ChunkedNafnetRunner
     /// the stretch, for the star remover, the denoiser and the dataset exporters alike.
     /// </summary>
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(
-        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null)
-        => InputStretchParameters(input, wellCovered ? WellCoveredStretch.Excluding(input, absent, coverage) : absent, blackPointSigma);
+        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null, PixelRect? area = null)
+        => InputStretchParameters(input, wellCovered ? WellCoveredStretch.Excluding(input, absent, coverage, area) : absent, blackPointSigma);
 
     /// <summary>
     /// The parameters <see cref="ApplyInputStretch(Image, BitMatrix?)"/> would stretch <paramref name="input"/> with, without

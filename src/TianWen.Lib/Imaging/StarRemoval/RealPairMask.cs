@@ -78,6 +78,49 @@ public static class RealPairMask
         return blocked;
     }
 
+    /// <summary>The nearest a nucleus's own catalogue entry may be taken to lie to its centre, whatever the disc's radius.</summary>
+    public const double NucleusOwnEntryMinReachPx = 8.0;
+
+    /// <summary>
+    /// Adds each listed nucleus's disc to <paramref name="counted"/>: a disc is a truth (the plate got the nucleus put back),
+    /// so it counts wholesale except where the plate still holds someone else's light, the zone of a source of
+    /// <paramref name="catalogue"/> beyond the nucleus's own entry (within half the radius, never under
+    /// <see cref="NucleusOwnEntryMinReachPx"/> px, of its centre), and the <paramref name="absent"/> pixels. A disc only ever
+    /// adds: where two nuclei's discs overlap, one never clears what the other counted, so the order does not matter.
+    /// </summary>
+    public static void AddNucleusDiscs(BitMatrix counted, IEnumerable<GalaxyNuclei.Profile> profiles, IReadOnlyList<FittedStar> catalogue, double fwhm, BitMatrix? absent = null)
+    {
+        var height = counted.GetLength(0);
+        var width = counted.GetLength(1);
+        foreach (var profile in profiles)
+        {
+            var r = profile.RadiusPx;
+            var ownReach = Math.Max(r * 0.5, NucleusOwnEntryMinReachPx);
+            var foreign = new List<FittedStar>();
+            foreach (var star in catalogue)
+            {
+                var dx = star.X - profile.X;
+                var dy = star.Y - profile.Y;
+                if (Math.Sqrt((dx * dx) + (dy * dy)) > ownReach)
+                {
+                    foreign.Add(star);
+                }
+            }
+            var blocked = Blocked(foreign, fwhm, height, width);
+            for (var y = Math.Max(0, profile.Y - r); y <= Math.Min(height - 1, profile.Y + r); y++)
+            {
+                for (var x = Math.Max(0, profile.X - r); x <= Math.Min(width - 1, profile.X + r); x++)
+                {
+                    if (((x - profile.X) * (x - profile.X)) + ((y - profile.Y) * (y - profile.Y)) < r * r
+                        && !blocked[y, x] && absent?[y, x] != true)
+                    {
+                        counted[y, x] = true;
+                    }
+                }
+            }
+        }
+    }
+
     // Sets the disc of the radius round a position (pixel centres at integers), cut at the frame's edge.
     private static void Stamp(BitMatrix mask, double cx, double cy, double radius)
     {

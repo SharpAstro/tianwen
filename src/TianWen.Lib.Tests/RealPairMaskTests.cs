@@ -149,6 +149,52 @@ public class RealPairMaskTests
         Should.Throw<ArgumentException>(() => RealPairMask.Counted(footprint, [], Fwhm, new BitMatrix(H, W + 1)));
     }
 
+    private static GalaxyNuclei.Profile Disc(int x, int y, int radius) => new(x, y, radius, [new float[radius + 1]]);
+
+    [Fact]
+    public void OverlappingNucleusDiscsAreOrderIndependentAndNeverClearEachOther()
+    {
+        // A is saturated, B 30 px away: A's own entry is foreign to B, and its 30 px zone covers A's whole centre.
+        var catalogue = new[] { Star(60, 60, StarFitOutcome.Subtracted, saturated: true) };
+        var a = Disc(60, 60, 40);
+        var b = Disc(90, 60, 40);
+        var first = new BitMatrix(H, W);
+        RealPairMask.AddNucleusDiscs(first, [a, b], catalogue, Fwhm);
+        var second = new BitMatrix(H, W);
+        RealPairMask.AddNucleusDiscs(second, [b, a], catalogue, Fwhm);
+        first[60, 60].ShouldBeTrue("A's centre stays counted when B is looped after it");
+        for (var y = 0; y < H; y++)
+        {
+            for (var x = 0; x < W; x++)
+            {
+                second[y, x].ShouldBe(first[y, x], $"x{x} y{y}: the order of the nuclei changes nothing");
+            }
+        }
+        first[60, 110].ShouldBeTrue("B's far side, clear of A's zone, counts");
+    }
+
+    [Fact]
+    public void ANucleusOwnEntryOffItsCentreIsNotForeign()
+    {
+        // The smallest disc (radius 8, half is 4) and a saturated entry 6 px off: it is the nucleus's own, not a block.
+        var counted = new BitMatrix(H, W);
+        RealPairMask.AddNucleusDiscs(counted, [Disc(60, 60, 8)], [Star(66, 60, StarFitOutcome.Subtracted, saturated: true)], Fwhm);
+        counted[60, 60].ShouldBeTrue("the disc's centre counts");
+    }
+
+    [Fact]
+    public void ADiscNeverCountsAnAbsentPixelOrAForeignKeptSourcesZone()
+    {
+        var absent = new BitMatrix(H, W);
+        absent[60, 62] = true;
+        var counted = new BitMatrix(H, W);
+        RealPairMask.AddNucleusDiscs(counted, [Disc(60, 60, 40)], [Star(60, 90, StarFitOutcome.Knot)], Fwhm, absent);
+        counted[60, 62].ShouldBeFalse("an absent pixel");
+        counted[60, 63].ShouldBeTrue("its neighbour");
+        counted[90, 60].ShouldBeFalse("the kept source's own pixel");
+        counted[60, 60].ShouldBeTrue("the nucleus's centre");
+    }
+
     [Fact]
     public void BlockedIsTheZonesOfKeptSourcesAndSaturatedStarsOnly()
     {
@@ -156,9 +202,12 @@ public class RealPairMaskTests
         {
             Star(40, 40, StarFitOutcome.Subtracted),
             Star(80, 40, StarFitOutcome.Subtracted, saturated: true),
-            Star(120, 40, StarFitOutcome.Subtracted, saturated: false) with { },
+            Star(120, 40, StarFitOutcome.Knot),
         };
         var blocked = RealPairMask.Blocked(catalogue, Fwhm, H, W);
+        blocked[40, 120].ShouldBeTrue("a kept source's centre");
+        blocked[40, 120 + 5].ShouldBeTrue("inside its 2 PSF zone");
+        blocked[40, 120 + 6].ShouldBeFalse("outside it");
         blocked[40, 40].ShouldBeFalse("a plainly subtracted star blocks nothing");
         blocked[40, 80].ShouldBeTrue("a saturated star's centre");
         blocked[40, 80 + 29].ShouldBeTrue("inside its 30 px reach");

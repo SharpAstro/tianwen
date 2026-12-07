@@ -577,7 +577,7 @@ namespace TianWen.AI.Imaging
         /// light its truth lacks against the master is put back (<see cref="GalaxyNuclei"/>), so the nucleus stands in the
         /// target as in the input: into every synthetic cell's noise-free level before its noise and stars (measured against
         /// the background's coarse part, which the cell holds under its texture), or into a real pair's plate (measured against
-        /// that plate), whose loss mask then counts the nucleus's disc. A session the list does not name is exported as without
+        /// that plate), whose loss mask then adds the nucleus's disc (less the zones of other kept or saturated sources and the absent pixels). A session the list does not name is exported as without
         /// it, byte for byte. Draws no random number. Null, every export is what it was.</param>
         /// <param name="GiantStars">Stars mode (#2292): a share of the draws gains one giant saturated star, its flat top 6 to 24 px
         /// in radius by default, with a shoulder and a far wing rendered unbroken to the tile's farthest pixel, in the colour of one of the master's
@@ -1100,10 +1100,11 @@ namespace TianWen.AI.Imaging
             return correlation is { Channels: > 1 } && correlation.Channels == channels ? correlation.Mix(fields) : fields;
         }
 
-        /// <summary>
-        /// The cells a session exports: its seeded sample and then its listed cells, in canonical row-major order. One rule
-        /// for every mode.
-        /// </summary>
+        /// <summary>Whether the whole tile at (<paramref name="x"/>, <paramref name="y"/>) lies inside <paramref name="area"/>:
+        /// a tile straddling its edge is not exported under the well-covered stretch.</summary>
+        internal static bool TileInside(int x, int y, int tileSize, PixelRect area)
+            => x >= area.X && y >= area.Y && x + tileSize <= area.Right && y + tileSize <= area.Bottom;
+
         /// <summary>
         /// The well-covered stretch's part of a session (<see cref="Options.StretchWellCovered"/>), for every mode: the master's
         /// coverage plane where the store kept one, its well-covered area (<see cref="WellCoveredStretch.Area"/>: the plane's
@@ -1119,7 +1120,7 @@ namespace TianWen.AI.Imaging
             }
             var coverage = IntegrationFitsWriter.TryReadCoverageMap(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), out var plane) ? plane : null;
             var area = WellCoveredStretch.Area(master, coverage);
-            var inside = cells.Where(c => c.X >= area.X && c.Y >= area.Y && c.X + c.TileSize <= area.Right && c.Y + c.TileSize <= area.Bottom).ToList();
+            var inside = cells.Where(c => TileInside(c.X, c.Y, c.TileSize, area)).ToList();
             var keptListed = extraCells?.Where(p => inside.Any(c => c.X == p.X && c.Y == p.Y)).ToHashSet();
             logger?.LogInformation("[degrade] {Session}: well-covered stretch over {Area} ({From}); {Kept} of {Cells} cells inside it{Listed}",
                 sessionId, area, coverage is null ? "the autocrop estimate" : "the coverage plane", inside.Count, cells.Count,
@@ -1127,6 +1128,10 @@ namespace TianWen.AI.Imaging
             return (coverage, area, inside, keptListed);
         }
 
+        /// <summary>
+        /// The cells a session exports: its seeded sample and then its listed cells, in canonical row-major order. One rule
+        /// for every mode.
+        /// </summary>
         private static List<CellSpec> SelectCells(Options options, string sessionId, IReadOnlyList<CellSpec> cells, HashSet<(int X, int Y)>? extraCells)
         {
             // Subsetting is a seeded SAMPLE, not a prefix. The P0 cells arrive sorted row-major, so

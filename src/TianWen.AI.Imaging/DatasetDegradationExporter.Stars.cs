@@ -489,14 +489,16 @@ public static partial class DatasetDegradationExporter
     /// read between the two stretches as they are written.</para>
     /// <para>With <paramref name="wellCovered"/> (<see cref="Options.StretchWellCovered"/>) every statistic of both sides, the
     /// black point, the median and the sky noise a depth is counted in, is read over the master's well-covered area alone
-    /// (<paramref name="coverage"/>'s crop, else the autocrop estimate); the plate lies on the master's grid.</para>
+    /// (<paramref name="coverage"/>'s crop, else the autocrop estimate), or <paramref name="area"/> where the caller found it
+    /// already: the one area the tiles were cut from, so the plate is never read over an estimate of its own. The plate lies on
+    /// the master's grid.</para>
     /// </summary>
     internal static (float[] OrigMin, double[] Balances, double[] SkySlopeRatio) StarsStretch(
         string sessionId, Image master, float divisor, Image unitPlate, bool fromMaster, double? blackPointSigma = null,
-        bool wellCovered = false, Image? coverage = null)
+        bool wellCovered = false, Image? coverage = null, PixelRect? area = null)
     {
         var (plateApplied, plateMin, plateBalances) = ChunkedNafnetRunner.InputStretchParameters(unitPlate, unitPlate.AbsentPixels(), blackPointSigma,
-            wellCovered, coverage);
+            wellCovered, coverage, area);
         if (!plateApplied || plateMin is null || plateBalances is null)
         {
             throw new InvalidOperationException($"{sessionId}: the starless plate did not read as linear, so it is not a valid injection target");
@@ -510,7 +512,7 @@ public static partial class DatasetDegradationExporter
         try
         {
             (masterApplied, masterMin, masterBalances) = ChunkedNafnetRunner.InputStretchParameters(unitMaster, unitMaster.AbsentPixels(), blackPointSigma,
-                wellCovered, coverage);
+                wellCovered, coverage, area);
         }
         finally
         {
@@ -592,7 +594,7 @@ public static partial class DatasetDegradationExporter
             var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage);
+                options.StretchWellCovered, wellCoverage, wellArea);
             logger?.LogInformation("[degrade] {Session}: stretched with the {Source}'s parameters, the black point {BlackPoint}; the master's slope at its sky over the plate's {Ratio}",
                 sessionId, options.StretchFromMaster ? "master" : "plate",
                 options.BlackPointSigma is { } depth

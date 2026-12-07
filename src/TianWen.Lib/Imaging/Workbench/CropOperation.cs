@@ -148,12 +148,17 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
             // #2652: the source's coverage plane cut by the same rectangle, so the denoise's bound reads the crop's own.
             if (cut is not { } rectangle)
             {
-                if (!input.TryRead(out var source, out _, out _) || !TryResolve(settings, source, input.Path, say: null, out var resolution, out _))
+                if (!input.TryRead(out var source, out _, out _))
+                {
+                    return null;
+                }
+                var resolved = TryResolve(settings, source, input.Path, say: null, out var resolution, out _);
+                source.Release();
+                if (!resolved)
                 {
                     return null;
                 }
                 rectangle = resolution.Rectangle;
-                source.Release();
             }
             if (input.ReadCoverage() is not { } plane)
             {

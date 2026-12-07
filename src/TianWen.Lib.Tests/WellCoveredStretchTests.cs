@@ -1,5 +1,7 @@
 using System;
+using System.Text.Json;
 using Shouldly;
+using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.Onnx;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
@@ -130,5 +132,67 @@ public class WellCoveredStretchTests
 
         after.ShouldBe(before);
         afterBalances.ShouldBe(beforeBalances);
+    }
+
+    /// <summary>A flat 0.5 frame with an interior peak of 2 and, in its thin border, one pixel 8 times that.</summary>
+    private static Image PeakFrame()
+    {
+        var plane = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                plane[y, x] = 0.5f;
+            }
+        }
+        plane[50, 50] = 2f;
+        plane[3, 3] = 16f;
+        return new Image([plane], BitDepth.Float32, 16f, 0f, 0f, default);
+    }
+
+    [Fact]
+    public void TheUnitRangeOverTheAreaIsTheInteriorPeakAndNotTheBorderPixel()
+    {
+        var frame = PeakFrame();
+
+        DatasetTileExporter.UnitDivisor(frame).ShouldBe(16f, "the whole frame's divisor is the border pixel");
+        DatasetTileExporter.UnitDivisor(frame, new PixelRect(Border, Border, Size - (2 * Border), Size - (2 * Border))).ShouldBe(2f);
+        DatasetTileExporter.UnitDivisor(frame, new PixelRect(Border, Border, 20, 20)).ShouldBe(1f, "nothing inside reaches past 1");
+    }
+
+    [Fact]
+    public void ATileStraddlingTheAreasEdgeIsNotInsideIt()
+    {
+        var area = new PixelRect(16, 16, 64, 64);
+
+        DatasetDegradationExporter.TileInside(16, 16, 32, area).ShouldBeTrue();
+        DatasetDegradationExporter.TileInside(48, 48, 32, area).ShouldBeTrue("its far corner is the area's");
+        DatasetDegradationExporter.TileInside(8, 16, 32, area).ShouldBeFalse();
+        DatasetDegradationExporter.TileInside(49, 16, 32, area).ShouldBeFalse();
+        DatasetDegradationExporter.TileInside(16, 49, 32, area).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ARowWithoutTheOptionCarriesNoKeyForItAndOneWithItDoes()
+    {
+        var row = JsonSerializer.Deserialize("{}", DatasetDegradationJsonContext.Default.DegradationRow).ShouldNotBeNull();
+
+        JsonSerializer.Serialize(row, DatasetDegradationJsonContext.Default.DegradationRow)
+            .ShouldNotContain("StretchWellCovered", Case.Insensitive);
+        JsonSerializer.Serialize(row with { StretchWellCovered = true }, DatasetDegradationJsonContext.Default.DegradationRow)
+            .ShouldContain("StretchWellCovered", Case.Insensitive);
+    }
+
+    [Fact]
+    public void AnAreaFoundOnTheMasterIsTheOneAPlateIsReadOver()
+    {
+        var frame = Frame();
+        var absent = frame.AbsentPixels();
+        var area = new PixelRect(Border, Border, Size - (2 * Border), Size - (2 * Border));
+
+        var (_, byArea, _) = ChunkedNafnetRunner.InputStretchParameters(frame, absent, blackPointSigma: null, wellCovered: true, coverage: null, area);
+        var (_, byCoverage, _) = ChunkedNafnetRunner.InputStretchParameters(frame, absent, blackPointSigma: null, wellCovered: true, Coverage());
+
+        byArea.ShouldBe(byCoverage);
     }
 }

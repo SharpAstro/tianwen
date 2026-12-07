@@ -69,7 +69,8 @@ internal static class WellCoveredStretch
     }
 
     /// <summary>The statistics mask for <paramref name="image"/> under the option: <see cref="Excluding"/> over
-    /// <see cref="Area"/>.</summary>
-    internal static BitMatrix? Excluding(Image image, BitMatrix? absent, Image? coverage)
-        => Excluding(image.Width, image.Height, absent, Area(image, coverage));
+    /// <see cref="Area"/>, or over <paramref name="area"/> where the caller has found it already (a pair's plate is read over
+    /// its master's area, never its own estimate).</summary>
+    internal static BitMatrix? Excluding(Image image, BitMatrix? absent, Image? coverage, PixelRect? area = null)
+        => Excluding(image.Width, image.Height, absent, area ?? Area(image, coverage));
 }

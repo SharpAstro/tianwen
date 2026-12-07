@@ -196,33 +196,15 @@ public static partial class DatasetDegradationExporter
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage);
+                options.StretchWellCovered, wellCoverage, wellArea);
             // #1658: a listed galaxy nucleus, the light this plate took there against the master, put back into the truth, and its
-            // disc counted in the loss mask, since the plate is a truth there now. The stretch above is the plate's as it came.
+            // disc added to the loss mask (RealPairMask.AddNucleusDiscs: wholesale, less the zones of other kept or saturated sources
+            // and the absent pixels), since the plate is a truth there now. The stretch above is the plate's as it came.
             var nucleusProfiles = NucleusProfiles(sessionId, keptNuclei, master, divisor, unitPlate, truthPlanes: null, logger);
             if (!nucleusProfiles.IsDefaultOrEmpty)
             {
                 keptPlate = GalaxyNuclei.WithNucleiPutBack(unitPlate, nucleusProfiles, unitMaster);
-                foreach (var profile in nucleusProfiles)
-                {
-                    var r = profile.RadiusPx;
-                    // The disc is a truth, so it counts wholesale except where the plate still holds someone else's light: the zone
-                    // of a source the catalogue lists beyond half the disc's radius (the nucleus's own entry lies inside it, and its
-                    // saturated zone is why the disc overrides the mask), and the absent pixels.
-                    var foreign = RealPairMask.Blocked(
-                        [.. catalogue.Where(star => Math.Sqrt(((star.X - profile.X) * (star.X - profile.X)) + ((star.Y - profile.Y) * (star.Y - profile.Y))) > r * 0.5)],
-                        fwhm, master.Height, master.Width);
-                    for (var y = Math.Max(0, profile.Y - r); y <= Math.Min(master.Height - 1, profile.Y + r); y++)
-                    {
-                        for (var x = Math.Max(0, profile.X - r); x <= Math.Min(master.Width - 1, profile.X + r); x++)
-                        {
-                            if (((x - profile.X) * (x - profile.X)) + ((y - profile.Y) * (y - profile.Y)) < r * r)
-                            {
-                                counted[y, x] = !foreign[y, x] && absentPixels?[y, x] != true;
-                            }
-                        }
-                    }
-                }
+                RealPairMask.AddNucleusDiscs(counted, nucleusProfiles, catalogue, fwhm, absentPixels);
             }
             var truthPlate = keptPlate ?? unitPlate;
             plateStretched = truthPlate.MtfStretchWith(origMin, balances);
