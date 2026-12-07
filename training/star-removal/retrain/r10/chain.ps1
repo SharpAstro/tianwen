@@ -57,7 +57,7 @@ function Run([string]$name, [string[]]$a, [int]$hours) {
 # The listed nucleus cells this prepare's root holds (cells_in_root.py, its count pinned). Both prepares were first handed the
 # whole joined list and the synthetic one refused it (2026-12-07 20:40, "22 listed cells are not in this root"): the store
 # list covers sessions no export holds (M33 2021-12-29, Leo Triplet 2022-03-26) and the trainer adds a listed cell only from
-# its own root. 75 synthetic and 26 teacher cells: the investigator's 77 and 28 less one 10P and one Centaurus A edge tile
+# its own root. 75 synthetic and 26 teacher cells: the kept-nuclei chain's (../nuclei/chain.ps1) 77 and 28 less one 10P and one Centaurus A edge tile
 # that neither root holds.
 function CellsIn([string]$trainer, [string]$cellRoot, [string]$out, [int]$expect, [switch]$MonoAsRgb) {
     $a = @('C:/temp/e2/r10/cells_in_root.py', '--trainer', $trainer, '--root', $cellRoot, '--list', "$w/nucleus-cells.tsv", '--out', $out, '--expect', $expect)
