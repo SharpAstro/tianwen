@@ -147,10 +147,11 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>A cell's burnt-out emission core (<see cref="BurntCore"/>, #2642), in the cell's coordinates, the same in every
     /// draw of it: the window's centre, its Gaussian sigma along both axes in pixels, its major axis's angle in degrees, the
-    /// first channel's drawn peak over its clip, the gain at the centre, which channel clips first, each channel's clip on the
-    /// master's unit scale, and how many pixels the noise-free core put at or past a clip.</summary>
+    /// first channel's drawn height over its clip, the scale the smoothed nebula was added at, that nebula's height at the
+    /// centre in noise sigma before, which channel clips first, each channel's clip on the master's unit scale, and how many
+    /// pixels the noise-free core put at or past a clip.</summary>
     public sealed record BurntCoreRow(double X, double Y, double SigmaMajorPx, double SigmaMinorPx, double AngleDeg, double Over, double Gain,
-        int FirstClipped, double[] Clip, int ClippedPixels);
+        double NebulaSigma, int FirstClipped, double[] Clip, int ClippedPixels);
 
     /// <summary>A cell's kept core (<see cref="KeptCore"/>, #1658), in the cell's coordinates, the same in every draw of it:
     /// its FWHM across both axes in pixels, its major axis's angle in degrees, the bulge's share and scale, the peak drawn in
@@ -1179,7 +1180,7 @@ public static partial class DatasetDegradationExporter
             WingUnreached: plan.WingUnreached,
             Burnt: burnt is null ? null
                 : new BurntCoreRow(burnt.X, burnt.Y, burnt.SigmaMajorPx, burnt.SigmaMinorPx, burnt.AngleRad * 180.0 / Math.PI, burnt.Over,
-                    burnt.Gain, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels));
+                    burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels));
         return (row, injection);
     }
 

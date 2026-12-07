@@ -52,8 +52,8 @@ public sealed class BurntCoresTests
         var cores = new BurntCores(Fwhm, Clips, share: 1.0);
         for (var seed = 0; seed < 50; seed++)
         {
-            // A nebula 15 sigma high at most: under MinNebulaSigma, so there is nothing to burn.
-            var planes = NebulaCell(scale: 0.015);
+            // A nebula 4.2 sigma high at most: under MinNebulaSigma, so there is nothing to burn.
+            var planes = NebulaCell(scale: 0.004);
             var before = Copy(planes);
             cores.AddTo(planes, Size, Noise, new Random(seed)).ShouldBeNull();
             for (var c = 0; c < 3; c++)
@@ -64,7 +64,7 @@ public sealed class BurntCoresTests
     }
 
     [Fact]
-    public void ACoreRaisesTheCellsBrightestNebulaToItsDrawnHeightAndKeepsEveryPixelsColour()
+    public void ACoreRaisesTheCellsBrightestNebulaToItsDrawnHeightInTheNebulasOwnColour()
     {
         var cores = new BurntCores(Fwhm, Clips, share: 1.0);
         for (var seed = 0; seed < 40; seed++)
@@ -74,9 +74,11 @@ public sealed class BurntCoresTests
             var core = cores.AddTo(planes, Size, Noise, new Random(seed)).ShouldNotBeNull();
             // Red stands closest to its clip (1000 of 4900 against 435 of 3120 and 380 of 2910), so red clips first.
             core.FirstClipped.ShouldBe(0);
-            core.X.ShouldBe(140, 2.0);
-            core.Y.ShouldBe(110, 2.0);
+            core.X.ShouldBe(140, 1.0);
+            core.Y.ShouldBe(110, 1.0);
             core.Over.ShouldBeInRange(BurntCores.MinOver, BurntCores.MaxOver);
+            core.NebulaSigma.ShouldBeInRange(900.0, 1050.0, "the smoothed nebula's centre, red over its noise of 1");
+            core.Gain.ShouldBeGreaterThan(0.0);
             core.Sky[0].ShouldBe(Sky[0], 1.0, "the cell's sky is its tenth percentile");
 
             // At the centre the first channel stands Over times its clip above the sky.
@@ -84,26 +86,53 @@ public sealed class BurntCoresTests
             var height = (planes[0][centre] - core.Sky[0]) / (Clips[0] - core.Sky[0]);
             height.ShouldBe(core.Over, 1e-4 * core.Over);
 
-            // Every pixel keeps its colour above the sky: one factor for all three channels.
+            // The light added has the nebula's colour: this nebula's is the same everywhere, so smoothing keeps it.
+            var compared = 0;
             for (var i = 0; i < planes[0].Length; i += 7)
             {
-                var was = before[0][i] - core.Sky[0];
-                if (was < 50.0)
+                var added = planes[0][i] - before[0][i];
+                if (added < 100.0)
                 {
                     continue;
                 }
-                var factor = (planes[0][i] - core.Sky[0]) / was;
-                factor.ShouldBeGreaterThanOrEqualTo(1.0 - 1e-5);
+                compared++;
                 for (var c = 1; c < 3; c++)
                 {
-                    var wasC = before[c][i] - core.Sky[c];
-                    if (wasC < 50.0)
-                    {
-                        continue;
-                    }
-                    ((planes[c][i] - core.Sky[c]) / wasC).ShouldBe(factor, 1e-4 * factor, $"channel {c} at pixel {i}");
+                    ((double)(planes[c][i] - before[c][i]) / added).ShouldBe(Nebula[c] / Nebula[0], 1e-3, $"channel {c} at pixel {i}");
                 }
             }
+            compared.ShouldBeGreaterThan(20);
+        }
+    }
+
+    [Fact]
+    public void AStarSizedKnotInTheNebulaIsNotRaisedAsOne()
+    {
+        // A knot one PSF FWHM across, 50 sigma high, on the nebula's centre: after the core, the knot's own excess over its
+        // ring is what it was within a tenth of the raise there, never the raise's factor of it, since the nebula is
+        // smoothed at two PSF widths before it is added.
+        var cores = new BurntCores(Fwhm, Clips, share: 1.0);
+        var knotSigma = Fwhm / 2.3548;
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var planes = NebulaCell();
+            for (var y = 100; y <= 120; y++)
+            {
+                for (var x = 130; x <= 150; x++)
+                {
+                    var r2 = ((x - 140) * (x - 140)) + ((y - 110) * (y - 110));
+                    planes[0][(y * Size) + x] += (float)(50.0 * Math.Exp(-r2 / (2 * knotSigma * knotSigma)));
+                }
+            }
+            var before = Copy(planes);
+            var core = cores.AddTo(planes, Size, Noise, new Random(seed)).ShouldNotBeNull();
+            var centre = (110 * Size) + 140;
+            var ring = (110 * Size) + 146;
+            var knotBefore = (before[0][centre] - before[0][ring]) - (before[1][centre] - before[1][ring]) * (Nebula[0] / Nebula[1]);
+            var knotAfter = (planes[0][centre] - planes[0][ring]) - (planes[1][centre] - planes[1][ring]) * (Nebula[0] / Nebula[1]);
+            var raise = (planes[0][centre] - core.Sky[0]) / (before[0][centre] - core.Sky[0]);
+            knotBefore.ShouldBeInRange(45.0, 51.0);
+            knotAfter.ShouldBeLessThan(knotBefore * Math.Max(2.0, 0.1 * raise), $"a raise of {raise:F1} must not scale the knot with it");
         }
     }
 

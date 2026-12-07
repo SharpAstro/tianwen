@@ -1940,10 +1940,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var burntCoresOpt = new Option<double?>("--burnt-cores")
         {
             Description = "--background synthetic (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
-                          "own brightest nebula (20 noise sigma or more) raised inside a window of 3 to 12 PSF widths until its first " +
-                          "channel stands 0.5 to 3 times that channel's clip (each channel's brightest master pixel), then the whole cell " +
-                          "clipped per channel as a stack clips it, so the target keeps the clipped core and the stars on it clip with " +
-                          "it. From a stream of its own; recorded per draw in injections.jsonl (Burnt). Off by default.",
+                          "own nebula, smoothed at 2 PSF widths, added back inside a window of 3 to 12 PSF widths about its brightest " +
+                          "pixel (5 noise sigma or more, else no core) until its first channel stands 0.5 to 3 times that channel's clip " +
+                          "(each channel's brightest master pixel), then the whole cell clipped per channel as a stack clips it, so the " +
+                          "target keeps the clipped core and the stars on it clip with it. From a stream of its own; recorded per draw in " +
+                          "injections.jsonl (Burnt). Off by default.",
         };
         var measureInjectionOpt = new Option<bool>("--measure-injection")
         {

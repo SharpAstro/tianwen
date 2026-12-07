@@ -560,7 +560,8 @@ namespace TianWen.AI.Imaging
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
         /// <param name="BurntCores">With <paramref name="SyntheticBackground"/> (#2642): this share of the cells, in (0, 1], has its
-        /// own brightest nebula raised past a channel's clip and the whole cell clipped per channel as a stack clips it, the
+        /// own smoothed nebula raised past a channel's clip about its brightest pixel and the whole cell clipped per channel as
+        /// a stack clips it, the
         /// target keeping the clipped core and every draw's stars clipped with it
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.BurntCores"/>), from a stream of its own, so every other cell and draw is
         /// the one it was without it. Each core is in its draws' injections.jsonl rows (<c>Burnt</c>). Null, every export is
