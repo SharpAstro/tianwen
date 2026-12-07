@@ -63,7 +63,7 @@
 
     <PackageVersion Include="DIR.Lib" Version="11.133.*" />
     <PackageVersion Include="DIR.Lib.Testing" Version="11.133.*" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.130.*" />
+    <PackageVersion Include="DIR.Lib.Debug" Version="11.133.*" />
 
     <PackageVersion Include="SharpAstro.Tiff" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Exif" Version="$(SharpAstroCodecsVersion)" />
