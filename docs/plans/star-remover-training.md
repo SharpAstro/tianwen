@@ -14637,7 +14637,9 @@ entry). (4) The truth holds the cores: the synthetic truth holds 16 tops of its 
 **The option** (`dataset degrade --giant-stars share[,minTop,maxTop]`, `GiantStarDraw`, off by default): that share of the
 draws gains one giant saturated star, its linear flat top 6 to 24 px in radius (log-uniform), drawn as a steep Moffat
 shoulder and a shallow Moffat aureole to the render's 128 px, in the colour of one of the master's saturated stars and
-clipped at the median of their clip levels in every channel; its centre at least 16 px inside the tile; on the cell's
+clipped at the highest of their clip levels in every channel (the sensor's level; a measured star's own level is its
+brightest pixel, which the stack leaves far under it for most: medians 0.03 to 0.30 of the unit scale on two training
+sessions, the highest 0.89 to 1.0, and a first proof export at the median drew grey tops); its centre at least 16 px inside the tile; on the cell's
 background, so the clean tile is that background whole. It draws from a stream of its own and is rendered after every other
 star, so a draw's other stars, background and noise are the ones without it (`GiantStarsLeaveTheTruthAndTheOtherStarsAsTheyWereAndAddOneGiantADraw`).
 The shape's ranges bracket the ring profiles of the 22 listed stars from 22 to 170 px (each star's percentile 14 to 92 in
