@@ -144,6 +144,138 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         asked.BlackPointSigma.ShouldBe(60);
     }
 
+    /// <summary>A copy of the stand-in model whose contract states the stretch measured over the well-covered area.</summary>
+    private string CopyWellCovered(string modelPath)
+    {
+        var folder = _temp.Create("wellcovered");
+        var copy = Path.Combine(folder.FullName, Path.GetFileName(modelPath));
+        File.Copy(modelPath, copy);
+        var text = File.ReadAllText(ModelContract.PathBeside(modelPath));
+        const string median = "\"stretchMedianTarget\": 0.25,";
+        text.ShouldContain(median);
+        File.WriteAllText(ModelContract.PathBeside(copy), text.Replace(median, $"{median} \"stretchWellCovered\": true,", StringComparison.Ordinal));
+        return copy;
+    }
+
+    [Fact]
+    public void ModelsWhoseContractsDisagreeOnTheStretchAreaAreRefusedAndTheAreaAskedForIsTheOneUsed()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var every = CopyWithBlackPoint(modelPath, depth: null);
+        var well = CopyWellCovered(modelPath);
+
+        Should.Throw<NotSupportedException>(() => OnnxTianWenStarRemover.Open([every, well], views: 1)).Message.ShouldContain("one stretch area");
+
+        using var agreed = OnnxTianWenStarRemover.Open([well, CopyWellCovered(modelPath)], views: 1);
+        agreed.WellCoveredStretch.ShouldBeTrue();
+        using var silent = OnnxTianWenStarRemover.Open([every], views: 1);
+        silent.WellCoveredStretch.ShouldBeFalse();
+        using var asked = OnnxTianWenStarRemover.Open([every], views: 1, wellCoveredStretch: true);
+        asked.WellCoveredStretch.ShouldBeTrue();
+        using var overridden = OnnxTianWenStarRemover.Open([well], views: 1, wellCoveredStretch: false);
+        overridden.WellCoveredStretch.ShouldBeFalse();
+    }
+
+    /// <summary>A frame whose thin border is darker and holds one pixel far under the sky, so a stretch measured over the
+    /// well-covered area differs from one measured over every pixel.</summary>
+    private static Image ThinBorderFrame()
+    {
+        const int width = 300, height = 280, ring = 6, thin = 20;
+        var rng = new Random(11);
+        var data = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            data[c] = new float[height, width];
+            for (var y = ring; y < height - ring; y++)
+            {
+                for (var x = ring; x < width - ring; x++)
+                {
+                    var border = x < ring + thin || y < ring + thin || x >= width - ring - thin || y >= height - ring - thin;
+                    data[c][y, x] = border ? 0.02f + 0.02f * (float)rng.NextDouble() : 0.05f + 0.0015f * (float)rng.NextDouble();
+                }
+            }
+            data[c][ring + 2, ring + 3] = 0.0005f;
+        }
+        return new Image(data, BitDepth.Float32, 1f, 0f, 0f, default);
+    }
+
+    /// <summary>The flag reaches the whole-frame pass (<c>StarRemoverRunner.Run</c>), not only the property: a frame whose
+    /// thin border is darker and holds one pixel far under the sky is stretched otherwise over its well-covered area, so the
+    /// same model answers otherwise in the middle.</summary>
+    [Fact(Timeout = 600_000)]
+    public async Task TheWellCoveredFlagReachesTheWholeFramesStretch()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var ct = TestContext.Current.CancellationToken;
+        const int width = 300;
+        var frame = ThinBorderFrame();
+        using var everyPixel = OnnxTianWenStarRemover.Open([modelPath], views: 1, wellCoveredStretch: false);
+        using var wellCovered = OnnxTianWenStarRemover.Open([modelPath], views: 1, wellCoveredStretch: true);
+
+        var a = await everyPixel.EnhanceAsync(frame, ct);
+        var b = await wellCovered.EnhanceAsync(frame, ct);
+
+        var worst = 0f;
+        for (var c = 0; c < 3; c++)
+        {
+            var left = a.GetChannelSpan(c);
+            var right = b.GetChannelSpan(c);
+            for (var y = 120; y < 160; y++)
+            {
+                for (var x = 130; x < 170; x++)
+                {
+                    worst = MathF.Max(worst, MathF.Abs(left[y * width + x] - right[y * width + x]));
+                }
+            }
+        }
+        worst.ShouldBeGreaterThan(1e-5f, "the two stretches differ, so the flag reached the pass");
+    }
+
+    /// <summary>The denoiser's pass-through: a contract that says <c>stretchWellCovered</c>, opened as an
+    /// <see cref="N2nDenoiser"/>, hands the flag on to <c>N2nLinearRunner.Run</c>, so the same graph answers otherwise in the
+    /// middle of a thin-border frame than the same graph with a silent contract.</summary>
+    [Fact(Timeout = 600_000)]
+    public async Task TheWellCoveredFlagReachesTheDenoisersStretch()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var ct = TestContext.Current.CancellationToken;
+        const int width = 300;
+        var frame = ThinBorderFrame();
+        var wellCoveredModel = CopyWellCovered(modelPath);
+        using var everyPixel = new N2nDenoiser(new ModelResolver([Path.GetDirectoryName(modelPath)!]));
+        using var wellCovered = new N2nDenoiser(new ModelResolver([Path.GetDirectoryName(wellCoveredModel)!]));
+
+        var a = await everyPixel.EnhanceAsync(frame, ct);
+        var b = await wellCovered.EnhanceAsync(frame, ct);
+
+        var worst = 0f;
+        for (var c = 0; c < 3; c++)
+        {
+            var left = a.GetChannelSpan(c);
+            var right = b.GetChannelSpan(c);
+            for (var y = 120; y < 160; y++)
+            {
+                for (var x = 130; x < 170; x++)
+                {
+                    worst = MathF.Max(worst, MathF.Abs(left[y * width + x] - right[y * width + x]));
+                }
+            }
+        }
+        worst.ShouldBeGreaterThan(1e-5f, "the two stretches differ, so the flag reached the denoiser's pass");
+    }
+
     /// <summary>A contract's depth is refused with the contract, not at the first frame's stretch.</summary>
     [Theory]
     [InlineData(0)]

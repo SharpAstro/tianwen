@@ -14667,6 +14667,305 @@ instruments, on both of R9c's seeds beside R7's. R9c holds each of them as R7 do
   the fix in the training data: an option off by default each, so the three of the remover can go into one export and
   one arm. Nothing is registered yet.
 
+#### Giant stars: no training tile held one (2026-12-07, #2292)
+
+**The finding.** R7's and R9c's raw plates leave the 0 to 8 px core of Maia, Merope, Alcyone and Electra (both Pleiades
+nights) at 15,000 to 20,000 times the master's pixel noise, that is the master's own core, where StarXTerminator leaves 10
+to 60. The cause is the training data: **no tile either cache holds shows a flat top that large.** Measured in the stretched
+tile, as the model sees it (`census.py`: the brightest channel at 0.95 or over and the luminance 0.3 over the truth, each
+connected top's radius sqrt(area / pi); `star_tops.py` reads the listed stars the same way on their masters):
+
+| | largest flat top, px | tops of 10 px and over |
+|---|---|---|
+| R8's cache `r2-synth32n` (R9c's), 5,640 cells x 4 draws, 42,266 drawn tops | 13.4 (12.2 on a training session) | 8, one of them on a training session |
+| the teacher's real tiles `r2-teach1`, 4,520 cells, 7,700 real tops | 10.6 | 3 (one star, three cells) |
+| the 26 stars of `bright_star_list.tsv` on their masters | Alcyone 24.2, Electra 21.0, Maia 20.3, Merope 19.0 | 22 of 26 |
+
+**What the model leaves follows the top's size** (the 0 to 8 px ring left, as a share of the master's, R7's and R9c's
+four seeds as trained): the 14 stars whose top is 14.9 px or less are left at 0.1 to 6 % (the Pleiads Asterope and 22
+Tauri among them); the four from 18.6 to 18.8 px (Taygeta of both nights, Merope and Atlas of 2022-01-04) at 0.7 to 48 %;
+the eight of 19 px and over at 18 to 110 %. Within the range a training tile shows, the model takes the core; past it, it
+leaves it, and how much is the seed's
+(R4h's seed 0 leaves Maia of 2022-01-05 at 13,846 sigma and seed 1, on the same data, at 666).
+
+**The other candidates, measured and set aside.** (1) The teacher keeps the cores: its compact rule cannot take a top over
+9 px wide that the median member keeps, but its cache holds no such top (10.6 px at most), and inside its largest it keeps
+8 to 10 % of the light, inside 4 to 8 px tops 1.5 to 3 %; a small pull, not the 90 % left. (2) The stretch flattens them:
+the trainer feeds the exported tile as it is (no clamp, `n2n_smoke.py`), and the export stretches with the master's own
+parameters as inference does; the stretch widens a top by about 1.45 (Maia 13.9 px linear, 20.3 stretched) in training and
+inference alike. (3) A star wider than the window: the tops are at most 24 px in radius in a 256 px window, and the core
+inside 8 px is left whole, which no window edge explains; the far wing past about 128 px is a separate limit (above, R4f's
+entry). (4) The truth holds the cores: the synthetic truth holds 16 tops of its own in 22,560 draws.
+
+**The option** (`dataset degrade --giant-stars share[,minTop,maxTop]`, `GiantStarDraw`, off by default): that share of the
+draws gains one giant saturated star, its linear flat top 6 to 24 px in radius (log-uniform), drawn as a steep Moffat
+shoulder and a shallow Moffat aureole rendered to the tile's farthest pixel (the star's own reach, `InjectedStar.ReachPx`;
+every other star keeps the 128 px cap), in the colour of one of the master's saturated stars and
+clipped at the highest of their clip levels in every channel (the sensor's level; a measured star's own level is its
+brightest pixel, which the stack leaves far under it for most: medians 0.03 to 0.30 of the unit scale on two training
+sessions, the highest 0.89 to 1.0, and a first proof export at the median drew grey tops); its centre at least 16 px inside the tile; on the cell's
+background, so the clean tile is that background whole. It draws from a stream of its own and is rendered after every other
+star, so a draw's other stars, background and noise are the ones without it (`GiantStarsLeaveTheTruthAndTheOtherStarsAsTheyWereAndAddOneGiantADraw`).
+The shape's ranges bracket the ring profiles of the 22 listed stars from 22 to 170 px (each star's percentile 14 to 92 in
+the drawn spread at its own top; `bracket.py`), the two that train among them; set by looking at those stars, so a
+shape range, not their pixels. No spikes are drawn. **The proof export** (synth32's line on two training sessions, 40 cells x
+4 draws, the branch's binary): without the option it is synth32 byte for byte (800 of 800 tiles and planes, 320 of 320
+injection rows); with `--giant-stars 1` the 320 giants' stretched tops run from 6.9 to 37.6 px (median 15.6), and inside
+them the truth holds a median of -0.02 % of the input's light over the tile's median: the background, the giant gone.
+
+**No edge in the wing** (`edge.py`: the stretched luminance over the sky in 2 px rings from 80 to 140 px, a giant's input
+less its truth, a real star's master less its sky at 300 to 400 px, as `star_tops.py` stretches it). The 22 listed stars'
+median ring falls from 0.041 at 100 px to 0.030 at 126 px, and their largest step between adjacent rings is at most 0.0078
+(p90 0.0072). The wing cut at 128 px stood as a hard-edged disc on the first proof sheet; rolled off from 96 to 127 px, the
+giants' median ring still fell from 0.031 to 0.0002 over the same span, with steps to 0.037 (p90 0.017): a disc with an
+edge no real star has, which a model could learn in place of the star. Rendered to the tile's farthest pixel, the giants'
+median ring falls from 0.033 at 100 px to 0.023 at 126 px (the real stars' 1.4 times, theirs 1.45) and on to 0.019 at
+140 px. Their largest steps are at most 0.0114 (p90 0.0067), on the three giants whose wing at 80 to 90 px stands at 0.30 to
+0.40, brighter than any listed star there (p90 0.156); as a share of the ring the step falls by, the giants' median is 4.2 %
+and the real stars' 6.2 % (p90 6.9 and 7.3 %), and the three of 302 over the real stars' largest (11.5 %) are rings read on
+the small arc a corner leaves. The sheet shows no edge.
+
+**What a user sees.** The product's chain (R9c's seed 0, two views, core protection, dig fill) on the Pleiades of
+2022-01-05 leaves the same as the raw plate: Maia 17,304 sigma inside 8 px (raw 17,507), Alcyone 19,397 (19,980),
+Electra 17,325, Merope 14,758; its log protects no core, so #2308 does not arise with R9c, and no step after the model
+changes these stars.
+
+**A draft arm, R9g, never run alone:** R9c's fine-tune from R9c's seed 0, on R8's cache rebuilt with `--giant-stars
+0.1`, beside a control fine-tuned the same on R8's cache. Its predictions, guards and commands are in the scratch notes
+`C:/temp/e2/fix-brightstars/README.md`; the scripts are `census.py`, `star_tops.py`, `top_vs_left.py`, `bracket.py`,
+`proof_look.py` and `arm/` there. The option trains in R10 below, with the burnt cores: each alone teaches the other's
+opposite (a giant's flat top is taken, a burnt core's is kept).
+
+#### A burnt-out emission core kept in the training truth (#2642, 2026-12-07)
+
+The Orion Nebula's core in C/2025 R3's frame of 2026-05-11 (held out; red clipped at the master's ceiling) is taken as a
+star and turned green by every model of R7's line, R9c included: light taken from the 400 px box as trained R9c 0.478 /
+0.387, through the chain 0.319 / 0.277, the judge 0.121 (re-read 2026-12-07 by `r9c_split_heldout.py`). Read that day by
+one of the four investigators the owner asked for ("fix the issues we know", and "the teacher would teach the model to
+avoid these things in the first place"); scratch `C:/temp/e2/fix-clippedcore`, its `README.md` the long form. No GPU job
+was run for it.
+
+- **What the net is shown.** In the product's stretch (each channel's minimum, a 0.25 median) the core is 0.993 / 0.813
+  / 0.923 (R / G / B) over its inner 4 px, 0.946 / 0.623 / 0.771 at 8 to 13 px, 0.849 / 0.436 / 0.594 at 20 to 30 px.
+  Only red clips in the linear master (48 px at 0.9 or over; green and blue at most 0.46), but after the stretch the
+  whole core stands at the top of the range in all three channels.
+- **What the training data says is at the top** (`cache_top_scan.py`, every training cell of R9c's two caches):
+
+  | cache | input pixels at a stretched 0.98 or over, R / G / B | of them, the target keeps | target pixels at 0.98 or over | one channel at 0.9 or over, the others under 0.7: input, kept |
+  |---|---|---|---|---|
+  | r2-synth32n, the drawn stars | 116,646 / 126,919 / 83,338 | 5 / 0 / 0 | 1 of 349 M | 5,965, none |
+  | r2-teach1, the teacher's real tiles | 22,011 / 21,987 / 15,028 | 14 / 0 / 0 | 0 of 275 M | 1,251, none |
+
+  So everything at the top of the range is a star, to five pixels in a hundred thousand: the plate builder fills a
+  clipped nebula from its boundary (R0's "What R0 leaves") and no cell holds a nebula at 500 sky sigma or more.
+- **The hypotheses, read.**
+  - *Clipping only on drawn stars, so a flat top means a star.* True of the data, too narrow as the cause: the red is
+    taken out to 30 px, where nothing clips (R/G at 20 to 25 px: the input 2.10, R7 seed 0 0.95, R8 seed 0 1.22). The
+    rule taught is "at the top of the stretched range is a star", clipped or not.
+  - *No cell holds a clipped nebula core in its target.* Holds, and no target holds any nebula at the top.
+  - *The green is red's clipped share taken by its share.* Against: in the net's units the models take the three
+    channels about alike (R7 seed 0 0.45 / 0.41 / 0.52 over the inner 4 px, R9c seed 0 0.41 / 0.39 / 0.53).
+  - *The teacher's target takes such cores.* Not needed: the drawn-star cache, without the teacher, teaches it as
+    firmly; the teacher's own answer on M42's peak was already doubtful (184 sigma a pixel taken, "not an answer to copy").
+- **The green is the stretch's, set by one pixel** (`black_point_border.py`). Green's minimum is one negative pixel
+  (-0.0122, the next 0.0068 and 0.0160) in a dark pit inside a saturated star at (1332, 2324), 656 px from the frame's
+  edge; red's and blue's lie in the sky, 3.5 and 5.2 sigma under their medians. So green's balance is 0.115 against red's
+  0.022 and blue's 0.028, and a grey output in the net's units unstretches to R/G 0.32 to 0.43. With the 1e-5 quantile,
+  or each black point 3.5 sky sigma under its median, the three balances agree within 12 % and grey unstretches to R/G
+  1.02 to 1.09. The frame's black points are not its border's (the owner's well-covered-pixels point of 2026-12-07):
+  this one is #2309's one-pixel trap. The taking is the data's; what colour the taken core turns is the stretch's.
+- **The option: `dataset degrade --background synthetic --burnt-cores <share>`** (`BurntCores`). In that share of the
+  cells, the cell's own light above its tenth percentile, smoothed at two PSF widths (no star-sized knot is raised as
+  one), is added back about its brightest pixel inside a window (an elliptical Gaussian of 3 to 12 PSF widths with up to
+  three smaller lumps, and in half the cores a dark lane across it) until the first channel to clip stands 0.5 to 3
+  times its clip above the sky; the clip is each channel's brightest master pixel. A cell whose smoothed nebula
+  nowhere stands 5 noise sigma over its sky gets none. The noise is drawn at the raised level and the whole cell then
+  clipped per channel: the target keeps the clipped core with no noise on its plateau, and every draw's stars and their
+  noise clip with it, so on the plateau the draw is the target. From a stream of its own: with the option off an export
+  is what it was, and a cell without a core is the cell. Recorded per draw in `injections.jsonl` (`Burnt`).
+- **The probe export** (R8's export line with `--burnt-cores 1.0` on R8's eta Carinae and Eagle sessions of 2026-05,
+  the comet frame's rig and filter; `probe-export.ps1`, `probe_crops.py`, `probe-crops.png`). 28 of the 80 cells hold a
+  core, 12 of them past the clip (red first in 11, green in one). On every plateau the target stands at 1.000 in its
+  first channel and 0.98 to 1.000 in the others, in the net's units, where the same cells' targets without the option
+  top out at 0.37 to 0.49; the draw equals its target on all 1,376 plateau pixels and nowhere passes it. Looked at, the
+  cores are bright smooth blobs, some with a lump or a lane, on fainter nebula: smoother and more alone than the Orion
+  core, which the net sees in a magenta cast (green's deep black point) with bright nebula all round. Today's build
+  without the option reproduces R8's own export of eta Carinae to the byte (400 of 400 tiles, 160 of 160 injection
+  rows), and with it every row equals the plain export's but for `Burnt`. Over R8's whole training set
+  (`dose_estimate.py`) 21.6 % of the cells hold nebula a core can be raised from.
+
+**The arm, a draft never run alone** (it trains in R10 below, composed with the other options; its predictions and
+kill line are R10's third). One change on R9c's line.
+
+- **Data.** R8's chain (`retrain/r8/chain.ps1`) with the build of this change (its Release `TianWen.Cli` copied to
+  `D:/temp/tianwen-scratch/bh-bin-bc1`) and `--burnt-cores 0.35` on both exports: synth32 re-exported by
+  `night-synth32.ps1`'s line into `D:/temp/tianwen-scratch/r3-train-synth32bc` (`export-synth.ps1 -Root
+  D:/temp/tianwen-scratch/r3-train-synth32bc -Name synth32bc -Bin D:/temp/tianwen-scratch/bh-bin-bc1/tianwen.exe
+  -BetaDraw 0.3,1.3,6,3 -FaintStars 3,1 -Extra
+  '--saturated-own-share,--saturated-measured,--halo-over-plate,--noise-as-recorded,--burnt-cores,0.35' -Sessions
+  C:/temp/e2/r4hi/synth-sessions.txt`, up to 34 GB on D:), the nine by step 2's line with `--burnt-cores 0.35` into
+  `C:/temp/tianwen-scratch/r8bc/export/synth32r8bc`, joined as step 3 joins them, and prepared by step 5's line (R7's,
+  `--mono-as-rgb`, `r8-train.txt`) into `C:/temp/tianwen-scratch/r2-synth32nb` (about 31 GB). About 7.6 % of the
+  training cells then hold a core (0.35 of the 21.6 %), the dose kept under R2x's 15 %, whose kept cores dug bright stars.
+  **Check before training:** cores in 6 to 10 % of the cells (`injections.jsonl`), and the rows without `Burnt` equal to
+  synth32's and synth32r8's.
+- **Training.** R9c's `run.ps1` line with `$cache` the new cache: seed 0 from `C:/temp/e2/r9c/r9c_w3f5_s0.pt`, seed 1
+  from `C:/temp/e2/r9c-s1/r9c_w3f5_s1.pt` (`--seed 1`), 30,000 steps of R9c's cosine from 5e-5, `--ground-weight 3
+  --ground-sigma 5`, the teacher's cache as the extra cache; names `r9c_bc1_s0`, `r9c_bc1_s1`. **The control:** the same
+  fine-tune of seed 0 on `r2-synth32n` (`r9c_bcctl_s0`), so the cores are told from 30,000 more steps. About 190 minutes
+  a run on the 1070.
+- **Predictions, on the mean of the two seeds unless a row says each.**
+  1. The comet frame's 400 px box at (1362, 2679), light taken: as trained at most 0.25 (R9c 0.433, the judge 0.121);
+     through the chain at most 0.22 (R9c 0.298); the control within 0.05 of R9c.
+  2. No green: in the 16 px box at (1352, 2694), G/R as trained and through the chain at most 0.60 on each seed (the
+     input 0.48; R7, R8 as trained 1.02 to 1.37).
+  3. In the net's units, red at 8 to 13 px at least 0.90 on each seed (the input 0.946; R9c 0.637 / 0.846).
+- **Guards, on the mean of the two seeds, at R9c's bars (#2664):** the scorecard's planted Lagoon at most 51.0 (R9c
+  49.05); every row of R7's guards in R9c's second-seed table, the Lagoon's broad light at most 2.67 and the field light
+  at most 98 / 106 % among them; the question (`r8_question.py`'s planted frames, one view and two) level with R9c or
+  better by the one test on every row; **clipped stars still go:** the four bright stars of `bright_star_sheet.py`'s
+  rings (eta Carinae's and the Lobster and Paw's two brightest) within 10 sigma of R9c in every ring out to 22 px, R9c
+  read on them first, and the planted stars on dark sky at most 12.0 %.
+- **Kill:** prediction 1 missed as trained, or any guard failing. **Read:** 1 and 2 held with every guard is a
+  candidate to adopt, the owner's call; 1 held and 2 missed means the core is kept and the cast is the stretch's, and
+  the one-pixel black point is the next lever, not more data.
+- **Composed with:** the other three investigators' options of 2026-12-07 (the brightest stars left, galaxy nuclei,
+  the denoiser's overshoot) and the controller's well-covered-pixels option (stretch statistics and cell placement from
+  the well-covered area, a contract flag), each its own switch on the same export line, so one export can carry them
+  all; the read above is then of the composition, and each part needs its own control to be named.
+
+#### Galaxy nuclei kept in the training truth (#1658, 2026-12-07)
+
+**The finding.** R7 and R9c take a galaxy's nucleus as a star, and no training truth ever kept one. On NGC 1365 (held
+out, `m31_nucleus.py` at (2031, 1406), as trained) they take 37.0 / 18.3 / 16.6 % of the central 6 px (R / G / B) and 13
+/ 6 / 5 % from 6 to 12 px, every seed of both within 0.2 points, where StarXTerminator takes none; of R9c seed 0's 0.433
+of the 400 px box (the judge 0.297), 0.102 is taken within 24 px of the nucleus against the judge's 0.005. On M31 R9c
+takes 11.3 / 13.3 / 10.4 % of the central 6 px, over the plan's 5 % nucleus guard. Read the same day by one of the four
+investigators; scratch `C:/temp/e2/fix-nuclei`, its `README.md` the long form.
+
+- **Every truth takes it.** The classical plate builder keeps 0 to 7 % of the peak on 50 of the 57 catalogued nuclei of
+  100 sigma or more in the training masters (`plate_at_nuclei.py`). The synthetic background keeps the plate only from 4
+  PSF widths up and redraws the finer scales with the plate's sources masked, so a synthetic cell holds a median 4 % of
+  the real nucleus, in input and target alike. The teacher's `--off med` takes the largest compact extra of any member
+  off bright nebula, so one member taking a nucleus is enough: 22 of 22 nuclei in the teacher's plates keep 0 to 11 %.
+  The only lesson the data holds is "a bright compact blob is a star".
+- **The cue is there.** A nucleus's half-light radius is about twice a star's (NGC 1365 2.0 px against its bright stars'
+  1.0, M31 4.0 against 2.0), and the ring at the FWHM rounded up holds 0.18 to 0.85 of a nucleus's peak against a
+  median 0.01 to 0.09 for stars. R9c's ground weight is not the cause (R7 takes the same 37.0 %). The dose is small: 8 of
+  R8's 133 training sessions and 4 of the teacher's 105 hold a listed nucleus, about 20 synthetic and 10 teacher cells
+  of about 9,500 in a sample.
+- **The option** (off by default). `GalaxyNuclei`: the catalogued galaxies on a solved master, kept where a peak of 100
+  pixel sigma or more lies within 4 px and the FWHM ring still holds 0.12 of it (a star does not); the light a truth
+  lacks there is put back as per-ring medians of master less truth (a star off-centre stays taken, the noise is left
+  out), never negative, tapered to zero at a radius read off the profile (8 to 48 px). Nuclei within each other's reach
+  are measured brightest first, and the sum is held to what the master holds over the truth (NGC 7174 and 7176, a pair
+  in one envelope, came back at 1.15 times the master before that cap). `tianwen dataset galaxy-nuclei --bake --plates
+  --out <nuclei.tsv> --cells-out <cells.tsv>` lists them and the bake cells holding one at least 24 px inside;
+  `dataset degrade --keep-nuclei <nuclei.tsv>` puts each into the synthetic cell's noise-free level before noise and
+  stars, and into the teacher's plate for real pairs (its disc is added to the loss mask: wholesale, less the zones of
+  every other kept or saturated source the catalogue lists beyond the nucleus's own entry, which is taken within half
+  the radius of its centre and never under 8 px, and less the absent pixels; a disc only adds, so two overlapping
+  nuclei do not clear one another, `RealPairMask.AddNucleusDiscs`). A session the list does not
+  name exports byte for byte as before. The lists are `training/star-removal/retrain/nuclei/`: the store's bake 35
+  nuclei in 10 sessions, R8's 35 in 3.
+- **The proof export** (the nucleus cells only, by R8's synthetic line and R5's teacher line): synthetic, plain, the
+  nucleus is in neither side (height 0.009 / 0.009, stretched, input / target); kept, 0.342 / 0.343, the drawn stars in
+  the input only. Teacher, plain, the truth takes it (0.193 in, 0.003 out); kept, 0.193 / 0.193. **Seen at 1:1, the
+  teacher's truth at 135 mm takes small galaxies whole**, arms and HII regions too (M83, NGC 5253, the 10P pair); the
+  option puts back the round part only (the nucleus and the disc's azimuthal median), so a galaxy's knots stay taken. A
+  truth that keeps a small galaxy's structure needs a galaxy mask in the teacher's combine; not done here.
+- **What it cannot settle:** the dose, about 1.8 % of the synthetic cells and 0.9 % of the teacher's holding a kept
+  nucleus. Its draft arm, R9n, never ran alone: it trains in R10 below.
+
+#### R10: the known faults taught in the training truth (#2674, 2026-12-07)
+
+Registered and launched as [#2674](https://github.com/SharpAstro/tianwen/issues/2674) at the owner's word ("Launch
+both", after the four investigators' reports; earlier the same day: "really need to make sure we fix the issues we
+know", "the teacher [should] teach the model to avoid these things in the first place", and "should we only feed
+autocropped plates? ... also for training"). The faults: #2292 (the brightest stars' cores left), #1658 (galaxy nuclei
+taken), #2642 (a burnt-out emission core taken and turned green), #2309 (the one-pixel black point).
+
+**What it asks.** Whether teaching the three faults in the training truth, and taking the stretch from the well-covered
+area with a sky-noise black point, removes them while R9c's every guard holds.
+
+**The recipe.** R9c's training line word for word (`retrain/r9c/run.ps1`, the frozen trainer `frozen/r9a-run`, cosine,
+lr 5e-5, 30,000 steps, `--ground-weight 3 --ground-sigma 5`), only the caches and the starting weights changed. The data:
+R9c's two caches rebuilt by R9c's export and prepare lines through one frozen binary (this branch), with:
+
+*On the record, two binaries:* the launched binary is the merge "Merge the denoiser branch (#2652) into R10", which
+predates the nucleus-disc fix (`RealPairMask.AddNucleusDiscs`) and counted each nucleus disc wholesale, foreign saturated
+and kept zones included. The owner chose, the same evening, to run every data step not yet run with the fix ("Switch to
+the fix", amended on #2674): the arm's 138 synthetic sessions were exported by the first binary; R8's nine, the teacher's
+export, both prepares and the whole control by the denoiser branch with the fix (`retrain/r10/chain.ps1` names both).
+Measured first, each export through both binaries (`review_compare.py`, scratch `C:/temp/e2/r10`): the composed proof
+export (all five switches at full share, three of R8's sessions) is the same byte for byte, 1,210 files and 484 rows; on the
+four nucleus sessions' 26 teacher cells every tile is the same, and 13 masks differ, 4,358 counted pixels removed and none
+added, of 352,990. So the two binaries differ in R10's data only there.
+
+- **arm:** `--giant-stars 0.1` (one giant saturated star, 6 to 24 px top, in a tenth of the draws), `--burnt-cores 0.35`
+  (a burnt-out core kept in the truth in that share of the cells with nebula), `--keep-nuclei` with the store's and R8's
+  nucleus lists and their cells (catalogued nuclei kept in the truth of synthetic and teacher cells alike; a cell holding
+  one draws no burnt core), `--stretch-well-covered` and `--black-point-sigma 40` (every stretch statistic from the area
+  covered by 95 % of the frames, the black point 40 sky sigma under the median, #2309's depth);
+- **control:** the same build and the same cells (the nucleus cells included), only `--stretch-well-covered
+  --black-point-sigma 40`.
+
+The giants and burnt cores are synthetic-only; the teacher's real pairs take the nuclei and the stretch. The frozen
+prepares predate the well-covered key, so the chain writes `"stretch_well_covered": true` into each cache's meta (they
+carry the black point themselves, checked on the proof export). Runs: `r10_s0` from R9c's seed 0 and `r10_s1` from R9c's
+seed 1 (`--seed 1`, as R9c's seed 1 from R7's) on the arm's caches; `r10ctl_s0` from R9c's seed 0 on the control's.
+Through the shared GPU lock, interleaved with the denoiser's E18 (#2673). The scripts: `retrain/r10/`.
+
+**Proof before registration** (2026-12-07, CPU): the five switches on three of R8's sessions export without a failure;
+at 1:1 the M83 cell's target keeps NGC 5236's nucleus and arms and loses the stars and a giant, burnt cores stay in their
+targets, and the stretch moves (sky 0.30 to 0.33 stretched). The composition's two rules (a burnt core placed before a
+nucleus; none in a cell holding one) are pinned by `DatasetDegradationExporterTests`
+(`ACellHoldingAListedNucleusDrawsNoBurntCoreAndEveryOtherCellIsAsBefore`, `HoldsNucleusCountsACellAndItsMarginOnly`).
+
+**Predictions** (as trained at one view, on the mean of R10's two seeds against R9c's mean unless said):
+
+1. **The brightest stars** (#2292): the eight Pleiads whose stretched top is 19 px or more keep at most 10 % of their
+   master's 0-8 px ring on every one (R9c s0: 18 to 96 %), and at most 20 % at 8-22 px (R9c s0: 57 to 97 %); over the
+   26 listed stars the geometric mean of R10 over R9c is at most 0.3 at 0-8 px and at most 0.8 at 22-40 px. The control
+   keeps 50 % or more on at least five of the eight.
+2. **Galaxy nuclei** (#1658): NGC 1365's central 6 px taken at most 18 / 9 / 8 % (R9c 37.0-37.2 / 18.3-18.4 /
+   16.6-16.7); NGC 1365's 400 px box at most 0.39 taken (R9c 0.433 / 0.416, the judge 0.297), at most 0.05 of it within
+   24 px of the nucleus; M31's nucleus taken at most 5 % in every channel (R9c s0: 11.3 / 13.3 / 10.4).
+3. **The burnt-out core** (#2642): C/2025 R3's frame, the Orion core's 400 px box at most 0.25 taken as trained (R9c
+   0.478 / 0.387) and at most 0.22 through the chain (R9c 0.319 / 0.277); the core's G/R at most 0.60 on each seed (the
+   input's 0.48); red at 8-13 px at least 0.90 of the input's in the net's units. The control is expected to remove most
+   of the green (the black point) but not the take.
+
+**Kill lines**, per fault, each judged alone: (1) four or more of the eight Pleiads left over 25 %, or the control meets
+prediction 1; (2) NGC 1365's box above 0.41 or M31's nucleus above 10 %; (3) the comet box above 0.35 as trained. A
+fault whose kill line fires keeps its option out of any later recipe; the others are read on their own.
+
+**Guards** (on the mean of R10's seeds; any failing guard stops R10 from shipping):
+
+- The scorecard's planted stars on bright nebula, as trained: each set no more than 2 points over R9c's mean (Lagoon
+  49.05, psf stamps 50.3, donor stamps 37.1).
+- R7's guards as R9c's read took them, through the chain unless said: Tarantula crowded flat at least 94.0; Gaia BP 17-19
+  removed, level aside, at least 94.3; Sagittarius crowded flat at least 96.3; Andromeda dark flat at least 95 and dug at
+  most 3 %; Tarantula dark flat at least 91; the glow's green median within 450 / 500 of zero; purity at most 3.1; the
+  field-light guard at most 98 and 106 %; light added on each master's nebula as trained at most 1.0 %; the brightest
+  tenth of the Tarantula's peaks standing as trained at least 11 of 77; faint stars left on the Lagoon's core and 30
+  Doradus as trained at most 37 and 27 %; the Lagoon's broad light taken as trained at most 2.67; the 205 plants on dark
+  sky at most 12.0 %.
+- The question, the held-out L-Quad Lagoon 2026-07-06 (270 plants), colour and the channels' mean, at 1 and 2 views: no
+  row more than 2.4 points over R9c s0's.
+- Clipped stars still go: the 14 listed stars under 15 px stay within their R9c rings plus 10 sigma.
+
+**Attribution.** The arm against the control is the data fixes; the control against R9c is the stretch. Every number is
+reported for all three.
+
+**What it cannot settle.** Real burnt cores lumpier than the drawn ones; the dose of nuclei (about 30 cells in the
+synthetic cache); the wing past 128 px; diffraction spikes (none drawn).
+
+**Cost.** Two exports and four prepares on the CPU (about 6 to 8 hours a variant, the arm first), caches of about 31 GB
+on C: and 27 GB on D: a variant; three 30,000-step runs on the 1070 (about 3 hours each). Kept on this machine rather
+than Azure: each variant's caches are about 56 GB to upload, about 15 hours at the owner's upload cap of the day, against
+3 hours a run here, and the exports are the longer part either way.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square

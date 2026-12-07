@@ -233,6 +233,10 @@ namespace TianWen.AI.Imaging
         /// black point was set for this pair's stretch (<see cref="Options.BlackPointSigma"/>); null where it is the
         /// channel's minimum, as every export before 2026-11-21 wrote. A model trained on such rows states the same
         /// number in its contract.</param>
+        /// <param name="StretchWellCovered">True where this pair's unit range and stretch statistics were read over
+        /// the master's well-covered area alone and its cell lies inside it (<see cref="Options.StretchWellCovered"/>); null
+        /// otherwise, and then not written, so a row without the option is the bytes it always was. A model trained on such rows
+        /// says so in its contract.</param>
         public sealed record DegradationRow(
             string Tile,
             string SessionId,
@@ -285,7 +289,8 @@ namespace TianWen.AI.Imaging
             double? NoiseStructureShrink = null,
             double? NoiseScale = null,
             double[]? PlateNoiseRatio = null,
-            double? StretchBlackPointSigma = null);
+            double? StretchBlackPointSigma = null,
+            [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StretchWellCovered = null);
 
         /// <summary>The extension of a tile's conditioning-plane sidecar, beside the tile.</summary>
         public const string SigmaTileExtension = ".sigma.f16";
@@ -497,6 +502,14 @@ namespace TianWen.AI.Imaging
         /// (<c>ModelContract.StretchBlackPointSigma</c>), so the depth an export is written at has to reach that contract.
         /// A session whose master has no sky noise to read fails, as one that does not read as linear does. Draws no random
         /// number.</param>
+        /// <param name="StretchWellCovered">Every mode (the owner's rule of 2026-12-07, <c>WellCoveredStretch</c>): read the
+        /// unit range's peak and the stretch's statistics (the black point, the median and, under <see cref="BlackPointSigma"/>,
+        /// the sky noise its depth is counted in; in stars mode the plate's and the master's alike) over each master's
+        /// well-covered area alone (its coverage sidecar's crop, else the autocrop estimate) and take only cells whose tile lies
+        /// inside it. Off (the default) is every export
+        /// before it, to the bit. It composes with <see cref="BlackPointSigma"/>: that one sets where the black point lies, this
+        /// one which pixels every statistic is read on. A model trained on it states it in its contract
+        /// (<c>ModelContract.StretchWellCovered</c>). Draws no random number.</param>
         /// <param name="OuterHaloPath">Stars mode (#1870): a <c>halo-profiles.json</c> (training/star-removal/domain/halo_profile.py); every
         /// injected star is drawn with a second, wide, faint Moffat under its profile
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.OuterHalo"/>), fitted in C# per rig (the master's camera) to that file's LINEAR
@@ -559,6 +572,26 @@ namespace TianWen.AI.Imaging
         /// its masks (<c>--extra-cache</c>, <c>--extra-loss-mask</c>). A cell with no counted pixel inside the rim is not
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
+        /// <param name="KeepNucleiPath">Stars mode with a synthetic background or real pairs (#1658): a
+        /// <see cref="GalaxyNucleusList"/> (<c>tianwen dataset galaxy-nuclei</c>). About each listed nucleus of a session the
+        /// light its truth lacks against the master is put back (<see cref="GalaxyNuclei"/>), so the nucleus stands in the
+        /// target as in the input: into every synthetic cell's noise-free level before its noise and stars (measured against
+        /// the background's coarse part, which the cell holds under its texture), or into a real pair's plate (measured against
+        /// that plate), whose loss mask then adds the nucleus's disc (less the zones of other kept or saturated sources and the absent pixels). A session the list does not name is exported as without
+        /// it, byte for byte. Draws no random number. Null, every export is what it was.</param>
+        /// <param name="GiantStars">Stars mode (#2292): a share of the draws gains one giant saturated star, its flat top 6 to 24 px
+        /// in radius by default, with a shoulder and a far wing rendered unbroken to the tile's farthest pixel, in the colour of one of the master's
+        /// saturated stars and clipped at the master's own saturation (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw"/>):
+        /// no training cache held a star as large as the Pleiads the remover leaves whole. Drawn on the cell's background, so
+        /// the clean tile is that background whole; from a stream of its own, so every other star, the background and the noise
+        /// are what they are without it. Its row in injections.jsonl says <c>Giant</c>. Null, every export is what it was.</param>
+        /// <param name="BurntCores">With <paramref name="SyntheticBackground"/> (#2642): this share of the cells, in (0, 1], has its
+        /// own smoothed nebula raised past a channel's clip about its brightest pixel and the whole cell clipped per channel as
+        /// a stack clips it, the
+        /// target keeping the clipped core and every draw's stars clipped with it
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.BurntCores"/>), from a stream of its own, so every other cell and draw is
+        /// the one it was without it. Each core is in its draws' injections.jsonl rows (<c>Burnt</c>). Null, every export is
+        /// what it was.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -622,7 +655,11 @@ namespace TianWen.AI.Imaging
             bool BrightMeasured = false,
             bool NoiseAsRecorded = false,
             double? BlackPointSigma = null,
-            bool RealPairs = false);
+            bool RealPairs = false,
+            string? KeepNucleiPath = null,
+            TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null,
+            double? BurntCores = null,
+            bool StretchWellCovered = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -704,6 +741,10 @@ namespace TianWen.AI.Imaging
             {
                 throw new ArgumentException(realPairsRefusal, nameof(options));
             }
+            if (KeepNucleiRefusal(options) is { } nucleiRefusal)
+            {
+                throw new ArgumentException(nucleiRefusal, nameof(options));
+            }
             SessionFilter.Require(options.SessionFilters);
             if (Path.GetFullPath(options.BakeRoot).Equals(Path.GetFullPath(options.OutDir), StringComparison.OrdinalIgnoreCase))
             {
@@ -739,6 +780,9 @@ namespace TianWen.AI.Imaging
             var extraCells = options.ExtraCellsPath is { } extraPath
                 ? DatasetCellList.Read(extraPath)
                 : new Dictionary<string, HashSet<(int X, int Y)>>(StringComparer.Ordinal);
+            var keptNuclei = options.KeepNucleiPath is { } nucleiPath
+                ? GalaxyNucleusList.Read(nucleiPath)
+                : new Dictionary<string, ImmutableArray<GalaxyNuclei.Nucleus>>(StringComparer.Ordinal);
 
             var sessions = SessionFilter.Select([.. cellsBySession.Keys.OrderBy(static s => s, StringComparer.Ordinal)], options.SessionFilters);
             var matched = sessions.Count;
@@ -794,9 +838,11 @@ namespace TianWen.AI.Imaging
                 try
                 {
                     var result = stars is not null && options.RealPairs
-                        ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken)
+                        ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
+                            keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
                         : stars is not null
-                        ? await ExportStarsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken)
+                        ? await ExportStarsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
+                            keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
                         : await ExportSessionAsync(options, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest, logger, cancellationToken);
                     results.Add(result);
                     worstParity = Math.Max(worstParity, result.ParityMaxAbsDiff);
@@ -841,7 +887,8 @@ namespace TianWen.AI.Imaging
                 throw new IOException($"retained master for {sessionId} could not be read");
             }
 
-            var selected = SelectCells(options, sessionId, cells, extraCells);
+            var (coverage, wellCovered, wellCells, wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
 
             var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
@@ -864,8 +911,12 @@ namespace TianWen.AI.Imaging
             {
                 // The clean side, once: the unit divisor and the MTF parameters measured here are the
                 // domain BOTH sides of every pair live in.
-                unitMaster = DatasetTileExporter.ToUnitRange(master);
-                var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unitMaster);
+                // Under the well-covered stretch the unit range's peak and the stretch's statistics are both the area's.
+                unitMaster = wellCovered is { } area
+                    ? DatasetTileExporter.ToUnitRange(master, DatasetTileExporter.UnitDivisor(master, area))
+                    : DatasetTileExporter.ToUnitRange(master);
+                var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unitMaster, unitMaster.AbsentPixels(),
+                    blackPointSigma: null, options.StretchWellCovered, coverage);
                 cleanStretched = stretched;
                 if (!applied || origMin is null || balances is null)
                 {
@@ -981,6 +1032,7 @@ namespace TianWen.AI.Imaging
                     unitMaster?.Release();
                 }
                 master.Release();
+                coverage?.Release();
             }
         }
 
@@ -1046,6 +1098,46 @@ namespace TianWen.AI.Imaging
                 return structure.Mix(fields, size, sharedRng ?? throw new ArgumentNullException(nameof(sharedRng), "a cross-structure draws its shared field from a stream of its own"));
             }
             return correlation is { Channels: > 1 } && correlation.Channels == channels ? correlation.Mix(fields) : fields;
+        }
+
+        /// <summary>Whether the whole tile at (<paramref name="x"/>, <paramref name="y"/>) lies inside <paramref name="area"/>:
+        /// a tile straddling its edge is not exported under the well-covered stretch.</summary>
+        internal static bool TileInside(int x, int y, int tileSize, PixelRect area)
+            => x >= area.X && y >= area.Y && x + tileSize <= area.Right && y + tileSize <= area.Bottom;
+
+        /// <summary>
+        /// The well-covered stretch's part of a session (<see cref="Options.StretchWellCovered"/>), for every mode: the master's
+        /// coverage plane where the store kept one, its well-covered area (<see cref="WellCoveredStretch.Area"/>: the plane's
+        /// crop, else the autocrop estimate), and the cells and listed cells whose tile lies inside it, said in the log. Off,
+        /// no plane, no area, and the cells as given. The caller releases the plane.
+        /// </summary>
+        private static (Image? Coverage, PixelRect? Area, IReadOnlyList<CellSpec> Cells, HashSet<(int X, int Y)>? Extra) WellCoveredCells(
+            Options options, string sessionId, Image master, IReadOnlyList<CellSpec> cells, HashSet<(int X, int Y)>? extraCells, ILogger? logger)
+        {
+            if (!options.StretchWellCovered)
+            {
+                return (null, null, cells, extraCells);
+            }
+            var coverage = IntegrationFitsWriter.TryReadCoverageMap(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), out var plane) ? plane : null;
+            var area = WellCoveredStretch.Area(master, coverage);
+            var (inside, keptListed) = CellsInside(area, cells, static c => (c.X, c.Y, c.TileSize), extraCells);
+            logger?.LogInformation("[degrade] {Session}: well-covered stretch over {Area} ({From}); {Kept} of {Cells} cells inside it{Listed}",
+                sessionId, area, coverage is null ? "the autocrop estimate" : "the coverage plane", inside.Count, cells.Count,
+                extraCells is { Count: > 0 } ? $", {keptListed?.Count ?? 0} of {extraCells.Count} listed" : "");
+            return (coverage, area, inside, keptListed);
+        }
+
+        /// <summary>
+        /// <see cref="WellCoveredCells"/>' rule on any cell type: the cells whose whole tile lies inside <paramref name="area"/>
+        /// (<see cref="TileInside"/>), in their order, and the listed cells among them. A listed cell whose tile straddles the
+        /// area's edge, or lies outside it, is dropped with its tile; null stays null.
+        /// </summary>
+        internal static (List<T> Inside, HashSet<(int X, int Y)>? Listed) CellsInside<T>(
+            PixelRect area, IReadOnlyList<T> cells, Func<T, (int X, int Y, int TileSize)> at, HashSet<(int X, int Y)>? listed)
+        {
+            var inside = cells.Where(c => at(c) is var (x, y, tile) && TileInside(x, y, tile, area)).ToList();
+            var kept = listed?.Where(p => inside.Any(c => at(c) is var (x, y, _) && x == p.X && y == p.Y)).ToHashSet();
+            return (inside, kept);
         }
 
         /// <summary>
@@ -1849,7 +1941,8 @@ namespace TianWen.AI.Imaging
                     WarpSigma: drawShape == NoiseShape.Warped ? drawSigma : null,
                     SigmaTile: $"tiles/{slug}/{sigmaFile}",
                     OneSubSigmaPerChannel: channelCalibrations is { } perChannel ? [.. perChannel.Select(static k => k.OneSubSigmaAdu)] : null,
-                    BackgroundPerChannel: channelCalibrations is { } perChannelBg ? [.. perChannelBg.Select(static k => k.BackgroundAdu)] : null);
+                    BackgroundPerChannel: channelCalibrations is { } perChannelBg ? [.. perChannelBg.Select(static k => k.BackgroundAdu)] : null,
+                    StretchWellCovered: options.StretchWellCovered ? true : null);
             }
             finally
             {

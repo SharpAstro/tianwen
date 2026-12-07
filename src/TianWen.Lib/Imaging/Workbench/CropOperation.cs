@@ -125,6 +125,9 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
     public override OperationInput Derive(CropSettings settings, IReadOnlyList<OperationInput> inputs)
     {
         var input = inputs[0];
+        // The rectangle the image's read found, so the coverage is cut where the image was without a second scan; resolved
+        // afresh where the coverage is asked for first.
+        PixelRect? cut = null;
         return OperationInput.FromDerivation($"crop of {input.Name}", (out Image? image, out WCS? wcs, out string? refusal) =>
         {
             image = null;
@@ -136,9 +139,39 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
             }
 
             var rectangle = resolution.Rectangle;
+            cut = rectangle;
             image = source.Crop(rectangle);
             wcs = sourceWcs?.CroppedTo(rectangle.X, rectangle.Y);
             return true;
+        }).WithCoverage(() =>
+        {
+            // #2652: the source's coverage plane cut by the same rectangle, so the denoise's bound reads the crop's own.
+            if (cut is not { } rectangle)
+            {
+                if (!input.TryRead(out var source, out _, out _))
+                {
+                    return null;
+                }
+                var resolved = TryResolve(settings, source, input.Path, say: null, out var resolution, out _);
+                source.Release();
+                if (!resolved)
+                {
+                    return null;
+                }
+                rectangle = resolution.Rectangle;
+            }
+            if (input.ReadCoverage() is not { } plane)
+            {
+                return null;
+            }
+            if (rectangle.IsEmpty || rectangle.X < 0 || rectangle.Y < 0 || rectangle.Right > plane.Width || rectangle.Bottom > plane.Height)
+            {
+                plane.Release();
+                return null;
+            }
+            var cropped = plane.Crop(rectangle);
+            plane.Release();
+            return cropped;
         });
     }
 

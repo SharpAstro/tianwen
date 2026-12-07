@@ -21,9 +21,11 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// (<see cref="LuminosityFunction"/>, S2): rendered as any star.</param>
 /// <param name="Measured">Drawn as the master shows it, with the profiles and halo it was measured against (a measured saturated
 /// star, or a measured bright one, #2192).</param>
+/// <param name="ReachPx">The farthest it is rendered from its centre, pixels, in place of <see cref="StarInjection.MaxRadiusPx"/>;
+/// null, that cap, as every star before #2292's giants (<see cref="GiantStarDraw"/>, whose wing must not end inside the tile).</param>
 public sealed record InjectedStar(
     double X, double Y, ImmutableArray<double> Amplitudes, ImmutableArray<StarProfile> Profiles, bool Saturated,
-    ImmutableArray<double> ClipLevels, bool Lobe = false, bool Faint = false, bool Measured = false);
+    ImmutableArray<double> ClipLevels, bool Lobe = false, bool Faint = false, bool Measured = false, int? ReachPx = null);
 
 /// <summary>What <see cref="StarInjection.Render"/> returns.</summary>
 /// <param name="Planes">The plate plus the stars, noise-free, one row-major plane per channel.</param>
@@ -93,7 +95,7 @@ public static class StarInjection
                 }
                 for (var c = 0; c < channels; c++)
                 {
-                    AddStar(planes[c], width, height, absent, star.X, star.Y, star.Amplitudes[c], star.Profiles[c], floors[c]);
+                    AddStar(planes[c], width, height, absent, star.X, star.Y, star.Amplitudes[c], star.Profiles[c], floors[c], star.ReachPx ?? MaxRadiusPx);
                 }
             }
         }
@@ -108,17 +110,17 @@ public static class StarInjection
         return new InjectionRender(planes, unclipped);
     }
 
-    private static int RadiusFor(double amplitude, StarProfile profile, double floor)
-        => !(amplitude > 0) ? 0 : (int)Math.Ceiling(Math.Min(MaxRadiusPx, profile.RadiusAtFraction(floor > 0 ? floor / amplitude : 1e-6)));
+    private static int RadiusFor(double amplitude, StarProfile profile, double floor, int cap)
+        => !(amplitude > 0) ? 0 : (int)Math.Ceiling(Math.Min(cap, profile.RadiusAtFraction(floor > 0 ? floor / amplitude : 1e-6)));
 
     // A star's reach is a CIRCLE of its radius: the corners of the box around it lie up to 1.4 radii out, where its light is
     // under the floor, and writing them there still moved a pixel (a saturated star's corners were drawn 41 px out of 29).
     private static bool OutOfReach(int x, int y, double cx, double cy, int r)
         => ((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) > (double)r * r;
 
-    private static void AddStar(float[] plane, int width, int height, BitMatrix? absent, double cx, double cy, double amplitude, StarProfile profile, double floor)
+    private static void AddStar(float[] plane, int width, int height, BitMatrix? absent, double cx, double cy, double amplitude, StarProfile profile, double floor, int cap)
     {
-        var r = RadiusFor(amplitude, profile, floor);
+        var r = RadiusFor(amplitude, profile, floor, cap);
         if (r <= 0)
         {
             return;
@@ -159,7 +161,7 @@ public static class StarInjection
         var r = 0;
         for (var c = 0; c < channels; c++)
         {
-            r = Math.Max(r, RadiusFor(star.Amplitudes[c] * 1.2, star.Profiles[c].Scaled(1.2), floors[c]) + 1);
+            r = Math.Max(r, RadiusFor(star.Amplitudes[c] * 1.2, star.Profiles[c].Scaled(1.2), floors[c], star.ReachPx ?? MaxRadiusPx) + 1);
         }
         var x0 = (int)Math.Round(star.X);
         var y0 = (int)Math.Round(star.Y);

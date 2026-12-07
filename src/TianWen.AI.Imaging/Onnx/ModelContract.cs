@@ -148,6 +148,12 @@ internal sealed record ModelContract
     /// same rule and the same depth.</summary>
     public double? StretchBlackPointSigma { get; init; }
 
+    /// <summary>For <see cref="ModelDomain.MtfStretched"/>, whether every training frame's stretch statistics (black point,
+    /// median and unit range) were measured over its well-covered area alone (<see cref="WellCoveredStretch"/>, the owner's
+    /// rule of 2026-12-07). Absent, which is false, for every model trained before it, whose statistics read every covered
+    /// pixel; the runner must use the same rule.</summary>
+    public bool? StretchWellCovered { get; init; }
+
     /// <summary>Every input of the graph, each by name and role.</summary>
     public required ImmutableArray<ModelContractInput> Inputs { get; init; }
 
@@ -258,6 +264,11 @@ internal sealed record ModelContract
         if (!SameBlackPoint(feed.StretchBlackPointSigma, StretchBlackPointSigma))
         {
             problems.Add($"the runner sets each channel's black point {DescribeBlackPoint(feed.StretchBlackPointSigma)} and the graph was trained with it {DescribeBlackPoint(StretchBlackPointSigma)}");
+        }
+        // The stretch area both ways too: a silent contract is "every covered pixel", the rule of every model before it.
+        if (feed.StretchWellCovered != (StretchWellCovered ?? false))
+        {
+            problems.Add($"the runner measures the stretch {DescribeArea(feed.StretchWellCovered)} and the graph was trained with it measured {DescribeArea(StretchWellCovered ?? false)}");
         }
         // A depth is refused here, with the rest of the contract, and not at the first frame's stretch.
         if (StretchBlackPointSigma is { } stated && !(double.IsFinite(stated) && stated > 0))
@@ -389,6 +400,9 @@ internal sealed record ModelContract
 
     private static string DescribeBlackPoint(double? sigma)
         => sigma is { } depth ? $"{depth} sky-noise sigma under its median" : "at its minimum";
+
+    private static string DescribeArea(bool wellCovered)
+        => wellCovered ? "over the well-covered area alone" : "over every covered pixel";
 }
 
 /// <summary>

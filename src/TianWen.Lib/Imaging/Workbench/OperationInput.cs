@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
@@ -51,7 +52,7 @@ public sealed class OperationInput
     public OperationInput WithGrades(string gradesPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(gradesPath);
-        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath, MastersFolder = MastersFolder };
+        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath, MastersFolder = MastersFolder, _coverage = _coverage };
     }
 
     /// <summary>
@@ -66,7 +67,7 @@ public sealed class OperationInput
     public OperationInput WithMastersFolder(string mastersFolder)
     {
         ArgumentException.ThrowIfNullOrEmpty(mastersFolder);
-        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = mastersFolder };
+        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = mastersFolder, _coverage = _coverage };
     }
 
     /// <summary>The image in <paramref name="path"/>, read when asked for.</summary>
@@ -126,6 +127,29 @@ public sealed class OperationInput
     /// words when it cannot be had.</summary>
     public bool TryRead([NotNullWhen(true)] out Image? image, out WCS? wcs, [NotNullWhen(false)] out string? refusal)
         => _read(out image, out wcs, out refusal);
+
+    /// <summary>Reads an input's coverage plane (<see cref="ReadCoverage"/>).</summary>
+    public delegate Image? CoverageReader();
+
+    private CoverageReader? _coverage;
+
+    /// <summary>
+    /// The master's coverage plane for this input (#2652, <see cref="SharpenRequest.Coverage"/>): the sidecar beside its file
+    /// (a derived input that changes no pixel keeps its file's), or what its derivation hands on (a crop cuts its source's
+    /// plane with the same rectangle, <see cref="WithCoverage"/>); null where there is none. Not checked against the image:
+    /// the caller holds it to the image's grid, and owns and releases it.
+    /// </summary>
+    public Image? ReadCoverage()
+        => _coverage is { } read ? read()
+            : Path is { } path && IntegrationFitsWriter.TryReadCoverageMap(path, out var plane) ? plane : null;
+
+    /// <summary>This input with its coverage plane read by <paramref name="read"/>: how a derivation that moves pixels (a crop)
+    /// hands its source's plane on.</summary>
+    public OperationInput WithCoverage(CoverageReader read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = MastersFolder, _coverage = read };
+    }
 
     /// <summary>
     /// The image read as a master: its absent pixels made absent (<see cref="MasterAlignment.MaskAbsent"/>: a master's

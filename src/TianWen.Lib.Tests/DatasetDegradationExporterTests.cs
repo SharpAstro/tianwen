@@ -1971,6 +1971,116 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2642: with <c>BurntCores</c> the cell's own nebula is raised past its first channel's clip and the TARGET keeps it,
+        /// clipped; every draw is clipped with it, so on the plateau a draw is its target and nowhere does it pass the plateau;
+        /// the stars are the plain export's, star for star; and away from the core the target is the plain export's to the
+        /// byte. The fixture's plate gets an H-alpha-like nebula (red over green 2.3) both cells hold.
+        /// </summary>
+        [Fact]
+        public async Task ABurntCoreStaysInTheTargetClippedAndEveryDrawClipsWithIt()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+
+            // A core drawn well past its clip, so the plateau is there to read: the first seed whose export draws one.
+            DatasetDegradationExporter.Options? found = null;
+            for (var seed = 1; seed <= 16 && found is null; seed++)
+            {
+                var candidate = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"stars-burnt-{seed}"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
+                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                    SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0);
+                (await DatasetDegradationExporter.RunAsync(candidate, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                if (ReadInjectionRows(candidate.OutDir).Any(static i => i.Burnt is { Over: > 1.3 }))
+                {
+                    found = candidate;
+                }
+            }
+            var burnt = found.ShouldNotBeNull("no seed from 1 to 16 drew a core past 1.3 times its clip");
+            var plain = burnt with { OutDir = Path.Combine(_root, "stars-burnt-plain"), BurntCores = null };
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var burntRows = ReadInjectionRows(burnt.OutDir);
+            var plainRows = ReadInjectionRows(plain.OutDir);
+            burntRows.Length.ShouldBe(plainRows.Length);
+            burntRows.ShouldAllBe(static r => r.Burnt != null, "both cells hold the nebula, and the share is 1");
+            plainRows.ShouldAllBe(static r => r.Burnt == null);
+            for (var i = 0; i < burntRows.Length; i++)
+            {
+                JsonSerializer.Serialize(burntRows[i] with { Burnt = null }, ManifestJson)
+                    .ShouldBe(JsonSerializer.Serialize(plainRows[i], ManifestJson), "the core moves no star, knot or kept core");
+            }
+
+            var checkedCores = 0;
+            foreach (var row in ReadDegradationRows(burnt.OutDir))
+            {
+                var core = burntRows.Single(r => r.Tile == row.Tile).Burnt.ShouldNotBeNull();
+                var clean = ReadTileChannels(burnt.OutDir, CleanTileOf(row));
+                var plainClean = ReadTileChannels(plain.OutDir, CleanTileOf(row));
+                var drawn = ReadTileChannels(burnt.OutDir, row.Tile);
+                var first = core.FirstClipped;
+                first.ShouldBe(0, "an H-alpha-like nebula clips in red first");
+
+                // Away from the window's cut the target is the plain export's.
+                var reach = ((BurntCores.WindowCutSigmas + BurntCores.MaxLumpOffset) * core.SigmaMajorPx) + 2;
+                for (var y = 0; y < TileSize; y++)
+                {
+                    for (var x = 0; x < TileSize; x++)
+                    {
+                        if (Math.Abs(x - core.X) > reach || Math.Abs(y - core.Y) > reach)
+                        {
+                            var i = (y * TileSize) + x;
+                            for (var c = 0; c < 3; c++)
+                            {
+                                clean[c][i].ShouldBe(plainClean[c][i], $"channel {c} at ({x}, {y}), outside the core");
+                            }
+                        }
+                    }
+                }
+                if (core.Over <= 1.0)
+                {
+                    continue;
+                }
+                checkedCores++;
+                // The target holds the clipped core: its first channel's top is a plateau the plain target never reached.
+                var top = clean[first].Max();
+                top.ShouldBeGreaterThan(plainClean[first].Max(), "the core raises the nebula");
+                var plateau = Enumerable.Range(0, clean[first].Length).Where(i => clean[first][i] == top).ToArray();
+                plateau.Length.ShouldBeGreaterThanOrEqualTo(10, $"a core drawn {core.Over:F2} times its clip holds a plateau");
+                // On the plateau the draw is its target, the stars clipped into it; nowhere does the draw pass it.
+                foreach (var i in plateau)
+                {
+                    drawn[first][i].ShouldBe(top, $"pixel {i} on the plateau");
+                }
+                drawn[first].Max().ShouldBeLessThanOrEqualTo(top);
+            }
+            checkedCores.ShouldBeGreaterThan(0);
+        }
+
+        // The fixture's plate (BuildPlatesStoreAsync's sky) with a round nebula of the given peak per channel added.
+        private static void WriteNebulaPlate(string platesRoot, int cx, int cy, double sigma, double[] peak)
+        {
+            var planes = new float[3][,];
+            for (var c = 0; c < 3; c++)
+            {
+                var p = new float[H, W];
+                for (var y = 0; y < H; y++)
+                {
+                    for (var x = 0; x < W; x++)
+                    {
+                        var r2 = ((x - cx) * (x - cx)) + ((y - cy) * (y - cy));
+                        p[y, x] = (float)(900.0 + (c * 120.0) + (140.0 * x / (W - 1)) + (60.0 * y / (H - 1)) + (peak[c] * Math.Exp(-r2 / (2 * sigma * sigma))));
+                    }
+                }
+                planes[c] = p;
+            }
+            var plate = new Image(planes, BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
+            plate.WriteToFitsFile(Path.Combine(platesRoot, "plates", DatasetTileExporter.Sanitize(SessionId) + "_plate.fits"));
+            plate.Release();
+        }
+
+        /// <summary>
         /// #2218: the faint stars' cap is read at the RECORDED level, as the knots and kept cores are, so the plate's bound
         /// moves no faint star. The catalogue here is large enough to fit the luminosity function the faint stars are drawn
         /// from, and the cap is one that cuts a draw's faint stars partway (some kept, some dropped), which is where a cap
@@ -2222,6 +2332,82 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2292's <c>GiantStars</c>: off, no row says Giant; on, every draw gains one giant row, its flat top as wide as asked
+        /// in the draw tile, while the clean tiles (the truth) and their planes are byte for byte the ones without it and every
+        /// other star keeps its place, brightness and clip, since the giant draws from a stream of its own.
+        /// </summary>
+        [Fact]
+        public async Task GiantStarsLeaveTheTruthAndTheOtherStarsAsTheyWereAndAddOneGiantADraw()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "giant-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0);
+            var on = off with { OutDir = Path.Combine(_root, "giant-on"), GiantStars = new GiantStarDraw(1.0, 10.0, 10.0) };
+            foreach (var o in new[] { off, on })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            File.ReadAllText(Path.Combine(off.OutDir, DatasetDegradationExporter.InjectionManifestFileName))
+                .ShouldNotContain("\"Giant\"", Case.Sensitive, "off, no row says anything of a giant");
+            var rows = ReadDegradationRows(off.OutDir);
+            rows.Length.ShouldBeGreaterThan(0);
+            foreach (var row in rows)
+            {
+                var clean = CleanTileOf(row);
+                File.ReadAllBytes(Path.Combine(on.OutDir, clean)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, clean)), $"the truth: {clean}");
+                var plane = DatasetDegradationExporter.SigmaPathFor(clean);
+                File.ReadAllBytes(Path.Combine(on.OutDir, plane)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, plane)), plane);
+            }
+
+            var before = ReadInjectionRows(off.OutDir);
+            var after = ReadInjectionRows(on.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var tops = new System.Collections.Generic.List<double>();
+            foreach (var (b, a) in before.Zip(after))
+            {
+                var giants = a.Stars.Where(static s => s.Giant).ToArray();
+                giants.Length.ShouldBe(1, $"{a.Tile}: one giant a draw at a share of 1");
+                var others = a.Stars.Where(static s => !s.Giant).ToArray();
+                others.Length.ShouldBe(b.Stars.Length);
+                for (var i = 0; i < others.Length; i++)
+                {
+                    (others[i].X, others[i].Y).ShouldBe((b.Stars[i].X, b.Stars[i].Y), "the other stars keep their places");
+                    others[i].Amplitude.ShouldBe(b.Stars[i].Amplitude, "and their brightness");
+                    others[i].Saturated.ShouldBe(b.Stars[i].Saturated);
+                }
+                var giant = giants[0];
+                giant.Saturated.ShouldBeTrue();
+                giant.ClipLevel.ShouldNotBeNull().ShouldAllBe(static v => double.IsFinite(v) && v > 0);
+                giant.OuterHalo.ShouldNotBeNull().ShouldAllBe(static h => h.Rig == GiantStarDraw.Source);
+
+                // Read the giant's flat top back off the draw tile: the pixels of the brightest channel at its top, in a
+                // window round its centre.
+                var draw = ReadTileChannels(on.OutDir, a.Tile);
+                var size = (int)Math.Round(Math.Sqrt(draw[0].Length));
+                var c = Array.IndexOf(giant.Amplitude, giant.Amplitude.Max());
+                var peak = draw[c][((int)Math.Round(giant.Y) * size) + (int)Math.Round(giant.X)];
+                var flat = 0;
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        if (Math.Abs(x - giant.X) <= 20 && Math.Abs(y - giant.Y) <= 20 && draw[c][(y * size) + x] >= peak - 0.002f)
+                        {
+                            flat++;
+                        }
+                    }
+                }
+                tops.Add(Math.Sqrt(flat / Math.PI));
+            }
+            // The stretched tile holds the top a little wider than the linear 10 px (the stretch lifts the shoulder too), never
+            // narrower than about the linear top less the virtual subs' scatter.
+            tops.ShouldAllBe(static t => t >= 8.5 && t <= 16.0, string.Join(", ", tops));
+        }
+
+        /// <summary>
         /// A plate store from before profiles were kept has no field profile, and its amplitudes mean nothing with another
         /// profile: the default (field) refuses the session and names the fix; the PSF store's Moffat still draws from it.
         /// </summary>
@@ -2308,6 +2494,237 @@ namespace TianWen.Lib.Tests
             => new DatasetDegradationExporter.Options(bake, outDir,
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, RealPairs: true);
+
+        // #1658: the fixture's brightest master pixel at least 64 px inside the first cell (0, 0), a compact source the plate
+        // lacks, which a nuclei list then names as the session's one nucleus. The fixture holds no galaxy; the exporter does
+        // not judge what the list names, so any source the truth lacks stands for one.
+        private string NucleusListFor(string bake, string name, string sessionId, out (int X, int Y) at)
+        {
+            RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
+            var lum = GalaxyNuclei.Luminance(master);
+            master.Release();
+            var best = (X: -1, Y: -1);
+            for (var y = 64; y < TileSize - 64; y++)
+            {
+                for (var x = 64; x < TileSize - 64; x++)
+                {
+                    if (best.X < 0 || lum[(y * W) + x] > lum[(best.Y * W) + best.X])
+                    {
+                        best = (x, y);
+                    }
+                }
+            }
+            at = best;
+            var path = Path.Combine(_root, name);
+            GalaxyNucleusList.Write(path, ["fixture"], [(sessionId, new GalaxyNuclei.Nucleus("NGC 1", best.X, best.Y, 500, 0.5))]);
+            return path;
+        }
+
+        // The pixels of a CHW tile of three channels, each as its channel mean, and whether each lies within `reach` of (cx, cy).
+        private static (float[] Mean, bool[] Near) TileMeanAndReach(string root, string tile, double cx, double cy, int reach)
+        {
+            var planes = ReadTileChannels(root, tile);
+            var mean = new float[TileSize * TileSize];
+            var near = new bool[mean.Length];
+            for (var i = 0; i < mean.Length; i++)
+            {
+                mean[i] = (planes[0][i] + planes[1][i] + planes[2][i]) / 3f;
+                var (x, y) = (i % TileSize, i / TileSize);
+                near[i] = ((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) < (double)reach * reach;
+            }
+            return (mean, near);
+        }
+
+        /// <summary>
+        /// R10's composition of #2642 with #1658: a cell that holds a listed nucleus draws no burnt core, since on a galaxy the
+        /// cell's brightest nebula is its inner disc and a core there would clip what the nucleus cell teaches (the composed
+        /// proof export of 2026-12-07 put one 46 px from M83's nucleus). Every other cell's draws are the burnt-cores-only
+        /// export's, core included.
+        /// </summary>
+        [Fact]
+        public async Task ACellHoldingAListedNucleusDrawsNoBurntCoreAndEveryOtherCellIsAsBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            // Near the master's far corner: inside the 64 px margin of cell (128, 64), outside that of cell (0, 0), so one cell holds
+            // it and the other does not and both branches of the exporter's choice run. The exporter does not judge what a list names.
+            var at = (X: 360, Y: 300);
+            var list = Path.Combine(_root, "nuclei-burnt.tsv");
+            GalaxyNucleusList.Write(list, ["fixture"], [(SessionId, new GalaxyNuclei.Nucleus("NGC 1", at.X, at.Y, 500, 0.5))]);
+            var burntOnly = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "burnt-only"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0);
+            var both = burntOnly with { OutDir = Path.Combine(_root, "burnt-and-nuclei"), KeepNucleiPath = list };
+            foreach (var options in new[] { burntOnly, both })
+            {
+                (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var nuclei = ImmutableArray.Create(new GalaxyNuclei.Nucleus("NGC 1", at.X, at.Y, 500, 0.5));
+            var onlyRows = ReadInjectionRows(burntOnly.OutDir);
+            var bothRows = ReadInjectionRows(both.OutDir);
+            bothRows.Length.ShouldBe(onlyRows.Length);
+            onlyRows.ShouldContain(static r => r.Burnt != null, "the fixture's nebula draws burnt cores at share 1");
+            var held = 0;
+            var asBefore = 0;
+            foreach (var row in bothRows)
+            {
+                if (DatasetDegradationExporter.HoldsNucleus(nuclei, row.CellX, row.CellY, TileSize))
+                {
+                    held++;
+                    row.Burnt.ShouldBeNull($"cell x{row.CellX} y{row.CellY} holds the listed nucleus");
+                }
+                else
+                {
+                    asBefore++;
+                    var before = onlyRows.Single(r => r.Tile == row.Tile);
+                    JsonSerializer.Serialize(row.Burnt, ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Burnt, ManifestJson));
+                }
+            }
+            bothRows.Where(r => DatasetDegradationExporter.HoldsNucleus(nuclei, r.CellX, r.CellY, TileSize)).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([(128, 64)], "the nucleus lies in the second cell only");
+            held.ShouldBeGreaterThan(0);
+            asBefore.ShouldBeGreaterThan(0, "the first cell does not hold it");
+            bothRows.Where(static r => r.CellX == 0 && r.CellY == 0).ShouldContain(static r => r.Burnt != null, "the far cell keeps its burnt core as before");
+        }
+
+        [Fact]
+        public void HoldsNucleusCountsACellAndItsMarginOnly()
+        {
+            var nuclei = ImmutableArray.Create(new GalaxyNuclei.Nucleus("NGC 1", 300, 300, 500, 0.5));
+            DatasetDegradationExporter.HoldsNucleus(nuclei, 256, 256, 256).ShouldBeTrue("inside");
+            DatasetDegradationExporter.HoldsNucleus(nuclei, 0, 0, 256).ShouldBeTrue("44 px past the cell's edge, inside the margin");
+            DatasetDegradationExporter.HoldsNucleus(nuclei, 0, 0, 200).ShouldBeFalse("100 px past it, outside the 64 px margin");
+            DatasetDegradationExporter.HoldsNucleus(ImmutableArray<GalaxyNuclei.Nucleus>.Empty, 256, 256, 256).ShouldBeFalse();
+            DatasetDegradationExporter.HoldsNucleus(default, 256, 256, 256).ShouldBeFalse();
+        }
+
+        /// <summary>
+        /// #1658: a listed nucleus is put into every synthetic cell that holds it, in the target as in the input, and nothing
+        /// else moves: no injected star, no pixel past the largest radius a profile can have, and an export whose list names
+        /// another session only is the plain export to the byte.
+        /// </summary>
+        [Fact]
+        public async Task AListedNucleusStandsInASyntheticCellsTargetAndInputAndNothingElseMoves()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var list = NucleusListFor(bake, "nuclei.tsv", SessionId, out var at);
+            var elsewhereList = NucleusListFor(bake, "nuclei-elsewhere.tsv", "Another/None/Target/2026-01-02|TestCam|Target|None", out _);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "nuclei-plain"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true);
+            var kept = plain with { OutDir = Path.Combine(_root, "nuclei-kept"), KeepNucleiPath = list };
+            var elsewhere = plain with { OutDir = Path.Combine(_root, "nuclei-elsewhere"), KeepNucleiPath = elsewhereList };
+            DatasetDegradationExporter.KeepNucleiRefusal(kept).ShouldBeNull();
+            foreach (var options in new[] { plain, kept, elsewhere })
+            {
+                (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var keptInjections = File.ReadAllText(Path.Combine(kept.OutDir, DatasetDegradationExporter.InjectionManifestFileName));
+            keptInjections.ShouldBe(File.ReadAllText(Path.Combine(plain.OutDir, DatasetDegradationExporter.InjectionManifestFileName)), "no star moves");
+            var tiles = Directory.GetFiles(plain.OutDir, "*.f16", SearchOption.AllDirectories);
+            tiles.Length.ShouldBeGreaterThan(0);
+            foreach (var tile in tiles)
+            {
+                File.ReadAllBytes(tile.Replace(plain.OutDir, elsewhere.OutDir))
+                    .ShouldBeTheSameBytesAs(File.ReadAllBytes(tile), "a session the list does not name is the plain export's");
+            }
+
+            var holding = 0;
+            foreach (var row in ReadDegradationRows(plain.OutDir))
+            {
+                var (cx, cy) = (at.X - row.CellX, at.Y - row.CellY);
+                foreach (var tile in new[] { CleanTileOf(row), row.Tile })
+                {
+                    var (before, near) = TileMeanAndReach(plain.OutDir, tile, cx, cy, GalaxyNuclei.MaxRadiusPx);
+                    var (after, _) = TileMeanAndReach(kept.OutDir, tile, cx, cy, GalaxyNuclei.MaxRadiusPx);
+                    for (var i = 0; i < before.Length; i++)
+                    {
+                        if (!near[i])
+                        {
+                            after[i].ShouldBe(before[i], $"{tile} x{i % TileSize} y{i / TileSize}: past every profile's reach nothing moves");
+                        }
+                    }
+                    if (cx is < 0 or >= TileSize || cy is < 0 or >= TileSize)
+                    {
+                        continue;
+                    }
+                    holding++;
+                    var noise = MadOf(before);
+                    var centre = (cy * TileSize) + cx;
+                    (after[centre] - before[centre]).ShouldBeGreaterThan(10f * noise, $"{tile}: the nucleus stands in the cell, the target as the input");
+                }
+            }
+            holding.ShouldBeGreaterThanOrEqualTo(2, "the first cell's clean tile and its draws hold the nucleus");
+        }
+
+        /// <summary>
+        /// #1658: a listed nucleus is put back into a real pair's plate and its disc counted in the loss mask; the input, the
+        /// master's own cell, does not move, nor does any target pixel past the largest radius a profile can have.
+        /// </summary>
+        [Fact]
+        public async Task AListedNucleusIsPutBackIntoARealPairsPlateAndCounted()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var list = NucleusListFor(bake, "nuclei-real.tsv", SessionId, out var at);
+            var plain = RealPairOptions(bake, Path.Combine(_root, "real-plain"), platesRoot);
+            var kept = plain with { OutDir = Path.Combine(_root, "real-kept"), KeepNucleiPath = list };
+            DatasetDegradationExporter.KeepNucleiRefusal(kept).ShouldBeNull();
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(kept, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var held = false;
+            foreach (var row in ReadDegradationRows(plain.OutDir))
+            {
+                File.ReadAllBytes(Path.Combine(kept.OutDir, row.Tile))
+                    .ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, row.Tile)), "the input is the master's own cell");
+                var (cx, cy) = (at.X - row.CellX, at.Y - row.CellY);
+                var (before, near) = TileMeanAndReach(plain.OutDir, CleanTileOf(row), cx, cy, GalaxyNuclei.MaxRadiusPx);
+                var (after, _) = TileMeanAndReach(kept.OutDir, CleanTileOf(row), cx, cy, GalaxyNuclei.MaxRadiusPx);
+                var (input, _) = TileMeanAndReach(plain.OutDir, row.Tile, cx, cy, GalaxyNuclei.MaxRadiusPx);
+                var keepBefore = ReadKeepMask(plain.OutDir, row.Tile);
+                var keepAfter = ReadKeepMask(kept.OutDir, row.Tile);
+                for (var i = 0; i < before.Length; i++)
+                {
+                    if (!near[i])
+                    {
+                        after[i].ShouldBe(before[i], $"{row.Tile} x{i % TileSize} y{i / TileSize}: past every profile's reach the plate is as it was");
+                        keepAfter[i].ShouldBe(keepBefore[i]);
+                    }
+                }
+                if (cx is < 0 or >= TileSize || cy is < 0 or >= TileSize)
+                {
+                    continue;
+                }
+                held = true;
+                var centre = (cy * TileSize) + cx;
+                (input[centre] - before[centre]).ShouldBeGreaterThan(10f * MadOf(before), "the plate lacks the source the master holds");
+                after[centre].ShouldBe(input[centre], 0.1f * (input[centre] - before[centre]), "the plate holds it again, near the master's own height");
+                keepAfter[centre].ShouldBeTrue("the nucleus's disc counts in the loss");
+            }
+            held.ShouldBeTrue("the first cell holds the nucleus");
+        }
+
+        // A tile's pixel noise: the MAD of neighbouring pixels' differences along its rows, over root two, which the sky's
+        // gradient does not reach.
+        private static float MadOf(float[] tile)
+        {
+            var diffs = new float[TileSize * (TileSize - 1)];
+            var n = 0;
+            for (var y = 0; y < TileSize; y++)
+            {
+                for (var x = 1; x < TileSize; x++)
+                {
+                    diffs[n++] = Math.Abs(tile[(y * TileSize) + x] - tile[(y * TileSize) + x - 1]);
+                }
+            }
+            Array.Sort(diffs);
+            return Math.Max(1e-4f, 1.4826f * diffs[diffs.Length / 2] / MathF.Sqrt(2f));
+        }
 
         /// <summary>
         /// Real pairs end to end (star-remover-training.md, "Real pairs"): nothing is drawn. A cell's one draw is the tile the
@@ -2498,7 +2915,9 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.HaloOverPlate), options with { HaloOverPlate = true }),
                 (nameof(DatasetDegradationExporter.Options.StarBeta), options with { StarBeta = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
+                (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
+                (nameof(DatasetDegradationExporter.Options.BurntCores), options with { BurntCores = 0.15 }),
                 (nameof(DatasetDegradationExporter.Options.FaintStarFloor), options with { FaintStarFloor = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),

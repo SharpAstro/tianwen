@@ -360,6 +360,44 @@ public class ModelContractTests : IDisposable
         ModelContract.Parse(Encoding.UTF8.GetBytes(stated), N2nDenoiser.ModelFileName, contractPath).StretchBlackPointSigma.ShouldBe(40);
     }
 
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(null, true, false)]
+    public void TheStretchAreaAgreesOnlyWithItself(bool? trained, bool fed, bool agrees)
+    {
+        // The owner's rule of 2026-12-07 (WellCoveredStretch): a model whose training stretch read the well-covered area
+        // alone is another domain, both ways, and a silent contract is "every covered pixel", the rule of every model before.
+        var modelPath = Place(StandInWeights, Bound(StandInWeights) with { StretchWellCovered = trained });
+        var feed = N2nDenoiser.Feed(planeConditioned: true) with { StretchWellCovered = fed };
+
+        var problems = ModelContract.LoadBeside(modelPath).Check(modelPath, feed, PlaneGraph());
+
+        if (agrees)
+        {
+            problems.ShouldBeEmpty();
+        }
+        else
+        {
+            problems.ShouldHaveSingleItem().ShouldContain("measures the stretch");
+        }
+    }
+
+    [Fact]
+    public void TheShippedContractsSayNothingOfTheStretchArea()
+    {
+        // Every shipped model keeps its behaviour exactly: its contract has no stretchWellCovered, which reads as false.
+        foreach (var model in new[] { N2nDenoiser.ModelFileName, "tianwen_starremover_r9c_s0.onnx" })
+        {
+            Assert.SkipUnless(CreateResolver().TryResolve(model, out var path) && path is not null, $"{model} not resolvable");
+            var contractPath = ModelContract.PathBeside(path);
+            File.ReadAllText(contractPath).ShouldNotContain("stretchWellCovered");
+            ModelContract.Parse(File.ReadAllBytes(contractPath), model, contractPath).StretchWellCovered.ShouldBeNull();
+        }
+    }
+
     [Fact]
     public void APlaneInOtherUnitsThanTheRunnerBuildsIsRefused()
     {

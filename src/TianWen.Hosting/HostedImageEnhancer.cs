@@ -106,7 +106,9 @@ internal sealed class HostedImageEnhancer(
                 // --enhance applies it, and the output says so.
                 var whiteBalance = await MasterPreviewRenderer.StatedToApplyAsync(normalised.ImageMeta.ColourCalibration, normalised.ImageMeta, ct).ConfigureAwait(false);
                 var program = pipe.CanonicalProgram(normalised, options) with { WhiteBalance = whiteBalance };
-                var request = new SharpenRequest(normalised, program.ToSteps());
+                // The master's coverage beside the input, on its grid, for the denoise's bound (#2652, SharpenCoverage).
+                var coverage = SharpenCoverage.For(inputPath, normalised.Width, normalised.Height);
+                var request = new SharpenRequest(normalised, program.ToSteps(), Coverage: coverage);
 
                 // Synchronous relay (NOT Progress<T>): runs inline on this task thread so the status
                 // snapshot updates in order and never overwrites the terminal status set in finally.
@@ -147,6 +149,7 @@ internal sealed class HostedImageEnhancer(
                 result.DeconvolvedStarless?.Release();
                 result.DenoisedStarless?.Release();
                 result.Final?.Release();
+                coverage?.Release();
             }
         }
         catch (OperationCanceledException)

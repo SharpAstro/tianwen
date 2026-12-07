@@ -1056,6 +1056,36 @@ public static class DatasetTileExporter
         return divisor > 1f ? divisor : 1f;
     }
 
+    /// <summary>
+    /// <see cref="UnitDivisor(Image)"/> over <paramref name="area"/> alone: the well-covered stretch's unit range
+    /// (<c>WellCoveredStretch</c>, the owner's rule of 2026-12-07), so a pixel of the thin border, which on eta Car 2026-02-20
+    /// stands 8 times the well-covered peak, does not decide where 1.0 lands. The data's maximum inside the area, NaN-aware;
+    /// the frame's label is left out, since it is the whole frame's. 1 where nothing inside reaches past 1. A pixel outside
+    /// the area may then exceed 1, which the stretch takes to its ceiling, and no tile is cut there.
+    /// </summary>
+    internal static float UnitDivisor(Image img, PixelRect area)
+    {
+        var dataMax = float.NegativeInfinity;
+        var width = img.Width;
+        var x0 = Math.Max(0, area.X);
+        var x1 = Math.Min(width, area.Right);
+        for (var c = 0; c < img.ChannelCount; c++)
+        {
+            var span = img.GetChannelSpan(c);
+            for (var y = Math.Max(0, area.Y); y < Math.Min(img.Height, area.Bottom); y++)
+            {
+                foreach (var v in span.Slice((y * width) + x0, Math.Max(0, x1 - x0)))
+                {
+                    if (!float.IsNaN(v) && v > dataMax)
+                    {
+                        dataMax = v;
+                    }
+                }
+            }
+        }
+        return dataMax > 1f ? dataMax : 1f;
+    }
+
     internal static Image ToUnitRange(Image img) => ToUnitRange(img, UnitDivisor(img));
 
     /// <summary>

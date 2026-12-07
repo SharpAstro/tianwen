@@ -103,18 +103,123 @@ internal static class N2nLinearRunner
     /// than 0.1.</para>
     /// <para><b>Why 32.</b> A denoiser that removes noise moves a pixel by about the noise it carries: on those plates and
     /// the Tarantula's 99.9 percent of moves are under 6 times it. Above 32 times, no pixel under 0.5 stretched moved on
-    /// eta Car, V1045 Ori or the Tarantula; every such move sat in the top tenth of the stretched range, plus one frame
-    /// corner on the Horsehead. The bound binds on 1 to 5 pixels in 100,000 there and leaves the sky alone.</para>
+    /// StarXTerminator's plates of eta Car, V1045 Ori or the Tarantula at one view; every such move sat in the top tenth of
+    /// the stretched range, plus one frame corner on the Horsehead. (At four views a few fall outside it on those plates
+    /// too: on the Lagoon's 1 under 0.5 and 4 at 0.87 to 0.90, on V1045 Ori's 1 at 0.65.) The bound binds on 1 to 5 pixels
+    /// in 100,000 there and leaves the sky alone.</para>
+    /// <para><b>Where coverage is thin the frame's noise is not the pixel's</b> (#2652). On the TianWen star remover's eta
+    /// Car plates 46 to 54 channel-pixels under 0.5 stretched moved over 32 times the frame's noise, all raised, 1 to 4 px
+    /// from the canvas ring, where the master's coverage is 1 or 3 frames of 54: their own noise is 7.3 or 4.2 times the
+    /// frame's there. Measured against the frame's noise scaled by <see cref="CoverageNoiseScales"/>, none is over 32 (R9c's
+    /// plate: 54 to 0; over 8, 17,194 to 26). So where a coverage plane is handed in, the bound takes it.</para>
+    /// <para><b>The top of the stretch is two things</b> (#2652, docs/plans/denoiser-training.md, "Bright pixels on a
+    /// starless plate are thrown to the ceiling"): the net's own move at a compact core, told its surroundings' noise by
+    /// the low-passed plane, and the level restore (<see cref="N2nLevelRestore"/>), which as a stretched constant made
+    /// four fifths of the moves over 32 on twelve starless plates; as one linear pedestal, the default since 2026-12-07,
+    /// it makes almost none (7,309 to 1,576, against 1,565 with no restore), so what the bound still holds is the net's.</para>
     /// </remarks>
     internal const double MaxMoveInSigmas = 32.0;
+
+    /// <summary>
+    /// Which quantile of a coverage plane's covered pixels is taken as the depth the frame's own noise was measured at
+    /// (#2652): the calibration answers with the quietest quarter of the frame's blocks
+    /// (<see cref="StretchedNoise.EstimateQuantile"/>), and the quietest blocks are the best covered, so the reference is
+    /// the coverage the best-covered quarter of the pixels reaches.
+    /// </summary>
+    internal const double CoverageReferenceQuantile = 1.0 - StretchedNoise.EstimateQuantile;
+
+    /// <summary>
+    /// How <see cref="Run"/> puts each chunk's level back when a caller does not say: one linear pedestal, adopted at the
+    /// owner's word ("Adopt it", 2026-12-07) after E18a; the remarks on <see cref="RestoreLevel"/> say why.
+    /// </summary>
+    internal const N2nLevelRestore DefaultLevelRestore = N2nLevelRestore.Pedestal;
+
+    /// <summary>
+    /// How much noisier each pixel is than the frame's calibration says, from the master's coverage plane (#2652):
+    /// <c>sqrt(reference / coverage)</c>, the reference being <see cref="CoverageReferenceQuantile"/> of the covered pixels'
+    /// coverage, and never under 1. A stack's noise falls as the square root of the frames (or the drizzle weight) a pixel
+    /// holds, and the frame's calibration was read where coverage is full, so a corner two frames of 57 reached carries
+    /// about 5.3 times the noise the calibration states there, and the bound loosens by that much. Where coverage is at
+    /// or above the reference the scale is 1, so the bound is the frame's own as it was: a drizzle weight's pixel-to-pixel
+    /// spread never tightens it. A pixel with no finite coverage above zero (the canvas ring, whose output is the input's)
+    /// keeps the frame's own noise.
+    /// </summary>
+    /// <param name="coverage">The coverage plane on the frame's own grid: one channel (a frame count, the stacker's
+    /// <c>CoveragePlane</c>) shared by every channel, or one per channel (a drizzle's per-channel weights).</param>
+    /// <param name="channels">The frame's channel count.</param>
+    /// <param name="width">The frame's width.</param>
+    /// <param name="height">The frame's height.</param>
+    /// <returns>One scale plane per frame channel, row-major; channels sharing one coverage channel share one array.</returns>
+    /// <exception cref="ArgumentException">The plane is not on the frame's grid, or has neither one channel nor the
+    /// frame's count.</exception>
+    internal static float[][] CoverageNoiseScales(Image coverage, int channels, int width, int height)
+    {
+        var (coverageChannels, coverageWidth, coverageHeight) = coverage.Shape;
+        if (coverageWidth != width || coverageHeight != height)
+        {
+            throw new ArgumentException(
+                $"the coverage plane is {coverageWidth}x{coverageHeight} and the frame {width}x{height}: crop the coverage as the master was cropped",
+                nameof(coverage));
+        }
+        if (coverageChannels != 1 && coverageChannels != channels)
+        {
+            throw new ArgumentException(
+                $"the coverage plane has {coverageChannels} channels and the frame {channels}: it takes one shared plane or one per channel",
+                nameof(coverage));
+        }
+
+        var perCoverageChannel = new float[coverageChannels][];
+        for (var c = 0; c < coverageChannels; c++)
+        {
+            var plane = coverage.GetChannelSpan(c);
+            using var pooled = ArrayPoolHelper.Rent<float>(plane.Length);
+            var covered = pooled.AsSpan();
+            var count = 0;
+            foreach (var v in plane)
+            {
+                if (float.IsFinite(v) && v > 0f)
+                {
+                    covered[count++] = v;
+                }
+            }
+            var scales = new float[plane.Length];
+            if (count == 0)
+            {
+                Array.Fill(scales, 1f);
+            }
+            else
+            {
+                var reference = StatisticsHelper.PercentileFast(covered[..count], CoverageReferenceQuantile);
+                for (var i = 0; i < plane.Length; i++)
+                {
+                    var v = plane[i];
+                    scales[i] = float.IsFinite(v) && v > 0f && v < reference ? MathF.Sqrt(reference / v) : 1f;
+                }
+            }
+            perCoverageChannel[c] = scales;
+        }
+
+        var result = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            result[c] = perCoverageChannel[coverageChannels == 1 ? 0 : c];
+        }
+        return result;
+    }
 
     /// <summary>
     /// <paramref name="denoised"/> held within <see cref="MaxMoveInSigmas"/> times each pixel's own noise of
     /// <paramref name="source"/> (<see cref="MaxMoveInSigmas"/>), in place, in the frame's linear units. Returns how many
     /// pixels it moved. A non-finite source or output is left as it is.
     /// </summary>
-    internal static int BoundToNoise(ReadOnlySpan<float> source, Span<float> denoised, in LinearDegradation.NoiseCalibration calibration, double maxMoveInSigmas = MaxMoveInSigmas)
+    /// <param name="noiseScale">Empty, or per pixel how much noisier the pixel is than <paramref name="calibration"/> says
+    /// (<see cref="CoverageNoiseScales"/>, #2652), the bound scaled by it; a non-finite or non-positive entry counts as 1.</param>
+    internal static int BoundToNoise(ReadOnlySpan<float> source, Span<float> denoised, in LinearDegradation.NoiseCalibration calibration, double maxMoveInSigmas = MaxMoveInSigmas, ReadOnlySpan<float> noiseScale = default)
     {
+        if (!noiseScale.IsEmpty && noiseScale.Length != denoised.Length)
+        {
+            throw new ArgumentException($"the noise scale holds {noiseScale.Length} pixels and the plane {denoised.Length}", nameof(noiseScale));
+        }
         var bound = 0;
         for (var i = 0; i < denoised.Length; i++)
         {
@@ -124,7 +229,8 @@ internal static class N2nLinearRunner
             {
                 continue;
             }
-            var limit = (float)(maxMoveInSigmas * calibration.SigmaAt(s, MasterPlaneDepth));
+            var scale = noiseScale.IsEmpty || !(noiseScale[i] > 0f) || !float.IsFinite(noiseScale[i]) ? 1.0 : noiseScale[i];
+            var limit = (float)(maxMoveInSigmas * scale * calibration.SigmaAt(s, MasterPlaneDepth));
             if (!(limit > 0f))
             {
                 // No noise to measure a move against: leave the pixel, never pin it to its source.
@@ -220,6 +326,14 @@ internal static class N2nLinearRunner
     /// averaged before the level is restored: 1 (the chunk as it is, the path every run took before E17), 2 (and its
     /// mirror), 4 (the quarter turns) or 8, in <see cref="StarRemoverRunner.Views"/>' order. The plane is made once from
     /// the chunk as it is and turned with it, as the star remover does.</param>
+    /// <param name="coverage">The master's coverage plane on the input's own grid, or null: where it is given, the bound
+    /// (<see cref="MaxMoveInSigmas"/>) takes each pixel's noise as the frame's scaled by its coverage
+    /// (<see cref="CoverageNoiseScales"/>, #2652). It changes nothing the net sees.</param>
+    /// <param name="levelRestore">How each chunk's level is put back (<see cref="N2nLevelRestore"/>): one linear pedestal
+    /// unless a probe asks for another (<see cref="RestoreLevel"/>'s remarks say why).</param>
+    /// <param name="wellCoveredStretch">The stretch's statistics from the well-covered area alone
+    /// (<see cref="WellCoveredStretch"/>), as a model whose contract says so was trained (<see cref="ModelContract.StretchWellCovered"/>);
+    /// the area is <paramref name="coverage"/>'s crop where it is given and the autocrop estimate otherwise.</param>
     public static N2nRunResult Run(
         Image input,
         InferenceSession session,
@@ -231,7 +345,10 @@ internal static class N2nLinearRunner
         int overlap,
         int views = 1,
         CancellationToken ct = default,
-        double maxMoveInSigmas = MaxMoveInSigmas)
+        double maxMoveInSigmas = MaxMoveInSigmas,
+        Image? coverage = null,
+        N2nLevelRestore levelRestore = DefaultLevelRestore,
+        bool wellCoveredStretch = false)
     {
         if ((strengthInputName is null) == (planeInputName is null))
         {
@@ -240,6 +357,8 @@ internal static class N2nLinearRunner
         var viewSet = StarRemoverRunner.Views(views);
         var (channels, srcW, srcH) = input.Shape;
         var border = AiNafnetInputs.StitchBorderPx;
+        // Read before any inference, so a coverage plane on another grid refuses at once rather than after the net has run.
+        var noiseScales = coverage is null ? null : CoverageNoiseScales(coverage, channels, srcW, srcH);
 
         // The tile size is the model's, not ours. A dynamic spatial axis would mean this graph is
         // not the one this runner was written for, so it is an error rather than a fallback.
@@ -283,7 +402,8 @@ internal static class N2nLinearRunner
         //    auto-detect says the frame is already there (see the class remarks). Both measure covered
         //    pixels only; the canvas ring is found once here and handed back untouched in step 5.
         var absent = input.AbsentPixels();
-        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent);
+        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent, blackPointSigma: null,
+            wellCoveredStretch, coverage);
         // The frame's own noise, once: a plane graph's whole-frame half of the conditioning (see the class remarks), and for
         // every graph what the output is held to (MaxMoveInSigmas). A scalar graph needs no plane, so a frame whose noise
         // cannot be estimated still runs there, unbounded, as it did before the bound.
@@ -450,7 +570,9 @@ internal static class N2nLinearRunner
                 {
                     outSpan.Slice(chOffset + y * tileW, w).CopyTo(outData.AsSpan(y * w, w));
                 }
-                levelOffsets[c * chunkCount + i] = MathF.Abs(RestoreLevel(srcChunk.Data.AsSpan(0, h * w), outData));
+                // The channel's midtones balance: the identity's 0.5 where the auto-detect fed the frame as it came.
+                var balance = stretchApplied && balances is { } b ? b[c] : 0.5;
+                levelOffsets[c * chunkCount + i] = MathF.Abs(RestoreLevel(srcChunk.Data.AsSpan(0, h * w), outData, levelRestore, balance));
                 outChunksByChannel[c][i] = srcChunk with { Data = outData };
             }
         }
@@ -482,9 +604,9 @@ internal static class N2nLinearRunner
             ? inferred.MtfUnstretch(restoreMin, restoreBalances)
             : inferred;
 
-        // 5. Held to each pixel's own noise (MaxMoveInSigmas, #1708), then blended back toward the input, in the input's
-        //    units, in one pass over the plane. The blend is applied here rather than per chunk because it is linear, so
-        //    the two are identical and this way it is stated once.
+        // 5. Held to each pixel's own noise (MaxMoveInSigmas, #1708; scaled by the master's coverage where it is given,
+        //    #2652), then blended back toward the input, in the input's units, in one pass over the plane. The blend is
+        //    applied here rather than per chunk because it is linear, so the two are identical and this way it is stated once.
         var outChannelData = new float[channels][,];
         int? boundPixels = boundCalibrations is null ? null : 0;
         for (var c = 0; c < channels; c++)
@@ -502,7 +624,7 @@ internal static class N2nLinearRunner
             }
             if (boundCalibrations is { } calibrations)
             {
-                boundPixels += BoundToNoise(src, dst, calibrations[c], maxMoveInSigmas);
+                boundPixels += BoundToNoise(src, dst, calibrations[c], maxMoveInSigmas, noiseScales is { } scales ? scales[c] : default);
             }
             if (blend < 1.0f)
             {
@@ -564,10 +686,27 @@ internal static class N2nLinearRunner
     /// <para>The median, not the mean: on an astro frame it is dominated by background rather than
     /// by however many stars the tile happens to hold, so a bright chunk and an empty one are
     /// corrected on the same footing.</para>
+    ///
+    /// <para><b>At the top of the stretch the stretched constant is the wrong unit</b> (#2652). The net does not shift a
+    /// core near 1 by the sky's offset (on V1045 Ori's clipped region it moves it by a tenth to two thirds of it), and the
+    /// inverse stretch multiplies whatever is added there 30 to 160 times, so the constant alone moved V1045 Ori's cores
+    /// by hundreds of their own sigma: on twelve starless plates it made 5,700 of the 7,300 moves over 32 times a pixel's
+    /// noise. <see cref="N2nLevelRestore.Pedestal"/> puts the same offset back as one linear constant, which changes the
+    /// sky by 0.002 to 0.006 of a pixel's noise and leaves a core where the net put it.</para>
+    ///
+    /// <para><b>So the pedestal is the default</b>, adopted at the owner's word ("Adopt it", 2026-12-07) after E18a
+    /// (docs/plans/denoiser-training.md, "E18a's result"): on the twelve starless plates it leaves 1,576 moves over 32 own
+    /// sigma against the stretched constant's 7,309 (the rest are the net's own, as with no restore at all), and on E17's
+    /// eval it lowers the bright levels' error left by up to 0.01 for at most 0.004 of bright detail kept. The eval cannot
+    /// see the stretched constant at all, which is why it was never caught there. Other pixels for the same settings, so
+    /// <see cref="N2nDenoiser.Name"/> says the restore and every stored enhance step keys anew.
+    /// <see cref="N2nLevelRestore.Stretched"/> stays selectable for a probe that compares the two.</para>
     /// </remarks>
-    /// <returns>The offset that was added, 0 when nothing was (a non-finite median leaves the chunk alone).</returns>
-    private static float RestoreLevel(ReadOnlySpan<float> source, Span<float> denoised)
+    /// <returns>The offset that was added at the chunk's median level, 0 when nothing was (a non-finite median leaves the
+    /// chunk alone, and <see cref="N2nLevelRestore.None"/> adds nothing).</returns>
+    internal static float RestoreLevel(ReadOnlySpan<float> source, Span<float> denoised, N2nLevelRestore mode, double balance)
     {
+        if (mode == N2nLevelRestore.None) return 0f;
         using var scratch = ArrayPoolHelper.Rent<float>(source.Length * 2);
         var buffer = scratch.AsSpan();
         var srcScratch = buffer[..source.Length];
@@ -576,11 +715,50 @@ internal static class N2nLinearRunner
         denoised.CopyTo(denScratch);
 
         // MedianFast reorders its input, which is why both go through scratch copies.
-        var offset = StatisticsHelper.MedianFast(srcScratch) - StatisticsHelper.MedianFast(denScratch);
+        var sourceMedian = StatisticsHelper.MedianFast(srcScratch);
+        var denoisedMedian = StatisticsHelper.MedianFast(denScratch);
+        var offset = sourceMedian - denoisedMedian;
         if (offset == 0f || !float.IsFinite(offset)) return 0f;
-        for (var i = 0; i < denoised.Length; i++) denoised[i] += offset;
+        if (mode == N2nLevelRestore.Stretched || balance == 0.5)
+        {
+            for (var i = 0; i < denoised.Length; i++) denoised[i] += offset;
+            return offset;
+        }
+        // N2nLevelRestore.Pedestal: one linear constant, the two medians' difference in linear units, added to each output
+        // pixel in linear and stretched back. The stretch is monotone, so the chunk's median lands on the source's as the
+        // stretched constant puts it; the sky's correction is that constant's to first order, and a core near 1, where the
+        // stretch is thousands of times flatter, keeps the net's answer.
+        var inverse = 1.0 - balance;
+        var pedestal = Image.MidtonesTransferFunction(inverse, sourceMedian) - Image.MidtonesTransferFunction(inverse, denoisedMedian);
+        for (var i = 0; i < denoised.Length; i++)
+        {
+            denoised[i] = (float)Image.MidtonesTransferFunction(balance, Image.MidtonesTransferFunction(inverse, denoised[i]) + pedestal);
+        }
         return offset;
     }
+}
+
+/// <summary>
+/// How <see cref="N2nLinearRunner.Run"/> puts back the level the net's prior drags each chunk by (#2652, the remarks on
+/// its <c>RestoreLevel</c>).
+/// </summary>
+internal enum N2nLevelRestore
+{
+    /// <summary>The chunk's median offset added to every pixel in the stretched domain, what every run did until #2652
+    /// (adopted out 2026-12-07; kept for a probe). At the top of the stretch the inverse multiplies it 30 to 160 times, so
+    /// a core moves by hundreds of its own sigma that the net never made.</summary>
+    Stretched = 0,
+
+    /// <summary>The same level as one linear pedestal: the chunk's two medians' difference in linear units, added to each
+    /// output pixel in linear and stretched back, so the median lands where the constant puts it. The sky's correction is
+    /// the stretched constant's to first order; a core at the top of the stretch keeps the net's own answer. The default
+    /// since the owner adopted it, 2026-12-07, after E18a. (First measured in a first-order form that read the stretch's
+    /// slope off the noisy source pixel, which lets the input's noise modulate the restore; in linear this one is a
+    /// constant.)</summary>
+    Pedestal = 1,
+
+    /// <summary>No restore: the net's own output, for a probe that separates the net's move from the restore's.</summary>
+    None = 2,
 }
 
 /// <summary>

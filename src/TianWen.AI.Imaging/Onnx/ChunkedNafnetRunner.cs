@@ -7,6 +7,7 @@ using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using TianWen.Lib;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Stat;
 
@@ -336,12 +337,32 @@ public static class ChunkedNafnetRunner
     /// point is each channel's minimum (<see cref="InputStretchParameters(Image, BitMatrix?, double?)"/>).
     /// </summary>
     internal static (Image Stretched, bool Applied, float[]? OrigMin, double[]? Balances) ApplyInputStretch(Image input, BitMatrix? absent, double? blackPointSigma)
+        => ApplyInputStretch(input, absent, blackPointSigma, wellCovered: false);
+
+    /// <summary>
+    /// <see cref="ApplyInputStretch(Image, BitMatrix?, double?)"/> with the statistics read where the model's contract says:
+    /// with <paramref name="wellCovered"/> over the well-covered area alone (<see cref="WellCoveredStretch"/>,
+    /// <see cref="ModelContract.StretchWellCovered"/>), from <paramref name="coverage"/> where the frame comes with its
+    /// coverage plane and from the autocrop estimate otherwise; without it over every covered pixel, as every model before.
+    /// </summary>
+    internal static (Image Stretched, bool Applied, float[]? OrigMin, double[]? Balances) ApplyInputStretch(
+        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null)
     {
-        var (applied, origMin, balances) = InputStretchParameters(input, absent, blackPointSigma);
+        var (applied, origMin, balances) = InputStretchParameters(input, absent, blackPointSigma, wellCovered, coverage);
         return applied && origMin is not null && balances is not null
             ? (input.MtfStretchWith(origMin, balances), true, origMin, balances)
             : (input, false, null, null);
     }
+
+    /// <summary>
+    /// <see cref="InputStretchParameters(Image, BitMatrix?, double?)"/> under the stretch-area rule: with
+    /// <paramref name="wellCovered"/> the statistics leave out every pixel outside the well-covered area as well as the
+    /// canvas ring (<see cref="WellCoveredStretch.Excluding(Image, BitMatrix?, Image?)"/>). The one place the option enters
+    /// the stretch, for the star remover, the denoiser and the dataset exporters alike.
+    /// </summary>
+    internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(
+        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null, PixelRect? area = null)
+        => InputStretchParameters(input, wellCovered ? WellCoveredStretch.Excluding(input, absent, coverage, area) : absent, blackPointSigma);
 
     /// <summary>
     /// The parameters <see cref="ApplyInputStretch(Image, BitMatrix?)"/> would stretch <paramref name="input"/> with, without

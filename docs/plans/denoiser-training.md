@@ -784,6 +784,63 @@ sky alone and catches only the steep top of the stretch (and the corner). With i
 0.345 and V1045 Ori's at 1.392 against its input's 1.429, none raised by 0.1; the runner logs how many pixels it held.
 Training the overshoot out stays open as #2652, since the bound treats the symptom at the one place it can do harm.
 
+**What makes the move, measured 2026-12-07 (#2652): two things, and neither is the star remover's remains.** On the twelve
+starless plates (StarXTerminator, R7 and R9c on eta Car 2026-02-20, V1045 Ori 2026-01-18, the Tarantula 2026-10-17 and the
+L-Quad Lagoon 2026-07-06), four views and no bound, `N2nBrightPixelProbe.CompareTheLevelRestoresAtTheTop` counts 7,309
+channel-pixels moved over 32 times their own noise, 7,096 of them at 0.97 stretched and up.
+
+- **The runner's level restore makes four fifths of them.** `RestoreLevel` adds each chunk's median offset (0.4e-3 to
+  2.2e-3 stretched on eta Car's and V1045 Ori's tiles) to every pixel of the chunk in the stretched domain, where at 0.997
+  the inverse multiplies it 30 to 160 times. Put back as one linear pedestal instead (`N2nLevelRestore.Pedestal`, here in
+  its first-order form: the offset times the stretch's slope at the pixel over its slope at the median) the count is 1,580, and with no
+  restore at all 1,565; on V1045 Ori's large clipped region it falls from 1,522-2,282 to 141-253 per plate. The sky moves
+  by 0.002 to 0.006 of a pixel's own noise against the shipped restore (no restore at all: 0.07 to 0.11). No training can
+  remove this share: it is added after the net. (These pedestal counts are a first-order form that read the slope off the
+  noisy source pixel; `Pedestal` is now the exact one, the medians' difference added in linear, and E18a measures it.
+  Adopted as the default at the owner's word, 2026-12-07: E18a, "Adopted".)
+- **The rest is the net's, and it is told the wrong noise there.** The plane states the noise at a LOW-PASSED level (2 px,
+  then the plane at 4 px), so at a compact core it states the surroundings' stretched noise: at eta Car's core 219 to 374
+  times the core's own, at the Lagoon's 128 to 224 times. The net moves the core by 1 to 7.5 of the sigmas it is told, which
+  is ordinary denoising in its own units and up to 11,000 of the core's own. On E16b's eval tiles (`n2n-e2-eval4b-rfpcb`,
+  the master fed as itself, CPU) no channel-pixel of 39.6 M moves over 32 plane sigma, while over 32 OWN sigma
+  (`n2n_smoke.own_noise`) 3.5 percent of the pixels at 0.97 to 0.99 and 24 percent at 0.99 and up do (83 to 94 percent on
+  the other eval caches), and under 0.9 at most 2 in 22 M. The whole eta Car master does it as the plate does: its blue
+  core goes from 0.99756 to 0.99978 stretched on its own eval tile, two plane sigma and 11 times in linear. The stretched L2
+  cannot see it: the pixels at 0.97 and up are 5.2e-4 of the eval's pixels and 3.3e-5 of its squared error.
+
+What the four candidates came to: (1) **rare training pixels at the top**: they exist (a few in 10,000) and the net makes
+the move on whole masters too, so rarity is part of why the loss ignores them, not a missing range; (2) **the stretched
+loss**: confirmed, with the low-passed plane as its partner; (3) **outputs above 1**: 25 of the eval's 6,846 top pixels,
+and eta Car's worst single-view answer is 0.99954 for an input of 0.99696, already four times its linear value, so the
+ceiling decides only where the worst land; (4) **no headroom**: refuted. At the balances linear masters take, the stretch
+is about s = x / (x + 3 median), so a core's place is set by its ratio to the sky (eta Car's 600 to 1 puts it at 0.9975)
+and the ceiling enters only as a factor (1 - x), 12 percent of (1 - s) at eta Car's core: rescaling for headroom moves
+nothing. One constraint for any training fix: the tiles are fp16, whose step at the top (4.9e-4) is 0.1 to 0.3 of the plane
+but 100 to 300 of the core's own sigma, so a draw and its truth hold the same fp16 value there and a pair can teach "no
+move", never "the right move under one step". E18 below is the training arm; the pedestal restore is the runner's half.
+
+**The bound's noise from coverage (#2652 item 2).** `N2nLinearRunner.CoverageNoiseScales`: where the master's coverage
+plane is handed in (`N2nDenoiser.EnhanceAsync(input, strength, coverage, ct)`), each pixel's noise is the frame's times
+sqrt(reference / coverage), the reference the upper quartile of the covered pixels' coverage (the calibration reads the
+quietest quarter of the blocks), never under 1. On eta Car 2026-02-20 (coverage 1 or 3 frames of 54 at the frame's edge,
+scale up to 7.35), the moves under 0.5 stretched over 32 times the frame's noise, all raised and 1 to 4 px from the canvas
+ring, fall from 54 to 0 on R9c's plate and 46 to 0 on R7's; over 8 times, from 17,194 to 26, 12,225 to 22 and
+StarXTerminator's 25,666 to 0. Pinned by `N2nNoiseBoundTests` and, through the model, `TheBoundFollowsTheMastersCoverage`.
+**The plumbing (2026-12-07):** `SharpenRequest.Coverage` carries the plane; both denoise steps hand it to every pass
+(`NarrowbandCombination.DenoisePassesAsync`), which gives it to `IDenoiseEnhancer.EnhanceWithCoverageAsync` where it lies on
+the plate's grid (a default method that ignores it, so NoiseXTerminator and every fake are unchanged; `DeferredEnhancer`
+forwards it; the N2N denoiser reads it). Hosts: `image sharpen` reads the sidecar beside its input when it is on the input's
+grid; `stack --enhance` hands the stacker's own plane (`IntegrationResult.Coverage`, the master's grid); the workbench's
+enhance reads its input's plane (`OperationInput.ReadCoverage`: a file's sidecar, a crop step writing its cropped sidecars
+beside its output, or a crop derived in memory cutting its source's plane by the same rectangle), and its `Version` is 4,
+so no stored enhance is reused; the hosted enhance (`HostedImageEnhancer`) and the GUI's (`EnhanceActions`, cut by its
+crop) read the sidecar beside the file. One rule for the file hosts: `SharpenCoverage.For` (the sidecar, cut as the input
+was, only on the input's grid). The stand-alone denoise (`image denoise` and the Deep sky template's denoise step,
+`DenoiseOperation`, `Version` 3) reads each member's plane the same way and hands each plane its own; a denoise after a
+gradient or star-removal step finds no sidecar beside its input and runs without one. `image denoise --colour` and
+`image combine` (`ColourComposition`) do not read one: their colour image is built from planes of several masters, which
+need not share a grid or a coverage.
+
 **Which remover's plate: mostly none of them is the cause (2026-12-07).** #2652 named "the star remover's leftovers on
 real starless plates" as candidate training cells. To test it, the shipped denoiser (four views since E17) was run on
 each remover's plate of four masters with the bound off (`TIANWEN_N2N_BRIGHT_BOUND=off`, added to the probe for this):
@@ -845,7 +902,7 @@ at all.
 - **What follows.** The owner, the same day, asked for the known faults to be taught out rather than checked after: an
   investigator worked on #2652's training change (what the training tiles show of the top of the range, a loss in linear
   units there, headroom in the stretch) and on its second item, the bound's noise from coverage. The training arm, E18,
-  was registered and launched the same day as #2673.
+  was registered and launched the same day as #2673, and read that evening: killed ("E18's result" below).
 
 ## 9. Run log
 
@@ -3427,3 +3484,238 @@ stored step from before is not reused.
 `TheViewsAverageCommutesWithItsOwnSymmetry` pins the C# runner. Two views commute with mirroring the frame and four
 with turning it, to 6e-4 on DirectML against one view's 2e-2 to 3e-2. The plane itself is mirror-symmetric to 1.5e-7,
 so the rest is the GPU graph's own rounding of a turned tile; the CPU run the scorers made is exact.
+
+### E18: the runner's bound taught to the net (#2652), pre-registered 2026-12-07
+
+Tracked by [#2652](https://github.com/SharpAstro/tianwen/issues/2652), item 1; registered and launched as
+[#2673](https://github.com/SharpAstro/tianwen/issues/2673) at the owner's word ("Launch both", 2026-12-07), beside R10.
+Written by an investigator; `training/denoise/run-e18.ps1` carries it as its header. The trainer is a frozen copy of this
+branch's `training/denoise`.
+
+**Starts.** The first (15:22) trained nothing: the shared GPU lock's wrapper had a parameter block, and PowerShell bound
+the trainer's `--out` as its own `-OutVariable`. The second (15:39) died at step 1000, at the first held-out probe after a
+gate: the gate wrote its verdict into `score`, the name of the held-out objective's function in the same scope, and the
+probe called a number. The objective became a function of that name on 2026-10-21 ("the synthetic clusters as training
+tiles"); E16b (2026-09-30) asked for the gate and the plateau schedule together before it existed. The fix renames the verdict (`test_n2n_gate_and_plateau` fails without it), the frozen trainer was copied again
+with that file alone changed, and the third start (17:23) runs the registered line unchanged.
+
+**What it asks.** Whether the net can be taught not to make the move at the top of the stretch ("Bright pixels on a starless
+plate are thrown to the ceiling" above: the plane tells a compact core its surroundings' noise, and the stretched L2 cannot
+see a move of a plane sigma there), so the bound (`MaxMoveInSigmas`) stops binding on the net's own moves. The runner's
+share (the level restore) is not this arm's: it is measured with the restore off.
+
+**The recipe.** `--top-hinge W`: W times the squared excess of |output - truth| over 32 times each channel-pixel's own
+noise, a mean over the channel-pixels inside the rim, in the tile's stretched units, in the training and the held-out
+objective. The own noise is the stored plane carried from the level it was read at (the truth low-passed at 4.5 px, the
+plane's two low-passes composed) to the pixel's own through the shot model and the stretch's slope in the small-balance
+limit (`n2n_smoke.own_noise`; never over the exact noise at balances 2.3e-4 to 3e-2, within 6 percent to 0.97 at eta
+Car's). No fp16 floor: at the top a draw and its truth hold the same fp16 value, so the term asks for the draw's own value.
+Off, the trainer is its parent to the bit (`check-top-hinge.ps1`: 40 steps of E16b's line from the shipped weights on a
+small cut of E16b's export, CPU, parent and off end on one weight hash, on another).
+
+- **Init** `convmapb_s2`, rebuilt from the shipped ONNX (`n2n_from_onnx.py`: the export's initializers under the state
+  dict's names; torch against onnxruntime 1.6e-7 on 16 eval tiles), since `bb_e16barm_s2.pt` went with E16b's caches.
+- **Data** E16b's arm cache prepared again from the surviving export (`D:/temp/tianwen-scratch/degraded/e16b`) with E16b's
+  prepare line and lists: 675 training cells (45 bright) and 240 val, as E16b logged.
+- **Arms** `e18ctl` (no hinge) and `e18arm` (`--top-hinge 1e4 --top-sigmas 32`), each E16b's line with `--init-from`,
+  `--lr 5e-5 --steps 20000 --max-decays 2 --clip-grad 8`, seeds 0 and 1 interleaved, final weights. The control separates
+  the hinge from fine-tuning itself. **W = 1e4** puts the weighted term at about 3.5 percent of the pixel term on the first
+  steps (the check's cache: 4.5e-10 against 1.3e-4 unweighted); it concentrates on the few channel-pixels over the bound
+  (about 6 in a million per batch), each then pulled about 1e4 times harder than a sky pixel.
+
+**Checks before training** (a failure stops the run): D1 the rebuilt weights match onnxruntime to 1e-6; D2 the cache holds
+675 and 240 cells; D3 over the arm's first 500 steps the weighted term is 1 to 100 percent of the pixel term (its log's
+`top` against `loss`).
+
+**Baseline** (the shipped weights, four views, no bound, restore None, `CompareTheLevelRestoresAtTheTop`): 1,392 of the
+net's own moves over 32 own sigma at 0.97 and up over the twelve plates, 173 under it (90 of them under 0.5 at the
+thin-covered border of eta Car's frame on the two TianWen plates: item 2's).
+
+**Predictions** (arm against control, seed means, the control expected near the baseline):
+
+1. On the twelve plates, the net's own moves over 32 own sigma at 0.97 and up fall to at most 10 percent of the control's.
+   Confidence moderate: the pairs ask for identity there and the term reaches every such pixel, but a core in a plate
+   is not a core in a training cell (a few in 10,000 of the training pixels).
+2. Under 0.97 they do not rise: at most the control's plus 10 percent.
+3. E17's eval (`run-e17.ps1 -Tag e18 -Models convmapb_s2_v4=<onnx>#v4 e18ctl_s0=<pt>#v4 ...`, both conditions, read as
+   `e17_read.py` reads): error left within 0.02 of the control's at every level and band, detail kept 1-2 px at the two
+   bright levels at least 0.97, the Gaia stars' spend at 10 percent removed within 0.3, R within 2 points. The scorer's
+   top bin starts at 0.60, so the hinge's pixels are a sliver of it.
+
+**KILL**: detail kept under 0.97 at a bright level, or any error left 0.05 over the control's (the hinge smooths); or
+prediction 1 above 50 percent (the term does not teach the move away). **What it cannot settle**: a plate whose cores the
+training cells never resemble (a core with no star around it); the runner's restore, which only `Pedestal` removes; the
+coverage border (item 2).
+
+**It composes with the well-covered stretch, and is kept apart from it.** The owner asked (2026-12-07) that models be fed
+only well-covered pixels in training and at inference: on the 18 eval masters the stretch's black point comes from a thinly
+covered border pixel in 53 of 54 channels, and on eta Car 2026-02-20 a border pixel is up to 8 times the well-covered peak
+that the training unit range divides by. The controller adds that as one option of its own (stretch statistics, unit range
+and tile placement from the well-covered area, with a contract flag). E18 is the shipped stretch and touches none of it:
+`--top-hinge` reads each pixel's noise from the stored plane and the truth's own stretched level, whatever stretch wrote
+them, so an arm with both is the two switches set together, and its control is the well-covered option alone.
+
+**How it is scored (E18).** The plates: `TIANWEN_N2N_BRIGHT_MODEL=<export>.onnx` (n2n_export.py, its contract beside it) and
+`TIANWEN_N2N_BRIGHT_FITS=<plate>` through the GPU lock, `N2nBrightPixelProbe.CompareTheLevelRestoresAtTheTop`, read by the
+"None" rows (`C:/temp/e2/fix-denoise-top/restore_read.py`). The eval: `run-e17.ps1 -Tag e18 -Models ...` (four views),
+`n2n_starsplit.py` underneath, on E17's rebuilt caches.
+
+#### E18's result (2026-12-07): KILLED by prediction 1's line
+
+Read by `training/denoise/e18_probe_read.py` (the plates' "None" rows at k 32, as `restore_read.py` reads them) and
+`e18_eval_read.py` (the eval, as `e17_read.py` reads E17), the arm and the control each the mean of its two seeds. All
+four runs stopped at step 8,500 of 20,000 on the plateau schedule (`--max-decays 2`; the held-out objective's best at
+step 2,500 in each) and their final weights were scored, as registered. The eval's shipped rows reproduce E17's
+`convmapb_s2_v4` rows to the printed digit (350 numbers per condition).
+
+| the net's own moves over 32 own sigma on the twelve plates, restore None | shipped | control s0 / s1 | arm s0 / s1 |
+|---|---|---|---|
+| at 0.97 stretched and up | 1,392 | 2,983 / 2,690 | 3,718 / 972 |
+| under 0.97 | 173 | 240 / 215 | 135 / 152 |
+| of the first row, on V1045's three plates | 644 | 2,174 / 1,840 | 3,114 / 400 |
+
+- **Prediction 1 misses and the kill fires.** The arm keeps 82.7 percent of the control's moves at the top (2,345 against
+  2,837); at most 10 percent was predicted and the kill is above 50. The seeds split: seed 0 has 125 percent of its
+  control's, seed 1 36 percent.
+- **Prediction 2 holds**: under 0.97 the arm has 143.5 against the control's 227.5 (250 allowed).
+- **Prediction 3 misses on one line, under its kill.** Error left rises over the control's by up to 0.043 (orc) and 0.044
+  (est), at 0.60 and up in the 0-1 px band (0.877 against 0.834 under orc); 0.02 was predicted and the kill is 0.05.
+  Detail kept 1-2 px at the two bright levels holds (0.991 and 1.001 under orc), the stars' spend at 10 percent removed
+  moves -0.13 (orc) and -0.10 (est), R +0.15 and +0.18.
+
+**Outside the registration, for the record** (none changes the verdict):
+- **Fine-tuning alone doubled the moves at the top.** The control was expected near the baseline and has 2,837 against the
+  shipped weights' 1,392; 2,007 of them are on V1045's plates (644 shipped). E16b's line from the shipped weights moves
+  the net at a core by itself.
+- **The seeds differ by more than the arm moves.** V1045's plates read 3,114 and 400 for the arm's two seeds. Without them
+  the arm has 588 against the control's 830 (71 percent); that cut was chosen after seeing the table, so it is a pointer,
+  not a test.
+- **What the term did on its own cells is not separated from fine-tuning.** In the arm's logs the hinge (the log's `top`, before
+  the weight) falls from 1.4e-10 and 1.7e-10 at step 200 to 4.1e-12 and 5.7e-12 at step 8,500, and the share of channel-pixels over the
+  bound from 4.8e-5 to 1.9e-5, both seeds alike. The control's log prints neither, so how much of that fall is the
+  hinge's and how much is fine-tuning's cannot be read.
+
+**What follows.** Nothing ships from E18: the runner's bound (`MaxMoveInSigmas`) stays the guard on the net's moves at the
+top, and the pedestal restore (E18a) stays adopted. `--top-hinge` stays in the trainer, off by default, its parity check
+standing. Whether training cells with plate-like cores (a clipped core with no star field around it) would teach the move
+away is the registration's "what it cannot settle"; nothing is registered for it.
+
+### E18a: is the pedestal restore safe to adopt? Pre-registered 2026-12-07, before any score
+
+No training. The shipped weights at four views on E17's eval, the level restored three ways per tile: not at all (`none`,
+what every scorer did until now, so E17's own rows), as shipped (`stretched`) and as one linear pedestal (`pedestal`, the
+chunk's two medians' difference in linear added to each output pixel and stretched back). Adoption is the owner's call;
+this says whether the pedestal costs anything the eval reads.
+
+**The scorer's restore is the runner's.** `n2n_smoke.restore_level` (a model spec's `@stretched` / `@pedestal`) takes each
+tile's median offset over the whole tile, as the runner takes it over the whole chunk, and each half-A tile's stretch
+balance from the export's manifest (`StretchBalance`). On eta Car 2026-02-20's core tile through the shipped graph, the
+runner's `RestoreLevel` and the scorer's agree on all 196,608 channel-pixels to the bit in both modes
+(`N2nLevelRestoreTests.TheScorersRestoreIsTheRunners`, fixture by `n2n_restore_parity.py`).
+
+**How.** `run-e17.ps1 -Tag e18a -Models none=<shipped onnx>#v4 stretched=<...>#v4@stretched pedestal=<...>#v4@pedestal`
+(the net runs once per field; the three restores are applied to its output), both conditions, read over E17's twelve
+readable fields as `e17_read.py` reads them (`e18a_read.py`).
+
+**Predictions.**
+
+- D1: `none` reproduces E17's `convmapb_s2_v4` rows to the printed digit on the twelve fields, both conditions.
+- P1: `stretched` equals `none` to the printed digit on every error left, detail kept, star spend and R row. A constant per
+  tile and channel moves no band (each is a difference of Gaussians), no MAD and no peak over its tile's median. Confidence
+  high; it checks the instrument, and says the eval cannot see the shipped restore at all.
+- P2: `pedestal` against `stretched`: every error left and detail kept row within 0.005, at every level, band and in both
+  conditions; the largest differences at 0.60 and up and 0.45-0.60, where the stretch is flattest and the two restores part
+  most. Star spend at 4 and 10 percent within 0.1, R within 0.1 points. Confidence moderate: the pedestal is the shipped
+  constant times the stretch's slope ratio, which follows the output's structure and residual noise at a level of about
+  1e-3 of the image.
+- **Safe** if P2 holds and no bright detail kept row (1-2 px, 0.45 and up) falls by more than 0.002. **Not safe** if any
+  error left row worsens by more than 0.01 or a bright detail kept row falls by more than 0.005.
+- The plates (four views, the exact pedestal): bound off, the moves over 32 own sigma over the twelve plates at most 1,700
+  (the first-order form gave 1,580, the net alone 1,565), and the sky within 0.01 of a pixel's own noise of the shipped
+  restore on average; bound on, the bound holds exactly those pixels (its count equals the bound-off count, one plate run
+  with the bound to show it).
+
+#### E18a's result (2026-12-07): between the registered lines, every move toward less error
+
+Read by `e18a_read.py` (`C:\temp\e2\e18a-read.txt`), twelve fields, both conditions.
+
+- **D1 holds**: `none` reproduces E17's four-view rows on all 408 numbers per condition, none beyond one printed place.
+- **P1 holds**: `stretched` equals `none` to the printed digit (408 numbers, both conditions). The eval cannot see the
+  shipped restore at all.
+- **P2 misses as written, toward less error.** The largest mean move is 0.010, not under 0.005, and it is a fall of the
+  error left at the bright levels: at 0.60 and up 0.847 to 0.840, 0.930 to 0.920 and 1.007 to 1.000 (`orc`, 3 fields;
+  `est` 0.843 to 0.833 and 1.010 to 1.000), at 0.45-0.60 the 2-4 px band 1.000 to 0.992 (5 fields). No error left row
+  worsens by more than 0.0017 (`est`, 0.30-0.45, 1-2 px). Detail kept moves by at most 0.002 except `est`'s 1-2 px at
+  0.45-0.60, 0.990 to 0.986 (5 fields, one field moving by a printed unit). The Gaia stars' spend rises 0.02 to 0.10, R
+  falls 0.02 to 0.05 points.
+- **Verdict by the registered lines: neither.** Not "safe" (P2's size, and `est`'s bright detail kept at -0.004 against
+  the 0.002 bar), not "not safe" (no error left worse by 0.01, no bright detail kept down by 0.005).
+- **The plates hold their prediction**: the exact pedestal leaves 1,576 moves over 32 own sigma on the twelve plates
+  (1,392 at 0.97 and up, the net's own, as with no restore) against the shipped restore's 7,309; the sky moves 0.0015 to
+  0.0055 of a pixel's own noise on average; with the bound on it holds exactly those counts on every plate (7,309 shipped,
+  1,576 pedestal).
+
+So the pedestal removes the runner's share of the top-of-stretch moves, lowers the bright levels' error left by up to
+0.01, and costs at most 0.004 of bright detail kept and 0.1 of star spend on the eval. Adoption is the owner's call.
+
+**Adopted** (2026-12-07). Asked after this read whether the shipped denoiser should switch to the linear level restore,
+the owner answered "Adopt it". `N2nLevelRestore.Pedestal`, the exact form measured here, is now the default of
+`N2nLinearRunner.Run` and so of `N2nDenoiser`; `Stretched` stays selectable for a probe (`N2nBrightPixelProbe`, the
+scorer's `@stretched`). The denoiser's name says the restore (`... x4, bound 32x, linear level`, 64 characters, inside the
+`ENHDENOI` card's 68), and the name is in every enhance step's key (`ServedBy`), so every stored enhance step that ran
+the denoiser keys anew and none is reused across the change.
+
+### The well-covered stretch: one option, in the contract (2026-12-07)
+
+The owner asked that models be fed only well-covered pixels, in training and at inference. **Built** as one option shared
+by the star remover and the denoiser, off by default and stated in the model contract (`ModelContract.StretchWellCovered`,
+checked both ways, absent in every shipped contract, so the shipped models keep their behaviour exactly):
+`WellCoveredStretch` measures the stretch's statistics (black point, median and, in training, the unit range's peak) over
+the well-covered area alone, the coverage plane's crop where the frame comes with one (`Image.CoverageCropRectangle`) and
+the autocrop estimate otherwise; `ChunkedNafnetRunner.InputStretchParameters(..., wellCovered, coverage)` is the one place
+it enters the stretch, and both runners take it from the contract (`N2nDenoiser`, `OnnxTianWenStarRemover.Open`, which
+also takes an override for measurement). In training, `tianwen dataset degrade --stretch-well-covered` (every mode,
+the star remover's stars export too) reads each master's unit range and statistics over its area and keeps only cells
+inside it, recorded per row (`StretchWellCovered`, not written when off); `n2n_smoke.py --prepare` carries it to
+`meta.json` and `n2n_export.py` into the contract. Not yet: the P0 bake (`DatasetTileExporter`), whose tiles already sit
+inside the all-frames rectangle but whose statistics read the whole frame. Pinned by `WellCoveredStretchTests` and
+`ModelContractTests`.
+
+**The stars export, measured** (2026-12-07, R8's M83 2025-03-07 session, CPU). With the option off a stars export is
+byte for byte what it was (R8's line at `--cells 8 --draws 2`: 52 files, identical). With it on and
+`--black-point-sigma 40`, the master's stretch (`StarsStretch`, `WellCoveredStretchProbe.ReportWhetherTheBorderSetsTheStarsStretch`)
+equals the stretch of the master and plate CROPPED to the area: black points and balances agree to 0.13 % (the sky
+noise's block grid falls differently), so the border no longer has any part in it. On the whole frame at 40 sigma the
+unit range's peak lies in the border (93,943 against 85,356 inside), so the sky sits 10 % lower in the unit range and
+every balance is 10 % smaller than the area's.
+
+**It composes with the sky-noise black point (#2309), and the scan says which removes what.** Over the 201 masters of
+`2026-10-12-full` with a coverage plane (`edge_rules.py`, 408 channels readable under both rules), the share by which the
+thin border moves (median - black point), from which each channel's balance is set:
+
+| black point | median | p90 | p99 | max | channels over 5 % |
+|---|---|---|---|---|---|
+| each channel's minimum (shipped) | 245 % | 567 % | 977 % | 1,877 % | 374 |
+| 40 sky sigma under the median | 0.4 % | 3.2 % | 17 % | 30 % | 21 |
+
+The sky-noise black point removes nearly all of it: what is left is the border's pull on the median (0.03 sky sigma
+median) and on the sky noise's 20 % quantile. Only the area removes the unit range's: the frame's peak lies in the border
+on 99 of 408 channels by more than 1 %, 6 by more than 2 times, up to 9.2 times. With both, the border has no part in the
+stretch. The comet frame's green cast (C/2025 R3) comes from a negative pixel in a saturated star's pit 656 px from the
+edge, inside the well-covered area, so the area alone leaves it and the sky-noise black point removes it (the clipped-core
+investigator's R/G 1.02 to 1.09).
+
+**What it does to the shipped models, forced on** (`WellCoveredStretchProbe`, no training; R9c on the master, the denoiser
+on its R9c starless plate, moves in each pixel's own noise):
+
+| master | outside the area | balances, off to on | R9c inside: mean / p99.9 | denoiser inside: mean / p99.9 | denoiser's bound held, off / on |
+|---|---|---|---|---|---|
+| eta Car 2026-02-20 (coverage plane) | 10 % | 2.5 to 3.7 times smaller | 0.11 / 1.3 | 0.32 / 2.3 | 99 / 153 |
+| V1045 Ori 2026-01-18 (coverage plane) | 29 % | 3.8 to 4.6 times smaller | 0.07 / 1.4 | 0.31 / 4.3 | 2,228 / 6,407 |
+| Tarantula 2026-10-17 (estimate) | 5 % | 2 to 3 % smaller | 0.01 / 0.15 | 0.00 / 0.00 | 145 / 145 |
+| L-Quad Lagoon 2026-07-06, autocropped (estimate) | 5 % | 1 to 4 % smaller | 0.02 / 0.15 | 0.00 / 0.00 | 141 / 141 |
+
+Where a thin border sets the black point (the two eval-bake masters), the option stretches the frame three to four times
+harder, which the shipped weights never saw: the denoiser moves the sky a third of a sigma and its bound holds 1.5 to 3
+times as many pixels. So the option is a training switch, as the contract makes it: forced on the shipped models it is
+another domain. An autocropped frame barely moves.

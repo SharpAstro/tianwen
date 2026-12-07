@@ -281,19 +281,22 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     /// <summary>
     /// The name says what served the denoise step, and the enhance writes it into the <c>ENHDENOI</c> header card, which
     /// cuts at <see cref="TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText"/> characters: the whole name has to
-    /// fit, views and bound included, at the default and at the widest settings. Asks nothing of the model files.
+    /// fit, views, bound and level restore included, at the default and at the widest settings. Asks nothing of the model
+    /// files.
     /// </summary>
     [Theory]
     [InlineData(N2nDenoiser.DefaultViews, N2nLinearRunner.MaxMoveInSigmas)]
     [InlineData(8, 0.25)]
     [InlineData(1, 128.0)]
+    [InlineData(8, 99.75)]
     public void TheNameFitsTheHeaderCardWhole(int views, double maxMoveInSigmas)
     {
         using var denoiser = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: maxMoveInSigmas, views: views);
         output.WriteLine($"{denoiser.Name} ({denoiser.Name.Length} characters)");
         denoiser.Name.Length.ShouldBeLessThanOrEqualTo(TianWen.Lib.Imaging.Workbench.EnhanceOperation.MaxCardText);
         denoiser.Name.ShouldContain(N2nDenoiser.ModelFileName);
-        denoiser.Name.ShouldContain($"{views} view");
+        denoiser.Name.ShouldContain($" x{views},");
+        denoiser.Name.ShouldEndWith(", linear level", Case.Sensitive, "the restore the runner applies (N2nLevelRestore.Pedestal, adopted 2026-12-07)");
     }
 
     /// <summary>
@@ -553,6 +556,73 @@ public class N2nDenoiserTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// #2652: with the master's coverage handed in, the bound holds each pixel to its noise scaled by its coverage. The
+    /// left half of the plate at 64 frames and the right at 4: the reference is the upper quartile, 64, so the right
+    /// half's cap is four times the left's. Every covered pixel stays within its own scaled cap; the left half comes out
+    /// exactly as it does with no coverage; and the right half lets through moves the plain cap held, so the coverage
+    /// reaches the bound.
+    /// </summary>
+    [Fact]
+    public async Task TheBoundFollowsTheMastersCoverage()
+    {
+        if (!HasModel(out var skip)) { Assert.Skip(skip); return; }
+
+        const double cap = 0.25;
+        var plate = BuildPlateFrom(LoadFixture());
+        var (channels, width, height) = plate.Shape;
+        var counts = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                counts[y, x] = x < width / 2 ? 64f : 4f;
+            }
+        }
+        var coverage = new Image([counts], BitDepth.Float32, 64f, 0f, 0f, plate.ImageMeta);
+        using var enhancer = new N2nDenoiser(CreateResolver(), maxMoveInSigmas: cap);
+        var ct = TestContext.Current.CancellationToken;
+        var plain = await enhancer.EnhanceAsync(plate, 1.0f, ct);
+        var scaled = await enhancer.EnhanceAsync(plate, 1.0f, coverage, ct);
+
+        var absent = plate.AbsentPixels();
+        var (_, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(plate, absent);
+        var (_, calibrations) = N2nLinearRunner.FrameNoise(plate, applied, origMin, balances, absent);
+        var loosened = 0;
+        for (var c = 0; c < channels; c++)
+        {
+            var src = plate.GetChannelSpan(c);
+            var dst = scaled.GetChannelSpan(c);
+            var held = plain.GetChannelSpan(c);
+            for (var i = 0; i < src.Length; i++)
+            {
+                if (!float.IsFinite(src[i]) || !float.IsFinite(dst[i]) || (absent is { } ring && ring[i / width, i % width]))
+                {
+                    continue;
+                }
+                var thin = i % width >= width / 2;
+                var sigma = calibrations[c].SigmaAt(src[i], N2nLinearRunner.MasterPlaneDepth);
+                var move = Math.Abs((double)dst[i] - src[i]);
+                move.ShouldBeLessThanOrEqualTo(cap * (thin ? 4 : 1) * sigma * (1 + 1e-5) + 1e-6,
+                    $"channel {c} pixel {i}: {src[i]} became {dst[i]}");
+                if (!thin)
+                {
+                    dst[i].ShouldBe(held[i], 1e-6f, $"channel {c} pixel {i}: full coverage keeps the frame's own bound");
+                }
+                else if (move > cap * sigma * (1 + 1e-3))
+                {
+                    loosened++;
+                }
+            }
+        }
+        output.WriteLine($"{loosened} channel-pixels of the thin half moved past the plain cap");
+        loosened.ShouldBeGreaterThan(0, "the thin half was held as the deep half is, so the coverage did not reach the bound");
+
+        plain.Release();
+        scaled.Release();
+        plate.Release();
+    }
+
+    /// <summary>
     /// The user-facing dial is a blend, so it must be exactly linear in the model's output and
     /// must reach the untouched input as it goes to zero. Both are checked against the model's own
     /// full-strength answer rather than against a fixture, so this holds for any future checkpoint.
@@ -660,7 +730,8 @@ public class N2nDenoiserTests(ITestOutputHelper output)
 
         var denoiser = provider.GetRequiredService<IDenoiseEnhancer>();
         denoiser.ShouldBeOfType<N2nDenoiser>();
-        denoiser.Name.ShouldContain("N2N");
+        // The weights' file names the model (the "N2N " prefix left the name for the restore's words, 2026-12-07).
+        denoiser.Name.ShouldContain(N2nDenoiser.ModelFileName);
         ((IEnhancerAvailability)denoiser).CanServe(1, EnhanceOptions.Default).ShouldBeFalse();
     }
 
