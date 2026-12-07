@@ -684,7 +684,7 @@ internal static class N2nLinearRunner
     /// </remarks>
     /// <returns>The offset that was added at the chunk's median level, 0 when nothing was (a non-finite median leaves the
     /// chunk alone, and <see cref="N2nLevelRestore.None"/> adds nothing).</returns>
-    private static float RestoreLevel(ReadOnlySpan<float> source, Span<float> denoised, N2nLevelRestore mode, double balance)
+    internal static float RestoreLevel(ReadOnlySpan<float> source, Span<float> denoised, N2nLevelRestore mode, double balance)
     {
         if (mode == N2nLevelRestore.None) return 0f;
         using var scratch = ArrayPoolHelper.Rent<float>(source.Length * 2);
@@ -696,24 +696,23 @@ internal static class N2nLinearRunner
 
         // MedianFast reorders its input, which is why both go through scratch copies.
         var sourceMedian = StatisticsHelper.MedianFast(srcScratch);
-        var offset = sourceMedian - StatisticsHelper.MedianFast(denScratch);
+        var denoisedMedian = StatisticsHelper.MedianFast(denScratch);
+        var offset = sourceMedian - denoisedMedian;
         if (offset == 0f || !float.IsFinite(offset)) return 0f;
         if (mode == N2nLevelRestore.Stretched || balance == 0.5)
         {
             for (var i = 0; i < denoised.Length; i++) denoised[i] += offset;
             return offset;
         }
-        // N2nLevelRestore.Pedestal: one linear constant, which at each pixel is the offset times the stretch's slope there
-        // over its slope at the median (to first order), so the sky's correction is the stretched constant's and a bright
-        // core, where the stretch is a thousand times flatter, is left where the net put it.
-        var medianSlope = Image.MidtonesTransferFunctionSlope(balance, Image.MidtonesTransferFunction(1.0 - balance, sourceMedian));
+        // N2nLevelRestore.Pedestal: one linear constant, the two medians' difference in linear units, added to each output
+        // pixel in linear and stretched back. The stretch is monotone, so the chunk's median lands on the source's as the
+        // stretched constant puts it; the sky's correction is that constant's to first order, and a core near 1, where the
+        // stretch is thousands of times flatter, keeps the net's answer.
+        var inverse = 1.0 - balance;
+        var pedestal = Image.MidtonesTransferFunction(inverse, sourceMedian) - Image.MidtonesTransferFunction(inverse, denoisedMedian);
         for (var i = 0; i < denoised.Length; i++)
         {
-            var s = source[i];
-            var ratio = float.IsFinite(s) && medianSlope > 0
-                ? Image.MidtonesTransferFunctionSlope(balance, Image.MidtonesTransferFunction(1.0 - balance, s)) / medianSlope
-                : 1.0;
-            denoised[i] += (float)(offset * ratio);
+            denoised[i] = (float)Image.MidtonesTransferFunction(balance, Image.MidtonesTransferFunction(inverse, denoised[i]) + pedestal);
         }
         return offset;
     }
@@ -730,9 +729,11 @@ internal enum N2nLevelRestore
     /// that the net never made.</summary>
     Stretched = 0,
 
-    /// <summary>The same offset as one linear pedestal: at each pixel the stretched offset times the stretch's slope there
-    /// over its slope at the chunk's median input. The sky's correction is the stretched constant's to first order; a
-    /// core at the top of the stretch keeps the net's own answer.</summary>
+    /// <summary>The same level as one linear pedestal: the chunk's two medians' difference in linear units, added to each
+    /// output pixel in linear and stretched back, so the median lands where the constant puts it. The sky's correction is
+    /// the stretched constant's to first order; a core at the top of the stretch keeps the net's own answer. (First
+    /// measured, 2026-12-07, in a first-order form that read the stretch's slope off the noisy source pixel, which lets the
+    /// input's noise modulate the restore; in linear this one is a constant.)</summary>
     Pedestal = 1,
 
     /// <summary>No restore: the net's own output, for a probe that separates the net's move from the restore's.</summary>

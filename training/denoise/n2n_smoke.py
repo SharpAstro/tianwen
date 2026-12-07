@@ -547,6 +547,86 @@ def model_views(spec):
     return (m.group(1), int(m.group(2))) if m else (spec, 1)
 
 
+# E18a (#2652): the C# runner's per-chunk level restore (N2nLinearRunner.RestoreLevel, N2nLevelRestore), which every scorer
+# before E18a left out (a scored tile is the net's own output). A model spec takes it as a suffix after its views,
+# `path#v4@stretched` or `path#v4@pedestal`; no suffix is the net alone, as E17 scored.
+RESTORES = ("stretched", "pedestal")
+SLOT_FRAMES = {SLOT_MASTER: "master", SLOT_HALF_A: "halfmaster_a", SLOT_HALF_B: "halfmaster_b"}
+
+
+def model_restore(spec):
+    """(spec without the suffix, restore or None) for a scorer's `...@stretched` / `...@pedestal`."""
+    head, at, tail = spec.rpartition("@")
+    return (head, tail) if at and tail in RESTORES else (spec, None)
+
+
+def _mtf(m, v):
+    """Image.MidtonesTransferFunction, in double, its clamp included (numpy arrays or scalars)."""
+    v = np.asarray(v, dtype=np.float64)
+    clamped = np.clip(v, 0.0, 1.0)
+    out = (m - 1.0) * clamped / ((2.0 * m - 1.0) * clamped - m)
+    return np.where(v == clamped, out, clamped)
+
+
+def restore_level(out, src, mode, balances=None):
+    """N2nLinearRunner.RestoreLevel on a batch, in place: per tile and channel the offset median(src) - median(out) (each
+    the float32 median MedianFast takes, the two middle values' mean for an even count) over the WHOLE tile, as the runner
+    takes it over the whole chunk, added as a constant (`stretched`, what ships) or as one linear pedestal (`pedestal`: the
+    two medians' difference in linear units added to each output pixel in linear and stretched back, so the median lands
+    where the constant puts it and a core at the top of the stretch keeps the net's answer). `balances` [N, C] is each
+    tile's midtones balance per channel (the export's StretchBalance; 0.5, the identity, adds the constant as the runner
+    does). out and src are float32 [N, C, H, W]."""
+    if mode is None:
+        return out
+    if mode not in RESTORES:
+        raise ValueError(f"restore {mode!r} is not one of {RESTORES}")
+    if mode == "pedestal" and balances is None:
+        raise SystemExit("the pedestal restore needs each tile's stretch balance (tile_balances)")
+    for n in range(out.shape[0]):
+        for c in range(out.shape[1]):
+            src_median = np.float32(np.median(np.ascontiguousarray(src[n, c], dtype=np.float32)))
+            out_median = np.float32(np.median(out[n, c]))
+            offset = np.float32(src_median - out_median)
+            if offset == 0 or not np.isfinite(offset):
+                continue
+            m = 0.5 if balances is None else float(balances[n, c])
+            if mode == "stretched" or m == 0.5:
+                out[n, c] += offset
+                continue
+            pedestal = float(_mtf(1.0 - m, float(src_median)) - _mtf(1.0 - m, float(out_median)))
+            out[n, c] = _mtf(m, _mtf(1.0 - m, out[n, c]) + pedestal).astype(np.float32)
+    return out
+
+
+def tile_balances(meta, idx, slot, roots):
+    """[len(idx), C] each listed cell's midtones balance per channel for one slot (SLOT_FRAMES), read off the export's own
+    tiles-manifest.jsonl rows (StretchBalance) in the first of `roots` that holds the cell. A cell no root holds refuses."""
+    import json
+    frame = SLOT_FRAMES[slot]
+    want = {(meta["keys"][i][0], int(meta["keys"][i][1]), int(meta["keys"][i][2])): j for j, i in enumerate(idx)}
+    sessions = {k[0] for k in want}
+    out = np.full((len(idx), CH), np.nan, dtype=np.float64)
+    for root in roots:
+        path = os.path.join(root, "tiles-manifest.jsonl")
+        if not os.path.exists(path):
+            continue
+        tag = f'"Frame":"{frame}"'
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                if tag not in line or not any(s in line for s in sessions):
+                    continue
+                row = json.loads(line)
+                j = want.get((row["SessionId"], int(row["CellX"]), int(row["CellY"])))
+                if j is not None and np.isnan(out[j, 0]) and row.get("StretchBalance"):
+                    out[j] = row["StretchBalance"]
+        if not np.isnan(out[:, 0]).any():
+            break
+    missing = int(np.isnan(out[:, 0]).sum())
+    if missing:
+        raise SystemExit(f"{missing} of {len(idx)} cells have no {frame} StretchBalance in {roots}")
+    return out
+
+
 def is_cond_map(cache, name):
     """Whether a model takes the stored per-pixel plane: a checkpoint says so in its own flag; an ONNX graph does when it is
     the `mapped` export (inputs image and plane), the only ONNX shape the scorers run."""
@@ -1676,7 +1756,24 @@ def denoise_onnx(path, src, batch=16, strength=1.0, planes=None, views=1):
     return np.concatenate(out)
 
 
-def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False, views=1):
+_DENOISE_LAST = {}
+
+
+def denoise(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False, views=1, restore=None,
+            balances=None):
+    """`denoise_net` and then, when asked, the C# runner's level restore (restore_level, E18a), each tile's restore on the
+    whole tile. The net's output for the last (model, views, strength, input, planes) is kept, so a scorer that reads one
+    model under several restores runs the net once."""
+    # The memo holds the input and planes themselves, so an id cannot be reused by another array while it is kept.
+    key = (name, views, strength, replicate_mono)
+    if not (_DENOISE_LAST.get("key") == key and _DENOISE_LAST.get("src") is src and _DENOISE_LAST.get("planes") is planes):
+        _DENOISE_LAST.clear()
+        _DENOISE_LAST.update(key=key, src=src, planes=planes,
+                             out=denoise_net(cache, name, src, dev, batch, strength, planes, replicate_mono, views))
+    return restore_level(_DENOISE_LAST["out"].copy(), src, restore, balances)
+
+
+def denoise_net(cache, name, src, dev, batch=16, strength=1.0, planes=None, replicate_mono=False, views=1):
     """Run a checkpoint over an [N,C,H,W] float32 array, honouring its conditioning flag.
 
     `planes` [N, H, W] is the input's per-pixel noise plane, required by a --cond-map checkpoint and refused by

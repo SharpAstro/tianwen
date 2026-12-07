@@ -787,11 +787,12 @@ channel-pixels moved over 32 times their own noise, 7,096 of them at 0.97 stretc
 
 - **The runner's level restore makes four fifths of them.** `RestoreLevel` adds each chunk's median offset (0.4e-3 to
   2.2e-3 stretched on eta Car's and V1045 Ori's tiles) to every pixel of the chunk in the stretched domain, where at 0.997
-  the inverse multiplies it 30 to 160 times. Put back as one linear pedestal instead (`N2nLevelRestore.Pedestal`: the
-  offset times the stretch's slope at the pixel over its slope at the chunk's median) the count is 1,580, and with no
+  the inverse multiplies it 30 to 160 times. Put back as one linear pedestal instead (`N2nLevelRestore.Pedestal`, here in
+  its first-order form: the offset times the stretch's slope at the pixel over its slope at the median) the count is 1,580, and with no
   restore at all 1,565; on V1045 Ori's large clipped region it falls from 1,522-2,282 to 141-253 per plate. The sky moves
   by 0.002 to 0.006 of a pixel's own noise against the shipped restore (no restore at all: 0.07 to 0.11). No training can
-  remove this share: it is added after the net.
+  remove this share: it is added after the net. (These pedestal counts are a first-order form that read the slope off the
+  noisy source pixel; `Pedestal` is now the exact one, the medians' difference added in linear, and E18a measures it.)
 - **The rest is the net's, and it is told the wrong noise there.** The plane states the noise at a LOW-PASSED level (2 px,
   then the plane at 4 px), so at a compact core it states the surroundings' stretched noise: at eta Car's core 219 to 374
   times the core's own, at the Lagoon's 128 to 224 times. The net moves the core by 1 to 7.5 of the sigmas it is told, which
@@ -3470,7 +3471,42 @@ and tile placement from the well-covered area, with a contract flag). E18 is the
 `--top-hinge` reads each pixel's noise from the stored plane and the truth's own stretched level, whatever stretch wrote
 them, so an arm with both is the two switches set together, and its control is the well-covered option alone.
 
-**How it is scored.** The plates: `TIANWEN_N2N_BRIGHT_MODEL=<export>.onnx` (n2n_export.py, its contract beside it) and
+**How it is scored (E18).** The plates: `TIANWEN_N2N_BRIGHT_MODEL=<export>.onnx` (n2n_export.py, its contract beside it) and
 `TIANWEN_N2N_BRIGHT_FITS=<plate>` through the GPU lock, `N2nBrightPixelProbe.CompareTheLevelRestoresAtTheTop`, read by the
 "None" rows (`C:/temp/e2/fix-denoise-top/restore_read.py`). The eval: `run-e17.ps1 -Tag e18 -Models ...` (four views),
 `n2n_starsplit.py` underneath, on E17's rebuilt caches.
+
+### E18a: is the pedestal restore safe to adopt? Pre-registered 2026-12-07, before any score
+
+No training. The shipped weights at four views on E17's eval, the level restored three ways per tile: not at all (`none`,
+what every scorer did until now, so E17's own rows), as shipped (`stretched`) and as one linear pedestal (`pedestal`, the
+chunk's two medians' difference in linear added to each output pixel and stretched back). Adoption is the owner's call;
+this says whether the pedestal costs anything the eval reads.
+
+**The scorer's restore is the runner's.** `n2n_smoke.restore_level` (a model spec's `@stretched` / `@pedestal`) takes each
+tile's median offset over the whole tile, as the runner takes it over the whole chunk, and each half-A tile's stretch
+balance from the export's manifest (`StretchBalance`). On eta Car 2026-02-20's core tile through the shipped graph, the
+runner's `RestoreLevel` and the scorer's agree on all 196,608 channel-pixels to the bit in both modes
+(`N2nLevelRestoreTests.TheScorersRestoreIsTheRunners`, fixture by `n2n_restore_parity.py`).
+
+**How.** `run-e17.ps1 -Tag e18a -Models none=<shipped onnx>#v4 stretched=<...>#v4@stretched pedestal=<...>#v4@pedestal`
+(the net runs once per field; the three restores are applied to its output), both conditions, read over E17's twelve
+readable fields as `e17_read.py` reads them (`e18a_read.py`).
+
+**Predictions.**
+
+- D1: `none` reproduces E17's `convmapb_s2_v4` rows to the printed digit on the twelve fields, both conditions.
+- P1: `stretched` equals `none` to the printed digit on every error left, detail kept, star spend and R row. A constant per
+  tile and channel moves no band (each is a difference of Gaussians), no MAD and no peak over its tile's median. Confidence
+  high; it checks the instrument, and says the eval cannot see the shipped restore at all.
+- P2: `pedestal` against `stretched`: every error left and detail kept row within 0.005, at every level, band and in both
+  conditions; the largest differences at 0.60 and up and 0.45-0.60, where the stretch is flattest and the two restores part
+  most. Star spend at 4 and 10 percent within 0.1, R within 0.1 points. Confidence moderate: the pedestal is the shipped
+  constant times the stretch's slope ratio, which follows the output's structure and residual noise at a level of about
+  1e-3 of the image.
+- **Safe** if P2 holds and no bright detail kept row (1-2 px, 0.45 and up) falls by more than 0.002. **Not safe** if any
+  error left row worsens by more than 0.01 or a bright detail kept row falls by more than 0.005.
+- The plates (four views, the exact pedestal): bound off, the moves over 32 own sigma over the twelve plates at most 1,700
+  (the first-order form gave 1,580, the net alone 1,565), and the sky within 0.01 of a pixel's own noise of the shipped
+  restore on average; bound on, the bound holds exactly those pixels (its count equals the bound-off count, one plate run
+  with the bound to show it).
