@@ -91,7 +91,7 @@ public sealed record GiantStarDraw
 
     /// <summary>With <see cref="OnBrightestBackground"/>, the brightest ground a giant may stand on, as a share of its top
     /// channel's clip: the giant stands at least as high again above it, and a burnt core or clipped knot the truth keeps
-    /// is never its place. With no try under it, the first valid try is taken, as without the option.</summary>
+    /// is never its place. A draw with no try under it gains no giant (the stream is still read in full).</summary>
     public const double MaxGroundShareOfClip = 0.5;
 
     /// <summary>A giant's render reach in a <paramref name="size"/>-pixel tile (<see cref="InjectedStar.ReachPx"/>): past the
