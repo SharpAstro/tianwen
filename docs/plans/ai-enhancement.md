@@ -499,6 +499,15 @@ per rule and points here.
   itself: every row of the export records it, `n2n_smoke.py --prepare` puts it in the cache's `meta.json`, and
   `n2n_export.py` writes it into the contract. `image remove-stars --black-point-sigma` overrides it for a
   measurement and says so in the log; it is no way to use a model.
+  - **A third rule, the black point at a quantile** (`stretchBlackPointQuantile`, R11, #2309): each channel's black
+    point at that quantile of its measured pixels (`dataset degrade --mode stars --black-point-quantile`,
+    `Image.MtfStretchParametersFromQuantile`, 1e-5 in R11). It is the minimum's rule with a frame's few darkest pixels
+    left out, so one pit in a star no longer sets a channel's stretch. A depth stretches a frame whose minimum lies near
+    its sky far more gently than any training frame, which took the Tarantula's peaks in R4i and R10.
+  - A contract states at most one of the depth and the quantile; both are checked against the runner both ways. The
+    quantile travels the same way as the depth: the rows (`StretchBlackPointQuantile`), the cache's `meta.json`
+    (`stretch_black_point_quantile`) and the contract. A depth given at `Open` to measure with replaces the models' rule
+    whole.
 - **TianWen's own star remover is R9c's seed 0** (`TianWenStarRemover`, `models/tianwen_starremover_r9c_s0.onnx` and
   its contract, adopted at the owner's word: `docs/plans/star-remover-training.md`, "Shipping R9c as TianWen's own
   star remover"). It is R7's seed

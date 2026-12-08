@@ -1458,6 +1458,34 @@ namespace TianWen.Lib.Tests
             atDepthAgain.Skipped.ShouldBe(atDepthRun.Skipped + atDepthRun.Sessions.Length, "the first run's sessions are skipped, beside what it skipped itself");
             ReadDegradationRows(atDepth.OutDir).Length.ShouldBe(depthRows.Length);
 
+            // R11 (#2309): a black point at a quantile, through the same export end to end. It exports the same draws and says
+            // its quantile on every row (and no depth); a folder of one quantile refuses an export with none, with --force as
+            // without; a depth and a quantile together are refused before any work; the same quantile again skips its sessions.
+            var atQuantile = options with { OutDir = Path.Combine(_root, "stars-black-point-quantile"), BlackPointQuantile = 1e-3 };
+            var atQuantileRun = await DatasetDegradationExporter.RunAsync(atQuantile, logger: null, TestContext.Current.CancellationToken);
+            atQuantileRun.Failed.ShouldBe(0);
+            atQuantileRun.Sessions.Length.ShouldBeGreaterThan(0);
+            var quantileRows = ReadDegradationRows(atQuantile.OutDir);
+            quantileRows.Length.ShouldBe(rows.Length);
+            quantileRows.ShouldAllBe(static r => r.StretchBlackPointQuantile == 1e-3 && r.StretchBlackPointSigma == null);
+            rows.ShouldAllBe(static r => r.StretchBlackPointQuantile == null);
+            File.ReadAllText(Path.Combine(atQuantile.OutDir, DatasetDegradationExporter.InjectionManifestFileName))
+                .ShouldBe(File.ReadAllText(Path.Combine(options.OutDir, DatasetDegradationExporter.InjectionManifestFileName)), "the black point moves no star");
+            foreach (var force in new[] { false, true })
+            {
+                var withNone = atQuantile with { BlackPointQuantile = null, Force = force };
+                var refused = await Should.ThrowAsync<InvalidOperationException>(
+                    async () => await DatasetDegradationExporter.RunAsync(withNone, logger: null, TestContext.Current.CancellationToken));
+                refused.Message.ShouldContain("one folder holds one rule");
+                refused.Message.ShouldContain("0.001 quantile");
+            }
+            (await Should.ThrowAsync<ArgumentException>(
+                async () => await DatasetDegradationExporter.RunAsync(atQuantile with { BlackPointSigma = 40 }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("not both");
+            var atQuantileAgain = await DatasetDegradationExporter.RunAsync(atQuantile, logger: null, TestContext.Current.CancellationToken);
+            atQuantileAgain.Sessions.ShouldBeEmpty("no session is exported again");
+            ReadDegradationRows(atQuantile.OutDir).Length.ShouldBe(quantileRows.Length);
+
             // The same seed, the same bytes: every star and every tile, and reading the stars back changes none of them.
             var again = options with { OutDir = Path.Combine(_root, "stars-again"), MeasureInjection = true };
             (await DatasetDegradationExporter.RunAsync(again, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);

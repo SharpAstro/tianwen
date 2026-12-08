@@ -15027,7 +15027,8 @@ are in `retrain/r11/`.
   - `--giant-aureole 1.0,1.8,0.001,0.02` (R10's 0.5,1.3,0.001,0.08) puts the low-nebula listed stars' inner halo at the 40th
     to 59th percentile of the family from 8 to 60 px, and every nebula star's rings over it from 22 px out (64th to 97th).
   - `--giant-on-nebula` places the giant on the brightest ground of its eight tries. That ground is never over half its
-    clip, and never on the draw's burnt core: a disc of three core widths plus the largest top round the core is kept out.
+    clip while any try lies under it (where every try is over it, the first valid try is taken, as without the option),
+    and never on the draw's burnt core: a disc of three core widths plus the largest top round the core is kept out.
     The first two proof exports found the giants standing on the cores, where the truth kept a clipped top with a halo
     round it.
 - **#1658, the nucleus dose.** `n2n_smoke.py --oversample-cells` draws the synthetic root's nucleus cells four times as
