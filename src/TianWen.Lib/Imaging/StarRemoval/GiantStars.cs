@@ -99,7 +99,8 @@ public sealed record GiantStarDraw
     /// render stops only where the light falls under the noise floor, as every star's does).</summary>
     public static int ReachFor(int size) => (int)Math.Ceiling(Math.Sqrt(2.0) * (size - EdgeMarginPx)) + 2;
 
-    /// <param name="share">The share of draws that gain a giant, in (0, 1].</param>
+    /// <param name="share">The share of draws that gain a giant, in [0, 1]: 0 draws a giant only where a reflection nebula
+    /// stands it at its centre (<see cref="Draw"/>'s <c>standAt</c>).</param>
     /// <param name="minTopPx">The smallest top radius, in [2, 64] px.</param>
     /// <param name="maxTopPx">The largest, in [<paramref name="minTopPx"/>, 64] px.</param>
     public GiantStarDraw(double share, double minTopPx = DefaultMinTopPx, double maxTopPx = DefaultMaxTopPx)
@@ -107,7 +108,7 @@ public sealed record GiantStarDraw
         if (!IsDraw(share, minTopPx, maxTopPx))
         {
             throw new ArgumentOutOfRangeException(nameof(share), (share, minTopPx, maxTopPx),
-                "a giant star draw is a share in (0, 1] and top radii min <= max in [2, 64] px");
+                "a giant star draw is a share in [0, 1] and top radii min <= max in [2, 64] px");
         }
         (Share, MinTopPx, MaxTopPx) = (share, minTopPx, maxTopPx);
     }
@@ -164,7 +165,7 @@ public sealed record GiantStarDraw
 
     /// <summary>Whether the three are a draw.</summary>
     public static bool IsDraw(double share, double minTopPx, double maxTopPx)
-        => share > 0.0 && share <= 1.0 && minTopPx >= 2.0 && maxTopPx <= 64.0 && minTopPx <= maxTopPx;
+        => share >= 0.0 && share <= 1.0 && minTopPx >= 2.0 && maxTopPx <= 64.0 && minTopPx <= maxTopPx;
 
     /// <summary>Reads <c>share[,minTop,maxTop]</c>; null for text that is not one.</summary>
     public static GiantStarDraw? TryParse(string text)

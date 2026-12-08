@@ -2071,7 +2071,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var giantStarsOpt = new Option<string?>("--giant-stars")
         {
-            Description = "--mode stars (#2292): share[,minTop,maxTop]: that share of the draws, in (0, 1], gains one giant saturated star, its " +
+            Description = "--mode stars (#2292): share[,minTop,maxTop]: that share of the draws, in [0, 1], gains one giant saturated star (0: only " +
+                          "where --reflection-nebulae stands one at a nebula's centre), its " +
                           "flat top minTop to maxTop px in radius (default 6 to 24, log-uniform) with a shoulder and a far wing carried unbroken to the tile's farthest pixel, " +
                           "in the colour of one of the master's saturated stars and clipped at the master's own saturation in every " +
                           "channel; its centre at least 16 px inside the tile. Drawn on the cell's background, so the clean tile is that " +
@@ -2433,7 +2434,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 if (GiantStarDraw.TryParse(giantText) is not { } giantDraw)
                 {
-                    consoleHost.WriteError($"--giant-stars takes share[,minTop,maxTop] with a share in (0, 1] and top radii min <= max in [2, 64] px, got '{giantText}'");
+                    consoleHost.WriteError($"--giant-stars takes share[,minTop,maxTop] with a share in [0, 1] and top radii min <= max in [2, 64] px, got '{giantText}'");
                     return 1;
                 }
                 if (mode != DatasetDegradationExporter.DegradationMode.Stars)
@@ -2467,6 +2468,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 giantStars = giantStars with { OnBrightestBackground = true };
             }
             var reflectionNebulae = parseResult.GetValue(reflectionNebulaeOpt);
+            if (giantStars is { Share: 0.0 } && reflectionNebulae is null)
+            {
+                consoleHost.WriteError("--giant-stars 0 stands giants only in reflection nebulae; give --reflection-nebulae too");
+                return 1;
+            }
             if (reflectionNebulae is { } reflectionShare)
             {
                 if (backgroundText != "synthetic" || giantStars is null)

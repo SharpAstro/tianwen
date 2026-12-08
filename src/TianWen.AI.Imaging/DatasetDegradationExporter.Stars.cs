@@ -302,6 +302,10 @@ public static partial class DatasetDegradationExporter
                     throw new ArgumentOutOfRangeException(nameof(options), burntShare, "the share of cells with a burnt core is in (0, 1]");
                 }
             }
+            if (options.GiantStars is { Share: 0.0 } && options.ReflectionNebulae is null)
+            {
+                throw new ArgumentException("giant stars at a share of 0 stand only in reflection nebulae; give ReflectionNebulae too", nameof(options));
+            }
             if (options.ReflectionNebulae is { } reflectionShare)
             {
                 if (!options.SyntheticBackground || options.GiantStars is null)

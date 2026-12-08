@@ -39,6 +39,7 @@ public class GiantStarTests
     [InlineData("0.25", 0.25, GiantStarDraw.DefaultMinTopPx, GiantStarDraw.DefaultMaxTopPx)]
     [InlineData("1,10,30", 1.0, 10.0, 30.0)]
     [InlineData(" 0.5 , 8 , 8 ", 0.5, 8.0, 8.0)]
+    [InlineData("0", 0.0, GiantStarDraw.DefaultMinTopPx, GiantStarDraw.DefaultMaxTopPx)]
     public void ParseReadsTheShareAndTheTopRadii(string text, double share, double min, double max)
     {
         var draw = GiantStarDraw.TryParse(text).ShouldNotBeNull();
@@ -46,7 +47,7 @@ public class GiantStarTests
     }
 
     [Theory]
-    [InlineData("0")]
+    [InlineData("-0.1")]
     [InlineData("1.5")]
     [InlineData("0.5,10")]
     [InlineData("0.5,20,10")]
