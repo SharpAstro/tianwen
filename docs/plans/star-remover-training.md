@@ -15094,10 +15094,12 @@ draw of the cell a giant at its centre (`GiantStarDraw.Draw`'s `standAt`). `--gi
 - **The glow beside it:** R11's giant, drawn as R11's (top 6 to 24 px, aureole 1.0 to 1.8 and 0.001 to 0.02). The model
   sees the same star-shaped glow over nebulae from much fainter to much brighter than it, so only the shape tells them
   apart.
-- **The preview** (`retrain/m45syn/`, two nebula nights of R8, 12 cells by 2 draws): every draw holds its giant at the
-  nebula's centre. The sheet's rows (input, truth, what is taken) were sent to the owner. At 40 to 60 px the glow over the
-  nebula ranges from under 0.1 to 13 in the stretched tile. The preview was drawn before the texture was scaled to its ring,
-  so each nebula there stands up to three times off its drawn level; the look is the same.
+- **The preview** (`retrain/m45syn/`, two nebula nights of R8, 12 cells by 2 draws, drawn again on the final code): all 48
+  draws hold their one giant at the nebula's centre (`sheet.py` compares the two positions), and no giant stands outside a
+  nebula. At 40 to 60 px the glow over the nebula ranges from 0.003 to 8.6 in the stretched tile. The sheet's rows (input,
+  truth, what is taken) were sent to the owner; the first sheets were drawn before the texture was scaled to its ring, which
+  moved each nebula's level but not its look.
+- **R12** (#2687) trains it on R11 arm b's data, at 10 % of the synthetic cells, with the nucleus cells at their own share.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
