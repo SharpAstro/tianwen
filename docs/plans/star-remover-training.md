@@ -15010,7 +15010,7 @@ again through `bin-fix`, since the chain's steps are the binary's. The scripts: 
 
 Nothing ships from R10; R9c seed 0 stays. Under the owner's goal R11 is the last round.
 
-#### R11: the last round of the known-faults goal (2026-12-08, registered on its issue)
+#### R11: the last round of the known-faults goal (#2684, 2026-12-08)
 
 R10's two fixes that held, and one change for each fault that failed. The code is on branch `star-remover-r11`; the scripts
 are in `retrain/r11/`.
@@ -15026,8 +15026,10 @@ are in `retrain/r11/`.
 - **#2292, the giants' far wing as a halo.**
   - `--giant-aureole 1.0,1.8,0.001,0.02` (R10's 0.5,1.3,0.001,0.08) puts the low-nebula listed stars' inner halo at the 40th
     to 59th percentile of the family from 8 to 60 px, and every nebula star's rings over it from 22 px out (64th to 97th).
-  - `--giant-on-nebula` places the giant on the brightest ground of its eight tries, never over half its clip (a burnt core
-    is never its place: the first proof found the giants standing on the cores).
+  - `--giant-on-nebula` places the giant on the brightest ground of its eight tries. That ground is never over half its
+    clip, and never on the draw's burnt core: a disc of three core widths plus the largest top round the core is kept out.
+    The first two proof exports found the giants standing on the cores, where the truth kept a clipped top with a halo
+    round it.
 - **#1658, the nucleus dose.** `n2n_smoke.py --oversample-cells` draws the synthetic root's nucleus cells four times as
   often: about 5.3 % of the main cache's draws instead of 1.4 %. R11's trainer, `frozen/r11-run`, is R9c's with this one
   change.
