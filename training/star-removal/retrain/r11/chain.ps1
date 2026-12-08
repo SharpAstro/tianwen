@@ -8,8 +8,9 @@
 #   b:   no giants. Arm b's teacher cache is arm a's (real pairs draw no giant), so b exports the synthetic side only.
 # Steps, each skipped when its done-file exists (resumable), every export through the frozen binary at
 # D:/temp/tianwen-scratch/r11/bin (the star-remover-r11 branch at bin/HEAD.txt):
-#   1. synth32's 138 sessions by ../r10/export-synth.ps1 (synth32's recipe: -BetaDraw 0.3,1.3,6,3 -FaintStars 3,1 and four
-#      extras) plus the arm's options, the store's nucleus list and cells (C:/temp/e2/r10/nuclei);
+#   1. synth32's 138 sessions by ./export-synth.ps1 (../r10's with -GiantAureole, whose value -Extra would split on its
+#      commas; synth32's recipe: -BetaDraw 0.3,1.3,6,3 -FaintStars 3,1 and four extras) plus the arm's options, the store's
+#      nucleus list and cells (C:/temp/e2/r10/nuclei);
 #   2. R8's nine by R8's export line plus the same, R8's nucleus list;
 #   3. one synthetic root (session folders by junction, the three manifests concatenated), as R10;
 #   4. (arm a only) the teacher's 113 sessions by r5-export.ps1's line plus the real-pairs options;
@@ -30,9 +31,13 @@ $teachCache = 'D:/temp/tianwen-scratch/r2-teach1r11'
 $r8 = 'C:/temp/tianwen-scratch/r8'
 $quantile = '1e-5'
 $stretch = @('--stretch-well-covered', '--black-point-quantile', $quantile)
-$giants = if ($Arm -eq 'a') { @('--giant-stars', '0.1', '--giant-aureole', '1.0,1.8,0.001,0.02', '--giant-on-nebula') } else { @() }
+$aureole = '1.0,1.8,0.001,0.02'
+$giants = if ($Arm -eq 'a') { @('--giant-stars', '0.1', '--giant-on-nebula') } else { @() }
+# The 138 go through ./export-synth.ps1, whose -Extra splits on commas, so --giant-aureole goes as -GiantAureole there and
+# as an option of its own on R8's nine, which call the binary directly.
 $synthStore = $giants + @('--burnt-cores', '0.35', '--keep-nuclei', "$n/store-nuclei.tsv", '--extra-cells', "$n/store-cells.tsv") + $stretch
-$synthR8 = $giants + @('--burnt-cores', '0.35', '--keep-nuclei', "$n/r8-nuclei.tsv", '--extra-cells', "$n/r8-cells.tsv") + $stretch
+$synthR8 = $giants + $(if ($Arm -eq 'a') { @('--giant-aureole', $aureole) } else { @() }) +
+    @('--burnt-cores', '0.35', '--keep-nuclei', "$n/r8-nuclei.tsv", '--extra-cells', "$n/r8-cells.tsv") + $stretch
 $teach = @('--keep-nuclei', "$n/store-nuclei.tsv", '--extra-cells', "$n/store-cells.tsv") + $stretch
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
 function Step([string]$name) { if (Test-Path $stop) { Say "stopped before $name"; exit 0 }; Say "step $name" }
@@ -84,9 +89,10 @@ try {
     if (-not (Test-Path "$w/synth/export.done")) {
         Step 'export 138'
         Free 'D' 100 'the export (about 17 GB) with D: kept over its slow point'
-        $p = Start-Process pwsh -ArgumentList (@('-NoProfile', '-File', 'C:/temp/e2/r10/export-synth.ps1', '-Root', "$w/synth", '-Name', 'synth',
-            '-Bin', $bin, '-BetaDraw', '0.3,1.3,6,3', '-FaintStars', '3,1', '-Sessions', 'C:/temp/e2/r10/synth-sessions.txt',
-            "-Extra:$((@('--saturated-own-share', '--saturated-measured', '--halo-over-plate', '--noise-as-recorded') + $synthStore) -join ',')")) -NoNewWindow -PassThru -Wait
+        $p = Start-Process pwsh -ArgumentList (@('-NoProfile', '-File', 'C:/temp/e2/r11/export-synth.ps1', '-Root', "$w/synth", '-Name', 'synth',
+            '-Bin', $bin, '-BetaDraw', '0.3,1.3,6,3', '-FaintStars', '3,1', '-Sessions', 'C:/temp/e2/r10/synth-sessions.txt') +
+            $(if ($Arm -eq 'a') { @('-GiantAureole', $aureole) } else { @() }) +
+            @("-Extra:$((@('--saturated-own-share', '--saturated-measured', '--halo-over-plate', '--noise-as-recorded') + $synthStore) -join ',')")) -NoNewWindow -PassThru -Wait
         if (-not (Test-Path "$w/synth/export.done")) { throw "the 138's export did not finish (exit $($p.ExitCode)); see $w/synth/export-chain.log" }
     }
     # 2. R8's nine
