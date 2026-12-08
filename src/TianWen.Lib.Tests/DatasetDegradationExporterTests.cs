@@ -2617,6 +2617,32 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
+        public void GiantKeepOutsAreTheBurntCoreTheKeptCoreAndANucleusWithinTheMargin()
+        {
+            var giants = new GiantStarDraw(0.5);
+            var top = giants.MaxTopPx;
+            var burnt = new BurntCore(10, 20, 5, 3, 0, 1, 1, 1, 0, ImmutableArray<double>.Empty, ImmutableArray<double>.Empty, 0);
+            var core = new KeptCore(30, 40, 2, 4, 0, 0, 1, 1, ImmutableArray<double>.Empty, false);
+            // The cell is x 256, y 128, 256 px wide: the first nucleus lies inside, the second exactly on the 64 px margin
+            // (kept), the third one pixel past it (dropped).
+            var nuclei = ImmutableArray.Create(
+                new GalaxyNuclei.Nucleus("A", 300, 200, 500, 0.5),
+                new GalaxyNuclei.Nucleus("B", 256 - 64, 128 + 10, 500, 0.5),
+                new GalaxyNuclei.Nucleus("C", 256 - 65, 128 + 10, 500, 0.5));
+
+            var discs = DatasetDegradationExporter.GiantKeepOuts(giants, burnt, core, nuclei, 256, 128, 256);
+
+            discs.Count.ShouldBe(4, "burnt, kept and the two nuclei inside the margin; the third is outside it");
+            discs[0].ShouldBe((10.0, 20.0, (3.0 * 5) + top));
+            discs[1].ShouldBe((30.0, 40.0, (3.0 * 4) + top));
+            discs[2].ShouldBe((300.0 - 256, 200.0 - 128, DatasetDegradationExporter.NucleusCellMarginPx + top), "cell-relative centre, margin plus top round");
+            discs[3].ShouldBe((-64.0, 10.0, DatasetDegradationExporter.NucleusCellMarginPx + top));
+
+            DatasetDegradationExporter.GiantKeepOuts(giants, null, null, default, 256, 128, 256).ShouldBeEmpty();
+            DatasetDegradationExporter.GiantKeepOuts(giants, null, null, ImmutableArray<GalaxyNuclei.Nucleus>.Empty, 256, 128, 256).ShouldBeEmpty();
+        }
+
+        [Fact]
         public void HoldsNucleusCountsACellAndItsMarginOnly()
         {
             var nuclei = ImmutableArray.Create(new GalaxyNuclei.Nucleus("NGC 1", 300, 300, 500, 0.5));

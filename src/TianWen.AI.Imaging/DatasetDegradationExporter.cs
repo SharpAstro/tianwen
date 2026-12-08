@@ -2466,7 +2466,7 @@ namespace TianWen.AI.Imaging
         internal static string? AnotherBlackPointQuantileRefusal(IEnumerable<double?> exported, double? asked)
         {
             static string Describe(double? quantile)
-                => quantile is { } q ? $"at the {q} quantile of each channel's pixels" : "with no quantile";
+                => quantile is { } q ? $"at the {q.ToString(CultureInfo.InvariantCulture)} quantile of each channel's pixels" : "with no quantile";
             foreach (var there in exported)
             {
                 if (there != asked)
