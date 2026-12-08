@@ -602,6 +602,12 @@ namespace TianWen.AI.Imaging
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.BurntCores"/>), from a stream of its own, so every other cell and draw is
         /// the one it was without it. Each core is in its draws' injections.jsonl rows (<c>Burnt</c>). Null, every export is
         /// what it was.</param>
+        /// <param name="ReflectionNebulae">With <paramref name="SyntheticBackground"/> and <paramref name="GiantStars"/> (M45,
+        /// 2026-12-09): this share of the cells, in (0, 1], has a nebula lit by a star added round a centre to its noise-free
+        /// level, so the target keeps it, and every draw of the cell a giant at that centre
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae"/>), from a stream of its own, so every other cell and
+        /// draw is the one it was without it. Each nebula is in its draws' injections.jsonl rows (<c>Reflection</c>). Null, every
+        /// export is what it was.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -670,7 +676,8 @@ namespace TianWen.AI.Imaging
             TianWen.Lib.Imaging.StarRemoval.GiantStarDraw? GiantStars = null,
             double? BurntCores = null,
             bool StretchWellCovered = false,
-            double? BlackPointQuantile = null);
+            double? BlackPointQuantile = null,
+            double? ReflectionNebulae = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
