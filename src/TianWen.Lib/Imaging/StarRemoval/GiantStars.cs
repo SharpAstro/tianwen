@@ -99,7 +99,8 @@ public sealed record GiantStarDraw
     /// render stops only where the light falls under the noise floor, as every star's does).</summary>
     public static int ReachFor(int size) => (int)Math.Ceiling(Math.Sqrt(2.0) * (size - EdgeMarginPx)) + 2;
 
-    /// <param name="share">The share of draws that gain a giant, in (0, 1].</param>
+    /// <param name="share">The share of draws that gain a giant, in [0, 1]: 0 draws a giant only where a reflection nebula
+    /// stands it at its centre (<see cref="Draw"/>'s <c>standAt</c>).</param>
     /// <param name="minTopPx">The smallest top radius, in [2, 64] px.</param>
     /// <param name="maxTopPx">The largest, in [<paramref name="minTopPx"/>, 64] px.</param>
     public GiantStarDraw(double share, double minTopPx = DefaultMinTopPx, double maxTopPx = DefaultMaxTopPx)
@@ -107,7 +108,7 @@ public sealed record GiantStarDraw
         if (!IsDraw(share, minTopPx, maxTopPx))
         {
             throw new ArgumentOutOfRangeException(nameof(share), (share, minTopPx, maxTopPx),
-                "a giant star draw is a share in (0, 1] and top radii min <= max in [2, 64] px");
+                "a giant star draw is a share in [0, 1] and top radii min <= max in [2, 64] px");
         }
         (Share, MinTopPx, MaxTopPx) = (share, minTopPx, maxTopPx);
     }
@@ -164,7 +165,7 @@ public sealed record GiantStarDraw
 
     /// <summary>Whether the three are a draw.</summary>
     public static bool IsDraw(double share, double minTopPx, double maxTopPx)
-        => share > 0.0 && share <= 1.0 && minTopPx >= 2.0 && maxTopPx <= 64.0 && minTopPx <= maxTopPx;
+        => share >= 0.0 && share <= 1.0 && minTopPx >= 2.0 && maxTopPx <= 64.0 && minTopPx <= maxTopPx;
 
     /// <summary>Reads <c>share[,minTop,maxTop]</c>; null for text that is not one.</summary>
     public static GiantStarDraw? TryParse(string text)
@@ -227,8 +228,11 @@ public sealed record GiantStarDraw
     /// <param name="keepOut">With <see cref="OnBrightestBackground"/>, discs no try may take: the draw's burnt core (#2642),
     /// whose plateau sits at the session's own clip, often under half the giant's, so <see cref="MaxGroundShareOfClip"/> does
     /// not keep the giant off it (R11's second proof, 2026-12-08), and a kept core or a listed nucleus. Unread without the option.</param>
+    /// <param name="standAt">The centre of the cell's reflection nebula (<see cref="ReflectionNebulae"/>), where the giant stands in
+    /// every draw, whatever the share: the nebula is the star's. The stream is read as without it; the ground rule
+    /// (<see cref="MaxGroundShareOfClip"/>) and the canvas ring still hold, so a nebula too bright at its centre has no giant.</param>
     public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips,
-        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null)
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null, (double X, double Y)? standAt = null)
     {
         var channels = below.Count;
         if (colour.Length != channels || clips.Length != channels)
@@ -292,6 +296,14 @@ public sealed record GiantStarDraw
         if (!OnBrightestBackground)
         {
             at = first;
+        }
+        if (standAt is { } nebula)
+        {
+            // The reflection nebula's star: held in every draw, at its centre, unless the ring or the ground rule refuses it.
+            var p = ((int)Math.Round(nebula.Y) * size) + (int)Math.Round(nebula.X);
+            var onRing = absent is { } ring && ring[(int)Math.Round(nebula.Y), (int)Math.Round(nebula.X)];
+            held = !onRing && m >= 0 && below[m][p] <= MaxGroundShareOfClip * clips[m];
+            at = nebula;
         }
         if (!held || at is not { } centre || m < 0)
         {

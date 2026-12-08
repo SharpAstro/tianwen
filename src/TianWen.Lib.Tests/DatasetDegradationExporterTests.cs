@@ -2616,6 +2616,87 @@ namespace TianWen.Lib.Tests
             bothRows.Where(static r => r.CellX == 0 && r.CellY == 0).ShouldContain(static r => r.Burnt != null, "the far cell keeps its burnt core as before");
         }
 
+        /// <summary>
+        /// M45's <c>ReflectionNebulae</c> with <c>GiantStars</c> at a share of 0: every draw of a cell with a nebula holds one
+        /// giant, at the nebula's centre, and no giant stands anywhere else; the nebula is in the truth (the clean tile is not
+        /// the plain export's); the draw's other stars keep their places and brightness, since the nebula and the giant draw
+        /// from streams of their own; and a cell that holds a listed nucleus draws no nebula and so no giant.
+        /// </summary>
+        [Fact]
+        public async Task AReflectionNebulaStandsItsGiantAtItsCentreInEveryDrawAndAvoidsANucleusCell()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var at = (X: 360, Y: 300);
+            var list = Path.Combine(_root, "nuclei-reflection.tsv");
+            GalaxyNucleusList.Write(list, ["fixture"], [(SessionId, new GalaxyNuclei.Nucleus("NGC 1", at.X, at.Y, 500, 0.5))]);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "reflection-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, KeepNucleiPath: list);
+            var on = plain with { OutDir = Path.Combine(_root, "reflection-on"), GiantStars = new GiantStarDraw(0.0), ReflectionNebulae = 1.0 };
+            foreach (var options in new[] { plain, on })
+            {
+                (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var nuclei = ImmutableArray.Create(new GalaxyNuclei.Nucleus("NGC 1", at.X, at.Y, 500, 0.5));
+            var before = ReadInjectionRows(plain.OutDir);
+            var after = ReadInjectionRows(on.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var (withNebula, nucleusCells) = (0, 0);
+            foreach (var (b, a) in before.Zip(after))
+            {
+                a.Tile.ShouldBe(b.Tile);
+                var giants = a.Stars.Where(static s => s.Giant).ToArray();
+                if (DatasetDegradationExporter.HoldsNucleus(nuclei, a.CellX, a.CellY, TileSize))
+                {
+                    nucleusCells++;
+                    a.Reflection.ShouldBeNull($"cell x{a.CellX} y{a.CellY} holds the listed nucleus");
+                    giants.ShouldBeEmpty("at a share of 0 a giant stands only in a reflection nebula");
+                    continue;
+                }
+                withNebula++;
+                var nebula = a.Reflection.ShouldNotBeNull($"{a.Tile}: a share of 1");
+                nebula.Colour.Length.ShouldBe(3);
+                nebula.LevelSigma.ShouldBeGreaterThan(0.0);
+                giants.Length.ShouldBe(1, $"{a.Tile}: the nebula's star, in every draw");
+                (giants[0].X, giants[0].Y).ShouldBe((nebula.X, nebula.Y), $"{a.Tile}: the giant stands at the nebula's centre");
+                var others = a.Stars.Where(static s => !s.Giant).ToArray();
+                others.Length.ShouldBe(b.Stars.Length);
+                for (var i = 0; i < others.Length; i++)
+                {
+                    (others[i].X, others[i].Y).ShouldBe((b.Stars[i].X, b.Stars[i].Y), "the other stars keep their places");
+                    others[i].Amplitude.ShouldBe(b.Stars[i].Amplitude, "and their brightness");
+                }
+                var clean = $"tiles/{DatasetTileExporter.Sanitize(a.SessionId)}/x{a.CellX}_y{a.CellY}_{DatasetDegradationExporter.FrameClean}.f16";
+                File.ReadAllBytes(Path.Combine(on.OutDir, clean)).SequenceEqual(File.ReadAllBytes(Path.Combine(plain.OutDir, clean)))
+                    .ShouldBeFalse($"{clean}: the nebula is in the truth");
+            }
+            withNebula.ShouldBeGreaterThan(0);
+            nucleusCells.ShouldBeGreaterThan(0, "the nucleus cell's branch ran");
+        }
+
+        [Fact]
+        public async Task ReflectionNebulaeAreRefusedWithoutASyntheticBackgroundOrGiantsAndGiantsAtZeroWithoutThem()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var synthetic = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "reflection-refused"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true);
+            var ct = TestContext.Current.CancellationToken;
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { GiantStars = new GiantStarDraw(0.0) }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { ReflectionNebulae = 0.5 }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { SyntheticBackground = false, GiantStars = new GiantStarDraw(0.5), ReflectionNebulae = 0.5 }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { GiantStars = new GiantStarDraw(0.5), ReflectionNebulae = 1.5 }, logger: null, ct));
+        }
+
         [Fact]
         public void GiantKeepOutsAreTheBurntCoreTheKeptCoreAndANucleusWithinTheMargin()
         {

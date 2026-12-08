@@ -15043,6 +15043,64 @@ are in `retrain/r11/`.
 - **What ships:** the goal's rule. Either the model that holds every line and guard on the average and alone, after the
   owner's look and word, or else the best one that holds every guard and fixes at least one fault.
 
+#### R11's read (2026-12-09): neither arm ships; a bright core is kept, or the nebula goes with it
+
+Scored by R10's chain through R11's binary (`retrain/r11/score/`). The guard table is read from the rows R10's was:
+`retrain/r11/guards/read_guards.py` re-reads R10's own files and gives every figure R10 posted, so every row's source is
+checked. The full tables are on #2684. No model holds every guard, so nothing ships and R9c seed 0 stays.
+
+- **#2642, the burnt core: fixed again on both arms.** The comet frame's Orion core box 0.128 / 0.126 as trained (line
+  0.25), G/R 0.49 to 0.52 (the input's 0.484), red at 8 to 13 px 0.993 to 0.996 of the input's. No green.
+- **#2309: the contract states the 1e-5 quantile** on all four models, no depth.
+- **#1658: NGC 1365 does not move.** Its central 6 px lose 35 to 37 % in red on every model (R9c 37 %, line 18 %), its
+  box 0.411 / 0.414 (line 0.39). M31's nucleus is kept by arm b (2.3 / 2.1 / 2.6 % on the average, seed 0's blue 5.4 %)
+  and taken by arm a (62 to 82 %, kill 2).
+- **#2292: arm a takes the Pleiads; arm b leaves them, and leaves the clipped stars R9c takes.** Asterope 2022-01-05's 0 to
+  8 px ring: R9c 39 / 88 / 58 sigma, arm b seed 0 10,902 / 10,822 / 11,149 (the master 22,217 / 17,732 / 23,139). Of the
+  14 listed stars under 15 px, 12 stand over R9c's rings plus 10 sigma on arm b. Arm a's giants take them (Antares 2024 and
+  lambda Cen stand on seed 1). So a lesson the two arms share teaches that a bright clipped core is kept: the burnt cores
+  (a clipped plateau the truth keeps) or the kept nuclei at four times their dose (a bright round core the truth keeps).
+  This round cannot tell which.
+- **M45: arm a takes the nebula with the stars and digs under the sky.** At 40 to 60 px from Merope arm a leaves -3 / -6 /
+  -8 sigma (R / G / B), deeper in green and blue than red, which the owner's sheet shows as brown; the judge leaves 20 / 40
+  / 58 and R9c and arm b the master's whole glow (86 / 147 / 183). The M45 guard (at least 0.8 of the judge's light 40 to
+  170 px from Merope, Maia and Electra): arm a -0.93 to -0.01, arm b 1.79 to 6.39.
+- **The other guards that failed:** the donor stamps' planted stars (arm a 45.9, arm b 43.4, bar 39.1); the scorecard
+  Lagoon's (arm a 54.15, arm b 52.2, bar 51.05); the brightest tenth of the Tarantula's peaks standing (10 / 10 and 10 / 8 of
+  77, bar 11; R9c 17). Every other guard held on both arms, on the average and on each seed.
+
+The owner's look at M45 (2026-12-09): "it really needs to work for M45 too", and "if we learn to remove glow only if it is
+in stellar shape that would be great". On M45 every model so far either leaves a saturated star's whole glow or takes the
+glow and the nebula under it; none takes the one and keeps the other, as StarXTerminator does. No training cell ever held
+a bright star inside a nebula that star lights.
+
+#### Reflection nebulae: a giant inside the nebula it lights (2026-12-09)
+
+`dataset degrade --reflection-nebulae <share>` (`ReflectionNebulae`, with `--background synthetic` and `--giant-stars`): a
+share of the synthetic cells gets a nebula lit by a star added to its noise-free level, so the target keeps it, and every
+draw of the cell a giant at its centre (`GiantStarDraw.Draw`'s `standAt`). `--giant-stars 0` stands giants only there.
+
+- **The nebula:** a log-normal texture of the synthetic background's own index, drawn up to four times longer along one
+  angle than across it (M45's striations), times an illumination `(1 + (40 / scale)^2) / (1 + (r / scale)^2)` (1 at 40 px)
+  with a scale of 60 to 400 px: nearly flat inside the scale, as M45's is (StarXTerminator leaves 20.4 / 20.5 / 20.2 / 17.5
+  sigma in red round Merope at 40 / 60 / 100 / 140 px), falling as r^-2 past it.
+- **Never past half the clip:** a nebula that would raise a pixel past half its channel's clip (the master's own, as a
+  burnt core's) is drawn fainter as a whole, and its row records the level drawn. Only a burnt core reaches the clip in the
+  truth, and the giant at the centre needs ground under half its clip to stand (its own rule).
+- **Its level** 40 px from the star, in its bluest channel, 5 to 150 noise sigma (round the Pleiads StarXTerminator leaves
+  12 to 78 in blue there), with red and green over blue drawn about the Pleiades' (0.34 to 0.44 and 0.60 to 0.74). The
+  texture is scaled so the ring 40 px out holds the drawn level: unscaled, the field's coarse scales moved it by a factor of
+  three.
+- **The glow beside it:** R11's giant, drawn as R11's (top 6 to 24 px, aureole 1.0 to 1.8 and 0.001 to 0.02). The model
+  sees the same star-shaped glow over nebulae from much fainter to much brighter than it, so only the shape tells them
+  apart.
+- **The preview** (`retrain/m45syn/`, two nebula nights of R8, 12 cells by 2 draws, drawn again on the final code): all 48
+  draws hold their one giant at the nebula's centre (`sheet.py` compares the two positions), and no giant stands outside a
+  nebula. At 40 to 60 px the glow over the nebula ranges from 0.003 to 8.6 in the stretched tile. The sheet's rows (input,
+  truth, what is taken) were sent to the owner; the first sheets were drawn before the texture was scaled to its ring, which
+  moved each nebula's level but not its look.
+- **R12** (#2687) trains it on R11 arm b's data, at 10 % of the synthetic cells, with the nucleus cells at their own share.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square

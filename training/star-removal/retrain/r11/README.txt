@@ -28,3 +28,6 @@ The binary: the star-remover-r11 branch's Release TianWen.Cli, frozen at D:/temp
 in HEAD.txt. Paths are this machine's scratch, as in ../r7/ to ../r10/. The first data start (11:31 on 2026-12-08) ran an
 earlier binary whose giant fell back to its first valid try and kept off the burnt core only; it was stopped after its
 first sessions, they were deleted, and the data exported again with the branch's rule (the review of PR #2685).
+
+6. guards/read_guards.py: the guard table of R11's read (#2684), read from the rows R10's table was; it re-reads R10's own
+   files first, and every figure R10 posted comes back, so each row's source is checked.
