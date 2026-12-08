@@ -19,10 +19,12 @@ The scripts here are the ones that run, copied from C:/temp/e2/r11/:
    (../../export-synth.ps1, run from C:/temp/e2/r10) with one parameter more, -GiantAureole, because -Extra splits a value
    on its commas (R11's first start refused for that). It reuses R10's cells_in_root.py (../r10/) and
    C:/temp/e2/r10/nuclei (../nuclei/*.tsv byte for byte).
-5. score/: the registered scoring, R10's chain (../r10/score/) through R11's binary, waiting for the four runs first.
 4. run.ps1 waits for each arm's caches and trains R9c's line (../r9c/run.ps1) in R11's frozen trainer (../frozen/r11-run:
    R9c's plus --oversample-cells and nothing else), from R9c's seeds 0 and 1, the caches and the starting weights changed,
    and --oversample-cells <the root's nucleus cells> --oversample-factor 4: r11a_s0, r11a_s1, r11b_s0, r11b_s1.
+5. score/: the registered scoring, R10's chain (../r10/score/) through R11's binary, waiting for the four runs first.
 
 The binary: the star-remover-r11 branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r11/bin with its commit
-in HEAD.txt. Paths are this machine's scratch, as in ../r7/ to ../r10/.
+in HEAD.txt. Paths are this machine's scratch, as in ../r7/ to ../r10/. The first data start (11:31 on 2026-12-08) ran an
+earlier binary whose giant fell back to its first valid try and kept off the burnt core only; it was stopped after its
+first sessions, they were deleted, and the data exported again with the branch's rule (the review of PR #2685).

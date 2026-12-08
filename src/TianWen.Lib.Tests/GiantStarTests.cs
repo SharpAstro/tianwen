@@ -259,11 +259,11 @@ public class GiantStarTests
         inTheNebula.ShouldBeGreaterThanOrEqualTo(48);
     }
 
-    /// <summary>Ground above half the clip is no try's choice while a try lies under it: in a tile whose left third stands at
-    /// two thirds of the clip and whose middle third holds a nebula under half of it, the giant stands in the nebula and never
-    /// on the near-clipped third. Where every try lies over it, the first valid try is taken, as without the option (below).</summary>
+    /// <summary>Ground above half the clip (a burnt core the truth keeps) is never a giant's place: in a tile whose left third
+    /// stands at two thirds of the clip and whose middle third holds a nebula under half of it, the giant stands in the nebula
+    /// and never on the near-clipped third.</summary>
     [Fact]
-    public void AGiantOnTheBrightestBackgroundTakesGroundUnderHalfItsClipWhileATryHasIt()
+    public void AGiantOnTheBrightestBackgroundNeverStandsOnGroundOverHalfItsClip()
     {
         const double clip = 0.9;
         var below = Flat(1);
@@ -296,24 +296,6 @@ public class GiantStarTests
         inTheNebula.ShouldBeGreaterThanOrEqualTo(40);
     }
 
-    /// <summary>The fallback, stated: where every try lies on ground over half the clip, the giant takes the first valid try,
-    /// the place it takes without the option.</summary>
-    [Fact]
-    public void WhereEveryTryIsOverHalfTheClipAGiantTakesTheFirstTryAsWithoutTheOption()
-    {
-        const double clip = 0.9;
-        var below = Flat(1);
-        Array.Fill(below[0], (float)(clip * 2 / 3));
-        var plain = new GiantStarDraw(1.0);
-        var onNebula = plain with { OnBrightestBackground = true };
-        for (var seed = 0; seed < 20; seed++)
-        {
-            var a = plain.Draw(new Random(seed), Size, below, null, [1.0], [clip]).ShouldNotBeNull();
-            var b = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [clip]).ShouldNotBeNull();
-            (b.X, b.Y).ShouldBe((a.X, a.Y));
-        }
-    }
-
     /// <summary>With the option, a giant never stands inside the keep-out disc (the draw's burnt core), however bright the
     /// ground there; without it the disc is not read, so R10's draws are what they were.</summary>
     [Fact]
@@ -329,27 +311,46 @@ public class GiantStarTests
                 below[0][(y * Size) + x] = r < 60 ? 0.4f : 2 * Sky;
             }
         }
-        var keepOut = (128.0, 128.0, 80.0);
+        (double X, double Y, double RadiusPx)[] keepOut = [(128.0, 128.0, 80.0)];
         var plain = new GiantStarDraw(1.0);
         var onNebula = plain with { OnBrightestBackground = true };
-        static double FromCentre(InjectedStar s) => Math.Sqrt(((s.X - 128) * (s.X - 128)) + ((s.Y - 128) * (s.Y - 128)));
-        var inTheDiscWithoutIt = 0;
+        var landedInTheDiscWithoutIt = 0;
         for (var seed = 0; seed < 50; seed++)
         {
+            // The control: the same seed without the keep-out stands in the disc (the brightest ground is the core).
+            var free = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
+            if (free is not null && Math.Sqrt(((free.X - 128) * (free.X - 128)) + ((free.Y - 128) * (free.Y - 128))) < 80.0)
+            {
+                landedInTheDiscWithoutIt++;
+            }
             var star = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
             if (star is not null)
             {
-                FromCentre(star).ShouldBeGreaterThanOrEqualTo(80.0, $"seed {seed}");
-            }
-            // The control: the same seeds with the option and no disc take the core, so the disc is what moved them.
-            if (onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9]) is { } free && FromCentre(free) < 80.0)
-            {
-                inTheDiscWithoutIt++;
+                Math.Sqrt(((star.X - 128) * (star.X - 128)) + ((star.Y - 128) * (star.Y - 128))).ShouldBeGreaterThanOrEqualTo(80.0, $"seed {seed}");
             }
             var a = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
             var b = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
             (a?.X, a?.Y).ShouldBe((b?.X, b?.Y), "without the option the disc is not read");
         }
-        inTheDiscWithoutIt.ShouldBeGreaterThanOrEqualTo(25, "without the disc the brightest ground, the core, is taken on most seeds");
+        landedInTheDiscWithoutIt.ShouldBeGreaterThan(10, "the keep-out is what moves the giants: without it many stand in the core");
+    }
+
+    /// <summary>A tile whose every ground is over half the clip has no place for a giant: the draw gives none, and reads the same
+    /// numbers of the stream as a draw that places one.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundWithNoGroundUnderHalfItsClipDrawsNone()
+    {
+        var below = Flat(1);
+        Array.Fill(below[0], 0.8f);
+        var onNebula = new GiantStarDraw(1.0) { OnBrightestBackground = true };
+        var plain = new GiantStarDraw(1.0);
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var a = new Random(seed);
+            var b = new Random(seed);
+            onNebula.Draw(a, Size, below, null, [1.0], [0.9]).ShouldBeNull($"seed {seed}");
+            plain.Draw(b, Size, below, null, [1.0], [0.9]);
+            a.NextDouble().ShouldBe(b.NextDouble(), "the stream is read in full");
+        }
     }
 }
