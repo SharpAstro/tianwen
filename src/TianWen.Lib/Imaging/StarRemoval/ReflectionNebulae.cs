@@ -25,11 +25,13 @@ public sealed record ReflectionNebula(double X, double Y, double ScalePx, double
 /// from 40 to 140 px while the glow falls away. So the nebula is drawn to be as bright as the glow near the star, and only
 /// the shape tells them apart: the glow smooth and falling steeply, the nebula textured and nearly flat.
 /// <para>The nebula is a log-normal texture of the synthetic background's own index (<see cref="SyntheticBackground.TextureIndex"/>)
-/// drawn longer along one angle than across it, as M45's striations are, times an illumination <c>1 / (1 + (r / scale)^2)</c>
-/// of <see cref="MinScalePx"/> to <see cref="MaxScalePx"/> (flat inside the scale, falling as r^-2 outside it), at
+/// drawn longer along one angle than across it, as M45's striations are, times an illumination
+/// <c>(1 + (40 / scale)^2) / (1 + (r / scale)^2)</c> (<see cref="Illumination"/>, 1 at <see cref="ReferenceRadiusPx"/>) with a scale of
+/// <see cref="MinScalePx"/> to <see cref="MaxScalePx"/> (flat inside the scale, falling as r^-2 outside it), at
 /// <see cref="MinLevelSigma"/> to <see cref="MaxLevelSigma"/> noise sigma <see cref="ReferenceRadiusPx"/> out in its bluest
 /// channel, in a colour of red and green over blue drawn about the Pleiades' (StarXTerminator's light round Merope, Maia,
-/// Electra and Alcyone: 0.34 to 0.44 and 0.60 to 0.74). Its centre keeps off the given discs (a burnt core, a kept core, a
+/// Electra and Alcyone: 0.34 to 0.44 and 0.60 to 0.74), never raising a pixel past <see cref="MaxShareOfClip"/> of its
+/// channel's clip (a nebula that would is drawn fainter, and its row says the level drawn). Its centre keeps off the given discs (a burnt core, a kept core, a
 /// listed nucleus) and the canvas ring. Every number comes from the caller's stream, a stream of its own, so with the nebulae
 /// off every other draw of the export is the one it was, and a cell without one is the cell.</para>
 /// </summary>
@@ -57,18 +59,28 @@ public sealed class ReflectionNebulae
     /// <summary>The places tried for a centre, each two numbers of the stream whatever came of the earlier ones.</summary>
     public const int PlaceTries = 8;
 
+    /// <summary>The most a nebula may raise a pixel to, as a share of its channel's clip: the giant's own ground rule
+    /// (<see cref="GiantStarDraw.MaxGroundShareOfClip"/>), so the star at the centre can stand on it, and no nebula reaches
+    /// the clip a burnt core does.</summary>
+    public const double MaxShareOfClip = GiantStarDraw.MaxGroundShareOfClip;
+
     /// <param name="share">The share of cells with a reflection nebula, in (0, 1].</param>
-    public ReflectionNebulae(double share)
+    /// <param name="clips">Each channel's clip on the level's scale: a nebula that would raise a pixel past
+    /// <see cref="MaxShareOfClip"/> of it is drawn fainter as a whole (its recorded level says how bright).</param>
+    public ReflectionNebulae(double share, ImmutableArray<double> clips)
     {
         if (!IsShare(share))
         {
             throw new ArgumentOutOfRangeException(nameof(share), share, "the share of cells with a reflection nebula is in (0, 1]");
         }
-        Share = share;
+        (Share, Clips) = (share, clips);
     }
 
     /// <summary>The share of cells with a reflection nebula.</summary>
     public double Share { get; }
+
+    /// <summary>Each channel's clip on the level's scale.</summary>
+    public ImmutableArray<double> Clips { get; }
 
     /// <summary>Whether <paramref name="share"/> is a share a draw can take.</summary>
     public static bool IsShare(double share) => share > 0.0 && share <= 1.0;
@@ -116,11 +128,16 @@ public sealed class ReflectionNebulae
         }
         ImmutableArray<double> colour = channels == 3 ? [redOverBlue, greenOverBlue, 1.0] : [.. Enumerable.Repeat(1.0, channels)];
         var texture = Texture(size, centre, contrast, angle, ratio, rng);
+        // The nebula at its drawn level, then drawn fainter as a whole where it would raise a pixel the level holds under
+        // MaxShareOfClip of its clip past it (a pixel already over it, a burnt core or a bright knot, is left to the level).
+        var nebula = new float[channels][];
+        var fit = 1.0;
         for (var c = 0; c < channels; c++)
         {
             var sigma = c < noiseSigma.Length ? noiseSigma[c] : noiseSigma[^1];
             var amplitude = levelSigma * colour[c] * sigma;
-            var plane = level[c];
+            var ceiling = c < Clips.Length && double.IsFinite(Clips[c]) ? MaxShareOfClip * Clips[c] : double.PositiveInfinity;
+            var plane = new float[size * size];
             for (var y = 0; y < size; y++)
             {
                 var dy = y - centre.Y;
@@ -128,11 +145,26 @@ public sealed class ReflectionNebulae
                 {
                     var dx = x - centre.X;
                     var i = (y * size) + x;
-                    plane[i] += (float)(amplitude * Illumination(Math.Sqrt((dx * dx) + (dy * dy)), scale) * texture[i]);
+                    var add = amplitude * Illumination(Math.Sqrt((dx * dx) + (dy * dy)), scale) * texture[i];
+                    plane[i] = (float)add;
+                    var room = ceiling - level[c][i];
+                    if (add > 0 && room > 0 && add > room)
+                    {
+                        fit = Math.Min(fit, room / add);
+                    }
                 }
             }
+            nebula[c] = plane;
         }
-        return new ReflectionNebula(centre.X, centre.Y, scale, levelSigma, contrast, angle, ratio, colour);
+        for (var c = 0; c < channels; c++)
+        {
+            var plane = level[c];
+            for (var i = 0; i < plane.Length; i++)
+            {
+                plane[i] += (float)(fit * nebula[c][i]);
+            }
+        }
+        return new ReflectionNebula(centre.X, centre.Y, scale, levelSigma * fit, contrast, angle, ratio, colour);
     }
 
     /// <summary>The ring the level is read over, pixels from the centre: <see cref="ReferenceRadiusPx"/> less and plus this.</summary>

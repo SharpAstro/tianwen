@@ -778,7 +778,10 @@ public static partial class DatasetDegradationExporter
             }
             // M45: a nebula lit by a star round a centre in a share of the synthetic background's cells, the giant of every draw
             // standing at it.
-            var reflections = synthetic is not null && options.ReflectionNebulae is { } reflectionShare ? new ReflectionNebulae(reflectionShare) : null;
+            // The clip is a burnt core's: each channel's brightest pixel on the master's unit scale, where a stack of this master clips.
+            var reflections = synthetic is not null && options.ReflectionNebulae is { } reflectionShare
+                ? new ReflectionNebulae(reflectionShare, [.. population.FallbackClips.Select(static f => f / InjectionPopulation.FallbackClipFraction)])
+                : null;
             if (reflections is not null)
             {
                 logger?.LogInformation("[degrade] {Session}: reflection nebulae in {Share:P0} of the cells, {MinLevel} to {MaxLevel} sigma {At} px from the star",

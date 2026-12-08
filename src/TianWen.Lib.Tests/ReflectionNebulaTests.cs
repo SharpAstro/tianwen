@@ -41,7 +41,7 @@ public class ReflectionNebulaTests
     {
         var level = Zero(3);
         double[] sigma = [2.0, 3.0, 4.0];
-        var nebula = new ReflectionNebulae(1.0).AddTo(level, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
+        var nebula = new ReflectionNebulae(1.0, []).AddTo(level, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
 
         nebula.X.ShouldBeInRange(GiantStarDraw.EdgeMarginPx, Size - GiantStarDraw.EdgeMarginPx);
         nebula.Y.ShouldBeInRange(GiantStarDraw.EdgeMarginPx, Size - GiantStarDraw.EdgeMarginPx);
@@ -61,6 +61,27 @@ public class ReflectionNebulaTests
     }
 
     [Fact]
+    public void ANebulaNeverRaisesAPixelPastHalfItsClipAndItsRowSaysTheLevelDrawn()
+    {
+        // The same draw with no clip and with a clip it would pass: the second is the first scaled as a whole, under half the
+        // clip everywhere, and its row's level is scaled with it.
+        var free = Zero(3);
+        double[] sigma = [1.0, 1.0, 1.0];
+        var open = new ReflectionNebulae(1.0, []).AddTo(free, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
+        var peak = free.Max(static p => p.Max());
+        var level = Zero(3);
+        ImmutableArray<double> clips = [peak, peak, peak];
+        var held = new ReflectionNebulae(1.0, clips).AddTo(level, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
+        level.ShouldAllBe(p => p.All(v => v <= ReflectionNebulae.MaxShareOfClip * peak * 1.0001));
+        var fit = held.LevelSigma / open.LevelSigma;
+        fit.ShouldBeLessThan(ReflectionNebulae.MaxShareOfClip + 1e-6);
+        for (var i = 0; i < Size * Size; i += 101)
+        {
+            level[2][i].ShouldBe((float)(fit * free[2][i]), 1e-3f * peak);
+        }
+    }
+
+    [Fact]
     public void TheIlluminationIsOneFortyPixelsOutAndFallsAsTheInverseSquarePastItsScale()
     {
         ReflectionNebulae.Illumination(ReflectionNebulae.ReferenceRadiusPx, 100).ShouldBe(1.0, 1e-12);
@@ -73,7 +94,7 @@ public class ReflectionNebulaTests
     public void ACellThatDrawsNoneIsTheCellAndACentreKeepsOffTheRingAndTheDiscs()
     {
         var level = Zero(1);
-        new ReflectionNebulae(1e-12).AddTo(level, Size, [1.0], null, null, new Random(3)).ShouldBeNull();
+        new ReflectionNebulae(1e-12, []).AddTo(level, Size, [1.0], null, null, new Random(3)).ShouldBeNull();
         level[0].ShouldAllBe(v => v == 0f);
 
         var absent = new BitMatrix(Size, Size);
@@ -84,12 +105,12 @@ public class ReflectionNebulaTests
                 absent[y, x] = true;
             }
         }
-        new ReflectionNebulae(1.0).AddTo(level, Size, [1.0], absent, null, new Random(3)).ShouldBeNull();
-        new ReflectionNebulae(1.0).AddTo(level, Size, [1.0], null, [(Size / 2.0, Size / 2.0, 2.0 * Size)], new Random(3)).ShouldBeNull();
+        new ReflectionNebulae(1.0, []).AddTo(level, Size, [1.0], absent, null, new Random(3)).ShouldBeNull();
+        new ReflectionNebulae(1.0, []).AddTo(level, Size, [1.0], null, [(Size / 2.0, Size / 2.0, 2.0 * Size)], new Random(3)).ShouldBeNull();
         level[0].ShouldAllBe(v => v == 0f);
 
         // A disc that leaves room: the centre stands outside it.
-        var nebula = new ReflectionNebulae(1.0).AddTo(level, Size, [1.0], null, [(0.0, 0.0, 150.0)], new Random(3)).ShouldNotBeNull();
+        var nebula = new ReflectionNebulae(1.0, []).AddTo(level, Size, [1.0], null, [(0.0, 0.0, 150.0)], new Random(3)).ShouldNotBeNull();
         Math.Sqrt((nebula.X * nebula.X) + (nebula.Y * nebula.Y)).ShouldBeGreaterThanOrEqualTo(150.0);
     }
 

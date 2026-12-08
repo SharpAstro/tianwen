@@ -36,8 +36,17 @@ def ring(lum, x, y, r0, r1):
 
 rows = [json.loads(l) for l in open(f'{ROOT}/injections.jsonl', encoding='utf8') if l.strip()]
 cells = [r for r in rows if r.get('Reflection') and r['Draw'] == 0]
-print(f'{len(rows)} draws, {sum(1 for r in rows if r.get("Reflection"))} with a reflection nebula; '
-      f'{sum(1 for r in rows if r.get("Reflection") and any(s.get("Giant") for s in r["Stars"]))} of them with the giant at its centre')
+def at_centre(r):
+    """Whether the draw's one giant stands at its reflection nebula's centre (the row carries both)."""
+    giants = [s for s in r['Stars'] if s.get('Giant')]
+    neb = r['Reflection']
+    return len(giants) == 1 and abs(giants[0]['X'] - neb['X']) < 1e-9 and abs(giants[0]['Y'] - neb['Y']) < 1e-9
+
+
+with_nebula = [r for r in rows if r.get('Reflection')]
+print(f'{len(rows)} draws, {len(with_nebula)} with a reflection nebula; {sum(1 for r in with_nebula if at_centre(r))} of them with '
+      f'their one giant at its centre; {sum(1 for r in rows if not r.get("Reflection") and any(s.get("Giant") for s in r["Stars"]))} '
+      f'giants without a nebula')
 print(f'{"tile":58} {"level":>6} {"scale":>6} {"contr":>5} {"streak":>6}   glow/nebula 40-60 px   100-140 px')
 panels = []
 for r in cells:

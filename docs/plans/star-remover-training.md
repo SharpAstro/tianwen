@@ -15081,9 +15081,12 @@ share of the synthetic cells gets a nebula lit by a star added to its noise-free
 draw of the cell a giant at its centre (`GiantStarDraw.Draw`'s `standAt`). `--giant-stars 0` stands giants only there.
 
 - **The nebula:** a log-normal texture of the synthetic background's own index, drawn up to four times longer along one
-  angle than across it (M45's striations), times an illumination `1 / (1 + (r / scale)^2)` with a scale of 60 to 400 px:
-  nearly flat inside the scale, as M45's is (StarXTerminator leaves 20.4 / 20.5 / 20.2 / 17.5 sigma in red round Merope at
-  40 / 60 / 100 / 140 px), falling as r^-2 past it.
+  angle than across it (M45's striations), times an illumination `(1 + (40 / scale)^2) / (1 + (r / scale)^2)` (1 at 40 px)
+  with a scale of 60 to 400 px: nearly flat inside the scale, as M45's is (StarXTerminator leaves 20.4 / 20.5 / 20.2 / 17.5
+  sigma in red round Merope at 40 / 60 / 100 / 140 px), falling as r^-2 past it.
+- **Never past half the clip:** a nebula that would raise a pixel past half its channel's clip (the master's own, as a
+  burnt core's) is drawn fainter as a whole, and its row records the level drawn. Only a burnt core reaches the clip in the
+  truth, and the giant at the centre needs ground under half its clip to stand (its own rule).
 - **Its level** 40 px from the star, in its bluest channel, 5 to 150 noise sigma (round the Pleiads StarXTerminator leaves
   12 to 78 in blue there), with red and green over blue drawn about the Pleiades' (0.34 to 0.44 and 0.60 to 0.74). The
   texture is scaled so the ring 40 px out holds the drawn level: unscaled, the field's coarse scales moved it by a factor of
