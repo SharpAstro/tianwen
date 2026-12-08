@@ -8,7 +8,7 @@
 #   b:   no giants. Arm b's teacher cache is arm a's (real pairs draw no giant), so b exports the synthetic side only.
 # Steps, each skipped when its done-file exists (resumable), every export through the frozen binary at
 # D:/temp/tianwen-scratch/r11/bin (the star-remover-r11 branch at bin/HEAD.txt):
-#   1. synth32's 138 sessions by ../r10/export-synth.ps1 (synth32's recipe: -BetaDraw 0.3,1.3,6,3 -FaintStars 3,1 and four
+#   1. synth32's 138 sessions by ../../export-synth.ps1 (synth32's recipe: -BetaDraw 0.3,1.3,6,3 -FaintStars 3,1 and four
 #      extras) plus the arm's options, the store's nucleus list and cells (C:/temp/e2/r10/nuclei);
 #   2. R8's nine by R8's export line plus the same, R8's nucleus list;
 #   3. one synthetic root (session folders by junction, the three manifests concatenated), as R10;

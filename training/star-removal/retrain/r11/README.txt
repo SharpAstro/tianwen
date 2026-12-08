@@ -15,7 +15,7 @@ The scripts here are the ones that run, copied from C:/temp/e2/r11/:
      arm a:     also --giant-stars 0.1 --giant-aureole 1.0,1.8,0.001,0.02 --giant-on-nebula;
      arm b:     no giants; its teacher cache is arm a's (real pairs draw no giant).
    The frozen prepares predate the quantile and the well-covered key, so the chain writes both into each cache's meta
-   after checking every export row says them and none a depth. It reuses ../r10's export-synth.ps1 and cells_in_root.py
+   after checking every export row says them and none a depth. It reuses ../../export-synth.ps1 (the repo's copy, byte for byte the C:/temp/e2/r10/export-synth.ps1 that chain.ps1 runs) and ../r10's cells_in_root.py
    and C:/temp/e2/r10/nuclei (../nuclei/*.tsv byte for byte).
 4. run.ps1 waits for each arm's caches and trains R9c's line (../r9c/run.ps1) in R11's frozen trainer (../frozen/r11-run:
    R9c's plus --oversample-cells and nothing else), from R9c's seeds 0 and 1, the caches and the starting weights changed,

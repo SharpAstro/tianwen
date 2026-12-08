@@ -495,6 +495,9 @@ per rule and points here.
   sky-noise sigma under its median (`dataset degrade --mode stars --black-point-sigma`,
   `Image.MtfStretchParametersFromSkyNoise`) says so, the star remover stretches a frame the way its models'
   contracts state, and a runner that stretches from each channel's minimum (the denoiser's) refuses such a model. A
+  second rule is a quantile (`stretchBlackPointQuantile`, R11, `--black-point-quantile`, `Image.QuantileAndShiftedMedian`): the
+  black point is the 0 < q < 0.5 quantile of each channel's measured pixels, and a contract states a depth or a quantile, never
+  both; it is checked both ways like the depth. A
   contract that is silent means the minimum, which is every model trained before 2026-11-21. The depth travels by
   itself: every row of the export records it, `n2n_smoke.py --prepare` puts it in the cache's `meta.json`, and
   `n2n_export.py` writes it into the contract. `image remove-stars --black-point-sigma` overrides it for a

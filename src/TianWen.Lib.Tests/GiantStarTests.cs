@@ -311,11 +311,18 @@ public class GiantStarTests
                 below[0][(y * Size) + x] = r < 60 ? 0.4f : 2 * Sky;
             }
         }
-        var keepOut = (128.0, 128.0, 80.0);
+        (double X, double Y, double RadiusPx)[] keepOut = [(128.0, 128.0, 80.0)];
         var plain = new GiantStarDraw(1.0);
         var onNebula = plain with { OnBrightestBackground = true };
+        var landedInTheDiscWithoutIt = 0;
         for (var seed = 0; seed < 50; seed++)
         {
+            // The control: the same seed without the keep-out stands in the disc (the brightest ground is the core).
+            var free = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
+            if (free is not null && Math.Sqrt(((free.X - 128) * (free.X - 128)) + ((free.Y - 128) * (free.Y - 128))) < 80.0)
+            {
+                landedInTheDiscWithoutIt++;
+            }
             var star = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
             if (star is not null)
             {
@@ -324,6 +331,26 @@ public class GiantStarTests
             var a = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
             var b = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
             (a?.X, a?.Y).ShouldBe((b?.X, b?.Y), "without the option the disc is not read");
+        }
+        landedInTheDiscWithoutIt.ShouldBeGreaterThan(10, "the keep-out is what moves the giants: without it many stand in the core");
+    }
+
+    /// <summary>A tile whose every ground is over half the clip has no place for a giant: the draw gives none, and reads the same
+    /// numbers of the stream as a draw that places one.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundWithNoGroundUnderHalfItsClipDrawsNone()
+    {
+        var below = Flat(1);
+        Array.Fill(below[0], 0.8f);
+        var onNebula = new GiantStarDraw(1.0) { OnBrightestBackground = true };
+        var plain = new GiantStarDraw(1.0);
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var a = new Random(seed);
+            var b = new Random(seed);
+            onNebula.Draw(a, Size, below, null, [1.0], [0.9]).ShouldBeNull($"seed {seed}");
+            plain.Draw(b, Size, below, null, [1.0], [0.9]);
+            a.NextDouble().ShouldBe(b.NextDouble(), "the stream is read in full");
         }
     }
 }

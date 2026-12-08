@@ -199,6 +199,22 @@ public sealed record GiantStarDraw
         return new GiantShape(top, coreScale, coreBeta, aureoleBeta, at3);
     }
 
+    private static bool InAnyDisc(IReadOnlyList<(double X, double Y, double RadiusPx)>? discs, double x, double y)
+    {
+        if (discs is null)
+        {
+            return false;
+        }
+        foreach (var k in discs)
+        {
+            if (Math.Sqrt(((x - k.X) * (x - k.X)) + ((y - k.Y) * (y - k.Y))) < k.RadiusPx)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>
     /// One draw's giant, or null where the draw gains none, in the coordinates of a <paramref name="size"/>-pixel tile whose
     /// noise-free background is <paramref name="below"/> (row-major, one plane per channel). It takes the same
@@ -208,11 +224,11 @@ public sealed record GiantStarDraw
     /// the others are drawn in proportion, so a red star's blue top is smaller) and <paramref name="clips"/> each channel's clip
     /// level in the background's units; a channel whose clip does not stand above the background at the centre draws no giant.
     /// </summary>
-    /// <param name="keepOut">With <see cref="OnBrightestBackground"/>, a disc no try may take: the draw's burnt core (#2642),
+    /// <param name="keepOut">With <see cref="OnBrightestBackground"/>, discs no try may take: the draw's burnt core (#2642),
     /// whose plateau sits at the session's own clip, often under half the giant's, so <see cref="MaxGroundShareOfClip"/> does
-    /// not keep the giant off it (R11's second proof, 2026-12-08). Unread without the option.</param>
+    /// not keep the giant off it (R11's second proof, 2026-12-08), and a kept core or a listed nucleus. Unread without the option.</param>
     public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips,
-        (double X, double Y, double RadiusPx)? keepOut = null)
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null)
     {
         var channels = below.Count;
         if (colour.Length != channels || clips.Length != channels)
@@ -244,7 +260,7 @@ public sealed record GiantStarDraw
             {
                 continue;
             }
-            if (OnBrightestBackground && keepOut is { } k && Math.Sqrt(((x - k.X) * (x - k.X)) + ((y - k.Y) * (y - k.Y))) < k.RadiusPx)
+            if (OnBrightestBackground && InAnyDisc(keepOut, x, y))
             {
                 continue;
             }
@@ -271,7 +287,12 @@ public sealed record GiantStarDraw
                 (at, atLight) = ((x, y), light);
             }
         }
-        at ??= first;
+        // On the brightest ground a try none of which is a valid place draws no giant (the stream was read in full above), so
+        // the ground is never over half its clip; the plain draw stands at its first valid try.
+        if (!OnBrightestBackground)
+        {
+            at = first;
+        }
         if (!held || at is not { } centre || m < 0)
         {
             return null;
