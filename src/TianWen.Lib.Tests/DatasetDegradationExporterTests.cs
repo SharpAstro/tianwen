@@ -1458,6 +1458,33 @@ namespace TianWen.Lib.Tests
             atDepthAgain.Skipped.ShouldBe(atDepthRun.Skipped + atDepthRun.Sessions.Length, "the first run's sessions are skipped, beside what it skipped itself");
             ReadDegradationRows(atDepth.OutDir).Length.ShouldBe(depthRows.Length);
 
+            // A black point by quantile (R11) says its quantile on every row and no depth; a depth beside it is refused; one folder
+            // holds one quantile; the same quantile again skips its sessions.
+            var atQuantile = options with { OutDir = Path.Combine(_root, "stars-black-point-quantile"), BlackPointQuantile = 1e-3 };
+            var atQuantileRun = await DatasetDegradationExporter.RunAsync(atQuantile, logger: null, TestContext.Current.CancellationToken);
+            atQuantileRun.Failed.ShouldBe(0);
+            atQuantileRun.Sessions.Length.ShouldBeGreaterThan(0);
+            var quantileRows = ReadDegradationRows(atQuantile.OutDir);
+            quantileRows.Length.ShouldBe(rows.Length);
+            quantileRows.ShouldAllBe(static r => r.StretchBlackPointQuantile == 1e-3 && r.StretchBlackPointSigma == null);
+            rows.ShouldAllBe(static r => r.StretchBlackPointQuantile == null);
+            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                atQuantile with { OutDir = Path.Combine(_root, "stars-both"), BlackPointSigma = 40 }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("not both");
+            foreach (var force in new[] { false, true })
+            {
+                var otherQuantile = await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(
+                    atQuantile with { BlackPointQuantile = 1e-2, Force = force }, logger: null, TestContext.Current.CancellationToken));
+                otherQuantile.Message.ShouldContain("0.001 quantile");
+            }
+            (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { BlackPointQuantile = 1e-3 }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("with no quantile");
+            var atQuantileAgain = await DatasetDegradationExporter.RunAsync(atQuantile, logger: null, TestContext.Current.CancellationToken);
+            atQuantileAgain.Failed.ShouldBe(0);
+            atQuantileAgain.Sessions.ShouldBeEmpty("no session is exported again");
+            ReadDegradationRows(atQuantile.OutDir).Length.ShouldBe(quantileRows.Length);
+
             // The same seed, the same bytes: every star and every tile, and reading the stars back changes none of them.
             var again = options with { OutDir = Path.Combine(_root, "stars-again"), MeasureInjection = true };
             (await DatasetDegradationExporter.RunAsync(again, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
@@ -2587,6 +2614,32 @@ namespace TianWen.Lib.Tests
             held.ShouldBeGreaterThan(0);
             asBefore.ShouldBeGreaterThan(0, "the first cell does not hold it");
             bothRows.Where(static r => r.CellX == 0 && r.CellY == 0).ShouldContain(static r => r.Burnt != null, "the far cell keeps its burnt core as before");
+        }
+
+        [Fact]
+        public void GiantKeepOutsAreTheBurntCoreTheKeptCoreAndANucleusWithinTheMargin()
+        {
+            var giants = new GiantStarDraw(0.5);
+            var top = giants.MaxTopPx;
+            var burnt = new BurntCore(10, 20, 5, 3, 0, 1, 1, 1, 0, ImmutableArray<double>.Empty, ImmutableArray<double>.Empty, 0);
+            var core = new KeptCore(30, 40, 2, 4, 0, 0, 1, 1, ImmutableArray<double>.Empty, false);
+            // The cell is x 256, y 128, 256 px wide: the first nucleus lies inside, the second exactly on the 64 px margin
+            // (kept), the third one pixel past it (dropped).
+            var nuclei = ImmutableArray.Create(
+                new GalaxyNuclei.Nucleus("A", 300, 200, 500, 0.5),
+                new GalaxyNuclei.Nucleus("B", 256 - 64, 128 + 10, 500, 0.5),
+                new GalaxyNuclei.Nucleus("C", 256 - 65, 128 + 10, 500, 0.5));
+
+            var discs = DatasetDegradationExporter.GiantKeepOuts(giants, burnt, core, nuclei, 256, 128, 256);
+
+            discs.Count.ShouldBe(4, "burnt, kept and the two nuclei inside the margin; the third is outside it");
+            discs[0].ShouldBe((10.0, 20.0, (3.0 * 5) + top));
+            discs[1].ShouldBe((30.0, 40.0, (3.0 * 4) + top));
+            discs[2].ShouldBe((300.0 - 256, 200.0 - 128, DatasetDegradationExporter.NucleusCellMarginPx + top), "cell-relative centre, margin plus top round");
+            discs[3].ShouldBe((-64.0, 10.0, DatasetDegradationExporter.NucleusCellMarginPx + top));
+
+            DatasetDegradationExporter.GiantKeepOuts(giants, null, null, default, 256, 128, 256).ShouldBeEmpty();
+            DatasetDegradationExporter.GiantKeepOuts(giants, null, null, ImmutableArray<GalaxyNuclei.Nucleus>.Empty, 256, 128, 256).ShouldBeEmpty();
         }
 
         [Fact]

@@ -89,6 +89,11 @@ public sealed record GiantStarDraw
     /// <summary>The places tried for a giant's centre, each two numbers of the stream whatever came of the earlier ones.</summary>
     public const int PlaceTries = 8;
 
+    /// <summary>With <see cref="OnBrightestBackground"/>, the brightest ground a giant may stand on, as a share of its top
+    /// channel's clip: the giant stands at least as high again above it, and a burnt core or clipped knot the truth keeps
+    /// is never its place. A draw with no try under it gains no giant (the stream is still read in full).</summary>
+    public const double MaxGroundShareOfClip = 0.5;
+
     /// <summary>A giant's render reach in a <paramref name="size"/>-pixel tile (<see cref="InjectedStar.ReachPx"/>): past the
     /// tile's farthest pixel from any centre <see cref="EdgeMarginPx"/> inside it, so its wing never ends inside the tile (the
     /// render stops only where the light falls under the noise floor, as every star's does).</summary>
@@ -115,6 +120,47 @@ public sealed record GiantStarDraw
 
     /// <summary>The largest top radius drawn, pixels.</summary>
     public double MaxTopPx { get; }
+
+    /// <summary>The aureole's Moffat exponent range, drawn uniform; <see cref="MinAureoleBeta"/> to <see cref="MaxAureoleBeta"/>
+    /// unless set. R11 draws 1.0 to 1.8 (a far wing falling as r^-2 to r^-3.6): R10's 0.5 to 1.3 was bracketed on the listed
+    /// stars' ring medians, and on the Pleiades those rings hold Merope's reflection nebula, so R10 drew giants whose glow was
+    /// the nebula's and learned to take a nebula round a bright star (M45, 2026-12-08).</summary>
+    public (double Min, double Max) AureoleBetaRange { get; init; } = (MinAureoleBeta, MaxAureoleBeta);
+
+    /// <summary>The aureole's light at three top radii over the clip, its range, drawn log-uniform;
+    /// <see cref="MinAureoleAt3Top"/> to <see cref="MaxAureoleAt3Top"/> unless set (R11: 0.001 to 0.02).</summary>
+    public (double Min, double Max) AureoleAt3TopRange { get; init; } = (MinAureoleAt3Top, MaxAureoleAt3Top);
+
+    /// <summary>Whether a giant's centre is the place of brightest background among its tries (the sum of the channels of
+    /// the noise-free background there) rather than the first: R11's giants stand in a cell's nebula where it has one, so
+    /// the truth, which keeps the background whole, shows the model a bright star's light taken and the nebula round it kept.
+    /// The tries take the stream's numbers as before either way.</summary>
+    public bool OnBrightestBackground { get; init; }
+
+    /// <summary>Whether the two aureole ranges are ranges a draw can take: exponents min &lt;= max in (0, 10], and the light at
+    /// three top radii min &lt;= max in (0, 1).</summary>
+    public static bool IsAureole((double Min, double Max) beta, (double Min, double Max) at3)
+        => beta.Min > 0.0 && beta.Max <= 10.0 && beta.Min <= beta.Max && at3.Min > 0.0 && at3.Max < 1.0 && at3.Min <= at3.Max;
+
+    /// <summary>Reads <c>betaMin,betaMax,at3Min,at3Max</c> (the CLI's --giant-aureole); null for text that is not one.</summary>
+    public static ((double Min, double Max) Beta, (double Min, double Max) At3)? TryParseAureole(string text)
+    {
+        var parts = text.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length != 4)
+        {
+            return null;
+        }
+        var values = new double[4];
+        for (var i = 0; i < 4; i++)
+        {
+            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+            {
+                return null;
+            }
+        }
+        (double, double) beta = (values[0], values[1]), at3 = (values[2], values[3]);
+        return IsAureole(beta, at3) ? (beta, at3) : null;
+    }
 
     /// <summary>Whether the three are a draw.</summary>
     public static bool IsDraw(double share, double minTopPx, double maxTopPx)
@@ -146,9 +192,27 @@ public sealed record GiantStarDraw
         var top = Math.Exp(Math.Log(MinTopPx) + ((Math.Log(MaxTopPx) - Math.Log(MinTopPx)) * rng.NextDouble()));
         var coreScale = MinCoreScale + ((MaxCoreScale - MinCoreScale) * rng.NextDouble());
         var coreBeta = MinCoreBeta + ((MaxCoreBeta - MinCoreBeta) * rng.NextDouble());
-        var aureoleBeta = MinAureoleBeta + ((MaxAureoleBeta - MinAureoleBeta) * rng.NextDouble());
-        var at3 = Math.Exp(Math.Log(MinAureoleAt3Top) + ((Math.Log(MaxAureoleAt3Top) - Math.Log(MinAureoleAt3Top)) * rng.NextDouble()));
+        var (betaMin, betaMax) = AureoleBetaRange;
+        var (at3Min, at3Max) = AureoleAt3TopRange;
+        var aureoleBeta = betaMin + ((betaMax - betaMin) * rng.NextDouble());
+        var at3 = Math.Exp(Math.Log(at3Min) + ((Math.Log(at3Max) - Math.Log(at3Min)) * rng.NextDouble()));
         return new GiantShape(top, coreScale, coreBeta, aureoleBeta, at3);
+    }
+
+    private static bool InAnyDisc(IReadOnlyList<(double X, double Y, double RadiusPx)>? discs, double x, double y)
+    {
+        if (discs is null)
+        {
+            return false;
+        }
+        foreach (var k in discs)
+        {
+            if (Math.Sqrt(((x - k.X) * (x - k.X)) + ((y - k.Y) * (y - k.Y))) < k.RadiusPx)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -160,7 +224,11 @@ public sealed record GiantStarDraw
     /// the others are drawn in proportion, so a red star's blue top is smaller) and <paramref name="clips"/> each channel's clip
     /// level in the background's units; a channel whose clip does not stand above the background at the centre draws no giant.
     /// </summary>
-    public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips)
+    /// <param name="keepOut">With <see cref="OnBrightestBackground"/>, discs no try may take: the draw's burnt core (#2642),
+    /// whose plateau sits at the session's own clip, often under half the giant's, so <see cref="MaxGroundShareOfClip"/> does
+    /// not keep the giant off it (R11's second proof, 2026-12-08), and a kept core or a listed nucleus. Unread without the option.</param>
+    public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips,
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null)
     {
         var channels = below.Count;
         if (colour.Length != channels || clips.Length != channels)
@@ -169,21 +237,8 @@ public sealed record GiantStarDraw
         }
         var held = rng.NextDouble() < Share;
         var shape = DrawShape(rng);
-        (double X, double Y)? at = null;
-        var span = size - (2 * EdgeMarginPx) - 1;
-        for (var t = 0; t < PlaceTries; t++)
-        {
-            var x = EdgeMarginPx + (span * rng.NextDouble());
-            var y = EdgeMarginPx + (span * rng.NextDouble());
-            if (at is null && span > 0 && !(absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]))
-            {
-                at = (x, y);
-            }
-        }
-        if (!held || at is not { } centre)
-        {
-            return null;
-        }
+        // The channel that sets the top; read before the places (it takes no number of the stream), so the brightest-ground
+        // placement can leave the giant room to stand above its ground.
         var brightest = 0.0;
         var m = -1;
         for (var c = 0; c < channels; c++)
@@ -193,7 +248,52 @@ public sealed record GiantStarDraw
                 (brightest, m) = (colour[c], c);
             }
         }
-        if (m < 0)
+        (double X, double Y)? at = null;
+        (double X, double Y)? first = null;
+        var atLight = double.NegativeInfinity;
+        var span = size - (2 * EdgeMarginPx) - 1;
+        for (var t = 0; t < PlaceTries; t++)
+        {
+            var x = EdgeMarginPx + (span * rng.NextDouble());
+            var y = EdgeMarginPx + (span * rng.NextDouble());
+            if (span <= 0 || (absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]))
+            {
+                continue;
+            }
+            if (OnBrightestBackground && InAnyDisc(keepOut, x, y))
+            {
+                continue;
+            }
+            first ??= (x, y);
+            if (!OnBrightestBackground)
+            {
+                continue;
+            }
+            var place = ((int)Math.Round(y) * size) + (int)Math.Round(x);
+            // Ground at more than half the clip (a burnt core the truth keeps, a clipped knot) is no place for a giant: its
+            // top would merge with the kept plateau and the truth would keep a clipped top with a halo round it, the
+            // opposite of what the giant teaches (R11's proof, 2026-12-08).
+            if (m >= 0 && !(below[m][place] <= MaxGroundShareOfClip * clips[m]))
+            {
+                continue;
+            }
+            var light = 0.0;
+            for (var c = 0; c < channels; c++)
+            {
+                light += below[c][place];
+            }
+            if (double.IsFinite(light) && light > atLight)
+            {
+                (at, atLight) = ((x, y), light);
+            }
+        }
+        // On the brightest ground a try none of which is a valid place draws no giant (the stream was read in full above), so
+        // the ground is never over half its clip; the plain draw stands at its first valid try.
+        if (!OnBrightestBackground)
+        {
+            at = first;
+        }
+        if (!held || at is not { } centre || m < 0)
         {
             return null;
         }

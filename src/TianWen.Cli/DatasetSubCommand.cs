@@ -2078,6 +2078,20 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "background whole; from a stream of its own, so the draw's other stars, background and noise are what they are " +
                           "without it. Its injections.jsonl row says Giant. No spikes are drawn. Off by default.",
         };
+        var giantAureoleOpt = new Option<string?>("--giant-aureole")
+        {
+            Description = "With --giant-stars (R11): betaMin,betaMax,at3Min,at3Max: the giant's far wing, its Moffat exponent drawn uniform " +
+                          "in [betaMin, betaMax] and its light at three top radii over the clip log-uniform in [at3Min, at3Max]. The " +
+                          "default, 0.5,1.3,0.001,0.08, is R10's, bracketed on ring medians that on the Pleiades hold Merope's " +
+                          "reflection nebula; R11 draws 1.0,1.8,0.001,0.02, which brackets the halo of the listed stars with the " +
+                          "least nebula and stays under every nebula star's rings from 22 px out.",
+        };
+        var giantOnNebulaOpt = new Option<bool>("--giant-on-nebula")
+        {
+            Description = "With --giant-stars (R11): a giant's centre is the brightest background among its tries rather than the " +
+                          "first, so it stands in the cell's nebula where the cell has one and the truth keeps that nebula round it. " +
+                          "The tries take the same numbers of the giant's stream either way.",
+        };
         var noiseScaleOpt = new Option<double?>("--noise-scale")
         {
             Description = "--mode stars: every plate cell carried at this many times the master's noise, as if stacked from " +
@@ -2114,6 +2128,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "contract (stretchBlackPointSigma), so that the remover stretches a frame the same way. Without it " +
                           "the black point is the minimum, as every export before 2026-11-21 wrote.",
         };
+        var blackPointQuantileOpt = new Option<double?>("--black-point-quantile")
+        {
+            Description = "--mode stars (R11, #2309): set each channel's black point at this quantile of its pixels (1e-5 in R11), " +
+                          "the minimum's rule with the frame's few darkest pixels left out: one pit in a star set the comet frame's " +
+                          "green black point 209 sky sigma under its sky where red's lay at 34, and at 1e-5 the three lie at 25. " +
+                          "Every row records it, and a model trained on the export states it in its contract " +
+                          "(stretchBlackPointQuantile). Never with --black-point-sigma.",
+        };
         var stretchWellCoveredOpt = new Option<bool>("--stretch-well-covered")
         {
             Description = "Every mode (the owner's rule of 2026-12-07): read each master's unit range and stretch statistics (black " +
@@ -2137,7 +2159,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, stretchWellCoveredOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2415,6 +2437,29 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
                 giantStars = giantDraw;
             }
+            if (parseResult.GetValue(giantAureoleOpt) is { } aureoleText)
+            {
+                if (giantStars is null)
+                {
+                    consoleHost.WriteError("--giant-aureole shapes the giants of --giant-stars; give that too");
+                    return 1;
+                }
+                if (GiantStarDraw.TryParseAureole(aureoleText) is not { } aureole)
+                {
+                    consoleHost.WriteError($"--giant-aureole takes betaMin,betaMax,at3Min,at3Max with exponents min <= max in (0, 10] and light min <= max in (0, 1), got '{aureoleText}'");
+                    return 1;
+                }
+                giantStars = giantStars with { AureoleBetaRange = aureole.Beta, AureoleAt3TopRange = aureole.At3 };
+            }
+            if (parseResult.GetValue(giantOnNebulaOpt))
+            {
+                if (giantStars is null)
+                {
+                    consoleHost.WriteError("--giant-on-nebula places the giants of --giant-stars; give that too");
+                    return 1;
+                }
+                giantStars = giantStars with { OnBrightestBackground = true };
+            }
             var starBeta = parseResult.GetValue(starBetaOpt);
             if (starBeta is { } heldBeta)
             {
@@ -2521,6 +2566,25 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(blackPointRefusal);
                 return 1;
             }
+            var blackPointQuantile = parseResult.GetValue(blackPointQuantileOpt);
+            if (blackPointQuantile is { } quantile)
+            {
+                if (mode != DatasetDegradationExporter.DegradationMode.Stars)
+                {
+                    consoleHost.WriteError("--black-point-quantile sets the stars mode's stretch; it needs --mode stars");
+                    return 1;
+                }
+                if (!(quantile > 0 && quantile < 0.5))
+                {
+                    consoleHost.WriteError($"--black-point-quantile {quantile}: a black point's quantile lies in (0, 0.5)");
+                    return 1;
+                }
+                if (blackPointSigma is not null)
+                {
+                    consoleHost.WriteError("--black-point-quantile and --black-point-sigma are two rules for one black point; give one");
+                    return 1;
+                }
+            }
             var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
 
             var options = new DatasetDegradationExporter.Options(
@@ -2585,7 +2649,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 KeepNucleiPath: parseResult.GetValue(keepNucleiOpt),
                 GiantStars: giantStars,
                 BurntCores: burntCores,
-                StretchWellCovered: stretchWellCovered);
+                StretchWellCovered: stretchWellCovered,
+                BlackPointQuantile: blackPointQuantile);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

@@ -56,6 +56,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     private readonly int _views;
     private readonly bool _monoAsRgb;
     private readonly double? _blackPointSigma;
+    private readonly double? _blackPointQuantile;
     private readonly bool _wellCoveredStretch;
     private readonly ILogger? _logger;
 
@@ -63,17 +64,22 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// each channel's minimum. It is the models' contracts' unless <see cref="Open"/> was given another.</summary>
     internal double? BlackPointSigma => _blackPointSigma;
 
+    /// <summary>The quantile of each channel's pixels every frame's black point is set at (R11); null under the other two
+    /// rules. Always the models' contracts', and dropped where <see cref="Open"/> was given a depth to measure with.</summary>
+    internal double? BlackPointQuantile => _blackPointQuantile;
+
     /// <summary>Whether every frame's stretch statistics are read over its well-covered area alone
     /// (<see cref="WellCoveredStretch"/>). The models' contracts' unless <see cref="Open"/> was given another.</summary>
     internal bool WellCoveredStretch => _wellCoveredStretch;
 
     private OnnxTianWenStarRemover(ImmutableArray<StarRemoverRunner.Model> models, int views, bool monoAsRgb, double? blackPointSigma,
-        bool wellCoveredStretch, ILogger? logger)
+        double? blackPointQuantile, bool wellCoveredStretch, ILogger? logger)
     {
         _models = models;
         _views = views;
         _monoAsRgb = monoAsRgb;
         _blackPointSigma = blackPointSigma;
+        _blackPointQuantile = blackPointQuantile;
         _wellCoveredStretch = wellCoveredStretch;
         _logger = logger;
     }
@@ -128,6 +134,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         }
         var models = ImmutableArray.CreateBuilder<StarRemoverRunner.Model>(modelPaths.Count);
         var trainedBlackPoints = new List<double?>(modelPaths.Count);
+        var trainedQuantiles = new List<double?>(modelPaths.Count);
         var trainedAreas = new List<bool>(modelPaths.Count);
         try
         {
@@ -142,7 +149,11 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     session.Dispose();
                     throw new NotSupportedException($"{file}: a star remover here takes an image and its noise plane; this graph does not.");
                 }
-                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma) with { StretchWellCovered = contract.StretchWellCovered == true },
+                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma) with
+                    {
+                        StretchWellCovered = contract.StretchWellCovered == true,
+                        StretchBlackPointQuantile = contract.StretchBlackPointQuantile,
+                    },
                     ModelGraph.From(session));
                 if (problems.Length > 0)
                 {
@@ -158,15 +169,16 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                 }
                 models.Add(new StarRemoverRunner.Model(file, session, imageInput, planeInput, output, tile));
                 trainedBlackPoints.Add(contract.StretchBlackPointSigma);
+                trainedQuantiles.Add(contract.StretchBlackPointQuantile);
                 trainedAreas.Add(contract.StretchWellCovered == true);
                 logger?.LogInformation("OnnxTianWenStarRemover: {Model} matches its contract (weights {Sha}), tile {Tile}, black point {BlackPoint}",
-                    file, contract.OnnxSha256, tile, StarRemoverRunner.DescribeBlackPoint(contract.StretchBlackPointSigma));
+                    file, contract.OnnxSha256, tile, StarRemoverRunner.DescribeBlackPoint(contract.StretchBlackPointSigma, contract.StretchBlackPointQuantile));
             }
             if (models.Select(static m => m.Tile).Distinct().Count() != 1)
             {
                 throw new NotSupportedException("the models must share one tile size: their windows are averaged pixel for pixel.");
             }
-            if (trainedBlackPoints.Distinct().Count() != 1)
+            if (trainedBlackPoints.Distinct().Count() != 1 || trainedQuantiles.Distinct().Count() != 1)
             {
                 throw new NotSupportedException("the models must share one black point: their windows are averaged in one stretched frame.");
             }
@@ -184,10 +196,11 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
             throw;
         }
         var trained = trainedBlackPoints[0];
-        if (blackPointSigma is { } asked && asked != trained)
+        var trainedQuantile = trainedQuantiles[0];
+        if (blackPointSigma is { } asked && (asked != trained || trainedQuantile is not null))
         {
             logger?.LogWarning("OnnxTianWenStarRemover: the black point is set {Asked} where the models were trained with it {Trained}; this is a measurement outside their contract",
-                StarRemoverRunner.DescribeBlackPoint(asked), StarRemoverRunner.DescribeBlackPoint(trained));
+                StarRemoverRunner.DescribeBlackPoint(asked, null), StarRemoverRunner.DescribeBlackPoint(trained, trainedQuantile));
         }
         var trainedArea = trainedAreas[0];
         if (wellCoveredStretch is { } askedArea && askedArea != trainedArea)
@@ -195,7 +208,9 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
             logger?.LogWarning("OnnxTianWenStarRemover: the stretch is measured over {Asked} where the models were trained with it over {Trained}; this is a measurement outside their contract",
                 askedArea ? "the well-covered area" : "every covered pixel", trainedArea ? "the well-covered area" : "every covered pixel");
         }
-        return new OnnxTianWenStarRemover(models.MoveToImmutable(), views, monoAsRgb, blackPointSigma ?? trained, wellCoveredStretch ?? trainedArea, logger);
+        // A depth given to measure with replaces the models' rule whole, the quantile with it.
+        return new OnnxTianWenStarRemover(models.MoveToImmutable(), views, monoAsRgb, blackPointSigma ?? trained,
+            blackPointSigma is null ? trainedQuantile : null, wellCoveredStretch ?? trainedArea, logger);
     }
 
     /// <summary>
@@ -222,7 +237,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         switch (input.ChannelCount)
         {
             case 3:
-                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _logger, ct);
+                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct);
             case 1 when _monoAsRgb:
                 _logger?.LogInformation("{Name}: a mono frame put in all three channels, the mean of the three taken back (R7 and R9c were trained so; the R2 line was not)", Name);
                 var (_, w, h) = input.Shape;
@@ -234,7 +249,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     grey.CopyTo(MemoryMarshal.CreateSpan(ref rgb[c][0, 0], w * h));
                 }
                 var colour = new Image(rgb, BitDepth.Float32, input.MaxValue, input.MinValue, input.Pedestal, input.ImageMeta);
-                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _logger, ct);
+                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct);
                 var mean = new float[h, w];
                 var dst = MemoryMarshal.CreateSpan(ref mean[0, 0], w * h);
                 ReadOnlySpan<float> r = starless.GetChannelSpan(0), g = starless.GetChannelSpan(1), b = starless.GetChannelSpan(2);
@@ -268,10 +283,12 @@ internal static class StarRemoverRunner
     internal sealed record Model(string Name, InferenceSession Session, string ImageInput, string PlaneInput, string Output, int Tile);
 
     /// <summary>A black point's rule in words, for a log line.</summary>
-    internal static string DescribeBlackPoint(double? sigma)
+    internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
         => sigma is { } depth
             ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")
-            : "at each channel's minimum";
+            : quantile is { } q
+                ? FormattableString.Invariant($"at the {q:G3} quantile of each channel's pixels")
+                : "at each channel's minimum";
 
     /// <summary>One view of a tile: mirrored left to right first when <paramref name="Flip"/>, then turned a quarter
     /// <paramref name="Turns"/> times, as <c>r2_infer.py</c> makes them (<c>torch.rot90</c> over the last two axes).</summary>
@@ -393,9 +410,10 @@ internal static class StarRemoverRunner
     /// frame's stretch sets each channel's black point at, <see langword="null"/> for the channel's minimum
     /// (<see cref="ChunkedNafnetRunner.InputStretchParameters(Image, BitMatrix?, double?)"/>); with
     /// <paramref name="wellCoveredStretch"/> the stretch's statistics are read over the frame's well-covered area alone
-    /// (<see cref="WellCoveredStretch"/>, from the autocrop estimate).</summary>
+    /// (<see cref="WellCoveredStretch"/>, from the autocrop estimate). <paramref name="blackPointQuantile"/> is the third
+    /// rule, the black point at that quantile of each channel's pixels (R11), never set with a depth.</summary>
     public static Image Run(Image input, ImmutableArray<Model> models, int viewCount, double? blackPointSigma, bool wellCoveredStretch,
-        ILogger? logger, CancellationToken ct)
+        double? blackPointQuantile, ILogger? logger, CancellationToken ct)
     {
         var (channels, width, height) = input.Shape;
         var tile = models[0].Tile;
@@ -409,12 +427,13 @@ internal static class StarRemoverRunner
 
         // Into the training domain, and the frame's noise once (the denoiser runner's steps 0 and its plane half).
         var absent = input.AbsentPixels();
-        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent, blackPointSigma, wellCoveredStretch);
+        var (stretched, stretchApplied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(input, absent, blackPointSigma, wellCoveredStretch,
+            blackPointQuantile: blackPointQuantile);
         if (origMin is not null && balances is not null)
         {
             // What the frame was stretched with, so a run's log can be read against the export's own line for the session.
             logger?.LogInformation("StarRemoverRunner: stretched with the black point {Rule}: black points {BlackPoints}, balances {Balances}",
-                DescribeBlackPoint(blackPointSigma),
+                DescribeBlackPoint(blackPointSigma, blackPointQuantile),
                 string.Join(" / ", origMin.Select(static m => m.ToString("G6", System.Globalization.CultureInfo.InvariantCulture))),
                 string.Join(" / ", balances.Select(static b => b.ToString("G6", System.Globalization.CultureInfo.InvariantCulture))));
         }

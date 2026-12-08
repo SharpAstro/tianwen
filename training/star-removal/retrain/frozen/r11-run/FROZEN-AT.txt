@@ -1,0 +1,5 @@
+R11's trainer (2026-12-08): ../r9a-run/n2n_smoke.py, R9c's frozen trainer, with one change and nothing else: the
+cell-level oversampling of training/denoise/n2n_smoke.py's same commit (--oversample-cells, cell_list_draw_weights, the
+fingerprint's oversample_cells), copied in by text so the two read alike. Off (no --oversample-cells), it is R9c's
+trainer to the byte in every path the run takes. training/denoise/test_n2n_oversample.py passes against this copy
+(9 tests). The run folder is C:/temp/e2/r11-run, a copy of C:/temp/e2/r9a-run with this file in place of its n2n_smoke.py.

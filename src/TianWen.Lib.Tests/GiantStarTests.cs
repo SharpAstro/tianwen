@@ -186,4 +186,171 @@ public class GiantStarTests
         // A clip that does not stand above the background draws none either.
         draw.Draw(new Random(7), Size, below, null, [1.0], [Sky]).ShouldBeNull();
     }
+
+    [Theory]
+    [InlineData("1.0,1.8,0.001,0.02", 1.0, 1.8, 0.001, 0.02)]
+    [InlineData("0.5, 1.3, 0.001, 0.08", 0.5, 1.3, 0.001, 0.08)]
+    public void TheAureoleRangesParse(string text, double betaMin, double betaMax, double at3Min, double at3Max)
+    {
+        var parsed = GiantStarDraw.TryParseAureole(text).ShouldNotBeNull();
+        parsed.Beta.ShouldBe((betaMin, betaMax));
+        parsed.At3.ShouldBe((at3Min, at3Max));
+    }
+
+    [Theory]
+    [InlineData("1.0,1.8,0.001")]
+    [InlineData("1.8,1.0,0.001,0.02")]
+    [InlineData("1.0,1.8,0.02,0.001")]
+    [InlineData("0,1.8,0.001,0.02")]
+    [InlineData("1.0,1.8,0.001,1.0")]
+    [InlineData("a,b,c,d")]
+    public void TheAureoleRefusesWhatIsNoRange(string text) => GiantStarDraw.TryParseAureole(text).ShouldBeNull();
+
+    /// <summary>R11's ranges are the ones drawn, and the shape takes the same numbers of the stream as R10's: a draw of the
+    /// default ranges and one of R11's leave the stream at the same place and differ only in the aureole.</summary>
+    [Fact]
+    public void TheAureoleRangesAreTheOnesDrawnFromTheSameNumbers()
+    {
+        var r10 = new GiantStarDraw(1.0);
+        var r11 = r10 with { AureoleBetaRange = (1.0, 1.8), AureoleAt3TopRange = (0.001, 0.02) };
+        var a = new Random(5);
+        var b = new Random(5);
+        for (var i = 0; i < 500; i++)
+        {
+            var old = r10.DrawShape(a);
+            var shape = r11.DrawShape(b);
+            (shape.TopPx, shape.CoreScale, shape.CoreBeta).ShouldBe((old.TopPx, old.CoreScale, old.CoreBeta));
+            shape.AureoleBeta.ShouldBeInRange(1.0, 1.8);
+            shape.AureoleAt3Top.ShouldBeInRange(0.001, 0.02);
+        }
+        a.NextDouble().ShouldBe(b.NextDouble());
+    }
+
+    /// <summary>With <see cref="GiantStarDraw.OnBrightestBackground"/> the giant stands where the background is brightest among
+    /// its tries (here a bright half of the tile), not at the first try, and the draw leaves the stream where the plain draw does.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundStandsInTheBrightHalfAndTakesTheSameNumbers()
+    {
+        // The right half of the tile holds a nebula at three times the sky.
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = Size / 2; x < Size; x++)
+            {
+                below[0][(y * Size) + x] = 3 * Sky;
+            }
+        }
+        var plain = new GiantStarDraw(1.0);
+        var onNebula = plain with { OnBrightestBackground = true };
+        var inTheNebula = 0;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var a = new Random(seed);
+            var b = new Random(seed);
+            plain.Draw(a, Size, below, null, [1.0], [0.9]).ShouldNotBeNull();
+            var star = onNebula.Draw(b, Size, below, null, [1.0], [0.9]).ShouldNotBeNull();
+            a.NextDouble().ShouldBe(b.NextDouble(), "the placement reads the same tries");
+            if (star.X >= Size / 2)
+            {
+                inTheNebula++;
+            }
+        }
+        // Eight tries miss the bright half only with probability 1/256 each draw.
+        inTheNebula.ShouldBeGreaterThanOrEqualTo(48);
+    }
+
+    /// <summary>Ground above half the clip (a burnt core the truth keeps) is never a giant's place: in a tile whose left third
+    /// stands at two thirds of the clip and whose middle third holds a nebula under half of it, the giant stands in the nebula
+    /// and never on the near-clipped third.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundNeverStandsOnGroundOverHalfItsClip()
+    {
+        const double clip = 0.9;
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size / 3; x++)
+            {
+                below[0][(y * Size) + x] = (float)(clip * 2 / 3);
+            }
+            for (var x = Size / 3; x < 2 * Size / 3; x++)
+            {
+                below[0][(y * Size) + x] = 3 * Sky;
+            }
+        }
+        var onNebula = new GiantStarDraw(1.0) { OnBrightestBackground = true };
+        var inTheNebula = 0;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var star = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [clip]);
+            if (star is null)
+            {
+                continue;
+            }
+            (star.X >= Size / 3.0).ShouldBeTrue($"seed {seed}: a giant stood on the near-clipped third at x {star.X:F0}");
+            if (star.X < 2 * Size / 3.0)
+            {
+                inTheNebula++;
+            }
+        }
+        inTheNebula.ShouldBeGreaterThanOrEqualTo(40);
+    }
+
+    /// <summary>With the option, a giant never stands inside the keep-out disc (the draw's burnt core), however bright the
+    /// ground there; without it the disc is not read, so R10's draws are what they were.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundKeepsOutOfTheBurntCore()
+    {
+        // A bright core in the middle under half the clip, the rest a dimmer nebula.
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r = Math.Sqrt(((x - 128.0) * (x - 128.0)) + ((y - 128.0) * (y - 128.0)));
+                below[0][(y * Size) + x] = r < 60 ? 0.4f : 2 * Sky;
+            }
+        }
+        (double X, double Y, double RadiusPx)[] keepOut = [(128.0, 128.0, 80.0)];
+        var plain = new GiantStarDraw(1.0);
+        var onNebula = plain with { OnBrightestBackground = true };
+        var landedInTheDiscWithoutIt = 0;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            // The control: the same seed without the keep-out stands in the disc (the brightest ground is the core).
+            var free = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
+            if (free is not null && Math.Sqrt(((free.X - 128) * (free.X - 128)) + ((free.Y - 128) * (free.Y - 128))) < 80.0)
+            {
+                landedInTheDiscWithoutIt++;
+            }
+            var star = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
+            if (star is not null)
+            {
+                Math.Sqrt(((star.X - 128) * (star.X - 128)) + ((star.Y - 128) * (star.Y - 128))).ShouldBeGreaterThanOrEqualTo(80.0, $"seed {seed}");
+            }
+            var a = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
+            var b = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
+            (a?.X, a?.Y).ShouldBe((b?.X, b?.Y), "without the option the disc is not read");
+        }
+        landedInTheDiscWithoutIt.ShouldBeGreaterThan(10, "the keep-out is what moves the giants: without it many stand in the core");
+    }
+
+    /// <summary>A tile whose every ground is over half the clip has no place for a giant: the draw gives none, and reads the same
+    /// numbers of the stream as a draw that places one.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundWithNoGroundUnderHalfItsClipDrawsNone()
+    {
+        var below = Flat(1);
+        Array.Fill(below[0], 0.8f);
+        var onNebula = new GiantStarDraw(1.0) { OnBrightestBackground = true };
+        var plain = new GiantStarDraw(1.0);
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var a = new Random(seed);
+            var b = new Random(seed);
+            onNebula.Draw(a, Size, below, null, [1.0], [0.9]).ShouldBeNull($"seed {seed}");
+            plain.Draw(b, Size, below, null, [1.0], [0.9]);
+            a.NextDouble().ShouldBe(b.NextDouble(), "the stream is read in full");
+        }
+    }
 }

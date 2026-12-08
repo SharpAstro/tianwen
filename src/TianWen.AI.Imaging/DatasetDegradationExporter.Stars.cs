@@ -495,10 +495,10 @@ public static partial class DatasetDegradationExporter
     /// </summary>
     internal static (float[] OrigMin, double[] Balances, double[] SkySlopeRatio) StarsStretch(
         string sessionId, Image master, float divisor, Image unitPlate, bool fromMaster, double? blackPointSigma = null,
-        bool wellCovered = false, Image? coverage = null, PixelRect? area = null)
+        bool wellCovered = false, Image? coverage = null, PixelRect? area = null, double? blackPointQuantile = null)
     {
         var (plateApplied, plateMin, plateBalances) = ChunkedNafnetRunner.InputStretchParameters(unitPlate, unitPlate.AbsentPixels(), blackPointSigma,
-            wellCovered, coverage, area);
+            wellCovered, coverage, area, blackPointQuantile);
         if (!plateApplied || plateMin is null || plateBalances is null)
         {
             throw new InvalidOperationException($"{sessionId}: the starless plate did not read as linear, so it is not a valid injection target");
@@ -512,7 +512,7 @@ public static partial class DatasetDegradationExporter
         try
         {
             (masterApplied, masterMin, masterBalances) = ChunkedNafnetRunner.InputStretchParameters(unitMaster, unitMaster.AbsentPixels(), blackPointSigma,
-                wellCovered, coverage, area);
+                wellCovered, coverage, area, blackPointQuantile);
         }
         finally
         {
@@ -594,12 +594,10 @@ public static partial class DatasetDegradationExporter
             var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage, wellArea);
+                options.StretchWellCovered, wellCoverage, wellArea, options.BlackPointQuantile);
             logger?.LogInformation("[degrade] {Session}: stretched with the {Source}'s parameters, the black point {BlackPoint}; the master's slope at its sky over the plate's {Ratio}",
                 sessionId, options.StretchFromMaster ? "master" : "plate",
-                options.BlackPointSigma is { } depth
-                    ? string.Create(CultureInfo.InvariantCulture, $"{depth:0.###} sky-noise sigma under each channel's median")
-                    : "at each channel's minimum",
+                StarRemoverRunner.DescribeBlackPoint(options.BlackPointSigma, options.BlackPointQuantile),
                 string.Join(" / ", skySlopeRatio.Select(static r => r.ToString("F2", CultureInfo.InvariantCulture))));
             plateStretched = unitPlate.MtfStretchWith(origMin, balances);
 
@@ -854,7 +852,8 @@ public static partial class DatasetDegradationExporter
                     var seed = DrawSeed(options.Seed, sessionId, cell.X, cell.Y, draw);
                     var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, cell, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
-                        noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt);
+                        noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
+                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize) : null);
                     degRows.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
@@ -865,6 +864,7 @@ public static partial class DatasetDegradationExporter
                         NoiseScale = options.NoiseScale,
                         PlateNoiseRatio = plateNoiseRatio,
                         StretchWellCovered = options.StretchWellCovered ? true : null,
+                        StretchBlackPointQuantile = options.BlackPointQuantile,
                     });
                     injectionRows.Add(injection);
                     tileRows.Add(new DatasetTileExporter.TileManifestRow(
@@ -1027,7 +1027,8 @@ public static partial class DatasetDegradationExporter
         float[][]? plateCell = null,
         double noiseScale = 1.0,
         LinearDegradation.NoiseCalibration[]? sceneCalibrations = null,
-        BurntCore? burnt = null)
+        BurntCore? burnt = null,
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? giantKeepOut = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1068,8 +1069,9 @@ public static partial class DatasetDegradationExporter
         // #2292's giant star, from a stream of its own and rendered after every other star (a saturated star's virtual subs
         // take their numbers in the stars' order), so the draw's other stars are the ones it makes without it. It is not in
         // `local`, which the faint stars' cap and the measures read.
+        // With --giant-on-nebula the giant keeps off what the truth keeps (GiantKeepOuts): the burnt core, a kept core and a listed nucleus.
         var giant = options.GiantStars is { } giants
-            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent)
+            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent, giantKeepOut)
             : null;
         var drawn = giant is null ? local : [.. local, giant];
         var render = StarInjection.Render(basePlanes, size, size, cellAbsent, drawn, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
@@ -1251,10 +1253,40 @@ public static partial class DatasetDegradationExporter
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's
     /// own saturated stars (<see cref="InjectionPopulation.GiantSource"/>), or null where the draw gains none. Takes the same
     /// count of numbers from <paramref name="rng"/> whatever it draws.</summary>
-    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent)
+    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent,
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut)
     {
         var (colour, clips) = population.GiantSource(rng);
-        return giants.Draw(rng, size, basePlanes, absent, colour, clips);
+        return giants.Draw(rng, size, basePlanes, absent, colour, clips, keepOut);
+    }
+
+    /// <summary>The discs, in the cell's coordinates, a giant on the nebula keeps off: the draw's burnt core and a kept core (three
+    /// of their widths and the largest top round each) and a listed nucleus within <see cref="NucleusCellMarginPx"/> of the cell
+    /// (that margin and the top round it), whose skirt can stand just under half the clip and so pass the half-clip rule.</summary>
+    internal static List<(double X, double Y, double RadiusPx)> GiantKeepOuts(GiantStarDraw giants, BurntCore? burnt, KeptCore? core,
+        ImmutableArray<GalaxyNuclei.Nucleus> nuclei, int cellX, int cellY, int tileSize)
+    {
+        var discs = new List<(double X, double Y, double RadiusPx)>();
+        if (burnt is not null)
+        {
+            discs.Add((burnt.X, burnt.Y, (3.0 * burnt.SigmaMajorPx) + giants.MaxTopPx));
+        }
+        if (core is not null)
+        {
+            discs.Add((core.X, core.Y, (3.0 * core.FwhmMajorPx) + giants.MaxTopPx));
+        }
+        if (!nuclei.IsDefaultOrEmpty)
+        {
+            foreach (var n in nuclei)
+            {
+                if (n.X >= cellX - NucleusCellMarginPx && n.X < cellX + tileSize + NucleusCellMarginPx
+                    && n.Y >= cellY - NucleusCellMarginPx && n.Y < cellY + tileSize + NucleusCellMarginPx)
+                {
+                    discs.Add((n.X - cellX, n.Y - cellY, NucleusCellMarginPx + giants.MaxTopPx));
+                }
+            }
+        }
+        return discs;
     }
 
     /// <summary>
