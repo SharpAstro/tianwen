@@ -14966,6 +14966,78 @@ on C: and 27 GB on D: a variant; three 30,000-step runs on the 1070 (about 3 hou
 than Azure: each variant's caches are about 56 GB to upload, about 15 hours at the owner's upload cap of the day, against
 3 hours a run here, and the exports are the longer part either way.
 
+#### R10's read (2026-12-08): it does not ship; the comet core is fixed, the giants break M45
+
+Scored by R9c's chain through `bin-fix`, the binary that made R10's data: `bh-bin14` predates the contract's
+`stretchWellCovered`. On R9c seed 0, `bin-fix` gives `bh-bin14`'s three scorecard plates within 3.3e-6 and every
+scorecard row to the printed digit, so R9c's numbers stand as the baseline. The chain plates of R9c's seeds were made
+again through `bin-fix`, since the chain's steps are the binary's. The scripts: `retrain/r10/score/`. The full tables are on
+#2674.
+
+- **P3, the burnt-out core (#2642): held every line on both seeds.**
+  - The comet frame's Orion core box taken: 0.110 / 0.124 as trained (R9c 0.478 / 0.387, the judge 0.121), 0.105 / 0.116
+    through the chain.
+  - G/R 0.484 / 0.508 (the input's 0.484).
+  - Red at 8-13 px 0.998 of the input's.
+  - The control, the stretch alone, is no longer green either (G/R 0.545) but takes more (0.171).
+- **P2, galaxy nuclei (#1658): NGC 1365 held; kill 2 fired on M31.**
+  - NGC 1365's box: 0.358 / 0.373 (line 0.39), of which 0.0495 lies within 24 px of the nucleus (line 0.05).
+  - Its central 6 px taken: 16.0 / 8.6 / 6.3 % on seed 0 (line 18 / 9 / 8) and 26.1 / 12.9 / 9.6 % on seed 1, so the
+    average misses in red and green. The control takes as R9c does (37.0 / 18.1 / 16.3).
+  - M31's nucleus: 0.9 / 4.2 / 3.4 % on seed 0 and **21.3 / 26.8 / 23.6 %** on seed 1, so the average is over 10 % and
+    kill 2 fires.
+- **P1, the brightest stars (#2292): missed on the average; kill 1 did not fire.**
+  - Seed 0 takes every one of the eight Pleiads' cores (each under 0.1 % left).
+  - Seed 1 leaves Atlas (47 %) and Alcyone of 2022-01-04 (26 %).
+  - The geometric means over the 26: 0.076 at 0-8 px and 0.125 at 22-40 px (lines 0.3 and 0.8).
+- **The guards: two failed.**
+  - The brightest tenth of the Tarantula's peaks standing: 9 / 4 of 77 (bar 11). The control stands at 3 too, so this is
+    the stretch.
+  - The clipped stars: Antares 2023 and 2024 and lambda Cen are left standing (seed 0 leaves 59 % and 68 % of Antares'
+    core, R9c 2 %). The control does not, so this is the arm's data.
+  - Every other guard held on the average: the planted rows (47.05 / 41.95 / 38.5 against R9c's 49.05 / 50.3 / 37.1), the
+    chain flats, and the question at one and two views. Seed 0's colour row at one view is 3.3 points over R9c seed 0's
+    (bar 2.4).
+- **M45, reported after the owner's look ("this is still not great M45").**
+  - Both arm seeds take the Pleiades' reflection nebula with the giants, and turn what is left brown. The light left 40 to
+    170 px from Merope, Maia and Electra is 0.00 to 0.13 of the judge's, where R9c and the control keep 1.4 to 6.4.
+  - **The cause, measured:** the giants' aureole range was bracketed on the listed stars' ring medians, and on the Pleiades
+    those rings hold Merope's nebula. The drawn family sat at the 47th to 55th percentile of the nebula stars' rings and
+    over the low-nebula stars' halos, so the truth taught that a broad glow round a saturated core is the star's.
+- **The 40-sigma black point is R4i's again.** The Tarantula's minimum lies only about 10 sky sigma under its median, so a
+  depth of 40 stretches it about four times more gently than any training frame. R4i's read (2026-11-23, above) already
+  found "the black point by sky noise is no candidate", on the same peaks row and on Merope's nebula turning brown.
+
+Nothing ships from R10; R9c seed 0 stays. Under the owner's goal R11 is the last round.
+
+#### R11: the last round of the known-faults goal (2026-12-08, registered on its issue)
+
+R10's two fixes that held, and one change for each fault that failed. The code is on branch `star-remover-r11`; the scripts
+are in `retrain/r11/`.
+
+- **#2309, the black point at the 1e-5 quantile** of each channel's measured pixels: `Image.MtfStretchParametersFromQuantile`,
+  `ModelContract.StretchBlackPointQuantile` (checked both ways), `dataset degrade --black-point-quantile`, and the prepare's
+  and `n2n_export.py`'s key.
+  - On the comet frame the channels' black points lie at 25.0 / 24.6 / 24.8 sky sigma under their medians, where the
+    minimum put them at 34 / 209 / 47.
+  - On the Tarantula they lie at 8.1 / 10.2 / 9.0 against the minimum's 9.3 / 11.0 / 10.2: almost R9c's stretch.
+  - A depth in sky sigma near the minimum is no alternative: on these one-shot-colour masters 3.5 sigma under the median
+    leaves 17 to 34 % of the pixels under it.
+- **#2292, the giants' far wing as a halo.**
+  - `--giant-aureole 1.0,1.8,0.001,0.02` (R10's 0.5,1.3,0.001,0.08) puts the low-nebula listed stars' inner halo at the 40th
+    to 59th percentile of the family from 8 to 60 px, and every nebula star's rings over it from 22 px out (64th to 97th).
+  - `--giant-on-nebula` places the giant on the brightest ground of its eight tries, never over half its clip (a burnt core
+    is never its place: the first proof found the giants standing on the cores).
+- **#1658, the nucleus dose.** `n2n_smoke.py --oversample-cells` draws the synthetic root's nucleus cells four times as
+  often: about 5.3 % of the main cache's draws instead of 1.4 %. R11's trainer, `frozen/r11-run`, is R9c's with this one
+  change.
+- **Two arms**, so one can clear every guard: arm a with the giants, arm b without. Two seeds each from R9c's, R9c's line,
+  and R10's well-covered stretch and burnt cores. The registration's predictions are R10's lines, read on the average and
+  on each seed alone; its guards are R10's plus M45's nebula (the light 40 to 170 px from Merope, Maia and Electra at least
+  0.8 of the judge's).
+- **What ships:** the goal's rule. Either the model that holds every line and guard on the average and alone, after the
+  owner's look and word, or else the best one that holds every guard and fixes at least one fault.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
