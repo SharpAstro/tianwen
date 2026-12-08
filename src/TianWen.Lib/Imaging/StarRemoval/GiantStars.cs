@@ -208,7 +208,11 @@ public sealed record GiantStarDraw
     /// the others are drawn in proportion, so a red star's blue top is smaller) and <paramref name="clips"/> each channel's clip
     /// level in the background's units; a channel whose clip does not stand above the background at the centre draws no giant.
     /// </summary>
-    public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips)
+    /// <param name="keepOut">With <see cref="OnBrightestBackground"/>, a disc no try may take: the draw's burnt core (#2642),
+    /// whose plateau sits at the session's own clip, often under half the giant's, so <see cref="MaxGroundShareOfClip"/> does
+    /// not keep the giant off it (R11's second proof, 2026-12-08). Unread without the option.</param>
+    public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips,
+        (double X, double Y, double RadiusPx)? keepOut = null)
     {
         var channels = below.Count;
         if (colour.Length != channels || clips.Length != channels)
@@ -237,6 +241,10 @@ public sealed record GiantStarDraw
             var x = EdgeMarginPx + (span * rng.NextDouble());
             var y = EdgeMarginPx + (span * rng.NextDouble());
             if (span <= 0 || (absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]))
+            {
+                continue;
+            }
+            if (OnBrightestBackground && keepOut is { } k && Math.Sqrt(((x - k.X) * (x - k.X)) + ((y - k.Y) * (y - k.Y))) < k.RadiusPx)
             {
                 continue;
             }

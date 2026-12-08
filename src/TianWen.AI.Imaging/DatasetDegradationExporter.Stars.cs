@@ -1067,8 +1067,10 @@ public static partial class DatasetDegradationExporter
         // #2292's giant star, from a stream of its own and rendered after every other star (a saturated star's virtual subs
         // take their numbers in the stars' order), so the draw's other stars are the ones it makes without it. It is not in
         // `local`, which the faint stars' cap and the measures read.
+        // With --giant-on-nebula the giant keeps off the draw's burnt core: three of its widths and the largest top round it.
         var giant = options.GiantStars is { } giants
-            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent)
+            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent,
+                burnt is null ? null : (burnt.X, burnt.Y, (3.0 * burnt.SigmaMajorPx) + giants.MaxTopPx))
             : null;
         var drawn = giant is null ? local : [.. local, giant];
         var render = StarInjection.Render(basePlanes, size, size, cellAbsent, drawn, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
@@ -1250,10 +1252,11 @@ public static partial class DatasetDegradationExporter
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's
     /// own saturated stars (<see cref="InjectionPopulation.GiantSource"/>), or null where the draw gains none. Takes the same
     /// count of numbers from <paramref name="rng"/> whatever it draws.</summary>
-    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent)
+    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent,
+        (double X, double Y, double RadiusPx)? keepOut)
     {
         var (colour, clips) = population.GiantSource(rng);
-        return giants.Draw(rng, size, basePlanes, absent, colour, clips);
+        return giants.Draw(rng, size, basePlanes, absent, colour, clips, keepOut);
     }
 
     /// <summary>

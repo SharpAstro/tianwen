@@ -295,4 +295,35 @@ public class GiantStarTests
         }
         inTheNebula.ShouldBeGreaterThanOrEqualTo(40);
     }
+
+    /// <summary>With the option, a giant never stands inside the keep-out disc (the draw's burnt core), however bright the
+    /// ground there; without it the disc is not read, so R10's draws are what they were.</summary>
+    [Fact]
+    public void AGiantOnTheBrightestBackgroundKeepsOutOfTheBurntCore()
+    {
+        // A bright core in the middle under half the clip, the rest a dimmer nebula.
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r = Math.Sqrt(((x - 128.0) * (x - 128.0)) + ((y - 128.0) * (y - 128.0)));
+                below[0][(y * Size) + x] = r < 60 ? 0.4f : 2 * Sky;
+            }
+        }
+        var keepOut = (128.0, 128.0, 80.0);
+        var plain = new GiantStarDraw(1.0);
+        var onNebula = plain with { OnBrightestBackground = true };
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var star = onNebula.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
+            if (star is not null)
+            {
+                Math.Sqrt(((star.X - 128) * (star.X - 128)) + ((star.Y - 128) * (star.Y - 128))).ShouldBeGreaterThanOrEqualTo(80.0, $"seed {seed}");
+            }
+            var a = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
+            var b = plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9]);
+            (a?.X, a?.Y).ShouldBe((b?.X, b?.Y), "without the option the disc is not read");
+        }
+    }
 }
