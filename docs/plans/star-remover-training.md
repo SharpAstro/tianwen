@@ -15233,6 +15233,46 @@ The registration, its predictions, kill lines and guards are #2695's. In short:
 
 Scripts in `retrain/r13/`: the chain, the run and the scoring, R12's renamed, with R12's plates beside R13's.
 
+#### R14: synthetic galaxies (2026-12-10)
+
+Part of R14, registration to come. The owner chose "Data + loss now, context next" after the four investigators' reports of
+2026-12-09 (on this machine, `D:/temp/tianwen-scratch/investigate/*/REPORT.md`). Two of them found the same gap for
+NGC 1365:
+- **No cell keeps a galaxy's structure.** The teacher's targets and the store's plates take galaxy bodies, arms and knots
+  (M83 2023: 94 % of the 0-4 px core taken by the teacher, 45 to 74 % of the inner disc).
+- **The synthetic side holds galaxies only as round shapes:** the listed nuclei's round part, and R13's kept cores.
+- **What the model learns from that:** a galaxy is one bright source with a halo. R9c s0's excess on NGC 1365's box is 38 %
+  nucleus, 23 % knots, 21 % disc.
+
+`dataset degrade --synthetic-galaxies <share>` (`SyntheticGalaxies`, with `--background synthetic`) puts a galaxy with
+structure into that share of the synthetic cells' noise-free level, so the truth keeps it whole:
+- **The body:** a nucleus 2 to 4 PSF widths across, always on its bulge and disc, never alone; NGC 1365's core is 2.3
+  widths, 3.5 with its inner bulge. Under it a Sersic bulge, an exponential disc, and a Ferrers bar in half of the
+  galaxies.
+- **The arms:** two to four logarithmic spiral arms, with a dust lane on each arm's inner edge. An edge-on disc, at an axis
+  ratio under 0.4, has a mid-plane lane too.
+- **The knots:** 1.5 to 4 PSF widths across, on the arms' ridges only. R2d's lesson stands: compact knots alone taught
+  keeping stars' cores, so a knot always has its arm and disc round it, and is held to 0.6 of the disc's scale length.
+- **Sizes:** 40 to 300 px across, an axis ratio of 0.2 to 1, 50 to 2,000 noise sigma at the centre. They come from the
+  investigators' measurements (NGC 1365's nucleus 414 sigma, its profile, its half-light radius of 29 px), never from a
+  held-out master's pixels.
+- **Colour:** the body in one of the master's redder stars' colours (as a kept core), the knots in a bluer star's, the arms
+  between the two.
+- **Brightness:** held under 0.8 of the ceiling as a whole, as a kept core's top.
+
+**Composition:**
+- A cell with a kept core or a listed nucleus draws none.
+- A galaxy cell draws no burnt core (a burnt core would centre on its nucleus) and no reflection nebula.
+- A giant keeps off a galaxy to where its taper begins.
+- Its stream is its own, so every cell without a galaxy is the export without it. `ACellHoldingASyntheticGalaxyDrawsNoBurntCoreOrNebulaAndEveryOtherCellIsAsBefore` pins that: rows, clean tiles and draws, byte for byte.
+
+**A one-session smoke export** (Running Chicken 2026-02-20, OSC, R13's recipe plus `--synthetic-galaxies 0.3`, 40 cells):
+- 12 cells hold a galaxy, 7 a kept core, 2 a burnt core and 6 a reflection nebula. No galaxy cell holds any of the other
+  three, and all 12 giants stand at their nebula's centre.
+- The galaxies run 43 to 256 px across, with 0 to 25 knots, at 59 to 1,805 sigma.
+- At 1:1 (`D:/temp/tianwen-scratch/r14/galaxies/sheet-1.png` and `sheet-2.png`), each truth keeps its galaxy's nucleus,
+  bar, arms and knots, and the light taken is the stars alone.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
