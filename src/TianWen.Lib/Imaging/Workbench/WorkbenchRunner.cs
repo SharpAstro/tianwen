@@ -234,6 +234,10 @@ public sealed record WorkbenchRunOptions
     /// <summary>Takes each line a step reports, with the step named in front.</summary>
     public Action<string>? Say { get; init; }
 
+    /// <summary>Hand <see cref="Say"/> each line as the step said it, with no label in front: for a screen that names the running step
+    /// itself (the workbench's log, whose "Step 2, Gradient: ran" lines bracket them), where "[m 2 gradient]" is the runner's own shorthand.</summary>
+    public bool SayUnnamed { get; init; }
+
     /// <summary>Read every frame of every set of frames to know its key, whatever the digest index holds
     /// (<see cref="FrameDigestIndex"/>), and correct the index: what finds a frame changed in place under an unchanged
     /// size and time.</summary>
@@ -452,7 +456,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 var asking = planner.Plan(each);
                 if (TargetOf(asking) is { } furthest
-                    && await EnsureAsync(furthest, store, options.Say, cancellationToken) is null
+                    && await EnsureAsync(furthest, store, VoiceOf(options), cancellationToken) is null
                     && furthest is { Producer: { Step.State: StepState.Ran or StepState.Kept } gaveNone, ResultName: { Length: > 0 } leftOut }
                     && asking.Refusal is null)
                 {
@@ -466,7 +470,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
             if (options is { ExportPath: { } exportPath, Image: { } exportImage })
             {
-                refusal = await ExportAsync(planner.Plan(exportImage), Path.GetFullPath(exportPath), store, options.Say, cancellationToken);
+                refusal = await ExportAsync(planner.Plan(exportImage), Path.GetFullPath(exportPath), store, VoiceOf(options), cancellationToken);
                 exported = refusal is null ? Path.GetFullPath(exportPath) : null;
             }
         }
@@ -521,7 +525,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
     // What a step can be handed for this node: its file, a derivation of its inputs, or (a stored step not in the
     // store) the file it has just been run into. Null when it, or something before it, gave no result.
-    private static async ValueTask<OperationInput?> EnsureAsync(Node node, StepStore store, Action<string>? say, CancellationToken cancellationToken)
+    private static async ValueTask<OperationInput?> EnsureAsync(Node node, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var handed = await MakeAsync(node, store, say, cancellationToken);
         if (node is { Step.State: StepState.Ran, Reported: false })
@@ -550,7 +554,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         return handed;
     }
 
-    private static async ValueTask<OperationInput?> MakeAsync(Node node, StepStore store, Action<string>? say, CancellationToken cancellationToken)
+    private static async ValueTask<OperationInput?> MakeAsync(Node node, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         if (node.File is { } file)
         {
@@ -719,7 +723,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // A step that writes no pixels: its finding is taken from the store or made into it, and what is handed on is the
     // step's input with the finding applied.
     private static async ValueTask<OperationInput?> FindAsync(Node node, StepPlan step, IFindingOperation finder, List<OperationInput> inputs, StepStore store,
-        Action<string>? say, CancellationToken cancellationToken)
+        Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var finding = node.Finding;
         if (finding is null)
@@ -760,7 +764,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // One run for every image of it: each image's results are staged, the operation writes them all, and all are taken
     // into the store, each under its own key. The other images' edit lists then find theirs there.
     private static async ValueTask<OperationInput?> RunJointAsync(Node node, StepPlan step, IJointOperation joint, List<OperationInput> members, StepStore store,
-        Action<string>? say, CancellationToken cancellationToken)
+        Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var stagings = new List<StepStaging>();
         try
@@ -816,7 +820,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // One run with fixed inputs that gives several results: the main one and each extra one are staged, the operation
     // writes them all, and all are taken into the store, each under its own key.
     private static async ValueTask<OperationInput?> RunSeveralAsync(Node node, StepPlan step, IMultiResultOperation several, List<OperationInput> inputs, StepStore store,
-        Action<string>? say, CancellationToken cancellationToken)
+        Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var stagings = new List<StepStaging>();
         try
@@ -882,7 +886,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // result it names is taken into the store under its own key with the files that belong beside it, and the list of
     // the names last, under the step's key. The step is kept only when the list is there and every result it names.
     private static async ValueTask<OperationInput?> RunNamedAsync(Node node, StepPlan step, IRunNamedOperation named, List<OperationInput> inputs, StepStore store,
-        Action<string>? say, CancellationToken cancellationToken)
+        Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var id = named.Description.Id;
         using var work = store.Work();
@@ -957,7 +961,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             ? names
             : null;
 
-    private static async ValueTask<List<OperationInput>?> EnsureInputsAsync(Node node, StepPlan step, StepStore store, Action<string>? say, CancellationToken cancellationToken)
+    private static async ValueTask<List<OperationInput>?> EnsureInputsAsync(Node node, StepPlan step, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var inputs = new List<OperationInput>(node.Inputs.Length);
         foreach (var input in node.Inputs)
@@ -979,7 +983,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     }
 
     // Writes an image's final result as a file; null when written, else why not.
-    private static async ValueTask<string?> ExportAsync(ImagePlan plan, string exportPath, StepStore store, Action<string>? say, CancellationToken cancellationToken)
+    private static async ValueTask<string?> ExportAsync(ImagePlan plan, string exportPath, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var name = plan.Image.Name;
         if (plan.Head is not { } head)
@@ -1205,8 +1209,14 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         }
     }
 
-    private static Action<string>? Named(Action<string>? say, Node node)
-        => say is null ? null : line => say($"[{node.Label}] {line}");
+    private static Action<string>? Named(Action<Node, string>? say, Node node)
+        => say is null ? null : line => say(node, line);
+
+    // Where a step's lines go: to Say with the step's label in front, or as the step said them where the caller names the step itself.
+    private static Action<Node, string>? VoiceOf(WorkbenchRunOptions options)
+        => options.Say is not { } say ? null
+            : options.SayUnnamed ? (_, line) => say(line)
+            : (node, line) => say($"[{node.Label}] {line}");
 
     private static ImmutableArray<T> OrEmpty<T>(ImmutableArray<T> items) => items.IsDefault ? [] : items;
 

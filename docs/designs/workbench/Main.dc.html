@@ -60,7 +60,6 @@ button{font:inherit}
   <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #171b22; border-bottom: 1px solid #2a3039">
     <button class="btn btn-accent" disabled="{{opening}}" style="{{runStyle}}" title="{{runReason}}">▶ Run to “{{sel.title}}”</button>
     <button class="btn btn-subtle" disabled style="opacity: .5">■ Stop</button>
-    <span class="dim" style="font-size: 12px; margin-left: 6px">{{runsText}}</span>
     <div style="flex: 1"></div>
     <div class="seg" role="group" aria-label="What the canvas shows">
       <sc-for list="{{views}}" as="v" hint-placeholder-count="3">
@@ -342,19 +341,19 @@ class Component extends DCLogic {
   renderVals() {
     const S = (kind, title, does, state, input, out, runs, gives, served) => ({ kind, title, does, state, input, out, runs, gives, served });
     const steps = {
-      'calibrate': S('', 'Calibrate', 'Builds the master dark, flat and bias the lights take. The lights are calibrated in memory by the steps after it; no calibrated copies are written.', 'uptodate', 'Darks, flats, bias', 'the masters', 'Kept: nothing to run.', [{ name: 'Master dark', state: 'up to date' }, { name: 'Master flat', state: 'up to date' }, { name: 'Master bias', state: 'up to date' }], 'TianWen'),
+      'calibrate': S('', 'Calibrate', 'Builds the master dark, flat and bias the lights take. The lights are calibrated in memory by the steps after it; no calibrated copies are written.', 'uptodate', 'Darks, flats, bias', 'the masters', 'Up to date: nothing to run.', [{ name: 'Master dark', state: 'up to date' }, { name: 'Master flat', state: 'up to date' }, { name: 'Master bias', state: 'up to date' }], 'TianWen'),
       // Grade (#2649): the one grading path. Each light calibrated in memory from the masters and judged against its own group; its finding (every light's grade) is kept, so an open never grades again. A hand reject is applied over it and never re-grades.
-      'grade': S('', 'Grade', 'Calibrates each light in memory, measures its stars and sky, and judges it against its own group: cloud, twilight, soft or trailed stars.', 'uptodate', 'Lights, the masters', 'a grade for every light', 'Kept: nothing to run.', [{ name: 'Grades', state: 'up to date' }], 'TianWen'),
-      'stack': S('', 'Stack on the stars', 'Registers the lights the grade kept on their stars and integrates them into one master.', 'uptodate', 'Lights, the masters, the grades', 'master “night”', 'Kept: nothing to run.', [{ name: 'Master “night”', state: 'up to date' }], 'TianWen stacker'),
-      'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'uptodate', 'Master “night”', 'the cropped master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
-      'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'uptodate', 'Crop', 'the flattened master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen background extractor'),
-      'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'uptodate', 'Gradient', 'the deblurred master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'BlurXTerminator (RC-Astro)'),
+      'grade': S('', 'Grade', 'Calibrates each light in memory, measures its stars and sky, and judges it against its own group: cloud, twilight, soft or trailed stars.', 'uptodate', 'Lights, the masters', 'a grade for every light', 'Up to date: nothing to run.', [{ name: 'Grades', state: 'up to date' }], 'TianWen'),
+      'stack': S('', 'Stack on the stars', 'Registers the lights the grade kept on their stars and integrates them into one master.', 'uptodate', 'Lights, the masters, the grades', 'master “night”', 'Up to date: nothing to run.', [{ name: 'Master “night”', state: 'up to date' }], 'TianWen stacker'),
+      'crop': S('', 'Crop', 'Cuts off the stacking edges, where too few frames overlap.', 'uptodate', 'Master “night”', 'the cropped master', 'Up to date: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
+      'gradient': S('', 'Gradient', 'Removes the sky gradient and light pollution.', 'uptodate', 'Crop', 'the flattened master', 'Up to date: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen background extractor'),
+      'deblur': S('', 'Deblur', 'Sharpens stars and detail, keeping their brightness.', 'uptodate', 'Gradient', 'the deblurred master', 'Up to date: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'BlurXTerminator (RC-Astro)'),
       'remove-stars': S('', 'Remove stars', 'Splits the image into a starless plate and a star layer.', 'stale', 'Deblur', 'the starless plate (from before Deblur changed)', 'Runs Remove stars. Steps 1 to 5 are kept.', [{ name: 'Starless plate', state: 'stale' }, { name: 'Stars', state: 'stale' }], 'StarXTerminator (RC-Astro)'),
       'denoise': S('', 'Denoise', 'Smooths the noise in the starless plate. Stars are never denoised.', 'todo', 'Remove stars: starless', '', 'Runs Remove stars, then Denoise. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'NoiseXTerminator (RC-Astro)'),
       'add-stars': S('', 'Add stars', 'Puts the star layer back onto the denoised starless plate.', 'todo', 'Denoise + Stars', '', 'Runs Remove stars, Denoise, then Add stars. Steps 1 to 5 are kept.', [{ name: 'Image', state: 'not run yet' }], 'TianWen'),
-      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'uptodate', 'Lights, the masters, the grades', 'the comet master', 'Kept: nothing to run.', [{ name: 'Comet master', state: 'up to date' }], 'TianWen stacker'),
-      'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'uptodate', 'Comet master', 'the cropped comet master', 'Kept: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
-      'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'uptodate', 'Crop', 'the starless comet', 'Kept: nothing to run.', [{ name: 'Starless comet', state: 'up to date' }], 'StarXTerminator (RC-Astro)'),
+      'comet': S('', 'Stack on the comet', 'Registers the lights on the nucleus along the 10P track, so the comet is sharp.', 'uptodate', 'Lights, the masters, the grades', 'the comet master', 'Up to date: nothing to run.', [{ name: 'Comet master', state: 'up to date' }], 'TianWen stacker'),
+      'comet-crop': S('', 'Crop', 'Cuts off the stacking edges.', 'uptodate', 'Comet master', 'the cropped comet master', 'Up to date: nothing to run.', [{ name: 'Image', state: 'up to date' }], 'TianWen'),
+      'comet-stars': S('', 'Remove stars', 'Takes the trailed stars out of the comet master.', 'uptodate', 'Crop', 'the starless comet', 'Up to date: nothing to run.', [{ name: 'Starless comet', state: 'up to date' }], 'StarXTerminator (RC-Astro)'),
       'solve': S('', 'Plate solve', 'Finds where the image points on the sky.', 'refused', 'Starless comet', '', 'Refused: a starless comet has no stars to solve on. Solve the star stack instead.', [{ name: 'Finding', state: 'refused' }], 'TianWen solver'),
       'blend': S('', 'Blend comet onto the stars', 'Lays the sharp comet over the finished star image.', 'todo', 'Add stars + Starless comet', '', 'Runs Remove stars, Denoise, Add stars, then Blend.', [{ name: 'Finished image', state: 'not run yet' }], 'TianWen')
     };
@@ -425,8 +424,7 @@ class Component extends DCLogic {
       openWords: 'Opening 10p_tempel: reading the frames\' fingerprints, ' + done + ' of ' + total,
       openBar: 'width:' + Math.round(100 * done / total) + '%;height:100%;background:#4cc38a',
       runStyle: opening ? 'opacity:.5' : '',
-      runReason: opening ? 'Cannot run yet: the project is being opened. A step can run when the answer is in' : '',
-      runsText: opening ? 'Cannot run yet: the project is being opened' : s.runs,
+      runReason: opening ? 'Cannot run yet: the project is being opened. A step can run when the answer is in' : s.runs,
       tree,
       isStep,
       isGroup: !isStep && !isLightsGroup,

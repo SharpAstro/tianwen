@@ -75,23 +75,23 @@ public sealed record WorkbenchJobState(
         => string.Equals(Folder, folder, StringComparison.OrdinalIgnoreCase) && MadeAt.Contains((image, index));
 
     /// <summary>
-    /// What a run that finished did, in words: the steps it made, or that nothing needed making. "The run finished" said neither.
+    /// What a run that finished did, in words: the steps it ran, or that nothing needed running. "The run finished" said neither.
     /// </summary>
     public static string FinishedWords(IReadOnlyList<string> made)
     {
         if (made.Count == 0)
         {
-            return "Nothing to make: every step was up to date.";
+            return "Nothing to run: every step was up to date.";
         }
 
         if (made.Count == 1)
         {
-            return $"Made {made[0]}.";
+            return $"Ran {made[0]}: it is up to date.";
         }
 
         var titles = made.Distinct(StringComparer.Ordinal).ToList();
         var named = titles.Count == 1 ? titles[0] : string.Join(", ", titles.Take(titles.Count - 1)) + " and " + titles[^1];
-        return $"Made {made.Count} steps: {named}.";
+        return $"Ran {made.Count} steps: {named}.";
     }
 
     /// <summary>When the phase now running began, on the job's clock.</summary>
@@ -155,7 +155,7 @@ public sealed record WorkbenchJobState(
     public string Words => !Running ? Text
         : StepIndex < 0 ? "Starting"
         : Detail is { } detail ? $"{Title}{(detail.Group.Length > 0 ? $", {detail.Group}" : string.Empty)}: {detail.Words}"
-        : Fraction is { } fraction ? $"Step {StepIndex + 1}, {Title}: {Math.Round(Math.Clamp(fraction, 0d, 1d) * 100d):0} percent"
+        : Fraction is { } fraction ? $"Step {StepIndex + 1}, {Title}: {Math.Round(Math.Clamp(fraction, 0d, 1d) * 100d):0} %"
         : $"Step {StepIndex + 1}, {Title}: running";
 }
 
@@ -246,7 +246,9 @@ public sealed class WorkbenchJobs(
                     Image = image,
                     Through = through,
                     Execution = Execution,
+                    // The log names the step in its own "Step 2, Gradient" lines, so the runner's "[m 2 gradient]" in front of each is not wanted.
                     Say = line => Update(s => Append(s, StepLogLevel.Normal, line)),
+                    SayUnnamed = true,
                     Progress = new Sink(Progressed),
                 }, ct);
                 ct.ThrowIfCancellationRequested();

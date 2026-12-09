@@ -97,7 +97,7 @@ public sealed class WorkbenchJobTests : IDisposable
         state.StepIndex.ShouldBe(1, "the second step is the one running");
         state.Title.ShouldBe("Remove hot pixels");
         state.Fraction.ShouldBe(0.5);
-        state.Words.ShouldBe("Step 2, Remove hot pixels: 50 percent", "the fraction in words");
+        state.Words.ShouldBe("Step 2, Remove hot pixels: 50 %", "the fraction in words");
         state.Lines.ShouldContain(line => line.Contains("at the gate", StringComparison.Ordinal), "the run's own line");
         state.Lines.ShouldContain(line => line.Contains("Step 1", StringComparison.Ordinal) && line.Contains("ran", StringComparison.Ordinal),
             "the step that ran before it");

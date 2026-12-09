@@ -745,6 +745,9 @@ public sealed partial class WorkbenchActions
             ? ItemFor(StepAnswer(image.Steps[index])).Title
             : null;
 
+    /// <summary>What the disabled Run says where the selected step and every step before it are up to date: the one wording of that state.</summary>
+    public const string NothingToRunWords = "Up to date: nothing to run.";
+
     /// <summary>What running the selected step will do and what is kept, in words: "Runs Remove stars, then Denoise. Steps 1 to 5 are kept."</summary>
     public string EmptyStateWords()
     {
@@ -774,9 +777,13 @@ public sealed partial class WorkbenchActions
 
         var runs = steps.Take(selected + 1).Where(static s => s.State is StepState.WillRun).Select(static s => s.Title).ToList();
         var kept = steps.Take(selected).Where(static s => s.State is StepState.Kept or StepState.Ran).Select(static s => s.Index + 1).ToArray();
-        var text = runs.Count == 0
-            ? "Kept: nothing to run."
-            : $"Runs {JoinWords(runs)}.";
+        // Nothing to run means the selected step is up to date too, so the steps before it are not listed as if they alone were kept.
+        if (runs.Count == 0)
+        {
+            return NothingToRunWords;
+        }
+
+        var text = $"Runs {JoinWords(runs)}.";
         return kept.Length == 0 ? text : $"{text} {(kept.Length == 1 ? "Step" : "Steps")} {Ranges(kept)} {(kept.Length == 1 ? "is" : "are")} kept.";
     }
 
@@ -786,7 +793,7 @@ public sealed partial class WorkbenchActions
     /// <summary>The target of the capture the project was made from, for the top bar; empty while the capture is unread or names none.</summary>
     public string Target => state.Frames?.Target ?? string.Empty;
 
-    /// <summary>The plan sentence beside the toolbar's buttons; empty where no step is selected.</summary>
+    /// <summary>The plan sentence the toolbar's Run says on hover; empty where no step is selected.</summary>
     public string PlanWords() => SelectedStepTitle is null ? string.Empty : EmptyStateWords();
 
     /// <summary>The frame detail of the file the canvas shows from a frame group, or null.</summary>
