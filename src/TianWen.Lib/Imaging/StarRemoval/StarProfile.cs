@@ -177,20 +177,109 @@ public readonly record struct StarProfile(
     /// (<see cref="RadialCorrection.Model"/>), at the pixel centre's <see cref="WingFactor"/>, and the sum never goes below
     /// zero.
     /// </summary>
-    public double PixelMean(int px, int py, double cx, double cy)
+    public double PixelMean(int px, int py, double cx, double cy) => Prepare().PixelMean(px, py, cx, cy);
+
+    /// <summary>This profile with its constants worked out once (<see cref="Prepared"/>), for drawing many pixels of one star.</summary>
+    internal Prepared Prepare() => new(this);
+
+    /// <summary>
+    /// A <see cref="StarProfile"/> with what does not change from pixel to pixel worked out once: the Moffat's alpha (a power),
+    /// the axis ratio's clamp and the position angle's sine and cosine, the wing gain. <see cref="At"/> and
+    /// <see cref="PixelMean"/> are the profile's own, the same operations in the same order on the same values, so they
+    /// return what it does to the bit; they only stop paying a power and a sine at each of a pixel's nine quadrature points.
+    /// The star injector draws every pixel of every star through this (the export's cell loop spent most of its time on
+    /// those transcendentals, #2688).
+    /// </summary>
+    internal readonly struct Prepared : IPointProfile
     {
-        var dx = px - cx;
-        var dy = py - cy;
-        var d2 = dx * dx + dy * dy;
-        var near = Math.Max(4.0, 2.0 * FwhmPx);
-        var far = Math.Max(8.0, 4.0 * FwhmPx);
-        var sum = d2 >= far * far ? At(dx, dy) : PixelQuadrature.Mean(this, dx, dy, threePoints: d2 < near * near);
-        if (HasHalo)
+        private readonly StarProfile _profile;
+        private readonly bool _gaussian;
+        private readonly bool _round;
+        private readonly double _q;
+        private readonly double _sin;
+        private readonly double _cos;
+        private readonly double _alpha;
+        // a * a for a Moffat, 2 s s for a Gaussian: the divisor of r^2 in At, as the profile forms it.
+        private readonly double _scale2;
+        private readonly double _negBeta;
+        private readonly bool _gained;
+        private readonly double _gainLessOne;
+        private readonly double _near2;
+        private readonly double _far2;
+        private readonly bool _hasHalo;
+        private readonly bool _outerNone;
+
+        public Prepared(StarProfile profile)
         {
-            var r = Math.Sqrt(EllipticalR2(dx, dy));
-            sum = Math.Max(0.0, sum + WingFactor(r) * RadialCorrection.Interpolate(Halo.AsSpan(), r * HaloAlpha / Alpha));
+            _profile = profile;
+            _gaussian = profile.Family == StarProfileFamily.Gaussian;
+            _q = Math.Clamp(profile.AxisRatio, 1e-3, 1.0);
+            _round = _q >= 1.0;
+            (_sin, _cos) = _round ? (0.0, 1.0) : Math.SinCos(profile.PositionAngleRad);
+            _alpha = profile.Alpha;
+            if (_gaussian)
+            {
+                var s = profile.GaussSigma;
+                _scale2 = 2.0 * s * s;
+            }
+            else
+            {
+                _scale2 = _alpha * _alpha;
+            }
+            _negBeta = -profile.Beta;
+            _gained = profile.HaloLogGain != 0.0;
+            _gainLessOne = profile.HaloGain - 1.0;
+            var near = Math.Max(4.0, 2.0 * profile.FwhmPx);
+            var far = Math.Max(8.0, 4.0 * profile.FwhmPx);
+            _near2 = near * near;
+            _far2 = far * far;
+            _hasHalo = profile.HasHalo;
+            _outerNone = profile.Outer.IsNone;
         }
-        // A measured halo may be negative where the drawn profile is brighter than the star; the light never is.
-        return Outer.IsNone ? sum : Math.Max(0.0, sum + Outer.PixelMean(dx, dy));
+
+        /// <inheritdoc cref="StarProfile.At"/>
+        public double At(double dx, double dy)
+        {
+            var r2 = EllipticalR2(dx, dy);
+            var value = _gaussian ? Math.Exp(-r2 / _scale2) : Math.Pow(1.0 + r2 / _scale2, _negBeta);
+            return _gained ? value * WingFactor(Math.Sqrt(r2)) : value;
+        }
+
+        private double WingFactor(double r)
+        {
+            if (!_gained)
+            {
+                return 1.0;
+            }
+            var t = Math.Clamp((r / _profile.FwhmPx - WingStartFwhm) / (WingFullFwhm - WingStartFwhm), 0.0, 1.0);
+            return 1.0 + _gainLessOne * t * t * (3.0 - 2.0 * t);
+        }
+
+        private double EllipticalR2(double dx, double dy)
+        {
+            if (_round)
+            {
+                return dx * dx + dy * dy;
+            }
+            var u = dx * _cos + dy * _sin;
+            var v = -dx * _sin + dy * _cos;
+            return _q * u * u + v * v / _q;
+        }
+
+        /// <inheritdoc cref="StarProfile.PixelMean"/>
+        public double PixelMean(int px, int py, double cx, double cy)
+        {
+            var dx = px - cx;
+            var dy = py - cy;
+            var d2 = dx * dx + dy * dy;
+            var sum = d2 >= _far2 ? At(dx, dy) : PixelQuadrature.Mean(this, dx, dy, threePoints: d2 < _near2);
+            if (_hasHalo)
+            {
+                var r = Math.Sqrt(EllipticalR2(dx, dy));
+                sum = Math.Max(0.0, sum + WingFactor(r) * RadialCorrection.Interpolate(_profile.Halo.AsSpan(), r * _profile.HaloAlpha / _alpha));
+            }
+            // A measured halo may be negative where the drawn profile is brighter than the star; the light never is.
+            return _outerNone ? sum : Math.Max(0.0, sum + _profile.Outer.PixelMean(dx, dy));
+        }
     }
 }

@@ -608,6 +608,10 @@ namespace TianWen.AI.Imaging
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae"/>), from a stream of its own, so every other cell and
         /// draw is the one it was without it. Each nebula is in its draws' injections.jsonl rows (<c>Reflection</c>). Null, every
         /// export is what it was.</param>
+        /// <param name="CellsAtOnce">Stars mode: how many of a session's cells are made at once. Every cell draws from seeds of its
+        /// own and writes files of its own, and the rows are gathered in the cells' order, so the export is the same, byte for
+        /// byte, at any value (#2688); only the time changes. 1, one at a time; with <paramref name="MeasureInjection"/>
+        /// always one at a time.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -677,7 +681,8 @@ namespace TianWen.AI.Imaging
             double? BurntCores = null,
             bool StretchWellCovered = false,
             double? BlackPointQuantile = null,
-            double? ReflectionNebulae = null);
+            double? ReflectionNebulae = null,
+            int CellsAtOnce = 1);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
