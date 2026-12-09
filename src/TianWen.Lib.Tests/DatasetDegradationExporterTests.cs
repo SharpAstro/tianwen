@@ -2617,6 +2617,145 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// R13's composition of #2642 with #1658's kept cores: a cell that holds a kept core draws no burnt core, since the core
+        /// is the cell's brightest light and a burnt core at share 1 would centre on it and clip a galaxy core the truth keeps.
+        /// Every cell without a kept core draws the burnt-cores-only export's burnt core.
+        /// </summary>
+        [Fact]
+        public async Task ACellHoldingAKeptCoreDrawsNoBurntCoreAndEveryOtherCellIsAsBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            // The fixture has few cells and a kept core lands in a share of them: the first seed whose export holds a cell with
+            // a kept core and a cell without one is the one compared.
+            for (var seed = 1; seed <= 24; seed++)
+            {
+                var burntOnly = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"burnt-only-{seed}"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
+                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                    SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0);
+                var both = burntOnly with { OutDir = Path.Combine(_root, $"burnt-and-kept-{seed}"), KeptCores = true };
+                (await DatasetDegradationExporter.RunAsync(both, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var bothRows = ReadInjectionRows(both.OutDir);
+                if (!bothRows.Any(static r => r.Core != null) || !bothRows.Any(static r => r.Core == null))
+                {
+                    continue;
+                }
+                (await DatasetDegradationExporter.RunAsync(burntOnly, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var onlyRows = ReadInjectionRows(burntOnly.OutDir);
+                bothRows.Length.ShouldBe(onlyRows.Length);
+                onlyRows.ShouldContain(static r => r.Burnt != null, "the fixture's nebula draws burnt cores at share 1");
+                foreach (var row in bothRows)
+                {
+                    if (row.Core != null)
+                    {
+                        row.Burnt.ShouldBeNull($"cell x{row.CellX} y{row.CellY} holds a kept core");
+                    }
+                    else
+                    {
+                        var before = onlyRows.Single(r => r.Tile == row.Tile);
+                        JsonSerializer.Serialize(row.Burnt, ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Burnt, ManifestJson));
+                    }
+                }
+                bothRows.Where(static r => r.Core == null).ShouldContain(static r => r.Burnt != null, "a cell without a kept core keeps its burnt core");
+                return;
+            }
+            Assert.Fail("no seed from 1 to 24 drew a cell with a kept core and a cell without one");
+        }
+
+        /// <summary>
+        /// R14's synthetic galaxies with #2642's burnt cores and M45's reflection nebulae: a cell that holds a galaxy draws no
+        /// burnt core and no reflection nebula (and so, at a giant share of 0, no giant), and its truth holds the galaxy; every
+        /// cell without one is the export without galaxies, its rows and its clean and drawn tiles byte for byte, since the
+        /// galaxy draws from a stream of its own.
+        /// </summary>
+        [Fact]
+        public async Task ACellHoldingASyntheticGalaxyDrawsNoBurntCoreOrNebulaAndEveryOtherCellIsAsBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            // The fixture has few cells: the first seed whose export holds a cell with a galaxy and a cell without one is compared.
+            for (var seed = 1; seed <= 24; seed++)
+            {
+                var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"galaxy-off-{seed}"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
+                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                    SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0, GiantStars: new GiantStarDraw(0.0), ReflectionNebulae: 1.0);
+                var on = plain with { OutDir = Path.Combine(_root, $"galaxy-on-{seed}"), SyntheticGalaxies = 0.5 };
+                (await DatasetDegradationExporter.RunAsync(on, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var after = ReadInjectionRows(on.OutDir);
+                if (!after.Any(static r => r.Galaxy != null) || !after.Any(static r => r.Galaxy == null))
+                {
+                    continue;
+                }
+                (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var before = ReadInjectionRows(plain.OutDir);
+                after.Length.ShouldBe(before.Length);
+                before.ShouldContain(static r => r.Burnt != null, "the fixture's nebula draws burnt cores at share 1");
+                before.ShouldContain(static r => r.Reflection != null, "and reflection nebulae at share 1");
+                var (withGalaxy, asBefore) = (0, 0);
+                foreach (var (b, a) in before.Zip(after))
+                {
+                    a.Tile.ShouldBe(b.Tile);
+                    var clean = $"tiles/{DatasetTileExporter.Sanitize(a.SessionId)}/x{a.CellX}_y{a.CellY}_{DatasetDegradationExporter.FrameClean}.f16";
+                    var cleanSame = File.ReadAllBytes(Path.Combine(on.OutDir, clean)).SequenceEqual(File.ReadAllBytes(Path.Combine(plain.OutDir, clean)));
+                    if (a.Galaxy is { } galaxy)
+                    {
+                        withGalaxy++;
+                        a.Burnt.ShouldBeNull($"{a.Tile} holds a galaxy");
+                        a.Reflection.ShouldBeNull($"{a.Tile} holds a galaxy");
+                        a.Stars.ShouldNotContain(static s => s.Giant, "at a share of 0 a giant stands only in a reflection nebula");
+                        galaxy.Arms.ShouldBeGreaterThanOrEqualTo(2);
+                        galaxy.Peak.Length.ShouldBe(3);
+                        cleanSame.ShouldBeFalse($"{clean}: the galaxy is in the truth");
+                    }
+                    else
+                    {
+                        asBefore++;
+                        JsonSerializer.Serialize(a, ManifestJson).ShouldBe(JsonSerializer.Serialize(b, ManifestJson), $"{a.Tile}: the row is the export's without galaxies");
+                        cleanSame.ShouldBeTrue($"{clean}: the clean tile is the export's without galaxies");
+                        File.ReadAllBytes(Path.Combine(on.OutDir, a.Tile)).SequenceEqual(File.ReadAllBytes(Path.Combine(plain.OutDir, a.Tile)))
+                            .ShouldBeTrue($"{a.Tile}: the draw is the export's without galaxies");
+                    }
+                }
+                withGalaxy.ShouldBeGreaterThan(0);
+                asBefore.ShouldBeGreaterThan(0);
+                return;
+            }
+            Assert.Fail("no seed from 1 to 24 drew a cell with a galaxy and a cell without one");
+        }
+
+        [Fact]
+        public async Task SyntheticGalaxiesAreRefusedWithoutASyntheticBackgroundOrOutsideTheirShare()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var synthetic = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "galaxies-refused"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true);
+            var ct = TestContext.Current.CancellationToken;
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { SyntheticBackground = false, SyntheticGalaxies = 0.5 }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { SyntheticGalaxies = 1.5 }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { SyntheticGalaxies = 0.0 }, logger: null, ct));
+        }
+
+        [Fact]
+        public void AGiantKeepsOffASyntheticGalaxyToWhereItsTaperBegins()
+        {
+            var giants = new GiantStarDraw(0.5);
+            var galaxy = new SyntheticGalaxies(1.0, 2.5, [], [], []).AddTo([new float[256 * 256]], 256, [1.0], new Random(4)).ShouldNotBeNull();
+            var discs = DatasetDegradationExporter.GiantKeepOuts(giants, null, null, default, 0, 0, 256, galaxy);
+            discs.ShouldHaveSingleItem().ShouldBe((galaxy.X, galaxy.Y, (SyntheticGalaxies.TaperFromScales * galaxy.DiscScalePx) + giants.MaxTopPx));
+            DatasetDegradationExporter.GiantKeepOuts(giants, null, null, default, 0, 0, 256).ShouldBeEmpty();
+        }
+
+        /// <summary>
         /// M45's <c>ReflectionNebulae</c> with <c>GiantStars</c> at a share of 0: every draw of a cell with a nebula holds one
         /// giant, at the nebula's centre, and no giant stands anywhere else; the nebula is in the truth (the clean tile is not
         /// the plain export's); the draw's other stars keep their places and brightness, since the nebula and the giant draw
@@ -3109,6 +3248,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
                 (nameof(DatasetDegradationExporter.Options.BurntCores), options with { BurntCores = 0.15 }),
+                (nameof(DatasetDegradationExporter.Options.SyntheticGalaxies), options with { SyntheticGalaxies = 0.15 }),
                 (nameof(DatasetDegradationExporter.Options.FaintStarFloor), options with { FaintStarFloor = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),

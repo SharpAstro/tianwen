@@ -1,0 +1,104 @@
+# R12 (#2687): the registered scoring of R12's two models, R11's chain (../../r11/score/r11-score.ps1) word for word, through
+# R11's binary (D:/temp/tianwen-scratch/r11/bin: R12 changes only the training data, so the scoring binary is R11's and R11's
+# and R9c's rows stand beside R12's unchanged), with:
+#   0. it waits for run.ps1's "done: the two runs" (scoring holds the GPU lock for hours), then exports each model by main's
+#      n2n_export.py (C:/temp/e2/r11/export-run) against R12's synthetic cache, so the contract states the well-covered
+#      stretch and the 1e-5 quantile;
+#   1. r12-step.sh per model, 2. the plants, 3. the held-out masters and the split's, 4. the question at one view and at two
+#      (R9c's seeds read again beside), 5. the readers: r12_faults.py, r12_bright_read.py (P1, the clipped stars),
+#      r12_m45.py (the M45 guard), r12_owner_sheets.py (the 1:1 sheet).
+# Started outside the lock (Start-Process pwsh -File r12-score.ps1); it takes the lock (C:/temp/e2/gpu-run.ps1) only once the
+# training is done. Stop with C:/temp/e2/r12/score/stop.
+# NOTHING IS DECIDED HERE: the sheets are looked at first, then the rows are read by hand against the registration.
+param([switch]$Locked)
+$ErrorActionPreference = 'Stop'
+$D = 'C:/temp/e2/r12/score'
+$log = "$D/score.log"
+$status = "$D/status.txt"
+$bash = 'C:/Program Files/Git/bin/bash.exe'
+$env:CUDA_VISIBLE_DEVICES = $null
+$models = @('r12_s0', 'r12_s1')
+$cache = 'C:/temp/tianwen-scratch/r2-synth32r12'
+function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
+function Set-Status([string]$t) { "$(Get-Date -Format o) $t" | Out-File $status -Encoding utf8; Say $t }
+function Stopped { if (Test-Path "$D/stop") { Set-Status 'stopped by the stop file'; return $true }; return $false }
+function Run-Py([string]$dir, [string]$script, [string[]]$rest, [string]$out) {
+    $p = Start-Process python -ArgumentList (@('-I', $script) + $rest) -WorkingDirectory $dir -NoNewWindow -PassThru -Wait `
+        -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+    if ($p.ExitCode -ne 0) { throw "$script exited $($p.ExitCode) (see $out and $out.err)" }
+}
+if (-not $Locked) {
+    # A deadline, so the wait ends with its owner: run.ps1 waits up to 72 hours for the cache, then trains both seeds in
+    # about 6.5 hours.
+    $deadline = (Get-Date).AddHours(96)
+    while ($true) {
+        if (Stopped) { return }
+        if ((Get-Date) -gt $deadline) { Set-Status 'failed: the two runs were not done within 96 hours'; throw 'the two runs were not done within 96 hours' }
+        $run = if (Test-Path 'C:/temp/e2/r12/status.txt') { Get-Content 'C:/temp/e2/r12/status.txt' -Raw } else { '' }
+        if ($run -match 'failed') { Set-Status "the training failed, nothing scored: $run"; return }
+        if ($run -match 'done: the two runs') { break }
+        Set-Status 'waiting for the two runs'
+        Start-Sleep -Seconds 300
+    }
+    & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 pwsh -NoProfile -File "$D/r12-score.ps1" -Locked
+    exit $LASTEXITCODE
+}
+try {
+    foreach ($m in $models) {
+        $logs = "C:/temp/tianwen-scratch/f2-logs-master/score-$m"
+        if (Test-Path "$logs/$m.contract.json") { continue }
+        if (Stopped) { return }
+        Set-Status "export $m"
+        New-Item -ItemType Directory -Force $logs, "C:/temp/e2/explore/$m" | Out-Null
+        Copy-Item "C:/temp/e2/r12/$m.pt" "$cache/$m.pt" -Force
+        $p = Start-Process python -ArgumentList 'n2n_export.py', '--cache', $cache, '--ckpt', "$m.pt", '--eval', $cache, '--out', $logs, '--name', "$m.onnx" `
+            -WorkingDirectory 'C:/temp/e2/r11/export-run' -NoNewWindow -PassThru -Wait -RedirectStandardOutput "C:/temp/e2/explore/$m/export.log" -RedirectStandardError "C:/temp/e2/explore/$m/export.err.log"
+        if ($p.ExitCode -ne 0) { throw "the export of $m exited $($p.ExitCode)" }
+    }
+    foreach ($m in $models) {
+        if (Test-Path "C:/temp/e2/explore/$m/done") { Say "$m is scored already"; continue }
+        if (Stopped) { return }
+        $free = [math]::Round((Get-PSDrive D).Free / 1GB, 1)
+        if ($free -lt 57) { throw "D: holds $free GB free, under 57: $m not started" }
+        Set-Status "r12-step.sh $m (D: $free GB free)"
+        $p = Start-Process $bash -ArgumentList "$D/r12-step.sh", $m, $cache, 'none' -WorkingDirectory 'C:/temp/e2' -NoNewWindow -PassThru -Wait `
+            -RedirectStandardOutput "$D/step-$m.log" -RedirectStandardError "$D/step-$m.err.log"
+        Say "r12-step.sh $m exited $($p.ExitCode)"
+        if ($p.ExitCode -ne 0 -or -not (Test-Path "C:/temp/e2/explore/$m/done")) { throw "r12-step.sh $m failed (see $D/step-$m.log)" }
+    }
+    foreach ($script in 'r12-plant.sh', 'r12-plant-stamps.sh') {
+        $out = "$D/$script.log"
+        if ((Test-Path $out) -and ((Get-Content $out -Raw) -match 'done|beside them')) { Say "$script ran already"; continue }
+        if (Stopped) { return }
+        Set-Status $script
+        $p = Start-Process $bash -ArgumentList (@("$D/$script") + $models) -WorkingDirectory 'C:/temp/e2' -NoNewWindow -PassThru -Wait `
+            -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+        if ($p.ExitCode -ne 0) { throw "$script failed (see $out)" }
+    }
+    foreach ($s in @(@('r12_heldout.py', 'heldout.log'), @('r12_split_heldout.py', 'split-heldout.log'))) {
+        $out = "$D/$($s[1])"
+        if ((Test-Path $out) -and ((Get-Content $out -Raw) -match ' done')) { Say "$($s[0]) ran already"; continue }
+        if (Stopped) { return }
+        Set-Status $s[0]
+        Run-Py $D "$D/$($s[0])" @() $out
+    }
+    $q = 'r9c_w3f5_s0,r9c_w3f5_s1,r12_s0,r12_s1'
+    foreach ($s in @(@('question', 'r12_question.py'), @('question-v2', 'r12_question_v2.py'))) {
+        $out = "$D/$($s[0])/$($s[1] -replace '\.py$', '.log')"
+        if ((Test-Path $out) -and ((Get-Content $out -Raw) -match ' done')) { Say "$($s[1]) ran already"; continue }
+        if (Stopped) { return }
+        Set-Status "$($s[1]) --models $q"
+        Run-Py "$D/$($s[0])" "$D/$($s[0])/$($s[1])" @('--models', $q) $out
+    }
+    if (Stopped) { return }
+    Set-Status 'the readers'
+    Run-Py $D "$D/r12_faults.py" @() "$D/faults.txt"
+    Run-Py $D "$D/r12_bright_read.py" @() "$D/bright.txt"
+    Run-Py $D "$D/r12_m45.py" @() "$D/m45.txt"
+    Run-Py $D "$D/r12_owner_sheets.py" @() "$D/owner-sheets.txt"
+    Set-Status 'done: R12 scored; LOOK AT THE SHEETS FIRST, then read the rows against the registration'
+}
+catch {
+    Set-Status "failed: $_"
+    throw
+}

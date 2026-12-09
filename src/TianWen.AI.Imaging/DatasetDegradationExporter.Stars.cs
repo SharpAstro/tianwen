@@ -146,7 +146,16 @@ public static partial class DatasetDegradationExporter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingClamped = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingUnreached = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BurntCoreRow? Burnt = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReflectionNebulaRow? Reflection = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReflectionNebulaRow? Reflection = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyntheticGalaxyRow? Galaxy = null);
+
+    /// <summary>A cell's synthetic galaxy (<see cref="SyntheticGalaxy"/>, R14), in the cell's coordinates, the same in every draw of
+    /// it: its centre, its diameter, axis ratio and angle in degrees, its nucleus's FWHM, its bulge's effective radius and its disc's
+    /// scale length in pixels, its bar's length (0 for none), its arms and their pitch in degrees, how many knots stand on them,
+    /// the centre drawn in noise sigma, the centre per channel on the master's unit scale, and whether the ceiling held it lower.</summary>
+    public sealed record SyntheticGalaxyRow(double X, double Y, double DiameterPx, double AxisRatio, double AngleDeg, double NucleusFwhmPx,
+        double BulgeReffPx, double DiscScalePx, double BarLengthPx, int Arms, double PitchDeg, int Knots, double DrawnSigma, double[] Peak,
+        bool Capped);
 
     /// <summary>A cell's reflection nebula (<see cref="ReflectionNebula"/>, M45), in the cell's coordinates, the same in every
     /// draw of it: the centre the giant stands at, the illumination's scale radius, the level 40 px out in the bluest channel's
@@ -315,6 +324,17 @@ public static partial class DatasetDegradationExporter
                 if (!ReflectionNebulae.IsShare(reflectionShare))
                 {
                     throw new ArgumentOutOfRangeException(nameof(options), reflectionShare, "the share of cells with a reflection nebula is in (0, 1]");
+                }
+            }
+            if (options.SyntheticGalaxies is { } galaxyShare)
+            {
+                if (!options.SyntheticBackground)
+                {
+                    throw new ArgumentException("a synthetic galaxy is drawn into the synthetic background; give SyntheticBackground too", nameof(options));
+                }
+                if (!SyntheticGalaxies.IsShare(galaxyShare))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(options), galaxyShare, "the share of cells with a galaxy is in (0, 1]");
                 }
             }
             Dictionary<string, StarShapeRow>? shapes = null;
@@ -785,6 +805,17 @@ public static partial class DatasetDegradationExporter
                 logger?.LogInformation("[degrade] {Session}: reflection nebulae in {Share:P0} of the cells, {MinLevel} to {MaxLevel} sigma {At} px from the star",
                     sessionId, reflections.Share, ReflectionNebulae.MinLevelSigma, ReflectionNebulae.MaxLevelSigma, ReflectionNebulae.ReferenceRadiusPx);
             }
+            // R14: a galaxy with structure, kept whole in the target, in a share of the synthetic background's cells; its ceiling a
+            // kept core's (the population's fallback clip).
+            var galaxies = synthetic is not null && options.SyntheticGalaxies is { } galaxyShare
+                ? new SyntheticGalaxies(galaxyShare, synthetic.Fwhm, KeptCores.RedderColours(population.Colours, channels),
+                    SyntheticGalaxies.BluerColours(population.Colours, channels), population.FallbackClips)
+                : null;
+            if (galaxies is not null)
+            {
+                logger?.LogInformation("[degrade] {Session}: synthetic galaxies in {Share:P0} of the cells, {MinD} to {MaxD} px across, {MinPeak} to {MaxPeak} sigma at the centre",
+                    sessionId, galaxies.Share, SyntheticGalaxies.MinDiameterPx, SyntheticGalaxies.MaxDiameterPx, SyntheticGalaxies.MinPeakSigma, SyntheticGalaxies.MaxPeakSigma);
+            }
             var drawnWith = options.Profile == StarProfileFamily.Field && field is { } f
                 ? f.Channels.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2} + table {p.Table.Length}"))
                 : psf.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2}"));
@@ -845,6 +876,7 @@ public static partial class DatasetDegradationExporter
                 KeptCore? core = null;
                 BurntCore? burnt = null;
                 ReflectionNebula? reflection = null;
+                SyntheticGalaxy? galaxy = null;
                 float[][]? plateCell = null;
                 double cleanMad;
                 if (synthetic is not null)
@@ -852,16 +884,18 @@ public static partial class DatasetDegradationExporter
                     // #2642 with #1658: a cell that holds a listed nucleus draws no burnt core. A burnt core raises the cell's
                     // brightest nebula, which on a galaxy is its inner disc, so it would clip the very region the nucleus cell is
                     // there to teach (the composed proof export of 2026-12-07 put one 46 px from M83's nucleus at 2.5 times the clip).
-                    // Nor a reflection nebula, whose giant would stand beside the nucleus.
+                    // Nor a reflection nebula, whose giant would stand beside the nucleus, nor a synthetic galaxy (R14) beside the
+                    // real one.
                     var holdsNucleus = HoldsNucleus(keptNuclei, cell.X, cell.Y, cell.TileSize);
-                    (background, knots, core, burnt, reflection, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
+                    (background, knots, core, burnt, reflection, galaxy, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
                         stackedFrames, DrawSeed(options.Seed, sessionId, cell.X, cell.Y, -1), origMin, balances,
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
                         sceneCalibrations: recorded, nuclei: putNuclei, burntCores: holdsNucleus ? null : burntCores,
                         reflections: holdsNucleus ? null : reflections,
                         reflectionKeepOut: options.GiantStars is { } giantsForNebula
                             ? (b, k) => GiantKeepOuts(giantsForNebula, b, k, keptNuclei, cell.X, cell.Y, cell.TileSize)
-                            : null);
+                            : null,
+                        galaxies: holdsNucleus ? null : galaxies);
                 }
                 else if (options.NoiseScale is { } scale)
                 {
@@ -890,8 +924,8 @@ public static partial class DatasetDegradationExporter
                     var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, cell, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
                         noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
-                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize) : null,
-                        reflection: reflection);
+                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize, galaxy) : null,
+                        reflection: reflection, galaxy: galaxy);
                     cellDegradations.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
@@ -1154,7 +1188,8 @@ public static partial class DatasetDegradationExporter
         LinearDegradation.NoiseCalibration[]? sceneCalibrations = null,
         BurntCore? burnt = null,
         IReadOnlyList<(double X, double Y, double RadiusPx)>? giantKeepOut = null,
-        ReflectionNebula? reflection = null)
+        ReflectionNebula? reflection = null,
+        SyntheticGalaxy? galaxy = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1356,7 +1391,11 @@ public static partial class DatasetDegradationExporter
                     burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels, burnt.Lumps, burnt.LaneDepth),
             Reflection: reflection is null ? null
                 : new ReflectionNebulaRow(reflection.X, reflection.Y, reflection.ScalePx, reflection.LevelSigma, reflection.Contrast,
-                    reflection.StreakAngleRad * 180.0 / Math.PI, reflection.StreakRatio, [.. reflection.Colour]));
+                    reflection.StreakAngleRad * 180.0 / Math.PI, reflection.StreakRatio, [.. reflection.Colour]),
+            Galaxy: galaxy is null ? null
+                : new SyntheticGalaxyRow(galaxy.X, galaxy.Y, galaxy.DiameterPx, galaxy.AxisRatio, galaxy.AngleRad * 180.0 / Math.PI,
+                    galaxy.NucleusFwhmPx, galaxy.BulgeReffPx, galaxy.DiscScalePx, galaxy.BarLengthPx, galaxy.Arms, galaxy.PitchRad * 180.0 / Math.PI,
+                    galaxy.Knots.Length, galaxy.DrawnSigma, [.. galaxy.Peak], galaxy.Capped));
         return (row, injection);
     }
 
@@ -1393,11 +1432,16 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>The discs, in the cell's coordinates, a giant on the nebula keeps off: the draw's burnt core and a kept core (three
     /// of their widths and the largest top round each) and a listed nucleus within <see cref="NucleusCellMarginPx"/> of the cell
-    /// (that margin and the top round it), whose skirt can stand just under half the clip and so pass the half-clip rule.</summary>
+    /// (that margin and the top round it), whose skirt can stand just under half the clip and so pass the half-clip rule; and a
+    /// synthetic galaxy (R14) to where its taper begins and the top round it, so no giant stands on a galaxy the truth keeps.</summary>
     internal static List<(double X, double Y, double RadiusPx)> GiantKeepOuts(GiantStarDraw giants, BurntCore? burnt, KeptCore? core,
-        ImmutableArray<GalaxyNuclei.Nucleus> nuclei, int cellX, int cellY, int tileSize)
+        ImmutableArray<GalaxyNuclei.Nucleus> nuclei, int cellX, int cellY, int tileSize, SyntheticGalaxy? galaxy = null)
     {
         var discs = new List<(double X, double Y, double RadiusPx)>();
+        if (galaxy is not null)
+        {
+            discs.Add((galaxy.X, galaxy.Y, (SyntheticGalaxies.TaperFromScales * galaxy.DiscScalePx) + giants.MaxTopPx));
+        }
         if (burnt is not null)
         {
             discs.Add((burnt.X, burnt.Y, (3.0 * burnt.SigmaMajorPx) + giants.MaxTopPx));
@@ -1429,16 +1473,19 @@ public static partial class DatasetDegradationExporter
     /// level the knots and kept cores are sized against in place of the one in <paramref name="calibrations"/>. With
     /// <paramref name="burntCores"/> (#2642) a share of the cells has its brightest nebula raised past a channel's clip, from a
     /// stream of its own; the noise is drawn at the raised level and the cell then clipped per channel, so a plateau carries
-    /// no noise, as a stack's does where every sub clipped.
+    /// no noise, as a stack's does where every sub clipped. With <paramref name="galaxies"/> (R14) a share of the cells without a
+    /// kept core holds a galaxy with structure in its level, from a stream of its own; such a cell draws no burnt core and no
+    /// reflection nebula.
     /// </summary>
-    private static (float[][] Planes, ImmutableArray<SyntheticBackground.Knot> Knots, KeptCore? Core, BurntCore? Burnt, ReflectionNebula? Reflection, double CleanMad) SyntheticCell(
+    private static (float[][] Planes, ImmutableArray<SyntheticBackground.Knot> Knots, KeptCore? Core, BurntCore? Burnt, ReflectionNebula? Reflection, SyntheticGalaxy? Galaxy, double CleanMad) SyntheticCell(
         Options options, SyntheticBackground synthetic, Image unitPlate, BitMatrix? absent, CellSpec cell,
         LinearDegradation.NoiseCalibration[] calibrations, double masterDepth, int stackedFrames, int seed,
         float[] origMin, double[] balances, string tilePath, string sigmaPath, string sessionId, KeptCores? keptCores = null,
         ChannelNoiseCorrelation? noiseCorrelation = null, ChannelNoiseStructure? noiseStructure = null,
         LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, Action<float[][], int, int, int>? nuclei = null,
         BurntCores? burntCores = null, ReflectionNebulae? reflections = null,
-        Func<BurntCore?, KeptCore?, IReadOnlyList<(double X, double Y, double RadiusPx)>>? reflectionKeepOut = null)
+        Func<BurntCore?, KeptCore?, IReadOnlyList<(double X, double Y, double RadiusPx)>>? reflectionKeepOut = null,
+        SyntheticGalaxies? galaxies = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1447,14 +1494,22 @@ public static partial class DatasetDegradationExporter
         var noiseSigma = (sceneCalibrations ?? calibrations).Select(k => k.SigmaAt(k.BackgroundAdu, masterDepth)).ToArray();
         var level = synthetic.Cell(cell.X, cell.Y, size, noiseSigma, new Random(seed), out var knots);
         var core = keptCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x7f4a7c15));
+        // R14: a galaxy with structure, kept whole in the truth, in a cell without a kept core (a kept core is R13's lesson and is
+        // left as R13 drew it). Its stream is its own, so every cell without a galaxy is as before.
+        var galaxy = core is null ? galaxies?.AddTo(level, size, noiseSigma, new Random(seed ^ unchecked((int)0x9b05688c))) : null;
         // #2642 before #1658: a burnt core raises the cell's brightest NEBULA, so it is placed before a nucleus is put in the
         // level, where it could otherwise pick the nucleus and clip it; a cell without a listed nucleus is the same either way.
-        var burnt = burntCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x2c1b3c6d));
+        // A cell that holds a kept core draws no burnt core (R13, #2695): the core is the cell's brightest light, so a burnt core
+        // would centre on it and clip a galaxy core the truth keeps, a bright clipped core kept, the lesson R11's arm b is read
+        // as having learned (#2684). The burnt core's stream is its own, so every cell without a kept core is as before. A cell
+        // that holds a synthetic galaxy (R14) draws none for the same reason.
+        var burnt = core is null && galaxy is null ? burntCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x2c1b3c6d)) : null;
         // #1658: a listed nucleus is in the level, so the noise below is drawn at its light and the stars land on it.
         nuclei?.Invoke(level, size, cell.X, cell.Y);
-        // M45: a nebula lit by a star, kept off the burnt core, the kept core and a listed nucleus, and off the canvas ring.
+        // M45: a nebula lit by a star, kept off the burnt core, the kept core and a listed nucleus, and off the canvas ring; never
+        // in a cell that holds a synthetic galaxy (R14), whose giant would stand on the galaxy.
         ReflectionNebula? reflection = null;
-        if (reflections is not null)
+        if (reflections is not null && galaxy is null)
         {
             BitMatrix? cellAbsent = null;
             if (absent is { } frameAbsent)
@@ -1522,7 +1577,7 @@ public static partial class DatasetDegradationExporter
             var cleanMad = DatasetTileExporter.WriteTile(noisyStretched, PixelPoint.Empty, size, tilePath, sessionId);
             levelStretched = levelImage.MtfStretchWith(origMin, balances);
             WriteSigmaTile(levelStretched, origMin, balances, calibrations, masterDepth, sigmaPath);
-            return (noisy, knots, core, burnt, reflection, cleanMad);
+            return (noisy, knots, core, burnt, reflection, galaxy, cleanMad);
         }
         finally
         {
