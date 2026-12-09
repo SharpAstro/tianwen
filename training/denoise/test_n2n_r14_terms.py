@@ -97,11 +97,20 @@ class CoarseTermTests(unittest.TestCase):
 
     def test_a_block_under_half_counted_is_left_out(self):
         y = torch.full((1, 3, SIZE, SIZE), 0.1)
-        pred = y.clone()
-        pred[:, :, B:B + 48, B:B + 48] += 0.05
-        keep = torch.ones((1, 1, SIZE - 2 * B, SIZE - 2 * B))
-        keep[:, :, :48, :48] = 0.0
+        pred = y + 0.05
+        keep = torch.zeros((1, 1, SIZE - 2 * B, SIZE - 2 * B))
+        keep[:, :, ::4, ::4] = 1.0  # one pixel in sixteen counted: under half, so every block is left out
         self.assertAlmostEqual(float(S.coarse_term(pred, y, [16], keep=keep, border=B)), 0.0, places=8)
+        keep[:, :, ::2, :] = 1.0  # half counted: the blocks stand
+        self.assertGreater(float(S.coarse_term(pred, y, [16], keep=keep, border=B)), 1e-3)
+
+    def test_the_whole_interior_is_read_at_the_real_tile_size(self):
+        n, rim = 256, 16
+        y = torch.full((1, 3, n, n), 0.1)
+        for scale in (32, 64, 128):
+            pred = y.clone()
+            pred[:, :, n - rim - 32:n - rim, n - rim - 32:n - rim] += 0.05
+            self.assertGreater(float(S.coarse_term(pred, y, [scale], border=rim)), 0.0, f"scale {scale}: the bottom-right corner")
 
 
 class ExtraKeepTests(unittest.TestCase):

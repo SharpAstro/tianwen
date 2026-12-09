@@ -349,8 +349,12 @@ def coarse_term(pred, y, scales, keep=None, border=None):
     a glow, a galaxy's bulge or a nebula over tens to hundreds of pixels costs what it should. The band term stops at 8 px
     (R9c's --band-scales '2,4 4,8') and the pixel term reads a coherent offset of a few hundredths through a tile's noise;
     a block mean averages the noise away and leaves the offset. Each block is the mean over the pixels a loss mask counts
-    (`keep`, [B, 1, H, W] or None) and a block with under half of them counted is left out. The mean over the blocks, the
-    channels and the scales, in the tile's units squared as the pixel term is. pred, y are [B, C, H, W]."""
+    (`keep`, [B, 1, H, W] or None) and a block with under half of them counted is left out. The blocks tile the WHOLE
+    interior from its top-left corner: where a size does not divide it, the last row and column of blocks are as wide as
+    what is left (ceil_mode, whose partial window averages only the pixels it has: a 224 px interior is a 128 and a 96 px
+    block at 128 px), so no strip is unread (PR #2700's review: without ceil_mode the 128 px scale read only the top-left
+    block). The mean over the blocks, the channels and the scales, in the tile's units squared as the pixel term is.
+    pred, y are [B, C, H, W]."""
     import torch
     b = BORDER if border is None else border
     err = (pred - y)[:, :, b:-b, b:-b]
@@ -358,10 +362,9 @@ def coarse_term(pred, y, scales, keep=None, border=None):
     total = pred.sum() * 0.0
     used = 0
     for s in scales:
-        if s > err.shape[-1] or s > err.shape[-2]:
-            continue
-        num = torch.nn.functional.avg_pool2d(err * mask, kernel_size=s, stride=s)
-        den = torch.nn.functional.avg_pool2d(mask, kernel_size=s, stride=s)
+        k = (min(s, err.shape[-2]), min(s, err.shape[-1]))   # a scale past the interior is the interior, one block
+        num = torch.nn.functional.avg_pool2d(err * mask, kernel_size=k, stride=k, ceil_mode=True)
+        den = torch.nn.functional.avg_pool2d(mask, kernel_size=k, stride=k, ceil_mode=True)
         ok = (den >= 0.5).float()
         if float(ok.sum()) <= 0.0:
             continue

@@ -15155,9 +15155,10 @@ a bright star inside a nebula that star lights.
 #### R14: the teacher's galaxies masked, and losses that see digs and large structure (2026-12-10)
 
 The trainer and teacher half of R14, after the owner's choice of 2026-12-10 ("Data + loss now, context next") on four
-investigators' reports (scratch: D:/temp/tianwen-scratch/investigate/{ngc1365,m45,truth,innate}/REPORT.md). The
-synthetic galaxies and the bright stars' appearance are the exporter's half; R14's registration names both. Every option
-here is off by default, so R9c's line trains as it did.
+investigators' reports (scratch: D:/temp/tianwen-scratch/investigate/{ngc1365,m45,truth,innate}/REPORT.md). Tracked by
+#2698, R14's registration, which carries this half beside the exporter's (the synthetic galaxies, "R14: synthetic
+galaxies" below, and the bright stars' appearance) and links this section. Every option here is off by default, so R9c's
+line trains as it did.
 
 **The teacher's galaxies and biggest stars, out of its loss.** Investigators 1 and 3 read the real-pair teacher's
 targets (R11's teacher cache, r2-teach1r11) on the training sessions:
@@ -15166,9 +15167,11 @@ targets (R11's teacher cache, r2-teach1r11) on the training sessions:
 - **The biggest stars:** their targets keep a median 13 % of the light at 0-8 px and 55 % at 22-70 px, spikes included.
 
 No other cell teaches the right thing there, so those pixels now teach nothing:
-- `tianwen dataset galaxy-nuclei --ellipses-out` writes every catalogued galaxy's extent on each solved master
-  (`GalaxyNuclei.EllipsesInFrame`): the catalogue's 25 B-mag/arcsec^2 isophote, its major axis's tip carried through the
-  master's WCS, so the frame's rotation, flip and scale come from the solution.
+- `tianwen dataset galaxy-nuclei --ellipses-out` writes the extent of every catalogued galaxy that reaches each solved
+  master (`GalaxyNuclei.EllipsesInFrame`): the catalogue's 25 B-mag/arcsec^2 isophote, its major axis's tip carried through
+  the master's WCS, so the frame's rotation, flip and scale come from the solution. A galaxy centred up to 1,000 px off the
+  master is listed when its extent's box meets the frame (`GalaxyNuclei.Reaches`, PR #2700's review), so a teacher cell at
+  a master's edge that its arms cover is masked too.
 - `training/star-removal/teacher_masks.py` turns that, the nuclei lists and the cache's own input tiles into a mask file
   in the cache's cell order. Left out are:
   - each galaxy's ellipse grown 1.25 times (semi-axes at least 16 px), but not within 8 px of a listed nucleus in it,
@@ -15215,14 +15218,21 @@ input and truth alike):
 | | pixel | undershoot | coarse |
 |---|---|---|---|
 | the batch of 48 | 6.2e-6 | 5.2e-2 | 2.3e-7 |
-| the draw R9c digs worst (eta Car Ha) | 1.1e-5 | 1.06 | 3.7e-6 |
-| the galaxy tile (R9c takes 89 / 82 / 69 / 39 % of it at 0-6 / 6-12 / 12-25 / 25-50 px) | 2.9e-4 | 25.9 | 1.5e-4 |
+| the draw R9c digs worst (eta Car Ha) | 1.1e-5 | 1.06 | 2.4e-6 |
+| the galaxy tile (R9c takes 89 / 82 / 69 / 39 % of it at 0-6 / 6-12 / 12-25 / 25-50 px) | 2.9e-4 | 25.9 | 1.1e-4 |
 
 **The weights:** `--undershoot-weight 3e-5 --coarse-loss 3`, set so that on an average batch each term adds about a tenth
 to a quarter of the pixel term, and on the failures each is one and a half to three times it:
 - undershoot: 1.6e-6 on the batch (26 % of the pixel term), 3.2e-5 on the dug draw (2.9 times), 7.8e-4 on the galaxy
   (2.7 times);
-- coarse: 6.9e-7 on the batch (11 %), 4.6e-4 on the galaxy (1.6 times).
+- coarse: 6.8e-7 on the batch (11 %), 3.3e-4 on the galaxy (1.1 times).
+
+The coarse figures are as read with every edge block counted (`ceil_mode`, a review's finding): the first version's
+block grid left the right and bottom of the 224 px interior unread (at 128 px a single block, a third of it), and read the
+batch the same, the dug draw 3.7e-6 and the galaxy 1.5e-4. The weight of 3 stands; the galaxy is now 1.1 times the pixel
+term rather than 1.6, under the one and a half this section aims at for a failure, which the owner's registration may lift.
+The 200-step table below was measured on the first version and not re-run (its run was cut short); read it as the first
+version's.
 
 **200 CPU steps of each** (training/star-removal/r14_terms_train_probe.py): R9c s0, Adam at 5e-5, batches of 4 of its
 own cache, the same batches in both arms, half the training tiles carrying a random galaxy in input and truth. The control

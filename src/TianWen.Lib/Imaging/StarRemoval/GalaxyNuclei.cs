@@ -107,7 +107,7 @@ public static class GalaxyNuclei
     /// sky grid is walked over the frame's circumscribed circle, as <see cref="CatalogStarCounter"/> walks it.
     /// </summary>
     public static IEnumerable<Candidate> InFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
-        => GalaxiesInFrame(db, wcs, width, height).Select(static g => new Candidate(g.Index.ToCanonical(), g.X, g.Y));
+        => GalaxiesInFrame(db, wcs, width, height, 0.0).Select(static g => new Candidate(g.Index.ToCanonical(), g.X, g.Y));
 
     /// <summary>
     /// A catalogued galaxy's extent on a frame (<see cref="EllipsesInFrame"/>): its centre, its semi-axes and the angle of its
@@ -121,19 +121,39 @@ public static class GalaxyNuclei
 
     /// <summary>
     /// R14 (docs/plans/star-remover-training.md, "R14: the teacher's galaxies masked"): the catalogued galaxies
-    /// (<see cref="GalaxyTypes"/>) whose position falls on the frame, each with its extent at the catalogue's 25 B-mag/arcsec^2
+    /// (<see cref="GalaxyTypes"/>) whose position or extent falls on the frame, each with its extent at the catalogue's 25 B-mag/arcsec^2
     /// isophote (OpenNGC's major and minor axes and position angle) carried through <paramref name="wcs"/>
     /// (<see cref="EllipseFor"/>). A trainer's mask leaves a real pair's target out of the loss inside it, where the target
     /// took the galaxy's arms, bar and knots as stars.
     /// </summary>
     public static IEnumerable<Ellipse> EllipsesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
     {
-        foreach (var (index, ra, dec, x, y) in GalaxiesInFrame(db, wcs, width, height))
+        foreach (var (index, ra, dec, x, y) in GalaxiesInFrame(db, wcs, width, height, MaxSemiMajorPx))
         {
-            yield return db.TryGetShape(index, out var shape)
+            var ellipse = db.TryGetShape(index, out var shape)
                 ? EllipseFor(index.ToCanonical(), shape, ra, dec, x, y, wcs)
                 : new Ellipse(index.ToCanonical(), x, y, UnshapedSemiAxisPx, UnshapedSemiAxisPx, 0.0, false);
+            if (Reaches(ellipse, width, height))
+            {
+                yield return ellipse;
+            }
         }
+    }
+
+    /// <summary>The largest semi-major axis an ellipse is listed with, in pixels: a galaxy centred this far off the frame is
+    /// still looked for, and teacher_masks.py's <c>--max-semi-px</c> default is the same figure.</summary>
+    public const double MaxSemiMajorPx = 1000.0;
+
+    /// <summary>Whether <paramref name="ellipse"/>'s bounding box meets the frame (a box of its axis-aligned extent, so a corner
+    /// it just misses can be listed, never one it covers dropped).</summary>
+    public static bool Reaches(Ellipse ellipse, int width, int height)
+    {
+        var (sin, cos) = Math.SinCos(ellipse.AngleRad);
+        var a = ellipse.SemiMajorPx;
+        var b = ellipse.SemiMinorPx;
+        var halfW = Math.Sqrt((a * a * cos * cos) + (b * b * sin * sin));
+        var halfH = Math.Sqrt((a * a * sin * sin) + (b * b * cos * cos));
+        return ellipse.X + halfW >= 0 && ellipse.X - halfW < width && ellipse.Y + halfH >= 0 && ellipse.Y - halfH < height;
     }
 
     /// <summary>
@@ -183,7 +203,7 @@ public static class GalaxyNuclei
     }
 
     // The catalogued galaxies on the frame: each one's index, its sky position (RA hours, Dec degrees) and its frame pixel.
-    private static IEnumerable<(CatalogIndex Index, double RA, double Dec, double X, double Y)> GalaxiesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
+    private static IEnumerable<(CatalogIndex Index, double RA, double Dec, double X, double Y)> GalaxiesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height, double reachPx)
     {
         if (!wcs.HasCDMatrix || wcs.PixelToSky(width / 2.0, height / 2.0) is not { } centre)
         {
@@ -198,6 +218,10 @@ public static class GalaxyNuclei
             }
         }
         radiusDeg += 0.1;
+        if (reachPx > 0 && wcs.PixelToSky((width / 2.0) + 1.0, height / 2.0) is { } next)
+        {
+            radiusDeg += reachPx * CoordinateUtils.AngularSeparationDeg(centre.RA, centre.Dec, next.RA, next.Dec);
+        }
         var raRadiusHours = radiusDeg / (15.0 * Math.Max(Math.Cos(double.DegreesToRadians(centre.Dec)), 0.01));
         const double raStepH = 1.0 / 15.0;
         const double decStep = 1.0;
@@ -216,7 +240,7 @@ public static class GalaxyNuclei
                         || !GalaxyTypes.Contains(obj.ObjectType)
                         || double.IsNaN(obj.RA) || double.IsNaN(obj.Dec)
                         || wcs.SkyToPixel(obj.RA, obj.Dec) is not { } pixel
-                        || pixel.X < 0 || pixel.Y < 0 || pixel.X >= width || pixel.Y >= height)
+                        || pixel.X < -reachPx || pixel.Y < -reachPx || pixel.X >= width + reachPx || pixel.Y >= height + reachPx)
                     {
                         continue;
                     }

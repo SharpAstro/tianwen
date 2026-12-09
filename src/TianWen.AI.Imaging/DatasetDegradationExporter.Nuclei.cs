@@ -117,8 +117,9 @@ public static partial class DatasetDegradationExporter
     public sealed record NucleusRow(string SessionId, GalaxyNuclei.Nucleus Nucleus, ImmutableArray<(int X, int Y)> Cells);
 
     /// <summary>What <see cref="ListGalaxyNucleiAsync"/> read: the nuclei, the sessions it looked at and how many of them
-    /// had no plate solution (no WCS with a CD matrix in the master's header), which it cannot place a catalogue on, and every
-    /// catalogued galaxy's extent on each solved master (<see cref="GalaxyNuclei.EllipsesInFrame"/>, R14), nucleus or not.</summary>
+    /// had no plate solution (no WCS with a CD matrix in the master's header), which it cannot place a catalogue on, and the
+    /// extent of every catalogued galaxy that reaches each solved master, nucleus or not, centred on it or up to
+    /// <see cref="GalaxyNuclei.MaxSemiMajorPx"/> off it (<see cref="GalaxyNuclei.EllipsesInFrame"/>, R14).</summary>
     public sealed record NucleusListing(ImmutableArray<NucleusRow> Nuclei, int Sessions, ImmutableArray<string> Unsolved,
         ImmutableArray<(string SessionId, GalaxyNuclei.Ellipse Ellipse)> Ellipses);
 

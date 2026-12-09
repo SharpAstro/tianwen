@@ -317,6 +317,21 @@ public sealed class GalaxyNucleiTests
         (noSize.SemiMajorPx, noSize.SemiMinorPx).ShouldBe((GalaxyNuclei.UnshapedSemiAxisPx, GalaxyNuclei.UnshapedSemiAxisPx));
     }
 
+    /// <summary>
+    /// PR #2700's review: a galaxy centred off the master whose body reaches into it is listed, by its extent's box against the
+    /// frame, and one whose box stays outside is not, whichever way its major axis lies.
+    /// </summary>
+    [Fact]
+    public void AGalaxyCentredOffTheFrameIsListedWhenItsExtentReachesIn()
+    {
+        const int size = 1000;
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("in", 500, 500, 30, 20, 0, true), size, size).ShouldBeTrue();
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("left, along x", -100, 500, 300, 50, 0, true), size, size).ShouldBeTrue("300 px along x reaches 200 px in");
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("left, along y", -100, 500, 300, 50, Math.PI / 2, true), size, size).ShouldBeFalse("50 px across x stops short");
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("far left", -400, 500, 300, 50, 0, true), size, size).ShouldBeFalse();
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("below", 500, size + 150, 300, 200, Math.PI / 2, true), size, size).ShouldBeTrue("300 px along y reaches 150 px in");
+    }
+
     [Fact]
     public void AnEllipseListReadsBackWhatWasWritten()
     {
