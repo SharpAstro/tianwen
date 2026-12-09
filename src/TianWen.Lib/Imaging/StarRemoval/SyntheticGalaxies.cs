@@ -50,7 +50,7 @@ public sealed record SyntheticGalaxy(
 /// The peak is log-uniform from <see cref="MinPeakSigma"/> to <see cref="MaxPeakSigma"/> noise sigma in the channel the body
 /// stands highest in; the body in one of the master's redder stars' colours (<see cref="KeptCores.RedderColours"/>), the knots
 /// in one of its bluer stars' (<see cref="BluerColours"/>) and the arms between the two. The whole galaxy is drawn fainter as a
-/// whole where it would raise a pixel the level holds under <see cref="CeilingShare"/> of its ceiling past it, as
+/// whole where it would raise a pixel the level holds under <see cref="CeilingShare"/> of its ceiling past it (a pixel the level already holds at or over the share gets nothing), as
 /// <see cref="KeptCores"/> holds its top. Every number comes from the caller's stream, a stream of its own, so with the galaxies
 /// off every other draw of the export is the one it was.
 /// </para>
@@ -299,9 +299,13 @@ public sealed class SyntheticGalaxies
                     galaxy[c][i] = (float)add;
                     if (c < Ceilings.Length && double.IsFinite(Ceilings[c]) && add > 0)
                     {
-                        // A pixel the level already holds over the ceiling (a knot of the background) is left to the level.
+                        // A pixel the level already holds at or over the share (a knot of the background) gets nothing.
                         var room = (CeilingShare * Ceilings[c]) - planes[c][i];
-                        if (room > 0 && add > room)
+                        if (room <= 0)
+                        {
+                            galaxy[c][i] = 0f;
+                        }
+                        else if (add > room)
                         {
                             fit = Math.Min(fit, room / add);
                         }
@@ -393,7 +397,7 @@ public sealed class SyntheticGalaxies
         var ramp = SmoothStep(0.6 * galaxy.ArmStartPx, galaxy.ArmStartPx, r);
         var disc = galaxy.DiscLevel * Math.Exp(-r / galaxy.DiscScalePx);
         var armMod = ramp * ArmModulation(galaxy, r, phi, 0.0);
-        var laneMod = ramp * Math.Pow(ArmModulation(galaxy, r, phi, galaxy.LaneOffsetRad), 2);
+        var laneMod = ramp * LaneStrength(galaxy, r, phi);
         var dark = 1.0 - (galaxy.LaneDepth * laneMod);
         // An edge-on disc's mid-plane lane, along the major axis, over the bulge and the disc.
         if (galaxy.AxisRatio < 0.4)
@@ -405,6 +409,19 @@ public sealed class SyntheticGalaxies
         var bodyLight = taper * (nucleus + ((bulge + bar + disc) * dark));
         var armLight = taper * disc * galaxy.ArmContrast * armMod * dark;
         return (bodyLight, armLight, knots);
+    }
+
+    /// <summary>The dust lane's raised cosine squared at a point of the galaxy's plane: the arm's, moved onto its inner edge. The
+    /// arms wind outward against increasing phi, so the inner edge, at a fixed azimuth, is the smaller radius, the phase shifted
+    /// by minus <see cref="SyntheticGalaxy.LaneOffsetRad"/>.</summary>
+    private static double LaneStrength(SyntheticGalaxy galaxy, double r, double phi)
+        => Math.Pow(ArmModulation(galaxy, r, phi, -galaxy.LaneOffsetRad), 2);
+
+    /// <summary>A cell pixel's dust lane strength, 1 on a lane's ridge, 0 between lanes, before the fade-in.</summary>
+    internal static double LaneStrengthAt(SyntheticGalaxy galaxy, double x, double y)
+    {
+        var (r, phi) = ToPlane(galaxy, x, y);
+        return r <= 0 ? 0 : LaneStrength(galaxy, r, phi);
     }
 
     /// <summary>The arms' raised cosine at a point of the galaxy's plane, 1 on a ridge, <paramref name="offset"/> radians of the

@@ -15235,7 +15235,7 @@ Scripts in `retrain/r13/`: the chain, the run and the scoring, R12's renamed, wi
 
 #### R14: synthetic galaxies (2026-12-10)
 
-Part of R14, registration to come. The owner chose "Data + loss now, context next" after the four investigators' reports of
+Part of R14 (issue #2698, milestone `star-remover-training`). The owner chose "Data + loss now, context next" after the four investigators' reports of
 2026-12-09 (on this machine, `D:/temp/tianwen-scratch/investigate/*/REPORT.md`). Two of them found the same gap for
 NGC 1365:
 - **No cell keeps a galaxy's structure.** The teacher's targets and the store's plates take galaxy bodies, arms and knots
@@ -15258,7 +15258,7 @@ structure into that share of the synthetic cells' noise-free level, so the truth
   held-out master's pixels.
 - **Colour:** the body in one of the master's redder stars' colours (as a kept core), the knots in a bluer star's, the arms
   between the two.
-- **Brightness:** held under 0.8 of the ceiling as a whole, as a kept core's top.
+- **Brightness:** held under 0.8 of the ceiling as a whole, as a kept core's top; a pixel the level already holds at or over that share gets no galaxy light.
 
 **Composition:**
 - A cell with a kept core or a listed nucleus draws none.

@@ -115,6 +115,79 @@ public class SyntheticGalaxyTests
     }
 
     [Fact]
+    public void ADustLaneStandsOnTheInnerEdgeOfItsArm()
+    {
+        var checkedArms = 0;
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var g = Galaxies().AddTo(Zero(3), Size, [1.0, 1.0, 1.0], new Random(seed)).ShouldNotBeNull();
+            var (sin, cos) = Math.SinCos(g.AngleRad);
+            double Arm(double r) => SyntheticGalaxies.ArmStrength(g, g.X + (r * cos), g.Y + (r * sin));
+            double Lane(double r) => SyntheticGalaxies.LaneStrengthAt(g, g.X + (r * cos), g.Y + (r * sin));
+            var from = g.ArmStartPx * 1.2;
+            var to = 0.5 * SyntheticGalaxies.ReachPx(g);
+            for (var r = from; r < to; r += 0.01)
+            {
+                if (Arm(r) > 0.5 && Arm(r - 0.01) < Arm(r) && Arm(r + 0.01) <= Arm(r))
+                {
+                    var best = double.NaN;
+                    var bestDist = double.MaxValue;
+                    for (var q = r * 0.6; q < r * 1.6; q += 0.01)
+                    {
+                        if (Lane(q) > 0.5 && Lane(q - 0.01) < Lane(q) && Lane(q + 0.01) <= Lane(q) && Math.Abs(q - r) < bestDist)
+                        {
+                            best = q;
+                            bestDist = Math.Abs(q - r);
+                        }
+                    }
+                    if (!double.IsNaN(best))
+                    {
+                        best.ShouldBeLessThan(r, $"seed {seed}: the lane is inward of the arm ridge at {r:0.0}");
+                        checkedArms++;
+                    }
+                }
+            }
+        }
+        checkedArms.ShouldBeGreaterThan(10);
+    }
+
+    [Fact]
+    public void APixelTheLevelAlreadyHoldsAtTheShareGetsNoGalaxyLight()
+    {
+        double[] sigma = [1.0, 1.0, 1.0];
+        var free = Zero(3);
+        Galaxies().AddTo(free, Size, sigma, new Random(7)).ShouldNotBeNull();
+        var peak = free.Max(static p => p.Max());
+        ImmutableArray<double> ceilings = [.. Enumerable.Repeat(10.0 * peak, 3)];
+        var level = Zero(3);
+        var over = (float)(1.5 * SyntheticGalaxies.CeilingShare * 10.0 * peak);
+        var lit = 0;
+        for (var i = 0; i < Size * Size; i++)
+        {
+            if (free[0][i] > 0 && i % 7 == 0)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    level[c][i] = over;
+                }
+                lit++;
+            }
+        }
+        lit.ShouldBeGreaterThan(0);
+        Galaxies(ceilings: ceilings).AddTo(level, Size, sigma, new Random(7)).ShouldNotBeNull();
+        for (var i = 0; i < Size * Size; i++)
+        {
+            if (free[0][i] > 0 && i % 7 == 0)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    level[c][i].ShouldBe(over, "a pixel at or over the share is left to the level");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void AGalaxyNeverRaisesAPixelPastItsCeilingShareAndIsTheFreeGalaxyScaledAsAWhole()
     {
         double[] sigma = [1.0, 1.0, 1.0];
