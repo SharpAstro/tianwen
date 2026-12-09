@@ -158,7 +158,7 @@ General coding rules in full: `docs/architecture/coding-rules.md`.
 
 - `ILogger` and `ITimeProvider` come from `IServiceProvider`. A ctor with a non-generic `ILogger` silently gets `null`
   from DI: take `ILogger<TSelf>`.
-- **`ITimeProvider.SleepAsync`, never `Task.Delay`.** **A deadline is `ITimeProvider.CancelAfter(delay)`**, never
+- **`ITimeProvider.SleepAsync`, never `Task.Delay`** (`NoRawDelayInLibTests`). **A deadline is `ITimeProvider.CancelAfter(delay)`**, never
   `new CancellationTokenSource(delay)` (`NoWallClockDeadlineTests`).
 - **`TIANWEN_NOW`** (ISO-8601, ideally with an offset) anchors the whole process clock to a simulated instant that then
   runs at real rate (`StartupTimeOverride`, wired once in `AddExternal`).

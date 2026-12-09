@@ -27,7 +27,10 @@ Enforced via `src/.editorconfig` (it sits beside the solution, not at the repo r
 - `ILogger` and `ITimeProvider` resolved from `IServiceProvider` (not from `IExternal`)
 - **`ITimeProvider.SleepAsync`** must be used instead of `Task.Delay(duration, timeProvider, ct)`.
   `FakeTimeProvider`'s `SleepAsync` auto-advances fake time; `Task.Delay` with `FakeTimeProvider`
-  hangs waiting for external advancement. All code should be testable.
+  hangs waiting for external advancement. All code should be testable. On Windows a wait made any other way also ends on
+  the 15.6 ms timer tick, where `SleepAsync`'s short waits are precise (`HighResolutionWait`, #2018). `NoRawDelayInLibTests`
+  fails on a `Task.Delay(`, a `Thread.Sleep(` or a `PeriodicTimer` with a literal period under a second anywhere in
+  `TianWen.Lib`; its only exception is `HighResolutionWait.cs`, the provider's own wait.
 - **A deadline is `ITimeProvider.CancelAfter(delay)`** (also on a BCL `TimeProvider`), never `new CancellationTokenSource(delay)`
   nor `CancelAfter` on a plain source: those run on the wall clock whatever clock was injected, so a fake clock never ends
   them. `NoWallClockDeadlineTests` fails on either anywhere in `src/` outside the test projects; its only exception is the extension's own definition.
