@@ -15232,24 +15232,23 @@ The coarse figures are as read with every edge block counted (`ceil_mode`, a rev
 block grid left the right and bottom of the 224 px interior unread (at 128 px a single block, a third of it), and read the
 batch the same, the dug draw 3.7e-6 and the galaxy 1.5e-4. The weight of 3 stands; the galaxy is now 1.1 times the pixel
 term rather than 1.6; the owner's registration may lift the weight.
-The 200-step table below was measured on the first version and not re-run (its run was cut short); read it as the first
-version's.
 
 **200 CPU steps of each** (training/star-removal/r14_terms_train_probe.py): R9c s0, Adam at 5e-5, batches of 4 of its
 own cache, the same batches in both arms, half the training tiles carrying a random galaxy in input and truth. The control
 is R9c's pixel and band terms alone; the other arm adds both terms at the weights above. Read on 16 held-out draws and a
-held-out galaxy tile:
+held-out galaxy tile, with the coarse term that reads the whole interior (re-run after the review; the first version's
+arm read 0 / 0 / 2 / 4 %, 1.17e-5, 3.6e-2 and 5.0e-7):
 
 | | before | control | with the terms |
 |---|---|---|---|
-| galaxy taken at 0-6 / 6-12 / 12-25 / 25-50 px | 87 / 80 / 65 / 37 % | 6 / 9 / 17 / 10 % | 0 / 0 / 2 / 4 % |
-| held-out pixel term | 1.06e-5 | 1.24e-5 | 1.17e-5 |
-| held-out undershoot | 3.5e-2 | 7.2e-2 | 3.6e-2 |
-| held-out coarse | 2.3e-7 | 7.5e-7 | 5.0e-7 |
+| galaxy taken at 0-6 / 6-12 / 12-25 / 25-50 px | 87 / 80 / 65 / 37 % | 6 / 9 / 17 / 10 % | 0 / 0 / 3 / 6 % |
+| held-out pixel term | 1.06e-5 | 1.24e-5 | 1.15e-5 |
+| held-out undershoot | 3.5e-2 | 7.2e-2 | 3.8e-2 |
+| held-out coarse | 2.4e-7 | 8.5e-7 | 4.2e-7 |
 
 The terms train: the galaxy is kept almost whole, and the held-out draws pay less for the new data than the control's do.
-The control's undershoot doubles where the terms keep it flat. One seed and 200 steps: it shows the terms work as meant,
-not what a round will read.
+The control's undershoot doubles where the terms keep it near where it began. One seed and 200 steps: it shows the terms
+work as meant, not what a round will read. The weights stand.
 
 **The as-trained guard rows for R14's registration** (a draft for the registration, which decides the bars). Every row
 the chain hides is read as trained too, beside its chain row, from the step log's `w-<m> |` row and the fault reader:
