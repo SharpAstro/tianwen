@@ -120,7 +120,8 @@ internal static class NumpyParity
 
     /// <summary>
     /// numpy's <c>percentile(values, q)</c>, linear: the virtual index <c>(n - 1) * (q / 100)</c>, then <c>a + (b - a) g</c>
-    /// below a half and <c>b - (b - a)(1 - g)</c> from a half up. <paramref name="values"/> is sorted in place; NaN for none.
+    /// below a half and <c>b - (b - a)(1 - g)</c> from a half up. <paramref name="values"/> is sorted in place; NaN for none,
+    /// and NaN when any value is NaN (numpy's rule, as <see cref="MedianInPlace"/> follows it).
     /// </summary>
     public static double PercentileInPlace(Span<double> values, double q)
     {
@@ -128,6 +129,13 @@ internal static class NumpyParity
         if (n == 0)
         {
             return double.NaN;
+        }
+        foreach (var v in values)
+        {
+            if (double.IsNaN(v))
+            {
+                return double.NaN;
+            }
         }
         values.Sort();
         var virtualIndex = (n - 1) * (q / 100.0);

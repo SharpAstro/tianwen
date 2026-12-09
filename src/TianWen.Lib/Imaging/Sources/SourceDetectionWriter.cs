@@ -196,11 +196,6 @@ public static class SourceDetectionWriter
         return paths;
     }
 
-    /// <summary>
-    /// The segment table as CSV under <see cref="TableHeader"/>: positions are 0-based detected-centroid
-    /// pixels, the sky position is from the WCS when there is one (RA in degrees) and empty otherwise,
-    /// <c>peak_snr</c> is the peak over the noise map at the peak, and <c>compact</c> is 0 or 1.
-    /// </summary>
     /// <summary>A centroid as the table writes it (two decimals); a reader of the table reads this value.</summary>
     public static string PositionText(float position) => position.ToString("F2", CultureInfo.InvariantCulture);
 
@@ -208,6 +203,11 @@ public static class SourceDetectionWriter
     public static string PeakSnrText(Segment segment, BackgroundMap background)
         => (segment.Peak / background.RmsAt(segment.PeakX, segment.PeakY)).ToString("G5", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The segment table as CSV under <see cref="TableHeader"/>: positions are 0-based detected-centroid
+    /// pixels, the sky position is from the WCS when there is one (RA in degrees) and empty otherwise,
+    /// <c>peak_snr</c> is the peak over the noise map at the peak, and <c>compact</c> is 0 or 1.
+    /// </summary>
     public static async Task WriteTableAsync(string path, SegmentationMap segments, BackgroundMap background, WCS? wcs, CancellationToken cancellationToken = default)
     {
         var inv = CultureInfo.InvariantCulture;

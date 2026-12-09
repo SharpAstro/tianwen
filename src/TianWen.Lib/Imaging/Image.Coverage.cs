@@ -426,6 +426,23 @@ public partial class Image
     }
 
     /// <summary>
+    /// The bits of <paramref name="candidate"/> connected to the border four-way (<see cref="FloodFromBorder"/>): the
+    /// same rule as <see cref="AbsentPixels"/> for a caller that decides per plane what may be absent (the scorecard's
+    /// glow measure, #2693, judges each channel on its own).
+    /// </summary>
+    internal static BitMatrix BorderConnected(BitMatrix candidate)
+    {
+        var height = candidate.Rows;
+        var width = candidate.GetLength(1);
+        var absent = new BitMatrix(height, width);
+        if (width > 0 && height > 0)
+        {
+            FloodFromBorder(candidate, absent, width, height);
+        }
+        return absent;
+    }
+
+    /// <summary>
     /// Marks in <paramref name="absent"/> every bit of <paramref name="candidate"/> that is CONNECTED
     /// TO THE BORDER, four-way, leaving interior islands clear.
     /// </summary>
@@ -451,23 +468,6 @@ public partial class Image
     /// into six shifts per word instead of sixty-four dependent steps, with a single carry bit crossing
     /// each word boundary.</para>
     /// </remarks>
-    /// <summary>
-    /// The bits of <paramref name="candidate"/> connected to the border four-way (<see cref="FloodFromBorder"/>): the
-    /// same rule as <see cref="AbsentPixels"/> for a caller that decides per plane what may be absent (the scorecard's
-    /// glow measure, #2693, judges each channel on its own).
-    /// </summary>
-    internal static BitMatrix BorderConnected(BitMatrix candidate)
-    {
-        var height = candidate.Rows;
-        var width = candidate.GetLength(1);
-        var absent = new BitMatrix(height, width);
-        if (width > 0 && height > 0)
-        {
-            FloodFromBorder(candidate, absent, width, height);
-        }
-        return absent;
-    }
-
     private static void FloodFromBorder(BitMatrix candidate, BitMatrix absent, int width, int height)
     {
         var wordsPerRow = candidate.WordsPerRow;

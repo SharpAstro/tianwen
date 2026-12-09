@@ -56,6 +56,13 @@ public class StarlessCheckTests
         BitConverter.DoubleToInt64Bits(NumpyParity.Percentile(Values(n), q)).ShouldBe(numpyBits);
     }
 
+    [Fact]
+    public void APercentileWithANaNIsNaN()
+    {
+        double[] values = [3.0, double.NaN, 1.0, 2.0];
+        double.IsNaN(NumpyParity.Percentile(values, 50)).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(4, 4623639908844568576L)]
     [InlineData(113, 4605587393931990357L)]

@@ -25,6 +25,8 @@ ap.add_argument('--scored', nargs='+', required=True, help='scored folders (<out
 ap.add_argument('--config', required=True, help="the scorecard config the folders were scored with (masters, glow_threshold)")
 ap.add_argument('--work', required=True, help='scratch folder for the stars check\'s maps; emptied per master')
 ap.add_argument('--workers', default='8')
+ap.add_argument('--stars-min-lines', type=int, default=13,
+                help='the stars check prints this many stdout lines (its block in score.log goes on with stderr); fewer is a failure')
 ap.add_argument('--report')
 a = ap.parse_args()
 cfg = json.loads(Path(a.config).read_text(encoding='utf-8'))
@@ -68,17 +70,21 @@ def run(args):
 BANNER = re.compile(r'^tianwen \d+\.\d+\.\d+\+\S+ built ')
 
 
-def compare(expected, got):
-    """(same, detail): every line of ours in order inside the Python block (which also holds its stderr after stdout). The
-    CLI's own banner (`tianwen <version> built <time>`, first on every command) is no line of the check's."""
+def compare(expected, got, exact, min_lines=1):
+    """(same, detail). exact (the glow check, whose Python block has no stderr): ours equals the block, line for line and
+    in count. Otherwise (the stars check, whose block goes on with stderr after stdout): ours is a prefix of the block and
+    has at least min_lines lines, so a verb that stopped printing early, or dropped a line, is no longer reported as the
+    same. The CLI's own banner (`tianwen <version> built <time>`, first on every command) is no line of the check's."""
     want = [l for l in expected if l.strip() != '']
     have = [l for l in got if l.strip() != '' and not BANNER.match(l)]
-    if want[:len(have)] == have and len(have) > 0:
-        return True, f'{len(have)} lines the same'
     for i, (w, h) in enumerate(zip(want, have)):
         if w != h:
             return False, f'line {i + 1}: python `{w}` / ours `{h}`'
-    return False, f'python {len(want)} lines, ours {len(have)}'
+    if exact and len(want) != len(have):
+        return False, f'python {len(want)} lines, ours {len(have)}'
+    if len(have) < max(1, min_lines) or len(have) > len(want):
+        return False, f'python {len(want)} lines, ours {len(have)} (at least {max(1, min_lines)} expected)'
+    return True, f'{len(have)} lines the same'
 
 
 rows, times = [], []
@@ -96,14 +102,14 @@ for folder in map(Path, a.scored):
             shutil.rmtree(work)
         expected = python_lines(log, 'remover_check2.py', master.name)
         got, secs = run([a.cli, 'dataset', 'starless-check', 'stars', master, work, f'm={plate}', '--workers', a.workers])
-        same, detail = compare(expected or [], got)
+        same, detail = compare(expected or [], got, False, a.stars_min_lines)
         rows.append((model, f'stars {name}', same, detail))
         times.append((model, f'stars {name}', secs))
         glow_plate = plate
         thr = ','.join(str(float(v)) for v in cfg['glow_threshold'][name])
         expected = python_lines(log, 'glow_ring.py', master.name)
         got, secs = run([a.cli, 'dataset', 'starless-check', 'glow', master, glow_plate, '--threshold', thr])
-        same, detail = compare(expected or [], got)
+        same, detail = compare(expected or [], got, True)
         rows.append((model, f'glow {name}', same, detail))
         times.append((model, f'glow {name}', secs))
         print(f'{model} {name}: stars {rows[-2][2]} ({rows[-2][3]}), glow {rows[-1][2]} ({rows[-1][3]})', flush=True)
