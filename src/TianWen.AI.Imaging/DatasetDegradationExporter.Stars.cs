@@ -1449,7 +1449,10 @@ public static partial class DatasetDegradationExporter
         var core = keptCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x7f4a7c15));
         // #2642 before #1658: a burnt core raises the cell's brightest NEBULA, so it is placed before a nucleus is put in the
         // level, where it could otherwise pick the nucleus and clip it; a cell without a listed nucleus is the same either way.
-        var burnt = burntCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x2c1b3c6d));
+        // A cell that holds a kept core draws no burnt core (R13, #2695): the core is the cell's brightest light, so a burnt core
+        // would centre on it and clip a galaxy core the truth keeps, a bright clipped core kept, the lesson R11's arm b is read
+        // as having learned (#2684). The burnt core's stream is its own, so every cell without a kept core is as before.
+        var burnt = core is null ? burntCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x2c1b3c6d)) : null;
         // #1658: a listed nucleus is in the level, so the noise below is drawn at its light and the stars land on it.
         nuclei?.Invoke(level, size, cell.X, cell.Y);
         // M45: a nebula lit by a star, kept off the burnt core, the kept core and a listed nucleus, and off the canvas ring.
