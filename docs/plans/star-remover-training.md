@@ -344,6 +344,25 @@ populations are train-specific (96 of the 172 flat-fielded masters are the ASI53
 Samyang 135), users bring optics the archive never saw, and only a held-out train says whether the remover
 learned stars or this archive's stars.
 
+### The export's and the scoring's time (2026-12-09)
+
+Measured in #2688. R12's export of the 138 training sessions took 3 h 22 min, and 84 % of it was the cell loop at 371 ms
+a tile on ONE core: the exporter made one cell after another. Within a cell the star render was half the time, most of it
+`Math.Pow` and `SinCos` worked out again at each of a pixel's nine quadrature points for constants of the star, and the
+population's `ElongationAt` sorted every moment star of the master for each injected star. What changed, every output
+file the same byte for byte (tiles, sigma tiles, the three manifests; checked on a dense OSC session, M83 with its listed
+nucleus, and a mono session):
+
+- `StarProfile.Prepared` works a star's constants out once, the same operations in the same order;
+- `ElongationAt` reads the moment stars through a grid, in the order the stable sort gave;
+- a session's cells are made at once (`dataset degrade --cells-at-once`, default half the cores; rows gathered in the
+  cells' order), one at a time only where the injection measures are kept.
+
+The dense eta Carinae session went from 161 s to 48 s at four cells at once (121 s at one). The registered scoring's
+time and what is proposed for it (the scorecard's 25 px median filter is half of each `remover_check2.py` run, and the
+input's source maps are found again for every plate set) are in #2688; the scorer is a frozen copy, so a faster one is
+the owner's call.
+
 ## 4. Model and recipe
 
 The same 0.81 M residual U-Net first, predicting the STARLESS plate (the residual formulation makes
@@ -7264,7 +7283,8 @@ the first angle is a step after the model and not another arm:
     on noise alone, and the masks are not the cause (the inpainted pixels are 3 to 7 % of a dense cell). A finder for
     the truth plates of crowded fields, separate from `Image.FindStarsAsync` (the owner, 2026-11-18), is #2203.
   - **#2203 step 1, 2026-11-18: a lower threshold alone is not the answer.** `dataset starless-plates
-    --detection-sigma` (branch `feat/crowded-plate-finder`) built the SMC, M42 and held-out Tarantula plates at 5, 4
+    --detection-sigma` (on the branch `feat/crowded-plate-finder` then, on main since the PR "dataset starless-plates
+    --detection-sigma") built the SMC, M42 and held-out Tarantula plates at 5, 4
     and 3.5 sigma (`threshold_cmp.py`; the Tarantula's plate is a diagnosis, never a training plate); the 5 sigma build
     reproduces the stored SMC plate to the star. **SMC, the five densest cells:** stars subtracted 2,920 / 3,993 /
     4,890, maxima left at 5 sigma 564 / 166 / 116 and at 4 sigma 1,269 / 612 / 270, but the structure only 3.21 / 3.01

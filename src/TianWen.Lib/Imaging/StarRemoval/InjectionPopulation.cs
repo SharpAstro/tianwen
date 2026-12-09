@@ -98,6 +98,8 @@ public sealed class InjectionPopulation
     private readonly PoolStar[] _saturated;
     private readonly ImmutableArray<double> _fallbackClips;
     private readonly (double X, double Y, double E, double Theta)[] _moments;
+    // The moment stars by place, so ElongationAt reads the few within its reach and not every one per injected star.
+    private readonly SiteGrid _momentGrid;
     private readonly StarlessFieldProfile? _field;
     private StarShapeRow? _shape;
     private WingRelationClamp? _wingClamp;
@@ -126,7 +128,12 @@ public sealed class InjectionPopulation
         _saturated = saturated;
         _fallbackClips = fallbackClips;
         _moments = moments;
+        _momentGrid = new SiteGrid([.. moments.Select(static m => (m.X, m.Y))], MomentGridPx);
     }
+
+    /// <summary>The cell of <see cref="_momentGrid"/>, pixels: a third of <see cref="MomentReachPx"/>, so a reach covers seven
+    /// cells an axis rather than three of the whole reach.</summary>
+    private const double MomentGridPx = MomentReachPx / 3.0;
 
     /// <summary>A star the pool draws: its amplitudes, its clip levels (empty unless saturated) and the lobes that travel with
     /// it (empty unless lobes are carried). A measured saturated star (<see cref="MeasureSaturated"/>) also carries
@@ -213,6 +220,9 @@ public sealed class InjectionPopulation
 
     /// <summary>Stars the elongation is measured on.</summary>
     public int MomentPool => _moments.Length;
+
+    /// <summary>The moment stars in pool order, for a test that scans them all.</summary>
+    internal IReadOnlyList<(double X, double Y, double E, double Theta)> MomentList => _moments;
 
     /// <summary>Whether every drawn star's channel wing relation is held to the real masters' envelope
     /// (<see cref="WingRelationClamp"/>).</summary>
@@ -1341,24 +1351,34 @@ public sealed class InjectionPopulation
         {
             return (1.0, 0.0);
         }
-        var nearest = _moments
-            .Select(m => (m, D2: (m.X - x) * (m.X - x) + (m.Y - y) * (m.Y - y)))
-            .Where(static t => t.D2 <= MomentReachPx * MomentReachPx)
-            .OrderBy(static t => t.D2)
-            .Take(MomentStars)
-            .ToArray();
-        if (nearest.Length == 0)
+        // The stars within reach, nearest first and, at one distance, in the pool's order (what a stable sort of the whole pool by
+        // distance gives): only the grid cells the reach touches are read, the same stars come back in the same order, and the
+        // sums below take them in it, so the elongation is the one a scan of every moment star gives, to the bit.
+        var nearest = new List<(int Index, double D2)>();
+        foreach (var i in _momentGrid.Near(x, y, MomentReachPx))
+        {
+            var m = _moments[i];
+            var d2 = (m.X - x) * (m.X - x) + (m.Y - y) * (m.Y - y);
+            if (d2 <= MomentReachPx * MomentReachPx)
+            {
+                nearest.Add((i, d2));
+            }
+        }
+        if (nearest.Count == 0)
         {
             return (1.0, 0.0);
         }
+        nearest.Sort(static (a, b) => a.D2 != b.D2 ? a.D2.CompareTo(b.D2) : a.Index.CompareTo(b.Index));
+        var count = Math.Min(MomentStars, nearest.Count);
         double re = 0, im = 0;
-        foreach (var (m, _) in nearest)
+        for (var k = 0; k < count; k++)
         {
+            var m = _moments[nearest[k].Index];
             re += m.E * Math.Cos(2.0 * m.Theta);
             im += m.E * Math.Sin(2.0 * m.Theta);
         }
-        re /= nearest.Length;
-        im /= nearest.Length;
+        re /= count;
+        im /= count;
         var e = Math.Min(0.95, Math.Sqrt(re * re + im * im));
         return (Math.Sqrt(1.0 - e * e), 0.5 * Math.Atan2(im, re));
     }
@@ -1562,6 +1582,28 @@ public sealed class InjectionPopulation
                 }
             }
             return false;
+        }
+
+        /// <summary>Every point in the grid cells <paramref name="radius"/> reaches from (<paramref name="x"/>,
+        /// <paramref name="y"/>), in no particular order: a superset of the points within it, which the caller measures.</summary>
+        public IEnumerable<int> Near(double x, double y, double radius)
+        {
+            var reach = (int)Math.Ceiling(radius / _cell);
+            var cx = (int)Math.Floor(x / _cell);
+            var cy = (int)Math.Floor(y / _cell);
+            for (var gy = cy - reach; gy <= cy + reach; gy++)
+            {
+                for (var gx = cx - reach; gx <= cx + reach; gx++)
+                {
+                    if (_cells.TryGetValue(Key(gx, gy), out var list))
+                    {
+                        foreach (var i in list)
+                        {
+                            yield return i;
+                        }
+                    }
+                }
+            }
         }
 
         /// <summary>The nearest point within <paramref name="radius"/> that <paramref name="accept"/> takes, or -1.</summary>

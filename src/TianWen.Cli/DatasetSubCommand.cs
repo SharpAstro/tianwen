@@ -943,14 +943,47 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "(<stem>_plate.profile.json), where it has none (every one with --force), checked against the store's record.",
         };
 
+        // The conversion and the range check are one custom parser: reading a converted value in a validator throws
+        // InvalidOperationException out of Parse when the token is not a number.
+        var detectionSigmaOpt = new Option<float?>("--detection-sigma")
+        {
+            CustomParser = result =>
+            {
+                if (result.Tokens.Count == 0)
+                {
+                    return null;
+                }
+                if (!float.TryParse(result.Tokens[0].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sigma)
+                    || !float.IsFinite(sigma) || sigma <= 0f)
+                {
+                    result.AddError("--detection-sigma must be a finite number above 0.");
+                    return null;
+                }
+                return sigma;
+            },
+            Description = "The finder's threshold for a point source, in the filtered plane's noise (the design's 5). For measuring what " +
+                          "another threshold finds and costs (#2203). Use a fresh --out (or --force): masters already in the store are skipped, " +
+                          "so a store that holds some is a mixture of thresholds, told apart only by each run's line in the provenance file. " +
+                          "Not with --profiles-only, which builds no plate.",
+        };
+
         var command = new Command("starless-plates",
             "Build the classical starless plate of each master (PSF subtraction plus inpainting) and report what it left: " +
             "the residual at subtracted stars, the point sources still on the plate, and the fill measured on known pixels. " +
             "Resumes: a master already in the store is skipped. Create <out>/" + DatasetStarlessReport.StopFileName +
             " to stop before the next master.")
         {
-            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt },
+            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, detectionSigmaOpt },
         };
+        // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
+        command.Validators.Add(result =>
+        {
+            // Presence, not the converted value: reading it throws when the token was not a number (the option's parser has said so).
+            if (result.GetResult(detectionSigmaOpt) is not null && result.GetValue(profilesOnlyOpt))
+            {
+                result.AddError("--detection-sigma cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
+            }
+        });
 
         command.SetAction(async (parseResult, ct) =>
         {
@@ -981,7 +1014,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var result = await DatasetStarlessReport.RunAsync(
                 new DatasetStarlessReport.RunOptions(files.ToImmutable(), parseResult.Required(outOpt),
                     WritePlates: !parseResult.GetValue(noPlatesOpt), ProbeHoles: parseResult.GetValue(probeOpt), Force: parseResult.GetValue(forceOpt),
-                    ProfilesOnly: parseResult.GetValue(profilesOnlyOpt)),
+                    ProfilesOnly: parseResult.GetValue(profilesOnlyOpt),
+                    Plate: parseResult.GetValue(detectionSigmaOpt) is { } detectionSigma
+                        ? StarlessPlateOptions.Default with { DetectionSigma = detectionSigma }
+                        : null),
                 logger,
                 progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);
@@ -2162,11 +2198,20 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "the sky's sigma (0.1 by default, the owner's, 2026-10-23).",
         };
 
+        var cellsAtOnceOpt = new Option<int>("--cells-at-once")
+        {
+            Description = "--mode stars: how many of a session's cells are made at once (default: half the cores). Each cell " +
+                          "draws from seeds of its own and the rows are gathered in the cells' order, so the export is the same, " +
+                          "byte for byte, at any value; only the time changes. 1 makes them one at a time. With " +
+                          "--measure-injection always one at a time.",
+            DefaultValueFactory = _ => Math.Max(1, Environment.ProcessorCount / 2),
+        };
+
         var command = new Command("degrade",
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, reflectionNebulaeOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, reflectionNebulaeOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2486,6 +2531,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     return 1;
                 }
             }
+            var cellsAtOnce = parseResult.GetValue(cellsAtOnceOpt);
+            if (cellsAtOnce < 1)
+            {
+                consoleHost.WriteError($"--cells-at-once {cellsAtOnce}: at least 1");
+                return 1;
+            }
             var starBeta = parseResult.GetValue(starBetaOpt);
             if (starBeta is { } heldBeta)
             {
@@ -2677,7 +2728,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BurntCores: burntCores,
                 StretchWellCovered: stretchWellCovered,
                 BlackPointQuantile: blackPointQuantile,
-                ReflectionNebulae: reflectionNebulae);
+                ReflectionNebulae: reflectionNebulae,
+                CellsAtOnce: cellsAtOnce);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

@@ -20,6 +20,69 @@ namespace TianWen.Lib.Tests;
 // among its longest and shares no state with the rest, so it runs beside them (#2054).
 public class StarInjectionTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void APreparedProfileDrawsEveryPixelAsTheProfileDidToTheBit()
+    {
+        // The pixel mean as StarProfile computed it before its constants were worked out once (#2688), written out here from
+        // its public pieces: the export's tiles are the same only if every pixel is.
+        static double Reference(StarProfile p, int px, int py, double cx, double cy)
+        {
+            var dx = px - cx;
+            var dy = py - cy;
+            var d2 = dx * dx + dy * dy;
+            var near = Math.Max(4.0, 2.0 * p.FwhmPx);
+            var far = Math.Max(8.0, 4.0 * p.FwhmPx);
+            var sum = d2 >= far * far ? p.At(dx, dy) : PixelQuadrature.Mean(p, dx, dy, threePoints: d2 < near * near);
+            if (!p.Halo.IsDefaultOrEmpty && p.HaloAlpha > 0)
+            {
+                var q = Math.Clamp(p.AxisRatio, 1e-3, 1.0);
+                double r2;
+                if (q >= 1.0)
+                {
+                    r2 = dx * dx + dy * dy;
+                }
+                else
+                {
+                    var (sin, cos) = Math.SinCos(p.PositionAngleRad);
+                    var u = dx * cos + dy * sin;
+                    var v = -dx * sin + dy * cos;
+                    r2 = q * u * u + v * v / q;
+                }
+                var r = Math.Sqrt(r2);
+                var alpha = p.FwhmPx / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / p.Beta) - 1.0));
+                sum = Math.Max(0.0, sum + p.WingFactor(r) * RadialCorrection.Interpolate(p.Halo.AsSpan(), r * p.HaloAlpha / alpha));
+            }
+            return p.Outer.IsNone ? sum : Math.Max(0.0, sum + p.Outer.PixelMean(dx, dy));
+        }
+
+        var rng = new Random(17);
+        var compared = 0;
+        for (var k = 0; k < 200; k++)
+        {
+            var family = rng.Next(3) == 0 ? StarProfileFamily.Gaussian : StarProfileFamily.Moffat;
+            var halo = rng.Next(2) == 0 ? default : ImmutableArray.CreateRange(Enumerable.Range(0, 40).Select(i => (float)(0.02 * Math.Exp(-i / 9.0) - 0.002)));
+            var outer = rng.Next(2) == 0 ? default : new OuterHalo(0.01 + 0.02 * rng.NextDouble(), 10 + 30 * rng.NextDouble(), 1.0 + rng.NextDouble(),
+                rng.Next(2) == 0 ? default : ImmutableArray.CreateRange(Enumerable.Range(0, 30).Select(i => (float)(0.001 * (30 - i)))));
+            var profile = new StarProfile(family, 1.2 + 5.0 * rng.NextDouble(), 1.3 + 5.0 * rng.NextDouble(),
+                rng.Next(3) == 0 ? 1.0 : 0.5 + 0.5 * rng.NextDouble(), Math.PI * (rng.NextDouble() - 0.5),
+                halo, halo.IsDefault ? 0.0 : 1.0 + 2.0 * rng.NextDouble(), rng.Next(2) == 0 ? 0.0 : rng.NextDouble() - 0.5, outer);
+            var prepared = profile.Prepare();
+            var (cx, cy) = (32.0 + rng.NextDouble(), 32.0 + rng.NextDouble());
+            for (var py = 32 - 20; py <= 32 + 20; py += 3)
+            {
+                for (var px = 32 - 20; px <= 32 + 20; px += 3)
+                {
+                    var (dx, dy) = (px - cx + 0.1, py - cy - 0.2);
+                    BitConverter.DoubleToInt64Bits(prepared.At(dx, dy)).ShouldBe(BitConverter.DoubleToInt64Bits(profile.At(dx, dy)), $"{profile} at {dx}, {dy}");
+                    BitConverter.DoubleToInt64Bits(prepared.PixelMean(px, py, cx, cy))
+                        .ShouldBe(BitConverter.DoubleToInt64Bits(Reference(profile, px, py, cx, cy)), $"{profile} at pixel {px}, {py}");
+                    compared++;
+                }
+            }
+        }
+        compared.ShouldBe(200 * 14 * 14);
+    }
+
     [Theory]
     [InlineData(StarProfileFamily.Moffat, 2.5, 3.0)]
     [InlineData(StarProfileFamily.Gaussian, 2.5, 3.0)]
@@ -406,6 +469,80 @@ public class StarInjectionTests(ITestOutputHelper output)
         axisRatio.ShouldBe(q, 0.02);
         (angleRad * 180 / Math.PI).ShouldBe(-20.0, 3.0);
         population.ProfilesAt(128, 128, StarProfileFamily.Moffat)[0].AxisRatio.ShouldBe(axisRatio);
+    }
+
+    [Fact]
+    public void ElongationAtIsTheScanOfEveryMomentStarToTheBit()
+    {
+        const int size = 256;
+        var masterPlane = new float[size, size];
+        var platePlane = new float[size, size];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                masterPlane[y, x] = 0.1f;
+                platePlane[y, x] = 0.1f;
+            }
+        }
+        var catalogue = ImmutableArray.CreateBuilder<FittedStar>();
+        var n = 0;
+        for (var gy = 24; gy < size - 16; gy += 40)
+        {
+            for (var gx = 24; gx < size - 16; gx += 40)
+            {
+                // Each star its own elongation and angle; on whole pixels, so stars about the grid's middle tie in distance.
+                var shape = new StarProfile(StarProfileFamily.Moffat, 2.5, 3.0, 0.45 + (0.05 * (n % 10)), (n * 37 % 180 - 90) * Math.PI / 180.0);
+                n++;
+                for (var y = gy - 14; y <= gy + 14; y++)
+                {
+                    for (var x = gx - 14; x <= gx + 14; x++)
+                    {
+                        masterPlane[y, x] += (float)(0.5 * shape.PixelMean(x, y, gx, gy));
+                    }
+                }
+                catalogue.Add(new FittedStar(gx, gy, 100, 0.5f, 1f, 0.1f, 0.01f, StarFitOutcome.Subtracted, false, false,
+                    float.NaN, float.NaN, false, float.NaN, StarFitModel.Moffat, [0.5f]));
+            }
+        }
+        var population = InjectionPopulation.Build(catalogue.ToImmutable(),
+            new Image([masterPlane], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()),
+            new Image([platePlane], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()), 1.0, [(2.5, 3.0)], null);
+
+        var moments = population.MomentList;
+        moments.Count.ShouldBeGreaterThan(InjectionPopulation.MomentStars);
+        // Queries on a star, between stars, at the grid's middle (many stars at one distance) and off the frame.
+        (double X, double Y)[] queries = [(24, 24), (44, 64), (124, 124), (124.5, 100), (0, 0), (255, 255), (-100, 300)];
+        foreach (var (x, y) in queries)
+        {
+            var picked = moments
+                .Select((m, i) => (m, i, d2: ((m.X - x) * (m.X - x)) + ((m.Y - y) * (m.Y - y))))
+                .Where(t => t.d2 <= InjectionPopulation.MomentReachPx * InjectionPopulation.MomentReachPx)
+                .OrderBy(t => t.d2)
+                .Take(InjectionPopulation.MomentStars)
+                .ToArray();
+            (double, double) expected;
+            if (picked.Length == 0)
+            {
+                expected = (1.0, 0.0);
+            }
+            else
+            {
+                double re = 0, im = 0;
+                foreach (var t in picked)
+                {
+                    re += t.m.E * Math.Cos(2.0 * t.m.Theta);
+                    im += t.m.E * Math.Sin(2.0 * t.m.Theta);
+                }
+                re /= picked.Length;
+                im /= picked.Length;
+                var e = Math.Min(0.95, Math.Sqrt((re * re) + (im * im)));
+                expected = (Math.Sqrt(1.0 - (e * e)), 0.5 * Math.Atan2(im, re));
+            }
+            var (axisRatio, angleRad) = population.ElongationAt(x, y);
+            BitConverter.DoubleToInt64Bits(axisRatio).ShouldBe(BitConverter.DoubleToInt64Bits(expected.Item1), $"axis ratio at ({x}, {y})");
+            BitConverter.DoubleToInt64Bits(angleRad).ShouldBe(BitConverter.DoubleToInt64Bits(expected.Item2), $"angle at ({x}, {y})");
+        }
     }
 
     [Fact]

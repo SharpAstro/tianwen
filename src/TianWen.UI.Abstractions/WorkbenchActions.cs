@@ -552,7 +552,7 @@ public sealed partial class WorkbenchActions(
         {
             return new WorkbenchRunOffer(step.State is StepState.Derived
                 ? "Nothing to run: a derived step is computed from its input when the step after it asks"
-                : "Nothing to run: this step is kept", false, selected);
+                : NothingToRunWords, false, selected);
         }
 
         var label = first.Length == 0 ? "Run to here" : $"Run to here (runs {Ranges(first)} first)";
