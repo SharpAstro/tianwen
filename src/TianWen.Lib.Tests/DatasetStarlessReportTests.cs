@@ -142,16 +142,26 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         var master = SyntheticMaster(seed: 1);
         master.WriteToFitsFile(masterPath);
         master.Release();
-        var outRoot = Path.Combine(_root, "out");
-        var plate = StarlessPlateOptions.Default with { DetectionSigma = 8f };
+        // The synthetic stars stand 20 to 320 sigma over the noise: all are found at the default 5, none at 1000.
+        var defaultRoot = Path.Combine(_root, "out-default");
+        var highRoot = Path.Combine(_root, "out-high");
+        var plate = StarlessPlateOptions.Default with { DetectionSigma = 1000f };
 
-        (await DatasetStarlessReport.RunAsync(new DatasetStarlessReport.RunOptions([masterPath], outRoot, ProbeHoles: 0, Plate: plate), cancellationToken: ct))
+        (await DatasetStarlessReport.RunAsync(new DatasetStarlessReport.RunOptions([masterPath], defaultRoot, ProbeHoles: 0), cancellationToken: ct))
+            .Measured.ShouldBe(1);
+        (await DatasetStarlessReport.RunAsync(new DatasetStarlessReport.RunOptions([masterPath], highRoot, ProbeHoles: 0, Plate: plate), cancellationToken: ct))
             .Measured.ShouldBe(1);
 
-        var line = (await File.ReadAllLinesAsync(Path.Combine(outRoot, "stats", DatasetStarlessReport.ProvenanceFileName), ct)).ShouldHaveSingleItem();
+        var name = Path.GetFileName(masterPath);
+        var defaultStore = await DatasetStarlessReport.ReadAsync(Path.Combine(defaultRoot, "stats", DatasetStarlessReport.StoreFileName), cancellationToken: ct);
+        var highStore = await DatasetStarlessReport.ReadAsync(Path.Combine(highRoot, "stats", DatasetStarlessReport.StoreFileName), cancellationToken: ct);
+        defaultStore[name].Found.ShouldBeGreaterThan(0, "the default threshold finds the stars");
+        highStore[name].Found.ShouldBe(0, "no star reaches 1000 sigma, so the plate was built with the threshold given");
+
+        var line = (await File.ReadAllLinesAsync(Path.Combine(highRoot, "stats", DatasetStarlessReport.ProvenanceFileName), ct)).ShouldHaveSingleItem();
         var record = JsonSerializer.Deserialize(line, DatasetStarlessJsonContext.Default.StarlessRunProvenance).ShouldNotBeNull();
         record.Builder.ShouldBe(plate);
-        record.Builder.DetectionSigma.ShouldBe(8f);
+        record.Builder.DetectionSigma.ShouldBe(1000f);
     }
 
     /// <summary>A small mono master: a flat sky, white noise and a scatter of round Moffat stars.</summary>
