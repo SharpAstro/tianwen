@@ -140,8 +140,9 @@ public static class GalaxyNuclei
         }
     }
 
-    /// <summary>The largest semi-major axis an ellipse is listed with, in pixels: a galaxy centred this far off the frame is
-    /// still looked for, and teacher_masks.py's <c>--max-semi-px</c> default is the same figure.</summary>
+    /// <summary>How far off the frame, in pixels, a galaxy's centre may be and still be looked for by <see cref="EllipsesInFrame"/>
+    /// (the walk's reach). It caps nothing about the listed ellipse; the cut on size is teacher_masks.py's <c>--max-semi-px</c>,
+    /// whose default is the same figure.</summary>
     public const double MaxSemiMajorPx = 1000.0;
 
     /// <summary>Whether <paramref name="ellipse"/>'s bounding box meets the frame (a box of its axis-aligned extent, so a corner

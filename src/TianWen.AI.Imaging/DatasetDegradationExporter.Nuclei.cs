@@ -175,14 +175,15 @@ public static partial class DatasetDegradationExporter
                     unsolved.Add(sessionId);
                     continue;
                 }
+                // The extents come first: a large galaxy centred off the frame covers part of it though no galaxy is centred on it.
+                foreach (var ellipse in GalaxyNuclei.EllipsesInFrame(db, solution, master.Width, master.Height))
+                {
+                    ellipses.Add((sessionId, ellipse));
+                }
                 var candidates = GalaxyNuclei.InFrame(db, solution, master.Width, master.Height).ToList();
                 if (candidates.Count == 0)
                 {
                     continue;
-                }
-                foreach (var ellipse in GalaxyNuclei.EllipsesInFrame(db, solution, master.Width, master.Height))
-                {
-                    ellipses.Add((sessionId, ellipse));
                 }
                 var lum = GalaxyNuclei.Luminance(master);
                 var sigma = GalaxyNuclei.PixelSigma(lum, master.Width, master.Height);

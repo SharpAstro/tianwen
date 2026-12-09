@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.AI.Imaging;
 using TianWen.Lib.Astrometry;
@@ -322,7 +323,7 @@ public sealed class GalaxyNucleiTests
     /// frame, and one whose box stays outside is not, whichever way its major axis lies.
     /// </summary>
     [Fact]
-    public void AGalaxyCentredOffTheFrameIsListedWhenItsExtentReachesIn()
+    public void AnEllipseReachesTheFrameByItsAxisAlignedExtent()
     {
         const int size = 1000;
         GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("in", 500, 500, 30, 20, 0, true), size, size).ShouldBeTrue();
@@ -330,6 +331,35 @@ public sealed class GalaxyNucleiTests
         GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("left, along y", -100, 500, 300, 50, Math.PI / 2, true), size, size).ShouldBeFalse("50 px across x stops short");
         GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("far left", -400, 500, 300, 50, 0, true), size, size).ShouldBeFalse();
         GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("below", 500, size + 150, 300, 200, Math.PI / 2, true), size, size).ShouldBeTrue("300 px along y reaches 150 px in");
+    }
+
+    /// <summary>
+    /// PR #2700's review, through the real catalogue: a frame beside M83 (NGC 5236) whose edge is short of the galaxy's centre
+    /// lists the galaxy's extent (the walk's radius and pixel filter are widened by the reach) though
+    /// <see cref="GalaxyNuclei.InFrame"/> does not, and a frame far from it lists nothing.
+    /// </summary>
+    [Fact]
+    public async Task AGalaxyCentredOffTheFrameIsListedByItsExtentAndNotAsAnInFrameCandidate()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        const int size = 1000;
+        const double scale = 1.5 / 3600.0;
+        // M83 at 13h37m00.9s -29d51'57": the frame's centre is 15' north of it, so the frame's south edge is 2.5' north of M83.
+        static WCS Wcs(double ra, double dec) => new WCS(ra, dec)
+        {
+            CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale
+        };
+        var beside = Wcs(13.6169, -29.8658 + 0.25);
+
+        GalaxyNuclei.InFrame(db, beside, size, size).Select(static c => c.Name).ShouldNotContain(n => n.Contains("5236"));
+        var listed = GalaxyNuclei.EllipsesInFrame(db, beside, size, size).ToList();
+        var m83 = listed.FirstOrDefault(static e => e.Name.Contains("5236"));
+        m83.ShouldNotBeNull();
+        m83.Y.ShouldBeLessThan(0.0, "its centre is off the frame");
+        GalaxyNuclei.Reaches(m83, size, size).ShouldBeTrue();
+
+        GalaxyNuclei.EllipsesInFrame(db, Wcs(13.6169 + 5.0, -29.8658), size, size).Select(static e => e.Name)
+            .ShouldNotContain(n => n.Contains("5236"), "a frame 75 degrees away");
     }
 
     [Fact]

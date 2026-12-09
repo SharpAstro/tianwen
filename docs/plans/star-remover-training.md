@@ -15222,7 +15222,8 @@ input and truth alike):
 | the galaxy tile (R9c takes 89 / 82 / 69 / 39 % of it at 0-6 / 6-12 / 12-25 / 25-50 px) | 2.9e-4 | 25.9 | 1.1e-4 |
 
 **The weights:** `--undershoot-weight 3e-5 --coarse-loss 3`, set so that on an average batch each term adds about a tenth
-to a quarter of the pixel term, and on the failures each is one and a half to three times it:
+to a quarter of the pixel term, and on the failures the undershoot term is 2.7 to 2.9 times it, and the coarse term is 1.1 times it on the galaxy and
+only 0.65 times it on the dug draw (3 x 2.4e-6 = 7.2e-6 against a pixel term of 1.1e-5):
 - undershoot: 1.6e-6 on the batch (26 % of the pixel term), 3.2e-5 on the dug draw (2.9 times), 7.8e-4 on the galaxy
   (2.7 times);
 - coarse: 6.8e-7 on the batch (11 %), 3.3e-4 on the galaxy (1.1 times).
