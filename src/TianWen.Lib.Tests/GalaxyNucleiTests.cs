@@ -362,6 +362,64 @@ public sealed class GalaxyNucleiTests
             .ShouldNotContain(n => n.Contains("5236"), "a frame 75 degrees away");
     }
 
+    /// <summary>
+    /// PR #2700's review (R2.2, R2.3): the exporter's listing path. A session whose solved master has M83 beside it, centred
+    /// off the frame, lists the galaxy's extent in <c>Ellipses</c> though <c>Nuclei</c> is empty (no candidate is centred on
+    /// the frame); the extents loop sitting under the no-candidates check would fail this. The frame is small (200 px of
+    /// 1.5 arcsec) and its centre 0.12 degrees from M83, past the circumscribed circle plus 0.1 degree, so the walk's
+    /// radius widening by the galaxy's reach is pinned too.
+    /// </summary>
+    [Fact]
+    public async Task TheListingHoldsAnExtentForAGalaxyBesideTheFrameWithNoNucleusOnIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var db = await SharedCatalogDB.InitAsync(ct);
+        using var folders = new TempFolders();
+        var root = folders.Create("nuclei-listing-").FullName;
+        const string session = "TestCam/None/M83/2026-01-05|TestCam|M83|None";
+        const int size = 200;
+        const double scale = 1.5 / 3600.0;
+        var wcs = new WCS(13.6169, -29.8658 + 0.12)
+        {
+            CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale
+        };
+        GalaxyNuclei.InFrame(db, wcs, size, size).ShouldBeEmpty("no galaxy is centred on this frame");
+
+        var planes = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            planes[c] = new float[size, size];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    planes[c][y, x] = 100f;
+                }
+            }
+        }
+        var master = new Image(planes, BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f,
+            new ImageMeta { SensorType = SensorType.Color, Gain = 100, ExposureDuration = TimeSpan.FromSeconds(120) });
+        var bake = Path.Combine(root, "bake");
+        Directory.CreateDirectory(bake);
+        RetainedMasterStore.Write(bake, session, master, frameCount: 8, wcs: wcs);
+        var row = new DatasetTileExporter.TileManifestRow(
+            $"tiles/{DatasetTileExporter.Sanitize(session)}/x0_y0_master.f16", session, "TestCam", DatasetTileExporter.FrameMaster, "",
+            0, 0, 128, 3, 100, 120.0, 0.01);
+        File.WriteAllLines(Path.Combine(bake, DatasetTileExporter.ManifestFileName), [System.Text.Json.JsonSerializer.Serialize(row)]);
+        var platesDir = Path.Combine(root, "plates", "plates");
+        Directory.CreateDirectory(platesDir);
+        var channel = new FieldChannelProfile(MoffatPsf.AlphaFor(2.5, 2.7), 2.7, 1.5, [.. Enumerable.Range(0, 24).Select(static b => (float)(0.01 * Math.Exp(-b / 8.0)))]);
+        await StarlessFieldProfile.WriteAsync(StarlessFieldProfile.PathFor(platesDir, DatasetTileExporter.Sanitize(session)),
+            new StarlessFieldProfile([channel, channel, channel], channel), ct);
+
+        var listing = await DatasetDegradationExporter.ListGalaxyNucleiAsync(bake, Path.Combine(root, "plates"), db, [session], cancellationToken: ct);
+
+        listing.Sessions.ShouldBe(1);
+        listing.Unsolved.ShouldBeEmpty();
+        listing.Nuclei.ShouldBeEmpty("no galaxy is centred on the frame");
+        listing.Ellipses.ShouldContain(e => e.SessionId == session && e.Ellipse.Name.Contains("5236"));
+    }
+
     [Fact]
     public void AnEllipseListReadsBackWhatWasWritten()
     {
