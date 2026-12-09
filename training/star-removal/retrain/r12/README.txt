@@ -10,7 +10,15 @@ The scripts here are the ones that run, copied from C:/temp/e2/r12/:
    (D:/temp/tianwen-scratch/r2-teach1r11).
 2. run.ps1 waits for the cache and trains R9c's line in R11's frozen trainer without --oversample-cells: r12_s0 and r12_s1
    from R9c's seeds 0 and 1, through C:/temp/e2/gpu-run.ps1.
-3. score/: R11's scoring through R12's binary (to come with the read).
+3. score/r12-score.ps1 waits for both runs, then scores through R11's binary (D:/temp/tianwen-scratch/r11/bin, so R11's
+   and R9c's rows stand beside R12's unchanged): per model r12-step.sh, the plants, the held-out masters and the split's,
+   the question at one and two views, then the readers (r12_faults.py, r12_bright_read.py, r12_m45.py,
+   r12_owner_sheets.py). Started outside the GPU lock; it takes it once the training is done.
+4. guards/read_guards.py: R11's guard table re-read for R12 beside R11's arm b (it reproduces R10's posted figures first).
+5. probe/: M31's nucleus and bulge through the chain (m31_chain.py, m31_rings.py), read after the registered rows, not
+   registered.
+
+The read is on #2687 and in the plan, "R12's read".
 
 The binary: the star-remover-m45 branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r12/bin with its commit
 in HEAD.txt. Paths are this machine's scratch, as in ../r7/ to ../r11/.
