@@ -15179,6 +15179,100 @@ draw of the cell a giant at its centre (`GiantStarDraw.Draw`'s `standAt`). `--gi
   moved each nebula's level but not its look.
 - **R12** (#2687) trains it on R11 arm b's data, at 10 % of the synthetic cells, with the nucleus cells at their own share.
 
+#### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
+
+R12 (#2687; scripts in `retrain/r12/`, its scoring in `retrain/r12/score/`, the guards in `retrain/r12/guards/`). The
+sheets were looked at first, then the rows read. **It does not ship:** the M31 kill line fires on the mean, and four
+guards fail on the mean and on each seed. R9c seed 0 stays.
+
+| | line | R12 s0 / s1 / mean | |
+|---|---|---|---|
+| Pleiads (#2292), the eight with a top of 19 px or more, 0-8 / 8-22 px | at most 10 / 20 % | worst 1.2 / 1.0 / 1.1 % and 4.7 / 3.7 / 4.1 % (R9c 27 to 94 % at 0-8 px) | **fixed** |
+| M45's nebula, Merope / Maia / Electra | at least 0.8 of the judge's | lowest 1.40 / 1.38 / 1.39 | holds |
+| the clipped stars | within R9c's rings + 10 sigma | lambda Cen (both seeds), Antares 2024-05-28 (s1) | fails |
+| Orion core (#2642): box as trained / chain, G/R | 0.25 / 0.22, 0.60 | 0.103 / 0.120, 0.102 / 0.110; 0.461 / 0.475 | holds |
+| black point (#2309) | the contract states the quantile | both | holds |
+| M31's nucleus (#1658), central 6 px R / G / B | at most 5 %; kill over 10 % | 34.2/27.9/21.8 and 81.6/80.1/75.5 % | **kill fires** |
+| NGC 1365, central 6 px / box | half of R9c's / 0.39 | 33.8/17.1/14.3 and 36.3/18.4/16.4 %; box 0.388 / 0.416 | misses |
+
+**The guards** (R11's table through `retrain/r12/guards/read_guards.py`, which reproduces R10's posted figures):
+- **Fail on the mean and both seeds:** the planted scorecard (55.1 / 55.1 against at most 51.05), the donor stamps (48.4 / 46.2 against at most 39.1), the Tarantula's brightest tenth of peaks (9 / 8 of 77 against at least 11), and the clipped stars.
+- **Hold:** everything else, the question at one and two views among them (colour 19.25 / 19.4 against at most 22.8 / 22.4).
+
+**At 1:1:**
+- **The Pleiades' cores are gone,** as the judge takes them, where R9c and R11's arm b keep white discs.
+- **M45's nebula is kept,** with no dig under the sky. Each bright star keeps its diffraction spikes and a faint pinkish core (spikes are not drawn).
+- **M31:** seed 1 takes the nucleus and much of the bulge.
+
+**Read** (inferred, not isolated): the new lesson, a bright peak at the centre of a glow it lights is a star, fits a galaxy nucleus on its bulge.
+
+**Not registered:** through the chain (`retrain/r12/probe/m31_chain.py`, `m31_rings.py`), core protection puts M31's nucleus back on every model (0.0 % at 0 to 12 px). The bulge round it is not protected: R12 s1 takes 8.8 / 4.9 / 4.3 % in green at 12-25 / 25-50 / 50-100 px, s0 0.9 / 1.0 / 1.8 %, R9c about 0.1 %. It changes no verdict.
+
+#### R13: kept galaxy cores on R12's recipe (#2695, 2026-12-09)
+
+The owner, after R12's read: "R13: add galaxy cores". R13 is R12's recipe plus `--kept-cores` ("Kept cores" above): a
+galaxy-like core 2.5 to 6 PSF widths across on a bulge, in 15 % of the synthetic cells, kept in the truth. It was last
+trained in R2x, which took nothing of M31's nucleus (-0.1 % per channel) and was killed by bright stars dug on A's draws,
+a guard of that time; the crowded Tarantula's faint Gaia stars fell 11.6 points with it.
+
+**One rule of composition comes with it:** a cell that holds a kept core draws no burnt core.
+- A burnt core centres on the cell's brightest smoothed light, which in such a cell is the kept core. Without the rule, about 5 % of cells (0.35 x 0.15) would hold a galaxy core clipped and kept in the truth, the lesson R11's arm b is read as having learned.
+- The burnt core's stream is its own, so every other cell's burnt core is the burnt-cores-only export's. `ACellHoldingAKeptCoreDrawsNoBurntCoreAndEveryOtherCellIsAsBefore` pins that, and fails on the old line.
+- **The burnt cores' dose falls with it, by intent.** The kept-core cells are drawn independently of the nebula cells that would burn, so R13 holds about 15 % fewer burnt cores than R12: `--burnt-cores 0.35` burns about 0.30 of the cells that could. `--burnt-cores` is not raised to hold the dose, because that would change a second thing in a round registered as one change. The Orion core held with room to spare at R12's dose: box 0.103 / 0.120 against at most 0.25, G/R 0.46 / 0.48 against at most 0.60. The Orion prediction is read as registered, and a miss there would name the lower dose as the first suspect.
+
+**A one-session smoke export of the frozen binary** (eta Car SII, 40 cells):
+- 4 cells hold a kept core, 9 a burnt core and 6 a reflection nebula;
+- no cell holds both a kept core and a burnt core;
+- all 24 giants stand at their nebula's centre;
+- at 1:1 the cores and their bulges stay in the truth while the stars are taken.
+
+The registration, its predictions, kill lines and guards are #2695's. In short:
+- **The predictions:** M31's nucleus at most 5 % per channel; M45 and the Orion core as R12 left them; NGC 1365 read but not expected to move.
+- **The kill lines:** M31 over 10 %, any of Merope, Maia or Electra under 0.5 of the judge's, four Pleiads over 25 %.
+- **The guards:** every guard of R11's table, read by `retrain/r13/guards/read_guards.py`.
+
+Scripts in `retrain/r13/`: the chain, the run and the scoring, R12's renamed, with R12's plates beside R13's.
+
+#### R14: synthetic galaxies (2026-12-10)
+
+Part of R14 (issue #2698, milestone `star-remover-training`). The owner chose "Data + loss now, context next" after the four investigators' reports of
+2026-12-09 (on this machine, `D:/temp/tianwen-scratch/investigate/*/REPORT.md`). Two of them found the same gap for
+NGC 1365:
+- **No cell keeps a galaxy's structure.** The teacher's targets and the store's plates take galaxy bodies, arms and knots
+  (M83 2023: 94 % of the 0-4 px core taken by the teacher, 45 to 74 % of the inner disc).
+- **The synthetic side holds galaxies only as round shapes:** the listed nuclei's round part, and R13's kept cores.
+- **What the model learns from that:** a galaxy is one bright source with a halo. R9c s0's excess on NGC 1365's box is 38 %
+  nucleus, 23 % knots, 21 % disc.
+
+`dataset degrade --synthetic-galaxies <share>` (`SyntheticGalaxies`, with `--background synthetic`) puts a galaxy with
+structure into that share of the synthetic cells' noise-free level, so the truth keeps it whole:
+- **The body:** a nucleus 2 to 4 PSF widths across, always on its bulge and disc, never alone; NGC 1365's core is 2.3
+  widths, 3.5 with its inner bulge. Under it a Sersic bulge, an exponential disc, and a Ferrers bar in half of the
+  galaxies.
+- **The arms:** two to four logarithmic spiral arms, with a dust lane on each arm's inner edge. An edge-on disc, at an axis
+  ratio under 0.4, has a mid-plane lane too.
+- **The knots:** 1.5 to 4 PSF widths across, on the arms' ridges only. R2d's lesson stands: compact knots alone taught
+  keeping stars' cores, so a knot always has its arm and disc round it, and is held to 0.6 of the disc's scale length.
+- **Sizes:** 40 to 300 px across, an axis ratio of 0.2 to 1, 50 to 2,000 noise sigma at the centre. They come from the
+  investigators' measurements (NGC 1365's nucleus 414 sigma, its profile, its half-light radius of 29 px), never from a
+  held-out master's pixels.
+- **Colour:** the body in one of the master's redder stars' colours (as a kept core), the knots in a bluer star's, the arms
+  between the two.
+- **Brightness:** held under 0.8 of the ceiling as a whole, as a kept core's top; a pixel the level already holds at or over that share gets no galaxy light.
+
+**Composition:**
+- A cell with a kept core or a listed nucleus draws none.
+- A galaxy cell draws no burnt core (a burnt core would centre on its nucleus) and no reflection nebula.
+- A giant keeps off a galaxy to where its taper begins.
+- Its stream is its own, so every cell without a galaxy is the export without it. `ACellHoldingASyntheticGalaxyDrawsNoBurntCoreOrNebulaAndEveryOtherCellIsAsBefore` pins that: rows, clean tiles and draws, byte for byte.
+
+**A one-session smoke export** (Running Chicken 2026-02-20, OSC, R13's recipe plus `--synthetic-galaxies 0.3`, 40 cells):
+- 12 cells hold a galaxy, 7 a kept core, 2 a burnt core and 6 a reflection nebula. No galaxy cell holds any of the other
+  three, and all 12 giants stand at their nebula's centre.
+- The galaxies run 43 to 256 px across, with 0 to 25 knots, at 59 to 1,805 sigma.
+- At 1:1 (`D:/temp/tianwen-scratch/r14/galaxies/sheet-1.png` and `sheet-2.png`), each truth keeps its galaxy's nucleus,
+  bar, arms and knots, and the light taken is the stars alone.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
