@@ -63,7 +63,8 @@ public static class StepWording
     /// <summary>
     /// The legend for a tree showing these marks: the mockup's five and ▶ always, and the marks of a step that keeps no file and of a
     /// step switched off only where the tree shows one, so no mark on screen goes unexplained and none is explained that is not there. A mark the tree
-    /// shows comes first, so where the one-line legend is cut it is the always-present entries that go, never the explanation of a mark on screen.
+    /// shows comes first, so where the one-line legend is cut the entries for the marks only some trees show are the last to go (a mark that is
+    /// always there, like stale or refused, may then be explained on hover only).
     /// </summary>
     public static string[] LegendFor(IEnumerable<string> marks)
     {

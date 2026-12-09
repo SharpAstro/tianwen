@@ -95,7 +95,7 @@ One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hov
 view choice **Output / Input / Before / after / Log / Files**, Fit, 1:1 and the stretch (a menu of the viewer's stretch modes; the
 viewer's own state is the one source). The step's title is cut to 28 characters on a button, the whole title on hover.
 What a run to the step does ("Runs Add pedestal, then Deblur stars. Step 1 is kept.") is the Run
-button's hover text, and where nothing needs running the button is disabled and its hover says "Up to date: nothing to run." (the one wording, `WorkbenchActions.NothingToRunWords`), never a line beside it: a sentence there said the button again (the 2026-12-08 review of the finished screens).
+button's hover text, and where nothing needs running the button is disabled and its hover says "Up to date: nothing to run." (the one wording, `WorkbenchActions.NothingToRunWords`; a selected derived step such as a crop, with nothing before it to run, says instead that it is computed from its input when the step after it asks), never a line beside it: a sentence there said the button again (the 2026-12-08 review of the finished screens).
 The hits keep their old names (`View:Result` is Output, `View:Original` is Input, `View:Comparison` is Before and after,
 `View:Log`, `View:Files`).
 **The canvas has one switch, and it is this one.** All five segments are always shown; one that has nothing to show is

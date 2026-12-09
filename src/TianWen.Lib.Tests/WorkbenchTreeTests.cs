@@ -321,6 +321,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         var legend = e2e.Texts().Where(static t => t.Text.StartsWith("✓", StringComparison.Ordinal) || t.Text.StartsWith(StepWording.MadeWhenNeededMark, StringComparison.Ordinal)
                 || t.Text.StartsWith(StepWording.OffMark, StringComparison.Ordinal)).Where(static t => t.Text.Contains(" · ", StringComparison.Ordinal)).ToArray();
         legend.Length.ShouldBe(1, "the key is one line of text, not a wrapped block");
+        legend[0].Text.ShouldBe(whole, "one leaf holds the whole key, as one line");
         e2e.TooltipAt(legend[0].Bounds).ShouldBe(whole, "the whole key is on hover where the line is cut");
     }
 
@@ -473,6 +474,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         log.X.ShouldBeGreaterThanOrEqualTo(canvas.X, "the run bar is inside the canvas column");
         var keptText = texts.Single(t => t.Text.StartsWith("Results kept in ", StringComparison.Ordinal) && t.Text.EndsWith("store", StringComparison.Ordinal));
         keptText.Text.ShouldBe($"Results kept in {Path.Combine(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)), StepStore.FolderName)}", "the project's own folder, the top bar carrying the whole path");
+        e2e.TooltipAt(keptText.Bounds).ShouldBe($"Results kept in {Path.Combine(e2e.State.View!.Folder, StepStore.FolderName)}", "the strip shows the short form and the hover the whole path");
         var kept = keptText.Bounds;
         kept.Y.ShouldBeGreaterThan(log.Y, "the strip is under the run bar");
         (kept.X + kept.Width).ShouldBeGreaterThan(e2e.Renderer.Width * 0.8f, "the results' folder is at the right");
