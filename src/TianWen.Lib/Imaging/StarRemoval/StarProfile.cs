@@ -214,6 +214,7 @@ public readonly record struct StarProfile(
         private readonly bool _hasHalo;
         private readonly bool _outerNone;
         private readonly bool _spikesNone;
+        private readonly DiffractionSpikes.Prepared _spikes;
 
         public Prepared(StarProfile profile)
         {
@@ -242,6 +243,7 @@ public readonly record struct StarProfile(
             _hasHalo = profile.HasHalo;
             _outerNone = profile.Outer.IsNone;
             _spikesNone = profile.Spikes.IsNone;
+            _spikes = _spikesNone ? default : profile.Spikes.Prepare();
         }
 
         /// <inheritdoc cref="StarProfile.At"/>
@@ -288,7 +290,7 @@ public readonly record struct StarProfile(
             // A measured halo may be negative where the drawn profile is brighter than the star; the light never is.
             var value = _outerNone ? sum : Math.Max(0.0, sum + _profile.Outer.PixelMean(dx, dy));
             // The spikes on top (R14): never negative, and nothing is added where a star has none.
-            return _spikesNone ? value : value + _profile.Spikes.PixelMean(dx, dy);
+            return _spikesNone ? value : value + _spikes.PixelMean(dx, dy);
         }
     }
 }

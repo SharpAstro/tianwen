@@ -164,7 +164,8 @@ public sealed record GiantStarDraw
     /// </summary>
     public const double MaxGreenBetaShift = 0.09, MinBlueBetaShift = 0.02, MaxBlueBetaShift = 0.11;
 
-    /// <summary>A shifted aureole's exponent is never drawn under this.</summary>
+    /// <summary>A shifted aureole's exponent is never drawn under this, or under the shape's own where that is lower; a channel
+    /// not shifted keeps the shape's.</summary>
     public const double MinChannelAureoleBeta = 0.3;
 
     /// <summary>The pedestal's flat level over the clip, drawn log-uniform: on Running Chicken 2026-02-20 (a training session) the
@@ -444,7 +445,14 @@ public sealed record GiantStarDraw
         var profiles = new StarProfile[channels];
         for (var c = 0; c < channels; c++)
         {
-            var beta = Math.Max(MinChannelAureoleBeta, shape.AureoleBeta - (shift[c] - shift[top]));
+            // A channel not shifted against the top (the top itself, and every channel without Chromatic) keeps the shape's
+            // exponent as drawn, so its top meets the clip where lightAtTop set the amplitude. A shifted one is floored at
+            // MinChannelAureoleBeta, or at the shape's own exponent where that is lower, so the floor never makes a channel
+            // bluer than the top steeper than the top (a redder one is steeper by its shift, as it should be).
+            var delta = shift[c] - shift[top];
+            var beta = delta == 0.0
+                ? shape.AureoleBeta
+                : Math.Max(Math.Min(MinChannelAureoleBeta, shape.AureoleBeta), shape.AureoleBeta - delta);
             var profile = (beta == shape.AureoleBeta ? shape : shape with { AureoleBeta = beta }).Profile;
             if (!pedestal.IsDefault)
             {

@@ -17,8 +17,18 @@ rows.sort(key=amp, reverse=True)
 votes = []
 MIN_TOP = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 LIMIT = int(sys.argv[4]) if len(sys.argv) > 4 else 25
+# StarSpikeDraw.SameStarPx: a row this close to a star already read is that star listed again (lambda Cen has seven rows on
+# Running Chicken 2026-02-20) and is passed over; 0 reads every row, as before the review of #2699. MaxStars stars at most.
+SAME_PX = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
+MAX_STARS = 25
+read = []
 for r in rows[:LIMIT]:
     cx, cy = float(r["x"]), float(r["y"])
+    if any((qx - cx) ** 2 + (qy - cy) ** 2 < SAME_PX ** 2 for qx, qy in read):
+        print(f"({cx:.0f},{cy:.0f}) a star already read, listed again")
+        continue
+    if len(votes) == MAX_STARS:
+        break
     ix, iy = int(round(cx)), int(round(cy))
     if ix < 130 or iy < 130 or ix >= W - 130 or iy >= H - 130:
         print(f"({cx:.0f},{cy:.0f}) too near the edge")
@@ -49,6 +59,7 @@ for r in rows[:LIMIT]:
     ang = np.degrees(np.angle(z) / 4) % 90
     print(f"({cx:.0f},{cy:.0f}) amp {amp(r):.0f} top {top} annulus {inner}-{outer}: z {sig:5.1f} angle {ang:5.1f}")
     votes.append((sig, np.exp(1j * np.angle(z))))
+    read.append((cx, cy))
 v = [(s, p) for s, p in votes if s >= 4]
 w = sum(s * s for s, _ in v)
 tot = sum(s * s * p for s, p in v)

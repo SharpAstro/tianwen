@@ -612,6 +612,13 @@ namespace TianWen.AI.Imaging
         /// own and writes files of its own, and the rows are gathered in the cells' order, so the export is the same, byte for
         /// byte, at any value (#2688); only the time changes. 1, one at a time; with <paramref name="MeasureInjection"/>
         /// always one at a time.</param>
+        /// <param name="SyntheticGalaxies">With <paramref name="SyntheticBackground"/> (R14): this share of the cells, in (0, 1],
+        /// holds a galaxy with structure (a nucleus, a bulge, a disc with spiral arms and dust lanes, an optional bar and knots
+        /// along the arms) added to its noise-free level, so the target keeps it whole
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticGalaxies"/>), from a stream of its own, so every other cell and
+        /// draw is the one it was without it. A cell that holds a kept core or a listed nucleus draws none, and a cell that holds
+        /// a galaxy draws no burnt core and no reflection nebula. Each galaxy is in its draws' injections.jsonl rows
+        /// (<c>Galaxy</c>). Null, every export is what it was.</param>
         /// <param name="StarSpikes">R14: each session's diffraction spikes, at the angle its own bright stars show
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.Measure"/>), drawn on its saturated stars and giants and
         /// taken in the truth, from streams of their own; a session whose stars show none draws none. Each star's spikes are in
@@ -622,6 +629,9 @@ namespace TianWen.AI.Imaging
         /// <param name="ReflectionWideColour">R14, with <paramref name="ReflectionNebulae"/>: the nebula's colour drawn from blue
         /// through neutral to brown (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.WideColour"/>) instead of the
         /// Pleiades' blue alone.</param>
+        /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
+        /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
+        /// read. Null, measured per session.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -693,9 +703,11 @@ namespace TianWen.AI.Imaging
             double? BlackPointQuantile = null,
             double? ReflectionNebulae = null,
             int CellsAtOnce = 1,
+            double? SyntheticGalaxies = null,
             bool StarSpikes = false,
             (double Min, double Max)? ReflectionOffset = null,
-            bool ReflectionWideColour = false);
+            bool ReflectionWideColour = false,
+            double? StarSpikeAngleDeg = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

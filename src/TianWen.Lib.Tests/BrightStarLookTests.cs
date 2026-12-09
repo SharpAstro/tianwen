@@ -2,6 +2,7 @@ using Shouldly;
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using TianWen.AI.Imaging;
 using TianWen.Lib.Imaging.StarRemoval;
 using Xunit;
 
@@ -127,6 +128,23 @@ public class BrightStarLookTests
     }
 
     [Fact]
+    public void AStarListedAgainIsReadOnceAndARefusedReadingSaysHowNearItCame()
+    {
+        // A catalogue's extra rows of a star (lambda Cen has seven on Running Chicken 2026-02-20), a few pixels off its centre and
+        // listed right after it, are passed over, so the reading is the one of each star once.
+        var field = Field(20.0 * Math.PI / 180.0, 3);
+        var listedAgain = Stars.SelectMany(static s => new[] { s, (s.X + 3.0, s.Y - 2.0), (s.X - 20.0, s.Y + 10.0) }).ToArray();
+        StarSpikeDraw.Read([field], 700, 700, null, listedAgain).ShouldBe(StarSpikeDraw.Read([field], 700, 700, null, Stars));
+        // Round stars: a reading that does not show spikes is still given, with its numbers, and Measure refuses it.
+        var round = Field(null, 3);
+        if (StarSpikeDraw.Read([round], 700, 700, null, Stars) is { } refused)
+        {
+            refused.ShowsSpikes.ShouldBeFalse();
+        }
+        StarSpikeDraw.Measure([round], 700, 700, null, Stars).ShouldBeNull();
+    }
+
+    [Fact]
     public void AChromaticGiantsHaloGrowsBluerOutwardAndItsTopChannelKeepsItsTop()
     {
         var giants = new GiantStarDraw(1.0) { Chromatic = true, AureoleBetaRange = (1.0, 1.8), AureoleAt3TopRange = (0.001, 0.02) };
@@ -150,6 +168,101 @@ public class BrightStarLookTests
         var far = profiles[2].Outer.AtRadius(150.0) / profiles[0].Outer.AtRadius(150.0);
         far.ShouldBeGreaterThan(near);
         near.ShouldBeGreaterThan(1.0);
+    }
+
+    [Fact]
+    public void AChannelNotShiftedKeepsTheShapesAureoleWhateverItsExponentAndTheFloorNeverSteepensABluerOne()
+    {
+        // An aureole shallower than the floor: with a pedestal and spikes but no Chromatic, no channel is shifted, so each keeps
+        // the shape's exponent and the top still meets the clip where lightAtTop put it (review of #2699: the floor once raised
+        // every channel, the top among them, to MinChannelAureoleBeta).
+        var low = new GiantShape(TopPx: 10.0, CoreScale: 0.3, CoreBeta: 3.0, AureoleBeta: 0.2, AureoleAt3Top: 0.01);
+        var u = new double[GiantStarDraw.LookNumbers];
+        Array.Fill(u, 0.5);
+        var spikes = new StarSpikeDraw(0.3, 2.5);
+        var lightAtTop = low.LightAt(low.TopPx);
+        var plain = new GiantStarDraw(1.0) { Pedestal = true }.LookedProfiles(low, 3, top: 1, lightAtTop, spikes, u);
+        foreach (var p in plain)
+        {
+            p.Outer.Beta.ShouldBe(low.AureoleBeta);
+            (p with { Spikes = default, Outer = p.Outer with { Table = default } }).ShouldBe(low.Profile);
+        }
+        // With Chromatic, the top keeps the shape's exponent, and the channels bluer than it are floored no higher than it.
+        var chromatic = new GiantStarDraw(1.0) { Chromatic = true }.LookedProfiles(low, 3, top: 0, lightAtTop, spikes: null, u);
+        chromatic[0].ShouldBe(low.Profile);
+        chromatic[1].Outer.Beta.ShouldBe(low.AureoleBeta);
+        chromatic[2].Outer.Beta.ShouldBe(low.AureoleBeta);
+        // Just over the floor, a bluer channel is floored at it, and so at or under the top's exponent.
+        var near = low with { AureoleBeta = 0.35 };
+        u[0] = 1.0;
+        var floored = new GiantStarDraw(1.0) { Chromatic = true }.LookedProfiles(near, 3, top: 0, near.LightAt(near.TopPx), spikes: null, u);
+        floored[0].Outer.Beta.ShouldBe(0.35);
+        floored[1].Outer.Beta.ShouldBe(GiantStarDraw.MinChannelAureoleBeta);
+        floored[2].Outer.Beta.ShouldBe(GiantStarDraw.MinChannelAureoleBeta);
+    }
+
+    [Fact]
+    public void ATaperedSpikeEndsSoftlyAtItsTaperAndIsUntouchedInsideIt()
+    {
+        var open = new DiffractionSpikes(AngleRad: 0.0, Lines: 2, Fraction: 0.05, AlphaPx: 6.0, Gamma: 0.9, WidthPx: 2.0);
+        var tapered = open with { TaperPx = StarInjection.MaxRadiusPx };
+        var from = DiffractionSpikes.TaperStart * StarInjection.MaxRadiusPx;
+        foreach (var u in new[] { 0.0, 10.0, 50.0, from - 1.0 })
+        {
+            tapered.AlongAt(u).ShouldBe(open.AlongAt(u));
+            tapered.PixelMean(u, 0.3).ShouldBe(open.PixelMean(u, 0.3));
+        }
+        tapered.AlongAt(from).ShouldBe(open.AlongAt(from));
+        var last = double.PositiveInfinity;
+        for (var u = from; u <= StarInjection.MaxRadiusPx; u += 2.0)
+        {
+            var value = tapered.AlongAt(u);
+            value.ShouldBeLessThanOrEqualTo(last);
+            last = value;
+        }
+        tapered.AlongAt(StarInjection.MaxRadiusPx - 1.0).ShouldBeLessThan(0.005 * open.AlongAt(StarInjection.MaxRadiusPx - 1.0));
+        tapered.AlongAt(StarInjection.MaxRadiusPx).ShouldBe(0.0);
+        tapered.At(0.0, StarInjection.MaxRadiusPx + 20.0).ShouldBe(0.0);
+        tapered.RadiusAtFraction(1e-9).ShouldBe(StarInjection.MaxRadiusPx);
+        open.RadiusAtFraction(1e-9).ShouldBeGreaterThan(StarInjection.MaxRadiusPx);
+        // The same pixels drawn through a profile's prepared form and through the spikes alone, to the bit.
+        var profile = new StarProfile(StarProfileFamily.Moffat, 3.0, 2.5, 0.9, 0.4) with { Spikes = tapered };
+        var bare = profile with { Spikes = default };
+        for (var x = -130; x <= 130; x += 13)
+        {
+            profile.PixelMean(x, 0, 0.0, 0.0).ShouldBe(bare.PixelMean(x, 0, 0.0, 0.0) + tapered.PixelMean(x, 0.0), 1e-15);
+        }
+    }
+
+    [Fact]
+    public void WithSpikesReadsItsThreeNumbersWhateverItDrawsAndSpikesEveryChannelAlike()
+    {
+        var draw = new StarSpikeDraw(0.4, 2.5);
+        var profile = new StarProfile(StarProfileFamily.Moffat, 3.0, 2.5, 0.9, 0.4);
+        var clipped = new InjectedStar(50, 60, [4.0, 6.0, 2.0], [profile, profile, profile], Saturated: true, [0.9, 0.9, double.PositiveInfinity]);
+        var (rng, reference) = (new Random(3), new Random(3));
+        var spiked = DatasetDegradationExporter.WithSpikes(clipped, draw, rng);
+        var set = spiked.Profiles[0].Spikes;
+        set.IsNone.ShouldBeFalse();
+        spiked.Profiles.ShouldAllBe(p => p.Spikes == set, "every channel carries the same spikes");
+        set.AngleRad.ShouldBe(0.4);
+        set.TaperPx.ShouldBe(StarInjection.MaxRadiusPx);
+        // Scaled to the brightest clipped channel, the green: its clip over its peak, where its profile falls to that.
+        var (u0, u1, u2) = (reference.NextDouble(), reference.NextDouble(), reference.NextDouble());
+        set.ShouldBe(draw.For(profile.RadiusAtFraction(0.9 / 6.0), 0.9 / 6.0, u0, u1, u2) with { TaperPx = StarInjection.MaxRadiusPx });
+        rng.NextDouble().ShouldBe(reference.NextDouble());
+        (spiked with { Profiles = clipped.Profiles }).ShouldBe(clipped, "nothing but the spikes changes");
+        // A star with a reach of its own is tapered there.
+        DatasetDegradationExporter.WithSpikes(clipped with { ReachPx = 300 }, draw, new Random(3)).Profiles[0].Spikes.TaperPx.ShouldBe(300.0);
+
+        // A star with no clipped channel comes back as it went, and the stream still moves by three numbers.
+        var unclipped = clipped with { ClipLevels = [double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity] };
+        (rng, reference) = (new Random(5), new Random(5));
+        DatasetDegradationExporter.WithSpikes(unclipped, draw, rng).ShouldBeSameAs(unclipped);
+        reference.NextDouble();
+        reference.NextDouble();
+        reference.NextDouble();
+        rng.NextDouble().ShouldBe(reference.NextDouble());
     }
 
     [Fact]

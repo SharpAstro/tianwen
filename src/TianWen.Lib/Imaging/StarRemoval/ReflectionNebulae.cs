@@ -122,8 +122,9 @@ public sealed class ReflectionNebulae
     /// <paramref name="noiseSigma"/> is the cell's noise per channel in the level's units; <paramref name="absent"/> the
     /// cell's canvas ring and <paramref name="keepOut"/> discs no centre may take. The centre is
     /// <see cref="GiantStarDraw.EdgeMarginPx"/> or more inside every edge, where a giant may stand. Takes
-    /// <c>8 + 2 * </c><see cref="PlaceTries"/> numbers of <paramref name="rng"/>, then the texture's own, only for a cell
-    /// that holds a nebula.
+    /// <c>8 + 2 * </c><see cref="PlaceTries"/> numbers of <paramref name="rng"/>, two more between them where an offset is
+    /// set (<see cref="OffsetScales"/>, R14: <c>10 + 2 * </c><see cref="PlaceTries"/>), then the texture's own, only for a
+    /// cell that holds a nebula.
     /// </summary>
     public ReflectionNebula? AddTo(float[][] level, int size, ReadOnlySpan<double> noiseSigma, BitMatrix? absent,
         IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut, Random rng)

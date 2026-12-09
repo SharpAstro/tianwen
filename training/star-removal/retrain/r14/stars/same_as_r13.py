@@ -1,5 +1,6 @@
-"""Whether an export of one session matches R13's own export of it byte for byte: every tile file of the session's folder, and
-the session's rows of tiles-manifest.jsonl, degradations.jsonl and injections.jsonl (R13's files read, never written)."""
+"""Whether an export of one session matches a reference export of it byte for byte (R13's own, or main's build's): every tile
+file of the session's folder, and the session's rows of tiles-manifest.jsonl, degradations.jsonl and injections.jsonl (the
+reference's files read, never written). The second argument is the reference, which the printout calls "R13's"."""
 import hashlib
 import os
 import sys

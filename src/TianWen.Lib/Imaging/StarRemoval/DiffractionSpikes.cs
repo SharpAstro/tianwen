@@ -18,65 +18,118 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <param name="AlphaPx">The scale along the line, pixels: inside it the spike is about flat.</param>
 /// <param name="Gamma">The fall-off along the line: far out a spike falls as u^-gamma.</param>
 /// <param name="WidthPx">The FWHM across the line, pixels.</param>
-public readonly record struct DiffractionSpikes(double AngleRad, int Lines, double Fraction, double AlphaPx, double Gamma, double WidthPx) : IPointProfile
+/// <param name="TaperPx">Where a spike ends, pixels along its line: it fades as a squared cosine from
+/// <see cref="TaperStart"/> of this to nothing at it, so a star drawn no farther than this (a drawn saturated star stops at
+/// <see cref="StarInjection.MaxRadiusPx"/>) does not cut its spikes off with an edge. 0, the default, never ends them.</param>
+public readonly record struct DiffractionSpikes(double AngleRad, int Lines, double Fraction, double AlphaPx, double Gamma, double WidthPx, double TaperPx = 0.0) : IPointProfile
 {
     /// <summary>How far across a line, in its widths, a pixel can lie and still get light from it.</summary>
     private const double AcrossReachWidths = 2.5;
 
+    /// <summary>Where the fade to <see cref="TaperPx"/> begins, as a share of it.</summary>
+    public const double TaperStart = 0.75;
+
     /// <summary>True for <c>default</c> and for any set of spikes that draws nothing.</summary>
     public bool IsNone => !(Fraction > 0.0 && Lines > 0 && AlphaPx > 0.0 && Gamma > 0.0 && WidthPx > 0.0);
 
-    /// <summary>A line's light at distance <paramref name="u"/> along it, at its centre line.</summary>
-    public double AlongAt(double u) => Fraction * Math.Pow(1.0 + (u * u / (AlphaPx * AlphaPx)), -0.5 * Gamma);
-
-    /// <summary>The point value at offset (<paramref name="dx"/>, <paramref name="dy"/>) from the star's centre; 0 for none.</summary>
-    public double At(double dx, double dy)
+    /// <summary>The fade at distance <paramref name="u"/> along a line: 1 inside <see cref="TaperStart"/> of
+    /// <see cref="TaperPx"/>, a squared cosine to 0 at it, 0 past it; 1 everywhere without a taper.</summary>
+    public double Taper(double u)
     {
-        if (IsNone)
+        if (!(TaperPx > 0.0))
+        {
+            return 1.0;
+        }
+        var a = Math.Abs(u);
+        if (a >= TaperPx)
         {
             return 0.0;
         }
-        var k = 4.0 * Math.Log(2.0) / (WidthPx * WidthPx);
-        var sum = 0.0;
-        for (var line = 0; line < Lines; line++)
+        var from = TaperStart * TaperPx;
+        if (a <= from)
         {
-            var (sin, cos) = Math.SinCos(AngleRad + (line * Math.PI / Lines));
-            var u = (dx * cos) + (dy * sin);
-            var v = (-dx * sin) + (dy * cos);
-            sum += AlongAt(u) * Math.Exp(-k * v * v);
+            return 1.0;
         }
-        return sum;
+        var c = Math.Cos(0.5 * Math.PI * (a - from) / (TaperPx - from));
+        return c * c;
     }
+
+    /// <summary>A line's light at distance <paramref name="u"/> along it, at its centre line.</summary>
+    public double AlongAt(double u) => Fraction * Math.Pow(1.0 + (u * u / (AlphaPx * AlphaPx)), -0.5 * Gamma) * Taper(u);
+
+    /// <summary>The point value at offset (<paramref name="dx"/>, <paramref name="dy"/>) from the star's centre; 0 for none.</summary>
+    public double At(double dx, double dy) => IsNone ? 0.0 : new Prepared(this).At(dx, dy);
 
     /// <summary>
     /// The mean over the pixel whose centre lies at (<paramref name="dx"/>, <paramref name="dy"/>) from the star's: nothing for a
     /// pixel farther than <see cref="AcrossReachWidths"/> widths (and a pixel) across every line, where a Gaussian of the width
     /// is under 1e-7 of its centre; else the pixel quadrature at three points an axis, as a narrow line wants.
     /// </summary>
-    public double PixelMean(double dx, double dy)
-    {
-        if (IsNone)
-        {
-            return 0.0;
-        }
-        var near = (AcrossReachWidths * WidthPx) + 1.0;
-        var onAny = false;
-        for (var line = 0; line < Lines && !onAny; line++)
-        {
-            var (sin, cos) = Math.SinCos(AngleRad + (line * Math.PI / Lines));
-            onAny = Math.Abs((-dx * sin) + (dy * cos)) <= near;
-        }
-        return onAny ? PixelQuadrature.Mean(this, dx, dy, threePoints: true) : 0.0;
-    }
+    public double PixelMean(double dx, double dy) => IsNone ? 0.0 : new Prepared(this).PixelMean(dx, dy);
 
     /// <summary>How far along a line its light stays at or above <paramref name="fraction"/> of the peak, pixels; 0 for none
-    /// or a fraction it never reaches.</summary>
+    /// or a fraction it never reaches; never past <see cref="TaperPx"/> where it has one.</summary>
     public double RadiusAtFraction(double fraction)
     {
         if (IsNone || !(fraction > 0.0) || fraction >= Fraction)
         {
             return 0.0;
         }
-        return AlphaPx * Math.Sqrt(Math.Pow(fraction / Fraction, -2.0 / Gamma) - 1.0);
+        var reach = AlphaPx * Math.Sqrt(Math.Pow(fraction / Fraction, -2.0 / Gamma) - 1.0);
+        return TaperPx > 0.0 ? Math.Min(reach, TaperPx) : reach;
+    }
+
+    /// <summary>These spikes with what does not change from pixel to pixel worked out once: each line's sine and cosine and the
+    /// across-Gaussian's constant. <see cref="StarProfile"/>'s prepared form holds one, so a star's spikes pay no sine per pixel
+    /// (the cost #2688 took out of the profile); <see cref="At"/> and <see cref="PixelMean"/> are its own, so they agree to the bit.</summary>
+    internal Prepared Prepare() => new(this);
+
+    /// <inheritdoc cref="Prepare"/>
+    internal readonly struct Prepared : IPointProfile
+    {
+        private readonly DiffractionSpikes _spikes;
+        private readonly double[] _sin;
+        private readonly double[] _cos;
+        private readonly double _k;
+        private readonly double _near;
+
+        public Prepared(DiffractionSpikes spikes)
+        {
+            _spikes = spikes;
+            _sin = new double[Math.Max(0, spikes.Lines)];
+            _cos = new double[_sin.Length];
+            for (var line = 0; line < _sin.Length; line++)
+            {
+                (_sin[line], _cos[line]) = Math.SinCos(spikes.AngleRad + (line * Math.PI / spikes.Lines));
+            }
+            _k = 4.0 * Math.Log(2.0) / (spikes.WidthPx * spikes.WidthPx);
+            _near = (AcrossReachWidths * spikes.WidthPx) + 1.0;
+        }
+
+        /// <inheritdoc cref="DiffractionSpikes.At"/>
+        public double At(double dx, double dy)
+        {
+            var sum = 0.0;
+            for (var line = 0; line < _sin.Length; line++)
+            {
+                var u = (dx * _cos[line]) + (dy * _sin[line]);
+                var v = (-dx * _sin[line]) + (dy * _cos[line]);
+                sum += _spikes.AlongAt(u) * Math.Exp(-_k * v * v);
+            }
+            return sum;
+        }
+
+        /// <inheritdoc cref="DiffractionSpikes.PixelMean"/>
+        public double PixelMean(double dx, double dy)
+        {
+            for (var line = 0; line < _sin.Length; line++)
+            {
+                if (Math.Abs((-dx * _sin[line]) + (dy * _cos[line])) <= _near)
+                {
+                    return PixelQuadrature.Mean(this, dx, dy, threePoints: true);
+                }
+            }
+            return 0.0;
+        }
     }
 }

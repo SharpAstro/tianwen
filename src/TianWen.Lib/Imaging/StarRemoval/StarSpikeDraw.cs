@@ -7,7 +7,12 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <summary>What <see cref="StarSpikeDraw.Measure"/> read off a master's own bright stars: the spikes' angle (the first line's, in
 /// [0, pi/2)), how well the stars agree on it (the mean of their unit phasors at four times the angle, 1 when every star points
 /// the same way), how many stars showed spikes, and the median of their significance.</summary>
-public sealed record SpikeAngleReading(double AngleRad, double Coherence, int Stars, double MedianSignificance);
+public sealed record SpikeAngleReading(double AngleRad, double Coherence, int Stars, double MedianSignificance)
+{
+    /// <summary>Enough stars (<see cref="StarSpikeDraw.MinStars"/>) agreeing well enough (<see cref="StarSpikeDraw.MinCoherence"/>)
+    /// for the session to have spikes.</summary>
+    public bool ShowsSpikes => Stars >= StarSpikeDraw.MinStars && Coherence >= StarSpikeDraw.MinCoherence;
+}
 
 /// <summary>
 /// R14 (docs/plans/star-remover-training.md, "R14: bright stars as they look"): a session's diffraction spikes, drawn on its
@@ -67,10 +72,14 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
     /// <summary>The stars <see cref="Measure"/> looks through for ones wide enough.</summary>
     public const int MaxCandidates = 400;
 
+    /// <summary>A candidate this close to a star already read, pixels, is that star listed again and is not read twice.</summary>
+    public const double SameStarPx = 32.0;
+
     /// <summary>The narrowest top a star read for spikes has, pixels. A catalogue's "brightest" saturated stars by amplitude are
     /// mostly 2 to 3 px tops (a clipped star's amplitude is a wing fit the clip inflates), and at 6 to 38 px they show the
     /// PSF's and the demosaic's own four-fold texture at scattered angles: on Running Chicken 2026-02-20 the first 25 by
-    /// amplitude voted 0.65, the stars with a top of 4 px or more 0.82 at 0.6 degrees, lambda Cen's spikes.</summary>
+    /// amplitude voted 0.65, the stars with a top of 4 px or more 0.82 (that with lambda Cen voting three times; read once,
+    /// 0.59, and the session draws none: docs/plans/star-remover-training.md, "R14: bright stars as they look").</summary>
     public const int MinTopPx = 4;
 
     /// <summary>A star shows spikes when its four-fold residual stands this many times the noise's own.</summary>
@@ -84,17 +93,24 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
 
     /// <summary>
     /// The spikes' angle on a master, from its own saturated stars <paramref name="stars"/> (brightest first; of the first
-    /// <see cref="MaxCandidates"/>, the first <see cref="MaxStars"/> whose top is <see cref="MinTopPx"/> or wider), on the sum of
+    /// <see cref="MaxCandidates"/>, the first <see cref="MaxStars"/> whose top is <see cref="MinTopPx"/> or wider, none within
+    /// <see cref="SameStarPx"/> of one already read), on the sum of
     /// its channels <paramref name="planes"/> (row-major, <paramref name="width"/> by <paramref name="height"/>), or null where
     /// the stars show none or disagree. Each star's top is where its ring median falls under a quarter of its core; over an
     /// annulus from twice that (at least 6 px) to three times as far again (at most
-    /// 128 px), each pixel's excess over its 2 px ring's median, in that ring's median absolute deviation (clamped at 10, so a
+    /// 128 px), each pixel's excess over the 1 px rings' median interpolated at its own radius, in their median absolute
+    /// deviation likewise (clamped at 10, so a
     /// neighbour is one pixel's worth), is summed against <c>e^(4 i theta)</c>: four spikes at right angles add up there, and
     /// a round halo, a ring or a two-fold elongation do not. The sum's size over its noise's (the root of the summed squares)
     /// is the star's significance; the stars that pass <see cref="MinSignificance"/> vote with their phasors, each weighed by
     /// its significance squared, and the weighted mean's length is the coherence.
     /// </summary>
     public static SpikeAngleReading? Measure(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IEnumerable<(double X, double Y)> stars)
+        => Read(planes, width, height, absent, stars) is { ShowsSpikes: true } reading ? reading : null;
+
+    /// <summary><see cref="Measure"/>'s reading whether or not it shows spikes (<see cref="SpikeAngleReading.ShowsSpikes"/>), so
+    /// a session that draws none can say how near it came; null where no star passed <see cref="MinSignificance"/>.</summary>
+    public static SpikeAngleReading? Read(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IEnumerable<(double X, double Y)> stars)
     {
         var lum = new float[width * height];
         foreach (var plane in planes)
@@ -105,11 +121,19 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
             }
         }
         var phasors = new List<(double Re, double Im, double Z)>();
+        var read = new List<(double X, double Y)>();
         foreach (var (sx, sy) in stars.Take(MaxCandidates))
         {
+            // A catalogue lists one bright star more than once (lambda Cen has several rows on Running Chicken 2026-02-20), and
+            // each would read the same spikes again, so a star within SameStarPx of one already read is passed over.
+            if (read.Exists(q => ((q.X - sx) * (q.X - sx)) + ((q.Y - sy) * (q.Y - sy)) < SameStarPx * SameStarPx))
+            {
+                continue;
+            }
             if (StarPhasor(lum, width, height, absent, sx, sy) is { } p)
             {
                 phasors.Add(p);
+                read.Add((sx, sy));
                 if (phasors.Count == MaxStars)
                 {
                     break;
@@ -117,19 +141,15 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
             }
         }
         var voting = phasors.Where(static p => p.Z >= MinSignificance).ToList();
-        if (voting.Count < MinStars)
+        if (voting.Count == 0)
         {
             return null;
         }
         // Each vote weighs its significance squared: spikes show on the bright stars, and a faint star whose annulus is mostly
-        // nebula or a neighbour votes near at random (Running Chicken 2026-02-20: lambda Cen at 29.8 and the bright stars near
-        // 0 or 90 degrees, a dozen faint ones scattered, 0.55 unweighted, 0.81 so).
+        // nebula or a neighbour votes near at random (Running Chicken 2026-02-20: lambda Cen at significance 13 and 1.6 degrees,
+        // read once of its seven rows, the other bright stars from 0.7 to 7 or 75 to 88 degrees, a dozen faint ones scattered).
         var (re, im, weight) = (voting.Sum(static p => p.Z * p.Z * p.Re), voting.Sum(static p => p.Z * p.Z * p.Im), voting.Sum(static p => p.Z * p.Z));
         var coherence = Math.Sqrt((re * re) + (im * im)) / weight;
-        if (coherence < MinCoherence)
-        {
-            return null;
-        }
         var angle = Math.Atan2(im, re) / 4.0;
         angle = ((angle % (Math.PI / 2.0)) + (Math.PI / 2.0)) % (Math.PI / 2.0);
         var z = voting.Select(static p => p.Z).Order().ToArray();
