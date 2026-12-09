@@ -2678,6 +2678,63 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
+        public async Task CellsMadeAtOnceWriteTheExportTheOneAtATimeLoopWritesByteForByte()
+        {
+            // The branches a cell takes on the synthetic background (a listed nucleus, burnt cores, reflection nebulae and their
+            // giants): the cells made four at a time write the same files, manifests included, as one at a time. (The faint stars
+            // need a catalogue this fixture's plate is too small for; the probe exports of #2688 drew them.)
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var list = Path.Combine(_root, "nuclei-at-once.tsv");
+            GalaxyNucleusList.Write(list, ["fixture"], [(SessionId, new GalaxyNuclei.Nucleus("NGC 1", 360, 300, 500, 0.5))]);
+            var serial = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "cells-one-at-a-time"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, KeepNucleiPath: list, BurntCores: 0.5,
+                GiantStars: new GiantStarDraw(0.5), ReflectionNebulae: 0.5, CellsAtOnce: 1);
+            var atOnce = serial with { OutDir = Path.Combine(_root, "cells-four-at-once"), CellsAtOnce = 4 };
+            foreach (var options in new[] { serial, atOnce })
+            {
+                var errors = new ErrorLines();
+                var result = await DatasetDegradationExporter.RunAsync(options, errors, TestContext.Current.CancellationToken);
+                result.Failed.ShouldBe(0, string.Join("\n", errors.Lines));
+                result.Sessions.ShouldNotBeEmpty();
+                result.Sessions[0].Cells.ShouldBeGreaterThan(1, "more than one cell, or nothing ran at once");
+            }
+
+            static System.Collections.Generic.Dictionary<string, byte[]> Files(string root)
+                => Directory.EnumerateFiles(root, "*", TianWen.Lib.IO.FileEnumeration.Options(recursive: true))
+                    .ToDictionary(p => Path.GetRelativePath(root, p).Replace('\\', '/'), File.ReadAllBytes);
+            var one = Files(serial.OutDir);
+            var four = Files(atOnce.OutDir);
+            four.Keys.Order(StringComparer.Ordinal).ShouldBe(one.Keys.Order(StringComparer.Ordinal));
+            foreach (var (name, bytes) in one)
+            {
+                four[name].SequenceEqual(bytes).ShouldBeTrue($"{name} differs between one cell at a time and four at once");
+            }
+            one.Keys.ShouldContain(DatasetDegradationExporter.InjectionManifestFileName);
+        }
+
+        /// <summary>The errors an export logs, so a failed session says why in the assertion.</summary>
+        private sealed class ErrorLines : Microsoft.Extensions.Logging.ILogger
+        {
+            public System.Collections.Generic.List<string> Lines { get; } = [];
+
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => logLevel >= Microsoft.Extensions.Logging.LogLevel.Error;
+
+            public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+                Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (IsEnabled(logLevel))
+                {
+                    Lines.Add($"{formatter(state, exception)} {exception}");
+                }
+            }
+        }
+
+        [Fact]
         public async Task ReflectionNebulaeAreRefusedWithoutASyntheticBackgroundOrGiantsAndGiantsAtZeroWithoutThem()
         {
             var bake = BuildBakeWithHalves();

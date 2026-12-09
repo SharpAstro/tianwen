@@ -44,6 +44,13 @@ public sealed partial class WorkbenchScreen<TSurface>
                 .Clickable(new HitResult.ButtonHit("Calibration:toggle"), _ => actions.ToggleCalibration(), CursorKind.Pointer));
             if (!open)
             {
+                // Folded, a missing master still says why under the line ("no dark: the darks make no set of two frames or more, ..."):
+                // "no dark" beside a Darks group that lists a file read as a contradiction until the line was opened.
+                foreach (var missing in group.Missing)
+                {
+                    nodes.Add(Words(missing.Summary, palette.Warn, FlowRoom.Panel, small));
+                }
+
                 continue;
             }
 
