@@ -15152,6 +15152,110 @@ in stellar shape that would be great". On M45 every model so far either leaves a
 glow and the nebula under it; none takes the one and keeps the other, as StarXTerminator does. No training cell ever held
 a bright star inside a nebula that star lights.
 
+#### R14: the teacher's galaxies masked, and losses that see digs and large structure (2026-12-10)
+
+The trainer and teacher half of R14, after the owner's choice of 2026-12-10 ("Data + loss now, context next") on four
+investigators' reports (scratch: D:/temp/tianwen-scratch/investigate/{ngc1365,m45,truth,innate}/REPORT.md). The
+synthetic galaxies and the bright stars' appearance are the exporter's half; R14's registration names both. Every option
+here is off by default, so R9c's line trains as it did.
+
+**The teacher's galaxies and biggest stars, out of its loss.** Investigators 1 and 3 read the real-pair teacher's
+targets (R11's teacher cache, r2-teach1r11) on the training sessions:
+- **Galaxies:** they keep a round blob at each listed nucleus and take the body, bar, arms and knots. M83 2023-05-15 is
+  taken 94 / 74 / 62 / 55 / 45 % at 0-4 / 4-8 / 8-16 / 16-32 / 32-64 px.
+- **The biggest stars:** their targets keep a median 13 % of the light at 0-8 px and 55 % at 22-70 px, spikes included.
+
+No other cell teaches the right thing there, so those pixels now teach nothing:
+- `tianwen dataset galaxy-nuclei --ellipses-out` writes every catalogued galaxy's extent on each solved master
+  (`GalaxyNuclei.EllipsesInFrame`): the catalogue's 25 B-mag/arcsec^2 isophote, its major axis's tip carried through the
+  master's WCS, so the frame's rotation, flip and scale come from the solution.
+- `training/star-removal/teacher_masks.py` turns that, the nuclei lists and the cache's own input tiles into a mask file
+  in the cache's cell order. Left out are:
+  - each galaxy's ellipse grown 1.25 times (semi-axes at least 16 px), but not within 8 px of a listed nucleus in it,
+    which the export put back, so there the target is right;
+  - the disc of 20 + 6 r px about every clipped top of equivalent radius r of 8 px or more.
+- A galaxy past 1,000 px in semi-major axis is left alone: at our scales the Magellanic Clouds (2,700 to 5,700 px) are the
+  frame resolved into stars, which the targets rightly take. The first pass without that rule left out 6.4 % of all
+  pixels.
+- The trainer reads the file with `--extra-loss-mask --extra-keep <file>`, so the cache another run reads is never
+  written to. The file's sidecar states the cells, the draws and a SHA-256 of the cache's keys, and a file packed for
+  another cache is refused.
+
+Over r2-teach1r11's 4,543 cells (4,223 training):
+
+| left out | cells (training) | pixels inside the rim |
+|---|---|---|
+| galaxies (49 galaxy and session pairs) | 48 (48) | 165,843 |
+| big stars | 21 (18) | 320,449 |
+| both | | 486,292, 0.21 % of the cache and 0.21 % of its training cells' |
+
+At 1:1 (scratch: C:/temp/tianwen-scratch/r14-teach-masks/look-top6.png), M83's whole disc and arms are left out with a
+disc kept at its nucleus, Cen A's body likewise, and NGC 5090's group as small ellipses. Cen A's catalogued ellipse
+reaches past its visible body at 135 mm, which costs a few star lessons in those cells.
+
+**Two loss terms in the trainer** (training/denoise/n2n_smoke.py), on the training objective only. The held-out objective
+stays the plain one, so the schedule and `--save-best` select as R9c's line does.
+- `--undershoot-weight` (undershoot_term) charges the dig on its own side.
+  - **Why:** as trained, every model digs under 10 to 48 % of Andromeda's dark-sky stars. R9c s0 / s1 read dark flat
+    50.1 / 64.5 % and dug 48.3 / 32.4 %, blue at 1.5-3 px -1.38 / -0.99, where through the chain they read about 98.5 and
+    under 1. The dig fill hides it, and the pixel term charges a coherent ring a sigma deep as little as noise.
+  - **What it reads:** the truth less the output low-passed at 1.5 px, in the draw's own noise, where positive, within
+    12 px of a removed star (5 sigma in the star layer low-passed at 1 px). It is squared to 3 sigma and linear past it,
+    so a galaxy's body taken hundreds of sigmas deep cannot own a step.
+  - **Its coverage:** on crowded synthetic draws the 12 px reach covers most of the tile (93.7 % of a 48-draw batch), so
+    the term reads every coherent undershoot there, a dug ring and a taken glow or galaxy alike. The pixel term still
+    charges light left.
+- `--coarse-loss` (coarse_term, `--coarse-scales` default 32 64 128) charges the error's mean over large blocks, squared.
+  The band term stops at 8 px, and a block mean averages a tile's noise away and leaves a taken bulge or glow.
+
+**What the terms read on R9c s0** (training/star-removal/r14_terms_probe.py, CPU only; 48 training draws of R9c's own
+cache, and a hand-made galaxy tile: a 6 by 9 px core over a bulge, KeptCores' shape, its peak 0.35 in stretched units, in
+input and truth alike):
+
+| | pixel | undershoot | coarse |
+|---|---|---|---|
+| the batch of 48 | 6.2e-6 | 5.2e-2 | 2.3e-7 |
+| the draw R9c digs worst (eta Car Ha) | 1.1e-5 | 1.06 | 3.7e-6 |
+| the galaxy tile (R9c takes 89 / 82 / 69 / 39 % of it at 0-6 / 6-12 / 12-25 / 25-50 px) | 2.9e-4 | 25.9 | 1.5e-4 |
+
+**The weights:** `--undershoot-weight 3e-5 --coarse-loss 3`, set so that on an average batch each term adds about a tenth
+to a quarter of the pixel term, and on the failures each is one and a half to three times it:
+- undershoot: 1.6e-6 on the batch (26 % of the pixel term), 3.2e-5 on the dug draw (2.9 times), 7.8e-4 on the galaxy
+  (2.7 times);
+- coarse: 6.9e-7 on the batch (11 %), 4.6e-4 on the galaxy (1.6 times).
+
+**200 CPU steps of each** (training/star-removal/r14_terms_train_probe.py): R9c s0, Adam at 5e-5, batches of 4 of its
+own cache, the same batches in both arms, half the training tiles carrying a random galaxy in input and truth. The control
+is R9c's pixel and band terms alone; the other arm adds both terms at the weights above. Read on 16 held-out draws and a
+held-out galaxy tile:
+
+| | before | control | with the terms |
+|---|---|---|---|
+| galaxy taken at 0-6 / 6-12 / 12-25 / 25-50 px | 87 / 80 / 65 / 37 % | 6 / 9 / 17 / 10 % | 0 / 0 / 2 / 4 % |
+| held-out pixel term | 1.06e-5 | 1.24e-5 | 1.17e-5 |
+| held-out undershoot | 3.5e-2 | 7.2e-2 | 3.6e-2 |
+| held-out coarse | 2.3e-7 | 7.5e-7 | 5.0e-7 |
+
+The terms train: the galaxy is kept almost whole, and the held-out draws pay less for the new data than the control's do.
+The control's undershoot doubles where the terms keep it flat. One seed and 200 steps: it shows the terms work as meant,
+not what a round will read.
+
+**The as-trained guard rows for R14's registration** (a draft for the registration, which decides the bars). Every row
+the chain hides is read as trained too, beside its chain row, from the step log's `w-<m> |` row and the fault reader:
+
+| row | as trained, R9c s0 / s1 | R12 s0 / s1 | proposed bar (guard) | proposed prediction |
+|---|---|---|---|---|
+| Andromeda dark flat | 50.1 / 64.5 % | 69.0 / 82.5 % | at least R9c's mean less 2 (55.3) | at least 85 % on the mean |
+| Andromeda dug | 48.3 / 32.4 % | 26.5 / 13.4 % | at most R9c's mean plus 2 (42.4) | at most 10 % on the mean |
+| Andromeda blue at 1.5-3 px | -1.38 / -0.99 | -0.76 / -0.46 | at least R9c's mean (-1.19) | above -0.5 on the mean |
+| Tarantula dark flat | 93.8 / 89.5 % | 95.2 / 95.2 % | at least R9c's mean less 2 (89.7) | reported |
+| M31's nucleus, central 6 px, per channel | registered since R10 | 34 / 82 % (worst channel) | at most 5 % (R10's fault line) | as registered |
+| NGC 1365's box | registered since R10 | 0.388 / 0.416 | at most 0.39 (R10's line) | toward the judge's 0.297 |
+
+The chain rows keep their bars: Andromeda dark flat at least 95, dug at most 3, Tarantula at least 91. A model that
+needs the chain for a row it reads badly as trained is then shown as such, so a fix can be retired only when its row holds
+without it.
+
 #### Reflection nebulae: a giant inside the nebula it lights (2026-12-09)
 
 `dataset degrade --reflection-nebulae <share>` (`ReflectionNebulae`, with `--background synthetic` and `--giant-stars`): a

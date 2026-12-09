@@ -107,6 +107,83 @@ public static class GalaxyNuclei
     /// sky grid is walked over the frame's circumscribed circle, as <see cref="CatalogStarCounter"/> walks it.
     /// </summary>
     public static IEnumerable<Candidate> InFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
+        => GalaxiesInFrame(db, wcs, width, height).Select(static g => new Candidate(g.Index.ToCanonical(), g.X, g.Y));
+
+    /// <summary>
+    /// A catalogued galaxy's extent on a frame (<see cref="EllipsesInFrame"/>): its centre, its semi-axes and the angle of its
+    /// major axis from the frame's +x axis towards +y, all in frame pixels. <paramref name="Shaped"/> is false where the
+    /// catalogue gives no size, and the ellipse is then a circle of <see cref="UnshapedSemiAxisPx"/>.
+    /// </summary>
+    public sealed record Ellipse(string Name, double X, double Y, double SemiMajorPx, double SemiMinorPx, double AngleRad, bool Shaped);
+
+    /// <summary>The semi-axis of a catalogued galaxy the catalogue gives no size for, in pixels.</summary>
+    public const double UnshapedSemiAxisPx = 16.0;
+
+    /// <summary>
+    /// R14 (docs/plans/star-remover-training.md, "R14: the teacher's galaxies masked"): the catalogued galaxies
+    /// (<see cref="GalaxyTypes"/>) whose position falls on the frame, each with its extent at the catalogue's 25 B-mag/arcsec^2
+    /// isophote (OpenNGC's major and minor axes and position angle) carried through <paramref name="wcs"/>
+    /// (<see cref="EllipseFor"/>). A trainer's mask leaves a real pair's target out of the loss inside it, where the target
+    /// took the galaxy's arms, bar and knots as stars.
+    /// </summary>
+    public static IEnumerable<Ellipse> EllipsesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
+    {
+        foreach (var (index, ra, dec, x, y) in GalaxiesInFrame(db, wcs, width, height))
+        {
+            yield return db.TryGetShape(index, out var shape)
+                ? EllipseFor(index.ToCanonical(), shape, ra, dec, x, y, wcs)
+                : new Ellipse(index.ToCanonical(), x, y, UnshapedSemiAxisPx, UnshapedSemiAxisPx, 0.0, false);
+        }
+    }
+
+    /// <summary>
+    /// A galaxy's ellipse on the frame from its catalogue <paramref name="shape"/> at (<paramref name="ra"/> hours,
+    /// <paramref name="dec"/> degrees), placed at (<paramref name="x"/>, <paramref name="y"/>): the major axis's tip is the sky
+    /// point half the major axis from the centre along the position angle (north through east), carried through
+    /// <paramref name="wcs"/>, so the frame's rotation, flip and scale come from the solution alone. A shape with no major
+    /// axis, or a tip off the projection, is <see cref="UnshapedSemiAxisPx"/> round; a shape with no position angle is a
+    /// circle of the semi-major axis, since its orientation is unknown.
+    /// </summary>
+    public static Ellipse EllipseFor(string name, CelestialObjectShape shape, double ra, double dec, double x, double y, WCS wcs)
+    {
+        var major = (double)shape.MajorAxis;
+        var minor = (double)shape.MinorAxis;
+        var pa = (double)shape.PositionAngle;
+        if (!(major > 0) || !double.IsFinite(major))
+        {
+            return new Ellipse(name, x, y, UnshapedSemiAxisPx, UnshapedSemiAxisPx, 0.0, false);
+        }
+        var semiMajorDeg = major / 120.0;
+        var paRad = double.DegreesToRadians(double.IsFinite(pa) ? pa : 0.0);
+        var dDec = semiMajorDeg * Math.Cos(paRad);
+        var dRaDeg = semiMajorDeg * Math.Sin(paRad) / Math.Max(Math.Cos(double.DegreesToRadians(dec)), 1e-6);
+        if (wcs.SkyToPixel(((ra + (dRaDeg / 15.0)) % 24.0 + 24.0) % 24.0, Math.Clamp(dec + dDec, -90.0, 90.0)) is not { } tip)
+        {
+            return new Ellipse(name, x, y, UnshapedSemiAxisPx, UnshapedSemiAxisPx, 0.0, false);
+        }
+        var semiMajorPx = Math.Sqrt(((tip.X - x) * (tip.X - x)) + ((tip.Y - y) * (tip.Y - y)));
+        if (!double.IsFinite(pa))
+        {
+            return new Ellipse(name, x, y, semiMajorPx, semiMajorPx, 0.0, true);
+        }
+        var ratio = minor > 0 && double.IsFinite(minor) ? Math.Min(1.0, minor / major) : 1.0;
+        return new Ellipse(name, x, y, semiMajorPx, semiMajorPx * ratio, Math.Atan2(tip.Y - y, tip.X - x), true);
+    }
+
+    /// <summary>Whether frame pixel (<paramref name="px"/>, <paramref name="py"/>) lies inside <paramref name="ellipse"/> grown
+    /// <paramref name="scale"/> times about its centre.</summary>
+    public static bool Inside(Ellipse ellipse, double px, double py, double scale = 1.0)
+    {
+        var (sin, cos) = Math.SinCos(ellipse.AngleRad);
+        var dx = px - ellipse.X;
+        var dy = py - ellipse.Y;
+        var u = ((dx * cos) + (dy * sin)) / (ellipse.SemiMajorPx * scale);
+        var v = ((-dx * sin) + (dy * cos)) / (ellipse.SemiMinorPx * scale);
+        return (u * u) + (v * v) <= 1.0;
+    }
+
+    // The catalogued galaxies on the frame: each one's index, its sky position (RA hours, Dec degrees) and its frame pixel.
+    private static IEnumerable<(CatalogIndex Index, double RA, double Dec, double X, double Y)> GalaxiesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
     {
         if (!wcs.HasCDMatrix || wcs.PixelToSky(width / 2.0, height / 2.0) is not { } centre)
         {
@@ -143,7 +220,7 @@ public static class GalaxyNuclei
                     {
                         continue;
                     }
-                    yield return new Candidate(index.ToCanonical(), pixel.X, pixel.Y);
+                    yield return (index, obj.RA, obj.Dec, pixel.X, pixel.Y);
                 }
             }
         }

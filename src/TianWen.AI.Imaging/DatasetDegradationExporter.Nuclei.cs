@@ -61,14 +61,66 @@ public static class GalaxyNucleusList
     }
 }
 
+/// <summary>
+/// R14: a list of catalogued galaxies' extents (<see cref="GalaxyNuclei.Ellipse"/>), one per line as
+/// <c>session id TAB name TAB x TAB y TAB semi-major px TAB semi-minor px TAB angle deg TAB shaped</c> with '#' comment lines:
+/// what <c>tianwen dataset galaxy-nuclei --ellipses-out</c> writes and a trainer's teacher mask reads
+/// (training/star-removal/teacher_masks.py), in each master's frame pixels.
+/// </summary>
+public static class GalaxyEllipseList
+{
+    /// <summary>Reads a list into its ellipses by session, in the file's order.</summary>
+    public static Dictionary<string, ImmutableArray<GalaxyNuclei.Ellipse>> Read(string path)
+    {
+        var bySession = new Dictionary<string, ImmutableArray<GalaxyNuclei.Ellipse>.Builder>(StringComparer.Ordinal);
+        var number = 0;
+        foreach (var line in File.ReadLines(path))
+        {
+            number++;
+            if (line.Length == 0 || line.StartsWith('#'))
+            {
+                continue;
+            }
+            var parts = line.Split('\t');
+            if (parts.Length != 8
+                || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+                || !double.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out var a)
+                || !double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out var b)
+                || !double.TryParse(parts[6], NumberStyles.Float, CultureInfo.InvariantCulture, out var angleDeg)
+                || !bool.TryParse(parts[7], out var shaped))
+            {
+                throw new FormatException($"{path}:{number}: expected 'session<TAB>name<TAB>x<TAB>y<TAB>semi-major<TAB>semi-minor<TAB>angle deg<TAB>shaped', got '{line}'");
+            }
+            if (!bySession.TryGetValue(parts[0], out var ellipses))
+            {
+                bySession[parts[0]] = ellipses = ImmutableArray.CreateBuilder<GalaxyNuclei.Ellipse>();
+            }
+            ellipses.Add(new GalaxyNuclei.Ellipse(parts[1], x, y, a, b, double.DegreesToRadians(angleDeg), shaped));
+        }
+        return bySession.ToDictionary(static p => p.Key, static p => p.Value.ToImmutable(), StringComparer.Ordinal);
+    }
+
+    /// <summary>Writes a list, a header of comment lines first.</summary>
+    public static void Write(string path, IEnumerable<string> header, IEnumerable<(string SessionId, GalaxyNuclei.Ellipse Ellipse)> rows)
+    {
+        var lines = header.Select(static h => "# " + h)
+            .Concat(rows.Select(static r => string.Create(CultureInfo.InvariantCulture,
+                $"{r.SessionId}\t{r.Ellipse.Name}\t{r.Ellipse.X:F2}\t{r.Ellipse.Y:F2}\t{r.Ellipse.SemiMajorPx:F2}\t{r.Ellipse.SemiMinorPx:F2}\t{double.RadiansToDegrees(r.Ellipse.AngleRad):F2}\t{(r.Ellipse.Shaped ? "true" : "false")}")));
+        File.WriteAllLines(path, lines);
+    }
+}
+
 public static partial class DatasetDegradationExporter
 {
     /// <summary>A listed nucleus and the bake's cells that hold it at least the margin inside their edge.</summary>
     public sealed record NucleusRow(string SessionId, GalaxyNuclei.Nucleus Nucleus, ImmutableArray<(int X, int Y)> Cells);
 
     /// <summary>What <see cref="ListGalaxyNucleiAsync"/> read: the nuclei, the sessions it looked at and how many of them
-    /// had no plate solution (no WCS with a CD matrix in the master's header), which it cannot place a catalogue on.</summary>
-    public sealed record NucleusListing(ImmutableArray<NucleusRow> Nuclei, int Sessions, ImmutableArray<string> Unsolved);
+    /// had no plate solution (no WCS with a CD matrix in the master's header), which it cannot place a catalogue on, and every
+    /// catalogued galaxy's extent on each solved master (<see cref="GalaxyNuclei.EllipsesInFrame"/>, R14), nucleus or not.</summary>
+    public sealed record NucleusListing(ImmutableArray<NucleusRow> Nuclei, int Sessions, ImmutableArray<string> Unsolved,
+        ImmutableArray<(string SessionId, GalaxyNuclei.Ellipse Ellipse)> Ellipses);
 
     /// <summary>
     /// #1658: the catalogued galaxies' nuclei on each of a bake's retained masters (<see cref="GalaxyNuclei.InFrame"/> through
@@ -94,6 +146,7 @@ public static partial class DatasetDegradationExporter
         var platesDir = Path.Combine(platesRoot, "plates");
         var rows = ImmutableArray.CreateBuilder<NucleusRow>();
         var unsolved = ImmutableArray.CreateBuilder<string>();
+        var ellipses = ImmutableArray.CreateBuilder<(string SessionId, GalaxyNuclei.Ellipse Ellipse)>();
         foreach (var sessionId in sessions)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -126,6 +179,10 @@ public static partial class DatasetDegradationExporter
                 {
                     continue;
                 }
+                foreach (var ellipse in GalaxyNuclei.EllipsesInFrame(db, solution, master.Width, master.Height))
+                {
+                    ellipses.Add((sessionId, ellipse));
+                }
                 var lum = GalaxyNuclei.Luminance(master);
                 var sigma = GalaxyNuclei.PixelSigma(lum, master.Width, master.Height);
                 var nuclei = GalaxyNuclei.Measure(lum, master.Width, master.Height, sigma, field.Luminance.Fwhm, candidates, minPeakSigma);
@@ -148,7 +205,7 @@ public static partial class DatasetDegradationExporter
                 master.Release();
             }
         }
-        return new NucleusListing(rows.ToImmutable(), sessions.Count, unsolved.ToImmutable());
+        return new NucleusListing(rows.ToImmutable(), sessions.Count, unsolved.ToImmutable(), ellipses.ToImmutable());
     }
 
     /// <summary>

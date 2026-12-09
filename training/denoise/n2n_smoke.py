@@ -134,6 +134,31 @@ def open_keep(cache, meta):
                      shape=(meta["cells"], meta["keep_draws"], TILE, TILE))
 
 
+def keys_digest(meta):
+    """A cache's cells in their order, as one SHA-256: what a mask file packed apart from its cache (--extra-keep) states, so
+    it is never read against a cache whose cells or order differ."""
+    import hashlib
+    return hashlib.sha256(json.dumps(meta["keys"], separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def open_keep_file(path, meta):
+    """R14's --extra-keep: masks [cells, draws, TILE, TILE] uint8 packed in a cache's own cell order but kept apart from it
+    (training/star-removal/teacher_masks.py), so a cache another run reads is never written to. Its sidecar `<path>.json`
+    states the cells, the draws and the cache's keys_digest, and a file that does not match `meta` is refused."""
+    side = path + ".json"
+    if not os.path.exists(path) or not os.path.exists(side):
+        raise SystemExit(f"--extra-keep {path}: the mask file and its {os.path.basename(side)} are both needed")
+    stated = json.load(open(side, encoding="utf-8"))
+    if int(stated["cells"]) != int(meta["cells"]) or stated["keys_sha256"] != keys_digest(meta):
+        raise SystemExit(f"--extra-keep {path} was packed for another cache ({stated['cells']} cells, keys "
+                         f"{stated['keys_sha256'][:12]}), not this one ({meta['cells']} cells, keys {keys_digest(meta)[:12]})")
+    draws = int(stated["draws"])
+    expected = int(meta["cells"]) * draws * TILE * TILE
+    if os.path.getsize(path) != expected:
+        raise SystemExit(f"--extra-keep {path} is {os.path.getsize(path)} bytes, {expected} expected")
+    return np.memmap(path, dtype=np.uint8, mode="r", shape=(int(meta["cells"]), draws, TILE, TILE)), draws
+
+
 def prepare_keep(args):
     """Packs every draw slot's .keep.f16 into keep.u8 beside an existing cache, in the cache's own cell and slot order
     (the draws sorted, as --prepare reads them), and records it in meta.json. A draw without a mask stops it: a cache
@@ -279,6 +304,79 @@ def add_speckle(loss, args, pred, x, y, plane):
     import torch
     term = speckle_term(pred, x, y, torch.from_numpy(np.ascontiguousarray(plane)).to(pred.device), args.speckle_sigma)
     return loss + args.speckle_weight * term, term
+
+
+UNDERSHOOT_HUBER = 3.0   # --undershoot-weight's term is squared to this many sigmas and linear past it
+
+
+def undershoot_term(pred, x, y, plane, floor, reach, blur_px, keep=None, border=None):
+    """The --undershoot-weight term (R14, docs/plans/star-remover-training.md, "R14: the teacher's galaxies masked, and losses
+    that see digs and large structure"): the dig, charged on its own side. As trained every model digs under 10 to 48 % of
+    Andromeda's dark-sky stars (investigator 4, 2026-12-09: R9c s0 48.3 % dug, its blue ring at 1.5 to 3 px at -0.5 to -1.4
+    sigma), which the chain's dig fill hides; the pixel term charges a dig as it charges light left, and a coherent ring a
+    sigma deep costs little beside a tile's noise. Here the error truth less output is low-passed at `blur_px` (the hole's
+    scale, so the pixel noise averages out), read in the draw's own noise (plane / PLANE_SCALE), kept only where positive
+    (the output under the truth) and only within `reach` px (a square) of a removed star (the star layer low-passed at 1 px
+    at `floor` sigmas or more, as --ground-weight finds a drawn star), and squared to UNDERSHOOT_HUBER sigmas, linear past
+    it: the mean over those pixels and the channels. On a crowded synthetic draw the reach covers most of the tile (93.7 %
+    of a 48-draw batch of R9c's cache at the defaults), so the term reads every coherent undershoot there, a dug ring and a
+    nebula or galaxy taken alike; the pixel term still charges light left. A pixel a loss mask leaves out (`keep`, [B, 1, H, W] or None) is left out here too. Returns (term, share of the
+    pixels inside the rim it reads); a tile with no removed star adds 0. pred, x, y are [B, C, H, W], plane [B, H, W]."""
+    import torch
+    b = BORDER if border is None else border
+    z = star_layer_sigmas(x, y, plane)
+    zb = _blur(z, _gauss_kernel(1.0, z.device)) / 0.282
+    star = (zb >= floor).float()
+    near = torch.nn.functional.max_pool2d(star, kernel_size=2 * reach + 1, stride=1, padding=reach)
+    sigma = (plane.float().unsqueeze(1) / PLANE_SCALE).clamp_min(1e-12)
+    d = torch.relu(_blur(y - pred, _gauss_kernel(blur_px, pred.device)) / sigma)
+    # Squared to UNDERSHOOT_HUBER sigmas and linear past it (2 h d - h^2), so a galaxy's body taken hundreds of sigmas deep
+    # cannot own a step's gradient (R9c on a hand-made galaxy tile reads 325 squared, 2026-12-10).
+    h = UNDERSHOOT_HUBER
+    under = torch.where(d <= h, d * d, 2.0 * h * d - h * h)
+    near = near[:, :, b:-b, b:-b]
+    if keep is not None:
+        near = near * keep
+    under = under[:, :, b:-b, b:-b]
+    count = near.sum() * pred.shape[1]
+    if float(count) <= 0.0:
+        return pred.sum() * 0.0, 0.0
+    return (under * near).sum() / count, float(near.mean())
+
+
+def coarse_term(pred, y, scales, keep=None, border=None):
+    """The --coarse-loss term (R14, the same section): the error's mean over blocks of each of `scales` px, squared, so taking
+    a glow, a galaxy's bulge or a nebula over tens to hundreds of pixels costs what it should. The band term stops at 8 px
+    (R9c's --band-scales '2,4 4,8') and the pixel term reads a coherent offset of a few hundredths through a tile's noise;
+    a block mean averages the noise away and leaves the offset. Each block is the mean over the pixels a loss mask counts
+    (`keep`, [B, 1, H, W] or None) and a block with under half of them counted is left out. The mean over the blocks, the
+    channels and the scales, in the tile's units squared as the pixel term is. pred, y are [B, C, H, W]."""
+    import torch
+    b = BORDER if border is None else border
+    err = (pred - y)[:, :, b:-b, b:-b]
+    mask = torch.ones_like(err[:, :1]) if keep is None else keep
+    total = pred.sum() * 0.0
+    used = 0
+    for s in scales:
+        if s > err.shape[-1] or s > err.shape[-2]:
+            continue
+        num = torch.nn.functional.avg_pool2d(err * mask, kernel_size=s, stride=s)
+        den = torch.nn.functional.avg_pool2d(mask, kernel_size=s, stride=s)
+        ok = (den >= 0.5).float()
+        if float(ok.sum()) <= 0.0:
+            continue
+        mean = num / den.clamp_min(1e-6)
+        total = total + ((mean ** 2) * ok).sum() / (ok.sum() * err.shape[1])
+        used += 1
+    return total / max(used, 1)
+
+
+def parse_coarse_scales(text):
+    """--coarse-scales' block sizes in pixels, each at least 2."""
+    scales = [int(v) for v in str(text).replace(",", " ").split()]
+    if not scales or any(s < 2 for s in scales):
+        raise ValueError(f"--coarse-scales {text!r}: give block sizes of 2 px or more")
+    return scales
 
 
 # #2652's --top-hinge (docs/plans/denoiser-training.md, "Bright pixels on a starless plate are thrown to the ceiling"): the
@@ -463,6 +561,12 @@ def resume_fingerprint(args, meta):
     if getattr(args, "crowd_weight", 0.0):
         fp.update(crowd_weight=args.crowd_weight, crowd_sigma=args.crowd_sigma, crowd_radius=args.crowd_radius,
                   crowd_from=args.crowd_from, crowd_full=args.crowd_full)
+    # R14: only when set, so every earlier checkpoint still resumes.
+    if getattr(args, "undershoot_weight", 0.0):
+        fp.update(undershoot_weight=args.undershoot_weight, undershoot_sigma=args.undershoot_sigma,
+                  undershoot_reach=args.undershoot_reach, undershoot_blur=args.undershoot_blur)
+    if getattr(args, "coarse_loss", 0.0):
+        fp.update(coarse_loss=args.coarse_loss, coarse_scales=args.coarse_scales)
     # #2652: only when set, so every earlier checkpoint still resumes.
     if getattr(args, "top_hinge", 0.0):
         fp.update(top_hinge=args.top_hinge, top_sigmas=args.top_sigmas)
@@ -489,6 +593,8 @@ def resume_fingerprint(args, meta):
         fp.update(grey_share=args.grey_share)
     if getattr(args, "extra_loss_mask", False):
         fp.update(extra_loss_mask=True)
+    if getattr(args, "extra_keep", None):
+        fp.update(extra_keep=os.path.basename(args.extra_keep))
     fp.update(cells=meta["cells"], train_cells=meta["train_cells"])
     if args.schedule == "cosine":
         fp["steps"] = args.steps
@@ -740,11 +846,11 @@ class ExtraCache:
         self.sigma, self.has, self.keep = sigma, has, keep
 
     @classmethod
-    def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None):
+    def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None, keep_file=None):
         """Opens `cache` as an extra cache for a main cache of `channels`, refusing one that cannot join: a cache of real subs,
         another channel count, no draw, a plane or mask the run needs and the cache lacks, or tiles stretched from another
         black point than the main cache's `black_point` and `black_point_quantile` (#2309: one model has one domain, stated
-        once in its contract)."""
+        once in its contract). With `keep_file` (R14's --extra-keep) the masks are that file's, not the cache's keep.u8."""
         meta = json.load(open(os.path.join(cache, "meta.json"), encoding="utf-8"))
         if not meta.get("injected"):
             raise SystemExit(f"--extra-cache {cache} holds real subs; only an injected (synthetic) cache has a truth to train toward")
@@ -766,7 +872,11 @@ class ExtraCache:
             out.sigma, out.has = open_sigma(cache, meta)
             if out.sigma is None or not out.has[:, :out.draws + 1].all():
                 raise SystemExit(f"--extra-cache {cache}: --cond-map needs every truth and draw slot's plane")
-        if need_keep:
+        if need_keep and keep_file:
+            out.keep, keep_draws = open_keep_file(keep_file, meta)
+            if keep_draws < out.draws:
+                raise SystemExit(f"--extra-keep {keep_file}: its masks cover {keep_draws} draws, the cache trains {out.draws}")
+        elif need_keep:
             out.keep = open_keep(cache, meta)
             if out.keep is None:
                 raise SystemExit(f"--extra-cache {cache}: --loss-mask and --extra-loss-mask need its keep.u8 "
@@ -2278,6 +2388,26 @@ def train(args):
               f"{args.crowd_from:g} star-layer peaks of {args.crowd_sigma:g} sigma or more stand in the "
               f"{2 * args.crowd_radius + 1} px square about them up to {args.crowd_weight:g} times at {args.crowd_full:g} "
               f"or more (--crowd-weight)")
+    if args.undershoot_weight:
+        if sigma_planes is None:
+            raise SystemExit("--undershoot-weight reads the dig in the draw's own noise: it needs --cond-map's planes")
+        if (not args.undershoot_weight > 0.0 or not args.undershoot_sigma > 0.0 or args.undershoot_reach < 1
+                or not args.undershoot_blur > 0.0):
+            raise SystemExit("--undershoot-weight takes a weight over 0, --undershoot-sigma a floor over 0, --undershoot-reach "
+                             "1 px or more and --undershoot-blur a width over 0")
+        print(f"objective (training only; the plateau reads the plain held-out objective): plus {args.undershoot_weight:g} x "
+              f"the output's undershoot of the truth low-passed at {args.undershoot_blur:g} px, in the draw's own noise, "
+              f"squared, within {args.undershoot_reach} px of a removed star of {args.undershoot_sigma:g} sigma or more "
+              f"(--undershoot-weight)")
+    if args.coarse_loss:
+        if not args.coarse_loss > 0.0:
+            raise SystemExit("--coarse-loss takes a weight over 0")
+        try:
+            scales = parse_coarse_scales(args.coarse_scales)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        print(f"objective (training only; the plateau reads the plain held-out objective): plus {args.coarse_loss:g} x the "
+              f"error's mean over {', '.join(f'{s} px' for s in scales)} blocks, squared (--coarse-loss)")
     if args.grey_share:
         if not 0.0 < args.grey_share <= 1.0:
             raise SystemExit("--grey-share takes a share over 0 and at most 1")
@@ -2336,6 +2466,8 @@ def train(args):
     refusal = extra_loss_mask_refusal(args.extra_loss_mask, args.extra_cache, keep_planes is not None)
     if refusal:
         raise SystemExit(refusal)
+    if args.extra_keep and not args.extra_loss_mask:
+        raise SystemExit("--extra-keep is the extra cache's masks for --extra-loss-mask: give --extra-loss-mask with it")
     if args.extra_cache:
         if regimes != [SYNTH] or synth_target != SLOT_MASTER or getattr(args, "scale_aug", None) or args.cond_psf01 \
                 or args.star_loss is not None or args.operator == "rl":
@@ -2344,7 +2476,8 @@ def train(args):
         # R4g's --extra-loss-mask: the extra cache's rows carry D4's mask though the main cache's do not (its truths are
         # stored plates, which keep sources of their own; the main cache's are synthetic and keep none).
         extra = ExtraCache.open(args.extra_cache, CH, sigma_planes is not None, keep_planes is not None or args.extra_loss_mask,
-                                black_point=meta.get(BLACK_POINT_KEY), black_point_quantile=meta.get(BLACK_POINT_QUANTILE_KEY))
+                                black_point=meta.get(BLACK_POINT_KEY), black_point_quantile=meta.get(BLACK_POINT_QUANTILE_KEY),
+                                keep_file=args.extra_keep)
         share = extra_share(n_train, draws, extra.n_train, extra.draws)
         print(f"extra cache ON: {extra.n_train} training cells x {extra.draws} draw(s) of {args.extra_cache}, "
               f"{share:.1%} of the training draw, each regressing onto its own truth; "
@@ -2679,6 +2812,9 @@ def train(args):
     running_speckle = []
     running_top = []
     running_flux = []
+    running_under = []
+    running_coarse = []
+    coarse_scales = parse_coarse_scales(args.coarse_scales) if args.coarse_loss else []
     flux_w = None
     regime_steps = defaultdict(int)
     best = (-1.0, 0, None, None)      # (score, step, metrics, state_dict)
@@ -2944,6 +3080,8 @@ def train(args):
         if keep_now is not None:
             mc = torch.from_numpy(np.ascontiguousarray(keep_now)).to(dev).float() \
                 .unsqueeze(1)[:, :, BORDER:-BORDER, BORDER:-BORDER]
+        # The loss mask alone, before any weight map multiplies it: what R14's undershoot and coarse terms leave out.
+        mk = mc
         # R2l's --bright-weight: the bright cores' pixels weighed up, as a weighted mean (bright_weights).
         if args.bright_weight:
             bw = bright_weights(x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
@@ -3000,6 +3138,19 @@ def train(args):
                 dp, dy = _blur(pw, k1) - _blur(pw, k2), _blur(yw, k1) - _blur(yw, k2)
                 band = band + (masked_mean((dp - dy) ** 2, mc) if mc is not None else nn.functional.mse_loss(dp, dy))
             loss = loss + args.band_loss * band / len(band_scales)
+
+        # R14's --undershoot-weight and --coarse-loss (undershoot_term, coarse_term): the training objective only, as
+        # --crowd-weight's; the held-out objective stays the plain one, so the schedule and --save-best select as R9c's
+        # line does. Off (weight 0), none of this runs and the step is the one it always was.
+        if args.undershoot_weight:
+            u_term, u_share = undershoot_term(pred, x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
+                                              args.undershoot_sigma, args.undershoot_reach, args.undershoot_blur, keep=mk)
+            loss = loss + args.undershoot_weight * u_term
+            running_under.append((float(u_term.item()), u_share))
+        if args.coarse_loss:
+            c_term = coarse_term(pred, y, coarse_scales, keep=mk)
+            loss = loss + args.coarse_loss * c_term
+            running_coarse.append(float(c_term.item()))
 
         # #1362's --speckle-weight: the one-sided penalty on the output's cores at the removed stars' sites (speckle_term),
         # logged beside the other terms. Off, none of this runs and the step is the one it always was.
@@ -3133,6 +3284,12 @@ def train(args):
                 recent = running_top[-args.log_every:]
                 star_note += (f"  top {np.mean([t for t, _ in recent]):.4e} over the bound "
                               f"{np.mean([s for _, s in recent]):.2e}")
+            if args.undershoot_weight and running_under:
+                recent = running_under[-args.log_every:]
+                star_note += (f"  under {np.mean([t for t, _ in recent]):.4e} on "
+                              f"{100.0 * np.mean([s for _, s in recent]):.1f} % of the pixels")
+            if args.coarse_loss and running_coarse:
+                star_note += f"  coarse {np.mean(running_coarse[-args.log_every:]):.4e}"
             print(f"  step {step:6d}/{steps}  loss {np.mean(running[-args.log_every:]):.5f}{star_note}  "
                   f"{step*args.batch/el:5.1f} tiles/s  elapsed {el/60:5.1f} min", flush=True)
 
@@ -3582,6 +3739,11 @@ if __name__ == "__main__":
                         "tianwen dataset plate-masks, then --prepare-keep) though this cache's carry none; an extra row leaves "
                         "the sky near its plate's own sources out of the pixel and band terms, in training and in its held-out "
                         "objective, and a main row weighs every pixel")
+    p.add_argument("--extra-keep", default=None,
+                   help="R14, with --extra-loss-mask: the extra cache's masks from this file (training/star-removal/"
+                        "teacher_masks.py: a keep.u8 packed in the cache's own cell order, with <file>.json stating its cells, draws "
+                        "and the cache's keys digest) instead of the cache's own keep.u8, so a cache another run reads is never "
+                        "written to")
     p.add_argument("--teacher", default=None,
                    help="R2p: a folder from n2n_teacher.py; each synthetic draw regresses onto the teacher's output on it "
                         "instead of the clean tile (distillation), while the held-out objective still reads the clean tile")
@@ -3659,6 +3821,22 @@ if __name__ == "__main__":
                    help="--crowd-weight: the count at and under which a pixel keeps weight 1")
     p.add_argument("--crowd-full", type=float, default=40.0,
                    help="--crowd-weight: the count at and over which a pixel takes the whole --crowd-weight")
+    p.add_argument("--undershoot-weight", type=float, default=0.0,
+                   help="R14: add the dig, charged on its own side, to the training objective (undershoot_term): the truth less "
+                        "the output low-passed at --undershoot-blur px, in the draw's own noise, where positive, squared, within "
+                        "--undershoot-reach px of a removed star. Needs --cond-map's planes. 0 (default) leaves the step as it was")
+    p.add_argument("--undershoot-sigma", type=float, default=5.0,
+                   help="--undershoot-weight: a removed star stands this many sigmas in the star layer low-passed at 1 px "
+                        "(noise alone marks at most 0.009 %% of a tile at 5, --ground-weight's reading)")
+    p.add_argument("--undershoot-reach", type=int, default=12,
+                   help="--undershoot-weight: the pixels within this many px (a square) of a removed star are read")
+    p.add_argument("--undershoot-blur", type=float, default=1.5,
+                   help="--undershoot-weight: the error is low-passed at this Gaussian width in px, a dig's scale, not the noise's")
+    p.add_argument("--coarse-loss", type=float, default=0.0,
+                   help="R14: add the error's mean over large blocks, squared, to the training objective (coarse_term), so "
+                        "taking a glow or a galaxy's bulge costs what it should. 0 (default) leaves the step as it was")
+    p.add_argument("--coarse-scales", default="32 64 128",
+                   help="--coarse-loss: the block sizes in px, space- or comma-separated")
     p.add_argument("--speckle-weight", type=float, default=0.0,
                    help="#1362: add the speckle teacher to the objective (training and the plateau's held-out objective): "
                         "the one-sided penalty (n2n_speckle.py, a port of StarlessSpeckles) on the output's luminance cores "

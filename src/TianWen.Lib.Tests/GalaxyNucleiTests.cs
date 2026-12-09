@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using Shouldly;
 using TianWen.AI.Imaging;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.StarRemoval;
 using Xunit;
@@ -275,6 +277,63 @@ public sealed class GalaxyNucleiTests
         read[session].Select(static n => (n.Name, n.X, n.Y)).ShouldBe([("NGC 5236", 2092, 1392), ("NGC 5253", 10, 20)]);
         read[session][0].PeakSigma.ShouldBe(3131.0, 0.05);
         read[session][0].ExtendedShare.ShouldBe(0.512, 0.0005);
+        File.ReadLines(path).First().ShouldStartWith("# ");
+    }
+
+    /// <summary>
+    /// R14's teacher mask: a galaxy's ellipse is its catalogue extent carried through the solution. On a frame of one arcsec a
+    /// pixel, north towards +y and east towards -x, a 2 by 1 arcmin galaxy is 60 by 30 px in semi-axes, its major axis along y
+    /// at a position angle of 0 and along x at 90; a shape with no angle is a circle of its semi-major axis and one with no
+    /// size the unshaped 16 px.
+    /// </summary>
+    [Fact]
+    public void AGalaxysEllipseIsItsCatalogueExtentThroughTheSolution()
+    {
+        const int size = 1001;
+        var scale = 1.0 / 3600.0;
+        var wcs = new WCS(2.0, 30.0) { CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale };
+        var (cx, cy) = wcs.SkyToPixel(2.0, 30.0) ?? throw new InvalidOperationException("the centre projects");
+
+        var north = GalaxyNuclei.EllipseFor("N", new CelestialObjectShape((Half)2.0, (Half)1.0, (Half)0.0), 2.0, 30.0, cx, cy, wcs);
+        north.Shaped.ShouldBeTrue();
+        north.SemiMajorPx.ShouldBe(60.0, 0.5);
+        north.SemiMinorPx.ShouldBe(30.0, 0.5);
+        Math.Abs(Math.Sin(north.AngleRad)).ShouldBe(1.0, 1e-3, "north is along y");
+        GalaxyNuclei.Inside(north, cx, cy + 55).ShouldBeTrue();
+        GalaxyNuclei.Inside(north, cx + 35, cy).ShouldBeFalse("30 px across its minor axis");
+        GalaxyNuclei.Inside(north, cx + 35, cy, scale: 1.25).ShouldBeTrue("grown a quarter, 37.5 px across");
+
+        var east = GalaxyNuclei.EllipseFor("E", new CelestialObjectShape((Half)2.0, (Half)1.0, (Half)90.0), 2.0, 30.0, cx, cy, wcs);
+        Math.Abs(Math.Cos(east.AngleRad)).ShouldBe(1.0, 1e-3, "east is along x");
+        GalaxyNuclei.Inside(east, cx - 55, cy).ShouldBeTrue();
+        GalaxyNuclei.Inside(east, cx, cy + 35).ShouldBeFalse();
+
+        var noAngle = GalaxyNuclei.EllipseFor("A", new CelestialObjectShape((Half)2.0, (Half)1.0, Half.NaN), 2.0, 30.0, cx, cy, wcs);
+        (noAngle.SemiMajorPx, noAngle.SemiMinorPx).ShouldBe((noAngle.SemiMajorPx, noAngle.SemiMajorPx));
+        noAngle.SemiMajorPx.ShouldBe(60.0, 0.5);
+
+        var noSize = GalaxyNuclei.EllipseFor("S", new CelestialObjectShape((Half)0.0, (Half)0.0, Half.NaN), 2.0, 30.0, cx, cy, wcs);
+        noSize.Shaped.ShouldBeFalse();
+        (noSize.SemiMajorPx, noSize.SemiMinorPx).ShouldBe((GalaxyNuclei.UnshapedSemiAxisPx, GalaxyNuclei.UnshapedSemiAxisPx));
+    }
+
+    [Fact]
+    public void AnEllipseListReadsBackWhatWasWritten()
+    {
+        using var folders = new TempFolders();
+        var path = Path.Combine(folders.Create("ellipses-").FullName, "ellipses.tsv");
+        const string session = "Cam/Filter/M83/2025-03-07|Cam|M83 OSC|IDAS D3 LPS";
+        GalaxyEllipseList.Write(path, ["tianwen dataset galaxy-nuclei --ellipses-out x"],
+            [(session, new GalaxyNuclei.Ellipse("NGC 5236", 2092.25, 1392.5, 180.0, 160.5, double.DegreesToRadians(-35.0), true)),
+             ("other|session", new GalaxyNuclei.Ellipse("IC 4329", 1, 2, 16, 16, 0, false))]);
+
+        var read = GalaxyEllipseList.Read(path);
+
+        read.Keys.Order(StringComparer.Ordinal).ShouldBe([session, "other|session"]);
+        var m83 = read[session].ShouldHaveSingleItem();
+        (m83.Name, m83.X, m83.Y, m83.SemiMajorPx, m83.SemiMinorPx, m83.Shaped).ShouldBe(("NGC 5236", 2092.25, 1392.5, 180.0, 160.5, true));
+        double.RadiansToDegrees(m83.AngleRad).ShouldBe(-35.0, 0.005);
+        read["other|session"].ShouldHaveSingleItem().Shaped.ShouldBeFalse();
         File.ReadLines(path).First().ShouldStartWith("# ");
     }
 }
