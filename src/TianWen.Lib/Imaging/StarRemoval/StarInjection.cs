@@ -127,6 +127,7 @@ public static class StarInjection
         }
         var x0 = (int)Math.Round(cx);
         var y0 = (int)Math.Round(cy);
+        var prepared = profile.Prepare();
         for (var y = Math.Max(0, y0 - r); y <= Math.Min(height - 1, y0 + r); y++)
         {
             for (var x = Math.Max(0, x0 - r); x <= Math.Min(width - 1, x0 + r); x++)
@@ -135,7 +136,7 @@ public static class StarInjection
                 {
                     continue;
                 }
-                plane[y * width + x] += (float)(amplitude * profile.PixelMean(x, y, cx, cy));
+                plane[y * width + x] += (float)(amplitude * prepared.PixelMean(x, y, cx, cy));
             }
         }
     }
@@ -165,13 +166,13 @@ public static class StarInjection
         }
         var x0 = (int)Math.Round(star.X);
         var y0 = (int)Math.Round(star.Y);
-        var subProfiles = new StarProfile[channels][];
+        var subProfiles = new StarProfile.Prepared[channels][];
         for (var c = 0; c < channels; c++)
         {
-            subProfiles[c] = new StarProfile[VirtualSubs];
+            subProfiles[c] = new StarProfile.Prepared[VirtualSubs];
             for (var k = 0; k < VirtualSubs; k++)
             {
-                subProfiles[c][k] = star.Profiles[c].Scaled(widthScale[k]);
+                subProfiles[c][k] = star.Profiles[c].Scaled(widthScale[k]).Prepare();
             }
         }
         for (var y = Math.Max(0, y0 - r); y <= Math.Min(height - 1, y0 + r); y++)

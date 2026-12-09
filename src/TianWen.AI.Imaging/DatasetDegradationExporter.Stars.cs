@@ -644,8 +644,6 @@ public static partial class DatasetDegradationExporter
             {
                 logger?.LogInformation("[degrade] {Session}: under a noise scale the level is the recorded one, not bounded by the plate's", sessionId);
             }
-            double[]? plateNoiseRatio = null;
-            var plateNoiseUnbelieved = false;
             // Synthetics S4: the plate is the master less its fitted stars, so its noise is the master's own, with most of the
             // shared light a faint star would add to a correlation taken out with the stars.
             var noiseCorrelation = options.ChannelNoiseCorrelation && channels > 1 ? ChannelNoiseCorrelation.Measure(unitPlate, absent) : null;
@@ -816,7 +814,14 @@ public static partial class DatasetDegradationExporter
             var halfDiagonal = Math.Sqrt(((double)master.Width * master.Width) + ((double)master.Height * master.Height)) / 2.0;
             var cleanTiles = 0;
             var degradedTiles = 0;
-            foreach (var cell in selected)
+
+            // One cell: its clean tile and its draws, written to files of its own, and the rows they make, returned rather than
+            // appended. Everything a cell reads (the plate, the population, the background, the stretch) is read only, and every
+            // number it draws comes from its own seeds (DrawSeed of the cell and the draw), so the cells run in any order or at
+            // once and make the same files; their rows are gathered in the cells' order below, so the manifests are the ones the
+            // one-at-a-time loop wrote, byte for byte (#2688). The injection measures are one accumulator across the cells, so a
+            // run that keeps them takes the cells one at a time.
+            CellExport ExportCell(CellSpec cell)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var origin = new PixelPoint(cell.X, cell.Y);
@@ -826,22 +831,15 @@ public static partial class DatasetDegradationExporter
                 var masterDepth = 1.0 / Math.Sqrt(Math.Max(1, stackedFrames));
                 // The scene (a synthetic background's knots and kept cores) keeps the recorded level its ranges were set against.
                 var recorded = calibrations;
+                double[]? plateNoiseRatio = null;
                 if (plateNoise is not null)
                 {
                     calibrations = StretchedNoise.BoundedByPlate(calibrations, plateNoise, masterDepth, out var ratios);
-                    if (plateNoiseRatio is null)
-                    {
-                        logger?.LogInformation("[degrade] {Session}: the plate's noise over the master's recorded {Ratio}; a channel from {Min} to under 1 is drawn at that share, any other at the recorded level",
-                            sessionId, string.Join(" / ", ratios.Select(static r => r.ToString("F3", CultureInfo.InvariantCulture))), StretchedNoise.MinPlateNoiseRatio);
-                    }
-                    if (!plateNoiseUnbelieved && ratios.Any(static r => r < StretchedNoise.MinPlateNoiseRatio))
-                    {
-                        plateNoiseUnbelieved = true;
-                        logger?.LogWarning("[degrade] {Session}: a channel of the plate reads under {Min} of its master's noise ({Ratio}, cell x{X} y{Y}), which no master less its stars does; that channel keeps the recorded level",
-                            sessionId, StretchedNoise.MinPlateNoiseRatio, string.Join(" / ", ratios.Select(static r => r.ToString("F3", CultureInfo.InvariantCulture))), cell.X, cell.Y);
-                    }
                     plateNoiseRatio = ratios;
                 }
+                var cellTiles = new List<DatasetTileExporter.TileManifestRow>(options.Draws + 1);
+                var cellDegradations = new List<DegradationRow>(options.Draws);
+                var cellInjections = new List<InjectionRow>(options.Draws);
                 float[][]? background = null;
                 var knots = ImmutableArray<SyntheticBackground.Knot>.Empty;
                 KeptCore? core = null;
@@ -878,11 +876,10 @@ public static partial class DatasetDegradationExporter
                     WriteMasterSigmaTile(unitPlate, origin, cell.TileSize, origMin, balances, calibrations, masterDepth,
                         Path.Combine(tilesDir, SigmaPathFor(cleanFile)));
                 }
-                tileRows.Add(new DatasetTileExporter.TileManifestRow(
+                cellTiles.Add(new DatasetTileExporter.TileManifestRow(
                     Tile: $"tiles/{slug}/{cleanFile}", SessionId: sessionId, Camera: cell.Camera, Frame: FrameClean,
                     SourceFile: "", CellX: cell.X, CellY: cell.Y, TileSize: cell.TileSize, Channels: channels,
                     Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: cleanMad));
-                cleanTiles++;
 
                 var fieldRadius = halfDiagonal > 0
                     ? Math.Sqrt(Math.Pow(cell.X + (cell.TileSize / 2.0) - (master.Width / 2.0), 2) + Math.Pow(cell.Y + (cell.TileSize / 2.0) - (master.Height / 2.0), 2)) / halfDiagonal
@@ -895,7 +892,7 @@ public static partial class DatasetDegradationExporter
                         noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
                         giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize) : null,
                         reflection: reflection);
-                    degRows.Add(row with
+                    cellDegradations.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
                         StretchSkySlopeRatio = skySlopeRatio,
@@ -907,13 +904,73 @@ public static partial class DatasetDegradationExporter
                         StretchWellCovered = options.StretchWellCovered ? true : null,
                         StretchBlackPointQuantile = options.BlackPointQuantile,
                     });
-                    injectionRows.Add(injection);
-                    tileRows.Add(new DatasetTileExporter.TileManifestRow(
+                    cellInjections.Add(injection);
+                    cellTiles.Add(new DatasetTileExporter.TileManifestRow(
                         Tile: row.Tile, SessionId: sessionId, Camera: cell.Camera, Frame: row.Frame,
                         SourceFile: "", CellX: cell.X, CellY: cell.Y, TileSize: cell.TileSize, Channels: channels,
                         Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: row.OneSubSigma * row.DepthScale * (options.NoiseScale ?? 1.0)));
-                    degradedTiles++;
                 }
+                return new CellExport(cell, plateNoiseRatio, cellTiles, cellDegradations, cellInjections);
+            }
+
+            var exports = new CellExport[selected.Count];
+            var cellsAtOnce = CellsAtOnce(options, measures is not null, selected);
+            // The plate's noise said as the one-at-a-time loop said it: at the first cell, and at the first cell with a channel under
+            // the believable share. Said in the cells' order from the cells that finished, even when a later cell throws, so a failed
+            // session still says what the plate's noise was.
+            double[]? saidRatio = null;
+            var plateNoiseUnbelieved = false;
+            void SayPlateNoise()
+            {
+                foreach (var export in exports)
+                {
+                    if (export is null || export.PlateNoiseRatio is not { } ratios)
+                    {
+                        continue;
+                    }
+                    if (saidRatio is null)
+                    {
+                        logger?.LogInformation("[degrade] {Session}: the plate's noise over the master's recorded {Ratio}; a channel from {Min} to under 1 is drawn at that share, any other at the recorded level",
+                            sessionId, string.Join(" / ", ratios.Select(static r => r.ToString("F3", CultureInfo.InvariantCulture))), StretchedNoise.MinPlateNoiseRatio);
+                        saidRatio = ratios;
+                    }
+                    if (!plateNoiseUnbelieved && ratios.Any(static r => r < StretchedNoise.MinPlateNoiseRatio))
+                    {
+                        plateNoiseUnbelieved = true;
+                        logger?.LogWarning("[degrade] {Session}: a channel of the plate reads under {Min} of its master's noise ({Ratio}, cell x{X} y{Y}), which no master less its stars does; that channel keeps the recorded level",
+                            sessionId, StretchedNoise.MinPlateNoiseRatio, string.Join(" / ", ratios.Select(static r => r.ToString("F3", CultureInfo.InvariantCulture))), export.Cell.X, export.Cell.Y);
+                    }
+                }
+            }
+
+            try
+            {
+                if (cellsAtOnce > 1)
+                {
+                    Parallel.For(0, selected.Count, new ParallelOptions { MaxDegreeOfParallelism = cellsAtOnce, CancellationToken = cancellationToken },
+                        i => exports[i] = ExportCell(selected[i]));
+                }
+                else
+                {
+                    for (var i = 0; i < selected.Count; i++)
+                    {
+                        exports[i] = ExportCell(selected[i]);
+                    }
+                }
+            }
+            finally
+            {
+                SayPlateNoise();
+            }
+
+            // The rows in the cells' order.
+            foreach (var export in exports)
+            {
+                tileRows.AddRange(export.Tiles);
+                degRows.AddRange(export.Degradations);
+                injectionRows.AddRange(export.Injections);
+                cleanTiles++;
+                degradedTiles += export.Degradations.Count;
             }
 
             await DatasetTileExporter.AppendManifestAsync(outTileManifest, tileRows.ToImmutable(), cancellationToken);
@@ -956,6 +1013,33 @@ public static partial class DatasetDegradationExporter
             master.Release();
             wellCoverage?.Release();
         }
+    }
+
+    /// <summary>One cell of a Stars export: its rows (the clean tile's first, then each draw's), and the plate's noise ratios it
+    /// was drawn at (null where the plate bounds no noise).</summary>
+    private sealed record CellExport(CellSpec Cell, double[]? PlateNoiseRatio, List<DatasetTileExporter.TileManifestRow> Tiles,
+        List<DegradationRow> Degradations, List<InjectionRow> Injections);
+
+    /// <summary>
+    /// How many of a session's cells a Stars export makes at once: <see cref="Options.CellsAtOnce"/>, but one at a time where
+    /// the injection measures are kept (one accumulator across the cells, read in their order) or where two selected cells
+    /// share a place (their tiles would be one file).
+    /// </summary>
+    private static int CellsAtOnce(Options options, bool measured, IReadOnlyList<CellSpec> cells)
+    {
+        if (measured || options.CellsAtOnce <= 1 || cells.Count <= 1)
+        {
+            return 1;
+        }
+        var places = new HashSet<(int X, int Y)>();
+        foreach (var cell in cells)
+        {
+            if (!places.Add((cell.X, cell.Y)))
+            {
+                return 1;
+            }
+        }
+        return Math.Min(options.CellsAtOnce, cells.Count);
     }
 
     /// <summary>Whether <paramref name="scale"/> is one <see cref="Options.NoiseScale"/> takes, (1, 16].</summary>
