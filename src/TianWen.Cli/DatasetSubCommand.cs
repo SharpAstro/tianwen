@@ -1988,8 +1988,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "own nebula, smoothed at 2 PSF widths, added back inside a window of 3 to 12 PSF widths about its brightest " +
                           "pixel (5 noise sigma or more, else no core) until its first channel stands 0.5 to 3 times that channel's clip " +
                           "(each channel's brightest master pixel), then the whole cell clipped per channel as a stack clips it, so the " +
-                          "target keeps the clipped core and the stars on it clip with it. From a stream of its own; recorded per draw in " +
-                          "injections.jsonl (Burnt). Off by default.",
+                          "target keeps the clipped core and the stars on it clip with it. A cell that holds a kept core (--kept-cores) " +
+                          "or a listed nucleus (--keep-nuclei) draws none, so with either the share that burns is that much lower. From a " +
+                          "stream of its own; recorded per draw in injections.jsonl (Burnt). Off by default.",
         };
         var measureInjectionOpt = new Option<bool>("--measure-injection")
         {

@@ -3,7 +3,8 @@ the nebula (--giant-stars 0 --reflection-nebulae 0.1), and the nucleus cells at 
 owner's word after R11's read ("Do what you have to", 2026-12-09). The plan: docs/plans/star-remover-training.md,
 "Reflection nebulae".
 
-The scripts here are the ones that run, copied from C:/temp/e2/r12/:
+The scripts here are the ones that ran, copied from C:/temp/e2/r12/, with one difference: score/r12-score.ps1's wait for
+the two runs carries a 96-hour deadline here (PR #2696's review), which the copy that ran did not.
 
 1. chain.ps1 builds the synthetic cache: the 138 sessions through ./export-synth.ps1 (R11's copy), R8's nine, one root and
    the prepare with the root's 75 nucleus cells, then the stretch keys in meta.json. The teacher's cache is R11's

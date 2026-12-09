@@ -15160,6 +15160,7 @@ a guard of that time; the crowded Tarantula's faint Gaia stars fell 11.6 points 
 **One rule of composition comes with it:** a cell that holds a kept core draws no burnt core.
 - A burnt core centres on the cell's brightest smoothed light, which in such a cell is the kept core. Without the rule, about 5 % of cells (0.35 x 0.15) would hold a galaxy core clipped and kept in the truth, the lesson R11's arm b is read as having learned.
 - The burnt core's stream is its own, so every other cell's burnt core is the burnt-cores-only export's. `ACellHoldingAKeptCoreDrawsNoBurntCoreAndEveryOtherCellIsAsBefore` pins that, and fails on the old line.
+- **The burnt cores' dose falls with it, by intent.** The kept-core cells are drawn independently of the nebula cells that would burn, so R13 holds about 15 % fewer burnt cores than R12: `--burnt-cores 0.35` burns about 0.30 of the cells that could. `--burnt-cores` is not raised to hold the dose, because that would change a second thing in a round registered as one change. The Orion core held with room to spare at R12's dose: box 0.103 / 0.120 against at most 0.25, G/R 0.46 / 0.48 against at most 0.60. The Orion prediction is read as registered, and a miss there would name the lower dose as the first suspect.
 
 **A one-session smoke export of the frozen binary** (eta Car SII, 40 cells):
 - 4 cells hold a kept core, 9 a burnt core and 6 a reflection nebula;

@@ -28,8 +28,12 @@ function Run-Py([string]$dir, [string]$script, [string[]]$rest, [string]$out) {
     if ($p.ExitCode -ne 0) { throw "$script exited $($p.ExitCode) (see $out and $out.err)" }
 }
 if (-not $Locked) {
+    # A deadline, so the wait ends with its owner: run.ps1 waits up to 72 hours for the cache, then trains both seeds in
+    # about 6.5 hours.
+    $deadline = (Get-Date).AddHours(96)
     while ($true) {
         if (Stopped) { return }
+        if ((Get-Date) -gt $deadline) { Set-Status 'failed: the two runs were not done within 96 hours'; throw 'the two runs were not done within 96 hours' }
         $run = if (Test-Path 'C:/temp/e2/r13/status.txt') { Get-Content 'C:/temp/e2/r13/status.txt' -Raw } else { '' }
         if ($run -match 'failed') { Set-Status "the training failed, nothing scored: $run"; return }
         if ($run -match 'done: the two runs') { break }
