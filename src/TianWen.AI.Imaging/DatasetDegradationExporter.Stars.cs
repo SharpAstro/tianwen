@@ -915,27 +915,19 @@ public static partial class DatasetDegradationExporter
 
             var exports = new CellExport[selected.Count];
             var cellsAtOnce = CellsAtOnce(options, measures is not null, selected);
-            if (cellsAtOnce > 1)
-            {
-                Parallel.For(0, selected.Count, new ParallelOptions { MaxDegreeOfParallelism = cellsAtOnce, CancellationToken = cancellationToken },
-                    i => exports[i] = ExportCell(selected[i]));
-            }
-            else
-            {
-                for (var i = 0; i < selected.Count; i++)
-                {
-                    exports[i] = ExportCell(selected[i]);
-                }
-            }
-
-            // The rows in the cells' order, and the plate's noise said as the one-at-a-time loop said it: at the first cell, and at
-            // the first cell with a channel under the believable share.
+            // The plate's noise said as the one-at-a-time loop said it: at the first cell, and at the first cell with a channel under
+            // the believable share. Said in the cells' order from the cells that finished, even when a later cell throws, so a failed
+            // session still says what the plate's noise was.
             double[]? saidRatio = null;
             var plateNoiseUnbelieved = false;
-            foreach (var export in exports)
+            void SayPlateNoise()
             {
-                if (export.PlateNoiseRatio is { } ratios)
+                foreach (var export in exports)
                 {
+                    if (export is null || export.PlateNoiseRatio is not { } ratios)
+                    {
+                        continue;
+                    }
                     if (saidRatio is null)
                     {
                         logger?.LogInformation("[degrade] {Session}: the plate's noise over the master's recorded {Ratio}; a channel from {Min} to under 1 is drawn at that share, any other at the recorded level",
@@ -949,6 +941,31 @@ public static partial class DatasetDegradationExporter
                             sessionId, StretchedNoise.MinPlateNoiseRatio, string.Join(" / ", ratios.Select(static r => r.ToString("F3", CultureInfo.InvariantCulture))), export.Cell.X, export.Cell.Y);
                     }
                 }
+            }
+
+            try
+            {
+                if (cellsAtOnce > 1)
+                {
+                    Parallel.For(0, selected.Count, new ParallelOptions { MaxDegreeOfParallelism = cellsAtOnce, CancellationToken = cancellationToken },
+                        i => exports[i] = ExportCell(selected[i]));
+                }
+                else
+                {
+                    for (var i = 0; i < selected.Count; i++)
+                    {
+                        exports[i] = ExportCell(selected[i]);
+                    }
+                }
+            }
+            finally
+            {
+                SayPlateNoise();
+            }
+
+            // The rows in the cells' order.
+            foreach (var export in exports)
+            {
                 tileRows.AddRange(export.Tiles);
                 degRows.AddRange(export.Degradations);
                 injectionRows.AddRange(export.Injections);

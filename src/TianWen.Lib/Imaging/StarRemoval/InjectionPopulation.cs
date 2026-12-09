@@ -221,6 +221,9 @@ public sealed class InjectionPopulation
     /// <summary>Stars the elongation is measured on.</summary>
     public int MomentPool => _moments.Length;
 
+    /// <summary>The moment stars in pool order, for a test that scans them all.</summary>
+    internal IReadOnlyList<(double X, double Y, double E, double Theta)> MomentList => _moments;
+
     /// <summary>Whether every drawn star's channel wing relation is held to the real masters' envelope
     /// (<see cref="WingRelationClamp"/>).</summary>
     public bool ClampsWingRelations => _wingClamp is not null;

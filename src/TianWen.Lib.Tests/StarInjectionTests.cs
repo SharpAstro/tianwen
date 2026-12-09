@@ -472,6 +472,80 @@ public class StarInjectionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ElongationAtIsTheScanOfEveryMomentStarToTheBit()
+    {
+        const int size = 256;
+        var masterPlane = new float[size, size];
+        var platePlane = new float[size, size];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                masterPlane[y, x] = 0.1f;
+                platePlane[y, x] = 0.1f;
+            }
+        }
+        var catalogue = ImmutableArray.CreateBuilder<FittedStar>();
+        var n = 0;
+        for (var gy = 24; gy < size - 16; gy += 40)
+        {
+            for (var gx = 24; gx < size - 16; gx += 40)
+            {
+                // Each star its own elongation and angle; on whole pixels, so stars about the grid's middle tie in distance.
+                var shape = new StarProfile(StarProfileFamily.Moffat, 2.5, 3.0, 0.45 + (0.05 * (n % 10)), (n * 37 % 180 - 90) * Math.PI / 180.0);
+                n++;
+                for (var y = gy - 14; y <= gy + 14; y++)
+                {
+                    for (var x = gx - 14; x <= gx + 14; x++)
+                    {
+                        masterPlane[y, x] += (float)(0.5 * shape.PixelMean(x, y, gx, gy));
+                    }
+                }
+                catalogue.Add(new FittedStar(gx, gy, 100, 0.5f, 1f, 0.1f, 0.01f, StarFitOutcome.Subtracted, false, false,
+                    float.NaN, float.NaN, false, float.NaN, StarFitModel.Moffat, [0.5f]));
+            }
+        }
+        var population = InjectionPopulation.Build(catalogue.ToImmutable(),
+            new Image([masterPlane], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()),
+            new Image([platePlane], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()), 1.0, [(2.5, 3.0)], null);
+
+        var moments = population.MomentList;
+        moments.Count.ShouldBeGreaterThan(InjectionPopulation.MomentStars);
+        // Queries on a star, between stars, at the grid's middle (many stars at one distance) and off the frame.
+        (double X, double Y)[] queries = [(24, 24), (44, 64), (124, 124), (124.5, 100), (0, 0), (255, 255), (-100, 300)];
+        foreach (var (x, y) in queries)
+        {
+            var picked = moments
+                .Select((m, i) => (m, i, d2: ((m.X - x) * (m.X - x)) + ((m.Y - y) * (m.Y - y))))
+                .Where(t => t.d2 <= InjectionPopulation.MomentReachPx * InjectionPopulation.MomentReachPx)
+                .OrderBy(t => t.d2)
+                .Take(InjectionPopulation.MomentStars)
+                .ToArray();
+            (double, double) expected;
+            if (picked.Length == 0)
+            {
+                expected = (1.0, 0.0);
+            }
+            else
+            {
+                double re = 0, im = 0;
+                foreach (var t in picked)
+                {
+                    re += t.m.E * Math.Cos(2.0 * t.m.Theta);
+                    im += t.m.E * Math.Sin(2.0 * t.m.Theta);
+                }
+                re /= picked.Length;
+                im /= picked.Length;
+                var e = Math.Min(0.95, Math.Sqrt((re * re) + (im * im)));
+                expected = (Math.Sqrt(1.0 - (e * e)), 0.5 * Math.Atan2(im, re));
+            }
+            var (axisRatio, angleRad) = population.ElongationAt(x, y);
+            BitConverter.DoubleToInt64Bits(axisRatio).ShouldBe(BitConverter.DoubleToInt64Bits(expected.Item1), $"axis ratio at ({x}, {y})");
+            BitConverter.DoubleToInt64Bits(angleRad).ShouldBe(BitConverter.DoubleToInt64Bits(expected.Item2), $"angle at ({x}, {y})");
+        }
+    }
+
+    [Fact]
     public void ADivergedEdgeFitIsNeverDrawnFromThePoolOrCarriedAsALobe()
     {
         static FittedStar Row(float x, float y, float amplitude, float localSigma, bool secondPass = false)
