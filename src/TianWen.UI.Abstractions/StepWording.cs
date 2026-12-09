@@ -62,7 +62,8 @@ public static class StepWording
 
     /// <summary>
     /// The legend for a tree showing these marks: the mockup's five and ▶ always, and the marks of a step that keeps no file and of a
-    /// step switched off only where the tree shows one, so no mark on screen goes unexplained and none is explained that is not there.
+    /// step switched off only where the tree shows one, so no mark on screen goes unexplained and none is explained that is not there. A mark the tree
+    /// shows comes first, so where the one-line legend is cut it is the always-present entries that go, never the explanation of a mark on screen.
     /// </summary>
     public static string[] LegendFor(IEnumerable<string> marks)
     {
@@ -78,7 +79,7 @@ public static class StepWording
             extra.Add($"{OffMark} {Off} · ");
         }
 
-        return extra.Count == 0 ? Legend : [.. Legend[..^1], .. extra, Legend[^1]];
+        return extra.Count == 0 ? Legend : [.. extra, .. Legend];
     }
 
     /// <summary>The run bar's count of the project's steps that are up to date: "9 of 13 up to date".</summary>

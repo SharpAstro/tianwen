@@ -745,6 +745,9 @@ public sealed partial class WorkbenchActions
             ? ItemFor(StepAnswer(image.Steps[index])).Title
             : null;
 
+    /// <summary>What the disabled Run says where the selected step and every step before it are up to date: the one wording of that state.</summary>
+    public const string NothingToRunWords = "Up to date: nothing to run.";
+
     /// <summary>What running the selected step will do and what is kept, in words: "Runs Remove stars, then Denoise. Steps 1 to 5 are kept."</summary>
     public string EmptyStateWords()
     {
@@ -777,7 +780,7 @@ public sealed partial class WorkbenchActions
         // Nothing to run means the selected step is up to date too, so the steps before it are not listed as if they alone were kept.
         if (runs.Count == 0)
         {
-            return "Up to date: nothing to run.";
+            return NothingToRunWords;
         }
 
         var text = $"Runs {JoinWords(runs)}.";

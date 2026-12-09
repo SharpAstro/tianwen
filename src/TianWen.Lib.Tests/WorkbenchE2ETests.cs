@@ -394,6 +394,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         // Step 2 is up to date and so is step 1: the plan says nothing runs, and does not list step 1 as if it alone were kept.
         await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 1 } && e2e.StepWords(1) == answer[1].Words, "the plan of the kept step", ct);
         e2e.Actions.EmptyStateWords().ShouldBe("Up to date: nothing to run.");
+        // What a person sees: the Run button is disabled and its hover is that one sentence.
+        e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse("nothing needs running");
+        var run = e2e.Texts().Single(static t => t.Text.StartsWith("▶ Run to ", StringComparison.Ordinal)).Bounds;
+        e2e.TooltipAt(run).ShouldBe(WorkbenchActions.NothingToRunWords, "the disabled Run says why on hover, in the plan's own words");
+        e2e.Actions.RunToHereOffer().Label.ShouldBe(WorkbenchActions.NothingToRunWords, "one wording, not the plan's and another for the offer");
     }
 
     [Fact]

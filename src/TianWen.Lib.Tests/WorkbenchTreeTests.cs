@@ -273,6 +273,57 @@ public sealed class WorkbenchTreeTests : IDisposable
         Same(FillBesideLabel(e2e, remove), fill).ShouldBeTrue("Remove is subtle too");
     }
 
+    // "Custom workflow" does not fit beside + Step and Remove in the 300-unit tree ("Custom wor…" at every width was the bug): the name is
+    // drawn whole with its chevron beside it, and the two buttons take a row of their own below, right-aligned.
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task ANameThatDoesNotFitBesideTheButtonsIsDrawnWholeAndTheButtonsTakeARowBelowIt(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("header-two-rows");
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 0, ct);
+
+        e2e.Actions.WorkflowTitle.ShouldBe("Custom workflow");
+        var firstStep = e2e.StepCells()[0];
+        var treeRight = firstStep.X + firstStep.Width;
+        var texts = e2e.Texts();
+        var name = texts.Single(t => t.Text == "Custom workflow" && t.Bounds.Y < firstStep.Y).Bounds;
+        var chevron = texts.Single(t => t.Text == "⌄" && t.Bounds.Y < firstStep.Y).Bounds;
+        var add = texts.Single(t => t.Text == "+ Step ›").Bounds;
+        var remove = texts.Single(t => t.Text == "Remove").Bounds;
+
+        texts.ShouldNotContain(t => t.Text.EndsWith('…') && t.Bounds.Y < firstStep.Y, "no name is cut with an ellipsis");
+        chevron.Y.ShouldBe(name.Y, 3f, "the chevron is beside the name");
+        chevron.X.ShouldBeGreaterThan(name.X + name.Width - 1f, "after it");
+        add.Y.ShouldBeGreaterThan(name.Y + name.Height - 1f, "+ Step is on a row below the name");
+        remove.Y.ShouldBe(add.Y, 1.5f, "Remove is on + Step's row");
+        remove.X.ShouldBeGreaterThan(add.X + add.Width, "after it");
+        (remove.X + remove.Width).ShouldBeGreaterThan(treeRight - (40f * dpi), "the buttons are right-aligned in the tree");
+        e2e.TooltipAt(name).ShouldNotBeNull().ShouldStartWith("Custom workflow ⌄", Case.Sensitive, "the name carries its explanation on hover");
+    }
+
+    // The legend is one line cut at the end with the whole key on hover; a mark the tree shows is the last thing to go.
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheLegendIsOneLineWithTheWholeKeyOnHover(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync("legend");
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), height: 1100);
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 0, ct);
+
+        var whole = string.Concat(StepWording.LegendFor(e2e.Actions.Tree().Select(static item => item.Mark))).TrimEnd(' ', '·');
+        var legend = e2e.Texts().Where(static t => t.Text.StartsWith("✓", StringComparison.Ordinal) || t.Text.StartsWith(StepWording.MadeWhenNeededMark, StringComparison.Ordinal)
+                || t.Text.StartsWith(StepWording.OffMark, StringComparison.Ordinal)).Where(static t => t.Text.Contains(" · ", StringComparison.Ordinal)).ToArray();
+        legend.Length.ShouldBe(1, "the key is one line of text, not a wrapped block");
+        e2e.TooltipAt(legend[0].Bounds).ShouldBe(whole, "the whole key is on hover where the line is cut");
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
@@ -543,6 +594,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         withCrop.ShouldContain($"{StepWording.MadeWhenNeededMark} {StepWording.MadeWhenNeeded} · ");
         withCrop.ShouldNotContain($"{StepWording.OffMark} {StepWording.Off} · ");
         withCrop[^1].ShouldBe(StepWording.Legend[^1], "the run mark stays last");
+        withCrop[0].ShouldBe($"{StepWording.MadeWhenNeededMark} {StepWording.MadeWhenNeeded} · ", "a mark the tree shows comes first: the one-line legend is cut at its end, so the entries always there go first");
 
         StepWording.LegendFor([WorkbenchActions.TreeMarkFor(StepState.Off, false)]).ShouldContain($"{StepWording.OffMark} {StepWording.Off} · ");
     }
