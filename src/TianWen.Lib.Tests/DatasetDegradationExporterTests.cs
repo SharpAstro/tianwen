@@ -2359,6 +2359,58 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// R14's giant looks (<see cref="GiantStarDraw.Chromatic"/>, <see cref="GiantStarDraw.Pedestal"/>): the truth, every clean tile
+        /// and its plane, is byte for byte the plain giant export's, every other star keeps its row to the byte, and the giant
+        /// keeps its place, brightness and clip, since the looks draw from a stream of their own; the giant's row carries a
+        /// pedestal and, on a colour master, far wings of more than one exponent.
+        /// </summary>
+        [Fact]
+        public async Task AGiantsLooksLeaveTheTruthAndTheOtherStarsAsTheyWereAndShowInItsRow()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "looks-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                GiantStars: new GiantStarDraw(1.0, 10.0, 10.0));
+            var looked = plain with { OutDir = Path.Combine(_root, "looks-on"), GiantStars = new GiantStarDraw(1.0, 10.0, 10.0) { Chromatic = true, Pedestal = true } };
+            foreach (var o in new[] { plain, looked })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+            foreach (var row in ReadDegradationRows(plain.OutDir))
+            {
+                var clean = CleanTileOf(row);
+                File.ReadAllBytes(Path.Combine(looked.OutDir, clean)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, clean)), $"the truth: {clean}");
+            }
+            var before = ReadInjectionRows(plain.OutDir);
+            var after = ReadInjectionRows(looked.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var channels = 0;
+            foreach (var (b, a) in before.Zip(after))
+            {
+                var others = a.Stars.Where(static s => !s.Giant).ToArray();
+                JsonSerializer.Serialize(others, ManifestJson).ShouldBe(JsonSerializer.Serialize(b.Stars.Where(static s => !s.Giant).ToArray(), ManifestJson));
+                var (g0, g1) = (b.Stars.Single(static s => s.Giant), a.Stars.Single(static s => s.Giant));
+                (g1.X, g1.Y).ShouldBe((g0.X, g0.Y));
+                g1.Amplitude.ShouldBe(g0.Amplitude);
+                g1.ClipLevel.ShouldBe(g0.ClipLevel);
+                g0.Pedestal.ShouldBeNull();
+                var pedestal = g1.Pedestal.ShouldNotBeNull();
+                pedestal.Fraction.ShouldBeGreaterThan(0.0);
+                pedestal.HalfRadiusPx.ShouldBeGreaterThanOrEqualTo(2.0 * 10.0 - 1.0);
+                var halo = g1.OuterHalo.ShouldNotBeNull();
+                channels = halo.Length;
+                if (halo.Length == 3)
+                {
+                    // The top channel keeps its exponent; the others are shallower when bluer than it.
+                    halo.Select(static h => h.Beta).Distinct().Count().ShouldBeGreaterThan(1);
+                }
+            }
+            channels.ShouldBeGreaterThan(0);
+        }
+
+        /// <summary>
         /// #2292's <c>GiantStars</c>: off, no row says Giant; on, every draw gains one giant row, its flat top as wide as asked
         /// in the draw tile, while the clean tiles (the truth) and their planes are byte for byte the ones without it and every
         /// other star keeps its place, brightness and clip, since the giant draws from a stream of its own.

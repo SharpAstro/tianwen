@@ -39,9 +39,12 @@ public enum StarProfileFamily
 /// untouched (<see cref="ChannelVariation"/>). A log, so that <c>default(StarProfile)</c> means no change.</param>
 /// <param name="Outer">The rig's outer halo (<see cref="OuterHalo"/>, #1870), added under everything above and scaled with the
 /// star's amplitude as the profile is; <c>default</c> draws none.</param>
+/// <param name="Spikes">The star's diffraction spikes (<see cref="DiffractionSpikes"/>, R14), added on top and scaled with the
+/// star's amplitude as the profile is, not with its width; <c>default</c> draws none.</param>
 public readonly record struct StarProfile(
     StarProfileFamily Family, double FwhmPx, double Beta, double AxisRatio, double PositionAngleRad,
-    ImmutableArray<float> Halo = default, double HaloAlpha = 0.0, double HaloLogGain = 0.0, OuterHalo Outer = default) : IPointProfile
+    ImmutableArray<float> Halo = default, double HaloAlpha = 0.0, double HaloLogGain = 0.0, OuterHalo Outer = default,
+    DiffractionSpikes Spikes = default) : IPointProfile
 {
     /// <summary>Where the wing gain starts and where it is whole, in FWHM along the elliptical radius.</summary>
     public const double WingStartFwhm = 0.75, WingFullFwhm = 1.5;
@@ -141,7 +144,9 @@ public readonly record struct StarProfile(
         // The outer halo is round and not under the wing gain; the profile is drawn out as far as either reaches. Where the
         // profile and the halo together pass the fraction is farther than either alone, which this does not chase: the halo's
         // own reach at the fraction is generous enough (its tail is the one that is long).
-        return Outer.IsNone ? reach : Math.Max(reach, Outer.RadiusAtFraction(requested));
+        var withOuter = Outer.IsNone ? reach : Math.Max(reach, Outer.RadiusAtFraction(requested));
+        // A spike reaches along its line, as far as its own light stays at the fraction.
+        return Spikes.IsNone ? withOuter : Math.Max(withOuter, Spikes.RadiusAtFraction(requested));
     }
 
     private bool HasHalo => !Halo.IsDefaultOrEmpty && HaloAlpha > 0;
@@ -208,6 +213,7 @@ public readonly record struct StarProfile(
         private readonly double _far2;
         private readonly bool _hasHalo;
         private readonly bool _outerNone;
+        private readonly bool _spikesNone;
 
         public Prepared(StarProfile profile)
         {
@@ -235,6 +241,7 @@ public readonly record struct StarProfile(
             _far2 = far * far;
             _hasHalo = profile.HasHalo;
             _outerNone = profile.Outer.IsNone;
+            _spikesNone = profile.Spikes.IsNone;
         }
 
         /// <inheritdoc cref="StarProfile.At"/>
@@ -279,7 +286,9 @@ public readonly record struct StarProfile(
                 sum = Math.Max(0.0, sum + WingFactor(r) * RadialCorrection.Interpolate(_profile.Halo.AsSpan(), r * _profile.HaloAlpha / _alpha));
             }
             // A measured halo may be negative where the drawn profile is brighter than the star; the light never is.
-            return _outerNone ? sum : Math.Max(0.0, sum + _profile.Outer.PixelMean(dx, dy));
+            var value = _outerNone ? sum : Math.Max(0.0, sum + _profile.Outer.PixelMean(dx, dy));
+            // The spikes on top (R14): never negative, and nothing is added where a star has none.
+            return _spikesNone ? value : value + _profile.Spikes.PixelMean(dx, dy);
         }
     }
 }

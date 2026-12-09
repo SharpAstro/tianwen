@@ -59,8 +59,9 @@ public readonly record struct GiantShape(double TopPx, double CoreScale, double 
 /// real tiles none over 10.6 px: the model never saw such a star and its answer to one is the seed's (R4h's seed 0 leaves
 /// Maia's core at 13,846 sigma, seed 1 at 666). The shape ranges bracket the ring profiles of the 22 bright stars of
 /// <c>bright_star_list.tsv</c> from 22 to 170 px (each star's own percentile 14 to 92 within the drawn spread at its own top),
-/// the two that train among them. No spikes are drawn. Off by default; the giant and its numbers come from a stream of their
-/// own, so every other star, the background and the noise of a draw are the ones it has without the option.
+/// the two that train among them. No spikes are drawn unless R14's <see cref="StarSpikeDraw"/> is given (<see cref="Draw"/>).
+/// Off by default; the giant and its numbers come from a stream of their own, so every other star, the background and the
+/// noise of a draw are the ones it has without the option.
 /// </summary>
 public sealed record GiantStarDraw
 {
@@ -137,6 +138,61 @@ public sealed record GiantStarDraw
     /// the truth, which keeps the background whole, shows the model a bright star's light taken and the nebula round it kept.
     /// The tries take the stream's numbers as before either way.</summary>
     public bool OnBrightestBackground { get; init; }
+
+    /// <summary>Whether a giant's centre is the place of FAINTEST background among its tries (R14, <c>--giant-on-plain</c>): a
+    /// giant on plain ground, its whole halo taken with nothing round it to keep, so the halo is seen removed on its own as
+    /// well as inside a reflection nebula. Not with <see cref="OnBrightestBackground"/>. The tries take the stream's numbers as
+    /// before.</summary>
+    public bool OnFaintestBackground { get; init; }
+
+    /// <summary>R14: each channel's aureole falls at its own exponent, the blue and green ones slower than the red, so the far
+    /// wing grows bluer outward as a real star's does (<see cref="MaxGreenBetaShift"/>). From the looks' stream.</summary>
+    public bool Chromatic { get; init; }
+
+    /// <summary>R14: a pedestal under the aureole, a wide flat skirt of <see cref="MinPedestalAtClip"/> to
+    /// <see cref="MaxPedestalAtClip"/> of the clip out to <see cref="MinPedestalTops"/> to <see cref="MaxPedestalTops"/> top
+    /// radii, as the plate builder leaves round a real bright star and the truth must not. From the looks' stream.</summary>
+    public bool Pedestal { get; init; }
+
+    /// <summary>
+    /// The chromatic aureole's exponent shifts, beta_red less beta_channel, measured on the two listed saturated stars of the
+    /// TRAINING sessions (Antares 2024-05-28 and lambda Cen 2026-02-20; the master's own ring medians from 22 to 100 px over
+    /// their 8-22 px colour, the far rings as the sky, no StarXTerminator plate): green +0.0 to +0.09 (median +0.06), blue
+    /// +0.025 to +0.10 (median +0.08). One number t of the looks' stream draws both, green <c>t * </c><see cref="MaxGreenBetaShift"/>
+    /// and blue <see cref="MinBlueBetaShift"/> <c>+ t * (</c><see cref="MaxBlueBetaShift"/> <c>- </c><see cref="MinBlueBetaShift"/><c>)</c>,
+    /// taken against the channel that sets the top, so that channel's top is where it was.
+    /// </summary>
+    public const double MaxGreenBetaShift = 0.09, MinBlueBetaShift = 0.02, MaxBlueBetaShift = 0.11;
+
+    /// <summary>A shifted aureole's exponent is never drawn under this.</summary>
+    public const double MinChannelAureoleBeta = 0.3;
+
+    /// <summary>The pedestal's flat level over the clip, drawn log-uniform: on Running Chicken 2026-02-20 (a training session) the
+    /// plate keeps about 20 noise from 0 to 40 px round a star whose master stands 7,238 noise at 0-8 px, about 0.003.</summary>
+    public const double MinPedestalAtClip = 0.001, MaxPedestalAtClip = 0.006;
+
+    /// <summary>The pedestal's radius in top radii, drawn uniform: it is flat inside, falling as r^-8 past it.</summary>
+    public const double MinPedestalTops = 2.0, MaxPedestalTops = 5.0;
+
+    /// <summary>The numbers of the looks' stream a giant takes, whatever it draws (<see cref="Draw"/>).</summary>
+    public const int LookNumbers = 3 + StarSpikeDraw.Numbers;
+
+    /// <summary>Whether a giant draws anything from the looks' stream.</summary>
+    public bool HasLooks => Chromatic || Pedestal;
+
+    /// <summary>The pedestal as an outer halo's table, in units of the star's peak: <paramref name="atPeak"/> flat to
+    /// <paramref name="radiusPx"/>, then falling as r^-8, carried to where it is a thousandth of that.</summary>
+    public static ImmutableArray<float> PedestalTable(double atPeak, double radiusPx)
+    {
+        var n = (int)Math.Ceiling(2.4 * radiusPx / OuterHalo.TableStepPx) + 1;
+        var table = new float[n];
+        for (var k = 0; k < n; k++)
+        {
+            var q = k * OuterHalo.TableStepPx / radiusPx;
+            table[k] = (float)(atPeak / (1.0 + Math.Pow(q, 8.0)));
+        }
+        return [.. table];
+    }
 
     /// <summary>Whether the two aureole ranges are ranges a draw can take: exponents min &lt;= max in (0, 10], and the light at
     /// three top radii min &lt;= max in (0, 1).</summary>
@@ -231,9 +287,23 @@ public sealed record GiantStarDraw
     /// <param name="standAt">The centre of the cell's reflection nebula (<see cref="ReflectionNebulae"/>), where the giant stands in
     /// every draw, whatever the share: the nebula is the star's. The stream is read as without it; the ground rule
     /// (<see cref="MaxGroundShareOfClip"/>) and the canvas ring still hold, so a nebula too bright at its centre has no giant.</param>
+    /// <param name="spikes">R14: the session's diffraction spikes (<see cref="StarSpikeDraw"/>, its angle measured on the master's
+    /// own bright stars), drawn on the giant; null draws none.</param>
+    /// <param name="looks">R14: the stream the giant's looks are drawn from (<see cref="Chromatic"/>, <see cref="Pedestal"/>,
+    /// <paramref name="spikes"/>), always <see cref="LookNumbers"/> numbers of it whatever is drawn, so the giant's own stream
+    /// is read as without them; needed when any of them is asked.</param>
     public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips,
-        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null, (double X, double Y)? standAt = null)
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null, (double X, double Y)? standAt = null,
+        StarSpikeDraw? spikes = null, Random? looks = null)
     {
+        if ((HasLooks || spikes is not null) && looks is null)
+        {
+            throw new ArgumentNullException(nameof(looks), "a giant's chromatic aureole, pedestal or spikes are drawn from a stream of their own; give it");
+        }
+        if (OnBrightestBackground && OnFaintestBackground)
+        {
+            throw new InvalidOperationException("a giant stands on the brightest ground or on the faintest, not both");
+        }
         var channels = below.Count;
         if (colour.Length != channels || clips.Length != channels)
         {
@@ -264,11 +334,26 @@ public sealed record GiantStarDraw
             {
                 continue;
             }
-            if (OnBrightestBackground && InAnyDisc(keepOut, x, y))
+            if ((OnBrightestBackground || OnFaintestBackground) && InAnyDisc(keepOut, x, y))
             {
                 continue;
             }
             first ??= (x, y);
+            if (OnFaintestBackground)
+            {
+                // R14: the faintest ground among the tries, plain sky where the cell has any.
+                var plain = ((int)Math.Round(y) * size) + (int)Math.Round(x);
+                var glow = 0.0;
+                for (var c = 0; c < channels; c++)
+                {
+                    glow += below[c][plain];
+                }
+                if (double.IsFinite(glow) && -glow > atLight)
+                {
+                    (at, atLight) = ((x, y), -glow);
+                }
+                continue;
+            }
             if (!OnBrightestBackground)
             {
                 continue;
@@ -292,8 +377,9 @@ public sealed record GiantStarDraw
             }
         }
         // On the brightest ground a try none of which is a valid place draws no giant (the stream was read in full above), so
-        // the ground is never over half its clip; the plain draw stands at its first valid try.
-        if (!OnBrightestBackground)
+        // the ground is never over half its clip; the plain draw stands at its first valid try, the faintest-ground one at its
+        // faintest.
+        if (!OnBrightestBackground && !OnFaintestBackground)
         {
             at = first;
         }
@@ -305,6 +391,16 @@ public sealed record GiantStarDraw
             held = !onRing && m >= 0 && below[m][p] <= MaxGroundShareOfClip * clips[m];
             at = nebula;
         }
+        // R14's looks, always the same count of their own stream's numbers, drawn before anything can end the draw, so a draw
+        // that holds no giant reads them as one that does.
+        Span<double> u = stackalloc double[LookNumbers];
+        if (looks is { } lookStream && (HasLooks || spikes is not null))
+        {
+            for (var k = 0; k < u.Length; k++)
+            {
+                u[k] = lookStream.NextDouble();
+            }
+        }
         if (!held || at is not { } centre || m < 0)
         {
             return null;
@@ -315,10 +411,47 @@ public sealed record GiantStarDraw
         {
             return null;
         }
-        var amplitude = headroom / shape.LightAt(shape.TopPx);
-        var profile = shape.Profile;
+        var lightAtTop = shape.LightAt(shape.TopPx);
+        var amplitude = headroom / lightAtTop;
+        var profiles = HasLooks || spikes is not null
+            ? LookedProfiles(shape, channels, m, lightAtTop, spikes, u)
+            : [.. Enumerable.Repeat(shape.Profile, channels)];
         return new InjectedStar(centre.X, centre.Y,
             [.. colour.Select(k => double.IsFinite(k) && k > 0.0 ? amplitude * k / brightest : 0.0)],
-            [.. Enumerable.Repeat(profile, channels)], Saturated: true, clips, ReachPx: ReachFor(size));
+            profiles, Saturated: true, clips, ReachPx: ReachFor(size));
+    }
+
+    /// <summary>
+    /// R14: a giant's profile per channel with its looks, from the <see cref="LookNumbers"/> uniform numbers <paramref name="u"/>:
+    /// u[0] the chromatic shift's size, u[1] and u[2] the pedestal's level and radius, the rest the spikes'. The channel
+    /// <paramref name="top"/> sets the top; its aureole is the shape's, the others' are shifted against it
+    /// (<see cref="MaxGreenBetaShift"/>, red, green, blue in that order). <paramref name="lightAtTop"/> is the shape's light at its
+    /// top over its peak: the clip over the star's peak, which the pedestal and the spikes are scaled by.
+    /// </summary>
+    internal ImmutableArray<StarProfile> LookedProfiles(GiantShape shape, int channels, int top, double lightAtTop, StarSpikeDraw? spikes, ReadOnlySpan<double> u)
+    {
+        var t = u[0];
+        Span<double> shift = stackalloc double[Math.Max(3, channels)];
+        if (Chromatic && channels == 3)
+        {
+            (shift[0], shift[1], shift[2]) = (0.0, t * MaxGreenBetaShift, MinBlueBetaShift + (t * (MaxBlueBetaShift - MinBlueBetaShift)));
+        }
+        var pedestal = Pedestal
+            ? PedestalTable(lightAtTop * Math.Exp(Math.Log(MinPedestalAtClip) + ((Math.Log(MaxPedestalAtClip) - Math.Log(MinPedestalAtClip)) * u[1])),
+                shape.TopPx * (MinPedestalTops + ((MaxPedestalTops - MinPedestalTops) * u[2])))
+            : default;
+        var spikeSet = spikes is null ? default : spikes.For(shape.TopPx, lightAtTop, u[3], u[4], u[5]);
+        var profiles = new StarProfile[channels];
+        for (var c = 0; c < channels; c++)
+        {
+            var beta = Math.Max(MinChannelAureoleBeta, shape.AureoleBeta - (shift[c] - shift[top]));
+            var profile = (beta == shape.AureoleBeta ? shape : shape with { AureoleBeta = beta }).Profile;
+            if (!pedestal.IsDefault)
+            {
+                profile = profile with { Outer = profile.Outer with { Table = pedestal } };
+            }
+            profiles[c] = profile with { Spikes = spikeSet };
+        }
+        return [.. profiles];
     }
 }

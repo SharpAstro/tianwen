@@ -2115,7 +2115,41 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "in the colour of one of the master's saturated stars and clipped at the master's own saturation in every " +
                           "channel; its centre at least 16 px inside the tile. Drawn on the cell's background, so the clean tile is that " +
                           "background whole; from a stream of its own, so the draw's other stars, background and noise are what they are " +
-                          "without it. Its injections.jsonl row says Giant. No spikes are drawn. Off by default.",
+                          "without it. Its injections.jsonl row says Giant. Spikes only with --star-spikes. Off by default.",
+        };
+        var giantChromaticOpt = new Option<bool>("--giant-chromatic")
+        {
+            Description = "With --giant-stars (R14): each channel's far wing falls at its own exponent, green and blue slower than red, " +
+                          "so the giant's halo grows bluer outward as a real star's does (shifts measured on the training sessions' " +
+                          "listed saturated stars, Antares 2024-05-28 and lambda Cen 2026-02-20). From a stream of its own.",
+        };
+        var giantPedestalOpt = new Option<bool>("--giant-pedestal")
+        {
+            Description = "With --giant-stars (R14): a pedestal under the giant's far wing, a flat skirt of 0.001 to 0.006 of the clip out " +
+                          "to 2 to 5 top radii, taken in the truth as the rest of the star is. From a stream of its own.",
+        };
+        var giantOnPlainOpt = new Option<bool>("--giant-on-plain")
+        {
+            Description = "With --giant-stars (R14): a giant of the share stands on the faintest ground among its tries, so its whole " +
+                          "halo is seen taken with nothing round it to keep. Not with --giant-on-nebula.",
+        };
+        var starSpikesOpt = new Option<bool>("--star-spikes")
+        {
+            Description = "--mode stars (R14): diffraction spikes at the angle each session's own brightest saturated stars show, drawn on " +
+                          "its saturated stars and giants (four spikes, their light three top radii out 0.002 to 0.02 of the clip) and " +
+                          "taken in the truth; a session whose stars show none draws none. From streams of their own; each star's " +
+                          "spikes are in its injections.jsonl row (Spikes).",
+        };
+        var reflectionOffsetOpt = new Option<string?>("--reflection-offset")
+        {
+            Description = "With --reflection-nebulae (R14): min,max: the nebula lit from a place min to max of its scales from its star " +
+                          "(uniform, in [0, 4]), so a glow falling from the star's own centre is always the star's; the level is still " +
+                          "the one drawn 40 px from the star. Recorded per nebula (LightX, LightY). Off: lit from the star, as R12 drew it.",
+        };
+        var reflectionWideColourOpt = new Option<bool>("--reflection-wide-colour")
+        {
+            Description = "With --reflection-nebulae (R14): the nebula's red and green over blue drawn from 0.25 to 1.6 and 0.5 to 1.3, " +
+                          "blue through neutral to brown, so blue round a star does not mean keep it.",
         };
         var giantAureoleOpt = new Option<string?>("--giant-aureole")
         {
@@ -2213,7 +2247,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, reflectionNebulaeOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2514,7 +2548,56 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
                 giantStars = giantStars with { OnBrightestBackground = true };
             }
+            foreach (var (opt, name, apply) in new (Option<bool> Opt, string Name, Func<GiantStarDraw, GiantStarDraw> Apply)[]
+            {
+                (giantChromaticOpt, "--giant-chromatic", static g => g with { Chromatic = true }),
+                (giantPedestalOpt, "--giant-pedestal", static g => g with { Pedestal = true }),
+                (giantOnPlainOpt, "--giant-on-plain", static g => g with { OnFaintestBackground = true }),
+            })
+            {
+                if (!parseResult.GetValue(opt))
+                {
+                    continue;
+                }
+                if (giantStars is null)
+                {
+                    consoleHost.WriteError($"{name} shapes the giants of --giant-stars; give that too");
+                    return 1;
+                }
+                giantStars = apply(giantStars);
+            }
+            if (giantStars is { OnBrightestBackground: true, OnFaintestBackground: true })
+            {
+                consoleHost.WriteError("--giant-on-nebula and --giant-on-plain place a giant on the brightest ground and on the faintest; give one");
+                return 1;
+            }
+            var starSpikes = parseResult.GetValue(starSpikesOpt);
+            if (starSpikes && mode != DatasetDegradationExporter.DegradationMode.Stars)
+            {
+                consoleHost.WriteError("--star-spikes draws on injected stars; it needs --mode stars");
+                return 1;
+            }
+            (double Min, double Max)? reflectionOffset = null;
+            if (parseResult.GetValue(reflectionOffsetOpt) is { } offsetText)
+            {
+                var parts = offsetText.Split(',', StringSplitOptions.TrimEntries);
+                if (parts.Length != 2
+                    || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var offsetMin)
+                    || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var offsetMax)
+                    || !ReflectionNebulae.IsOffset((offsetMin, offsetMax)))
+                {
+                    consoleHost.WriteError($"--reflection-offset takes min,max with 0 <= min <= max <= 4 scales, got '{offsetText}'");
+                    return 1;
+                }
+                reflectionOffset = (offsetMin, offsetMax);
+            }
+            var reflectionWideColour = parseResult.GetValue(reflectionWideColourOpt);
             var reflectionNebulae = parseResult.GetValue(reflectionNebulaeOpt);
+            if ((reflectionOffset is not null || reflectionWideColour) && reflectionNebulae is null)
+            {
+                consoleHost.WriteError("--reflection-offset and --reflection-wide-colour shape the nebulae of --reflection-nebulae; give that too");
+                return 1;
+            }
             if (giantStars is { Share: 0.0 } && reflectionNebulae is null)
             {
                 consoleHost.WriteError("--giant-stars 0 stands giants only in reflection nebulae; give --reflection-nebulae too");
@@ -2731,7 +2814,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 StretchWellCovered: stretchWellCovered,
                 BlackPointQuantile: blackPointQuantile,
                 ReflectionNebulae: reflectionNebulae,
-                CellsAtOnce: cellsAtOnce);
+                CellsAtOnce: cellsAtOnce,
+                StarSpikes: starSpikes,
+                ReflectionOffset: reflectionOffset,
+                ReflectionWideColour: reflectionWideColour);
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

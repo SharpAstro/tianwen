@@ -612,6 +612,16 @@ namespace TianWen.AI.Imaging
         /// own and writes files of its own, and the rows are gathered in the cells' order, so the export is the same, byte for
         /// byte, at any value (#2688); only the time changes. 1, one at a time; with <paramref name="MeasureInjection"/>
         /// always one at a time.</param>
+        /// <param name="StarSpikes">R14: each session's diffraction spikes, at the angle its own bright stars show
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.Measure"/>), drawn on its saturated stars and giants and
+        /// taken in the truth, from streams of their own; a session whose stars show none draws none. Each star's spikes are in
+        /// its injections.jsonl row (<c>Spikes</c>). False, every export is what it was.</param>
+        /// <param name="ReflectionOffset">R14, with <paramref name="ReflectionNebulae"/>: the nebula lit from a place this many of its
+        /// scales from its star, (min, max) uniform (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.OffsetScales"/>);
+        /// recorded per nebula (<c>LightX</c>, <c>LightY</c>). Null, lit from the star, as R12 drew it.</param>
+        /// <param name="ReflectionWideColour">R14, with <paramref name="ReflectionNebulae"/>: the nebula's colour drawn from blue
+        /// through neutral to brown (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.WideColour"/>) instead of the
+        /// Pleiades' blue alone.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -682,7 +692,10 @@ namespace TianWen.AI.Imaging
             bool StretchWellCovered = false,
             double? BlackPointQuantile = null,
             double? ReflectionNebulae = null,
-            int CellsAtOnce = 1);
+            int CellsAtOnce = 1,
+            bool StarSpikes = false,
+            (double Min, double Max)? ReflectionOffset = null,
+            bool ReflectionWideColour = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

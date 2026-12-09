@@ -9,10 +9,11 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// One reflection nebula a cell's synthetic background holds (<see cref="ReflectionNebulae"/>), in the cell's coordinates: the
 /// star's place at its centre, the illumination's scale radius, the nebula's level <see cref="ReflectionNebulae.ReferenceRadiusPx"/>
 /// from the centre in the bluest channel's noise sigma, the texture's log-normal width, the streaks' angle and how much longer
-/// they are along it than across, and the colour per channel in noise sigma (bluest 1).
+/// they are along it than across, the colour per channel in noise sigma (bluest 1), and, with R14's offset
+/// (<see cref="ReflectionNebulae.OffsetScales"/>), the place the illumination falls from; null, the star's.
 /// </summary>
 public sealed record ReflectionNebula(double X, double Y, double ScalePx, double LevelSigma, double Contrast, double StreakAngleRad,
-    double StreakRatio, ImmutableArray<double> Colour);
+    double StreakRatio, ImmutableArray<double> Colour, double? LightX = null, double? LightY = null);
 
 /// <summary>
 /// M45 (2026-12-09, docs/plans/star-remover-training.md, "Reflection nebulae"): in a <see cref="Share"/> of the synthetic
@@ -85,6 +86,32 @@ public sealed class ReflectionNebulae
     /// <summary>Whether <paramref name="share"/> is a share a draw can take.</summary>
     public static bool IsShare(double share) => share > 0.0 && share <= 1.0;
 
+    /// <summary>
+    /// R14 (docs/plans/star-remover-training.md, "R14: bright stars as they look"): the illumination's centre drawn this many of
+    /// its scales from the star, (min, max) drawn uniform with a direction uniform; (0, 0), the default, lights it from the
+    /// star, as R12 and R13 drew it. Lit from the star, the nebula falls from the giant's own centre as r^-2 past its scale
+    /// while the giant's halo falls as r^-2 to r^-3.6 from the same centre, so the model cannot tell the glow to take from the
+    /// glow to keep and took about 0.4 of M45's halo at 40 to 80 px (investigator 2, 2026-12-09). Lit from elsewhere, a glow that
+    /// falls from the star's own centre is always the star's. The level is still the one drawn on the ring
+    /// <see cref="ReferenceRadiusPx"/> from the star: the illumination is taken over its mean there. Two more numbers of the
+    /// nebula's stream, read only when set.
+    /// </summary>
+    public (double Min, double Max) OffsetScales { get; init; }
+
+    /// <summary>Whether <paramref name="offset"/> is a range the offset can take: 0 &lt;= min &lt;= max &lt;= 4.</summary>
+    public static bool IsOffset((double Min, double Max) offset) => offset.Min >= 0.0 && offset.Max <= 4.0 && offset.Min <= offset.Max;
+
+    /// <summary>R14: red over blue and green over blue drawn over <see cref="WideRedOverBlue"/> and <see cref="WideGreenOverBlue"/>
+    /// in place of the Pleiades' blue (<see cref="MinRedOverBlue"/>), so a blue glow round a star does not mean "keep it": the
+    /// halo of a real star grows bluer outward too (G/R and B/R from about 1.2 at 14-25 px to 2.1 at 60-80 px round M45's
+    /// stars), and with the nebula always blue the model kept the blue of the halo (investigator 2). The same two numbers of
+    /// the stream either way.</summary>
+    public bool WideColour { get; init; }
+
+    /// <summary>The wide colour's ranges, red and green over blue: from the Pleiades' blue through neutral to a dust-reddened
+    /// brown.</summary>
+    public static readonly (double Min, double Max) WideRedOverBlue = (0.25, 1.6), WideGreenOverBlue = (0.5, 1.3);
+
     /// <summary>The illumination at <paramref name="r"/> pixels over its value at <see cref="ReferenceRadiusPx"/>.</summary>
     public static double Illumination(double r, double scalePx)
         => (1.0 + (ReferenceRadiusPx * ReferenceRadiusPx / (scalePx * scalePx))) / (1.0 + (r * r / (scalePx * scalePx)));
@@ -108,8 +135,18 @@ public sealed class ReflectionNebulae
         var contrast = MinContrast + ((MaxContrast - MinContrast) * rng.NextDouble());
         var angle = Math.PI * rng.NextDouble();
         var ratio = LogUniform(rng, 1.0, MaxStreakRatio);
-        var redOverBlue = MinRedOverBlue + ((MaxRedOverBlue - MinRedOverBlue) * rng.NextDouble());
-        var greenOverBlue = MinGreenOverBlue + ((MaxGreenOverBlue - MinGreenOverBlue) * rng.NextDouble());
+        var ((rMin, rMax), (gMin, gMax)) = WideColour
+            ? (WideRedOverBlue, WideGreenOverBlue)
+            : ((MinRedOverBlue, MaxRedOverBlue), (MinGreenOverBlue, MaxGreenOverBlue));
+        var redOverBlue = rMin + ((rMax - rMin) * rng.NextDouble());
+        var greenOverBlue = gMin + ((gMax - gMin) * rng.NextDouble());
+        // R14's offset: two more numbers, only when it is set, so a nebula lit from its star reads the stream as before.
+        (double Distance, double Angle)? offset = null;
+        if (OffsetScales.Max > 0.0)
+        {
+            var distance = scale * (OffsetScales.Min + ((OffsetScales.Max - OffsetScales.Min) * rng.NextDouble()));
+            offset = (distance, 2.0 * Math.PI * rng.NextDouble());
+        }
         (double X, double Y)? at = null;
         var span = size - (2 * GiantStarDraw.EdgeMarginPx) - 1;
         for (var t = 0; t < PlaceTries; t++)
@@ -128,6 +165,10 @@ public sealed class ReflectionNebulae
         }
         ImmutableArray<double> colour = channels == 3 ? [redOverBlue, greenOverBlue, 1.0] : [.. Enumerable.Repeat(1.0, channels)];
         var texture = Texture(size, centre, contrast, angle, ratio, rng);
+        // Where the light falls from: the star, or with R14's offset a place that far from it, the illumination then taken over
+        // its mean on the star's reference ring, so the ring still holds the drawn level.
+        var light = offset is { } o ? (X: centre.X + (o.Distance * Math.Cos(o.Angle)), Y: centre.Y + (o.Distance * Math.Sin(o.Angle))) : centre;
+        var ringLight = offset is null ? 1.0 : RingIllumination(centre, light, scale);
         // The nebula at its drawn level, then drawn fainter as a whole where it would raise a pixel the level holds under
         // MaxShareOfClip of its clip past it (a pixel already over it, a burnt core or a bright knot, is left to the level).
         var nebula = new float[channels][];
@@ -140,12 +181,13 @@ public sealed class ReflectionNebulae
             var plane = new float[size * size];
             for (var y = 0; y < size; y++)
             {
-                var dy = y - centre.Y;
+                var dy = y - light.Y;
                 for (var x = 0; x < size; x++)
                 {
-                    var dx = x - centre.X;
+                    var dx = x - light.X;
                     var i = (y * size) + x;
-                    var add = amplitude * Illumination(Math.Sqrt((dx * dx) + (dy * dy)), scale) * texture[i];
+                    var illumination = Illumination(Math.Sqrt((dx * dx) + (dy * dy)), scale);
+                    var add = amplitude * (offset is null ? illumination : illumination / ringLight) * texture[i];
                     plane[i] = (float)add;
                     var room = ceiling - level[c][i];
                     if (add > 0 && room > 0 && add > room)
@@ -164,7 +206,29 @@ public sealed class ReflectionNebulae
                 plane[i] += (float)(fit * nebula[c][i]);
             }
         }
-        return new ReflectionNebula(centre.X, centre.Y, scale, levelSigma * fit, contrast, angle, ratio, colour);
+        return offset is null
+            ? new ReflectionNebula(centre.X, centre.Y, scale, levelSigma * fit, contrast, angle, ratio, colour)
+            : new ReflectionNebula(centre.X, centre.Y, scale, levelSigma * fit, contrast, angle, ratio, colour, light.X, light.Y);
+    }
+
+    /// <summary>The illumination of a nebula lit from <paramref name="light"/>, its mean over the ring
+    /// <see cref="ReferenceRadiusPx"/> (plus or less <see cref="ReferenceRingHalfWidthPx"/>) round <paramref name="star"/>, read at
+    /// 64 angles and 5 radii across the ring.</summary>
+    internal static double RingIllumination((double X, double Y) star, (double X, double Y) light, double scalePx)
+    {
+        var (sum, n) = (0.0, 0);
+        for (var k = 0; k < 64; k++)
+        {
+            var a = 2.0 * Math.PI * k / 64;
+            for (var j = -2; j <= 2; j++)
+            {
+                var r = ReferenceRadiusPx + (j * ReferenceRingHalfWidthPx / 2.0);
+                var (x, y) = (star.X + (r * Math.Cos(a)), star.Y + (r * Math.Sin(a)));
+                var (dx, dy) = (x - light.X, y - light.Y);
+                (sum, n) = (sum + Illumination(Math.Sqrt((dx * dx) + (dy * dy)), scalePx), n + 1);
+            }
+        }
+        return sum / n;
     }
 
     /// <summary>The ring the level is read over, pixels from the centre: <see cref="ReferenceRadiusPx"/> less and plus this.</summary>

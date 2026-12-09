@@ -1,0 +1,254 @@
+using Shouldly;
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using TianWen.Lib.Imaging.StarRemoval;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// R14's bright stars as they look (docs/plans/star-remover-training.md, "R14: bright stars as they look"): diffraction spikes
+/// on a star's profile and the session angle they are drawn at (<see cref="DiffractionSpikes"/>, <see cref="StarSpikeDraw"/>), a
+/// giant's chromatic aureole and pedestal (<see cref="GiantStarDraw.Chromatic"/>, <see cref="GiantStarDraw.Pedestal"/>), a giant on
+/// the faintest ground, and a reflection nebula lit from off its star (<see cref="ReflectionNebulae.OffsetScales"/>).
+/// </summary>
+[Collection("Imaging")]
+public class BrightStarLookTests
+{
+    private const int Size = 256;
+
+    [Fact]
+    public void ASpikeRunsAlongItsLinesAndFallsAsItsPowerFarOut()
+    {
+        var spikes = new DiffractionSpikes(AngleRad: 0.35, Lines: 2, Fraction: 0.01, AlphaPx: 5.0, Gamma: 1.5, WidthPx: 2.0);
+        var (sin, cos) = Math.SinCos(0.35);
+        // On each of the four arms at 40 px the light is the line's along-value; half a turn's eighth off, nothing.
+        foreach (var arm in new[] { 0.0, Math.PI / 2, Math.PI, 3 * Math.PI / 2 })
+        {
+            var (s, c) = Math.SinCos(0.35 + arm);
+            spikes.At(40 * c, 40 * s).ShouldBe(spikes.AlongAt(40), 1e-12);
+        }
+        var (s45, c45) = Math.SinCos(0.35 + (Math.PI / 4));
+        spikes.At(40 * c45, 40 * s45).ShouldBeLessThan(1e-12);
+        spikes.PixelMean(40 * c45, 40 * s45).ShouldBe(0.0);
+        // Far out it falls as u^-gamma.
+        (spikes.AlongAt(800) / spikes.AlongAt(1600)).ShouldBe(Math.Pow(2.0, 1.5), 0.01);
+        // Its reach is where its line falls to the fraction.
+        spikes.AlongAt(spikes.RadiusAtFraction(1e-5)).ShouldBe(1e-5, 1e-9);
+        default(DiffractionSpikes).IsNone.ShouldBeTrue();
+        // Unused (cos, sin) of the first line keep the test honest that the angle is the first line's.
+        (cos * cos + sin * sin).ShouldBe(1.0, 1e-12);
+    }
+
+    [Fact]
+    public void AProfileWithoutSpikesDrawsEveryPixelAsBeforeAndOneWithSpikesAddsThem()
+    {
+        var plain = new StarProfile(StarProfileFamily.Moffat, 3.0, 2.5, 0.9, 0.4, Outer: new OuterHalo(0.01, 6.0, 1.2));
+        var spikes = new DiffractionSpikes(0.2, 2, 0.003, 4.0, 1.2, 2.0);
+        var spiked = plain with { Spikes = spikes };
+        for (var y = -30; y <= 30; y += 7)
+        {
+            for (var x = -30; x <= 30; x += 5)
+            {
+                var before = plain.PixelMean(x, y, 0.3, -0.2);
+                (plain with { Spikes = default }).PixelMean(x, y, 0.3, -0.2).ShouldBe(before);
+                spiked.PixelMean(x, y, 0.3, -0.2).ShouldBe(before + spikes.PixelMean(x - 0.3, y + 0.2), 1e-15);
+            }
+        }
+        spiked.RadiusAtFraction(1e-6).ShouldBeGreaterThan(plain.RadiusAtFraction(1e-6));
+    }
+
+    [Fact]
+    public void AStarsSpikesStandAtTheirShareOfTheClipThreeTopRadiiOut()
+    {
+        var draw = new StarSpikeDraw(0.5, PsfFwhmPx: 2.5);
+        foreach (var (u0, u1, u2) in new[] { (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), (0.3, 0.7, 0.5) })
+        {
+            var spikes = draw.For(topPx: 9.0, clipOverPeak: 0.01, u0, u1, u2);
+            var at3 = Math.Exp(Math.Log(StarSpikeDraw.MinAt3Top) + ((Math.Log(StarSpikeDraw.MaxAt3Top) - Math.Log(StarSpikeDraw.MinAt3Top)) * u0));
+            spikes.AlongAt(27.0).ShouldBe(at3 * 0.01, 1e-12);
+            spikes.AngleRad.ShouldBe(0.5);
+            spikes.Lines.ShouldBe(StarSpikeDraw.Lines);
+            spikes.WidthPx.ShouldBeGreaterThanOrEqualTo(1.0);
+        }
+    }
+
+    private static float[] Field(double? spikeAngle, int seed)
+    {
+        const int W = 700;
+        var plane = new float[W * W];
+        var rng = new Random(seed);
+        for (var i = 0; i < plane.Length; i++)
+        {
+            plane[i] = (float)(0.05 * StarInjectionGaussian(rng));
+        }
+        // Wide enough that its top (where its rings fall under a quarter of its core) is StarSpikeDraw.MinTopPx or more.
+        var profile = StarProfile.Round(StarProfileFamily.Moffat, 6.0, 2.5);
+        if (spikeAngle is { } a)
+        {
+            profile = profile with { Spikes = new DiffractionSpikes(a, 2, 0.002, 4.0, 1.2, 2.0) };
+        }
+        var prepared = profile;
+        foreach (var (cx, cy) in new[] { (150.0, 150.0), (350.0, 160.0), (550.0, 150.0), (150.0, 450.0), (350.0, 470.0), (550.0, 450.0) })
+        {
+            for (var y = (int)cy - 60; y <= cy + 60; y++)
+            {
+                for (var x = (int)cx - 60; x <= cx + 60; x++)
+                {
+                    plane[(y * W) + x] += (float)(1000.0 * prepared.PixelMean(x, y, cx, cy));
+                }
+            }
+        }
+        return plane;
+    }
+
+    private static double StarInjectionGaussian(Random rng)
+    {
+        var u1 = 1.0 - rng.NextDouble();
+        var u2 = rng.NextDouble();
+        return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+    }
+
+    private static readonly (double X, double Y)[] Stars =
+        [(150.0, 150.0), (350.0, 160.0), (550.0, 150.0), (150.0, 450.0), (350.0, 470.0), (550.0, 450.0)];
+
+    [Fact]
+    public void TheSessionsSpikeAngleIsReadOffItsOwnBrightStarsAndNoneWhereTheyShowNone()
+    {
+        const double angle = 20.0 * Math.PI / 180.0;
+        var reading = StarSpikeDraw.Measure([Field(angle, 3)], 700, 700, null, Stars).ShouldNotBeNull("six spiked stars show their spikes");
+        reading.AngleRad.ShouldBe(angle, 1.0 * Math.PI / 180.0);
+        reading.Stars.ShouldBe(6);
+        reading.Coherence.ShouldBeGreaterThan(0.95);
+        // The same angle a quarter turn on is the same four spikes.
+        StarSpikeDraw.Measure([Field(angle + (Math.PI / 2), 3)], 700, 700, null, Stars).ShouldNotBeNull().AngleRad.ShouldBe(angle, 1.0 * Math.PI / 180.0);
+        StarSpikeDraw.Measure([Field(null, 3)], 700, 700, null, Stars).ShouldBeNull("round stars in noise show no spikes");
+    }
+
+    [Fact]
+    public void AChromaticGiantsHaloGrowsBluerOutwardAndItsTopChannelKeepsItsTop()
+    {
+        var giants = new GiantStarDraw(1.0) { Chromatic = true, AureoleBetaRange = (1.0, 1.8), AureoleAt3TopRange = (0.001, 0.02) };
+        var shape = new GiantShape(TopPx: 10.0, CoreScale: 0.3, CoreBeta: 3.0, AureoleBeta: 1.4, AureoleAt3Top: 0.01);
+        var u = new double[GiantStarDraw.LookNumbers];
+        u[0] = 1.0;
+        var profiles = giants.LookedProfiles(shape, 3, top: 0, shape.LightAt(shape.TopPx), spikes: null, u);
+        profiles[0].ShouldBe(shape.Profile, "the red channel sets the top, so its aureole is the shape's");
+        profiles[1].Outer.Beta.ShouldBe(shape.AureoleBeta - GiantStarDraw.MaxGreenBetaShift, 1e-12);
+        profiles[2].Outer.Beta.ShouldBe(shape.AureoleBeta - GiantStarDraw.MaxBlueBetaShift, 1e-12);
+        // Every channel's aureole stands at the drawn share of its own light at the top three top radii out, so the colour there
+        // is about the star's (within the aureole's own share of the top light, a percent or two), and blue over red grows
+        // outward from it.
+        for (var c = 0; c < 3; c++)
+        {
+            var channelShape = shape with { AureoleBeta = profiles[c].Outer.Beta };
+            (channelShape.AureoleAt(30.0) / channelShape.LightAt(10.0)).ShouldBe(shape.AureoleAt3Top, 1e-9);
+            profiles[c].Outer.AtRadius(30.0).ShouldBe(profiles[0].Outer.AtRadius(30.0), 0.03 * profiles[0].Outer.AtRadius(30.0));
+        }
+        var near = profiles[2].Outer.AtRadius(40.0) / profiles[0].Outer.AtRadius(40.0);
+        var far = profiles[2].Outer.AtRadius(150.0) / profiles[0].Outer.AtRadius(150.0);
+        far.ShouldBeGreaterThan(near);
+        near.ShouldBeGreaterThan(1.0);
+    }
+
+    [Fact]
+    public void AGiantsPedestalIsFlatToItsRadiusThenGoneAndItsLooksLeaveTheGiantsOwnStreamAlone()
+    {
+        var table = GiantStarDraw.PedestalTable(0.003, 20.0);
+        table[0].ShouldBe(0.003f, 1e-9f);
+        table[10].ShouldBeGreaterThan(0.0029f);
+        table[20].ShouldBe(0.0015f, 1e-6f);
+        table[^1].ShouldBeLessThan(0.003f * 1e-3f);
+
+        float[][] below = [.. Enumerable.Range(0, 3).Select(static _ => Enumerable.Repeat(0.01f, Size * Size).ToArray())];
+        var plain = new GiantStarDraw(1.0);
+        var looked = plain with { Chromatic = true, Pedestal = true };
+        var (a, b) = (new Random(7), new Random(7));
+        var spikes = new StarSpikeDraw(0.3, 2.5);
+        var star = looked.Draw(a, Size, below, null, [1.0, 0.8, 0.6], [0.9, 0.9, 0.9], spikes: spikes, looks: new Random(1)).ShouldNotBeNull();
+        var bare = plain.Draw(b, Size, below, null, [1.0, 0.8, 0.6], [0.9, 0.9, 0.9]).ShouldNotBeNull();
+        a.NextDouble().ShouldBe(b.NextDouble(), "the looks come from a stream of their own");
+        (star.X, star.Y).ShouldBe((bare.X, bare.Y));
+        star.Amplitudes.ShouldBe(bare.Amplitudes);
+        star.Profiles.ShouldAllBe(p => !p.Spikes.IsNone && !p.Outer.Table.IsDefaultOrEmpty);
+        Should.Throw<ArgumentNullException>(() => looked.Draw(new Random(7), Size, below, null, [1.0, 0.8, 0.6], [0.9, 0.9, 0.9]));
+    }
+
+    [Fact]
+    public void AGiantOnPlainGroundStandsAtItsFaintestTry()
+    {
+        // A ramp: brighter to the right, so the faintest try is the leftmost one.
+        float[][] ramp = [.. Enumerable.Range(0, 1).Select(static _ => Enumerable.Range(0, Size * Size).Select(static i => (float)(0.001 * (i % Size))).ToArray())];
+        var draw = new GiantStarDraw(1.0) { OnFaintestBackground = true };
+        var rng = new Random(11);
+        var star = draw.Draw(rng, Size, ramp, null, [1.0], [0.9]).ShouldNotBeNull();
+        // The same tries, read again from the same stream.
+        var tries = new Random(11);
+        tries.NextDouble();
+        draw.DrawShape(tries);
+        var span = Size - (2 * GiantStarDraw.EdgeMarginPx) - 1;
+        var xs = Enumerable.Range(0, GiantStarDraw.PlaceTries).Select(_ =>
+        {
+            var x = GiantStarDraw.EdgeMarginPx + (span * tries.NextDouble());
+            tries.NextDouble();
+            return x;
+        }).ToArray();
+        star.X.ShouldBe(xs.Min());
+        Should.Throw<InvalidOperationException>(() => (draw with { OnBrightestBackground = true }).Draw(new Random(1), Size, ramp, null, [1.0], [0.9]));
+    }
+
+    private static float[][] Zero(int channels) => [.. Enumerable.Range(0, channels).Select(static _ => new float[Size * Size])];
+
+    private static double RingMean(float[] plane, double cx, double cy)
+    {
+        var (sum, n) = (0.0, 0);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r = Math.Sqrt(((x - cx) * (x - cx)) + ((y - cy) * (y - cy)));
+                if (r >= 36 && r < 44)
+                {
+                    (sum, n) = (sum + plane[(y * Size) + x], n + 1);
+                }
+            }
+        }
+        return sum / n;
+    }
+
+    [Fact]
+    public void ANebulaLitFromOffItsStarKeepsItsLevelOnTheStarsRingAndOneLitFromItIsAsBefore()
+    {
+        double[] sigma = [2.0, 3.0, 4.0];
+        var before = Zero(3);
+        var asBefore = new ReflectionNebulae(1.0, []).AddTo(before, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
+        var zeroOffset = Zero(3);
+        var still = new ReflectionNebulae(1.0, []) { OffsetScales = (0.0, 0.0) }.AddTo(zeroOffset, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
+        for (var c = 0; c < 3; c++)
+        {
+            zeroOffset[c].ShouldBe(before[c], "no offset is R12's nebula, to the bit");
+        }
+        still.LightX.ShouldBeNull();
+        asBefore.LightX.ShouldBeNull();
+
+        var offLevel = Zero(3);
+        var lit = new ReflectionNebulae(1.0, []) { OffsetScales = (1.0, 1.0) }.AddTo(offLevel, Size, sigma, null, null, new Random(11)).ShouldNotBeNull();
+        var (lx, ly) = (lit.LightX.ShouldNotBeNull(), lit.LightY.ShouldNotBeNull());
+        Math.Sqrt(((lx - lit.X) * (lx - lit.X)) + ((ly - lit.Y) * (ly - lit.Y))).ShouldBe(lit.ScalePx, 1e-9);
+        // The ring 40 px from the STAR still holds the level drawn, within the texture's own spread over the ring.
+        (RingMean(offLevel[2], lit.X, lit.Y) / sigma[2]).ShouldBe(lit.LevelSigma, 0.15 * lit.LevelSigma);
+    }
+
+    [Fact]
+    public void AWideColouredNebulaReachesPastTheBlueAndTheDefaultStaysThePleiades()
+    {
+        var reds = Enumerable.Range(0, 40).Select(seed =>
+            new ReflectionNebulae(1.0, []) { WideColour = true }.AddTo(Zero(3), Size, [1.0, 1.0, 1.0], null, null, new Random(seed))?.Colour[0]).OfType<double>().ToArray();
+        reds.Max().ShouldBeGreaterThan(1.0, "some nebulae drawn redder than blue");
+        reds.ShouldAllBe(r => r >= ReflectionNebulae.WideRedOverBlue.Min && r <= ReflectionNebulae.WideRedOverBlue.Max);
+        var plain = Enumerable.Range(0, 40).Select(seed =>
+            new ReflectionNebulae(1.0, []).AddTo(Zero(3), Size, [1.0, 1.0, 1.0], null, null, new Random(seed))?.Colour[0]).OfType<double>().ToArray();
+        plain.ShouldAllBe(r => r <= ReflectionNebulae.MaxRedOverBlue);
+    }
+}

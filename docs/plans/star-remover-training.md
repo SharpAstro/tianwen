@@ -15233,6 +15233,74 @@ The registration, its predictions, kill lines and guards are #2695's. In short:
 
 Scripts in `retrain/r13/`: the chain, the run and the scoring, R12's renamed, with R12's plates beside R13's.
 
+#### R14: bright stars as they look (2026-12-10)
+
+Part of R14 (registration to come), after the owner chose "Data + loss now, context next" on the four investigators' reports
+(2026-12-09; `D:/temp/tianwen-scratch/investigate/*/REPORT.md`). Investigators 2 and 3 found R12's residue round M45's bright
+stars has three causes the data holds:
+- **The reflection nebula overlaps the giant's halo.** It is lit from the giant's own centre and falls like the halo, and the
+  truth keeps it, so the model split the glow: 0.36 to 0.44 of the halo left at 40 to 80 px, where the plate builder's own M45
+  truth leaves 0.04 to 0.28.
+- **The halo is one colour at every radius and the nebula always blue,** so "a blue glow round a star" read as nebula.
+- **No drawn star had spikes,** and every real spike a target shows is kept.
+
+Six options, all off by default. With every one off, an export is R13's byte for byte: Running Chicken 2026-02-20 exported
+with R13's recipe through this build matches R13's own export of it, 400 of 400 tiles and every row of its three manifests.
+
+| option | what it draws | from |
+|---|---|---|
+| `--star-spikes` | four diffraction spikes on every drawn saturated star and giant, at the angle the session's own bright stars show (`StarSpikeDraw.Measure`); none in a session that shows none. Their light three top radii out is 0.002 to 0.02 of the clip, falling as u^-0.8 to u^-2, 0.6 to 1.4 PSF widths across | lambda Cen's spikes on Running Chicken 2026-02-20 (a training session): 26 to 45 noise to 80 px, 12 at 80 to 150 px, over a master of 7,238 at 0 to 8 px |
+| `--giant-chromatic` | each channel's far wing at its own exponent: green 0 to 0.09 and blue 0.02 to 0.11 shallower than red, one number drawing both | the two listed saturated stars on TRAINING sessions, Antares 2024-05-28 and lambda Cen 2026-02-20: their master rings from 22 to 100 px over their 8-22 px colour (`r14/stars/chroma.py`; no held-out star, no StarXTerminator plate) |
+| `--giant-pedestal` | a flat skirt of 0.001 to 0.006 of the clip out to 2 to 5 top radii, falling as r^-8 past it | Running Chicken's plate keeps about 20 noise from 0 to 40 px round a star of 7,238 (investigator 3) |
+| `--giant-on-plain` | a giant of the share stands on the faintest ground among its tries, its whole halo taken with nothing round it to keep | investigator 2's first proposal |
+| `--reflection-offset min,max` | the nebula lit from a place min to max of its scales from its star, its level still the drawn one on the star's 40 px ring | the same |
+| `--reflection-wide-colour` | the nebula's red and green over blue from 0.25 to 1.6 and 0.5 to 1.3, blue through neutral to brown | the same |
+
+How the pieces work:
+- **Spikes go into the star's profile** (`StarProfile.Spikes`, a `DiffractionSpikes`). Every way a star is drawn draws them,
+  a saturated star's virtual subs and their clip among them, and the truth (the cell's background alone) holds none.
+- **A session's spike angle is the four-fold harmonic of its bright stars' rings:** each pixel's excess over the ring median
+  at its own radius, against `e^(4 i theta)`. Only stars with a top of 4 px or more vote, weighed by their significance
+  squared. The catalogue's "brightest" saturated stars by amplitude are mostly 2 to 3 px tops, and at 6 to 38 px they show
+  the PSF's and the demosaic's own four-fold texture at scattered angles. On Running Chicken the first 25 by amplitude agreed
+  only 0.65; those with a 4 px top or more agreed 0.82, at 0.6 degrees.
+- **Every new draw takes its own stream.** A giant's looks take six numbers of their own whatever is drawn; a saturated
+  star's spikes take three of another; the nebula's offset takes two more of its own stream, only when set. Each one off
+  leaves the draw as it was.
+
+Tests: `BrightStarLookTests` covers:
+- the spike geometry;
+- a profile without spikes drawn to the bit;
+- the spikes' share of the clip;
+- the angle read back within 1 degree on a field of spiked stars, and none on round ones;
+- the chromatic aureole;
+- the pedestal;
+- the looks leaving the giant's stream alone;
+- the giant on the faintest try;
+- the offset nebula's level and its off case to the bit;
+- the wide colour.
+
+`AGiantsLooksLeaveTheTruthAndTheOtherStarsAsTheyWereAndShowInItsRow` checks three things against the plain giant export:
+- the truth is byte for byte the same;
+- every other star's row is the same to the byte;
+- the giant's row carries its pedestal and per-channel aureoles.
+
+**The smoke** (`r14/stars/sheet.py`): Running Chicken 2026-02-20 with R13's recipe and all six options on, giants at a share of
+0.05 and nebulae at 0.25 so the sheet has examples.
+- **The session's spikes:** measured at 89.4 degrees (the spider square to the sensor), 21 stars agreeing at 0.86, median
+  significance 10.3.
+- **What was drawn:** of 160 draws, 53 hold a giant (48 of them in a nebula); 1,025 stars carry spikes.
+- **At 1:1** (input, truth, what is taken), on every row:
+  - **in a nebula:** the giant's core, halo, pedestal and spikes are taken while the nebula stays, lit from off the star (the
+    tile's top in the rows shown);
+  - **on plain ground:** the whole halo and the spikes are taken;
+  - **the drawn saturated stars:** their spikes are taken with them.
+- **The giants' far wings:** blue and green shallower than red in every draw (for example 1.14 / 1.08 / 1.06).
+
+Not done here, and worth doing (investigator 3's third proposal, outside this piece): inpaint the plate round a saturated
+star it kept before the synthetic background takes its large scales, so the about 114 synthetic cells next to a kept halo or
+spike stop holding it as truth.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
