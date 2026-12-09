@@ -29,6 +29,7 @@ folder names a machine.
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -58,6 +59,9 @@ p.add_argument('--judge', nargs='+', default=[], metavar='NAME=PLATE', help="the
 p.add_argument('--model', nargs='+')
 p.add_argument('--views', default='1')
 p.add_argument('--plates', nargs='+', default=[])
+p.add_argument('--source-cache', help="where remover_check2 keeps the inputs' source maps, shared by every tag (#2688): the "
+                                      "config's 'source_cache', else the TIANWEN_SOURCE_CACHE environment variable, else "
+                                      "<out root>/source-cache")
 a = p.parse_args()
 cfg_path = Path(a.config) if a.config else HERE / 'scorecard.local.json'
 if a.config and not cfg_path.exists():
@@ -75,6 +79,9 @@ if missing:
 out = Path(OUT_ROOT) / a.tag
 out.mkdir(parents=True, exist_ok=True)
 log = open(out / 'score.log', 'a', encoding='utf-8')
+# One detection of each input for every model scored against it (remover_check2 keys it by the input's content, the detector's
+# build and the arguments, so a new detector detects again).
+SOURCE_CACHE = a.source_cache or cfg.get('source_cache') or os.environ.get('TIANWEN_SOURCE_CACHE') or str(Path(OUT_ROOT) / 'source-cache')
 
 
 def run(args, cwd=None):
@@ -148,16 +155,19 @@ def profile_rows(text, name):
 score = {}
 k2 = HERE / 'remover_check2.py'
 py = sys.executable
-a_txt = run([py, '-I', k2, three(MASTERS['andromeda']), out / 'check2-andromeda', f'm={three(plates["andromeda"])}', '--cli', CLI])
+a_txt = run([py, '-I', k2, three(MASTERS['andromeda']), out / 'check2-andromeda', f'm={three(plates["andromeda"])}', '--cli', CLI,
+             '--source-cache', SOURCE_CACHE])
 score['andromeda'] = check2_rows(a_txt, 'm')
 pa = run([py, HERE / 'profiles.py', MASTERS['andromeda'], f'm={plates["andromeda"]}'])
 score['andromeda']['profile'] = profile_rows(pa, 'm')
-t_txt = run([py, '-I', k2, MASTERS['tarantula'], out / 'check2-tarantula', f'm={plates["tarantula"]}', '--cli', CLI])
+t_txt = run([py, '-I', k2, MASTERS['tarantula'], out / 'check2-tarantula', f'm={plates["tarantula"]}', '--cli', CLI,
+             '--source-cache', SOURCE_CACHE])
 g_txt = run([py, '-I', HERE / 'gaia_remover_check.py', MASTERS['tarantula'], out / 'check2-tarantula', f'm={plates["tarantula"]}'])
 score['tarantula'] = {**check2_rows(t_txt, 'm'), **check2_rows(g_txt, 'm')}
 pt = run([py, HERE / 'profiles.py', MASTERS['tarantula'], f'm={plates["tarantula"]}'])
 score['tarantula']['profile'] = profile_rows(pt, 'm')
-s_txt = run([py, '-I', k2, three(MASTERS['sag']), out / 'check2-sag', f'm={three(plates["sag"])}', '--cli', CLI])
+s_txt = run([py, '-I', k2, three(MASTERS['sag']), out / 'check2-sag', f'm={three(plates["sag"])}', '--cli', CLI,
+             '--source-cache', SOURCE_CACHE])
 score['sag'] = check2_rows(s_txt, 'm')
 glow_cfg = cfg.get('glow_threshold', {})
 for k, master, plate in (('andromeda', MASTERS['andromeda'], plates['andromeda']), ('tarantula', MASTERS['tarantula'], plates['tarantula']),
