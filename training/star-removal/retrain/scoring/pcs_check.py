@@ -13,7 +13,6 @@ W = "C:/temp/tianwen-scratch/f2-whole-master"; D = "D:/temp/tianwen-scratch/pcg-
 cfg = json.load(open("C:/temp/tianwen-scratch/whole-blend3-scorecard.json"))
 M, CLI = sys.argv[1], sys.argv[2]
 PLAIN = sys.argv[3] if len(sys.argv) > 3 else f"{W}/w-{M}-pcs"
-os.makedirs(PLAIN, exist_ok=True)
 SPOT = {"andromeda": (1487, 2071), "tarantula": (1516, 1456), "sag": (1337, 1929)}
 def P(p):
     a = np.asarray(fits.getdata(p), np.float32); return a[None] if a.ndim == 2 else a
@@ -22,6 +21,7 @@ for name in ("andromeda", "tarantula", "sag"):
     same = np.array_equal(orig, solved, equal_nan=True)
     raw = P(f"{W}/w-{M}/{name}_starless.fits"); pcs = P(f"{W}/w-{M}-pcs/{name}_starless.fits")
     plain = f"{PLAIN}/{name}_plain.fits"
+    os.makedirs(PLAIN, exist_ok=True)  # after the model's plates were read: a mistyped model leaves no empty folder
     subprocess.run([CLI, "image", "protect-cores", "--input", f"{D}/{name}.fits", "--starless", f"{W}/w-{M}/{name}_starless.fits", "-o", plain,
                     "--core-catalogue", "none"], check=True, stdout=subprocess.DEVNULL)
     pl = P(plain)

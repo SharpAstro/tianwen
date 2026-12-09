@@ -73,11 +73,15 @@ def file_digest(path, chunk=1 << 22):
 
 def detector_digest(cli):
     """SHA-256 over the relative name and content of every .exe, .dll and .json under the executable's folder."""
-    root = Path(cli).resolve().parent
-    files = sorted((p for p in root.rglob('*') if p.is_file() and p.suffix.lower() in DETECTOR_EXTENSIONS),
-                   key=lambda p: p.relative_to(root).as_posix())
+    exe = Path(cli).resolve()
+    root = exe.parent
+    # The executable itself is always in the key: an extensionless one (a NativeAOT build on Linux or macOS) has no .exe to match.
+    found = {p for p in root.rglob('*') if p.is_file() and p.suffix.lower() in DETECTOR_EXTENSIONS}
+    if exe.is_file():
+        found.add(exe)
+    files = sorted(found, key=lambda p: p.relative_to(root).as_posix())
     if not files:
-        raise FileNotFoundError(f'no .exe, .dll or .json under {root}: no detector to digest')
+        raise FileNotFoundError(f'no executable {exe} and no .exe, .dll or .json under {root}: no detector to digest')
     h = hashlib.sha256()
     for p in files:
         h.update(p.relative_to(root).as_posix().encode())
@@ -115,14 +119,19 @@ class SourceCache:
             if part.exists():
                 shutil.rmtree(part)
             part.mkdir(parents=True)
-            for c in range(data.shape[0]):
-                plane = part / f'{inp.stem}_c{c}.fits'
-                fits.PrimaryHDU(data[c].astype(np.float32)).writeto(plane, overwrite=True)
-                subprocess.run([self.cli, 'image', 'sources', str(plane), *(str(part) if a == OUT else a for a in self.args)],
-                               capture_output=True, text=True, check=True)
-            (part / 'key.json').write_text(json.dumps({'input': str(inp), 'stem': inp.stem, 'input_sha256': input_digest,
-                                                       'detector': str(Path(self.cli).resolve()), 'detector_sha256': self.detector,
-                                                       'args': list(self.args)}, indent=1))
+            try:
+                for c in range(data.shape[0]):
+                    plane = part / f'{inp.stem}_c{c}.fits'
+                    fits.PrimaryHDU(data[c].astype(np.float32)).writeto(plane, overwrite=True)
+                    subprocess.run([self.cli, 'image', 'sources', str(plane), *(str(part) if a == OUT else a for a in self.args)],
+                                   capture_output=True, text=True, check=True)
+                (part / 'key.json').write_text(json.dumps({'input': str(inp), 'stem': inp.stem, 'input_sha256': input_digest,
+                                                           'detector': str(Path(self.cli).resolve()), 'detector_sha256': self.detector,
+                                                           'args': list(self.args)}, indent=1))
+            except BaseException:
+                # A failed detection leaves no half entry behind.
+                shutil.rmtree(part, ignore_errors=True)
+                raise
             try:
                 part.rename(entry)
                 detected = True

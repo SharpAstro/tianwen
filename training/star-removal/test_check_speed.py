@@ -105,7 +105,35 @@ def source_cache_detects_again_only_for_a_new_detector_new_arguments_or_new_cont
     print('source cache: new content misses; every entry says its input, detector and arguments')
 
 
+def an_extensionless_detector_is_digested_and_a_failed_detection_leaves_no_part_folder(root):
+    bare = root / 'aot'
+    bare.mkdir()
+    (bare / 'tianwen').write_bytes(b'elf build 1')
+    cli = str(bare / 'tianwen')
+    first = cs.detector_digest(cli)
+    (bare / 'tianwen').write_bytes(b'elf build 2')
+    assert cs.detector_digest(cli) != first, 'the executable itself is in the key, whatever its extension'
+
+    def fail(argv, **_):
+        raise cs.subprocess.CalledProcessError(1, argv)
+
+    data = np.random.default_rng(4).standard_normal((3, 20, 20)).astype(np.float32)
+    inp = root / 'm.fits'
+    fits.PrimaryHDU(data).writeto(inp)
+    cs.subprocess.run = fail
+    cache_root = root / 'failcache'
+    try:
+        cs.SourceCache(cache_root, cli).planes(inp, data, root / 'w')
+        raise AssertionError('a failed detection must raise')
+    except cs.subprocess.CalledProcessError:
+        pass
+    assert not list(cache_root.glob('*')), 'a failed detection leaves neither a part folder nor an entry'
+    print('extensionless detector keyed; failed detection leaves nothing behind')
+
+
 strip_median_is_the_whole_plane_median()
 with tempfile.TemporaryDirectory() as tmp:
     source_cache_detects_again_only_for_a_new_detector_new_arguments_or_new_content(Path(tmp))
+with tempfile.TemporaryDirectory() as tmp:
+    an_extensionless_detector_is_digested_and_a_failed_detection_leaves_no_part_folder(Path(tmp))
 print('pass')
