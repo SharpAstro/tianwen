@@ -16,24 +16,36 @@ Per 128 px cell, the starless plate's fine-scale roughness (MAD of itself less a
   shows as a ratio above the empty sky's.
 
     python remover_check2.py <input master.fits> <work dir> <label=starless.fits> [...] --cli <tianwen executable>
+        [--source-cache <dir>] [--workers <n>]
 (--cli, or the TIANWEN_CLI environment variable: the `tianwen` that runs `image sources`.)
+
+Two costs made cheaper without moving a number (#2688, check_speed.py): the input's source maps are detected once per input
+file, detector build and arguments and kept in --source-cache (or the TIANWEN_SOURCE_CACHE environment variable; else the
+work folder's own sources/), so every model scored against one input shares one detection; and the 25 px median of the
+blotch band-pass runs in overlapping strips on --workers threads (TIANWEN_CHECK_WORKERS; at most 8), the same values as the
+whole-plane filter. Where the maps came from is said on stderr.
 """
 import argparse
 import csv
 import os
-import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I, which leaves the script's folder off sys.path
 import numpy as np
 from astropy.io import fits
-from scipy.ndimage import median_filter
+
+from check_speed import SourceCache, strip_median
 
 ap = argparse.ArgumentParser()
 ap.add_argument('master')
 ap.add_argument('work')
 ap.add_argument('removers', nargs='+', metavar='label=starless.fits')
 ap.add_argument('--cli', default=os.environ.get('TIANWEN_CLI'))
+ap.add_argument('--source-cache', default=os.environ.get('TIANWEN_SOURCE_CACHE'),
+                help="where the input's source maps are kept across runs (default: <work>/sources)")
+ap.add_argument('--workers', type=int, default=int(os.environ.get('TIANWEN_CHECK_WORKERS', '0')) or None,
+                help='threads for the 25 px median (default: half the cores, at most 8)')
 args = ap.parse_args()
 if not args.cli:
     sys.exit('no tianwen executable: give --cli or set TIANWEN_CLI')
@@ -44,13 +56,12 @@ work.mkdir(parents=True, exist_ok=True)
 data = fits.getdata(inp).astype(np.float64)
 H, W = data.shape[-2:]
 
+cache = SourceCache(args.source_cache or work / 'sources', CLI)
+entry, detected = cache.planes(inp, data[:3], work)
+print(f'[sources] {"detected into" if detected else "from the cache,"} {entry} (detector {cache.detector[:12]})', file=sys.stderr)
 bg, rms = [], []
 for c in range(3):
     plane = work / f'{inp.stem}_c{c}.fits'
-    if not (work / f'{plane.stem}.rms.fits').exists():
-        fits.PrimaryHDU(data[c].astype(np.float32)).writeto(plane, overwrite=True)
-        subprocess.run([CLI, 'image', 'sources', str(plane), '--maps', '--csv', '--sigma', '5', '-o', str(work), '--top', '0'],
-                       capture_output=True, text=True, check=True)
     bg.append(fits.getdata(work / f'{plane.stem}.background.fits').astype(np.float64))
     rms.append(fits.getdata(work / f'{plane.stem}.rms.fits').astype(np.float64))
 bg, rms = np.array(bg), np.array(rms)
@@ -160,7 +171,7 @@ for label, path in removers:
     # the filters spread a NaN (the canvas ring) across whatever they touch, so the ring is filled first and every cell
     # it reaches skipped below
     g_filled = np.where(np.isfinite(g), g, np.nanmedian(g))
-    band = uniform_filter(g_filled, 3) - median_filter(g_filled, size=25)
+    band = uniform_filter(g_filled, 3) - strip_median(g_filled, 25, args.workers)
     cells = []
     for y0 in range(0, H - 128, 128):
         for x0 in range(0, W - 128, 128):
