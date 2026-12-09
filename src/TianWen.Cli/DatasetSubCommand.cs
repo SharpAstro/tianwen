@@ -943,20 +943,29 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "(<stem>_plate.profile.json), where it has none (every one with --force), checked against the store's record.",
         };
 
+        // The conversion and the range check are one custom parser: reading a converted value in a validator throws
+        // InvalidOperationException out of Parse when the token is not a number.
         var detectionSigmaOpt = new Option<float?>("--detection-sigma")
         {
+            CustomParser = result =>
+            {
+                if (result.Tokens.Count == 0)
+                {
+                    return null;
+                }
+                if (!float.TryParse(result.Tokens[0].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sigma)
+                    || !float.IsFinite(sigma) || sigma <= 0f)
+                {
+                    result.AddError("--detection-sigma must be a finite number above 0.");
+                    return null;
+                }
+                return sigma;
+            },
             Description = "The finder's threshold for a point source, in the filtered plane's noise (the design's 5). For measuring what " +
                           "another threshold finds and costs (#2203). Use a fresh --out (or --force): masters already in the store are skipped, " +
                           "so a store that holds some is a mixture of thresholds, told apart only by each run's line in the provenance file. " +
                           "Not with --profiles-only, which builds no plate.",
         };
-        detectionSigmaOpt.Validators.Add(result =>
-        {
-            if (result.GetValueOrDefault<float?>() is { } sigma && (!float.IsFinite(sigma) || sigma <= 0f))
-            {
-                result.AddError("--detection-sigma must be a finite number above 0.");
-            }
-        });
 
         var command = new Command("starless-plates",
             "Build the classical starless plate of each master (PSF subtraction plus inpainting) and report what it left: " +
@@ -969,7 +978,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
         command.Validators.Add(result =>
         {
-            if (result.GetValue(detectionSigmaOpt) is not null && result.GetValue(profilesOnlyOpt))
+            // Presence, not the converted value: reading it throws when the token was not a number (the option's parser has said so).
+            if (result.GetResult(detectionSigmaOpt) is not null && result.GetValue(profilesOnlyOpt))
             {
                 result.AddError("--detection-sigma cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
             }
