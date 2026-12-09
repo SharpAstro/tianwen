@@ -23,6 +23,11 @@ internal sealed record ModelFeed(ModelDomain Domain, double? StretchMedianTarget
     /// under the other.</summary>
     public double? StretchBlackPointSigma { get; init; }
 
+    /// <summary>For <see cref="ModelDomain.MtfStretched"/>, the quantile of each channel's pixels the runner puts its black
+    /// point at (<c>Image.MtfStretchParametersFromQuantile</c>, R11); <c>null</c> under the other two rules. Checked against
+    /// <see cref="ModelContract.StretchBlackPointQuantile"/> both ways.</summary>
+    public double? StretchBlackPointQuantile { get; init; }
+
     /// <summary>For <see cref="ModelDomain.MtfStretched"/>, whether the runner measures the stretch's statistics over the
     /// frame's well-covered area alone (<see cref="WellCoveredStretch"/>); false where it reads every covered pixel, as every
     /// runner did before the option. Checked against <see cref="ModelContract.StretchWellCovered"/> both ways.</summary>

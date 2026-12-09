@@ -84,6 +84,7 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.GiantStars), options.GiantStars is not null),
             (nameof(Options.KeptCores), options.KeptCores),
             (nameof(Options.BurntCores), options.BurntCores is not null),
+            (nameof(Options.ReflectionNebulae), options.ReflectionNebulae is not null),
             (nameof(Options.FaintStarFloor), options.FaintStarFloor is not null),
             (nameof(Options.ChannelNoiseCorrelation), options.ChannelNoiseCorrelation),
             (nameof(Options.ChannelNoiseStructure), options.ChannelNoiseStructure),
@@ -196,7 +197,7 @@ public static partial class DatasetDegradationExporter
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage, wellArea);
+                options.StretchWellCovered, wellCoverage, wellArea, options.BlackPointQuantile);
             // #1658: a listed galaxy nucleus, the light this plate took there against the master, put back into the truth, and its
             // disc added to the loss mask (RealPairMask.AddNucleusDiscs: wholesale, less the zones of other kept or saturated sources
             // and the absent pixels), since the plate is a truth there now. The stretch above is the plate's as it came.
@@ -309,7 +310,8 @@ public static partial class DatasetDegradationExporter
                     Stretch: options.StretchFromMaster ? "master" : "plate",
                     StretchSkySlopeRatio: skySlopeRatio,
                     StretchBlackPointSigma: options.BlackPointSigma,
-                    StretchWellCovered: options.StretchWellCovered ? true : null));
+                    StretchWellCovered: options.StretchWellCovered ? true : null,
+                    StretchBlackPointQuantile: options.BlackPointQuantile));
                 injectionRows.Add(new InjectionRow(
                     Tile: tile, SessionId: sessionId, CellX: cell.X, CellY: cell.Y, Draw: 0,
                     Placement: RealPairsLabel, Profile: RealPairsLabel, Requested: 0, Placed: 0, SaturatedFallback: false, Stars: []));

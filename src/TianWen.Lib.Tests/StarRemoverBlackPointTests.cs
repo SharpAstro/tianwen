@@ -311,4 +311,153 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         DatasetDegradationExporter.AnotherBlackPointRefusal(at40, null).ShouldNotBeNull().ShouldContain("40 sky-noise sigma");
         DatasetDegradationExporter.AnotherBlackPointRefusal(at40, 60).ShouldNotBeNull().ShouldContain("export into an empty folder");
     }
+
+    /// <summary>A copy of the stand-in model whose contract states <paramref name="quantile"/> as the black point's quantile,
+    /// and with <paramref name="depth"/> a depth beside it (a contract no export writes, for the refusal).</summary>
+    private string CopyWithQuantile(string modelPath, double quantile, double? depth = null)
+    {
+        var folder = _temp.Create("quantile");
+        var copy = Path.Combine(folder.FullName, Path.GetFileName(modelPath));
+        File.Copy(modelPath, copy);
+        var text = File.ReadAllText(ModelContract.PathBeside(modelPath));
+        const string median = "\"stretchMedianTarget\": 0.25,";
+        text.ShouldContain(median);
+        var stated = $"\"stretchBlackPointQuantile\": {quantile.ToString("R", CultureInfo.InvariantCulture)},";
+        if (depth is { } sigma)
+        {
+            stated += $" \"stretchBlackPointSigma\": {sigma.ToString(CultureInfo.InvariantCulture)},";
+        }
+        File.WriteAllText(ModelContract.PathBeside(copy), text.Replace(median, $"{median} {stated}", StringComparison.Ordinal));
+        return copy;
+    }
+
+    /// <summary>
+    /// R11 (#2309): a contract that states a quantile is stretched from that quantile, which one pixel far under the sky
+    /// does not move (84,000 pixels a channel, so the 1e-3 quantile is the 84th darkest), where the minimum's black point
+    /// moves with it and the frame answers otherwise 100 px away.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AContractThatStatesAQuantileIsStretchedFromItAndNotTheMinimum()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var ct = TestContext.Current.CancellationToken;
+        using var silent = OnnxTianWenStarRemover.Open([CopyWithBlackPoint(modelPath, depth: null)], views: 1);
+        using var stated = OnnxTianWenStarRemover.Open([CopyWithQuantile(modelPath, 1e-3)], views: 1);
+        silent.BlackPointQuantile.ShouldBeNull();
+        stated.BlackPointQuantile.ShouldBe(1e-3);
+        stated.BlackPointSigma.ShouldBeNull();
+
+        var byTheMinimum = FarFromTheHole(await silent.EnhanceAsync(SkyWithHole(false), ct), await silent.EnhanceAsync(SkyWithHole(true), ct));
+        var byTheQuantile = FarFromTheHole(await stated.EnhanceAsync(SkyWithHole(false), ct), await stated.EnhanceAsync(SkyWithHole(true), ct));
+
+        byTheQuantile.ShouldBeLessThan(1e-5f, "one pixel does not move a black point at a quantile above it");
+        byTheMinimum.ShouldBeGreaterThan(10f * MathF.Max(byTheQuantile, 1e-6f), "and it does move one set by the minimum");
+    }
+
+    [Fact]
+    public void ModelsWhoseContractsDisagreeOnTheQuantileAreRefusedAndADepthAskedForReplacesIt()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var silent = CopyWithBlackPoint(modelPath, depth: null);
+        var low = CopyWithQuantile(modelPath, 1e-5);
+        var high = CopyWithQuantile(modelPath, 1e-3);
+
+        Should.Throw<NotSupportedException>(() => OnnxTianWenStarRemover.Open([silent, low], views: 1)).Message.ShouldContain("one black point");
+        Should.Throw<NotSupportedException>(() => OnnxTianWenStarRemover.Open([low, high], views: 1)).Message.ShouldContain("one black point");
+
+        using var agreed = OnnxTianWenStarRemover.Open([low, CopyWithQuantile(modelPath, 1e-5)], views: 1);
+        agreed.BlackPointQuantile.ShouldBe(1e-5);
+        // A depth asked for at Open, to measure with, replaces the models' rule whole.
+        using var asked = OnnxTianWenStarRemover.Open([low], views: 1, blackPointSigma: 40);
+        asked.BlackPointSigma.ShouldBe(40);
+        asked.BlackPointQuantile.ShouldBeNull();
+    }
+
+    /// <summary>A contract's quantile outside (0, 0.5), or a quantile with a depth beside it, is refused with the contract.</summary>
+    [Theory]
+    [InlineData(0.0, null, "a quantile for a black point lies in (0, 0.5)")]
+    [InlineData(0.5, null, "a quantile for a black point lies in (0, 0.5)")]
+    [InlineData(1e-5, 40.0, "both as a depth in sky-noise sigma and as a quantile")]
+    public void AContractWhoseQuantileCannotBeUsedIsRefusedAtOpen(double quantile, double? depth, string why)
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        var stated = CopyWithQuantile(modelPath, quantile, depth);
+
+        var refused = Should.Throw<Exception>(() => OnnxTianWenStarRemover.Open([stated], views: 1));
+
+        refused.Message.ShouldContain(why);
+    }
+
+    /// <summary>A folder of stars tiles holds one quantile, or none: the rule's own refusal beside the depth's.</summary>
+    [Fact]
+    public void AnExportIntoAFolderWrittenAtAnotherQuantileIsRefused()
+    {
+        IReadOnlyList<double?> none = [];
+        IReadOnlyList<double?> without = [null];
+        IReadOnlyList<double?> atLow = [1e-5];
+
+        DatasetDegradationExporter.AnotherBlackPointQuantileRefusal(none, 1e-5).ShouldBeNull();
+        DatasetDegradationExporter.AnotherBlackPointQuantileRefusal(without, null).ShouldBeNull();
+        DatasetDegradationExporter.AnotherBlackPointQuantileRefusal(atLow, 1e-5).ShouldBeNull();
+
+        DatasetDegradationExporter.AnotherBlackPointQuantileRefusal(without, 1e-5).ShouldNotBeNull().ShouldContain("with no quantile");
+        DatasetDegradationExporter.AnotherBlackPointQuantileRefusal(atLow, null).ShouldNotBeNull().ShouldContain("export into an empty folder");
+        DatasetDegradationExporter.AnotherBlackPointQuantileRefusal(atLow, 1e-3).ShouldNotBeNull().ShouldContain("0.001 quantile");
+    }
+
+    /// <summary>
+    /// The quantile is the order statistic at rank floor(q * (n - 1)) of the measured pixels, the median above it is the
+    /// median less it, the excluded pixels are not measured, and a quantile under one pixel's share is the minimum.
+    /// </summary>
+    [Fact]
+    public void TheQuantileIsTheOrderStatisticOfTheMeasuredPixels()
+    {
+        // 10 x 10, one channel: the values 0.01 .. 1.00 shuffled.
+        const int side = 10;
+        var values = new float[side, side];
+        var rng = new Random(3);
+        var order = new int[side * side];
+        for (var i = 0; i < order.Length; i++) order[i] = i;
+        rng.Shuffle(order);
+        for (var i = 0; i < order.Length; i++)
+        {
+            values[order[i] / side, order[i] % side] = (i + 1) / 100f;
+        }
+        var image = new Image([values], BitDepth.Float32, 1f, 0f, 0f, default);
+
+        // Every pixel: rank floor(0.1 * 99) = 9 is the tenth smallest, 0.10; the median of 0.01 .. 1.00 is 0.505.
+        var (black, shifted) = image.QuantileAndShiftedMedian(0, 0.1);
+        black.ShouldBe(0.10f, 1e-6f);
+        shifted.ShouldBe(0.505f - 0.10f, 1e-6f);
+
+        // A quantile under one pixel's share is the minimum, and the stretch's parameters agree with the pair.
+        image.QuantileAndShiftedMedian(0, 1e-5).BlackPoint.ShouldBe(0.01f, 1e-6f);
+        var (origMin, _) = image.MtfStretchParametersFromQuantile(0.25, 0.1);
+        origMin[0].ShouldBe(0.10f, 1e-6f);
+
+        // Column 0 excluded: the measured values are those of the other 90 pixels.
+        var exclude = new BitMatrix(side, side);
+        for (var y = 0; y < side; y++) exclude[y, 0] = true;
+        var kept = new List<float>();
+        for (var y = 0; y < side; y++)
+        {
+            for (var x = 1; x < side; x++) kept.Add(values[y, x]);
+        }
+        kept.Sort();
+        image.QuantileAndShiftedMedian(0, 0.1, exclude).BlackPoint.ShouldBe(kept[(int)Math.Floor(0.1 * (kept.Count - 1))], 1e-6f);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => image.MtfStretchParametersFromQuantile(0.25, 0.5));
+    }
 }

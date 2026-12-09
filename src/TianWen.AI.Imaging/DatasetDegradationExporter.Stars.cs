@@ -145,7 +145,15 @@ public static partial class DatasetDegradationExporter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FaintCapped = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingClamped = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WingUnreached = 0,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BurntCoreRow? Burnt = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BurntCoreRow? Burnt = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReflectionNebulaRow? Reflection = null);
+
+    /// <summary>A cell's reflection nebula (<see cref="ReflectionNebula"/>, M45), in the cell's coordinates, the same in every
+    /// draw of it: the centre the giant stands at, the illumination's scale radius, the level 40 px out in the bluest channel's
+    /// noise sigma, the texture's log-normal width, the streaks' angle in degrees and length ratio, and the colour per channel
+    /// in noise sigma.</summary>
+    public sealed record ReflectionNebulaRow(double X, double Y, double ScalePx, double LevelSigma, double Contrast, double StreakAngleDeg,
+        double StreakRatio, double[] Colour);
 
     /// <summary>A cell's burnt-out emission core (<see cref="BurntCore"/>, #2642), in the cell's coordinates, the same in every
     /// draw of it: the window's centre, its Gaussian sigma along both axes in pixels, its major axis's angle in degrees, the
@@ -292,6 +300,21 @@ public static partial class DatasetDegradationExporter
                 if (!BurntCores.IsShare(burntShare))
                 {
                     throw new ArgumentOutOfRangeException(nameof(options), burntShare, "the share of cells with a burnt core is in (0, 1]");
+                }
+            }
+            if (options.GiantStars is { Share: 0.0 } && options.ReflectionNebulae is null)
+            {
+                throw new ArgumentException("giant stars at a share of 0 stand only in reflection nebulae; give ReflectionNebulae too", nameof(options));
+            }
+            if (options.ReflectionNebulae is { } reflectionShare)
+            {
+                if (!options.SyntheticBackground || options.GiantStars is null)
+                {
+                    throw new ArgumentException("a reflection nebula is drawn into the synthetic background round a giant; give SyntheticBackground and GiantStars too", nameof(options));
+                }
+                if (!ReflectionNebulae.IsShare(reflectionShare))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(options), reflectionShare, "the share of cells with a reflection nebula is in (0, 1]");
                 }
             }
             Dictionary<string, StarShapeRow>? shapes = null;
@@ -495,10 +518,10 @@ public static partial class DatasetDegradationExporter
     /// </summary>
     internal static (float[] OrigMin, double[] Balances, double[] SkySlopeRatio) StarsStretch(
         string sessionId, Image master, float divisor, Image unitPlate, bool fromMaster, double? blackPointSigma = null,
-        bool wellCovered = false, Image? coverage = null, PixelRect? area = null)
+        bool wellCovered = false, Image? coverage = null, PixelRect? area = null, double? blackPointQuantile = null)
     {
         var (plateApplied, plateMin, plateBalances) = ChunkedNafnetRunner.InputStretchParameters(unitPlate, unitPlate.AbsentPixels(), blackPointSigma,
-            wellCovered, coverage, area);
+            wellCovered, coverage, area, blackPointQuantile);
         if (!plateApplied || plateMin is null || plateBalances is null)
         {
             throw new InvalidOperationException($"{sessionId}: the starless plate did not read as linear, so it is not a valid injection target");
@@ -512,7 +535,7 @@ public static partial class DatasetDegradationExporter
         try
         {
             (masterApplied, masterMin, masterBalances) = ChunkedNafnetRunner.InputStretchParameters(unitMaster, unitMaster.AbsentPixels(), blackPointSigma,
-                wellCovered, coverage, area);
+                wellCovered, coverage, area, blackPointQuantile);
         }
         finally
         {
@@ -594,12 +617,10 @@ public static partial class DatasetDegradationExporter
             var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
-                options.StretchWellCovered, wellCoverage, wellArea);
+                options.StretchWellCovered, wellCoverage, wellArea, options.BlackPointQuantile);
             logger?.LogInformation("[degrade] {Session}: stretched with the {Source}'s parameters, the black point {BlackPoint}; the master's slope at its sky over the plate's {Ratio}",
                 sessionId, options.StretchFromMaster ? "master" : "plate",
-                options.BlackPointSigma is { } depth
-                    ? string.Create(CultureInfo.InvariantCulture, $"{depth:0.###} sky-noise sigma under each channel's median")
-                    : "at each channel's minimum",
+                StarRemoverRunner.DescribeBlackPoint(options.BlackPointSigma, options.BlackPointQuantile),
                 string.Join(" / ", skySlopeRatio.Select(static r => r.ToString("F2", CultureInfo.InvariantCulture))));
             plateStretched = unitPlate.MtfStretchWith(origMin, balances);
 
@@ -755,6 +776,17 @@ public static partial class DatasetDegradationExporter
                     sessionId, burntCores.Share, BurntCores.MinNebulaSigma,
                     string.Join(" / ", burntCores.Clips.Select(static c => c.ToString("G4", CultureInfo.InvariantCulture))));
             }
+            // M45: a nebula lit by a star round a centre in a share of the synthetic background's cells, the giant of every draw
+            // standing at it.
+            // The clip is a burnt core's: each channel's brightest pixel on the master's unit scale, where a stack of this master clips.
+            var reflections = synthetic is not null && options.ReflectionNebulae is { } reflectionShare
+                ? new ReflectionNebulae(reflectionShare, [.. population.FallbackClips.Select(static f => f / InjectionPopulation.FallbackClipFraction)])
+                : null;
+            if (reflections is not null)
+            {
+                logger?.LogInformation("[degrade] {Session}: reflection nebulae in {Share:P0} of the cells, {MinLevel} to {MaxLevel} sigma {At} px from the star",
+                    sessionId, reflections.Share, ReflectionNebulae.MinLevelSigma, ReflectionNebulae.MaxLevelSigma, ReflectionNebulae.ReferenceRadiusPx);
+            }
             var drawnWith = options.Profile == StarProfileFamily.Field && field is { } f
                 ? f.Channels.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2} + table {p.Table.Length}"))
                 : psf.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2}"));
@@ -814,6 +846,7 @@ public static partial class DatasetDegradationExporter
                 var knots = ImmutableArray<SyntheticBackground.Knot>.Empty;
                 KeptCore? core = null;
                 BurntCore? burnt = null;
+                ReflectionNebula? reflection = null;
                 float[][]? plateCell = null;
                 double cleanMad;
                 if (synthetic is not null)
@@ -821,11 +854,16 @@ public static partial class DatasetDegradationExporter
                     // #2642 with #1658: a cell that holds a listed nucleus draws no burnt core. A burnt core raises the cell's
                     // brightest nebula, which on a galaxy is its inner disc, so it would clip the very region the nucleus cell is
                     // there to teach (the composed proof export of 2026-12-07 put one 46 px from M83's nucleus at 2.5 times the clip).
+                    // Nor a reflection nebula, whose giant would stand beside the nucleus.
                     var holdsNucleus = HoldsNucleus(keptNuclei, cell.X, cell.Y, cell.TileSize);
-                    (background, knots, core, burnt, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
+                    (background, knots, core, burnt, reflection, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
                         stackedFrames, DrawSeed(options.Seed, sessionId, cell.X, cell.Y, -1), origMin, balances,
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
-                        sceneCalibrations: recorded, nuclei: putNuclei, burntCores: holdsNucleus ? null : burntCores);
+                        sceneCalibrations: recorded, nuclei: putNuclei, burntCores: holdsNucleus ? null : burntCores,
+                        reflections: holdsNucleus ? null : reflections,
+                        reflectionKeepOut: options.GiantStars is { } giantsForNebula
+                            ? (b, k) => GiantKeepOuts(giantsForNebula, b, k, keptNuclei, cell.X, cell.Y, cell.TileSize)
+                            : null);
                 }
                 else if (options.NoiseScale is { } scale)
                 {
@@ -854,7 +892,9 @@ public static partial class DatasetDegradationExporter
                     var seed = DrawSeed(options.Seed, sessionId, cell.X, cell.Y, draw);
                     var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, cell, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
-                        noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt);
+                        noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
+                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize) : null,
+                        reflection: reflection);
                     degRows.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
@@ -865,6 +905,7 @@ public static partial class DatasetDegradationExporter
                         NoiseScale = options.NoiseScale,
                         PlateNoiseRatio = plateNoiseRatio,
                         StretchWellCovered = options.StretchWellCovered ? true : null,
+                        StretchBlackPointQuantile = options.BlackPointQuantile,
                     });
                     injectionRows.Add(injection);
                     tileRows.Add(new DatasetTileExporter.TileManifestRow(
@@ -1027,7 +1068,9 @@ public static partial class DatasetDegradationExporter
         float[][]? plateCell = null,
         double noiseScale = 1.0,
         LinearDegradation.NoiseCalibration[]? sceneCalibrations = null,
-        BurntCore? burnt = null)
+        BurntCore? burnt = null,
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? giantKeepOut = null,
+        ReflectionNebula? reflection = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1068,8 +1111,11 @@ public static partial class DatasetDegradationExporter
         // #2292's giant star, from a stream of its own and rendered after every other star (a saturated star's virtual subs
         // take their numbers in the stars' order), so the draw's other stars are the ones it makes without it. It is not in
         // `local`, which the faint stars' cap and the measures read.
+        // With --giant-on-nebula the giant keeps off what the truth keeps (GiantKeepOuts): the burnt core, a kept core and a listed nucleus.
+        // A cell with a reflection nebula has its giant in every draw, at the nebula's centre.
         var giant = options.GiantStars is { } giants
-            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent)
+            ? GiantFor(giants, population, new Random(seed ^ 0x7f4a7c15), size, basePlanes, cellAbsent, giantKeepOut,
+                reflection is null ? null : (reflection.X, reflection.Y))
             : null;
         var drawn = giant is null ? local : [.. local, giant];
         var render = StarInjection.Render(basePlanes, size, size, cellAbsent, drawn, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
@@ -1223,7 +1269,10 @@ public static partial class DatasetDegradationExporter
             WingUnreached: plan.WingUnreached,
             Burnt: burnt is null ? null
                 : new BurntCoreRow(burnt.X, burnt.Y, burnt.SigmaMajorPx, burnt.SigmaMinorPx, burnt.AngleRad * 180.0 / Math.PI, burnt.Over,
-                    burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels, burnt.Lumps, burnt.LaneDepth));
+                    burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels, burnt.Lumps, burnt.LaneDepth),
+            Reflection: reflection is null ? null
+                : new ReflectionNebulaRow(reflection.X, reflection.Y, reflection.ScalePx, reflection.LevelSigma, reflection.Contrast,
+                    reflection.StreakAngleRad * 180.0 / Math.PI, reflection.StreakRatio, [.. reflection.Colour]));
         return (row, injection);
     }
 
@@ -1251,10 +1300,40 @@ public static partial class DatasetDegradationExporter
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's
     /// own saturated stars (<see cref="InjectionPopulation.GiantSource"/>), or null where the draw gains none. Takes the same
     /// count of numbers from <paramref name="rng"/> whatever it draws.</summary>
-    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent)
+    private static InjectedStar? GiantFor(GiantStarDraw giants, InjectionPopulation population, Random rng, int size, float[][] basePlanes, BitMatrix? absent,
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut, (double X, double Y)? standAt)
     {
         var (colour, clips) = population.GiantSource(rng);
-        return giants.Draw(rng, size, basePlanes, absent, colour, clips);
+        return giants.Draw(rng, size, basePlanes, absent, colour, clips, keepOut, standAt);
+    }
+
+    /// <summary>The discs, in the cell's coordinates, a giant on the nebula keeps off: the draw's burnt core and a kept core (three
+    /// of their widths and the largest top round each) and a listed nucleus within <see cref="NucleusCellMarginPx"/> of the cell
+    /// (that margin and the top round it), whose skirt can stand just under half the clip and so pass the half-clip rule.</summary>
+    internal static List<(double X, double Y, double RadiusPx)> GiantKeepOuts(GiantStarDraw giants, BurntCore? burnt, KeptCore? core,
+        ImmutableArray<GalaxyNuclei.Nucleus> nuclei, int cellX, int cellY, int tileSize)
+    {
+        var discs = new List<(double X, double Y, double RadiusPx)>();
+        if (burnt is not null)
+        {
+            discs.Add((burnt.X, burnt.Y, (3.0 * burnt.SigmaMajorPx) + giants.MaxTopPx));
+        }
+        if (core is not null)
+        {
+            discs.Add((core.X, core.Y, (3.0 * core.FwhmMajorPx) + giants.MaxTopPx));
+        }
+        if (!nuclei.IsDefaultOrEmpty)
+        {
+            foreach (var n in nuclei)
+            {
+                if (n.X >= cellX - NucleusCellMarginPx && n.X < cellX + tileSize + NucleusCellMarginPx
+                    && n.Y >= cellY - NucleusCellMarginPx && n.Y < cellY + tileSize + NucleusCellMarginPx)
+                {
+                    discs.Add((n.X - cellX, n.Y - cellY, NucleusCellMarginPx + giants.MaxTopPx));
+                }
+            }
+        }
+        return discs;
     }
 
     /// <summary>
@@ -1268,13 +1347,14 @@ public static partial class DatasetDegradationExporter
     /// stream of its own; the noise is drawn at the raised level and the cell then clipped per channel, so a plateau carries
     /// no noise, as a stack's does where every sub clipped.
     /// </summary>
-    private static (float[][] Planes, ImmutableArray<SyntheticBackground.Knot> Knots, KeptCore? Core, BurntCore? Burnt, double CleanMad) SyntheticCell(
+    private static (float[][] Planes, ImmutableArray<SyntheticBackground.Knot> Knots, KeptCore? Core, BurntCore? Burnt, ReflectionNebula? Reflection, double CleanMad) SyntheticCell(
         Options options, SyntheticBackground synthetic, Image unitPlate, BitMatrix? absent, CellSpec cell,
         LinearDegradation.NoiseCalibration[] calibrations, double masterDepth, int stackedFrames, int seed,
         float[] origMin, double[] balances, string tilePath, string sigmaPath, string sessionId, KeptCores? keptCores = null,
         ChannelNoiseCorrelation? noiseCorrelation = null, ChannelNoiseStructure? noiseStructure = null,
         LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, Action<float[][], int, int, int>? nuclei = null,
-        BurntCores? burntCores = null)
+        BurntCores? burntCores = null, ReflectionNebulae? reflections = null,
+        Func<BurntCore?, KeptCore?, IReadOnlyList<(double X, double Y, double RadiusPx)>>? reflectionKeepOut = null)
     {
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
@@ -1288,6 +1368,26 @@ public static partial class DatasetDegradationExporter
         var burnt = burntCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x2c1b3c6d));
         // #1658: a listed nucleus is in the level, so the noise below is drawn at its light and the stars land on it.
         nuclei?.Invoke(level, size, cell.X, cell.Y);
+        // M45: a nebula lit by a star, kept off the burnt core, the kept core and a listed nucleus, and off the canvas ring.
+        ReflectionNebula? reflection = null;
+        if (reflections is not null)
+        {
+            BitMatrix? cellAbsent = null;
+            if (absent is { } frameAbsent)
+            {
+                var mask = new BitMatrix(size, size);
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        var (fx, fy) = (cell.X + x, cell.Y + y);
+                        mask[y, x] = fx < 0 || fy < 0 || fx >= unitPlate.Width || fy >= unitPlate.Height || frameAbsent[fy, fx];
+                    }
+                }
+                cellAbsent = mask;
+            }
+            reflection = reflections.AddTo(level, size, noiseSigma, cellAbsent, reflectionKeepOut?.Invoke(burnt, core), new Random(seed ^ 0x6a09e667));
+        }
         var (shape, warpSigma) = DrawNoiseShape(options, seed);
         var noiseRng = new Random(seed ^ 0x5bd1e995);
         var fields = NoiseFieldsFor(shape, warpSigma, size, stackedFrames, noiseRng, channels, noiseCorrelation,
@@ -1338,7 +1438,7 @@ public static partial class DatasetDegradationExporter
             var cleanMad = DatasetTileExporter.WriteTile(noisyStretched, PixelPoint.Empty, size, tilePath, sessionId);
             levelStretched = levelImage.MtfStretchWith(origMin, balances);
             WriteSigmaTile(levelStretched, origMin, balances, calibrations, masterDepth, sigmaPath);
-            return (noisy, knots, core, burnt, cleanMad);
+            return (noisy, knots, core, burnt, reflection, cleanMad);
         }
         finally
         {

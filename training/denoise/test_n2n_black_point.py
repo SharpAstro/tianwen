@@ -27,11 +27,13 @@ def write_rows(root, values):
             fh.write(json.dumps(row) + "\n")
 
 
-def write_cache(cache, black_point=...):
+def write_cache(cache, black_point=..., quantile=...):
     """The smallest synthetic cache an extra cache opens: one training cell, its truth and one draw."""
     meta = {"cells": 1, "slots": 2, "injected": True, "train_cells": 1, "draws": 1, "channels": 3}
     if black_point is not ...:
         meta[S.BLACK_POINT_KEY] = black_point
+    if quantile is not ...:
+        meta[S.BLACK_POINT_QUANTILE_KEY] = quantile
     with open(os.path.join(cache, "meta.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh)
     np.zeros((1, 2, 3, S.TILE, S.TILE), dtype=np.float16).tofile(os.path.join(cache, "tiles.f16"))
@@ -130,6 +132,71 @@ class WhatTheContractSays(unittest.TestCase):
             self.assertNotIn("stretchBlackPointSigma", silent)
             self.assertEqual(silent, no_cache)
             self.assertEqual({k: v for k, v in stated.items() if k != "stretchBlackPointSigma"}, silent)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "the contract's writer imports the operator module, which needs torch")
+    def test_a_model_of_a_cache_at_a_quantile_states_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            model = os.path.join(folder, "model.onnx")
+            with open(model, "wb") as fh:
+                fh.write(b"weights")
+            at_quantile, plain = os.path.join(folder, "at-quantile"), os.path.join(folder, "plain")
+            os.mkdir(at_quantile)
+            os.mkdir(plain)
+            write_cache(at_quantile, quantile=1e-5)
+            write_cache(plain)
+
+            with open(E.write_contract(model, at_quantile), encoding="utf-8") as fh:
+                stated = json.load(fh)
+            with open(E.write_contract(model, plain), encoding="utf-8") as fh:
+                silent = json.load(fh)
+
+            self.assertEqual(stated["stretchBlackPointQuantile"], 1e-5)
+            self.assertNotIn("stretchBlackPointSigma", stated)
+            self.assertNotIn("stretchBlackPointQuantile", silent)
+            self.assertEqual({k: v for k, v in stated.items() if k != "stretchBlackPointQuantile"}, silent)
+
+
+def write_quantile_rows(root, values):
+    """A degradations.jsonl whose rows carry these StretchBlackPointQuantile values; ... leaves the field out."""
+    with open(os.path.join(root, "degradations.jsonl"), "w", encoding="utf-8") as fh:
+        for i, value in enumerate(values):
+            row = {"Tile": f"tiles/t{i}.f16", "SessionId": "s"}
+            if value is not ...:
+                row["StretchBlackPointQuantile"] = value
+            fh.write(json.dumps(row) + "\n")
+
+
+class TheQuantileRule(unittest.TestCase):
+    """R11: the black point at a quantile of each channel's pixels, one value an export, kept apart from the depth."""
+
+    def test_rows_without_the_field_carry_no_quantile(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_quantile_rows(root, [..., None])
+            self.assertIsNone(S.load_black_point_quantile(root))
+        with tempfile.TemporaryDirectory() as root:
+            self.assertIsNone(S.load_black_point_quantile(root))
+
+    def test_rows_at_one_quantile_give_it_and_two_stop_the_prepare(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_quantile_rows(root, [1e-5, 1e-5])
+            self.assertEqual(S.load_black_point_quantile(root), 1e-5)
+        with tempfile.TemporaryDirectory() as root:
+            write_quantile_rows(root, [1e-5, ...])
+            with self.assertRaises(SystemExit) as stopped:
+                S.load_black_point_quantile(root)
+            self.assertIn("more than one black point quantile", str(stopped.exception))
+
+    def test_an_extra_cache_at_another_quantile_is_refused_and_one_at_the_same_joins(self):
+        with tempfile.TemporaryDirectory() as cache:
+            write_cache(cache)
+            with self.assertRaises(SystemExit) as stopped:
+                S.ExtraCache.open(cache, 3, need_sigma=False, need_keep=False, black_point_quantile=1e-5)
+            self.assertIn("no quantile", str(stopped.exception))
+        with tempfile.TemporaryDirectory() as cache:
+            write_cache(cache, quantile=1e-5)
+            extra = S.ExtraCache.open(cache, 3, need_sigma=False, need_keep=False, black_point_quantile=1e-5)
+            self.assertEqual(extra.n_train, 1)
+            del extra
 
 
 if __name__ == "__main__":

@@ -406,6 +406,101 @@ public partial class Image
     }
 
     /// <summary>
+    /// <see cref="MtfStretchParameters"/> with each channel's black point at a low QUANTILE of its pixels rather than at its
+    /// darkest one: the value <paramref name="blackPointQuantile"/> of the way up the channel's measured pixels, and the
+    /// balance mapping the median, which then stands that far above it, to <paramref name="targetMedian"/>.
+    /// <see cref="MtfStretchWith"/> applies them as it applies the measured ones.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>Why (#2309, R11).</b> The minimum is one pixel, and one negative pit inside a saturated star set the green
+    /// channel's black point of the comet frame of 2026-05-11 at 209 sky sigma under its median where red's and blue's lay at
+    /// 34 and 47: a model's grey output unstretched green there (#2642). At the 1e-5 quantile the three channels lie at 25.0,
+    /// 24.6 and 24.8 sigma. Where no such pixel exists the quantile is the minimum's neighbour (the Tarantula scorecard
+    /// master: 9.3 / 11.0 / 10.2 sigma at the minimum, 8.1 / 10.2 / 9.0 at the quantile), so a frame is stretched almost as
+    /// every model before was trained, which a depth in sky sigma is not (R4i, R10: a 40 sigma depth took the Tarantula's
+    /// bright peaks).</para>
+    /// <para><b>A pixel under the black point is clipped to it</b> by <see cref="MtfStretchWith"/>, as under a depth: at
+    /// 1e-5 that is the frame's darkest hundred-thousandth.</para>
+    /// </remarks>
+    /// <param name="targetMedian">Output median each channel's median is mapped to.</param>
+    /// <param name="blackPointQuantile">The share of each channel's measured pixels that lies under its black point; in
+    /// (0, 0.5).</param>
+    /// <param name="exclude">Pixels left out of the quantile and of the median (the canvas ring).</param>
+    public (float[] OrigMin, double[] Balances) MtfStretchParametersFromQuantile(double targetMedian, double blackPointQuantile, BitMatrix? exclude = null)
+    {
+        if (!(blackPointQuantile > 0 && blackPointQuantile < 0.5))
+        {
+            throw new ArgumentOutOfRangeException(nameof(blackPointQuantile), blackPointQuantile, "a black point's quantile lies in (0, 0.5)");
+        }
+        var channels = ChannelCount;
+        var origMin = new float[channels];
+        var balances = new double[channels];
+        // As in MtfStretchParameters, each channel is measured on its own, so they run side by side.
+        ParallelFor.Run(channels, c =>
+        {
+            var (black, shiftedMedian) = QuantileAndShiftedMedian(c, blackPointQuantile, exclude);
+            origMin[c] = black;
+            balances[c] = shiftedMedian > 0f ? MidtonesBalanceFor(shiftedMedian, targetMedian) : 0.5;
+        });
+
+        return (origMin, balances);
+    }
+
+    /// <summary>
+    /// One channel's value at <paramref name="quantile"/> of its measured pixels (the black point of
+    /// <see cref="MtfStretchParametersFromQuantile"/>) and its median above that value, NaN and <paramref name="exclude"/>
+    /// skipped as <see cref="MinAndShiftedMedian"/> skips them. The value is the order statistic at rank
+    /// <c>floor(quantile * (count - 1))</c>, so a quantile under one pixel's share is the minimum itself.
+    /// </summary>
+    /// <remarks>An all-NaN or all-excluded channel answers 0 and 0, as <see cref="MinAndShiftedMedian"/> does.</remarks>
+    public (float BlackPoint, float ShiftedMedian) QuantileAndShiftedMedian(int channel, double quantile, BitMatrix? exclude = null)
+    {
+        var (_, width, height) = Shape;
+        if (exclude is { } shape && (shape.Rows != height || shape.Columns != width))
+        {
+            throw new ArgumentException(
+                $"exclude is {shape.Columns}x{shape.Rows} and the image {width}x{height}", nameof(exclude));
+        }
+
+        var src = GetChannelSpan(channel);
+        var pixelCount = width * height;
+        using var scratch = ArrayPoolHelper.Rent<float>(pixelCount);
+        var values = scratch.AsSpan();
+        var count = 0;
+        if (exclude is { } skip)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var words = skip.RowWords(y);
+                var row = src.Slice(y * width, width);
+                for (var x = 0; x < width; x++)
+                {
+                    var v = row[x];
+                    if (!float.IsNaN(v) && (words[x >> 6] & (1ul << (x & 63))) == 0) values[count++] = v;
+                }
+            }
+        }
+        else
+        {
+            for (var i = 0; i < pixelCount; i++)
+            {
+                var v = src[i];
+                if (!float.IsNaN(v)) values[count++] = v;
+            }
+        }
+        if (count == 0)
+        {
+            return (0f, 0f);
+        }
+
+        var measured = values[..count];
+        var black = NthSmallest(measured, (int)Math.Floor(quantile * (count - 1)));
+        // NthSmallest reorders the span; the median does not depend on the order it is handed.
+        var median = MedianFast(measured);
+        return (black, median - black);
+    }
+
+    /// <summary>
     /// One channel's minimum and its median above that minimum, NaN skipped: the two numbers the NAFNet
     /// pre-stretch reads, both its linearity test and the stretch itself, so the two cannot disagree
     /// about what the frame's floor is.

@@ -472,7 +472,11 @@ def resume_fingerprint(args, meta):
         fp.update(flux_loss=args.flux_loss, flux_sigma=args.flux_sigma, flux_grow=args.flux_grow,
                   flux_from=getattr(args, "flux_from", 1))
     if getattr(args, "oversample_factor", 1.0) != 1.0:
-        fp.update(oversample_sessions=sorted(read_session_list(args.oversample_sessions)), oversample_factor=args.oversample_factor)
+        if getattr(args, "oversample_cells", None):
+            fp.update(oversample_cells=sorted(f"{s}|{x}|{y}" for s, x, y in read_cell_list(args.oversample_cells)),
+                      oversample_factor=args.oversample_factor)
+        else:
+            fp.update(oversample_sessions=sorted(read_session_list(args.oversample_sessions)), oversample_factor=args.oversample_factor)
     if getattr(args, "clip_grad", 0.0):
         fp.update(clip_grad=args.clip_grad)
     if getattr(args, "teacher", None):
@@ -514,6 +518,26 @@ def cell_draw_weights(keys, n_train, sessions, factor):
         raise ValueError(f"--oversample-sessions names {len(missing)} session(s) the training cells do not hold: {missing[:3]}")
     w = np.array([factor if k[0] in listed else 1.0 for k in keys[:n_train]], dtype=np.float64)
     return w / w.sum()
+
+
+def cell_list_draw_weights(keys, n_train, cells, factor):
+    """R11's dose (#1658): each training cell's probability of being drawn, a listed CELL's `factor` times any other's, the
+    cells as read_cell_list keys them ((session, x, y)). A listed cell the cache holds in its held-out split is not drawn
+    and is counted, since the prepare put it where its session is; a list none of whose cells the training split holds,
+    or one naming a cell the cache does not hold at all, is refused, never ignored. Returns the weights and the count of
+    listed cells drawn."""
+    if not factor > 0.0:
+        raise ValueError(f"--oversample-factor {factor}: a factor is positive")
+    listed = {(s, int(x), int(y)) for s, x, y in cells}
+    every = {(k[0], int(k[1]), int(k[2])) for k in keys}
+    missing = sorted(listed - every, key=str)
+    if missing:
+        raise ValueError(f"--oversample-cells names {len(missing)} cell(s) the cache does not hold: {missing[:3]}")
+    hit = [(k[0], int(k[1]), int(k[2])) in listed for k in keys[:n_train]]
+    if not any(hit):
+        raise ValueError("--oversample-cells names no cell of the training split")
+    w = np.array([factor if h else 1.0 for h in hit], dtype=np.float64)
+    return w / w.sum(), sum(hit)
 
 
 def dihedral_views(rng, n):
@@ -716,10 +740,11 @@ class ExtraCache:
         self.sigma, self.has, self.keep = sigma, has, keep
 
     @classmethod
-    def open(cls, cache, channels, need_sigma, need_keep, black_point=None):
+    def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None):
         """Opens `cache` as an extra cache for a main cache of `channels`, refusing one that cannot join: a cache of real subs,
         another channel count, no draw, a plane or mask the run needs and the cache lacks, or tiles stretched from another
-        black point than the main cache's `black_point` (#2309: one model has one domain, stated once in its contract)."""
+        black point than the main cache's `black_point` and `black_point_quantile` (#2309: one model has one domain, stated
+        once in its contract)."""
         meta = json.load(open(os.path.join(cache, "meta.json"), encoding="utf-8"))
         if not meta.get("injected"):
             raise SystemExit(f"--extra-cache {cache} holds real subs; only an injected (synthetic) cache has a truth to train toward")
@@ -728,6 +753,10 @@ class ExtraCache:
         if meta.get(BLACK_POINT_KEY) != black_point:
             raise SystemExit(f"--extra-cache {cache} is stretched from {describe_black_point(meta.get(BLACK_POINT_KEY))}, "
                              f"the main cache from {describe_black_point(black_point)}")
+        if meta.get(BLACK_POINT_QUANTILE_KEY) != black_point_quantile:
+            raise SystemExit(f"--extra-cache {cache} is stretched from "
+                             f"{describe_black_point_quantile(meta.get(BLACK_POINT_QUANTILE_KEY))}, the main cache from "
+                             f"{describe_black_point_quantile(black_point_quantile)}")
         mm = np.memmap(os.path.join(cache, "tiles.f16"), dtype=np.float16, mode="r",
                        shape=(meta["cells"], meta.get("slots", SLOTS_SUBS_ONLY), channels, TILE, TILE))
         out = cls(cache, mm, meta)
@@ -1134,6 +1163,32 @@ def describe_black_point(sigma):
     return "each channel's minimum" if sigma is None else f"{sigma:g} sky-noise sigma under each channel's median"
 
 
+BLACK_POINT_QUANTILE_KEY = "stretch_black_point_quantile"
+
+
+def load_black_point_quantile(root):
+    """The quantile of each channel's pixels an export's stretch set every black point at (R11, #2309):
+    `StretchBlackPointQuantile` of `degradations.jsonl`, or None where the rows carry none, which is every export before
+    it. One value for a whole export, as the depth is, and never beside a depth."""
+    path = os.path.join(root, "degradations.jsonl")
+    if not os.path.exists(path):
+        return None
+    seen = set()
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                seen.add(json.loads(line).get("StretchBlackPointQuantile"))
+    if len(seen) > 1:
+        raise SystemExit(f"{path}: its rows are stretched from more than one black point quantile ({sorted(seen, key=str)}); "
+                         f"one cache is one domain")
+    return next(iter(seen), None)
+
+
+def describe_black_point_quantile(quantile):
+    return "no quantile" if quantile is None else f"the {quantile:g} quantile of each channel's pixels"
+
+
 WELL_COVERED_KEY = "stretch_well_covered"
 
 
@@ -1495,7 +1550,15 @@ def prepare(args):
     black_point = load_black_point_sigma(args.root)
     if black_point is not None:
         meta[BLACK_POINT_KEY] = black_point
-    print(f"  stretched from {describe_black_point(black_point)}")
+    # R11: the black point at a quantile, likewise kept only when set, and never beside a depth.
+    black_quantile = load_black_point_quantile(args.root)
+    if black_quantile is not None:
+        if black_point is not None:
+            raise SystemExit(f"{args.root}: its rows state a black point both as a depth and as a quantile; one cache is one domain")
+        meta[BLACK_POINT_QUANTILE_KEY] = black_quantile
+        print(f"  stretched from {describe_black_point_quantile(black_quantile)}")
+    else:
+        print(f"  stretched from {describe_black_point(black_point)}")
     # The well-covered stretch (2026-12-07), likewise only when on, so an older cache is the file it always was.
     if load_well_covered(args.root):
         meta[WELL_COVERED_KEY] = True
@@ -2050,9 +2113,21 @@ def train(args):
     # #1947: with --oversample-factor the listed sessions' cells are drawn that many times as often as any other; off, the
     # draw below is the one it always was, the rng stream included.
     cell_p = None
-    if args.oversample_factor != 1.0:
+    if args.oversample_factor != 1.0 and getattr(args, "oversample_cells", None):
+        # R11 (#1658): listed cells, not whole sessions, drawn that many times as often.
+        if args.oversample_sessions:
+            raise SystemExit("--oversample-cells and --oversample-sessions are two lists for one factor; give one")
+        try:
+            cell_p, n_listed = cell_list_draw_weights(meta["keys"], n_train, read_cell_list(args.oversample_cells), args.oversample_factor)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        n_list = len(read_cell_list(args.oversample_cells))
+        print(f"oversampling {n_listed} listed training cells (of {n_list} listed; the rest are held out) x {args.oversample_factor:g}: "
+              f"their share of the draws {100.0 * n_listed * args.oversample_factor / (n_train - n_listed + n_listed * args.oversample_factor):.1f} % "
+              f"(was {100.0 * n_listed / n_train:.1f} %)", flush=True)
+    elif args.oversample_factor != 1.0:
         if not args.oversample_sessions:
-            raise SystemExit("--oversample-factor needs --oversample-sessions")
+            raise SystemExit("--oversample-factor needs --oversample-sessions or --oversample-cells")
         cell_p = cell_draw_weights(meta["keys"], n_train, read_session_list(args.oversample_sessions), args.oversample_factor)
         listed = set(read_session_list(args.oversample_sessions))
         n_listed = sum(1 for k in meta["keys"][:n_train] if k[0] in listed)
@@ -2269,7 +2344,7 @@ def train(args):
         # R4g's --extra-loss-mask: the extra cache's rows carry D4's mask though the main cache's do not (its truths are
         # stored plates, which keep sources of their own; the main cache's are synthetic and keep none).
         extra = ExtraCache.open(args.extra_cache, CH, sigma_planes is not None, keep_planes is not None or args.extra_loss_mask,
-                                black_point=meta.get(BLACK_POINT_KEY))
+                                black_point=meta.get(BLACK_POINT_KEY), black_point_quantile=meta.get(BLACK_POINT_QUANTILE_KEY))
         share = extra_share(n_train, draws, extra.n_train, extra.draws)
         print(f"extra cache ON: {extra.n_train} training cells x {extra.draws} draw(s) of {args.extra_cache}, "
               f"{share:.1%} of the training draw, each regressing onto its own truth; "
@@ -3601,6 +3676,10 @@ if __name__ == "__main__":
     p.add_argument("--oversample-sessions", default=None,
                    help="#1947: a file of session ids (one a line, as meta.json names them, '#' a comment) whose training "
                         "cells --oversample-factor draws more often; a listed session the training cells do not hold is refused")
+    p.add_argument("--oversample-cells", default=None,
+                   help="R11 (#1658): a cell list (x TAB y TAB session id, as tianwen dataset galaxy-nuclei --cells-out writes "
+                        "it) whose training cells --oversample-factor draws more often, in place of --oversample-sessions; a "
+                        "listed cell in the held-out split is not drawn and is counted, one the cache does not hold is refused")
     p.add_argument("--oversample-factor", type=float, default=1.0,
                    help="#1947: how many times as often a listed session's cells are drawn as any other's; 1 (default) is "
                         "off and leaves the run, its rng stream and its fingerprint untouched")

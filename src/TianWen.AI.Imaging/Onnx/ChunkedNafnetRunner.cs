@@ -346,9 +346,10 @@ public static class ChunkedNafnetRunner
     /// coverage plane and from the autocrop estimate otherwise; without it over every covered pixel, as every model before.
     /// </summary>
     internal static (Image Stretched, bool Applied, float[]? OrigMin, double[]? Balances) ApplyInputStretch(
-        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null)
+        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null, double? blackPointQuantile = null)
     {
-        var (applied, origMin, balances) = InputStretchParameters(input, absent, blackPointSigma, wellCovered, coverage);
+        var (applied, origMin, balances) = InputStretchParameters(input, absent, blackPointSigma, wellCovered, coverage,
+            blackPointQuantile: blackPointQuantile);
         return applied && origMin is not null && balances is not null
             ? (input.MtfStretchWith(origMin, balances), true, origMin, balances)
             : (input, false, null, null);
@@ -358,11 +359,15 @@ public static class ChunkedNafnetRunner
     /// <see cref="InputStretchParameters(Image, BitMatrix?, double?)"/> under the stretch-area rule: with
     /// <paramref name="wellCovered"/> the statistics leave out every pixel outside the well-covered area as well as the
     /// canvas ring (<see cref="WellCoveredStretch.Excluding(Image, BitMatrix?, Image?)"/>). The one place the option enters
-    /// the stretch, for the star remover, the denoiser and the dataset exporters alike.
+    /// the stretch, for the star remover, the denoiser and the dataset exporters alike. <paramref name="blackPointQuantile"/>
+    /// names the quantile rule (<see cref="InputStretchParameters(Image, BitMatrix?, double?, double?)"/>) and is read over
+    /// the same pixels.
     /// </summary>
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(
-        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null, PixelRect? area = null)
-        => InputStretchParameters(input, wellCovered ? WellCoveredStretch.Excluding(input, absent, coverage, area) : absent, blackPointSigma);
+        Image input, BitMatrix? absent, double? blackPointSigma, bool wellCovered, Image? coverage = null, PixelRect? area = null,
+        double? blackPointQuantile = null)
+        => InputStretchParameters(input, wellCovered ? WellCoveredStretch.Excluding(input, absent, coverage, area) : absent, blackPointSigma,
+            blackPointQuantile);
 
     /// <summary>
     /// The parameters <see cref="ApplyInputStretch(Image, BitMatrix?)"/> would stretch <paramref name="input"/> with, without
@@ -393,8 +398,27 @@ public static class ChunkedNafnetRunner
     /// under its sky, where real dark structure can fall beneath it and be clipped. No model with a depth in its
     /// contract ships until a guard on what falls under the black point is measured and in.</para></remarks>
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(Image input, BitMatrix? absent, double? blackPointSigma)
+        => InputStretchParameters(input, absent, blackPointSigma, blackPointQuantile: null);
+
+    /// <summary>
+    /// <see cref="InputStretchParameters(Image, BitMatrix?, double?)"/> with the third rule beside the depth and the
+    /// minimum: with <paramref name="blackPointQuantile"/> each channel's black point is that quantile of its measured
+    /// pixels (<see cref="Image.MtfStretchParametersFromQuantile"/>, #2309, R11). One rule at a time: a depth and a
+    /// quantile together are refused.
+    /// </summary>
+    /// <remarks>The quantile's linearity test is the minimum's with the quantile in the minimum's place: channel 0's median
+    /// above it, held against <see cref="AiNafnetInputs.StretchAutoDetectMedianThreshold"/>.</remarks>
+    internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(Image input, BitMatrix? absent, double? blackPointSigma,
+        double? blackPointQuantile)
     {
-        if (!(blackPointSigma is { } gateDepth ? NeedsStretch(input, absent, gateDepth) : NeedsStretch(input, absent)))
+        if (blackPointSigma is not null && blackPointQuantile is not null)
+        {
+            throw new ArgumentException("a black point is set by a depth in sky-noise sigma or by a quantile, not both");
+        }
+        var needs = blackPointSigma is { } gateDepth ? NeedsStretch(input, absent, gateDepth)
+            : blackPointQuantile is { } gateQuantile ? input.QuantileAndShiftedMedian(0, gateQuantile, absent).ShiftedMedian < AiNafnetInputs.StretchAutoDetectMedianThreshold
+            : NeedsStretch(input, absent);
+        if (!needs)
         {
             // Already in (or near) the NAFNet training distribution; feed it verbatim and skip
             // the inverse round-trip. Critical for pre-stretched inputs (GHS/ABE), where the MTF
@@ -403,7 +427,9 @@ public static class ChunkedNafnetRunner
         }
         var (origMin, balances) = blackPointSigma is { } depth
             ? input.MtfStretchParametersFromSkyNoise(AiNafnetInputs.TargetMedian, depth, absent)
-            : input.MtfStretchParameters(AiNafnetInputs.TargetMedian, absent);
+            : blackPointQuantile is { } quantile
+                ? input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, quantile, absent)
+                : input.MtfStretchParameters(AiNafnetInputs.TargetMedian, absent);
         return (true, origMin, balances);
     }
 
