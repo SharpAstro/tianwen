@@ -510,6 +510,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildGradientExportCommand(),
                 BuildDegradeCommand(),
                 BuildStarlessEvalCommand(),
+                BuildStarlessCheckCommand(),
                 BuildSkyTextureCommand(),
                 BuildSyntheticBackgroundCommand(),
                 BuildSyntheticClusterCommand(),

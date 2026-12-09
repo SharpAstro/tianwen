@@ -76,7 +76,7 @@ merge to check out.
 | `teacher/teacher_combine.py` | `C:/temp/e2/h4/teacher_combine.py` | The combiner as it ran; the repo's `training/star-removal/teacher_combine.py` later added absent-ring handling |
 | `teacher/r5-export.ps1`, `r5-prepare.ps1`, `train.txt`, `val.txt` | `C:/temp/e2/h4/` | The teacher's real-tile export (teach1) and its cache r2-teach1 |
 | `frozen/r3g-src/score_whole.py` | `C:/temp/tianwen-scratch/r3g-src/training/star-removal/` | The scorer frozen at R3f's registration; differs from the repo's |
-| `frozen/r3g-src/remover_check2.py` | `C:/temp/tianwen-scratch/r3g-src/training/star-removal/` | The frozen scorer's check, the repo's own until #2688 made the repo's faster (the same rows, its input's source maps cached and its 25 px median in strips) |
+| `frozen/r3g-src/remover_check2.py`, `glow_ring.py` | `C:/temp/tianwen-scratch/r3g-src/training/star-removal/` | The frozen scorer's star and glow checks, the repo's own until their measures moved into our own code (#2693, `tianwen dataset starless-check stars` and `glow`, the same lines) |
 | `frozen/explore-reg/nebula_rows.py` | `C:/temp/e2/explore/reg/` | The nebula rows as scored; differs from the repo's |
 | `frozen/explore-frozen/nebula_stars_row.py` | `C:/temp/e2/explore/frozen/star-removal/` | The faint stars on nebula as `r4h1-step.sh` reads them; differs from the repo's (`r5a-reported.sh` uses the repo's) |
 | `frozen/explore/plant_stars.py` | `C:/temp/e2/explore/plant_stars.py` | An older planter with no `--stamp`. NOT what made the planted frames in plant-neb2: the repo's `plant_stars.py --stamp` did (command lines not recorded) |
@@ -85,8 +85,8 @@ merge to check out.
 | `frozen/r9a-run/` (`n2n_smoke.py`, `FROZEN-AT.txt`, `check.ps1`, `CHECK-2026-12-05.txt`) | `C:/temp/e2/r9a-run/n2n_smoke.py`, `C:/temp/e2/r9a/check.ps1` | R9a to R9c's trainer: R7's frozen copy plus `--ground-weight` and `--init-from` (60 lines), checked against R7's to the bit with the switches off |
 
 **Not copied, and why.**
-- **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `glow_ring.py`, `m31_nucleus.py`,
-  `profiles.py`, `gaia_remover_check.py`, and `remover_check2.py` until #2688, now under `frozen/`; the frozen `gaia_compact.py`, `bright_star_sheet.py` and
+- **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `m31_nucleus.py`,
+  `profiles.py`, `gaia_remover_check.py`, and `remover_check2.py` and `glow_ring.py` until #2693, now under `frozen/`; the frozen `gaia_compact.py`, `bright_star_sheet.py` and
   `gaia_vizier.py`; `export-synth.ps1` and `synth-sessions.txt`). The restore script takes them from the repo.
 - **The rest of the frozen trainer folders.** They are the repo's `training/denoise` of 2026-12-03 minus eight files the
   folders never held, since they were built from a branch plus patches (`crowd_weight_share.py`, `test_n2n_black_point.py`, `test_n2n_crowd_weight.py`, `test_n2n_flux.py`,
@@ -96,12 +96,12 @@ merge to check out.
   repo; the trainer's command line is in the plan and in each run's log.
 - **Data.** Caches, plates, masters and weights stay where they are; the doc says where each lives and what keeps it.
 
-**The faster check (#2688).** The repo's `remover_check2.py` gives the frozen one's rows, byte for byte on R11 arm b s0's
-plates (`score.json`, `row.txt` and every printed line), in less time: the input's source maps are detected once per input
-file, detector build and arguments (`check_speed.SourceCache`) and its 25 px median runs in overlapping strips. A round that
-adopts it copies `r3g-src`'s scorer with the repo's `remover_check2.py` and `check_speed.py` over it, and sets
-`TIANWEN_SOURCE_CACHE` to one folder on D: for every model it scores (the frozen `score_whole.py` passes no
-`--source-cache`); `TIANWEN_CHECK_WORKERS` caps the median's threads (8 at most). `python -I test_check_speed.py` pins both.
+**The checks in our own code (#2693; before it, #2688's faster Python).** The star and glow checks are `tianwen dataset
+starless-check stars` and `glow`, which print the frozen scripts' lines to the digit on the scored plates (the plan's "The
+scorecard's measures in our own code" has the table and the timings). A round that adopts them scores with the repo's
+`score_whole.py` and a config that names `check_cli` (a build with the verb) beside `cli` (the build its plates are made
+with); `--workers` caps the stars check's 25 px median (8 at most beside a training run). The Python they replace, and
+#2688's source cache and strip median for it, are gone; the frozen copies stay under `frozen/r3g-src/`.
 `scoring/pcs_check.py` asks protect-cores for `--core-catalogue none`, the option the scoring's binary has, and reads the
 old `-pc` plates only where they exist, so the check runs; the round's own copy of it (`C:/temp/e2/explore`) is the old one
 until it is copied again.
