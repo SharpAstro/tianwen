@@ -131,6 +131,40 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         }
     }
 
+    // #2203: dataset starless-plates --detection-sigma. A run given the finder's threshold builds its plates with it and says
+    // so in its provenance line, so a store built with another threshold is never read as the default one.
+    [Fact]
+    public async Task ARunGivenAnotherThresholdBuildsWithItAndRecordsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var masterPath = Path.Combine(_root, "master.fits");
+        Directory.CreateDirectory(_root);
+        var master = SyntheticMaster(seed: 1);
+        master.WriteToFitsFile(masterPath);
+        master.Release();
+        // The stars are found at the default 5; the finder's threshold is in the matched-filtered plane's noise, where the stars
+        // stand higher than in the raw pixels, so the high threshold is out of reach of any master, not just of this one.
+        var defaultRoot = Path.Combine(_root, "out-default");
+        var highRoot = Path.Combine(_root, "out-high");
+        var plate = StarlessPlateOptions.Default with { DetectionSigma = 1e6f };
+
+        (await DatasetStarlessReport.RunAsync(new DatasetStarlessReport.RunOptions([masterPath], defaultRoot, ProbeHoles: 0), cancellationToken: ct))
+            .Measured.ShouldBe(1);
+        (await DatasetStarlessReport.RunAsync(new DatasetStarlessReport.RunOptions([masterPath], highRoot, ProbeHoles: 0, Plate: plate), cancellationToken: ct))
+            .Measured.ShouldBe(1);
+
+        var name = Path.GetFileName(masterPath);
+        var defaultStore = await DatasetStarlessReport.ReadAsync(Path.Combine(defaultRoot, "stats", DatasetStarlessReport.StoreFileName), cancellationToken: ct);
+        var highStore = await DatasetStarlessReport.ReadAsync(Path.Combine(highRoot, "stats", DatasetStarlessReport.StoreFileName), cancellationToken: ct);
+        defaultStore[name].Found.ShouldBeGreaterThan(0, "the default threshold finds the stars");
+        highStore[name].Found.ShouldBe(0, "no star reaches 1e6 sigma, so the plate was built with the threshold given");
+
+        var line = (await File.ReadAllLinesAsync(Path.Combine(highRoot, "stats", DatasetStarlessReport.ProvenanceFileName), ct)).ShouldHaveSingleItem();
+        var record = JsonSerializer.Deserialize(line, DatasetStarlessJsonContext.Default.StarlessRunProvenance).ShouldNotBeNull();
+        record.Builder.ShouldBe(plate);
+        record.Builder.DetectionSigma.ShouldBe(1e6f);
+    }
+
     /// <summary>A small mono master: a flat sky, white noise and a scatter of round Moffat stars.</summary>
     private static Image SyntheticMaster(int seed)
     {
