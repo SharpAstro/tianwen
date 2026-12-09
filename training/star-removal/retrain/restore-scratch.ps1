@@ -27,9 +27,11 @@ foreach ($n in 'r5-export.ps1', 'r5-prepare.ps1', 'teacher-plates8.sh', 'restart
     'val.txt', 'teacher_combine.py') { $map["$here/teacher/$n"] = "$e2/h4/$n" }
 # The frozen scorer variants, and beside them the files of their folders that were identical to the repo's on 2026-12-03.
 $map["$here/frozen/r3g-src/score_whole.py"] = 'C:/temp/tianwen-scratch/r3g-src/training/star-removal/score_whole.py'
-# remover_check2.py was the repo's own until #2688 made the repo's faster (check_speed.py beside it): the frozen one is kept.
-$map["$here/frozen/r3g-src/remover_check2.py"] = 'C:/temp/tianwen-scratch/r3g-src/training/star-removal/remover_check2.py'
-foreach ($n in 'glow_ring.py', 'm31_nucleus.py', 'profiles.py', 'gaia_remover_check.py') {
+# remover_check2.py and glow_ring.py were the repo's own until their measures moved into our own code (#2693, `tianwen
+# dataset starless-check`; the repo's glow_ring.py keeps only the stretch nebula_faint_stars.py imports): the frozen ones are kept.
+foreach ($n in 'remover_check2.py', 'glow_ring.py') {
+    $map["$here/frozen/r3g-src/$n"] = "C:/temp/tianwen-scratch/r3g-src/training/star-removal/$n" }
+foreach ($n in 'm31_nucleus.py', 'profiles.py', 'gaia_remover_check.py') {
     $map["$sr/$n"] = "C:/temp/tianwen-scratch/r3g-src/training/star-removal/$n" }
 $map["$here/frozen/explore-reg/nebula_rows.py"] = "$e2/explore/reg/nebula_rows.py"
 $map["$here/frozen/explore-frozen/nebula_stars_row.py"] = "$e2/explore/frozen/star-removal/nebula_stars_row.py"

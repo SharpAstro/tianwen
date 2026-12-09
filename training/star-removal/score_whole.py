@@ -1,11 +1,11 @@
 """Round 2's scorecard: a star remover on WHOLE masters (docs/plans/star-remover-training.md, "Round 2"), one row per model.
 Round 1 read our models on 256 px tiles; on whole masters the judges (StarNet2, SXT) were far ahead, and ours dig a hole in
 blue's shoulder under Andromeda's bright stars and leave light in the Tarantula's sharp cores. This reads exactly that:
-  - Andromeda (the owner's master): bright dark-sky stars flat and dug (remover_check2), and blue's residual at 1.5-3 and
+  - Andromeda (the owner's master): bright dark-sky stars flat and dug (starless-check stars), and blue's residual at 1.5-3 and
     3-4.5 px over 2,160 bright isolated stars (profiles.py), in sigma;
   - the held-out Tarantula of 2026-10-17: bright dark-sky stars flat and left, the core residual R/G/B at 0-1.5 px, crowded
-    stars flat, Gaia BP 17-19 removed and purity (remover_check2, gaia_remover_check, profiles);
-  - every master: the glow left around bright clipped stars (glow_ring.py: median, p90 and the share above the config's
+    stars flat, Gaia BP 17-19 removed and purity (starless-check stars, gaia_remover_check, profiles);
+  - every master: the glow left around bright clipped stars (starless-check glow: median, p90 and the share above the config's
     glow_threshold, in the export's stretch and the master's noise sigma; Sagittarius is in score.json only);
   - the Sagittarius Triplet's crowded stars flat (mono, as three planes), and M31's nucleus taken (the guard, at most 5 %).
   - every master's bright extended light (nebula_rows.py, #2245): the share of it a fill made BRIGHTER than the input, the
@@ -22,14 +22,19 @@ Plates are made at one view (how a model ships) into <out root>/<tag>/ and reuse
 plates are linked in with --plates. Glue only: every number is parsed from the checks' own output.
     python score_whole.py <tag> --config scorecard.local.json --model a.onnx [b.onnx ...] [--views 1]
     python score_whole.py <tag> --config scorecard.local.json --plates andromeda=... tarantula=... sag=...
-The machine's paths (the three masters, each one's Gaia CSV, the tianwen executable, the output root) come from a config
+The machine's paths (the three masters, each one's Gaia CSV, the tianwen executables, the output root) come from a config
 file, which `scorecard.example.json` shows and `scorecard.local.json` (ignored by git) holds; each can be given on the
-command line instead (--master NAME=PATH, --gaia NAME=CSV, --judge NAME=PLATE, --cli, --out-root). Nothing in this
-folder names a machine.
+command line instead (--master NAME=PATH, --gaia NAME=CSV, --judge NAME=PLATE, --cli, --check-cli, --out-root). Nothing in
+this folder names a machine.
+
+Two executables, on purpose: "cli" makes the plates (`image remove-stars`), and stays the build a round's plates were made
+with; "check_cli" runs the measures that moved into our own code (#2693): `dataset starless-check stars` (dark-sky flat /
+dug / left, crowded, field light, blotch; was remover_check2.py, and it writes the input's background, noise and source
+table into check2-<master>/, which gaia_remover_check.py reads) and `dataset starless-check glow` (was glow_ring.py). They
+print the Python's lines, so the parsers below are unchanged.
 """
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -49,7 +54,9 @@ p = argparse.ArgumentParser()
 p.add_argument('tag')
 p.add_argument('--config', help='JSON with "cli", "out_root", and "masters" and "gaia" {andromeda, tarantula, sag}; '
                                 'default scorecard.local.json beside this script when present')
-p.add_argument('--cli', help='the tianwen executable (overrides the config)')
+p.add_argument('--cli', help='the tianwen executable that makes the plates (overrides the config)')
+p.add_argument('--check-cli', help="the tianwen executable with `dataset starless-check`, which runs the measures (overrides the "
+                                   "config's 'check_cli')")
 p.add_argument('--out-root', help='where <tag>/ is made (overrides the config)')
 p.add_argument('--master', nargs='+', default=[], metavar='NAME=PATH', help='an input master (overrides the config)')
 p.add_argument('--gaia', nargs='+', default=[], metavar='NAME=CSV', help="a master's Gaia CSV, `tianwen solve <master> --export-gaia <csv>` "
@@ -59,29 +66,25 @@ p.add_argument('--judge', nargs='+', default=[], metavar='NAME=PLATE', help="the
 p.add_argument('--model', nargs='+')
 p.add_argument('--views', default='1')
 p.add_argument('--plates', nargs='+', default=[])
-p.add_argument('--source-cache', help="where remover_check2 keeps the inputs' source maps, shared by every tag (#2688): the "
-                                      "config's 'source_cache', else the TIANWEN_SOURCE_CACHE environment variable, else "
-                                      "<out root>/source-cache")
+p.add_argument('--workers', default='8', help="threads for the stars check's 25 px median (at most 8 beside a training run)")
 a = p.parse_args()
 cfg_path = Path(a.config) if a.config else HERE / 'scorecard.local.json'
 if a.config and not cfg_path.exists():
     raise SystemExit(f'config {cfg_path} does not exist')
 cfg = json.loads(cfg_path.read_text(encoding='utf-8')) if cfg_path.exists() else {}
 CLI = a.cli or cfg.get('cli')
+CHECK_CLI = a.check_cli or cfg.get('check_cli')
 OUT_ROOT = a.out_root or cfg.get('out_root')
 MASTERS = {k: Path(v) for k, v in {**cfg.get('masters', {}), **dict(x.split('=', 1) for x in a.master)}.items()}
 GAIA = {k: v for k, v in {**cfg.get('gaia', {}), **dict(x.split('=', 1) for x in a.gaia)}.items()}
 JUDGE = {k: v for k, v in {**cfg.get('judge', {}), **dict(x.split('=', 1) for x in a.judge)}.items()}
-missing = [what for what, v in (('cli', CLI), ('out_root', OUT_ROOT), *((f'masters.{n}', MASTERS.get(n)) for n in NAMES),
+missing = [what for what, v in (('cli', CLI), ('check_cli', CHECK_CLI), ('out_root', OUT_ROOT), *((f'masters.{n}', MASTERS.get(n)) for n in NAMES),
                                 *((f'gaia.{n}', GAIA.get(n)) for n in NAMES), *((f'judge.{n}', JUDGE.get(n)) for n in NAMES)) if not v]
 if missing:
     raise SystemExit(f'not set (config or command line): {", ".join(missing)}')
 out = Path(OUT_ROOT) / a.tag
 out.mkdir(parents=True, exist_ok=True)
 log = open(out / 'score.log', 'a', encoding='utf-8')
-# One detection of each input for every model scored against it (remover_check2 keys it by the input's content, the detector's
-# build and the arguments, so a new detector detects again).
-SOURCE_CACHE = a.source_cache or cfg.get('source_cache') or os.environ.get('TIANWEN_SOURCE_CACHE') or str(Path(OUT_ROOT) / 'source-cache')
 
 
 def run(args, cwd=None):
@@ -112,7 +115,8 @@ for k in NAMES:
 
 
 def three(path):
-    """remover_check2 reads three channels: a mono plate goes in as three copies of its plane."""
+    """The stars check reads three channels: a mono plate goes in as three copies of its plane (and its first line names
+    the copy, as it always has)."""
     d = fits.getdata(path)
     if d.ndim == 3:
         return path
@@ -153,32 +157,35 @@ def profile_rows(text, name):
 
 
 score = {}
-k2 = HERE / 'remover_check2.py'
 py = sys.executable
-a_txt = run([py, '-I', k2, three(MASTERS['andromeda']), out / 'check2-andromeda', f'm={three(plates["andromeda"])}', '--cli', CLI,
-             '--source-cache', SOURCE_CACHE])
+
+
+def stars_check(master, work, plate):
+    """`dataset starless-check stars` (was remover_check2.py): the same lines, and the input's maps written into work."""
+    return run([CHECK_CLI, 'dataset', 'starless-check', 'stars', master, work, f'm={plate}', '--workers', a.workers])
+
+
+a_txt = stars_check(three(MASTERS['andromeda']), out / 'check2-andromeda', three(plates['andromeda']))
 score['andromeda'] = check2_rows(a_txt, 'm')
 pa = run([py, HERE / 'profiles.py', MASTERS['andromeda'], f'm={plates["andromeda"]}'])
 score['andromeda']['profile'] = profile_rows(pa, 'm')
-t_txt = run([py, '-I', k2, MASTERS['tarantula'], out / 'check2-tarantula', f'm={plates["tarantula"]}', '--cli', CLI,
-             '--source-cache', SOURCE_CACHE])
+t_txt = stars_check(MASTERS['tarantula'], out / 'check2-tarantula', plates['tarantula'])
 g_txt = run([py, '-I', HERE / 'gaia_remover_check.py', MASTERS['tarantula'], out / 'check2-tarantula', f'm={plates["tarantula"]}'])
 score['tarantula'] = {**check2_rows(t_txt, 'm'), **check2_rows(g_txt, 'm')}
 pt = run([py, HERE / 'profiles.py', MASTERS['tarantula'], f'm={plates["tarantula"]}'])
 score['tarantula']['profile'] = profile_rows(pt, 'm')
-s_txt = run([py, '-I', k2, three(MASTERS['sag']), out / 'check2-sag', f'm={three(plates["sag"])}', '--cli', CLI,
-             '--source-cache', SOURCE_CACHE])
+s_txt = stars_check(three(MASTERS['sag']), out / 'check2-sag', three(plates['sag']))
 score['sag'] = check2_rows(s_txt, 'm')
 glow_cfg = cfg.get('glow_threshold', {})
 for k, master, plate in (('andromeda', MASTERS['andromeda'], plates['andromeda']), ('tarantula', MASTERS['tarantula'], plates['tarantula']),
                          ('sag', three(MASTERS['sag']), three(plates['sag']))):
     thr = ','.join(str(float(v)) for v in glow_cfg[k])      # a master with no threshold in the config is a KeyError, never a guess
-    g_txt = run([py, '-I', HERE / 'glow_ring.py', master, plate, '--threshold', thr])
+    g_txt = run([CHECK_CLI, 'dataset', 'starless-check', 'glow', master, plate, '--threshold', thr])
     score[k]['glow'] = {}
     for m in re.finditer(r'^glow ([RGB]) n (\d+) median ([-\d.]+) p90 ([-\d.]+) above ([\d.]+) %', g_txt, re.M):
         score[k]['glow'][m[1]] = {'n': int(m[2]), 'median': float(m[3]), 'p90': float(m[4]), 'above': float(m[5])}
     if sorted(score[k]['glow']) != ['B', 'G', 'R']:
-        raise KeyError(f'glow_ring.py printed no glow line for every channel of {k}; see {out / "score.log"}')
+        raise KeyError(f'starless-check glow printed no glow line for every channel of {k}; see {out / "score.log"}')
 nuc = run([py, HERE / 'm31_nucleus.py', MASTERS['andromeda'], plates['andromeda']]).strip().splitlines()[-1]
 m = re.search(r'nucleus 0-6 px\s+([+-][\d.]+)% /\s+([+-][\d.]+)% /\s+([+-][\d.]+)%', nuc)
 score['nucleus'] = [float(x) for x in m.groups()]

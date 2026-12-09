@@ -361,7 +361,8 @@ nucleus, and a mono session):
 The dense eta Carinae session went from 161 s to 48 s at four cells at once (121 s at one). The registered scoring's
 time and what is proposed for it (the scorecard's 25 px median filter is half of each `remover_check2.py` run, and the
 input's source maps are found again for every plate set) are in #2688; the scorer is a frozen copy, so a faster one is
-the owner's call.
+the owner's call. Since #2693 the star and glow checks are our own code ("The scorecard's measures in our own code",
+section 5).
 
 ## 4. Model and recipe
 
@@ -527,6 +528,63 @@ in the dug-in-sky test and the plate sources' near zone, both added by #1400's r
   channel's digs and its core's signed mean.
 - **The footprint per channel.** Each channel's signed mean over the footprints, and its share of pixels more than
   2 sigma under the plate and over it, beside the luminance's share under it.
+
+### The scorecard's measures in our own code (2026-12-09)
+
+Tracked in #2693. The owner's rule is that Python is glue only, and that a number that decides a ship comes from our own
+code through a `tianwen` verb. Every guard of R10 to R12 reads rows that `training/star-removal/score_whole.py` built out of
+Python measures. Those measures move into TianWen.Lib behind one verb, `tianwen dataset starless-check`, one measure at a
+time, and each Python measure is retired in the PR that proves its port.
+
+| Python measure | rows | verb | state |
+|---|---|---|---|
+| `remover_check2.py` | dark-sky flat / dug / left, crowded flat, isolated flux, field light, blotch and haze | `starless-check stars` (`StarlessStarCheck`) | ported |
+| `glow_ring.py` (and `--derive-threshold`) | the glow round bright clipped stars | `starless-check glow` (`GlowRing`) | ported |
+| `gaia_remover_check.py`, `gaia_compact.py` | Gaia BP bins removed, purity, the level set aside | | next |
+| `nebula_rows.py`, `nebula_stars_row.py` | light added, broad light, peaks standing, faint stars on nebula | | next |
+| `judge_band_rows.py`, `profiles.py`, `m31_nucleus.py`, `plant_read.py` | the 9-41 px band, core residuals, M31's nucleus, planted stars | | next |
+
+**Parity, not a new measure.** The bars were set against the Python's numbers, so a ported measure prints the Python's
+lines in its wording (the scorecard's parsers are unchanged) and must give them to the printed digit on plates that are
+already scored. The arithmetic was pinned first against numpy 2.5.2 and scipy 1.18.0 on random inputs (`NumpyParity`,
+whose tests hold values numpy printed, as bit patterns):
+- **A sum** is numpy's pairwise one (eight running sums up to 128 values, halves past that). A masked selection, a
+  contiguous plane and a 128 px cell all reduce as one flat array; other 2-D slices do not, and none is summed.
+- **A median and a percentile:** the median halves the two middle values; the percentile is numpy's linear one, taken
+  from the upper value where the fraction is a half or more.
+- **The filters:** `uniform_filter` is a running sum divided at each output (scipy 1.18's, not a running mean);
+  `median_filter` is a selection over the mirrored window.
+- **Python's float formatting:** rounding half to even on the exact value, and a minus sign on a negative zero.
+
+The input's stars, background and noise come from the detector `image sources` runs (`Imaging/Sources`, unchanged since
+2026-10-12, so the same as the scorecard's `sr-cli` build of 2026-10-18). They are detected in memory, and each centroid and
+peak is read as the detector's table writes it, since the Python read that table. The stars check still writes each
+plane's background, noise and table into its work folder, because the Gaia checks read them there.
+
+`score_whole.py` runs the verb through the config's `check_cli`. `cli` stays the build a round's plates are made with, so a
+round can adopt the new checks without remaking a plate. The frozen scorer's copies stay under
+`retrain/frozen/r3g-src/`.
+
+**The parity run (2026-12-09, after R12's scoring, `starless_check_parity.py`).** Both checks were rerun on every master
+and plate six scored folders were scored on (R9c s0/s1, R11 arm b s0/s1, R12 s0/s1; the Triplet as the three-plane copies
+`score_whole.py` left there), into a scratch folder. Every printed line was compared with that folder's `score.log` block
+from the frozen scripts. All 36 runs are identical: 13 lines a stars check, 3 a glow check, every line the same text. The
+one line the verb adds is the CLI's own banner (`tianwen <version> built <time>`), which no parser reads. The
+background and noise maps and the source tables the stars check writes for the Gaia checks are identical too, value for
+value and byte for byte, to the ones `image sources` wrote (all three planes of Andromeda, R9c s0).
+
+**Time, on R9c s0's inputs, the frozen Python against the verb, one after the other on a quiet machine:**
+
+| check | Andromeda | Tarantula | Triplet | three masters |
+|---|---|---|---|---|
+| stars, Python (`remover_check2.py`, its three `image sources` runs included) | 116.3 s | 84.7 s | 83.9 s | 284.9 s |
+| stars, verb (`--workers 8`) | 38.0 s | 28.4 s | 32.8 s | 99.2 s |
+| glow, Python (`glow_ring.py`) | 6.1 s | 5.2 s | 4.6 s | 15.9 s |
+| glow, verb | 2.8 s | 2.9 s | 4.1 s | 9.8 s |
+
+`score_whole.py` runs both checks once per plate set, and a model's step runs it three times (as trained, with core
+protection, and through the floor5 chain), so a step's checks go from about 15 min to about 5.5 min against the frozen
+scorer. The verb's runs over all six folders took 23 to 38 s a stars check and 2.1 to 4.1 s a glow check.
 
 ## 6. Experiments, in order
 

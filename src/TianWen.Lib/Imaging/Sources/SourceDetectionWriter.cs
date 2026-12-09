@@ -201,6 +201,13 @@ public static class SourceDetectionWriter
     /// pixels, the sky position is from the WCS when there is one (RA in degrees) and empty otherwise,
     /// <c>peak_snr</c> is the peak over the noise map at the peak, and <c>compact</c> is 0 or 1.
     /// </summary>
+    /// <summary>A centroid as the table writes it (two decimals); a reader of the table reads this value.</summary>
+    public static string PositionText(float position) => position.ToString("F2", CultureInfo.InvariantCulture);
+
+    /// <summary>The table's <c>peak_snr</c>: the peak over the noise map at the peak, five significant digits.</summary>
+    public static string PeakSnrText(Segment segment, BackgroundMap background)
+        => (segment.Peak / background.RmsAt(segment.PeakX, segment.PeakY)).ToString("G5", CultureInfo.InvariantCulture);
+
     public static async Task WriteTableAsync(string path, SegmentationMap segments, BackgroundMap background, WCS? wcs, CancellationToken cancellationToken = default)
     {
         var inv = CultureInfo.InvariantCulture;
@@ -214,14 +221,14 @@ public static class SourceDetectionWriter
             sb.Clear();
             sb.Append(s.Label).Append(',')
               .Append(s.Area).Append(',')
-              .Append(s.XCentroid.ToString("F2", inv)).Append(',')
-              .Append(s.YCentroid.ToString("F2", inv)).Append(',')
+              .Append(PositionText(s.XCentroid)).Append(',')
+              .Append(PositionText(s.YCentroid)).Append(',')
               .Append(sky is { } p ? (p.RA * 15.0).ToString("G9", inv) : string.Empty).Append(',')
               .Append(sky is { } q ? q.Dec.ToString("G9", inv) : string.Empty).Append(',')
               .Append(s.PeakX).Append(',')
               .Append(s.PeakY).Append(',')
               .Append(s.Peak.ToString("G7", inv)).Append(',')
-              .Append((s.Peak / background.RmsAt(s.PeakX, s.PeakY)).ToString("G5", inv)).Append(',')
+              .Append(PeakSnrText(s, background)).Append(',')
               .Append(s.Flux.ToString("G7", inv)).Append(',')
               .Append(s.X0).Append(',')
               .Append(s.Y0).Append(',')

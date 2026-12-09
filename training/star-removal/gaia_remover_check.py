@@ -9,7 +9,8 @@
     only stars puts almost nothing there.
 
 Glue only: Gaia from training/denoise/gaia_vizier.py (Vizier TAP, cached), the master's WCS (Tianwen-solved, FITS
-convention, PIXORIG=1), the background and noise maps remover_check2.py had Tianwen's detector write.
+convention, PIXORIG=1), the background and noise maps the stars check had Tianwen's detector write into the work folder
+(`tianwen dataset starless-check stars`, #2693; before it remover_check2.py).
     python gaia_remover_check.py <input master.fits> <check2 work dir> <label=starless.fits> [...]
 """
 import sys
