@@ -2617,6 +2617,54 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// R13's composition of #2642 with #1658's kept cores: a cell that holds a kept core draws no burnt core, since the core
+        /// is the cell's brightest light and a burnt core at share 1 would centre on it and clip a galaxy core the truth keeps.
+        /// Every cell without a kept core draws the burnt-cores-only export's burnt core.
+        /// </summary>
+        [Fact]
+        public async Task ACellHoldingAKeptCoreDrawsNoBurntCoreAndEveryOtherCellIsAsBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            // The fixture has few cells and a kept core lands in a share of them: the first seed whose export holds a cell with
+            // a kept core and a cell without one is the one compared.
+            for (var seed = 1; seed <= 24; seed++)
+            {
+                var burntOnly = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"burnt-only-{seed}"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
+                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                    SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 1.0);
+                var both = burntOnly with { OutDir = Path.Combine(_root, $"burnt-and-kept-{seed}"), KeptCores = true };
+                (await DatasetDegradationExporter.RunAsync(both, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var bothRows = ReadInjectionRows(both.OutDir);
+                if (!bothRows.Any(static r => r.Core != null) || !bothRows.Any(static r => r.Core == null))
+                {
+                    continue;
+                }
+                (await DatasetDegradationExporter.RunAsync(burntOnly, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var onlyRows = ReadInjectionRows(burntOnly.OutDir);
+                bothRows.Length.ShouldBe(onlyRows.Length);
+                onlyRows.ShouldContain(static r => r.Burnt != null, "the fixture's nebula draws burnt cores at share 1");
+                foreach (var row in bothRows)
+                {
+                    if (row.Core != null)
+                    {
+                        row.Burnt.ShouldBeNull($"cell x{row.CellX} y{row.CellY} holds a kept core");
+                    }
+                    else
+                    {
+                        var before = onlyRows.Single(r => r.Tile == row.Tile);
+                        JsonSerializer.Serialize(row.Burnt, ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Burnt, ManifestJson));
+                    }
+                }
+                bothRows.Where(static r => r.Core == null).ShouldContain(static r => r.Burnt != null, "a cell without a kept core keeps its burnt core");
+                return;
+            }
+            Assert.Fail("no seed from 1 to 24 drew a cell with a kept core and a cell without one");
+        }
+
+        /// <summary>
         /// M45's <c>ReflectionNebulae</c> with <c>GiantStars</c> at a share of 0: every draw of a cell with a nebula holds one
         /// giant, at the nebula's centre, and no giant stands anywhere else; the nebula is in the truth (the clean tile is not
         /// the plain export's); the draw's other stars keep their places and brightness, since the nebula and the giant draw
