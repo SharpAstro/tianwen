@@ -363,11 +363,40 @@ public sealed class GalaxyNucleiTests
     }
 
     /// <summary>
+    /// PR #2700's review (R3.3, R4.1, R4.2): the walk's radius widened by its reach, through the real catalogue. The catalogue's
+    /// grid bins declination by whole degrees, so a galaxy is missed only from a cell the walk never visits. A 100 px frame of
+    /// 2 arcsec centred at +31.16 degrees walks down to +31.02 unwidened (its circumscribed circle plus 0.1 degree), never
+    /// visiting the +30 cell; M33 (NGC 598 at +30.66, its catalogued extent reaching 0.49 degree north of its centre) sits
+    /// there, and its extent's box reaches about 34 px over the frame's south edge. Widened by the reach (1000 px, 0.56
+    /// degree) the walk visits that cell and lists it.
+    /// </summary>
+    [Fact]
+    public async Task AGalaxyInACellTheFramesOwnWalkNeverVisitsIsFoundByTheWalksReach()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        const int size = 100;
+        const double scale = 2.0 / 3600.0;
+        // M33 at 01h33m50.9s +30d39'37": the frame at its right ascension, 0.5 degree north of it.
+        var wcs = new WCS(1.5641, 31.16)
+        {
+            CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale
+        };
+        var corner = wcs.PixelToSky(0, 0).ShouldNotBeNull();
+        (corner.Dec - 0.1).ShouldBeGreaterThan(31.0, "the unwidened walk starts in the +31 cell");
+
+        var listed = GalaxyNuclei.EllipsesInFrame(db, wcs, size, size).ToList();
+        var m33 = listed.FirstOrDefault(static e => e.Name == "NGC 598");
+        m33.ShouldNotBeNull($"its extent reaches the frame from the +30 cell; listed: {string.Join(", ", listed.Select(static e => e.Name))}");
+        m33.Y.ShouldBeLessThan(-500.0, "its centre is far below the frame");
+        GalaxyNuclei.Reaches(m33, size, size).ShouldBeTrue();
+    }
+
+    /// <summary>
     /// PR #2700's review (R2.2, R2.3): the exporter's listing path. A session whose solved master has M83 beside it, centred
     /// off the frame, lists the galaxy's extent in <c>Ellipses</c> though <c>Nuclei</c> is empty (no candidate is centred on
-    /// the frame); the extents loop sitting under the no-candidates check would fail this. The frame is small (200 px of
-    /// 1.5 arcsec) and its centre 0.12 degrees from M83, past the circumscribed circle plus 0.1 degree, so the walk's
-    /// radius widening by the galaxy's reach is pinned too.
+    /// the frame); the extents loop sitting under the no-candidates check would fail this. M83 lies in a catalogue cell the
+    /// frame's own walk visits, so this pins the pixel filter's widening, not the radius's
+    /// (<see cref="AGalaxyInACellTheFramesOwnWalkNeverVisitsIsFoundByTheWalksReach"/> pins that).
     /// </summary>
     [Fact]
     public async Task TheListingHoldsAnExtentForAGalaxyBesideTheFrameWithNoNucleusOnIt()

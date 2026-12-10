@@ -3151,8 +3151,9 @@ def train(args):
             loss = loss + args.band_loss * band / len(band_scales)
 
         # R14's --undershoot-weight and --coarse-loss (undershoot_term, coarse_term): the training objective only, as
-        # --crowd-weight's; the held-out objective stays the plain one, so the schedule and --save-best select as R9c's
-        # line does. Off (weight 0), none of this runs and the step is the one it always was.
+        # --crowd-weight's; the held-out objective stays the plain one, so the plateau schedule and --save-best, where a
+        # run uses them, select on it as before. R14's line runs cosine without --save-best, as R9c's in effect did.
+        # Off (weight 0), none of this runs and the step is the one it always was.
         if args.undershoot_weight:
             u_term, u_share = undershoot_term(pred, x, y, torch.from_numpy(np.ascontiguousarray(plane_now)).to(dev),
                                               args.undershoot_sigma, args.undershoot_reach, args.undershoot_blur, keep=mk)
