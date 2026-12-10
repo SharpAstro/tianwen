@@ -484,8 +484,8 @@ widened to the full processing application DSPX points at, and the plan was re-c
 **Decided 2026-11-22: a product of its own, named Astro Photo Stacker.** The owner reserved that name in Partner Center that
 day, beside Astro Photo Viewer (`tianwen-fits`). A Store product of its own is B. A search the same day found no application
 of that exact name, in the Microsoft Store or elsewhere; the nearest are "Astro Stacker: Star Images" on Apple's App Store and
-two GitHub projects named AstroStacker and astro-stacker, and trademark registers were not searched. Still open in #1640: the
-executable's name (`tianwen-edit` is the working one) and the drawing.
+two GitHub projects named AstroStacker and astro-stacker, and trademark registers were not searched. The executable's name was
+settled on 2026-11-26 (`tianwen-edit`, see above); still open in #1640: the drawing.
 
 The owner's words the same day, on what the other two apps keep: "yes stand-alone. the existing gui currently only have live
 stacking planned, and the viewer will keep the planet stacking for now", and then "but we should also be able to handle .ser
@@ -869,7 +869,7 @@ star removal protects (#1658). Last, because nothing before it depends on it.
 Each with a recommendation. The first is W0's; the rest came out of DSN-1's questions and this plan.
 
 1. **The name**, and B confirmed as where it lives (#1640). **Decided 2026-11-22: Astro Photo Stacker, a product of its
-   own (B).** The executable's name is still open.
+   own (B).** The executable is `tianwen-edit` (2026-11-26).
 2. **Does the guided view stop at every step, or run until a step needs you** (a failed solve, frames to review)?
    **Decided 2026-11-19: run until needed, with a switch, and any step can be started directly**, which runs or re-runs what is
    before it ([The guided view](#the-guided-view-is-a-workflow-drawn-as-steps)).
