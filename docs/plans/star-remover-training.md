@@ -15302,7 +15302,7 @@ measured gradient extents on that one draw, not a theoretical bound. The convolu
 
 What the table says:
 - **A deeper or dilated or attention bottleneck cannot see past the tile.** At inference the tile is the whole input, so
-  every one of them is held to 256 px however far it could reach in theory. They are cheap and would sharpen calls inside
+  every one of them is held to 256 px however far it could reach on a larger input. They are cheap and would sharpen calls inside
   the tile (M31's bulge, a nucleus against its disc), but not Alcyone's halo, NGC 1365 or M45.
 - **The 512 tile sees as far as its window at four times the cost per tile and per batch.**
   - Its forward activations alone at batch 8 (8.6 GB) do not fit the GTX 1070's 8 GB, so it trains at batch 2.
@@ -15375,8 +15375,11 @@ What the table says:
      0.014 to 0.021 (R7 0.429 / 0.415, R9c 0.433 / 0.416, R5b 0.439 / 0.418), though other same-recipe pairs sit 0.007
      (R6) and 0.001 (R8) apart, so a two-seed gap is a noisy estimate. The spread is the gap between the control's two
      seeds on NGC 1365's box, **taken as the larger of that gap and 0.014**. The control's two seeds are measured first;
-     the 0.03 and the fifth stand only if they exceed twice that spread, and are restated at it otherwise, before the
-     arms are read.
+     the 0.03 stands only if it exceeds twice that spread, and is restated at it otherwise. **The fifth has its own
+     spread**, since it is a relative cut of Alcyone's 60 to 80 px residue, a different row in a different unit: it is
+     the control's two seeds' relative gap on that same residue (the plan holds no same-recipe pair for it to floor
+     against), read beside the NGC 1365 gap. The fifth stands only if it exceeds twice that relative gap, and is
+     restated at it otherwise. Both are settled before the arms are read.
    - **It passes** if the branch's mean takes at least 0.03 less of NGC 1365's box and at least a fifth less of Alcyone's
      60 to 80 px residue than its control's mean (bars as above), is no worse on the other rows, and the **p90 radius of
      its gradient** (the radius holding 90 % of the gradient's mass, investigator 4's quantile radii) is over 200 px, against
