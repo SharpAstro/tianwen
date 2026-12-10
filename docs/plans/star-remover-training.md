@@ -15197,7 +15197,9 @@ disc kept at its nucleus, Cen A's body likewise, and NGC 5090's group as small e
 reaches past its visible body at 135 mm, which costs a few star lessons in those cells.
 
 **Two loss terms in the trainer** (training/denoise/n2n_smoke.py), on the training objective only. The held-out objective
-stays the plain one, so the schedule and `--save-best` select as R9c's line does.
+stays the plain one, so the schedule selects as R9c's line does. R9c's line also carries `--save-best`, which under its
+cosine schedule kept nothing (only the plateau schedule computes the held-out objective), so R9c and R13 were scored on
+their last step; main's trainer refuses that pair (#2334), and R14's line leaves it out to the same effect.
 - `--undershoot-weight` (undershoot_term) charges the dig on its own side.
   - **Why:** as trained, every model digs under 10 to 48 % of Andromeda's dark-sky stars. R9c s0 / s1 read dark flat
     50.1 / 64.5 % and dug 48.3 / 32.4 %, blue at 1.5-3 px -1.38 / -0.99, where through the chain they read about 98.5 and
@@ -15265,6 +15267,18 @@ the chain hides is read as trained too, beside its chain row, from the step log'
 The chain rows keep their bars: Andromeda dark flat at least 95, dug at most 3, Tarantula at least 91. A model that
 needs the chain for a row it reads badly as trained is then shown as such, so a fix can be retired only when its row holds
 without it.
+
+**R14's launch (2026-12-10 to 12-11): two faults, neither a change of recipe.**
+- **The export lost one session.** HD 70414 2026-02-20 threw in the spike measure: a bright star's last ring stepped a
+  pixel off the frame (fixed on #2699, with a test that sweeps a star to each edge). `dataset degrade` logs a failed
+  session and still exits 0, so the loss showed only at the prepare, as "train sessions not present in this root", and
+  15 hours went by. The session was exported again by R14's binary plus that fix. Its flipped copies came out
+  byte-identical to the first run's, which shows the options matched, and its rows were added. Every other session is
+  the first binary's. The round's chain now reads every export's "failed 0" before its next step.
+- **The trainer stopped before its first step** on the `--extra-loss-mask` log line, which read `keep_planes` off the
+  teacher cache's meta.json, where a mask file kept apart (`--extra-keep`) is never recorded. The line now counts the
+  masks themselves. The unit tests never reached `train()`, so a 40-step run of the round's own line through the GPU
+  lock, checkpoints included, went before the relaunch; it also met the `--save-best` refusal above.
 
 #### Reflection nebulae: a giant inside the nebula it lights (2026-12-09)
 
