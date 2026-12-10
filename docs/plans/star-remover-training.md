@@ -15273,6 +15273,124 @@ structure into that share of the synthetic cells' noise-free level, so the truth
 - At 1:1 (`D:/temp/tianwen-scratch/r14/galaxies/sheet-1.png` and `sheet-2.png`), each truth keeps its galaxy's nucleus,
   bar, arms and knots, and the light taken is the stars alone.
 
+#### R15: a wider view (2026-12-10)
+
+Tracked by #2702. The owner, 2026-12-10: "Data + loss now, context next". R14 (#2698) carries the data and loss changes;
+R15 gives the net context it cannot see today, trained on the repaired plates (#2701).
+
+**Why.** Investigator 4 measured R9c's net, a 4-level U-Net on 256 px tiles (2026-12-09,
+`D:/temp/tianwen-scratch/investigate/innate/REPORT.md` on the development machine):
+- **It uses all the context it is given:** 99 % of the gradient lies within 113 to 120 px, the half tile.
+- **Its nucleus call is local:** 80 % of its call on M31's nucleus comes from the inner 8 px.
+- **The failures are wider than the tile:** Alcyone's halo (40 to 170 px), NGC 1365's 400 px box and M45's nebula.
+- **StarXTerminator's view is wider:** its tile, read from its seams, is about 460 px or more.
+
+**The options, measured on the CPU** (`training/star-removal/r15_context_probe.py`; R9c's widths, the receptive field
+on a narrow copy with every weight positive so no path cancels; the probe is seeded (`torch.manual_seed(0)`) and its fields are
+measured gradient extents on that one draw, not a theoretical bound. The convolutional rows are each probed on an input larger than the field, so the number is the field. The attention row is probed on the 256 px tile and prints 256, the whole input, and the 512 px window row prints 256 of its 256 context px, the whole window: by construction the attention row is bounded by the tile and the context rows by the window):
+
+| option | receptive field | params | compute per 256 px | forward activations, batch 8 | CPU ms, batch 1 |
+|---|---|---|---|---|---|
+| R9c as is (4 levels, 256 tile) | 284 px, held to the 256 tile | 15.4 M | 1.00 | 2.1 GB | 1,370 |
+| dilated bottleneck (2, 4, 8) | 924 px measured, held to the tile | 22.1 M | 1.05 | 2.2 GB | 1,460 |
+| attention bottleneck (one block) | the whole 256 tile | 17.2 M | 1.01 | 2.2 GB | 1,433 |
+| 5 levels, 256 tile | 572 px measured, held to the tile | 23.4 M | 1.03 | 2.2 GB | 1,343 |
+| 5 levels, 512 tile | 572 px, 512 tile | 23.4 M | 1.03, 4 times per tile | 8.6 GB | 4,560 |
+| context branch, 1024 px window, 4 times down | 1,008 px of the window | 19.1 M | 1.12 | 2.7 GB | 1,506 |
+| context branch, 768 px window, 3 times down | 714 px of the window | 19.1 M | 1.12 | 2.7 GB | 1,477 |
+| context branch, 512 px window, 2 times down | 512 px | 19.1 M | 1.12 | 2.7 GB | 1,457 |
+
+What the table says:
+- **A deeper or dilated or attention bottleneck cannot see past the tile.** At inference the tile is the whole input, so
+  every one of them is held to 256 px however far it could reach on a larger input. They are cheap and would sharpen calls inside
+  the tile (M31's bulge, a nucleus against its disc), but not Alcyone's halo, NGC 1365 or M45.
+- **The 512 tile sees as far as its window at four times the cost per tile and per batch.**
+  - Its forward activations alone at batch 8 (8.6 GB) do not fit the GTX 1070's 8 GB, so it trains at batch 2.
+  - **The cost argument is derived from the table's compute, nothing here ran on the GPU.** At the same pixels per step
+    (batch 2 of 512 px tiles is batch 8 of 256 px tiles) a 30,000-step round would take about 3 hours a seed, as R9c's.
+    At the same number of TILES per step (batch 8 of 512 px, accumulated as 4 micro-batches of 2) it takes about 12 hours
+    (4 x 1.03 x 3), and that is the figure meant: the tile count per step is what the recipe's batch is.
+  - Its cache is four times larger at the same cells, or holds a quarter of the cells at the same size.
+  - It cannot start from R9c's weights to the bit (a new level).
+- **The context branch sees four times as far for 12 % more compute and 26 % more activations,** at the same batch and
+  the same tile.
+
+**The recommended design: the context branch.**
+- **Input:** the 1024 px round each tile, 4 times down by block mean, the image planes and the conditioning plane, a
+  256 x 256 input beside the tile.
+- **Its own encoder:** widths 32 to 256, down to 16 x 16, two blocks across.
+- **The join:** cut to the tile's footprint (the middle 4 x 4 features), resampled onto the bottleneck's 16 x 16 grid,
+  and added to the deepest skip through a zero-initialised 1 x 1 conv. So at step 0 the net is R9c (or R14) to the bit,
+  and fine-tuning starts from what ships.
+
+**The data problem, and what the exporter needs.**
+- **The synthetic cells have no surroundings for the branch to see.** A cell is drawn 256 px at a time: `SyntheticBackground.Cell(x0, y0, size, ...)` draws a texture on a grid twice the requested size with the cell at its middle, and the injected stars, giants, nebulae, galaxies and cores are planned for the cell alone. The coarse plate part reads frame coordinates, so it would continue past the cell; nothing else does.
+- **A context cell must be drawn over its whole window,** so the tile and its context share one background, one texture
+  and one star field. A giant whose halo leaves the tile, or a galaxy that fills it, must also stand in its context.
+  - `Cell` and the injection already take any size, so the first prototype draws the 1024 px window at full resolution
+    and cuts the tile from its middle.
+  - That is 16 times a cell's area. The cell loop is 84 % of the export (#2688), so a full export at full resolution
+    would run for most of a day. The full round's export draws the context at its own resolution instead: the coarse
+    part and the texture sampled 4 times down, and each star, giant, nebula and galaxy rendered into 4 x 4 binned pixels
+    by its profile's pixel mean (`StarProfile.PixelMean` over a 4 px pixel), the tile beside it at full resolution.
+- **A real pair's context is the master's own surroundings** (the teacher cache), cut and stretched as its tile is.
+- **Beyond the frame,** pixels take the nearest one's, as `Cell` already does and as the product's runner must match.
+- **The cache.** R9c's synthetic cache (`r2-synth32n`) holds 5,640 cells of 11 tile slots (24.4 GB) and its
+  conditioning planes (`sigma.f16`, 8,131,706,880 B = 5,640 x 11 x 256 x 256 x 2 B, so a plane is 131,072 B and 28,200 of
+  the 62,040 slots are filled, per `sigma_has.npy`). The figures below price a context as a 3 channel fp16 256 x 256 image
+  (393 KB) plus a 131 KB plane.
+  - A context per draw, 4 per cell with the plane per draw: 5,640 x 4 x (393 + 131) KB = 11.8 GB, 36 % of the 32.5 GB.
+  - One context per cell, its 4 planes still per draw: 5,640 x (393 KB + 4 x 131 KB) = 5.2 GB, but its stars would not be
+    the draw's own.
+  - The teacher cache adds one context per cell: 4,520 x 524 KB = 2.4 GB.
+
+**Inference and the product.**
+- **`OnnxTianWenStarRemover`:** windows of the model's tile every step px, unchanged. It downsamples the stretched image
+  once, 4 times by block mean (and the conditioning plane with it), and cuts each window's 256 px context from that, the
+  two views flipping it with the tile.
+- **`n2n_export.py`:** a third input, `context` (and its plane), with the same dynamic axes, checked against torch on
+  cache tiles with their contexts.
+- **`ModelContract`:** a new input role `context` (channels, height, width as today's inputs state them) and two fields,
+  the window in px and the downsampling factor.
+- **Old models still load:** a contract without a `context` input is fed as today. A new model needs the new runner, and
+  takes a new file name, as every retrain does.
+
+**The staged plan:**
+1. **The CPU probe:** done, the table above.
+2. **GPU speed and memory at batch 8,** for the context branch and the 512 tile, through `C:/temp/e2/gpu-run.ps1` once
+   R14 has been scored.
+3. **Prototype the exporter and the trainer.**
+   - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
+   - The trainer's `--context`: the branch, zero-initialised.
+4. **The cheap test, before a full round.** A small export (12 sessions, R14's recipe), then 3,000 steps from R14 with the
+   branch against the same 3,000 steps without it, on the same cache and batches, **two seeds per arm, judged on the mean
+   of the seeds** (this plan's rule: a bar is the seed spread), about 4 x 18 minutes on the 1070.
+   - **The 12 sessions are drawn from the train split and never from a held-out master's session.** NGC 1365, M31 and
+     Alcyone's masters are held out, so the rows below are read on masters the export never saw (the galaxy and
+     bright-star sessions among the 12 are other galaxies' and other stars'). The 12 are named on #2702 with the
+     registration, before the export is built; this plan does not choose them.
+   - **Read as trained:** NGC 1365's box, M31's nucleus, Alcyone's 40 to 170 px residue (`bright-stars.txt`'s rings),
+     Andromeda's dark flat, and the trained net's measured reach (investigator 4's probe on the new weights).
+   - **The bars are against the measured same-recipe spread.** NGC 1365's box differs between two seeds of one recipe by
+     0.014 to 0.021 (R7 0.429 / 0.415, R9c 0.433 / 0.416, R5b 0.439 / 0.418), though other same-recipe pairs sit 0.007
+     (R6) and 0.001 (R8) apart, so a two-seed gap is a noisy estimate. The spread is the gap between the control's two
+     seeds on NGC 1365's box, **taken as the larger of that gap and 0.014**. The control's two seeds are measured first;
+     the 0.03 stands only if it exceeds twice that spread, and is restated at it otherwise. **The fifth has its own
+     spread**, since it is a relative cut of Alcyone's 60 to 80 px residue, a different row in a different unit: it is
+     the control's two seeds' relative gap on that same residue (the plan holds no same-recipe pair for it to floor
+     against), read beside the NGC 1365 gap. The fifth stands only if it exceeds twice that relative gap, and is
+     restated at it otherwise. Both are settled before the arms are read.
+   - **It passes** if the branch's mean takes at least 0.03 less of NGC 1365's box and at least a fifth less of Alcyone's
+     60 to 80 px residue than its control's mean (bars as above), is no worse on the other rows, and the **p90 radius of
+     its gradient** (the radius holding 90 % of the gradient's mass, investigator 4's quantile radii) is over 200 px, against
+     R9c's 61 to 92 px. **The gradient is taken over the tile and the context together:** no pixel of a 256 px tile is
+     farther than 128 x sqrt 2 = 181 px from its centre, so a radius over 200 px can only come from the context input.
+     Each context pixel is placed at its full-resolution radius (4 px a pixel for the 1024 px window, 4 times down), and
+     investigator 4's probe (`erf_probe.py`, which reads the centre pixel's gradient over one tile only) is extended to
+     read the second input before the test is run.
+5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
+   on the repaired plates.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
