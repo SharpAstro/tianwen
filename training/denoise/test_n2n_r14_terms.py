@@ -132,6 +132,13 @@ class ExtraKeepTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 S.open_keep_file(path, other)
 
+    def test_the_logs_mask_line_counts_masks_kept_apart_from_their_cache(self):
+        # R14's first launch stopped on a KeyError: the line read keep_planes off the teacher cache's meta.json, which a
+        # mask file kept apart from its cache never writes. The count is the masks' own.
+        keep = np.zeros((3, 2, 4, 4), dtype=np.uint8)
+        self.assertIn("(teach1r11-r14.keep.u8, 6 draw masks)", S.extra_mask_note(keep, "C:/masks/teach1r11-r14.keep.u8"))
+        self.assertIn(f"({S.KEEP_FILE}, 6 draw masks)", S.extra_mask_note(keep))
+
 
 if __name__ == "__main__":
     unittest.main()

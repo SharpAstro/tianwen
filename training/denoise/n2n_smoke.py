@@ -889,6 +889,15 @@ class ExtraCache:
         return out
 
 
+def extra_mask_note(keep, keep_file=None):
+    """The training log's line for --extra-loss-mask, its count read off the masks themselves [cells, draws, TILE, TILE]. With
+    --extra-keep they are a file kept apart from the cache, whose meta.json then has no keep_planes: R14's first launch
+    (2026-12-11) stopped on that KeyError before its first step."""
+    source = os.path.basename(keep_file) if keep_file else KEEP_FILE
+    return (f"  its rows leave the sky near their plate's own sources out of the loss ({source}, "
+            f"{keep.shape[0] * keep.shape[1]} draw masks); a main row weighs every pixel")
+
+
 def extra_loss_mask_refusal(extra_loss_mask, extra_cache, main_has_keep):
     """Why --extra-loss-mask cannot run as asked, or None when it can (or was not asked): it needs an extra cache to mask,
     and is for a main cache without masks, since with --loss-mask the extra cache's masks are read already."""
@@ -2486,8 +2495,7 @@ def train(args):
               f"{share:.1%} of the training draw, each regressing onto its own truth; "
               f"{extra.meta['cells'] - extra.n_train} held-out cells", flush=True)
         if args.extra_loss_mask:
-            print(f"  its rows leave the sky near their plate's own sources out of the loss ({KEEP_FILE}, "
-                  f"{extra.meta['keep_planes']} draw masks); a main row weighs every pixel", flush=True)
+            print(extra_mask_note(extra.keep, args.extra_keep), flush=True)
 
     # A DECONVOLUTION arm conditions on a stored psf01 label rather than on the input's measured
     # noise, and is selected on width and ringing rather than on noise: the denoiser's gate would
