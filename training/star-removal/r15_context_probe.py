@@ -2,7 +2,7 @@
 
 For R9c's net (n2n_smoke.build_model: base 48, 4 levels, channels capped at 384, upsampling decoder, one conditioning plane)
 and the options that would let it see past its 256 px tile, prints:
-  - the theoretical receptive field: the extent of the gradient of the centre output pixel with every weight set positive
+  - the receptive field, measured: the extent of the gradient of the centre output pixel with every weight set positive
     (so no path cancels), on a narrow copy of the net (width does not change the field);
   - parameters, multiply-adds per tile, and the forward activations at batch 8 (float32), the training memory's main term;
   - CPU time of one forward and backward pass at batch 1 (relative cost only; the GTX 1070's speed is measured after R14).

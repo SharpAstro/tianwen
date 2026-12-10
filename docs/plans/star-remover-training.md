@@ -15287,14 +15287,14 @@ R15 gives the net context it cannot see today, trained on the repaired plates (#
 
 **The options, measured on the CPU** (`training/star-removal/r15_context_probe.py`; R9c's widths, the receptive field
 on a narrow copy with every weight positive so no path cancels; the probe is seeded (`torch.manual_seed(0)`) and its fields are
-measured gradient extents on that one draw, not a theoretical bound, and each is probed on an input larger than the field):
+measured gradient extents on that one draw, not a theoretical bound. The convolutional rows are each probed on an input larger than the field, so the number is the field. The attention row is probed on the 256 px tile and prints 256, the whole input, and the 512 px window row prints 256 of its 256 context px, the whole window: by construction the attention row is bounded by the tile and the context rows by the window):
 
 | option | receptive field | params | compute per 256 px | forward activations, batch 8 | CPU ms, batch 1 |
 |---|---|---|---|---|---|
 | R9c as is (4 levels, 256 tile) | 284 px, held to the 256 tile | 15.4 M | 1.00 | 2.1 GB | 1,370 |
-| dilated bottleneck (2, 4, 8) | 924 px in theory, held to the tile | 22.1 M | 1.05 | 2.2 GB | 1,460 |
+| dilated bottleneck (2, 4, 8) | 924 px measured, held to the tile | 22.1 M | 1.05 | 2.2 GB | 1,460 |
 | attention bottleneck (one block) | the whole 256 tile | 17.2 M | 1.01 | 2.2 GB | 1,433 |
-| 5 levels, 256 tile | 572 px in theory, held to the tile | 23.4 M | 1.03 | 2.2 GB | 1,343 |
+| 5 levels, 256 tile | 572 px measured, held to the tile | 23.4 M | 1.03 | 2.2 GB | 1,343 |
 | 5 levels, 512 tile | 572 px, 512 tile | 23.4 M | 1.03, 4 times per tile | 8.6 GB | 4,560 |
 | context branch, 1024 px window, 4 times down | 1,008 px of the window | 19.1 M | 1.12 | 2.7 GB | 1,506 |
 | context branch, 768 px window, 3 times down | 714 px of the window | 19.1 M | 1.12 | 2.7 GB | 1,477 |
@@ -15372,13 +15372,19 @@ What the table says:
    - **Read as trained:** NGC 1365's box, M31's nucleus, Alcyone's 40 to 170 px residue (`bright-stars.txt`'s rings),
      Andromeda's dark flat, and the trained net's measured reach (investigator 4's probe on the new weights).
    - **The bars are against the measured same-recipe spread.** NGC 1365's box differs between two seeds of one recipe by
-     0.014 to 0.021 (R7 0.429 / 0.415, R9c 0.433 / 0.416, R5b 0.439 / 0.418). The control's own two seeds are measured
-     first; the 0.03 and the fifth stand only if they exceed twice the control's seed spread on the mean, and are
-     restated at that spread otherwise, before the arms are read.
+     0.014 to 0.021 (R7 0.429 / 0.415, R9c 0.433 / 0.416, R5b 0.439 / 0.418), though other same-recipe pairs sit 0.007
+     (R6) and 0.001 (R8) apart, so a two-seed gap is a noisy estimate. The spread is the gap between the control's two
+     seeds on NGC 1365's box, **taken as the larger of that gap and 0.014**. The control's two seeds are measured first;
+     the 0.03 and the fifth stand only if they exceed twice that spread, and are restated at it otherwise, before the
+     arms are read.
    - **It passes** if the branch's mean takes at least 0.03 less of NGC 1365's box and at least a fifth less of Alcyone's
      60 to 80 px residue than its control's mean (bars as above), is no worse on the other rows, and the **p90 radius of
      its gradient** (the radius holding 90 % of the gradient's mass, investigator 4's quantile radii) is over 200 px, against
-     R9c's 61 to 92 px.
+     R9c's 61 to 92 px. **The gradient is taken over the tile and the context together:** no pixel of a 256 px tile is
+     farther than 128 x sqrt 2 = 181 px from its centre, so a radius over 200 px can only come from the context input.
+     Each context pixel is placed at its full-resolution radius (4 px a pixel for the 1024 px window, 4 times down), and
+     investigator 4's probe (`erf_probe.py`, which reads the centre pixel's gradient over one tile only) is extended to
+     read the second input before the test is run.
 5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
    on the repaired plates.
 
