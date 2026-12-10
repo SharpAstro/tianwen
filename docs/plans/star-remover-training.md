@@ -15286,12 +15286,13 @@ R15 gives the net context it cannot see today, trained on the repaired plates (#
 - **StarXTerminator's view is wider:** its tile, read from its seams, is about 460 px or more.
 
 **The options, measured on the CPU** (`training/star-removal/r15_context_probe.py`; R9c's widths, the receptive field
-on a narrow copy with every weight positive so no path cancels):
+on a narrow copy with every weight positive so no path cancels; the probe is seeded (`torch.manual_seed(0)`) and its fields are
+measured gradient extents on that one draw, not a theoretical bound, and each is probed on an input larger than the field):
 
 | option | receptive field | params | compute per 256 px | forward activations, batch 8 | CPU ms, batch 1 |
 |---|---|---|---|---|---|
 | R9c as is (4 levels, 256 tile) | 284 px, held to the 256 tile | 15.4 M | 1.00 | 2.1 GB | 1,370 |
-| dilated bottleneck (2, 4, 8) | 768 px in theory, held to the tile | 22.1 M | 1.05 | 2.2 GB | 1,460 |
+| dilated bottleneck (2, 4, 8) | 924 px in theory, held to the tile | 22.1 M | 1.05 | 2.2 GB | 1,460 |
 | attention bottleneck (one block) | the whole 256 tile | 17.2 M | 1.01 | 2.2 GB | 1,433 |
 | 5 levels, 256 tile | 572 px in theory, held to the tile | 23.4 M | 1.03 | 2.2 GB | 1,343 |
 | 5 levels, 512 tile | 572 px, 512 tile | 23.4 M | 1.03, 4 times per tile | 8.6 GB | 4,560 |
@@ -15305,7 +15306,10 @@ What the table says:
   the tile (M31's bulge, a nucleus against its disc), but not Alcyone's halo, NGC 1365 or M45.
 - **The 512 tile sees as far as its window at four times the cost per tile and per batch.**
   - Its forward activations alone at batch 8 (8.6 GB) do not fit the GTX 1070's 8 GB, so it trains at batch 2.
-  - At the same pixels per step a 30,000-step round would take about 12 hours a seed, against R9c's 3.
+  - **The cost argument is derived from the table's compute, nothing here ran on the GPU.** At the same pixels per step
+    (batch 2 of 512 px tiles is batch 8 of 256 px tiles) a 30,000-step round would take about 3 hours a seed, as R9c's.
+    At the same number of TILES per step (batch 8 of 512 px, accumulated as 4 micro-batches of 2) it takes about 12 hours
+    (4 x 1.03 x 3), and that is the figure meant: the tile count per step is what the recipe's batch is.
   - Its cache is four times larger at the same cells, or holds a quarter of the cells at the same size.
   - It cannot start from R9c's weights to the bit (a new level).
 - **The context branch sees four times as far for 12 % more compute and 26 % more activations,** at the same batch and
@@ -15331,10 +15335,14 @@ What the table says:
     by its profile's pixel mean (`StarProfile.PixelMean` over a 4 px pixel), the tile beside it at full resolution.
 - **A real pair's context is the master's own surroundings** (the teacher cache), cut and stretched as its tile is.
 - **Beyond the frame,** pixels take the nearest one's, as `Cell` already does and as the product's runner must match.
-- **The cache.** R9c's synthetic cache (`r2-synth32n`) holds 5,640 cells of 11 tile slots (24.4 GB) and 28,200
-  conditioning planes (8.1 GB). A context per draw (4 per cell, image and plane) adds about 15 GB, 47 %. One context per
-  cell would add about 5 GB, but its stars would not be the draw's own. The teacher cache adds one context per cell, about
-  2.4 GB.
+- **The cache.** R9c's synthetic cache (`r2-synth32n`) holds 5,640 cells of 11 tile slots (24.4 GB) and its
+  conditioning planes (`sigma.f16`, 8,131,706,880 B = 5,640 x 11 x 256 x 256 x 2 B, so a plane is 131,072 B and 28,200 of
+  the 62,040 slots are filled, per `sigma_has.npy`). The figures below price a context as a 3 channel fp16 256 x 256 image
+  (393 KB) plus a 131 KB plane.
+  - A context per draw, 4 per cell with the plane per draw: 5,640 x 4 x (393 + 131) KB = 11.8 GB, 36 % of the 32.5 GB.
+  - One context per cell, its 4 planes still per draw: 5,640 x (393 KB + 4 x 131 KB) = 5.2 GB, but its stars would not be
+    the draw's own.
+  - The teacher cache adds one context per cell: 4,520 x 524 KB = 2.4 GB.
 
 **Inference and the product.**
 - **`OnnxTianWenStarRemover`:** windows of the model's tile every step px, unchanged. It downsamples the stretched image
@@ -15354,13 +15362,23 @@ What the table says:
 3. **Prototype the exporter and the trainer.**
    - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
    - The trainer's `--context`: the branch, zero-initialised.
-4. **The cheap test, before a full round.** A small export (about 12 sessions, the galaxy and bright-star sessions among
-   them, R14's recipe), then 3,000 steps from R14 with the branch against the same 3,000 steps without it, on the same
-   cache and batches.
+4. **The cheap test, before a full round.** A small export (12 sessions, R14's recipe), then 3,000 steps from R14 with the
+   branch against the same 3,000 steps without it, on the same cache and batches, **two seeds per arm, judged on the mean
+   of the seeds** (this plan's rule: a bar is the seed spread), about 4 x 18 minutes on the 1070.
+   - **The 12 sessions are drawn from the train split and never from a held-out master's session.** NGC 1365, M31 and
+     Alcyone's masters are held out, so the rows below are read on masters the export never saw (the galaxy and
+     bright-star sessions among the 12 are other galaxies' and other stars'). The 12 are named on #2702 with the
+     registration, before the export is built; this plan does not choose them.
    - **Read as trained:** NGC 1365's box, M31's nucleus, Alcyone's 40 to 170 px residue (`bright-stars.txt`'s rings),
      Andromeda's dark flat, and the trained net's measured reach (investigator 4's probe on the new weights).
-   - **It passes** if the branch's arm takes at least 0.03 less of NGC 1365's box and at least a fifth less of Alcyone's
-     60 to 80 px residue than its control, is no worse on the other rows, and puts 90 % of its gradient beyond 200 px.
+   - **The bars are against the measured same-recipe spread.** NGC 1365's box differs between two seeds of one recipe by
+     0.014 to 0.021 (R7 0.429 / 0.415, R9c 0.433 / 0.416, R5b 0.439 / 0.418). The control's own two seeds are measured
+     first; the 0.03 and the fifth stand only if they exceed twice the control's seed spread on the mean, and are
+     restated at that spread otherwise, before the arms are read.
+   - **It passes** if the branch's mean takes at least 0.03 less of NGC 1365's box and at least a fifth less of Alcyone's
+     60 to 80 px residue than its control's mean (bars as above), is no worse on the other rows, and the **p90 radius of
+     its gradient** (the radius holding 90 % of the gradient's mass, investigator 4's quantile radii) is over 200 px, against
+     R9c's 61 to 92 px.
 5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
    on the repaired plates.
 

@@ -7,6 +7,10 @@ and the options that would let it see past its 256 px tile, prints:
   - parameters, multiply-adds per tile, and the forward activations at batch 8 (float32), the training memory's main term;
   - CPU time of one forward and backward pass at batch 1 (relative cost only; the GTX 1070's speed is measured after R14).
 
+These fields are measured gradient extents on one seeded draw (torch.manual_seed(0)), not a theoretical bound: max-pool routes
+the gradient by the random input, so another draw can move a field by a few pixels (six draws of the narrow context net gave
+252 px five times and 244 once). The probe image must be larger than the field or the number is the image's size.
+
     python -I r15_context_probe.py        (CPU only: it hides CUDA, drops to below-normal priority and uses 4 threads)
 A prototype for the plan's numbers, not product code.
 """
@@ -25,6 +29,7 @@ import torch.nn as nn  # noqa: E402
 from n2n_smoke import CH, build_model  # noqa: E402
 
 torch.set_num_threads(4)
+torch.manual_seed(0)
 BASE, LEVELS, MAX_CH, COND = 48, 4, 384, 1
 
 
@@ -167,6 +172,7 @@ def positive(model):
 
 def field(model, size, ctx_size=None):
     """The receptive field in full-resolution px: the gradient's extent at the centre output pixel, on positive weights."""
+    torch.manual_seed(0)
     positive(model)
     x = torch.rand(1, CH + COND, size, size, requires_grad=True)
     ctx = torch.rand(1, CH + COND, ctx_size, ctx_size, requires_grad=True) if ctx_size else None
@@ -196,7 +202,7 @@ def main():
     report("R9c as is (4 levels, 256 tile)", Wrapped(BASE, LEVELS, MAX_CH), (x256,), 256,
            Wrapped(8, LEVELS, 64), (768,))
     report("dilated bottleneck (2, 4, 8)", Wrapped(BASE, LEVELS, MAX_CH, extra=Dilated(mid)), (x256,), 256,
-           Wrapped(8, LEVELS, 64, extra=Dilated(64)), (768,))
+           Wrapped(8, LEVELS, 64, extra=Dilated(64)), (1536,))
     report("attention bottleneck (one block, 16 x 16 tokens)", Wrapped(BASE, LEVELS, MAX_CH, extra=Attention(mid)), (x256,), 256,
            Wrapped(8, LEVELS, 64, extra=Attention(64, 4)), (256,))
     report("5 levels, 256 tile", Wrapped(BASE, 5, MAX_CH), (x256,), 256, Wrapped(8, 5, 64), (1024,))
