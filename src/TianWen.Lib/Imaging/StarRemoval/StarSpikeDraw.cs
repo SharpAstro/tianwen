@@ -265,9 +265,13 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
         var reach = (int)Math.Ceiling(r1);
         var ix = (int)Math.Round(cx);
         var iy = (int)Math.Round(cy);
-        for (var y = iy - reach; y <= iy + reach; y++)
+        var height = lum.Length / width;
+        // A pixel off the frame is no pixel of the ring: the callers' reach checks hold the ring's radius inside the frame, but
+        // the rounded centre and the ring one pixel past the outer radius can still step one pixel over an edge (R14's export of
+        // HD 70414 2026-02-20 threw here).
+        for (var y = Math.Max(0, iy - reach); y <= Math.Min(height - 1, iy + reach); y++)
         {
-            for (var x = ix - reach; x <= ix + reach; x++)
+            for (var x = Math.Max(0, ix - reach); x <= Math.Min(width - 1, ix + reach); x++)
             {
                 var (dx, dy) = (x - cx, y - cy);
                 var r = Math.Sqrt((dx * dx) + (dy * dy));

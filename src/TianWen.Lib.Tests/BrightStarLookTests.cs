@@ -127,6 +127,33 @@ public class BrightStarLookTests
         StarSpikeDraw.Measure([Field(null, 3)], 700, 700, null, Stars).ShouldBeNull("round stars in noise show no spikes");
     }
 
+    /// <summary>
+    /// R14's export of HD 70414 2026-02-20 threw in <c>RingPixels</c>: a bright star whose rings reach the frame's edge passed
+    /// the reach check, and the rounded centre with the ring one pixel past the outer radius stepped a pixel off the frame.
+    /// One spiked star is swept across the last 100 px before each edge, in half pixels, and read at every place.
+    /// </summary>
+    [Fact]
+    public void AStarWhoseRingsReachTheFramesEdgeIsReadWithoutSteppingOffIt()
+    {
+        const int W = 300;
+        var profile = StarProfile.Round(StarProfileFamily.Moffat, 6.0, 2.5) with { Spikes = new DiffractionSpikes(0.35, 2, 0.002, 4.0, 1.2, 2.0) };
+        for (var d = 40.0; d <= 140.0; d += 0.5)
+        {
+            foreach (var (cx, cy) in new[] { (W - d, 150.0), (150.0, W - d), (d - 1.0, 150.0), (150.0, d - 1.0) })
+            {
+                var plane = new float[W * W];
+                for (var y = Math.Max(0, (int)cy - 60); y <= Math.Min(W - 1, (int)cy + 60); y++)
+                {
+                    for (var x = Math.Max(0, (int)cx - 60); x <= Math.Min(W - 1, (int)cx + 60); x++)
+                    {
+                        plane[(y * W) + x] += (float)(1000.0 * profile.PixelMean(x, y, cx, cy));
+                    }
+                }
+                Should.NotThrow(() => StarSpikeDraw.Read([plane], W, W, null, [(cx, cy)]), $"a star at ({cx}, {cy})");
+            }
+        }
+    }
+
     [Fact]
     public void AStarListedAgainIsReadOnceAndARefusedReadingSaysHowNearItCame()
     {
