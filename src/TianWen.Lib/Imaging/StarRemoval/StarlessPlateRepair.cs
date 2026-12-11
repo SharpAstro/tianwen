@@ -68,8 +68,9 @@ public static class StarlessPlateRepair
     /// <param name="Cores">What was done about the cores.</param>
     /// <param name="CoreCount">The extended sources found (0 where none was looked for).</param>
     /// <param name="GalaxyCores">Of those, the cores with a catalogued galaxy in them, the ones put back when protected.</param>
-    /// <param name="PeaksInCores">The compact peaks inside the cores that were looked at.</param>
-    /// <param name="StarsLeftOut">How many of those were catalogued stars and stay removed.</param>
+    /// <param name="PeaksInCores">The compact peaks inside ALL the cores found (<paramref name="CoreCount"/>), not only the galaxy
+    /// cores: the star report is of the whole mask, so a nebula's or a cluster's peaks are in it beside a galaxy's.</param>
+    /// <param name="StarsLeftOut">How many of those were catalogued stars and stay removed (over the same cores).</param>
     /// <param name="CorePixels">The pixels the core mask puts the input back in, feather included (0 unless protected).</param>
     /// <param name="DigShare">The share of the frame's pixels the dig fill changed.</param>
     public sealed record Outcome(
@@ -114,7 +115,13 @@ public static class StarlessPlateRepair
         if (wcs is { } solution && CatalogFrameStars.IsSolved(solution))
         {
             stars = await CoreCatalogue.ReadAsync(catalogue, solution, master.Width, master.Height, objectDb, say, cancellationToken);
-            if (objectDb is not null)
+            if (catalogue is CoreCatalogueChoice.None)
+            {
+                // No star catalogue, so nothing tells a catalogued star in a core from a nucleus: no core is put back, and the
+                // galaxy walk would be wasted.
+                say?.Invoke("--core-catalogue none: no star catalogue is asked, so the plate's cores are left as they were");
+            }
+            else if (objectDb is not null)
             {
                 await objectDb.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken);
                 galaxies = [.. GalaxyNuclei.InFrame(objectDb, solution, master.Width, master.Height)];

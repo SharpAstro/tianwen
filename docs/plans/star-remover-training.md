@@ -15746,7 +15746,7 @@ It writes a new root of the same layout, the sidecars the export reads copied:
   #2242). An unsolved master, no catalogue, or no zero point to tell a catalogued star from a nucleus leaves the plate's
   cores as they were: the teacher's first build put eta Carinae's stars back that way ("The teacher").
 - **A galaxy's core and no other** (`ExtendedCoreMask.Keeping`, a catalogued galaxy within 16 px or the core's radius of
-  its peak). Run on every core first, it put back omega Centauri's core with 71 of its 162 compact peaks, none
+  its peak). Run on every core first (the peak counts are over all the cores a master has, the record's `PeaksInCores`), it put back omega Centauri's core with 71 of its 162 compact peaks, none
   catalogued, and the eta Carinae cores of 2022 and 2025 with 34 of 207 and 177 of 300: stars the target must not keep.
   A bright nebula's core holds the very faint stars on bright ground R9c was weighed for.
 - **Then the digs** (`NarrowbandCombination.FillDigsAlone`, #2204): a pit under a removed star is filled to the sky
@@ -15792,8 +15792,10 @@ What the sample says:
 - **The store's residue halves, and at the brightest stars falls to a quarter** (29.2 to 14.7 % of the stars; 33.4 to
   7.8 % at SNR 1,000 and over). The fill lowers what the subtraction left standing, by at most a share of what it took,
   so it reaches the residue of a bright star and not the light round a faint one. It stays well above the teacher's 3 %.
-- **The pits fall on six sessions of eight** (M83 2025's brightest stars 25.8 to 0.7 %). Over all eight the brightest
-  stars' pits rise (11.3 to 15.0 %), all of it the two sessions below.
+- **The pits fall on five of the seven sessions that were dug** (M83 2025, Virgo, Running Chicken, eta Carinae 2025 and
+  2022; M83 2025's brightest stars 25.8 to 0.7 %); they RISE on M83 2023 (3.5 to 5.4 %) and Centaurus A (6.5 to 27.6 %),
+  and omega Centauri has nothing dug. Over all eight the brightest stars' pits rise (11.3 to 15.0 %), all of it those two
+  sessions below.
 - **On Centaurus A and M83 of 2023 the brightest stars read DUG after the repair, and that is the master's own fault.**
   Both masters are the ASI533MC behind the 135 mm lens with the IDAS filter. They hold pixels of -40 to -196 sigma at
   their clipped cores (red worst), and the store plate kept most of them already (red -185). The hold at or under the

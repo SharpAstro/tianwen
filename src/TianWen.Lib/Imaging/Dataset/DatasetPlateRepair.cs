@@ -55,7 +55,7 @@ public static class DatasetPlateRepair
     /// <param name="MasterDirs">The folders the masters are looked for in, in order.</param>
     /// <param name="OutputRoot">The new root: plates land in <c>plates/</c>, the store in <c>stats/</c>.</param>
     /// <param name="Catalogue">Which catalogue core protection asks.</param>
-    /// <param name="Stems">Only these plates (by stem), or every plate when empty.</param>
+    /// <param name="Stems">Only these plates (by stem), or every plate when default (a caller that means a list passes it non-empty).</param>
     /// <param name="Force">Repair a plate the store already holds again.</param>
     public sealed record RunOptions(
         string PlatesDir, ImmutableArray<string> MasterDirs, string OutputRoot, CoreCatalogueChoice Catalogue = CoreCatalogueChoice.Auto,
@@ -140,7 +140,7 @@ public static class DatasetPlateRepair
                 await JsonLinesFile.AppendRecordAsync(storePath, record, DatasetPlateRepairJsonContext.Default.PlateRepairRecord, cancellationToken);
                 repaired++;
                 progress?.Report(string.Create(CultureInfo.InvariantCulture,
-                    $"[repair] {stem}: cores {record.Cores} ({record.CoreCount} found, {record.GalaxyCores} a galaxy's, {record.StarsLeftOut} of {record.PeaksInCores} peaks left removed, {record.CorePixels} px put back), dig fill {record.DigShare:P2}"));
+                    $"[repair] {stem}: cores {record.Cores} ({record.CoreCount} found, {record.GalaxyCores} a galaxy's, {record.StarsLeftOut} of {record.PeaksInCores} peaks left removed over all {record.CoreCount} cores, {record.CorePixels} px put back), dig fill {record.DigShare:P2}"));
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
             {

@@ -1051,6 +1051,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var outOpt = new Option<string>("--out", "-o") { Description = "The new root: plates/ and stats/ land here.", Required = true };
         var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
+        catalogueOpt.Description = "The star catalogue asked to tell a catalogued star inside a galaxy's core from its nucleus (a plate-solved "
+            + "master only): auto (the star database ASTAP installs, else the embedded Tycho-2), embedded (Tycho-2 alone), or none (no "
+            + "catalogue: nothing is protected and every core stays as the plate had it, so no galaxy's core is put back).";
         var onlyOpt = new Option<string[]>("--only")
         {
             Description = "Repair only these plates, by stem (the sanitised session id); repeatable.",
@@ -1094,8 +1097,22 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     consoleHost.WriteError($"--sessions-file does not exist: {sessionsFile}");
                     return 1;
                 }
-                stems.AddRange((await File.ReadAllLinesAsync(sessionsFile, ct))
-                    .Select(static l => l.Trim()).Where(static l => l.Length > 0).Select(DatasetPlateRepair.StemOf));
+                var listed = (await File.ReadAllLinesAsync(sessionsFile, ct))
+                    .Select(static l => l.Trim()).Where(static l => l.Length > 0).Select(DatasetPlateRepair.StemOf).ToList();
+                if (listed.Count == 0)
+                {
+                    // An empty stem list means every plate to the run: a truncated file must not repair the whole root.
+                    consoleHost.WriteError($"--sessions-file lists no session: {sessionsFile}");
+                    return 1;
+                }
+                stems.AddRange(listed);
+            }
+            var available = Directory.EnumerateFiles(platesDir, "*" + DatasetPlateRepair.PlateSuffix, SearchOption.TopDirectoryOnly)
+                .Select(static p => Path.GetFileName(p)[..^DatasetPlateRepair.PlateSuffix.Length])
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var unmatched in stems.Distinct(StringComparer.Ordinal).Where(s => !available.Contains(s)))
+            {
+                consoleHost.WriteScrollable($"[repair] requested but no plate of that stem in {platesDir}: {unmatched}");
             }
             var result = await DatasetPlateRepair.RunAsync(
                 new DatasetPlateRepair.RunOptions(platesDir, masterDirs, parseResult.Required(outOpt),
