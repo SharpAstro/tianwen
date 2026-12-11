@@ -619,6 +619,20 @@ namespace TianWen.AI.Imaging
         /// draw is the one it was without it. A cell that holds a kept core or a listed nucleus draws none, and a cell that holds
         /// a galaxy draws no burnt core and no reflection nebula. Each galaxy is in its draws' injections.jsonl rows
         /// (<c>Galaxy</c>). Null, every export is what it was.</param>
+        /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
+        /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
+        /// side), the background, its texture, the noise, every star, giant, nebula, core and galaxy at the window's size and full
+        /// resolution, and the tile cut from the window's middle, so tile and context share one draw. Beside each draw go its context
+        /// (<see cref="ContextTileExtension"/>) and context plane (<see cref="ContextSigmaTileExtension"/>) by
+        /// <see cref="TianWen.Lib.Imaging.StarRemoval.ContextWindow"/>'s rule, and its tile manifest row says the window and the
+        /// downsampling; the clean tile gets none. A share of cells drawn with a source (a kept core, a galaxy, a burnt core, a
+        /// reflection nebula, a giant) places it in the window, so the tile holds it less often than a cell drawn alone does. The
+        /// injection rows record, in the tile's coordinates, the sources a tile's own export records (stars within
+        /// <see cref="InjectionMarginPx"/> of it, every giant and every core, galaxy and nebula). Null, every export is what it
+        /// was.</param>
+        /// <param name="ContextDown">With <paramref name="ContextPx"/>: how many times down the window is taken by block mean.</param>
+        /// <param name="ContextMarginPx">With <paramref name="ContextPx"/>: how much wider than the window a cell is drawn on every
+        /// side (<see cref="DefaultContextMarginPx"/>).</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -690,7 +704,10 @@ namespace TianWen.AI.Imaging
             double? BlackPointQuantile = null,
             double? ReflectionNebulae = null,
             int CellsAtOnce = 1,
-            double? SyntheticGalaxies = null);
+            double? SyntheticGalaxies = null,
+            int? ContextPx = null,
+            int? ContextDown = null,
+            int ContextMarginPx = DefaultContextMarginPx);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -776,6 +793,10 @@ namespace TianWen.AI.Imaging
             {
                 throw new ArgumentException(nucleiRefusal, nameof(options));
             }
+            if (ContextRefusal(options) is { } contextRefusal)
+            {
+                throw new ArgumentException(contextRefusal, nameof(options));
+            }
             SessionFilter.Require(options.SessionFilters);
             if (Path.GetFullPath(options.BakeRoot).Equals(Path.GetFullPath(options.OutDir), StringComparison.OrdinalIgnoreCase))
             {
@@ -813,6 +834,11 @@ namespace TianWen.AI.Imaging
             if (RealPairsFolderRefusal(options.OutDir, options.RealPairs, exported.Count > 0) is { } kindRefusal)
             {
                 throw new InvalidOperationException($"{options.OutDir}: {kindRefusal}");
+            }
+            // R15: one folder holds one context rule too, with --force as without it.
+            if (AnotherContextRefusal(await ReadExportedContextsAsync(outTileManifest, cancellationToken), options.ContextPx, options.ContextDown) is { } contextFolderRefusal)
+            {
+                throw new InvalidOperationException($"{options.OutDir}: {contextFolderRefusal}");
             }
             var alreadyDone = options.Force ? [] : exported;
             var extraCells = options.ExtraCellsPath is { } extraPath

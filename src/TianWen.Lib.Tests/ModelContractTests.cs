@@ -647,4 +647,152 @@ public class ModelContractTests : IDisposable
 
         problems.ShouldHaveSingleItem().ShouldContain("'kernel' has 3 channels in the contract and the graph declares [4,?,?]");
     }
+
+    /// <summary>R15's context model's interface, by hand: the image and its plane, then the context and its plane, each 256 px
+    /// (<c>n2n_export.py</c> with <c>--context</c>; ORT reports the dynamic batch axis as -1).</summary>
+    private static ModelGraph ContextGraph() => new(
+        [
+            new ModelGraphTensor("image", [-1, 3, 256, 256]),
+            new ModelGraphTensor("plane", [-1, 1, 256, 256]),
+            new ModelGraphTensor("context", [-1, 3, 256, 256]),
+            new ModelGraphTensor("context_plane", [-1, 1, 256, 256]),
+        ],
+        ["output"]);
+
+    /// <summary>A context model's contract as the trainer writes it (the format agreed for R15): today's two inputs, then the
+    /// context and its plane in that order, and the window and the downsampling as two top-level fields.</summary>
+    private static string ContextContractJson(byte[] weights) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""
+        {
+          "contractVersion": 1,
+          "model": "{{N2nDenoiser.ModelFileName}}",
+          "onnxSha256": "{{Sha256Of(weights)}}",
+          "domain": "mtfStretched",
+          "stretchMedianTarget": {{AiNafnetInputs.TargetMedian}},
+          "inputs": [
+            {"name": "image", "role": "image", "channels": 3, "height": 256, "width": 256},
+            {"name": "plane", "role": "plane", "channels": 1, "height": 256, "width": 256, "scale": {{StretchedNoise.PlaneScale}}},
+            {"name": "context", "role": "context", "channels": 3, "height": 256, "width": 256},
+            {"name": "context_plane", "role": "contextPlane", "channels": 1, "height": 256, "width": 256, "scale": {{StretchedNoise.PlaneScale}}}
+          ],
+          "output": "output",
+          "contextPx": 1024,
+          "contextDown": 4
+        }
+        """);
+
+    private string PlaceContextModel()
+    {
+        var modelPath = Place(StandInWeights, contract: null);
+        File.WriteAllText(ModelContract.PathBeside(modelPath), ContextContractJson(StandInWeights));
+        return modelPath;
+    }
+
+    [Fact]
+    public void AContextModelsContractReadsAsTheTrainerWritesItAndTheRemoverFeedsItsContext()
+    {
+        var modelPath = PlaceContextModel();
+
+        var contract = ModelContract.LoadBeside(modelPath);
+        var feed = OnnxTianWenStarRemover.Feed(contract.StretchBlackPointSigma, contract.ContextPx, contract.ContextDown);
+
+        contract.ContextPx.ShouldBe(1024);
+        contract.ContextDown.ShouldBe(4);
+        contract.Inputs.Select(static i => i.Role).ShouldBe([ModelRoles.Image, ModelRoles.Plane, ModelRoles.Context, ModelRoles.ContextPlane]);
+        var context = contract.InputFor(ModelRoles.Context).ShouldNotBeNull();
+        context.Name.ShouldBe("context");
+        context.Channels.ShouldBe(3);
+        context.Height.ShouldBe(256);
+        context.Width.ShouldBe(256);
+        context.Scale.ShouldBeNull();
+        var contextPlane = contract.InputFor(ModelRoles.ContextPlane).ShouldNotBeNull();
+        contextPlane.Name.ShouldBe("context_plane");
+        contextPlane.Channels.ShouldBe(1);
+        contextPlane.Height.ShouldBe(256);
+        contextPlane.Width.ShouldBe(256);
+        contextPlane.Scale.ShouldBe(contract.InputFor(ModelRoles.Plane).ShouldNotBeNull().Scale, "the context plane is scaled as the plane is");
+        feed.Inputs.Select(static i => i.Role).ShouldBe([ModelRoles.Image, ModelRoles.Plane, ModelRoles.Context, ModelRoles.ContextPlane]);
+        feed.Inputs.Single(static i => i.Role == ModelRoles.ContextPlane).Scale.ShouldBe(StretchedNoise.PlaneScale);
+        feed.ContextPx.ShouldBe(1024);
+        feed.ContextDown.ShouldBe(4);
+        contract.Check(modelPath, feed, ContextGraph()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AContextModelsContractRoundTripsThroughItsOwnSerialiser()
+    {
+        var contract = ModelContract.LoadBeside(PlaceContextModel());
+
+        var text = JsonSerializer.Serialize(contract, ModelContractJsonContext.Default.ModelContract);
+        var again = ModelContract.Parse(Encoding.UTF8.GetBytes(text), N2nDenoiser.ModelFileName, "round-trip");
+
+        text.ShouldContain("\"contextPx\": 1024");
+        text.ShouldContain("\"contextDown\": 4");
+        text.ShouldContain("\"role\": \"contextPlane\"");
+        again.ContextPx.ShouldBe(contract.ContextPx);
+        again.ContextDown.ShouldBe(contract.ContextDown);
+        again.Inputs.SequenceEqual(contract.Inputs).ShouldBeTrue();
+        (again with { Inputs = contract.Inputs }).ShouldBe(contract);
+    }
+
+    [Fact]
+    public void AContractWithoutAContextReadsAndIsFedAsBefore()
+    {
+        // Every contract written before R15: it says nothing of a context, and the remover feeds its model the image and the
+        // plane alone, as it always did.
+        var modelPath = Place(StandInWeights, Bound(StandInWeights));
+        var contract = ModelContract.LoadBeside(modelPath);
+
+        File.ReadAllText(ModelContract.PathBeside(modelPath)).ShouldNotContain("context", Case.Insensitive);
+        contract.ContextPx.ShouldBeNull();
+        contract.ContextDown.ShouldBeNull();
+        var feed = OnnxTianWenStarRemover.Feed(contract.StretchBlackPointSigma, contract.ContextPx, contract.ContextDown);
+        feed.Inputs.Select(static i => i.Role).ShouldBe([ModelRoles.Image, ModelRoles.Plane]);
+        feed.ContextPx.ShouldBeNull();
+        feed.ContextDown.ShouldBeNull();
+        contract.Check(modelPath, feed, PlaneGraph()).ShouldBeEmpty();
+
+        // A runner that feeds a context to a model that took none is refused, both ways round.
+        var problems = contract.Check(modelPath, OnnxTianWenStarRemover.Feed(null, 1024, 4), PlaneGraph());
+        problems.ShouldContain(static p => p.Contains("trained on no context", StringComparison.Ordinal));
+        problems.ShouldContain(static p => p.Contains("feeds a 'context' input and the contract describes none", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ARunnerThatFeedsNoContextRefusesAContextModel()
+    {
+        // The denoiser's runner (and every runner before R15) feeds no context: a context model needs the new runner.
+        var modelPath = PlaceContextModel();
+
+        var problems = ModelContract.LoadBeside(modelPath).Check(modelPath, N2nDenoiser.Feed(planeConditioned: true), ContextGraph());
+
+        problems.ShouldContain(static p => p.Contains("the runner feeds no context", StringComparison.Ordinal));
+        problems.ShouldContain(static p => p.Contains("describes a 'context' input ('context') that the runner does not feed", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("no-down", "contextPx without contextDown")]
+    [InlineData("no-window", "states no contextPx and contextDown")]
+    [InlineData("no-context-plane", "describes no 'contextPlane' input")]
+    [InlineData("other-window", "a context of 1000 px at 4 times down is 250 x 250")]
+    [InlineData("no-whole-blocks", "not a whole number of 3 px blocks")]
+    public void AContextContractThatDoesNotHoldTogetherIsRefused(string change, string expected)
+    {
+        var modelPath = PlaceContextModel();
+        var stated = ModelContract.LoadBeside(modelPath);
+        var contract = change switch
+        {
+            "no-down" => stated with { ContextDown = null },
+            "no-window" => stated with { ContextPx = null, ContextDown = null },
+            "no-context-plane" => stated with { Inputs = [.. stated.Inputs.Where(static i => i.Role != ModelRoles.ContextPlane)] },
+            "other-window" => stated with { ContextPx = 1000 },
+            "no-whole-blocks" => stated with { ContextDown = 3 },
+            _ => throw new ArgumentOutOfRangeException(nameof(change)),
+        };
+        WriteContract(modelPath, contract);
+
+        var reread = ModelContract.LoadBeside(modelPath);
+        var problems = reread.Check(modelPath, OnnxTianWenStarRemover.Feed(reread.StretchBlackPointSigma, reread.ContextPx, reread.ContextDown), ContextGraph());
+
+        problems.ShouldContain(p => p.Contains(expected, StringComparison.Ordinal), string.Join(Environment.NewLine, problems));
+    }
 }

@@ -15490,6 +15490,22 @@ What the table says:
 3. **Prototype the exporter and the trainer.**
    - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
    - The trainer's `--context`: the branch, zero-initialised.
+   - **The C# half is built** (#2702): `ContextWindow` (TianWen.Lib) is the one rule both sides cut a context by (the
+     window on the frame's 4 px grid, floored; the float32 mean of each block's 16 pixels, each clamped into the frame).
+     - **The exporter** draws a synthetic cell over its window and a 32 px margin round it (the plane's two low-passes reach
+       18 px), cuts the tile from the middle, and writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16` beside each draw.
+     - Each draw's manifest row gains `ContextPx` and `ContextDown`. Without the option every file is the bytes it was.
+     - **A share drawn per cell now lands in the window.** A kept core, a galaxy, a burnt core, a reflection nebula and a
+       giant are placed in the window as they were in the cell, so the tile holds one about the tile's share of the window's
+       area as often (a 256 px square in a 1,088 px one, about 6 %) and its context holds the rest. The cheap test's export sets
+       those shares knowing it.
+     - The injection rows keep what a tile drawn alone records: stars within 8 px of the tile, every giant and every
+       core, galaxy and nebula, in the tile's coordinates.
+     - **The contract** gains the `context` and `contextPlane` roles and `contextPx` and `contextDown`; old contracts
+       load and are fed as before.
+     - **`OnnxTianWenStarRemover`** feeds a context model each window's context from the frame's block grid made once,
+       turned with the tile in every view.
+     - Real pairs' contexts (the teacher cache) are not built yet.
 4. **The cheap test, before a full round.** A small export (12 sessions, R14's recipe), then 3,000 steps from R14 with the
    branch against the same 3,000 steps without it, on the same cache and batches, **two seeds per arm, judged on the mean
    of the seeds** (this plan's rule: a bar is the seed spread), about 4 x 18 minutes on the 1070.

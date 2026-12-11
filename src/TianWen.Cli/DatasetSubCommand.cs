@@ -2209,6 +2209,20 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "the sky's sigma (0.1 by default, the owner's, 2026-10-23).",
         };
 
+        var contextPxOpt = new Option<int?>("--context-px")
+        {
+            Description = "With --background synthetic and --context-down (R15, #2702): draw every cell over the window of this many " +
+                          "pixels round its tile (1024 in R15), at full resolution, and cut the tile from the window's middle, so tile and " +
+                          "context share one draw; beside each draw write <stem>.ctx.f16 (its channels, the window's block mean, " +
+                          "window/down px square) and <stem>.ctx.sigma.f16 (its conditioning plane's), by the runner's own rule. Each " +
+                          "draw's manifest row says ContextPx and ContextDown. A cell takes about the window's area over the tile's " +
+                          "longer to draw (16 times at 1024 px). Off by default.",
+        };
+        var contextDownOpt = new Option<int?>("--context-down")
+        {
+            Description = "With --context-px: how many times down the window is taken by block mean (4 in R15).",
+        };
+
         var cellsAtOnceOpt = new Option<int>("--cells-at-once")
         {
             Description = "--mode stars: how many of a session's cells are made at once (default: half the cores). Each cell " +
@@ -2222,7 +2236,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, reflectionNebulaeOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, reflectionNebulaeOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2755,7 +2769,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BlackPointQuantile: blackPointQuantile,
                 ReflectionNebulae: reflectionNebulae,
                 CellsAtOnce: cellsAtOnce,
-                SyntheticGalaxies: syntheticGalaxies);
+                SyntheticGalaxies: syntheticGalaxies,
+                ContextPx: parseResult.GetValue(contextPxOpt),
+                ContextDown: parseResult.GetValue(contextDownOpt));
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");
@@ -2764,6 +2780,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             if (DatasetDegradationExporter.KeepNucleiRefusal(options) is { } nucleiRefusal)
             {
                 consoleHost.WriteError($"--keep-nuclei: {nucleiRefusal}");
+                return 1;
+            }
+            if (DatasetDegradationExporter.ContextRefusal(options) is { } contextRefusal)
+            {
+                consoleHost.WriteError($"--context-px {options.ContextPx?.ToString(CultureInfo.InvariantCulture) ?? "(none)"} --context-down {options.ContextDown?.ToString(CultureInfo.InvariantCulture) ?? "(none)"}: {contextRefusal}");
                 return 1;
             }
 

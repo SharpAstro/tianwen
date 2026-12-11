@@ -3441,6 +3441,245 @@ namespace TianWen.Lib.Tests
             return (root, [.. sites]);
         }
 
+        /// <summary>
+        /// R15's context export at R15's numbers (a 1024 px window, 4 times down): beside every draw its context
+        /// (<c>.ctx.f16</c>, the draw's three channels of 256 x 256) and its context plane (<c>.ctx.sigma.f16</c>, 256 x 256), the
+        /// clean tile none; each draw's manifest row says the window and the downsampling and every other row says nothing of
+        /// them. The fixture's cells lie on the 4 px grid, so each tile sits in context pixels 96 to 159, and there the context is
+        /// the tile's own block mean, and the context plane the tile's plane's away from the tile's edge, where the tile's plane
+        /// meets its edge and the window's does not.
+        /// </summary>
+        [Fact]
+        public async Task AContextExportWritesEachDrawsContextAndPlaneAtTheirSizesAndTheTileIsInTheirMiddle()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "context"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                ContextPx: 1024, ContextDown: 4);
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var manifestLines = File.ReadAllLines(Path.Combine(options.OutDir, DatasetTileExporter.ManifestFileName)).Where(static l => l.Length > 0).ToArray();
+            var manifest = manifestLines.Select(static l => JsonSerializer.Deserialize<DatasetTileExporter.TileManifestRow>(l, ManifestJson)!).ToArray();
+            manifest.Length.ShouldBe(6, "two cells, a clean tile and two draws each");
+            foreach (var (line, row) in manifestLines.Zip(manifest))
+            {
+                var ctxPath = Path.Combine(options.OutDir, DatasetDegradationExporter.ContextPathFor(row.Tile));
+                if (row.Frame == DatasetDegradationExporter.FrameClean)
+                {
+                    row.ContextPx.ShouldBeNull();
+                    row.ContextDown.ShouldBeNull();
+                    line.ShouldNotContain("Context", Case.Sensitive, "a row with no context is the bytes it always was");
+                    File.Exists(ctxPath).ShouldBeFalse("a target gets no context");
+                    continue;
+                }
+                row.ContextPx.ShouldBe(1024);
+                row.ContextDown.ShouldBe(4);
+                (row.CellX % 4, row.CellY % 4).ShouldBe((0, 0), "the fixture's cells lie on the 4 px grid");
+                new FileInfo(ctxPath).Length.ShouldBe(3L * 256 * 256 * 2);
+                new FileInfo(Path.Combine(options.OutDir, DatasetDegradationExporter.ContextSigmaPathFor(row.Tile))).Length.ShouldBe(256L * 256 * 2);
+
+                var tile = ReadTileChannels(options.OutDir, row.Tile);
+                var context = ReadTileChannels(options.OutDir, DatasetDegradationExporter.ContextPathFor(row.Tile));
+                var worst = 0.0;
+                for (var c = 0; c < 3; c++)
+                {
+                    for (var i = 0; i < 64; i++)
+                    {
+                        for (var j = 0; j < 64; j++)
+                        {
+                            var mean = BlockMeanOf(tile[c], i, j);
+                            worst = Math.Max(worst, Math.Abs(mean - context[c][((96 + i) * TileSize) + 96 + j]));
+                        }
+                    }
+                }
+                var sigma = ReadTile(options.OutDir, DatasetDegradationExporter.SigmaPathFor(row.Tile));
+                var contextSigma = ReadTile(options.OutDir, DatasetDegradationExporter.ContextSigmaPathFor(row.Tile));
+                var worstPlane = 0.0;
+                for (var i = 5; i < 59; i++)
+                {
+                    for (var j = 5; j < 59; j++)
+                    {
+                        var mean = BlockMeanOf(sigma, i, j);
+                        worstPlane = Math.Max(worstPlane, Math.Abs(mean - contextSigma[((96 + i) * TileSize) + 96 + j]) / mean);
+                    }
+                }
+                output.WriteLine($"{row.Tile}: the context against the tile's block mean within {worst:E2}, the context plane against the tile plane's within {worstPlane:P3}");
+                worst.ShouldBeLessThan(2e-3, "the context over the tile is the tile's block mean, to the fp16 both are stored in");
+                worstPlane.ShouldBeLessThan(0.01, "the context plane over the tile's inside is the tile's plane's block mean");
+            }
+            // Each draw's context is its own (its stars and its noise), never one per cell.
+            foreach (var cell in manifest.Where(static r => r.Frame != DatasetDegradationExporter.FrameClean).GroupBy(static r => (r.CellX, r.CellY)))
+            {
+                var contexts = cell.Select(r => File.ReadAllBytes(Path.Combine(options.OutDir, DatasetDegradationExporter.ContextPathFor(r.Tile)))).ToArray();
+                contexts.Length.ShouldBe(2);
+                contexts[0].AsSpan().SequenceEqual(contexts[1]).ShouldBeFalse($"cell {cell.Key}: two draws, two contexts");
+            }
+
+            // One folder holds one context rule, with --force as without it.
+            (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { ContextPx = null, ContextDown = null, Force = true }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("one folder holds one rule");
+        }
+
+        /// <summary>
+        /// A tile and its context are one draw: at full resolution (a 512 px window, once down) the context IS the window, and the
+        /// tile is its middle (context pixels 128 to 383) to the stored value, every channel of every draw.
+        /// </summary>
+        [Fact]
+        public async Task ADrawsTileIsTheMiddleOfItsWindowToTheStoredValue()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "context-full"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 9,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, GiantStars: new GiantStarDraw(1.0), ContextPx: 512, ContextDown: 1);
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var rows = ReadDegradationRows(options.OutDir);
+            rows.Length.ShouldBe(4);
+            foreach (var row in rows)
+            {
+                var bytes = File.ReadAllBytes(Path.Combine(options.OutDir, DatasetDegradationExporter.ContextPathFor(row.Tile)));
+                bytes.Length.ShouldBe(3 * 512 * 512 * 2);
+                var tile = ReadTileChannels(options.OutDir, row.Tile);
+                var differ = 0;
+                for (var c = 0; c < 3; c++)
+                {
+                    for (var y = 0; y < TileSize; y++)
+                    {
+                        for (var x = 0; x < TileSize; x++)
+                        {
+                            var fromContext = (float)BitConverter.ToHalf(bytes, ((c * 512 * 512) + ((128 + y) * 512) + 128 + x) * 2);
+                            if (fromContext != tile[c][(y * TileSize) + x])
+                            {
+                                differ++;
+                            }
+                        }
+                    }
+                }
+                differ.ShouldBe(0, row.Tile);
+            }
+            // Every giant is recorded, the stars in the tile's coordinates as a tile drawn alone records them.
+            foreach (var injection in ReadInjectionRows(options.OutDir))
+            {
+                injection.Stars.Count(static s => s.Giant).ShouldBeLessThanOrEqualTo(1);
+                injection.Stars.Where(static s => !s.Giant).ShouldAllBe(s => s.X >= -DatasetDegradationExporter.InjectionMarginPx
+                    && s.X < TileSize + DatasetDegradationExporter.InjectionMarginPx && s.Y >= -DatasetDegradationExporter.InjectionMarginPx
+                    && s.Y < TileSize + DatasetDegradationExporter.InjectionMarginPx);
+            }
+        }
+
+        /// <summary>
+        /// The context path drawn over a window that is the tile itself (the tile's own size, once down, no margin) is the export
+        /// without the option: every tile, plane, degradation row and injection row to the byte, on a background holding every
+        /// source a synthetic cell draws (kept cores, galaxies, burnt cores, reflection nebulae, giants). The context is then the
+        /// tile and its plane the tile's plane, and the manifest rows differ only in the two fields the draws gain.
+        /// </summary>
+        [Fact]
+        public async Task AContextThatIsTheTileItselfDrawsTheExportWithoutIt()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            var without = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "context-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, KeptCores: true, BurntCores: 1.0, GiantStars: new GiantStarDraw(0.5),
+                ReflectionNebulae: 1.0, SyntheticGalaxies: 0.5);
+            var tiled = without with { OutDir = Path.Combine(_root, "context-tile"), ContextPx = TileSize, ContextDown = 1, ContextMarginPx = 0 };
+            foreach (var run in new[] { without, tiled })
+            {
+                (await DatasetDegradationExporter.RunAsync(run, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var files = Directory.GetFiles(without.OutDir, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(without.OutDir, f)).Order(StringComparer.Ordinal).ToArray();
+            var tiledFiles = Directory.GetFiles(tiled.OutDir, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(tiled.OutDir, f)).Order(StringComparer.Ordinal).ToArray();
+            tiledFiles.Where(static f => !f.Contains(".ctx.", StringComparison.Ordinal)).ShouldBe(files);
+            tiledFiles.Count(static f => f.Contains(".ctx.", StringComparison.Ordinal)).ShouldBe(2 * ReadDegradationRows(without.OutDir).Length);
+            var injections = ReadInjectionRows(without.OutDir);
+            injections.ShouldContain(static r => r.Galaxy != null || r.Core != null || r.Burnt != null || r.Reflection != null,
+                "the seed draws sources beside the stars, so their record is compared too");
+            foreach (var file in files.Where(static f => !f.EndsWith(DatasetTileExporter.ManifestFileName, StringComparison.Ordinal)))
+            {
+                File.ReadAllBytes(Path.Combine(tiled.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(without.OutDir, file)), file);
+            }
+            var before = File.ReadAllLines(Path.Combine(without.OutDir, DatasetTileExporter.ManifestFileName));
+            var after = File.ReadAllLines(Path.Combine(tiled.OutDir, DatasetTileExporter.ManifestFileName));
+            after.Length.ShouldBe(before.Length);
+            foreach (var (b, a) in before.Zip(after))
+            {
+                var row = JsonSerializer.Deserialize<DatasetTileExporter.TileManifestRow>(a, ManifestJson)!;
+                if (row.Frame == DatasetDegradationExporter.FrameClean)
+                {
+                    a.ShouldBe(b);
+                    continue;
+                }
+                row.ContextPx.ShouldBe(TileSize);
+                row.ContextDown.ShouldBe(1);
+                JsonSerializer.Serialize(row with { ContextPx = null, ContextDown = null }, ManifestJson)
+                    .ShouldBe(JsonSerializer.Serialize(JsonSerializer.Deserialize<DatasetTileExporter.TileManifestRow>(b, ManifestJson)!, ManifestJson));
+
+                var tile = ReadTileChannels(tiled.OutDir, row.Tile);
+                var context = ReadTileChannels(tiled.OutDir, DatasetDegradationExporter.ContextPathFor(row.Tile));
+                for (var c = 0; c < 3; c++)
+                {
+                    context[c].AsSpan().SequenceEqual(tile[c])
+                        .ShouldBeTrue($"{row.Tile} channel {c}: a context of one pixel a block over the tile's own window is the tile");
+                }
+                ReadTile(tiled.OutDir, DatasetDegradationExporter.ContextSigmaPathFor(row.Tile)).AsSpan()
+                    .SequenceEqual(ReadTile(tiled.OutDir, DatasetDegradationExporter.SigmaPathFor(row.Tile)))
+                    .ShouldBeTrue($"{row.Tile}: and its plane the tile's");
+            }
+        }
+
+        /// <summary>A context is drawn round a synthetic cell only, by a window and a downsampling given together that make one.</summary>
+        [Fact]
+        public async Task AContextIsRefusedWhereNoSyntheticCellDrawsItOrNoWindowIsMade()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var synthetic = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "context-refused"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true);
+
+            foreach (var (options, why) in new[]
+            {
+                (synthetic with { ContextPx = 1024 }, "give both"),
+                (synthetic with { ContextDown = 4 }, "give both"),
+                (synthetic with { SyntheticBackground = false, ContextPx = 1024, ContextDown = 4 }, "synthetic background"),
+                (synthetic with { Mode = DatasetDegradationExporter.DegradationMode.Noise, ContextPx = 1024, ContextDown = 4 }, "synthetic background"),
+                (synthetic with { ContextPx = 1024, ContextDown = 3 }, "whole number"),
+                (synthetic with { ContextPx = 1024, ContextDown = 4, ContextMarginPx = -1 }, "0 or more"),
+            })
+            {
+                DatasetDegradationExporter.ContextRefusal(options).ShouldNotBeNull().ShouldContain(why);
+                (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
+                    .Message.ShouldContain(why);
+            }
+            DatasetDegradationExporter.ContextRefusal(synthetic).ShouldBeNull();
+            DatasetDegradationExporter.ContextRefusal(synthetic with { ContextPx = 1024, ContextDown = 4 }).ShouldBeNull();
+            Directory.Exists(synthetic.OutDir).ShouldBeFalse("a refused export writes nothing");
+        }
+
+        /// <summary>The mean of the 4 x 4 block (<paramref name="i"/>, <paramref name="j"/>) of a 256 px plane.</summary>
+        private static double BlockMeanOf(float[] plane, int i, int j)
+        {
+            var sum = 0.0;
+            for (var a = 0; a < 4; a++)
+            {
+                for (var b = 0; b < 4; b++)
+                {
+                    sum += plane[(((4 * i) + a) * TileSize) + (4 * j) + b];
+                }
+            }
+            return sum / 16.0;
+        }
+
         /// <summary>The manifests' own number handling: a value nothing measured (a Stars row's adjacent-difference sigma) is
         /// written as NaN.</summary>
         private static readonly JsonSerializerOptions ManifestJson = new JsonSerializerOptions

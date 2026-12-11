@@ -779,8 +779,13 @@ public static partial class DatasetDegradationExporter
                 var profiles = NucleusProfiles(sessionId, keptNuclei, master, divisor, unitTruth: null, coarse, logger);
                 var inv = 1f / divisor;
                 var width = master.Width;
+                var height = master.Height;
+                // A context export's window (R15) reaches past the frame, where a nucleus lacks nothing (NaN puts nothing back);
+                // a cell inside the frame never asks there.
                 putNuclei = (planes, size, x0, y0) => GalaxyNuclei.AddTo(profiles, planes, size, x0, y0,
-                    (c, x, y) => (master.GetChannelSpan(c)[(y * width) + x] * inv) - coarse[c].Span[(y * width) + x]);
+                    (c, x, y) => x < 0 || y < 0 || x >= width || y >= height
+                        ? float.NaN
+                        : (master.GetChannelSpan(c)[(y * width) + x] * inv) - coarse[c].Span[(y * width) + x]);
             }
             // #2642: a burnt-out emission core, the cell's own brightest nebula raised past a channel's clip, in a share of the
             // synthetic background's cells; the clip is each channel's brightest pixel on the master's unit scale, where a
@@ -871,6 +876,12 @@ public static partial class DatasetDegradationExporter
                 var cellTiles = new List<DatasetTileExporter.TileManifestRow>(options.Draws + 1);
                 var cellDegradations = new List<DegradationRow>(options.Draws);
                 var cellInjections = new List<InjectionRow>(options.Draws);
+                // R15: a context export draws the cell over its window and cuts the tile from the window's middle; every place a
+                // source is drawn at or kept off reads the drawn square (`drawn`), every name, seed and row the tile's (`cell`).
+                var context = options.ContextPx is { } contextPx && options.ContextDown is { } contextDown
+                    ? ContextDraw.For(cell.X, cell.Y, cell.TileSize, master.Width, master.Height, contextPx, contextDown, options.ContextMarginPx)
+                    : null;
+                var drawn = context is null ? cell : cell with { X = context.X, Y = context.Y, TileSize = context.Size };
                 float[][]? background = null;
                 var knots = ImmutableArray<SyntheticBackground.Knot>.Empty;
                 KeptCore? core = null;
@@ -886,16 +897,16 @@ public static partial class DatasetDegradationExporter
                     // there to teach (the composed proof export of 2026-12-07 put one 46 px from M83's nucleus at 2.5 times the clip).
                     // Nor a reflection nebula, whose giant would stand beside the nucleus, nor a synthetic galaxy (R14) beside the
                     // real one.
-                    var holdsNucleus = HoldsNucleus(keptNuclei, cell.X, cell.Y, cell.TileSize);
-                    (background, knots, core, burnt, reflection, galaxy, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, cell, calibrations, masterDepth,
+                    var holdsNucleus = HoldsNucleus(keptNuclei, drawn.X, drawn.Y, drawn.TileSize);
+                    (background, knots, core, burnt, reflection, galaxy, cleanMad) = SyntheticCell(sessionOptions, synthetic, unitPlate, absent, drawn, calibrations, masterDepth,
                         stackedFrames, DrawSeed(options.Seed, sessionId, cell.X, cell.Y, -1), origMin, balances,
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
                         sceneCalibrations: recorded, nuclei: putNuclei, burntCores: holdsNucleus ? null : burntCores,
                         reflections: holdsNucleus ? null : reflections,
                         reflectionKeepOut: options.GiantStars is { } giantsForNebula
-                            ? (b, k) => GiantKeepOuts(giantsForNebula, b, k, keptNuclei, cell.X, cell.Y, cell.TileSize)
+                            ? (b, k) => GiantKeepOuts(giantsForNebula, b, k, keptNuclei, drawn.X, drawn.Y, drawn.TileSize)
                             : null,
-                        galaxies: holdsNucleus ? null : galaxies);
+                        galaxies: holdsNucleus ? null : galaxies, context: context);
                 }
                 else if (options.NoiseScale is { } scale)
                 {
@@ -921,11 +932,11 @@ public static partial class DatasetDegradationExporter
                 for (var draw = 0; draw < options.Draws; draw++)
                 {
                     var seed = DrawSeed(options.Seed, sessionId, cell.X, cell.Y, draw);
-                    var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, cell, draw, seed, stackedFrames, fieldRadius,
+                    var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, drawn, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
                         noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
-                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize, galaxy) : null,
-                        reflection: reflection, galaxy: galaxy);
+                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, drawn.X, drawn.Y, drawn.TileSize, galaxy) : null,
+                        reflection: reflection, galaxy: galaxy, context: context);
                     cellDegradations.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
@@ -942,7 +953,8 @@ public static partial class DatasetDegradationExporter
                     cellTiles.Add(new DatasetTileExporter.TileManifestRow(
                         Tile: row.Tile, SessionId: sessionId, Camera: cell.Camera, Frame: row.Frame,
                         SourceFile: "", CellX: cell.X, CellY: cell.Y, TileSize: cell.TileSize, Channels: channels,
-                        Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: row.OneSubSigma * row.DepthScale * (options.NoiseScale ?? 1.0)));
+                        Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: row.OneSubSigma * row.DepthScale * (options.NoiseScale ?? 1.0),
+                        ContextPx: context?.ContextPx, ContextDown: context?.ContextDown));
                 }
                 return new CellExport(cell, plateNoiseRatio, cellTiles, cellDegradations, cellInjections);
             }
@@ -1189,8 +1201,11 @@ public static partial class DatasetDegradationExporter
         BurntCore? burnt = null,
         IReadOnlyList<(double X, double Y, double RadiusPx)>? giantKeepOut = null,
         ReflectionNebula? reflection = null,
-        SyntheticGalaxy? galaxy = null)
+        SyntheticGalaxy? galaxy = null,
+        ContextDraw? context = null)
     {
+        // With a context (R15) the cell is its draw's square and the tile its middle: the draw is made over the square, and the
+        // tile, its plane, its file name and its rows are the tile's, every recorded place in the tile's coordinates.
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
         var plan = population.Plan(cell.X, cell.Y, size, InjectionMarginPx, options.Placement, options.Profile, options.SaturatedFraction, new Random(seed),
@@ -1304,34 +1319,55 @@ public static partial class DatasetDegradationExporter
         }
 
         var frame = FrameForDraw(draw);
-        var file = $"x{cell.X}_y{cell.Y}_{frame}{DatasetTileExporter.TileExtension}";
+        var (tileX, tileY) = context is null ? (cell.X, cell.Y) : (context.TileX, context.TileY);
+        var file = $"x{tileX}_y{tileY}_{frame}{DatasetTileExporter.TileExtension}";
         var sigmaFile = SigmaPathFor(file);
         var cellImage = new Image(planes, BitDepth.Float32, 1f, 0f, unitPlate.Pedestal, unitPlate.ImageMeta);
         var levelCell = new Image(levelPlanes, BitDepth.Float32, 1f, 0f, unitPlate.Pedestal, unitPlate.ImageMeta);
         Image? stretchedCell = null;
         Image? levelStretched = null;
+        Image? levelTile = null;
         try
         {
             stretchedCell = cellImage.MtfStretchWith(origMin, balances);
-            DatasetTileExporter.WriteTile(stretchedCell, PixelPoint.Empty, size, Path.Combine(tilesDir, file), sessionId);
-            levelStretched = levelCell.MtfStretchWith(origMin, balances);
-            WriteSigmaTile(levelStretched, origMin, balances, calibrations, noiseDepth, Path.Combine(tilesDir, sigmaFile));
+            if (context is null)
+            {
+                DatasetTileExporter.WriteTile(stretchedCell, PixelPoint.Empty, size, Path.Combine(tilesDir, file), sessionId);
+                levelStretched = levelCell.MtfStretchWith(origMin, balances);
+                WriteSigmaTile(levelStretched, origMin, balances, calibrations, noiseDepth, Path.Combine(tilesDir, sigmaFile));
+            }
+            else
+            {
+                // The tile is the square's middle and its plane is over that tile alone, as a tile drawn alone has them; its context
+                // and context plane are the square's, beside it.
+                DatasetTileExporter.WriteTile(stretchedCell, new PixelPoint(context.OffsetX, context.OffsetY), context.TileSize, Path.Combine(tilesDir, file), sessionId);
+                levelStretched = levelCell.MtfStretchWith(origMin, balances);
+                levelTile = CutTile(levelStretched, context.OffsetX, context.OffsetY, context.TileSize);
+                WriteSigmaTile(levelTile, origMin, balances, calibrations, noiseDepth, Path.Combine(tilesDir, sigmaFile));
+                WriteContexts(stretchedCell, levelStretched, context, origMin, balances, calibrations, noiseDepth, Path.Combine(tilesDir, file));
+            }
         }
         finally
         {
+            levelTile?.Release();
             levelStretched?.Release();
             stretchedCell?.Release();
             levelCell.Release();
             cellImage.Release();
         }
 
-        var saturatedCount = plan.Stars.Count(static s => s.Saturated);
+        // What the row records: every star a tile drawn alone records (within the injection margin of the tile) and the
+        // giant, in the tile's coordinates; a context draw's other stars stand only in its context.
+        var (offsetX, offsetY) = context is null ? (0, 0) : (context.OffsetX, context.OffsetY);
+        bool Recorded(InjectedStar s) => context is null || ReferenceEquals(s, giant) || context.NearTile(s.X, s.Y, InjectionMarginPx);
+        var recordedStars = context is null ? local : [.. local.Where(Recorded)];
+        var saturatedCount = recordedStars.Count(static s => s.Saturated);
         var row = new DegradationRow(
             Tile: $"tiles/{slug}/{file}",
             SessionId: sessionId,
             Frame: frame,
-            CellX: cell.X,
-            CellY: cell.Y,
+            CellX: tileX,
+            CellY: tileY,
             Draw: draw,
             Mode: options.Mode.ToString(),
             Shape: drawShape.ToString(),
@@ -1352,18 +1388,18 @@ public static partial class DatasetDegradationExporter
             SigmaTile: $"tiles/{slug}/{sigmaFile}",
             OneSubSigmaPerChannel: [.. calibrations.Select(static k => k.OneSubSigmaAdu)],
             BackgroundPerChannel: [.. calibrations.Select(static k => k.BackgroundAdu)],
-            InjectedStars: plan.Stars.Length,
+            InjectedStars: recordedStars.Length,
             InjectedSaturated: saturatedCount,
             Placement: options.Placement.ToString(),
             Profile: options.Profile.ToString(),
             InjectionShortfall: plan.Requested - plan.Placed);
 
         var injection = new InjectionRow(
-            Tile: row.Tile, SessionId: sessionId, CellX: cell.X, CellY: cell.Y, Draw: draw,
+            Tile: row.Tile, SessionId: sessionId, CellX: tileX, CellY: tileY, Draw: draw,
             Placement: options.Placement.ToString(), Profile: options.Profile.ToString(), Requested: plan.Requested, Placed: plan.Placed,
             SaturatedFallback: plan.SaturatedFallback,
-            Stars: [.. local.Concat(faintLocal).Concat(giant is null ? [] : [giant]).Select(s => new InjectedStarRow(
-                s.X, s.Y,
+            Stars: [.. local.Concat(faintLocal).Concat(giant is null ? [] : [giant]).Where(Recorded).Select(s => new InjectedStarRow(
+                s.X - offsetX, s.Y - offsetY,
                 [.. s.Amplitudes],
                 [.. s.Profiles.Select(static p => p.FwhmPx)],
                 [.. s.Profiles.Select(static p => p.Beta)],
@@ -1378,22 +1414,23 @@ public static partial class DatasetDegradationExporter
                 s.Measured,
                 ReferenceEquals(s, giant)))],
             Knots: background is null ? null
-                : [.. knots.Select(static k => new InjectedKnotRow(k.X, k.Y, k.SigmaMajorPx, k.SigmaMinorPx, k.AngleRad * 180.0 / Math.PI, k.Peak))],
+                : [.. knots.Where(k => context is null || context.NearTile(k.X, k.Y, InjectionMarginPx))
+                    .Select(k => new InjectedKnotRow(k.X - offsetX, k.Y - offsetY, k.SigmaMajorPx, k.SigmaMinorPx, k.AngleRad * 180.0 / Math.PI, k.Peak))],
             RelationFrom: plan.RelationFrom,
             Core: core is null ? null
-                : new KeptCoreRow(core.X, core.Y, core.FwhmMinorPx, core.FwhmMajorPx, core.AngleRad * 180.0 / Math.PI, core.BulgeShare,
+                : new KeptCoreRow(core.X - offsetX, core.Y - offsetY, core.FwhmMinorPx, core.FwhmMajorPx, core.AngleRad * 180.0 / Math.PI, core.BulgeShare,
                     core.BulgeScale, core.DrawnSigma, [.. core.Peak], core.Capped),
             FaintCapped: faintDrawn.Length - faintKept,
             WingClamped: plan.WingClamped,
             WingUnreached: plan.WingUnreached,
             Burnt: burnt is null ? null
-                : new BurntCoreRow(burnt.X, burnt.Y, burnt.SigmaMajorPx, burnt.SigmaMinorPx, burnt.AngleRad * 180.0 / Math.PI, burnt.Over,
+                : new BurntCoreRow(burnt.X - offsetX, burnt.Y - offsetY, burnt.SigmaMajorPx, burnt.SigmaMinorPx, burnt.AngleRad * 180.0 / Math.PI, burnt.Over,
                     burnt.Gain, burnt.NebulaSigma, burnt.FirstClipped, [.. burnt.Clip], burnt.ClippedPixels, burnt.Lumps, burnt.LaneDepth),
             Reflection: reflection is null ? null
-                : new ReflectionNebulaRow(reflection.X, reflection.Y, reflection.ScalePx, reflection.LevelSigma, reflection.Contrast,
+                : new ReflectionNebulaRow(reflection.X - offsetX, reflection.Y - offsetY, reflection.ScalePx, reflection.LevelSigma, reflection.Contrast,
                     reflection.StreakAngleRad * 180.0 / Math.PI, reflection.StreakRatio, [.. reflection.Colour]),
             Galaxy: galaxy is null ? null
-                : new SyntheticGalaxyRow(galaxy.X, galaxy.Y, galaxy.DiameterPx, galaxy.AxisRatio, galaxy.AngleRad * 180.0 / Math.PI,
+                : new SyntheticGalaxyRow(galaxy.X - offsetX, galaxy.Y - offsetY, galaxy.DiameterPx, galaxy.AxisRatio, galaxy.AngleRad * 180.0 / Math.PI,
                     galaxy.NucleusFwhmPx, galaxy.BulgeReffPx, galaxy.DiscScalePx, galaxy.BarLengthPx, galaxy.Arms, galaxy.PitchRad * 180.0 / Math.PI,
                     galaxy.Knots.Length, galaxy.DrawnSigma, [.. galaxy.Peak], galaxy.Capped));
         return (row, injection);
@@ -1485,14 +1522,17 @@ public static partial class DatasetDegradationExporter
         LinearDegradation.NoiseCalibration[]? sceneCalibrations = null, Action<float[][], int, int, int>? nuclei = null,
         BurntCores? burntCores = null, ReflectionNebulae? reflections = null,
         Func<BurntCore?, KeptCore?, IReadOnlyList<(double X, double Y, double RadiusPx)>>? reflectionKeepOut = null,
-        SyntheticGalaxies? galaxies = null)
+        SyntheticGalaxies? galaxies = null, ContextDraw? context = null)
     {
+        // With a context (R15) the cell is its draw's square, the tile that square's middle (context's offset); without, the
+        // cell is the tile.
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
         // The knots' and kept cores' peaks are in noise sigma of the level their ranges were set against: the recorded one, which
         // the plate's bound (#1786) does not move. The noise below is drawn at the level of calibrations.
         var noiseSigma = (sceneCalibrations ?? calibrations).Select(k => k.SigmaAt(k.BackgroundAdu, masterDepth)).ToArray();
-        var level = synthetic.Cell(cell.X, cell.Y, size, noiseSigma, new Random(seed), out var knots);
+        // A window's knots are as many a tile's area as a tile's own (a 256 px square counts one), so the tile in it holds as many.
+        var level = synthetic.Cell(cell.X, cell.Y, size, noiseSigma, new Random(seed), out var knots, knotsByArea: context is not null);
         var core = keptCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x7f4a7c15));
         // R14: a galaxy with structure, kept whole in the truth, in a cell without a kept core (a kept core is R13's lesson and is
         // left as R13 drew it). Its stream is its own, so every cell without a galaxy is as before.
@@ -1574,9 +1614,29 @@ public static partial class DatasetDegradationExporter
         try
         {
             noisyStretched = noisyImage.MtfStretchWith(origMin, balances);
-            var cleanMad = DatasetTileExporter.WriteTile(noisyStretched, PixelPoint.Empty, size, tilePath, sessionId);
-            levelStretched = levelImage.MtfStretchWith(origMin, balances);
-            WriteSigmaTile(levelStretched, origMin, balances, calibrations, masterDepth, sigmaPath);
+            double cleanMad;
+            if (context is null)
+            {
+                cleanMad = DatasetTileExporter.WriteTile(noisyStretched, PixelPoint.Empty, size, tilePath, sessionId);
+                levelStretched = levelImage.MtfStretchWith(origMin, balances);
+                WriteSigmaTile(levelStretched, origMin, balances, calibrations, masterDepth, sigmaPath);
+            }
+            else
+            {
+                // The clean tile is the window's middle, its plane over that tile alone as a tile drawn alone has it; a target
+                // gets no context.
+                cleanMad = DatasetTileExporter.WriteTile(noisyStretched, new PixelPoint(context.OffsetX, context.OffsetY), context.TileSize, tilePath, sessionId);
+                levelStretched = levelImage.MtfStretchWith(origMin, balances);
+                var levelTile = CutTile(levelStretched, context.OffsetX, context.OffsetY, context.TileSize);
+                try
+                {
+                    WriteSigmaTile(levelTile, origMin, balances, calibrations, masterDepth, sigmaPath);
+                }
+                finally
+                {
+                    levelTile.Release();
+                }
+            }
             return (noisy, knots, core, burnt, reflection, galaxy, cleanMad);
         }
         finally
