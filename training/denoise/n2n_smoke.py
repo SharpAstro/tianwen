@@ -728,6 +728,8 @@ def resume_fingerprint(args, meta):
     # R15: only when set, so every earlier checkpoint still resumes; the window's geometry is the cache's.
     if getattr(args, "context", False):
         fp.update(context=True, context_px=meta.get("context_px"), context_down=meta.get("context_down"))
+    if getattr(args, "context_lr", None):
+        fp.update(context_lr=args.context_lr)
     fp.update(cells=meta["cells"], train_cells=meta["train_cells"])
     if args.schedule == "cosine":
         fp["steps"] = args.steps
@@ -2571,6 +2573,19 @@ def observer_cells(meta, n_selecting, limit):
     return out
 
 
+def optimizer_groups(model, lr, context_lr=None):
+    """The optimiser's parameter groups: one at `lr`, or with R15's --context-lr the context branch (its encoder and its
+    join, the parameters under `ctx.`) in a group of its own at `context_lr` and the trunk at `lr`. Every parameter is in
+    exactly one group; a net without the branch refuses `context_lr`."""
+    if not context_lr:
+        return [{"params": list(model.parameters())}]
+    named = list(model.named_parameters())
+    ctx = [p for n, p in named if n.startswith("ctx.")]
+    if not ctx:
+        raise SystemExit("--context-lr is the context branch's rate: give --context with it")
+    return [{"params": [p for n, p in named if not n.startswith("ctx.")]}, {"params": ctx, "lr": context_lr}]
+
+
 def train(args):
     import torch
     import torch.nn as nn
@@ -2937,7 +2952,10 @@ def train(args):
               f"weights beside it as _raw", flush=True)
     if args.dihedral:
         print("training views ON: each sample mirrored and turned at random (the 8 views averaging used at inference)", flush=True)
-    opt = torch.optim.Adam(model.parameters(), args.lr)
+    opt = torch.optim.Adam(optimizer_groups(model, args.lr, getattr(args, "context_lr", None)), args.lr)
+    if getattr(args, "context_lr", None):
+        print(f"context branch at its own rate: {args.context_lr:.2e} (the trunk {args.lr:.2e}), each group scheduled from "
+              f"its own rate", flush=True)
     print(f"device {dev}, U-Net base={args.base}, levels={args.levels}{f' (channels capped at {args.max_ch})' if args.max_ch else ''}, {params/1e6:.2f} M params, "
           f"{n_train} train cells, conditioning planes {cond_planes}")
     gate_labels = operator_labels if operator_labels is not None else psf01_labels
@@ -3667,7 +3685,7 @@ def train(args):
                     val_decays += 1
                     val_bad = 0
                     for g in opt.param_groups:
-                        g["lr"] = lr_now * 0.5
+                        g["lr"] = g["lr"] * 0.5   # each group halves its own rate (--context-lr's group has its own)
                     note = f"plateau: rate halved to {lr_now * 0.5:.2e} ({val_decays}/{args.max_decays})"
             print(f"  val  {step:6d}   held-out {val_hist[-1]:.6e}   window {v:.6e}   best {val_best:.6e} at "
                   f"{val_best_step}   lr {lr_now:.2e}   {note}", flush=True)
@@ -4426,6 +4444,12 @@ if __name__ == "__main__":
                         "optimiser, schedule and plateau history: a continuation under a changed objective. The file must "
                         "fit this run's model (base, levels, channel cap, upsample). Off by default; when set it is part of "
                         "the resume fingerprint, and this run's own resume checkpoint wins over it")
+    p.add_argument("--context-lr", type=float, default=None,
+                   help="R15 (#2702): with --context, the context branch (its encoder and its join, the ctx. parameters) "
+                        "trains at this rate in an optimiser group of its own while the trunk keeps --lr; the schedule scales "
+                        "each group from its own rate. The cheap test of 2026-12-11 found a branch joined at zero barely grows "
+                        "at a fine-tune's 5e-5 (0.4 to 2.6 % of the gradient after 3,000 steps). Off by default: one group at "
+                        "--lr, as before; part of the resume fingerprint when set")
     p.add_argument("--context", action="store_true",
                    help="R15 (#2702): also feed the net each draw's context, the window round its tile some times down with its "
                         "plane (context.f16 and context_sigma.f16, packed by --prepare from an export made with "

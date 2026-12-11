@@ -512,6 +512,29 @@ class Trainer(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-3000:])
         self.assertIn("held-out main", done.stdout, "both caches' held-out cells are scored with their contexts")
 
+    def test_the_context_branch_trains_at_its_own_rate_with_context_lr(self):
+        # The cheap test of 2026-12-11 (#2702): a branch joined at zero barely grew at a fine-tune's 5e-5. With --context-lr
+        # the branch (ctx.) sits in a group of its own; every parameter is in exactly one group.
+        net = context_net()
+        groups = S.optimizer_groups(net, 5e-5, 1e-3)
+        self.assertEqual(len(groups), 2)
+        ctx_ids = {id(p) for p in net.ctx.parameters()}
+        self.assertEqual({id(p) for p in groups[1]["params"]}, ctx_ids)
+        self.assertEqual(groups[1]["lr"], 1e-3)
+        self.assertNotIn("lr", groups[0], "the trunk takes the optimiser's own rate")
+        trunk_ids = {id(p) for p in groups[0]["params"]}
+        self.assertFalse(trunk_ids & ctx_ids)
+        self.assertEqual(trunk_ids | ctx_ids, {id(p) for p in net.parameters()})
+        self.assertEqual(len(S.optimizer_groups(net, 5e-5)), 1, "without --context-lr: one group, as before")
+        with self.assertRaises(SystemExit):
+            S.optimizer_groups(plain_net(), 5e-5, 1e-3)
+        done = train(self.caches["ctx"], "x_ctx_lr.pt", 4, "--context", "--context-lr", "1e-3")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-3000:])
+        self.assertIn("context branch at its own rate: 1.00e-03", done.stdout)
+        refused = train(self.caches["ctx"], "x_plain_lr.pt", 1, "--context-lr", "1e-3")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("--context-lr is the context branch's rate", refused.stderr + refused.stdout)
+
 
 class Export(unittest.TestCase):
     """n2n_export.py on a context net and on a plain net trained on the same cache: the four inputs and their contract,
