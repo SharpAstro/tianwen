@@ -194,5 +194,303 @@ class Prepare(unittest.TestCase):
         self.assertIn("state 2 versions", run.stderr)
 
 
+def namespace(**over):
+    base = dict(init_from="r14_s0.pt", base=8, upsample=True)
+    base.update(over)
+    return argparse.Namespace(**base)
+
+
+def plain_net(seed=0):
+    torch.manual_seed(seed)
+    return S.build_model(8, True, 1, 4, 32)
+
+
+def catalogue_net(seed=0, context=None):
+    torch.manual_seed(seed)
+    return S.build_model(8, True, 1, 4, 32, context=context, catalogue=True)
+
+
+def context_net(seed=0):
+    torch.manual_seed(seed)
+    return S.build_model(8, True, 1, 4, 32, context=(1024, 4))
+
+
+def inputs(rows=2, seed=1):
+    rng = np.random.default_rng(seed)
+    x = torch.from_numpy(rng.random((rows, 3, S.TILE, S.TILE)).astype(np.float32))
+    plane = (0.5 + rng.random((rows, S.TILE, S.TILE))).astype(np.float32)
+    cat = np.stack([planes_for(rng) for _ in range(rows)])
+    return x, plane, cat
+
+
+def same(a, b):
+    return a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a)
+
+
+class Net(unittest.TestCase):
+    def test_from_a_plain_file_at_step_0_the_catalogue_net_is_the_plain_net_to_the_bit(self):
+        plain = plain_net(seed=0)
+        net = catalogue_net(seed=7)          # another seed: every plain weight then comes from the file
+        fresh = S.init_weights(net, {"model": plain.state_dict(), "base": 8, "upsample": True}, namespace())
+        self.assertEqual(fresh, ["catalogue"])
+        x, plane, cat = inputs()
+        with torch.no_grad():
+            want = plain(S.with_plane(x, plane))
+            got = S.net_forward(net, x, plane, catalogue=cat)
+            other = S.net_forward(net, x, plane, catalogue=np.flip(cat, -1) * 0.5)
+        self.assertTrue(torch.equal(got, want), f"max |diff| {float((got - want).abs().max())}")
+        self.assertTrue(torch.equal(other, want), "whatever the planes, the stem at zero adds nothing")
+
+    def test_a_seed_draws_the_plain_weights_as_a_plain_build_does(self):
+        plain, net = plain_net(seed=4), catalogue_net(seed=4)
+        stem = {k for k in net.state_dict() if k.startswith(S.CATALOGUE_PREFIX)}
+        self.assertEqual(stem, {"cat.weight", "cat.bias"})
+        self.assertEqual(set(net.state_dict()) - stem, set(plain.state_dict()))
+        self.assertTrue(all(torch.equal(v, net.state_dict()[k]) for k, v in plain.state_dict().items()))
+        self.assertEqual(tuple(net.cat.weight.shape), (8, S.CATALOGUE_CHANNELS, 3, 3), "4 planes onto the first conv's 8")
+        self.assertEqual(int(torch.count_nonzero(net.cat.weight)) + int(torch.count_nonzero(net.cat.bias)), 0)
+
+    def test_with_the_context_branch_too_a_context_file_leaves_only_the_stem_fresh(self):
+        source = context_net(seed=1)
+        net = catalogue_net(seed=2, context=(1024, 4))
+        both = {k for k in net.state_dict() if k.startswith((S.CATALOGUE_PREFIX, S.CONTEXT_PREFIX))}
+        self.assertEqual(set(net.state_dict()) - both, set(plain_net().state_dict()), "the context net's seed draws as before")
+        saved = {"model": source.state_dict(), "base": 8, "upsample": True, "context": True, "context_px": 1024,
+                 "context_down": 4}
+        self.assertEqual(S.init_weights(net, saved, namespace()), ["catalogue"])
+        self.assertEqual(S.init_weights(catalogue_net(context=(1024, 4)),
+                                        {"model": plain_net().state_dict(), "base": 8, "upsample": True}, namespace()),
+                         ["catalogue", "context"], "from a plain file both begin fresh")
+        rng = np.random.default_rng(3)
+        x, plane, cat = inputs()
+        ctx = torch.from_numpy(rng.random((2, 3, SIDE, SIDE)).astype(np.float32))
+        ctx_plane = (0.5 + rng.random((2, SIDE, SIDE))).astype(np.float32)
+        with torch.no_grad():
+            want = S.net_forward(source, x, plane, ctx, ctx_plane)
+            got = S.net_forward(net, x, plane, ctx, ctx_plane, catalogue=cat)
+        self.assertTrue(torch.equal(got, want), "the stem at zero adds nothing to the context net either")
+
+    def test_a_catalogue_file_initialises_a_catalogue_net_whole(self):
+        source, net = catalogue_net(seed=1), catalogue_net(seed=2)
+        with torch.no_grad():
+            source.cat.weight.add_(0.25)
+        saved = {"model": source.state_dict(), "base": 8, "upsample": True, "catalogue": True, "catalogue_version": 1}
+        self.assertEqual(S.init_weights(net, saved, namespace(catalogue_version=1)), [])
+        self.assertTrue(same(net.state_dict(), source.state_dict()))
+
+    def test_files_that_do_not_fit_are_refused(self):
+        net = catalogue_net()
+        saved = {"model": net.state_dict(), "base": 8, "upsample": True, "catalogue": True, "catalogue_version": 1}
+        with self.assertRaises(SystemExit) as refused:
+            S.init_weights(plain_net(), saved, namespace())
+        self.assertIn("does not fit", str(refused.exception), "a plain net takes no stem")
+        with self.assertRaises(SystemExit) as version:
+            S.init_weights(catalogue_net(), saved, namespace(catalogue_version=2))
+        self.assertIn("version 1, this run's cache version 2", str(version.exception))
+        half = {k: v for k, v in net.state_dict().items() if k != "cat.bias"}
+        with self.assertRaises(SystemExit) as part:
+            S.init_weights(catalogue_net(), {"model": half, "base": 8, "upsample": True}, namespace())
+        self.assertIn("loaded whole or not at all", str(part.exception), "half a stem is never loaded")
+
+    def test_the_stem_is_live_after_one_step_and_takes_a_gradient_at_once(self):
+        net = catalogue_net()
+        x, plane, cat = inputs()
+        loss = (S.net_forward(net, x, plane, catalogue=cat) - x * 0.5).square().mean()
+        loss.backward()
+        self.assertGreater(float(net.cat.weight.grad.abs().sum()), 0.0, "a stem at zero on non-zero planes has a gradient")
+        torch.optim.Adam(net.parameters(), 1e-3).step()
+        with torch.no_grad():
+            a = S.net_forward(net, x, plane, catalogue=cat)
+            b = S.net_forward(net, x, plane, catalogue=np.zeros_like(cat))
+        self.assertGreater(float((a - b).abs().max()), 0.0, "once the stem has moved, the planes change the output")
+
+    def test_a_net_and_inputs_that_do_not_match_are_refused(self):
+        x, plane, cat = inputs()
+        with self.assertRaises(ValueError):
+            S.net_forward(catalogue_net(), x, plane)
+        with self.assertRaises(ValueError):
+            S.net_forward(plain_net(), x, plane, catalogue=cat)
+        with self.assertRaises(ValueError):
+            S.build_model(8, True, 0, 4, 32, catalogue=True)
+
+
+class Batches(unittest.TestCase):
+    def test_a_rows_planes_are_its_draws_and_an_extra_rows_its_own(self):
+        rng = np.random.default_rng(5)
+        planes = rng.random((6, 2, K, 4, 4)).astype(np.float16)
+        idx, a = np.array([0, 5, 2, 3]), np.array([1, 2, 2, 1])
+        np.testing.assert_array_equal(S.catalogue_rows(planes, idx, a), planes[idx, a - 1])
+        extra = S.ExtraCache("x", None, {"train_cells": 3, "draws": 1, "cells": 4},
+                             catalogue=rng.random((4, 1, K, 4, 4)).astype(np.float16))
+        fe, ie, ae = np.array([True, False, True, False]), np.array([3, 0, 1, 0]), np.array([1, 1, 1, 1])
+        rows = S.catalogue_rows(planes, idx, a, extra, (fe, ie, ae))
+        np.testing.assert_array_equal(rows[fe], extra.catalogue[ie[fe], 0])
+        np.testing.assert_array_equal(rows[~fe], planes[idx[~fe], a[~fe] - 1])
+
+    def test_blanking_zeroes_whole_rows_at_its_share_and_nothing_else(self):
+        rows = torch.ones((4000, K, 2, 2))
+        out = S.blank_catalogue_rows(rows, 0.2, np.random.default_rng(1))
+        blank = (out.flatten(1) == 0).all(dim=1)
+        whole = (out.flatten(1) == 1).all(dim=1)
+        self.assertTrue(bool((blank | whole).all()), "a row is blanked whole, `solved` too, or left as it was")
+        self.assertAlmostEqual(float(blank.float().mean()), 0.2, delta=0.02)
+        self.assertIs(S.blank_catalogue_rows(rows, 0.0, np.random.default_rng(1)), rows, "a share of 0 hands the rows back")
+        again = S.blank_catalogue_rows(rows, 0.2, np.random.default_rng(1))
+        self.assertTrue(torch.equal(out, again), "the blanking generator's seed fixes the rows")
+
+
+class Fingerprint(unittest.TestCase):
+    def test_off_leaves_it_as_it_was_and_on_records_the_version_and_share(self):
+        meta = {"cells": 4, "train_cells": 3, "catalogue_version": 1}
+        base = dict(schedule="plateau", steps=10)
+        off = S.resume_fingerprint(argparse.Namespace(**base, catalogue=False), meta)
+        self.assertEqual(off, S.resume_fingerprint(argparse.Namespace(**base), meta), "an earlier checkpoint still resumes")
+        self.assertNotIn("catalogue", off)
+        on = S.resume_fingerprint(argparse.Namespace(**base, catalogue=True, catalogue_blank=0.2), meta)
+        self.assertEqual((on["catalogue"], on["catalogue_version"], on["catalogue_blank"]), (True, 1, 0.2))
+        lr = S.resume_fingerprint(argparse.Namespace(**base, catalogue=True, catalogue_blank=0.2, catalogue_lr=1e-3), meta)
+        self.assertEqual(lr["catalogue_lr"], 1e-3)
+        self.assertNotIn("catalogue_lr", on)
+
+
+class Groups(unittest.TestCase):
+    def test_the_stem_trains_at_its_own_rate_with_catalogue_lr(self):
+        net = catalogue_net(context=(1024, 4))
+        groups = S.optimizer_groups(net, 5e-5, None, 1e-3)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual({id(p) for p in groups[1]["params"]}, {id(p) for p in net.cat.parameters()})
+        self.assertEqual((groups[1]["lr"], groups[1]["name"]), (1e-3, "catalogue"))
+        self.assertIn({id(p) for p in net.ctx.parameters()} <= {id(p) for p in groups[0]["params"]}, (True,),
+                      "a part without its own rate stays in the trunk's group")
+        both = S.optimizer_groups(net, 5e-5, 2e-4, 1e-3)
+        self.assertEqual([g.get("name") for g in both], [None, "context", "catalogue"])
+        ids = [{id(p) for p in g["params"]} for g in both]
+        self.assertEqual(sum(len(s) for s in ids), len({id(p) for p in net.parameters()}), "each parameter in one group")
+        opt = torch.optim.Adam(both, 5e-5)
+        S.halve_group_rates(opt)
+        self.assertEqual(S.rates_text(opt), "2.50e-05 (context 1.00e-04, catalogue 5.00e-04)")
+        for bad in (0.0, -1.0):
+            with self.assertRaises(SystemExit) as cm:
+                S.optimizer_groups(net, 5e-5, None, bad)
+            self.assertIn("--catalogue-lr", str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:
+            S.optimizer_groups(plain_net(), 5e-5, None, 1e-3)
+        self.assertIn("give --catalogue with it", str(cm.exception))
+
+
+class Trainer(unittest.TestCase):
+    """The trainer itself on the CPU: a cache with planes, one without, and two extra caches (with and without)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.caches = {}
+        extra = [f"synthetic-cluster|x|e{n:04d}|measured" for n in range(1, 6)]
+        for name, kw in (("cat", {}), ("plain", dict(catalogue=False)), ("extra", dict(sessions=extra, draws=1, seed=3)),
+                         ("extra_plain", dict(sessions=extra, draws=1, catalogue=False, seed=3)),
+                         ("both", dict(context=True))):
+            root = os.path.join(cls.tmp.name, name, "export")
+            os.makedirs(root)
+            build_export(root, **kw)
+            cache = os.path.join(cls.tmp.name, name, "cache")
+            done = prepare(root, cache)
+            if done.returncode != 0:
+                raise AssertionError(done.stdout + done.stderr)
+            cls.caches[name] = cache
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def saved(self, cache, name):
+        return torch.load(os.path.join(cache, name), map_location="cpu", weights_only=False)
+
+    def test_a_cache_without_planes_is_refused_naming_the_export_option(self):
+        done = train(self.caches["plain"], "refused.pt", 2, "--catalogue")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(S.CATALOGUE_EXPORT, done.stderr)
+        self.assertIn("holds none", done.stderr)
+
+    def test_without_cond_map_or_with_the_gate_or_a_stray_share_it_is_refused(self):
+        done = subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["cat"],
+                               "--synthetic", "--catalogue", "--steps", "1"], capture_output=True, text=True, cwd=HERE, env=ENV)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("it needs --cond-map", done.stderr)
+        self.assertIn("--gate-every 0", train(self.caches["cat"], "gated.pt", 1, "--catalogue", "--gate-every", "5").stderr)
+        self.assertIn("give --catalogue with it", train(self.caches["cat"], "stray.pt", 1, "--catalogue-blank", "0.3").stderr)
+        self.assertIn("is not a share", train(self.caches["cat"], "whole.pt", 1, "--catalogue", "--catalogue-blank", "1").stderr)
+
+    def test_it_trains_and_saves_a_catalogue_net_the_loader_builds(self):
+        done = train(self.caches["cat"], "cat.pt", 4, "--catalogue", "--dihedral", "--grey-share", "0.5")
+        self.assertEqual(done.returncode, 0, ok(done))
+        self.assertIn("catalogue ON (--catalogue, R16)", done.stdout)
+        self.assertIn("20% of the rows fed blank planes", done.stdout)
+        self.assertEqual(len([line for line in done.stdout.splitlines() if "held-out as mono" in line]), 2,
+                         "the held-out cells are scored with their planes, as colour and as mono")
+        saved = self.saved(self.caches["cat"], "cat.pt")
+        self.assertEqual((saved["catalogue"], saved["catalogue_version"], saved["catalogue_blank"]), (True, 1, 0.2))
+        self.assertGreater(int(torch.count_nonzero(saved["model"]["cat.weight"])), 0, "the stem has trained")
+        model, planes = S.load_model(self.caches["cat"], "cat.pt", "cpu")
+        self.assertTrue(model.has_catalogue)
+        self.assertFalse(model.has_context)
+        self.assertEqual((planes, model.catalogue_version, model.catalogue_blank), (1, 1, 0.2))
+        with self.assertRaises(SystemExit) as raised:
+            S.load_plain_model(self.caches["cat"], "cat.pt", "cpu")
+        self.assertIn("cat.pt is a --catalogue checkpoint", str(raised.exception))
+
+    def test_from_a_plain_file_the_catalogue_run_takes_the_plain_runs_first_step(self):
+        # Both from one plain file, one step on the same batch with views and the grey share, the planes blanked on none of
+        # the rows: the catalogue run's plain weights come out of that step equal to the plain run's to the bit (the stem
+        # adds zero, so the step's loss and every plain gradient are the plain run's), and the batch drawn was the same.
+        cache = self.caches["cat"]
+        start = train(cache, "start.pt", 2)
+        self.assertEqual(start.returncode, 0, ok(start))
+        self.assertNotIn("catalogue", self.saved(cache, "start.pt"), "a plain net's file is the one it always was")
+        aug = ("--dihedral", "--grey-share", "0.5", "--init-from", os.path.join(cache, "start.pt"))
+        plain = train(cache, "next_plain.pt", 1, *aug)
+        cat = train(cache, "next_cat.pt", 1, "--catalogue", "--catalogue-blank", "0", *aug)
+        self.assertEqual(plain.returncode, 0, ok(plain))
+        self.assertEqual(cat.returncode, 0, ok(cat))
+        self.assertIn("the stem begins fresh at zero", cat.stdout)
+        p, c = self.saved(cache, "next_plain.pt")["model"], self.saved(cache, "next_cat.pt")["model"]
+        self.assertTrue(same(p, {k: v for k, v in c.items() if not k.startswith(S.CATALOGUE_PREFIX)}))
+        losses = [re.findall(r"step +1/1 +loss ([0-9.]+)", run.stdout) for run in (plain, cat)]
+        self.assertEqual(len(losses[0]), 1)
+        self.assertEqual(losses[0], losses[1], "the first step's loss is the plain run's")
+
+    def test_blanking_draws_nothing_from_the_batches_generator(self):
+        # With blanks at 0.5 the stem's first step differs, but the batch is the plain run's: the plain weights come out of
+        # one step equal whatever the blanking share, since at zero the stem adds nothing to either.
+        cache = self.caches["cat"]
+        start = train(cache, "start2.pt", 2)
+        self.assertEqual(start.returncode, 0, ok(start))
+        aug = ("--dihedral", "--init-from", os.path.join(cache, "start2.pt"))
+        none = train(cache, "b0.pt", 1, "--catalogue", "--catalogue-blank", "0", *aug)
+        half = train(cache, "b5.pt", 1, "--catalogue", "--catalogue-blank", "0.5", *aug)
+        self.assertEqual(none.returncode, 0, ok(none))
+        self.assertEqual(half.returncode, 0, ok(half))
+        a, b = self.saved(cache, "b0.pt")["model"], self.saved(cache, "b5.pt")["model"]
+        self.assertTrue(same({k: v for k, v in a.items() if not k.startswith(S.CATALOGUE_PREFIX)},
+                             {k: v for k, v in b.items() if not k.startswith(S.CATALOGUE_PREFIX)}))
+
+    def test_an_extra_cache_joins_only_with_its_own_planes(self):
+        refused = train(self.caches["cat"], "x_refused.pt", 1, "--catalogue", "--extra-cache", self.caches["extra_plain"])
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("--catalogue needs its draws' catalogue planes", refused.stderr)
+        done = train(self.caches["cat"], "x_cat.pt", 4, "--catalogue", "--extra-cache", self.caches["extra"])
+        self.assertEqual(done.returncode, 0, ok(done))
+        self.assertIn("held-out main", done.stdout, "both caches' held-out cells are scored with their planes")
+
+    def test_the_stem_and_the_context_branch_train_together_each_at_its_rate(self):
+        done = train(self.caches["both"], "both.pt", 4, "--catalogue", "--context", "--context-lr", "2e-4",
+                     "--catalogue-lr", "1e-3")
+        self.assertEqual(done.returncode, 0, ok(done))
+        self.assertIn("catalogue stem at its own rate: 1.00e-03", done.stdout)
+        saved = self.saved(self.caches["both"], "both.pt")
+        self.assertTrue(saved["catalogue"] and saved["context"])
+        model, _ = S.load_model(self.caches["both"], "both.pt", "cpu")
+        self.assertTrue(model.has_catalogue and model.has_context)
+
+
 if __name__ == "__main__":
     unittest.main()
