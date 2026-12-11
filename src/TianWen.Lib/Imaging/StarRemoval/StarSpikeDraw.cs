@@ -63,7 +63,9 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
         // With a taper the light three top radii out is the untapered one times the taper there, so the fraction is raised to
         // meet the drawn share, where the taper has left at least MinTaperToSolve of it (a top of about 39 px at the 128 px
         // taper). Under that the divisor stays at MinTaperToSolve, so the raise is at most fourfold and the light there is the
-        // share times the taper over it: a ramp to nothing, not a step.
+        // share times the taper over it: a ramp to nothing, not a step. Inside three top radii the taper is above its value
+        // there, so the spike nearer the star is brighter than the share by up to that same factor (to four times the
+        // untapered line, where the taper is 1): intended, a very wide star's spike is strong near the star and falls to the share.
         var taper = spikes.Taper(3.0 * alpha);
         return taper is >= 0.0 and < 1.0 ? spikes with { Fraction = fraction / Math.Max(taper, MinTaperToSolve) } : spikes;
     }

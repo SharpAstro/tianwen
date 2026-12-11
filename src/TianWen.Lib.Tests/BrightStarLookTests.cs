@@ -142,11 +142,14 @@ public class BrightStarLookTests
         // An absent mask the size of the frame: its indexer checks the column, so a pixel stepped off the left or right edge
         // throws as the top and bottom do, instead of reading the next row's pixel.
         var absent = new BitMatrix(W, W);
-        for (var d = 40.0; d <= 140.0; d += 0.5)
+        var plane = new float[W * W];
+        // One pixel apart, every other place a half pixel on, so both roundings of the ring pixel are met at half the places.
+        for (var k = 0; k <= 100; k++)
         {
+            var d = 40.0 + k + (0.5 * (k % 2));
             foreach (var (cx, cy) in new[] { (W - d, 150.0), (150.0, W - d), (d - 1.0, 150.0), (150.0, d - 1.0) })
             {
-                var plane = new float[W * W];
+                Array.Clear(plane);
                 for (var y = Math.Max(0, (int)cy - 60); y <= Math.Min(W - 1, (int)cy + 60); y++)
                 {
                     for (var x = Math.Max(0, (int)cx - 60); x <= Math.Min(W - 1, (int)cx + 60); x++)
