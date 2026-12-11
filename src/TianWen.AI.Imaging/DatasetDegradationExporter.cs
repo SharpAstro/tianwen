@@ -632,6 +632,21 @@ namespace TianWen.AI.Imaging
         /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
         /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
         /// read. Null, measured per session.</param>
+        /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
+        /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
+        /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
+        /// once (a kept core, a galaxy, a burnt core, a reflection nebula and the place its light falls from, a giant on any ground
+        /// with its chromatic aureole, pedestal and spikes, the extra saturated star) and the tile's own stars with their spikes
+        /// are placed in the tile by the rule and the numbers of the export without the option
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.TileInDraw"/>), their light laid into the window; the background, its texture
+        /// and knots, the noise and the stars round the tile (from streams of their own) fill the window by density. Beside each draw
+        /// go its context (<see cref="ContextTileExtension"/>) and context plane (<see cref="ContextSigmaTileExtension"/>) by
+        /// <see cref="TianWen.Lib.Imaging.StarRemoval.ContextWindow"/>'s rule, and its tile manifest row says the window and the
+        /// downsampling; the clean tile gets none. The injection rows are the tile's own, in its coordinates, with the window's knots
+        /// near the tile. Null, every export is what it was.</param>
+        /// <param name="ContextDown">With <paramref name="ContextPx"/>: how many times down the window is taken by block mean.</param>
+        /// <param name="ContextMarginPx">With <paramref name="ContextPx"/>: how much wider than the window a cell is drawn on every
+        /// side (<see cref="DefaultContextMarginPx"/>).</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -707,7 +722,10 @@ namespace TianWen.AI.Imaging
             bool StarSpikes = false,
             (double Min, double Max)? ReflectionOffset = null,
             bool ReflectionWideColour = false,
-            double? StarSpikeAngleDeg = null);
+            double? StarSpikeAngleDeg = null,
+            int? ContextPx = null,
+            int? ContextDown = null,
+            int ContextMarginPx = DefaultContextMarginPx);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -793,6 +811,10 @@ namespace TianWen.AI.Imaging
             {
                 throw new ArgumentException(nucleiRefusal, nameof(options));
             }
+            if (ContextRefusal(options) is { } contextRefusal)
+            {
+                throw new ArgumentException(contextRefusal, nameof(options));
+            }
             SessionFilter.Require(options.SessionFilters);
             if (Path.GetFullPath(options.BakeRoot).Equals(Path.GetFullPath(options.OutDir), StringComparison.OrdinalIgnoreCase))
             {
@@ -805,11 +827,22 @@ namespace TianWen.AI.Imaging
                 throw new FileNotFoundException("no P0 tile manifest in the bake; the degradation exporter takes its cells from it", bakeManifest);
             }
 
+            // Only the bake's manifest is read here, so a refusal below writes nothing.
+            var cellsBySession = await ReadCellsAsync(bakeManifest, cancellationToken);
+            // R15: the window is checked against the cells' own tile size before the first session loads, not as each cell is drawn.
+            // A manifest row carries its own TileSize, so the largest tile binds the rule that the window holds the tile.
+            // The tiles of every session in the manifest count, not only the sessions this run selects; a bake exporter writes one
+            // TileSize per bake, so the sessions differ only in a hand-made manifest.
+            if (options.ContextPx is { } windowPx && options.ContextDown is { } windowDown && cellsBySession.Values.SelectMany(static cells => cells).Select(static c => c.TileSize).DefaultIfEmpty(0).Max() is var largestTile and > 0
+                && ContextWindow.Refusal(largestTile, windowPx, windowDown) is { } tileRefusal)
+            {
+                throw new ContextWindowRefusedException($"the bake's largest tile is {largestTile} px: {tileRefusal}", nameof(options));
+            }
+
             Directory.CreateDirectory(options.OutDir);
             var outTileManifest = Path.Combine(options.OutDir, DatasetTileExporter.ManifestFileName);
             var outDegManifest = Path.Combine(options.OutDir, DegradationManifestFileName);
 
-            var cellsBySession = await ReadCellsAsync(bakeManifest, cancellationToken);
             // Read whether or not --force re-exports the sessions: the rows already there say which black point the folder
             // was written with, and a stars export by another rule is refused before any work.
             var exportedBlackPoints = new HashSet<double?>();
@@ -830,6 +863,11 @@ namespace TianWen.AI.Imaging
             if (RealPairsFolderRefusal(options.OutDir, options.RealPairs, exported.Count > 0) is { } kindRefusal)
             {
                 throw new InvalidOperationException($"{options.OutDir}: {kindRefusal}");
+            }
+            // R15: one folder holds one context rule too, with --force as without it.
+            if (AnotherContextRefusal(await ReadExportedContextsAsync(outTileManifest, cancellationToken), options.ContextPx, options.ContextDown) is { } contextFolderRefusal)
+            {
+                throw new InvalidOperationException($"{options.OutDir}: {contextFolderRefusal}");
             }
             var alreadyDone = options.Force ? [] : exported;
             var extraCells = options.ExtraCellsPath is { } extraPath

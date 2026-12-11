@@ -124,11 +124,16 @@ public sealed class ReflectionNebulae
     /// <see cref="GiantStarDraw.EdgeMarginPx"/> or more inside every edge, where a giant may stand. Takes
     /// <c>8 + 2 * </c><see cref="PlaceTries"/> numbers of <paramref name="rng"/>, two more between them where an offset is
     /// set (<see cref="OffsetScales"/>, R14: <c>10 + 2 * </c><see cref="PlaceTries"/>), then the texture's own, only for a
-    /// cell that holds a nebula.
+    /// cell that holds a nebula. With <paramref name="tile"/> (R15's context) the level and <paramref name="absent"/> are a
+    /// wider square round the cell's tile: the centre and the place its light falls from are placed in the tile, in its
+    /// coordinates (as <paramref name="keepOut"/> is), and the nebula's texture, its ring and its fit are the tile's, as a cell
+    /// drawn alone has them; its light is laid into the whole square (the texture's field repeating past the tile at its
+    /// period), each pixel past the tile held under the ceiling on its own.
     /// </summary>
     public ReflectionNebula? AddTo(float[][] level, int size, ReadOnlySpan<double> noiseSigma, BitMatrix? absent,
-        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut, Random rng)
+        IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut, Random rng, TileInDraw? tile = null)
     {
+        var at = tile ?? TileInDraw.Whole(size);
         var channels = level.Length;
         var held = rng.NextDouble() < Share;
         var scale = LogUniform(rng, MinScalePx, MaxScalePx);
@@ -148,32 +153,34 @@ public sealed class ReflectionNebulae
             var distance = scale * (OffsetScales.Min + ((OffsetScales.Max - OffsetScales.Min) * rng.NextDouble()));
             offset = (distance, 2.0 * Math.PI * rng.NextDouble());
         }
-        (double X, double Y)? at = null;
-        var span = size - (2 * GiantStarDraw.EdgeMarginPx) - 1;
+        (double X, double Y)? place = null;
+        var span = at.TileSize - (2 * GiantStarDraw.EdgeMarginPx) - 1;
         for (var t = 0; t < PlaceTries; t++)
         {
             var x = GiantStarDraw.EdgeMarginPx + (span * rng.NextDouble());
             var y = GiantStarDraw.EdgeMarginPx + (span * rng.NextDouble());
-            if (at is not null || span <= 0 || (absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]) || InAnyDisc(keepOut, x, y))
+            if (place is not null || span <= 0 || (absent is { } a && a[(int)Math.Round(y) + at.OffsetY, (int)Math.Round(x) + at.OffsetX]) || InAnyDisc(keepOut, x, y))
             {
                 continue;
             }
-            at = (x, y);
+            place = (x, y);
         }
-        if (!held || at is not { } centre)
+        if (!held || place is not { } centre)
         {
             return null;
         }
         ImmutableArray<double> colour = channels == 3 ? [redOverBlue, greenOverBlue, 1.0] : [.. Enumerable.Repeat(1.0, channels)];
-        var texture = Texture(size, centre, contrast, angle, ratio, rng);
+        var texture = Texture(size, centre, contrast, angle, ratio, rng, at);
         // Where the light falls from: the star, or with R14's offset a place that far from it, the illumination then taken over
-        // its mean on the star's reference ring, so the ring still holds the drawn level.
+        // its mean on the star's reference ring, so the ring still holds the drawn level. In the tile's coordinates, as the star.
         var light = offset is { } o ? (X: centre.X + (o.Distance * Math.Cos(o.Angle)), Y: centre.Y + (o.Distance * Math.Sin(o.Angle))) : centre;
         var ringLight = offset is null ? 1.0 : RingIllumination(centre, light, scale);
         // The nebula at its drawn level, then drawn fainter as a whole where it would raise a pixel the level holds under
         // MaxShareOfClip of its clip past it (a pixel already over it, a burnt core or a bright knot, is left to the level).
+        // The fit is read over the tile; with R15's context a pixel past it is held under the ceiling on its own.
         var nebula = new float[channels][];
         var fit = 1.0;
+        var beyondTile = at.TileSize != size;
         for (var c = 0; c < channels; c++)
         {
             var sigma = c < noiseSigma.Length ? noiseSigma[c] : noiseSigma[^1];
@@ -182,16 +189,16 @@ public sealed class ReflectionNebulae
             var plane = new float[size * size];
             for (var y = 0; y < size; y++)
             {
-                var dy = y - light.Y;
+                var dy = y - at.OffsetY - light.Y;
                 for (var x = 0; x < size; x++)
                 {
-                    var dx = x - light.X;
+                    var dx = x - at.OffsetX - light.X;
                     var i = (y * size) + x;
                     var illumination = Illumination(Math.Sqrt((dx * dx) + (dy * dy)), scale);
                     var add = amplitude * (offset is null ? illumination : illumination / ringLight) * texture[i];
                     plane[i] = (float)add;
                     var room = ceiling - level[c][i];
-                    if (add > 0 && room > 0 && add > room)
+                    if (add > 0 && room > 0 && add > room && at.Holds(x, y))
                     {
                         fit = Math.Min(fit, room / add);
                     }
@@ -202,8 +209,16 @@ public sealed class ReflectionNebulae
         for (var c = 0; c < channels; c++)
         {
             var plane = level[c];
+            var ceiling = c < Clips.Length && double.IsFinite(Clips[c]) ? MaxShareOfClip * Clips[c] : double.PositiveInfinity;
             for (var i = 0; i < plane.Length; i++)
             {
+                if (beyondTile && !at.Holds(i % size, i / size))
+                {
+                    var value = fit * nebula[c][i];
+                    var room = ceiling - plane[i];
+                    plane[i] += (float)(room > 0 ? Math.Min(value, room) : value);
+                    continue;
+                }
                 plane[i] += (float)(fit * nebula[c][i]);
             }
         }
@@ -240,26 +255,31 @@ public sealed class ReflectionNebulae
     /// along <paramref name="angleRad"/> <paramref name="ratio"/> times slower than across it (bilinear, the grid periodic), as
     /// a log-normal of width <paramref name="contrast"/>, scaled so its mean over the ring <see cref="ReferenceRadiusPx"/>
     /// from the centre (the part inside the cell) is 1: the field's coarse scales move a cell's local mean by a factor of
-    /// three either way, and the drawn level is then the level the ring holds.
+    /// three either way, and the drawn level is then the level the ring holds. With <paramref name="tile"/> (R15's context) the
+    /// square of <paramref name="size"/> is wider than the cell's tile and the centre is in the tile's coordinates: the field is
+    /// the tile's own grid's (so the tile holds the texture a cell drawn alone holds, and past it the field repeats at its period)
+    /// and the ring is read over the tile.
     /// </summary>
-    internal static float[] Texture(int size, (double X, double Y) centre, double contrast, double angleRad, double ratio, Random rng)
+    internal static float[] Texture(int size, (double X, double Y) centre, double contrast, double angleRad, double ratio, Random rng,
+        TileInDraw? tile = null)
     {
-        var n = SyntheticBackground.TextureGridFor(size);
+        var at = tile ?? TileInDraw.Whole(size);
+        var n = SyntheticBackground.TextureGridFor(at.TileSize);
         var field = SyntheticBackground.UnitSpread(SyntheticBackground.PowerLawField(n, SyntheticBackground.TextureIndex, rng, SyntheticBackground.TextureGridPx));
         var (cos, sin) = (Math.Cos(angleRad), Math.Sin(angleRad));
         var texture = new float[size * size];
         var (ringSum, ringCount) = (0.0, 0);
         for (var y = 0; y < size; y++)
         {
-            var dy = y - centre.Y;
+            var dy = y - at.OffsetY - centre.Y;
             for (var x = 0; x < size; x++)
             {
-                var dx = x - centre.X;
+                var dx = x - at.OffsetX - centre.X;
                 var u = (((cos * dx) + (sin * dy)) / ratio) + (n / 2.0);
                 var v = (-(sin * dx) + (cos * dy)) + (n / 2.0);
                 var t = Math.Exp(contrast * Bilinear(field, n, u, v));
                 texture[(y * size) + x] = (float)t;
-                if (Math.Abs(Math.Sqrt((dx * dx) + (dy * dy)) - ReferenceRadiusPx) < ReferenceRingHalfWidthPx)
+                if (Math.Abs(Math.Sqrt((dx * dx) + (dy * dy)) - ReferenceRadiusPx) < ReferenceRingHalfWidthPx && at.Holds(x, y))
                 {
                     (ringSum, ringCount) = (ringSum + t, ringCount + 1);
                 }

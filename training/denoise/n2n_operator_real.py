@@ -210,7 +210,7 @@ def main():
     arms = {"E3.0 (no prior)": OP.RLOperator(args.rl_k).to(dev).eval()}
     for name in (args.checkpoint, args.checkpoint.replace(".pt", "_final.pt")):
         if args.cache and os.path.exists(os.path.join(args.cache, name)):
-            model, _ = S.load_model(args.cache, name, dev)
+            model, _ = S.load_plain_model(args.cache, name, dev)
             arms[f"E3.1 {name}"] = model.eval()
 
     outputs = {}

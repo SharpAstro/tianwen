@@ -293,9 +293,13 @@ public sealed record GiantStarDraw
     /// <param name="looks">R14: the stream the giant's looks are drawn from (<see cref="Chromatic"/>, <see cref="Pedestal"/>,
     /// <paramref name="spikes"/>), always <see cref="LookNumbers"/> numbers of it whatever is drawn, so the giant's own stream
     /// is read as without them; needed when any of them is asked.</param>
+    /// <param name="tile">R15's context: <paramref name="below"/> and <paramref name="absent"/> are a wider square of
+    /// <paramref name="size"/> round the cell's tile. The giant is placed in the tile, in its coordinates (as
+    /// <paramref name="keepOut"/> and <paramref name="standAt"/> are), by the rule and the numbers of a cell drawn alone,
+    /// reads its ground at its place in the square, and reaches over the whole square, its halo, pedestal and spikes with it.</param>
     public InjectedStar? Draw(Random rng, int size, IReadOnlyList<float[]> below, BitMatrix? absent, ImmutableArray<double> colour, ImmutableArray<double> clips,
         IReadOnlyList<(double X, double Y, double RadiusPx)>? keepOut = null, (double X, double Y)? standAt = null,
-        StarSpikeDraw? spikes = null, Random? looks = null)
+        StarSpikeDraw? spikes = null, Random? looks = null, TileInDraw? tile = null)
     {
         if ((HasLooks || spikes is not null) && looks is null)
         {
@@ -305,6 +309,7 @@ public sealed record GiantStarDraw
         {
             throw new InvalidOperationException("a giant stands on the brightest ground or on the faintest, not both");
         }
+        var on = tile ?? TileInDraw.Whole(size);
         var channels = below.Count;
         if (colour.Length != channels || clips.Length != channels)
         {
@@ -326,12 +331,12 @@ public sealed record GiantStarDraw
         (double X, double Y)? at = null;
         (double X, double Y)? first = null;
         var atLight = double.NegativeInfinity;
-        var span = size - (2 * EdgeMarginPx) - 1;
+        var span = on.TileSize - (2 * EdgeMarginPx) - 1;
         for (var t = 0; t < PlaceTries; t++)
         {
             var x = EdgeMarginPx + (span * rng.NextDouble());
             var y = EdgeMarginPx + (span * rng.NextDouble());
-            if (span <= 0 || (absent is { } a && a[(int)Math.Round(y), (int)Math.Round(x)]))
+            if (span <= 0 || (absent is { } a && a[(int)Math.Round(y) + on.OffsetY, (int)Math.Round(x) + on.OffsetX]))
             {
                 continue;
             }
@@ -343,7 +348,7 @@ public sealed record GiantStarDraw
             if (OnFaintestBackground)
             {
                 // R14: the faintest ground among the tries, plain sky where the cell has any.
-                var plain = ((int)Math.Round(y) * size) + (int)Math.Round(x);
+                var plain = on.Index((int)Math.Round(x), (int)Math.Round(y), size);
                 var glow = 0.0;
                 for (var c = 0; c < channels; c++)
                 {
@@ -359,7 +364,7 @@ public sealed record GiantStarDraw
             {
                 continue;
             }
-            var place = ((int)Math.Round(y) * size) + (int)Math.Round(x);
+            var place = on.Index((int)Math.Round(x), (int)Math.Round(y), size);
             // Ground at more than half the clip (a burnt core the truth keeps, a clipped knot) is no place for a giant: its
             // top would merge with the kept plateau and the truth would keep a clipped top with a halo round it, the
             // opposite of what the giant teaches (R11's proof, 2026-12-08).
@@ -387,8 +392,8 @@ public sealed record GiantStarDraw
         if (standAt is { } nebula)
         {
             // The reflection nebula's star: held in every draw, at its centre, unless the ring or the ground rule refuses it.
-            var p = ((int)Math.Round(nebula.Y) * size) + (int)Math.Round(nebula.X);
-            var onRing = absent is { } ring && ring[(int)Math.Round(nebula.Y), (int)Math.Round(nebula.X)];
+            var p = on.Index((int)Math.Round(nebula.X), (int)Math.Round(nebula.Y), size);
+            var onRing = absent is { } ring && ring[(int)Math.Round(nebula.Y) + on.OffsetY, (int)Math.Round(nebula.X) + on.OffsetX];
             held = !onRing && m >= 0 && below[m][p] <= MaxGroundShareOfClip * clips[m];
             at = nebula;
         }
@@ -406,7 +411,7 @@ public sealed record GiantStarDraw
         {
             return null;
         }
-        var pixel = ((int)Math.Round(centre.Y) * size) + (int)Math.Round(centre.X);
+        var pixel = on.Index((int)Math.Round(centre.X), (int)Math.Round(centre.Y), size);
         var headroom = clips[m] - below[m][pixel];
         if (!(headroom > 0.0) || !clips.All(double.IsFinite))
         {

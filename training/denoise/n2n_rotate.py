@@ -57,7 +57,7 @@ def main():
         got = []
         for i in range(3):
             try:
-                models[(label, i)] = S.load_model(cache, pattern % i, dev)
+                models[(label, i)] = S.load_plain_model(cache, pattern % i, dev)
                 got.append(i)
             except FileNotFoundError:
                 print(f"  {label} seed {i}: NO _final.pt, the gate never passed it")

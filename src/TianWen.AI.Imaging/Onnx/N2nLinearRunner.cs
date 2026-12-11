@@ -303,6 +303,23 @@ internal static class N2nLinearRunner
     }
 
     /// <summary>
+    /// The plane of a whole stretched frame, as <see cref="ChunkPlane"/> makes a chunk's (the same function, the same
+    /// depth): what a context model's context plane is cut from (R15, <c>ContextWindow</c>), where every window needs the
+    /// plane far beyond its own tile.
+    /// </summary>
+    internal static float[] FramePlane(
+        Image stretched, StretchedNoise.ChannelStretch[] stretches, LinearDegradation.NoiseCalibration[] calibrations)
+    {
+        var (channels, width, height) = stretched.Shape;
+        var planes = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            planes[c] = stretched.GetChannelSpan(c).ToArray();
+        }
+        return StretchedNoise.Plane(planes, width, height, stretches, calibrations, MasterPlaneDepth);
+    }
+
+    /// <summary>
     /// Run one denoise pass over <paramref name="input"/> and blend the result back toward it.
     /// </summary>
     /// <param name="input">Source image, linear and normalised to <c>[0, 1]</c> -- the same scale

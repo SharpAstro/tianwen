@@ -15584,9 +15584,50 @@ What the table says:
 1. **The CPU probe:** done, the table above.
 2. **GPU speed and memory at batch 8,** for the context branch and the 512 tile, through `C:/temp/e2/gpu-run.ps1` once
    R14 has been scored.
+   - **The context branch, measured (2026-12-11):** R14's net from R14's seed 0 on R14's training line less its extra
+     cache, 400 steps at batch 8 on 256 px tiles, on a small cache of synthetic draws with contexts. Without the branch
+     21.6 tiles/s and 1.95 GiB at peak (2.85 GiB reserved); with it 18.3 tiles/s and 2.36 GiB (3.21 GiB reserved), both
+     read over steps 100 to 400. So the branch costs 18 % more time a step and 0.41 GiB, and 3,000 steps take about
+     22 minutes against 18.5. The 512 tile is not measured.
 3. **Prototype the exporter and the trainer.**
    - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
    - The trainer's `--context`: the branch, zero-initialised.
+   - **The C# half is built** (#2702): `ContextWindow` (TianWen.Lib) is the one rule both sides cut a context by (the
+     window on the frame's 4 px grid, floored; the float32 mean of each block's 16 pixels, each clamped into the frame).
+     - **The exporter** draws a synthetic cell over its window and a 32 px margin round it (the plane's two low-passes reach
+       18 px), cuts the tile from the middle, and writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16` beside each draw.
+     - Each draw's manifest row gains `ContextPx` and `ContextDown`. Without the option every file is the bytes it was.
+     - **What a cell draws once is placed in the tile, as R14 places it** (`TileInDraw`): a kept core, a galaxy, a burnt
+       core, a reflection nebula (lit from off its star with `--reflection-offset`) and its giant, a giant on plain ground
+       or on the nebula with its chromatic aureole, pedestal and spikes, the extra saturated star, and the tile's own stars
+       and faint stars with their spikes, by the same rule and the same random numbers as without the option, in the tile's
+       coordinates. Their light is laid into the window, so a giant's halo, a spike or a galaxy that leaves the tile stands
+       in the context. The background, its texture and knots, the noise, and the stars round the tile (streams of their own,
+       their saturated ones spiked too) fill the window by density.
+     - **So the tile differs from R14's** only by what the window draws as a whole: the background's texture, knots and
+       noise are another draw of the same statistics, and the light of the window's own stars and knots reaches in. A cap
+       that reads the background at a source's place (a kept core's ceiling, a galaxy's and a nebula's fit, a giant's height
+       over its ground) can draw that source a little brighter or fainter. A burnt core, which stands on the background's
+       brightest smoothed nebula, can move, and a giant that chooses its ground (`--giant-on-plain`, `--giant-on-nebula`)
+       can stand at another of the same tries.
+     - The injection rows are the tile's own, as R14's, in its coordinates; the window's knots are recorded near the tile.
+     - **The contract** gains the `context` and `contextPlane` roles and `contextPx` and `contextDown`; old contracts
+       load and are fed as before.
+     - **`OnnxTianWenStarRemover`** feeds a context model each window's context from the frame's block grid made once,
+       turned with the tile in every view.
+     - Real pairs' contexts (the teacher cache) are not built yet.
+     - **`--prepare`** packs each draw's `.ctx.f16` and `.ctx.sigma.f16` into `context.f16` and `context_sigma.f16`, in
+       the cache's cell and draw order, and records `context_px`, `context_down` and `context_draws` in `meta.json`.
+       A draw without its context, while others have one, stops the prepare.
+     - **`--context`** (`n2n_smoke.build_model`) adds the second encoder and its join. The branch is built after the
+       plain net, so `--init-from` R14 loads every plain weight and the net starts as R14 to the bit (19.07 M params
+       against 15.43 M). The context and its plane take the tile's flips, quarter turns and grey share. The batches are
+       a plain run's, so an arm and its control train on the same rows. An extra cache must carry contexts too.
+     - **The branch starts at He's initialisation** (zero biases), not PyTorch's default. At the default, its dozen
+       convolutions in a row leave two different contexts' features 5e-5 apart: they are all bias, and the fresh
+       branch would start blind to its input. At He's they are 6e-2 apart.
+     - **`n2n_export.py`** exports the four inputs and the contract's two context entries. On R14's shape it matches
+       torch to 3.6e-7.
 4. **The cheap test, before a full round.** A small export (12 sessions, R14's recipe), then 3,000 steps from R14 with the
    branch against the same 3,000 steps without it, on the same cache and batches, **two seeds per arm, judged on the mean
    of the seeds** (this plan's rule: a bar is the seed spread), about 4 x 18 minutes on the 1070.
@@ -15613,8 +15654,38 @@ What the table says:
      Each context pixel is placed at its full-resolution radius (4 px a pixel for the 1024 px window, 4 times down), and
      investigator 4's probe (`erf_probe.py`, which reads the centre pixel's gradient over one tile only) is extended to
      read the second input before the test is run.
+     - **The probe extended (2026-12-11):** `training/star-removal/r15/erf_probe.py`. R14's seed 0, which has no branch,
+       reads p50 / p90 of 28.4 / 61.5 px on M31's nucleus, 29.4 / 89.8 px on the dark-sky star and 39.8 / 93.7 px on
+       Alcyone. Its centre correction on the nucleus is -0.005, against R9c's -0.38, so that tile's context shares say
+       little. The same net with the branch at step 0 reads the same, with no context mass.
+     - **A check that the probe reads the context:** the same net with the join drawn at random and scaled until the
+       branch adds as much as the bottleneck holds. The context then carries 15 to 32 % of the mass, and p90 reaches 149
+       to 249 px. This is not a trained net.
 5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
    on the repaired plates.
+
+**The context format (R15, #2702): the one spec the exporter, the runner and the trainer read.** The C# half (exporter and
+runner) is PR #2707 (branch `star-remover-r15-context-cs`); the trainer and the ONNX export are this PR (#2708).
+- **Files.** Beside each injected draw tile `<stem>.f16` the exporter (`tianwen dataset degrade --context-px 1024
+  --context-down 4`) writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16`. The truth and the master get none.
+- **Encoding.** fp16 little-endian. `.ctx.f16` is C x side x side (C = 3 for colour), `side = ContextPx / ContextDown`, in the
+  draw's own stars, background and stretch. `.ctx.sigma.f16` is side x side, the same block mean over the draw's noise plane,
+  in the plane's units (`PLANE_SCALE`).
+- **Manifest.** Each draw row states `ContextPx` and `ContextDown`.
+- **Window.** The `ContextPx` window round the 256 px tile, on the frame's `ContextDown` px grid: block row
+  `floor((y0 + tile / 2 - ContextPx / 2) / ContextDown)`, block column likewise (a window off the top-left has negative blocks).
+  Each context pixel is the float32 mean of its `ContextDown` x `ContextDown` pixels; every coordinate is first clamped into the
+  frame, so past the edge a pixel takes the nearest one's. The Python reference is `n2n_smoke.context_cut`.
+- **Cache.** `--prepare` packs them into `context.f16` [cells, draws, C, side, side] and `context_sigma.f16` [cells, draws, side,
+  side], draw d in sub slot d + 1; `--context` reads them.
+- **Exported graph.** Inputs `image`, `plane`, `context`, `context_plane` (dynamic batch), named in the contract with the window.
+  `n2n_export.py` checks parity on draw tiles and also records `context_effect_max_abs` and `context_verified` in
+  `_export.json`: parity only counts as proof that the graph reads its context when the context moves the output by more
+  than 1e-3 (a weakly trained join moves it by about 1e-7 and any graph would pass). `context_verified` is true only when
+  parity is under 1e-4 (`parity_bar`) AND the context moves torch's output by more than 1e-3 AND the exported graph itself
+  moves by more than 1e-3 when its context is zeroed (`context_zero_gap_max_abs`, the graph's own sensitivity: near zero
+  for a graph that ignores its context). A failing one prints NOT VERIFIED on stderr and still exits 0, so a script reads
+  the JSON flag.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 

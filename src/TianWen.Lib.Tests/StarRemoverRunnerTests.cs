@@ -5,6 +5,7 @@ using Shouldly;
 using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.Onnx;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.StarRemoval;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -113,6 +114,69 @@ public class StarRemoverRunnerTests
     [InlineData(3, 1, 0)]
     public void TheMirrorReflectsAboutTheEdgeSample(int index, int length, int expected)
         => StarRemoverRunner.Mirror(index, length).ShouldBe(expected);
+
+    /// <summary>
+    /// R15: what a context model is fed beside each window is <see cref="ContextWindow"/>'s context of that window's place on
+    /// the frame (its padded origin less the pad), the image's and the plane's, to the bit, at every window a pass takes; and in
+    /// the mirrored view it is that context mirrored, as the tile is.
+    /// </summary>
+    [Fact]
+    public void AWindowsContextIsTheRulesForItsPlaceAndTurnsWithTheTile()
+    {
+        const int width = 300, height = 280, tile = 256, rim = 16, contextPx = 1024, down = 4, side = 256;
+        var rng = new Random(15);
+        var data = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            data[c] = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    data[c][y, x] = (float)rng.NextDouble();
+                }
+            }
+        }
+        var stretched = new Image(data, BitDepth.Float32, 1f, 0f, 0f, default);
+        var plane = Enumerable.Range(0, width * height).Select(_ => (float)(60.0 + (10.0 * rng.NextDouble()))).ToArray();
+        var step = StarRemoverRunner.Step(tile, rim);
+        var pad = rim + step;
+        var xs = StarRemoverRunner.Origins(width + (2 * pad), tile, step);
+        var ys = StarRemoverRunner.Origins(height + (2 * pad), tile, step);
+        var views = StarRemoverRunner.Views(2);
+
+        var feed = StarRemoverRunner.ContextFeed.Build(stretched, plane, tile, contextPx, down, xs[0] - pad, xs[^1] - pad, ys[0] - pad, ys[^1] - pad, views);
+
+        feed.Side.ShouldBe(side);
+        var n = side * side;
+        var batch = new float[views.Length * 3 * n];
+        var batchPlane = new float[views.Length * n];
+        var expected = new float[n];
+        var mirror = StarRemoverRunner.ViewMap(views[1], side);
+        var windows = 0;
+        foreach (var y0 in ys)
+        {
+            foreach (var x0 in xs)
+            {
+                feed.Fill(x0 - pad, y0 - pad, batch, batchPlane);
+                for (var c = 0; c <= 3; c++)
+                {
+                    var source = c < 3 ? new ContextSource(stretched.GetChannelSpan(c), width, height) : new ContextSource(plane, width, height);
+                    ContextWindow.Cut(source, x0 - pad, y0 - pad, tile, contextPx, down, expected);
+                    var asIs = c < 3 ? batch.AsSpan(c * n, n) : batchPlane.AsSpan(0, n);
+                    var mirrored = c < 3 ? batch.AsSpan((3 + c) * n, n) : batchPlane.AsSpan(n, n);
+                    asIs.SequenceEqual(expected).ShouldBeTrue($"window ({x0 - pad}, {y0 - pad}), {(c < 3 ? $"channel {c}" : "plane")}");
+                    for (var i = 0; i < n; i++)
+                    {
+                        mirrored[i].ShouldBe(expected[mirror[i]]);
+                    }
+                }
+                windows++;
+            }
+        }
+        windows.ShouldBe(xs.Length * ys.Length);
+        windows.ShouldBeGreaterThan(1);
+    }
 
     /// <summary>
     /// End to end on the shipped denoiser's weights, a graph of the same shape (an image and its noise plane) standing in for
