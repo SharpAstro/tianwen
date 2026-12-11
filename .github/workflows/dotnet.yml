@@ -119,7 +119,7 @@ jobs:
         only=false
         if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -n "$BASE" ] && [ "${BASE#0000000}" = "$BASE" ]; then
           if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" \
-              --jq 'if (.files | length) < 300 then .files[].filename else "(more files than one compare lists)" end'); then
+              --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(more files than one compare lists)" end'); then
             echo "$files"
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^docs/designs/'; then
               only=true

@@ -31,7 +31,7 @@ Full rules: `docs/architecture/project-tracking.md`.
 | `docs/plans/summary.md` | Status of every plan |
 | `docs/plans/*.md` | Per-feature plans: the design and the why |
 | `docs/architecture/*.md` | One deep-dive per subject (`ls docs/architecture/` is the index) |
-| `docs/designs/<issue>/` | A design's screens and renders, on main, never on a branch; a change to it alone skips CI's build and tests (`docs/designs/README.md`) |
+| `docs/designs/<issue>/` | A design's screens, on main; a change to it alone skips CI (`docs/designs/README.md`) |
 | `TODO.md`, `docs/todo/*.md` | The DONE archive only |
 | `docs/known-limitations.md` | Root causes; read before "fixing" a suspected bug |
 | `CHANGELOG.md` | One section per `MAJOR.MINOR`, added in the same commit as a version bump |
