@@ -130,9 +130,12 @@ public sealed class BurntCores
     /// Draws a core into a <see cref="Share"/> of the cells from <paramref name="random"/>: raises the cell's brightest smoothed
     /// nebula in <paramref name="planes"/> (one <paramref name="size"/> px cell per channel, the noise-free level) and returns
     /// the core, or null for a cell without one. The planes are NOT clipped here: the caller draws the noise at the raised
-    /// level and clips after (<see cref="ClipInPlace(float[][], ReadOnlySpan{double})"/>), as a stack's subs clip.
+    /// level and clips after (<see cref="ClipInPlace(float[][], ReadOnlySpan{double})"/>), as a stack's subs clip. With
+    /// <paramref name="tile"/> (R15's context) the planes are a wider square round the cell's tile: the core is placed in the
+    /// tile, in its coordinates, on the tile's own sky and its brightest smoothed nebula inside the tile's rim, as a cell drawn
+    /// alone places it, and raised over the whole square; its clipped pixels are the tile's.
     /// </summary>
-    public BurntCore? AddTo(float[][] planes, int size, ReadOnlySpan<double> noiseSigma, Random random)
+    public BurntCore? AddTo(float[][] planes, int size, ReadOnlySpan<double> noiseSigma, Random random, TileInDraw? tile = null)
     {
         // Every number first, so the stream is the same whatever the cell holds.
         var holds = random.NextDouble() < Share;
@@ -154,12 +157,13 @@ public sealed class BurntCores
         var laneOffsetUnit = (MinLaneOffset + ((MaxLaneOffset - MinLaneOffset) * random.NextDouble())) * (random.NextDouble() < 0.5 ? -1 : 1);
         var laneAngle = random.NextDouble() * Math.PI;
         var channels = planes.Length;
-        if (!holds || channels == 0 || size <= 2 * RimPx)
+        var on = tile ?? TileInDraw.Whole(size);
+        if (!holds || channels == 0 || on.TileSize <= 2 * RimPx)
         {
             return null;
         }
         // A window that would not fit the cell is held to a sixth of it, so its 3-sigma reach stays inside.
-        var cap = size / 6.0;
+        var cap = on.TileSize / 6.0;
         if (major > cap)
         {
             minor *= cap / major;
@@ -170,17 +174,17 @@ public sealed class BurntCores
         var nebula = new float[channels][];
         for (var c = 0; c < channels; c++)
         {
-            sky[c] = Quantile(planes[c], SkyQuantile);
+            sky[c] = Quantile(tile is null ? planes[c] : OnTile(planes[c], size, on), SkyQuantile);
             nebula[c] = SmoothedAbove(planes[c], size, sky[c], SmoothWidths * PsfFwhm);
         }
 
         // The centre: the smoothed nebula's brightest pixel inside the rim, in noise sigma in the channel it stands highest in.
         var (sx, sy, standing) = (-1, -1, double.NegativeInfinity);
-        for (var y = RimPx; y < size - RimPx; y++)
+        for (var y = RimPx; y < on.TileSize - RimPx; y++)
         {
-            for (var x = RimPx; x < size - RimPx; x++)
+            for (var x = RimPx; x < on.TileSize - RimPx; x++)
             {
-                var i = (y * size) + x;
+                var i = on.Index(x, y, size);
                 for (var c = 0; c < channels; c++)
                 {
                     var noise = c < noiseSigma.Length ? noiseSigma[c] : noiseSigma[^1];
@@ -197,7 +201,7 @@ public sealed class BurntCores
         }
 
         // The channel that clips first: the one whose smoothed nebula at the centre stands highest against its clip.
-        var spot = (sy * size) + sx;
+        var spot = on.Index(sx, sy, size);
         var first = -1;
         var best = 0.0;
         for (var c = 0; c < channels; c++)
@@ -256,11 +260,14 @@ public sealed class BurntCores
         var laneWidth = laneWidthUnit * major;
         var laneOffset = laneOffsetUnit * minor;
         var reach = (int)Math.Ceiling((WindowCutSigmas + MaxLumpOffset) * major);
-        for (var y = Math.Max(0, sy - reach); y <= Math.Min(size - 1, sy + reach); y++)
+        // The core is in the tile's coordinates (tx, ty); x and y walk the square round it.
+        for (var y = Math.Max(0, sy + on.OffsetY - reach); y <= Math.Min(size - 1, sy + on.OffsetY + reach); y++)
         {
-            for (var x = Math.Max(0, sx - reach); x <= Math.Min(size - 1, sx + reach); x++)
+            var ty = y - on.OffsetY;
+            for (var x = Math.Max(0, sx + on.OffsetX - reach); x <= Math.Min(size - 1, sx + on.OffsetX + reach); x++)
             {
-                var window = Window(x, y);
+                var tx = x - on.OffsetX;
+                var window = Window(tx, ty);
                 if (window <= 0)
                 {
                     continue;
@@ -269,7 +276,7 @@ public sealed class BurntCores
                 if (hasLane)
                 {
                     // Distance from the lane's axis: a line at laneAngle, laneOffset from the centre.
-                    var across = ((x - sx) * -laneSin) + ((y - sy) * laneCos) - laneOffset;
+                    var across = ((tx - sx) * -laneSin) + ((ty - sy) * laneCos) - laneOffset;
                     window *= 1.0 - (laneDepth * Math.Exp(-0.5 * across * across / (laneWidth * laneWidth)));
                 }
                 var w = gain * window;
@@ -290,8 +297,9 @@ public sealed class BurntCores
             clips.Add(Clip(c));
         }
         var clipped = 0;
-        for (var i = 0; i < size * size; i++)
+        for (var t = 0; t < on.TileSize * on.TileSize; t++)
         {
+            var i = on.Index(t % on.TileSize, t / on.TileSize, size);
             for (var c = 0; c < channels; c++)
             {
                 if (planes[c][i] >= clips[c])
@@ -417,6 +425,17 @@ public sealed class BurntCores
             i = i < 0 ? -i : (2 * (size - 1)) - i;
         }
         return i;
+    }
+
+    // The tile's own pixels of a square round it, row-major.
+    private static float[] OnTile(float[] plane, int size, TileInDraw at)
+    {
+        var tile = new float[at.TileSize * at.TileSize];
+        for (var y = 0; y < at.TileSize; y++)
+        {
+            plane.AsSpan(at.Index(0, y, size), at.TileSize).CopyTo(tile.AsSpan(y * at.TileSize, at.TileSize));
+        }
+        return tile;
     }
 
     private static double Quantile(float[] plane, double q)

@@ -323,6 +323,37 @@ public class StarInjectionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ADrawHangingOffTheFrameAsksForTheDensityOfItsInFramePart()
+    {
+        var (population, catalogue) = BuildPopulation();
+        var sites = catalogue.Where(static s => s.Outcome == StarFitOutcome.Subtracted).ToArray();
+        // A 256 px square at (-64, -64) holds the frame's 192 x 192 corner; no margin, so the region is that corner.
+        var inCorner = sites.Count(static s => s.X is >= 0 and < 192 && s.Y is >= 0 and < 192);
+        inCorner.ShouldBeGreaterThan(10);
+        var plain = population.Plan(-64, -64, 256, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(5));
+        var overFramePart = population.Plan(-64, -64, 256, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(5), densityOverInFramePart: true);
+        overFramePart.Requested.ShouldBe(inCorner, "the sites of the corner are the density of the corner: no second in-frame share on top");
+        plain.Requested.ShouldBe((int)Math.Round(inCorner * 0.5625), "without it the in-frame share is applied twice, as every other caller's count has it");
+        // An interior square is the same either way.
+        population.Plan(64, 64, 128, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(5), densityOverInFramePart: true).Requested
+            .ShouldBe(population.Plan(64, 64, 128, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(5)).Requested);
+    }
+
+    [Fact]
+    public void TheContextRoundPlanAsksForTheInFramePartsDensityAtACorner()
+    {
+        var (population, _) = BuildPopulation();
+        var options = new DatasetDegradationExporter.Options("bake", "out", Profile: StarProfileFamily.Moffat);
+        const int seed = 5;
+        var round = DatasetDegradationExporter.PlanContextRound(options, population, null, null, seed, -64, -64, 256);
+        var inFramePart = population.Plan(-64, -64, 256, DatasetDegradationExporter.InjectionMarginPx, options.Placement, options.Profile, 0.0, new Random(seed),
+            densityOverInFramePart: true);
+        var plain = population.Plan(-64, -64, 256, DatasetDegradationExporter.InjectionMarginPx, options.Placement, options.Profile, 0.0, new Random(seed));
+        round.Requested.ShouldBe(inFramePart.Requested, "the round plan is the density of the draw's in-frame part");
+        round.Requested.ShouldBeGreaterThan(plain.Requested, "dropping the in-frame-part density brings the twice-shared, thinner count back");
+    }
+
+    [Fact]
     public void AnAtSiteStarSitsOnASubtractedSite()
     {
         var (population, catalogue) = BuildPopulation();

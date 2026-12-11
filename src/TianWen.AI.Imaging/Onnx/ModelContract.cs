@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TianWen.Lib.Imaging.StarRemoval;
 
 namespace TianWen.AI.Imaging.Onnx;
 
@@ -52,6 +53,14 @@ internal static class ModelRoles
     /// <summary>The frame's PSF radius as <c>psf01</c> in [0, 1], a scalar the graph broadcasts (the psf01-conditioned
     /// shell's, <see cref="OnnxNonStellarDeconvolver"/>).</summary>
     public const string Psf01 = "psf01";
+
+    /// <summary>The picture round the tile, <see cref="ModelContract.ContextPx"/> wide and <see cref="ModelContract.ContextDown"/>
+    /// times down (NCHW, the image's channels), by <c>ContextWindow</c>'s rule: a star remover's context (R15).</summary>
+    public const string Context = "context";
+
+    /// <summary>The noise plane round the tile, cut and averaged as <see cref="Context"/> is, one channel in the plane's own
+    /// units (R15).</summary>
+    public const string ContextPlane = "contextPlane";
 }
 
 /// <summary>One graph input as a contract describes it.</summary>
@@ -161,6 +170,15 @@ internal sealed record ModelContract
     /// pixel; the runner must use the same rule.</summary>
     public bool? StretchWellCovered { get; init; }
 
+    /// <summary>For a model with a <see cref="ModelRoles.Context"/> input (R15, #2702), the window round each tile its context
+    /// covers, in the frame's pixels (1024 in R15). Absent, with <see cref="ContextDown"/>, for every model without a context,
+    /// which is fed as before; the runner must cut the context the same way.</summary>
+    public int? ContextPx { get; init; }
+
+    /// <summary>With <see cref="ContextPx"/>, how many times down the window is taken by block mean (4 in R15), so the context
+    /// input is <c>ContextPx / ContextDown</c> pixels square.</summary>
+    public int? ContextDown { get; init; }
+
     /// <summary>Every input of the graph, each by name and role.</summary>
     public required ImmutableArray<ModelContractInput> Inputs { get; init; }
 
@@ -232,8 +250,52 @@ internal sealed record ModelContract
 
         CheckWeights(modelPath, problems);
         CheckRunner(feed, problems);
+        CheckContext(problems);
         CheckGraph(graph, problems);
         return problems.ToImmutable();
+    }
+
+    /// <summary>
+    /// A context model's own statement holds together (R15): the window and the downsampling are stated together and with a
+    /// <see cref="ModelRoles.Context"/> and a <see cref="ModelRoles.ContextPlane"/> input; they make a context by
+    /// <c>ContextWindow</c>'s rule round the image's tile; and each context input is the size that rule cuts. A contract with
+    /// none of them is a model without a context, as every model before R15.
+    /// </summary>
+    private void CheckContext(ImmutableArray<string>.Builder problems)
+    {
+        var context = InputFor(ModelRoles.Context);
+        var contextPlane = InputFor(ModelRoles.ContextPlane);
+        if (ContextPx is null && ContextDown is null)
+        {
+            if (context is not null || contextPlane is not null)
+            {
+                problems.Add("it describes a context input and states no contextPx and contextDown, the window and the downsampling it was cut with");
+            }
+            return;
+        }
+        if (ContextPx is not { } px || ContextDown is not { } down)
+        {
+            problems.Add($"it states {(ContextPx is null ? "contextDown without contextPx" : "contextPx without contextDown")}; a context is cut by both");
+            return;
+        }
+        if (context is null || contextPlane is null)
+        {
+            problems.Add($"it states a context of {px} px at {down} times down and describes no '{(context is null ? ModelRoles.Context : ModelRoles.ContextPlane)}' input");
+        }
+        var tile = InputFor(ModelRoles.Image)?.Height;
+        if (ContextWindow.Refusal(tile ?? px, px, down) is { } refusal)
+        {
+            problems.Add($"its context makes no window: {refusal}");
+            return;
+        }
+        var side = ContextWindow.Side(px, down);
+        foreach (var input in new[] { context, contextPlane })
+        {
+            if (input is not null && ((input.Height is { } h && h != side) || (input.Width is { } w && w != side)))
+            {
+                problems.Add($"'{input.Name}' is {input.Height} x {input.Width} and a context of {px} px at {down} times down is {side} x {side}");
+            }
+        }
     }
 
     private void CheckWeights(string modelPath, ImmutableArray<string>.Builder problems)
@@ -276,6 +338,11 @@ internal sealed record ModelContract
         if (feed.StretchWellCovered != (StretchWellCovered ?? false))
         {
             problems.Add($"the runner measures the stretch {DescribeArea(feed.StretchWellCovered)} and the graph was trained with it measured {DescribeArea(StretchWellCovered ?? false)}");
+        }
+        // The context both ways too (R15): a silent side is no context, the feed of every model before it.
+        if (feed.ContextPx != ContextPx || feed.ContextDown != ContextDown)
+        {
+            problems.Add($"the runner feeds {DescribeContext(feed.ContextPx, feed.ContextDown)} and the graph was trained on {DescribeContext(ContextPx, ContextDown)}");
         }
         // A depth is refused here, with the rest of the contract, and not at the first frame's stretch.
         if (StretchBlackPointSigma is { } stated && !(double.IsFinite(stated) && stated > 0))
@@ -426,6 +493,11 @@ internal sealed record ModelContract
 
     private static string DescribeArea(bool wellCovered)
         => wellCovered ? "over the well-covered area alone" : "over every covered pixel";
+
+    private static string DescribeContext(int? px, int? down)
+        => px is null && down is null
+            ? "no context"
+            : $"a context of the {px?.ToString() ?? "unstated"} px round each tile at {down?.ToString() ?? "unstated"} times down";
 }
 
 /// <summary>

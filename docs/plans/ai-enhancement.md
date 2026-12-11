@@ -508,6 +508,11 @@ per rule and points here.
     quantile travels the same way as the depth: the rows (`StretchBlackPointQuantile`), the cache's `meta.json`
     (`stretch_black_point_quantile`) and the contract. A depth given at `Open` to measure with replaces the models' rule
     whole.
+  - **A context is part of that domain too** (R15, #2702): a model trained with a context round each tile has
+    `context` and `contextPlane` inputs and states the window and the downsampling (`contextPx`, `contextDown`). The
+    star remover feeds it each window's context by `ContextWindow`, the rule the exporter cut its training contexts by
+    (`dataset degrade --context-px --context-down`); a runner that feeds no context refuses such a model, and a contract
+    without one loads and is fed as before.
 - **TianWen's own star remover is R9c's seed 0** (`TianWenStarRemover`, `models/tianwen_starremover_r9c_s0.onnx` and
   its contract, adopted at the owner's word: `docs/plans/star-remover-training.md`, "Shipping R9c as TianWen's own
   star remover"). It is R7's seed

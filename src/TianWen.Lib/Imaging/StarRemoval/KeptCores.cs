@@ -117,17 +117,20 @@ public sealed class KeptCores
     /// <summary>
     /// Draws a core into a <see cref="Share"/> of the cells from <paramref name="random"/>, adding it to
     /// <paramref name="planes"/> (one <paramref name="size"/> px cell per channel, the level it is capped against), its peak in
-    /// <paramref name="noiseSigma"/> per channel. Returns the core, or null for a cell without one.
+    /// <paramref name="noiseSigma"/> per channel. Returns the core, or null for a cell without one. With
+    /// <paramref name="tile"/> (R15's context) the planes are a wider square round the cell's tile: the core is placed in the
+    /// tile, in its coordinates, as a cell drawn alone places it, and its light is laid into the whole square.
     /// </summary>
-    public KeptCore? AddTo(float[][] planes, int size, ReadOnlySpan<double> noiseSigma, Random random)
+    public KeptCore? AddTo(float[][] planes, int size, ReadOnlySpan<double> noiseSigma, Random random, TileInDraw? tile = null)
     {
         if (random.NextDouble() >= Share)
         {
             return null;
         }
+        var at = tile ?? TileInDraw.Whole(size);
         var channels = planes.Length;
-        var x = RimPx + (random.NextDouble() * Math.Max(0, size - (2 * RimPx)));
-        var y = RimPx + (random.NextDouble() * Math.Max(0, size - (2 * RimPx)));
+        var x = RimPx + (random.NextDouble() * Math.Max(0, at.TileSize - (2 * RimPx)));
+        var y = RimPx + (random.NextDouble() * Math.Max(0, at.TileSize - (2 * RimPx)));
         var minor = PsfFwhm * MinWidths * Math.Pow(MaxWidths / MinWidths, random.NextDouble());
         var major = minor / (MinAxisRatio + ((1 - MinAxisRatio) * random.NextDouble()));
         var angle = random.NextDouble() * Math.PI;
@@ -147,14 +150,14 @@ public sealed class KeptCores
         }
         var peak = new double[channels];
         var scale = 1.0;
-        var ix = Math.Clamp((int)Math.Round(x), 0, size - 1);
-        var iy = Math.Clamp((int)Math.Round(y), 0, size - 1);
+        var ix = Math.Clamp((int)Math.Round(x), 0, at.TileSize - 1);
+        var iy = Math.Clamp((int)Math.Round(y), 0, at.TileSize - 1);
         for (var c = 0; c < channels; c++)
         {
             peak[c] = standing > 0 ? drawnSigma * weights[c] / standing : 0;
             if (c < Ceilings.Length && peak[c] > 0)
             {
-                var room = Math.Max(0.0, (CeilingShare * Ceilings[c]) - planes[c][(iy * size) + ix]);
+                var room = Math.Max(0.0, (CeilingShare * Ceilings[c]) - planes[c][at.Index(ix, iy, size)]);
                 scale = Math.Min(scale, room / peak[c]);
             }
         }
@@ -163,7 +166,7 @@ public sealed class KeptCores
             peak[c] *= scale;
         }
         var core = new KeptCore(x, y, minor, major, angle, bulgeShare, bulgeScale, drawnSigma, [.. peak], scale < 1.0);
-        Draw(planes, size, core);
+        Draw(planes, size, core, at);
         return core;
     }
 
@@ -193,14 +196,15 @@ public sealed class KeptCores
     /// <summary>How far a core reaches from its centre, in pixels: <see cref="TaperTo"/> bulge scales along its major axis.</summary>
     public static double ReachPx(KeptCore core) => TaperTo * core.BulgeScale * core.FwhmMajorPx;
 
-    private static void Draw(float[][] planes, int size, KeptCore core)
+    // The core is in the tile's coordinates; its light goes into the whole square of `size` round the tile.
+    private static void Draw(float[][] planes, int size, KeptCore core, TileInDraw at)
     {
         var reach = (int)Math.Ceiling(ReachPx(core));
-        for (var y = Math.Max(0, (int)core.Y - reach); y <= Math.Min(size - 1, (int)core.Y + reach); y++)
+        for (var y = Math.Max(0, (int)core.Y + at.OffsetY - reach); y <= Math.Min(size - 1, (int)core.Y + at.OffsetY + reach); y++)
         {
-            for (var x = Math.Max(0, (int)core.X - reach); x <= Math.Min(size - 1, (int)core.X + reach); x++)
+            for (var x = Math.Max(0, (int)core.X + at.OffsetX - reach); x <= Math.Min(size - 1, (int)core.X + at.OffsetX + reach); x++)
             {
-                var p = Profile(core, x, y);
+                var p = Profile(core, x - at.OffsetX, y - at.OffsetY);
                 if (p <= 0)
                 {
                     continue;

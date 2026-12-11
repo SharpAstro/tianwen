@@ -15495,6 +15495,27 @@ What the table says:
 3. **Prototype the exporter and the trainer.**
    - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
    - The trainer's `--context`: the branch, zero-initialised.
+   - **The C# half is built** (#2702): `ContextWindow` (TianWen.Lib) is the one rule both sides cut a context by (the
+     window on the frame's 4 px grid, floored; the float32 mean of each block's 16 pixels, each clamped into the frame).
+     - **The exporter** draws a synthetic cell over its window and a 32 px margin round it (the plane's two low-passes reach
+       18 px), cuts the tile from the middle, and writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16` beside each draw.
+     - Each draw's manifest row gains `ContextPx` and `ContextDown`. Without the option every file is the bytes it was.
+     - **What a cell draws once is placed in the tile, as R14 places it** (`TileInDraw`): a kept core, a galaxy, a burnt
+       core, a reflection nebula and its giant, a giant, the extra saturated star, and the tile's own stars and faint stars,
+       by the same rule and the same random numbers as without the option, in the tile's coordinates. Their light is laid
+       into the window, so a giant's halo or a galaxy that leaves the tile stands in the context. The background, its
+       texture and knots, the noise, and the stars round the tile (streams of their own) fill the window by density.
+     - **So the tile differs from R14's** only by what the window draws as a whole: the background's texture, knots and
+       noise are another draw of the same statistics, and the light of the window's own stars and knots reaches in. A cap
+       that reads the background at a source's place (a kept core's ceiling, a galaxy's and a nebula's fit, a giant's height
+       over its ground) can draw that source a little brighter or fainter. A burnt core, which stands on the background's
+       brightest smoothed nebula, can move.
+     - The injection rows are the tile's own, as R14's, in its coordinates; the window's knots are recorded near the tile.
+     - **The contract** gains the `context` and `contextPlane` roles and `contextPx` and `contextDown`; old contracts
+       load and are fed as before.
+     - **`OnnxTianWenStarRemover`** feeds a context model each window's context from the frame's block grid made once,
+       turned with the tile in every view.
+     - Real pairs' contexts (the teacher cache) are not built yet.
      - **`--prepare`** packs each draw's `.ctx.f16` and `.ctx.sigma.f16` into `context.f16` and `context_sigma.f16`, in
        the cache's cell and draw order, and records `context_px`, `context_down` and `context_draws` in `meta.json`.
        A draw without its context, while others have one, stops the prepare.
