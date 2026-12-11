@@ -131,7 +131,8 @@ public class BrightStarLookTests
     /// <summary>
     /// R14's export of HD 70414 2026-02-20 threw in <c>RingPixels</c>: a bright star whose rings reach the frame's edge passed
     /// the reach check, and the rounded centre with the ring one pixel past the outer radius stepped a pixel off the frame.
-    /// One spiked star is swept across the last 100 px before each edge, in half pixels, and read at every place.
+    /// One spiked star is swept toward each edge (half pixels at d = 40 to 60 px from it, whole pixels from 61 to 140) and
+    /// read at every place.
     /// </summary>
     [Fact]
     public void AStarWhoseRingsReachTheFramesEdgeIsReadWithoutSteppingOffIt()
