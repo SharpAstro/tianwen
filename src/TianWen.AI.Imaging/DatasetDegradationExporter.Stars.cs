@@ -1283,18 +1283,18 @@ public static partial class DatasetDegradationExporter
         var size = cell.TileSize;
         var channels = unitPlate.ChannelCount;
         var (planX, planY, planSize) = context is null ? (cell.X, cell.Y, size) : (context.TileX, context.TileY, context.TileSize);
-        InjectionPlan PlanAt(int x0, int y0, int span, Random rng, Random? faintRng, double saturatedFraction)
+        InjectionPlan PlanAt(int x0, int y0, int span, Random rng, Random? faintRng, double saturatedFraction, bool overInFramePart = false)
             => population.Plan(x0, y0, span, InjectionMarginPx, options.Placement, options.Profile, saturatedFraction, rng,
                 variation, variation is null && wingCut is null ? null : new Random(seed ^ 0x2545f491), wingCut,
                 faintRng,
                 options.ChromaticWidthRatio is { } ratio ? new ChromaticWidth(ratio) : null,
                 options.StarBeta is { } beta ? new StarBeta(beta) : options.StarBetaDraw?.DrawCell(new Random(seed ^ 0x51ed270b)),
-                options.SaturatedAtOwnShare);
+                options.SaturatedAtOwnShare, overInFramePart);
         var plan = PlanAt(planX, planY, planSize, new Random(seed), population.Luminosity is null ? null : new Random(seed ^ 0x3c6ef372),
             options.SaturatedFraction);
         // The context's other stars by the same density: no extra saturated star (that is the tile's), faint ones as the tile has.
         var round = context is null ? null
-            : PlanAt(cell.X, cell.Y, size, new Random(seed ^ ContextStarsStream), population.Luminosity is null ? null : new Random(seed ^ ContextFaintStream), 0.0);
+            : PlanAt(cell.X, cell.Y, size, new Random(seed ^ ContextStarsStream), population.Luminosity is null ? null : new Random(seed ^ ContextFaintStream), 0.0, overInFramePart: true);
 
         // The plate's cell, the cell carried at more noise (NoisedPlateCell), or on R2d's synthetic background the cell's own
         // noisy planes (SyntheticCell).
