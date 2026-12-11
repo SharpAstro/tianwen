@@ -15560,7 +15560,11 @@ runner) is PR #2707 (branch `star-remover-r15-context-cs`); the trainer and the 
 - **Exported graph.** Inputs `image`, `plane`, `context`, `context_plane` (dynamic batch), named in the contract with the window.
   `n2n_export.py` checks parity on draw tiles and also records `context_effect_max_abs` and `context_verified` in
   `_export.json`: parity only counts as proof that the graph reads its context when the context moves the output by more
-  than 1e-3 (a weakly trained join moves it by about 1e-7 and any graph would pass).
+  than 1e-3 (a weakly trained join moves it by about 1e-7 and any graph would pass). `context_verified` is true only when
+  parity is under 1e-4 (`parity_bar`) AND the context moves torch's output by more than 1e-3 AND the exported graph itself
+  moves by more than 1e-3 when its context is zeroed (`context_zero_gap_max_abs`, the graph's own sensitivity: near zero
+  for a graph that ignores its context). A failing one prints NOT VERIFIED on stderr and still exits 0, so a script reads
+  the JSON flag.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 

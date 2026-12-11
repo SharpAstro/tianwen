@@ -41,7 +41,7 @@ def main():
     print(f"{'arm':22s} {DG.DeconvGate.header()}")
     arms = [("E3.0 K=%d" % args.rl_k, OP.RLOperator(args.rl_k).to(dev).eval())]
     for name in args.checkpoints:
-        model, _ = S.load_model(args.cache, name, dev)
+        model, _ = S.load_plain_model(args.cache, name, dev)
         arms.append((name, model.eval()))
     for name, model in arms:
         t0 = time.perf_counter()

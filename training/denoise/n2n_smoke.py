@@ -2287,6 +2287,22 @@ def load_model(cache, name, dev):
     return model, planes
 
 
+def refuse_context_model(model, name):
+    """Exit naming the checkpoint when `model` is a --context net (R15): it takes each tile's context and the context's
+    plane as well, which a script that feeds (x, plane) alone does not supply."""
+    if getattr(model, "has_context", False):
+        raise SystemExit(f"{name} is a --context checkpoint (R15): it takes each tile's context and the context's plane as "
+                         f"well, which this script does not feed. Score it through the exported graph and the C# runner "
+                         f"(n2n_export.py, then tianwen), or run the model by hand with its contexts.")
+
+
+def load_plain_model(cache, name, dev):
+    """load_model for a script that feeds (x, plane) only: a --context checkpoint is refused by name, not by a TypeError."""
+    model, planes = load_model(cache, name, dev)
+    refuse_context_model(model, name)
+    return model, planes
+
+
 def denoise_onnx(path, src, batch=16, strength=1.0, planes=None, views=1):
     """Run a `mapped` ONNX export (image + plane in, as N2nLinearRunner feeds the shipped graph) over an [N,3,H,W] float32
     array on the CPU, averaged over `views` (INFERENCE_VIEWS): each view of the tile and its plane is run, turned back,
@@ -2352,10 +2368,7 @@ def denoise_net(cache, name, src, dev, batch=16, strength=1.0, planes=None, repl
     model, plane_count = load_model(cache, name, dev)
     net_channels = CH
     # load_model set the module's count to the checkpoint's; the array's own count is the one the caller reads back.
-    if getattr(model, "has_context", False):
-        raise SystemExit(f"{name} is a --context checkpoint (R15): it takes each tile's context and the context's plane as "
-                         f"well, which denoise_net does not feed. Score it through the exported graph and the C# runner "
-                         f"(n2n_export.py, then tianwen), or run the model by hand with its contexts.")
+    refuse_context_model(model, name)
     use_channels(src.shape[1])
     replicate = net_channels != src.shape[1]
     if replicate and not (replicate_mono and net_channels == 3 and src.shape[1] == 1):

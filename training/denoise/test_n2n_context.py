@@ -606,6 +606,43 @@ class Export(unittest.TestCase):
         self.assertLess(float(np.abs(with_ctx - ref).max()), 1e-4)
         self.assertGreater(float(np.abs(zeros - ref).max()), 1e-4)
 
+    BLIND_EXPORT = (
+        "import sys, torch.nn as nn\n"
+        "import n2n_export as E\n"
+        "real = E.export\n"
+        "class Blind(nn.Module):\n"
+        "    def __init__(self, mod):\n"
+        "        super().__init__()\n"
+        "        self.mod = mod\n"
+        "    def forward(self, image, plane, context, context_plane):\n"
+        "        return self.mod(image, plane, context * 0, context_plane * 0)\n"
+        "E.export = lambda mod, *rest: real(Blind(mod).eval(), *rest)\n"
+        "sys.argv = ['n2n_export.py'] + sys.argv[1:]\n"
+        "raise SystemExit(E.main())\n")
+
+    def test_a_blind_graph_from_a_strong_join_is_not_verified(self):
+        # The strong join makes torch's context effect large, so the flag must come from the exported graph itself and
+        # its parity: a graph that feeds its net zeros fails parity AND does not move when its context is zeroed.
+        out = os.path.join(self.tmp.name, "blind")
+        os.makedirs(out)
+        run = subprocess.run([sys.executable, "-c", self.BLIND_EXPORT, "--cache", self.cache, "--ckpt", "strong.pt",
+                              "--eval", self.cache, "--out", out, "--name", "blind.onnx", "--tiles", "3"],
+                             capture_output=True, text=True, cwd=HERE, env=ENV)
+        self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
+        with open(os.path.join(out, "blind_export.json"), encoding="utf-8") as fh:
+            info = json.load(fh)
+        self.assertGreater(info["context_effect_max_abs"], info["context_effect_min"])
+        self.assertGreater(info["parity_max_abs"], info["parity_bar"])
+        self.assertLess(info["context_zero_gap_max_abs"], info["context_effect_min"])
+        self.assertFalse(info["context_verified"])
+        self.assertIn("NOT VERIFIED", run.stderr)
+
+    def test_load_plain_model_refuses_a_context_checkpoint_by_name(self):
+        with self.assertRaises(SystemExit) as raised:
+            S.load_plain_model(self.cache, "ctx.pt", "cpu")
+        self.assertIn("ctx.pt is a --context checkpoint", str(raised.exception))
+        S.load_plain_model(self.cache, "plain.pt", "cpu")
+
     def test_denoise_net_refuses_a_context_checkpoint_by_name(self):
         with self.assertRaises(SystemExit) as raised:
             S.denoise_net(self.cache, "ctx.pt", np.zeros((1, 3, 256, 256), np.float32), "cpu",
