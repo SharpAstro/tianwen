@@ -795,7 +795,8 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // Use fresh session: RunAsync handles all setup internally
         var timeProvider = new FakeTimeProviderWrapper(WinterNight);
         var external = new FakeExternal(output, timeProvider);
-        var sp = external.BuildServiceProvider();
+        // The session's own account of the run goes beside a failed assertion (#2663 failed twice with nothing to read).
+        var sp = external.BuildServiceProvider(output);
         var cameraDevice = new FakeDevice(DeviceType.Camera, 1);
         var focuserDevice = new FakeDevice(DeviceType.Focuser, 1);
         var camera = new Camera(cameraDevice, sp);
@@ -852,6 +853,12 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
         runTask.IsCompleted.ShouldBeTrue("RunAsync should complete within timeout");
         await runTask; // propagate any exceptions
+
+        // How the run ended, before what it wrote: a run that failed (init, rough focus) writes no frame either, and #2663's
+        // two sightings could not tell the two apart.
+        output.WriteLine($"Run ended {session.Phase} ({session.FailureReason ?? "no failure reason"}): {session.TotalFramesWritten} frames, "
+            + $"{timeProvider.GetUtcNow() - WinterNight} of fake time");
+        session.Phase.ShouldBe(SessionPhase.Complete, $"the run ended {session.Phase}: {session.FailureReason}");
 
         // Verify the session produced frames
         session.TotalFramesWritten.ShouldBeGreaterThan(0, "session should have written at least one frame");
