@@ -429,6 +429,16 @@ class Fingerprint(unittest.TestCase):
         on = S.resume_fingerprint(argparse.Namespace(**base, context=True), meta)
         self.assertEqual((on["context"], on["context_px"], on["context_down"]), (True, 1024, 4))
 
+    def test_context_lr_joins_the_fingerprint_only_when_set(self):
+        meta = {"cells": 4, "train_cells": 3}
+        base = dict(schedule="plateau", steps=10)
+        unset = S.resume_fingerprint(argparse.Namespace(**base, context_lr=None), meta)
+        self.assertEqual(unset, S.resume_fingerprint(argparse.Namespace(**base), meta), "an earlier checkpoint still resumes")
+        self.assertNotIn("context_lr", unset)
+        on = S.resume_fingerprint(argparse.Namespace(**base, context_lr=1e-3), meta)
+        self.assertEqual(on["context_lr"], 1e-3)
+        self.assertNotEqual(on, unset)
+
 
 class Trainer(unittest.TestCase):
     """The trainer itself on the CPU: a cache with contexts, one without, and two extra caches (with and without)."""
@@ -511,6 +521,58 @@ class Trainer(unittest.TestCase):
         done = train(self.caches["ctx"], "x_ctx.pt", 4, "--context", "--extra-cache", self.caches["extra"])
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-3000:])
         self.assertIn("held-out main", done.stdout, "both caches' held-out cells are scored with their contexts")
+
+    def test_the_context_branch_trains_at_its_own_rate_with_context_lr(self):
+        # The cheap test of 2026-12-11 (#2702): a branch joined at zero barely grew at a fine-tune's 5e-5. With --context-lr
+        # the branch (ctx.) sits in a group of its own; every parameter is in exactly one group.
+        net = context_net()
+        groups = S.optimizer_groups(net, 5e-5, 1e-3)
+        self.assertEqual(len(groups), 2)
+        ctx_ids = {id(p) for p in net.ctx.parameters()}
+        self.assertEqual({id(p) for p in groups[1]["params"]}, ctx_ids)
+        self.assertEqual(groups[1]["lr"], 1e-3)
+        self.assertNotIn("lr", groups[0], "the trunk takes the optimiser's own rate")
+        trunk_ids = {id(p) for p in groups[0]["params"]}
+        self.assertFalse(trunk_ids & ctx_ids)
+        self.assertEqual(trunk_ids | ctx_ids, {id(p) for p in net.parameters()})
+        self.assertEqual(len(S.optimizer_groups(net, 5e-5)), 1, "without --context-lr: one group, as before")
+        with self.assertRaises(SystemExit):
+            S.optimizer_groups(plain_net(), 5e-5, 1e-3)
+        done = train(self.caches["ctx"], "x_ctx_lr.pt", 4, "--context", "--context-lr", "1e-3")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-3000:])
+        self.assertIn("context branch at its own rate: 1.00e-03", done.stdout)
+        refused = train(self.caches["ctx"], "x_plain_lr.pt", 1, "--context-lr", "1e-3")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("--context-lr is the context branch's rate", refused.stderr + refused.stdout)
+
+
+class ContextLrGroups(unittest.TestCase):
+    """The two-group optimiser: a zero is refused, the plateau halving and the cosine schedule act on each group."""
+
+    def test_a_zero_or_negative_rate_is_refused_not_ignored(self):
+        for bad in (0.0, -1e-3):
+            with self.assertRaises(SystemExit) as cm:
+                S.optimizer_groups(context_net(), 5e-5, bad)
+            self.assertIn("is not a rate", str(cm.exception))
+
+    def test_the_plateau_halving_halves_each_groups_own_rate(self):
+        net = context_net()
+        opt = torch.optim.Adam(S.optimizer_groups(net, 5e-5, 1e-3), 5e-5)
+        S.halve_group_rates(opt)
+        self.assertEqual([g["lr"] for g in opt.param_groups], [2.5e-5, 5e-4])
+        self.assertIn("context 5.00e-04", S.rates_text(opt))
+        self.assertNotIn("context", S.rates_text(torch.optim.Adam(S.optimizer_groups(net, 5e-5), 5e-5)))
+
+    def test_cosine_scales_each_group_from_its_own_rate(self):
+        net = context_net()
+        opt = torch.optim.Adam(S.optimizer_groups(net, 5e-5, 1e-3), 5e-5)
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=10)
+        for _ in range(7):
+            opt.step()
+            sched.step()
+            trunk, branch = (g["lr"] for g in opt.param_groups)
+            self.assertAlmostEqual(branch / trunk, 20.0, places=6, msg="the 20x ratio holds through the schedule")
+        self.assertLess(branch, 1e-3)
 
 
 class Export(unittest.TestCase):
