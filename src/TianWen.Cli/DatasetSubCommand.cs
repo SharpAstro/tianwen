@@ -2989,6 +2989,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var outOpt = new Option<string>("--out", "-o") { Description = "The nuclei list to write (session TAB name TAB x TAB y TAB peak sigma TAB extended share). Omit to count only." };
         var cellsOutOpt = new Option<string>("--cells-out") { Description = "The cell list of the bake's cells holding a listed nucleus (x TAB y TAB session id)." };
+        var ellipsesOutOpt = new Option<string>("--ellipses-out")
+        {
+            Description = "R14: the extent of every catalogued galaxy that reaches each solved master, nucleus or not, centred on it or " +
+                          "up to 1,000 px off it (session TAB name TAB x TAB y TAB semi-major px TAB semi-minor px TAB angle deg TAB shaped), " +
+                          "the catalogue's 25 B-mag isophote carried through the master's WCS: what a trainer's teacher mask " +
+                          "(training/star-removal/teacher_masks.py) reads.",
+        };
         var sessionFilterOpt = SessionSubstringOption("Case-insensitive substring of the session id (repeatable). None reads every session of the bake.");
         var minSigmaOpt = new Option<double>("--min-sigma")
         {
@@ -3004,7 +3011,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "List the catalogued galaxies' nuclei on a bake's plate-solved masters, and the cells holding them, for a training " +
             "export that keeps them in its truth (#1658).")
         {
-            Options = { bakeOpt, platesOpt, outOpt, cellsOutOpt, sessionFilterOpt, minSigmaOpt, marginOpt },
+            Options = { bakeOpt, platesOpt, outOpt, cellsOutOpt, ellipsesOutOpt, sessionFilterOpt, minSigmaOpt, marginOpt },
         };
         command.SetAction(async (parseResult, ct) =>
         {
@@ -3052,6 +3059,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     .OrderBy(static c => c.SessionId, StringComparer.Ordinal).ThenBy(static c => c.Y).ThenBy(static c => c.X);
                 DatasetCellList.Write(cellsPath, header, cells);
                 consoleHost.WriteScrollable($"[galaxy-nuclei] cells: {cellsPath}");
+            }
+            if (parseResult.GetValue(ellipsesOutOpt) is { } ellipsesPath)
+            {
+                GalaxyEllipseList.Write(ellipsesPath, [.. header, "extents: the catalogue's major and minor axes and position angle through each master's WCS"], listing.Ellipses);
+                consoleHost.WriteScrollable($"[galaxy-nuclei] {listing.Ellipses.Length} galaxy extents ({listing.Ellipses.Count(static e => !e.Ellipse.Shaped)} " +
+                                            $"without a catalogued size, {GalaxyNuclei.UnshapedSemiAxisPx} px round): {ellipsesPath}");
             }
             return 0;
         });
