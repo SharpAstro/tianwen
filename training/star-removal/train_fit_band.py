@@ -40,7 +40,7 @@ def band(c, sig):
 
 def main():
     mm, meta = S.open_cache(CACHE)
-    model, _ = S.load_model(CACHE, CKPT, "cpu")
+    model, _ = S.load_plain_model(CACHE, CKPT, "cpu")
     model.eval()
     if not model.cond_map:
         # What S.denoise refuses: a model that conditions on the scalar is not the one this script is written for.

@@ -111,7 +111,7 @@ def main():
 
     import torch
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    model, planes = S.load_model(args.cache, args.ckpt, dev)
+    model, planes = S.load_plain_model(args.cache, args.ckpt, dev)
     mm, meta = S.open_cache(EVAL)
     observers = S.observer_cells(meta, 0, CELLS)
     print(f"{args.ckpt}: cond planes {planes}, device {dev}, "
