@@ -270,6 +270,136 @@ def export_context(model, a, nparam):
     return 0
 
 
+def export_catalogue(model, a, nparam):
+    """A --catalogue checkpoint (R16, #2713): `image`, `plane` and `catalogue` [N, 4, 256, 256] in, and with R15's branch
+    as well `context` and `context_plane` after them (dynamic batch), denoised image out. Checked against torch on draw
+    tiles of a cache prepared with the planes (--eval), each with its plane and its planes (and its context), as the
+    trainer feeds them: only a draw has planes, so the parity tiles are each cell's first draw. By R15's rule the planes
+    count as read only when parity holds, the planes move torch's output by more than CATALOGUE_EFFECT_MIN, and the
+    exported graph moves by as much when its planes are zeroed (`catalogue_verified`; the context's flag likewise when the
+    net has the branch). The contract names the planes' input, their version and the blank share the net was trained with."""
+    import torch
+    import torch.nn as nn
+
+    has_ctx = bool(getattr(model, "has_context", False))
+
+    class Catalogued(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.net = model
+
+        def forward(self, image, plane, catalogue):
+            return self.net(image, plane, catalogue)
+
+    class CataloguedContexted(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.net = model
+
+        def forward(self, image, plane, catalogue, context, context_plane):
+            return self.net(image, plane, catalogue, context, context_plane)
+
+    mm, meta = S.open_cache(a.eval)
+    sig, has = S.open_sigma(a.eval, meta)
+    cats = S.open_catalogue(a.eval, meta)
+    if sig is None or cats is None:
+        raise SystemExit(f"{a.eval} holds no draws' catalogue planes with their planes; a --catalogue export is checked on "
+                         f"draw tiles WITH their planes and catalogue planes (a cache prepared from `{S.CATALOGUE_EXPORT}`)")
+    if int(meta["catalogue_version"]) != model.catalogue_version:
+        raise SystemExit(f"{a.eval}'s catalogue planes are version {meta['catalogue_version']}, the model reads version "
+                         f"{model.catalogue_version}")
+    contexts = context_planes = None
+    if has_ctx:
+        contexts, context_planes = S.open_context(a.eval, meta)
+        if contexts is None or context_planes is None:
+            raise SystemExit(f"{a.eval} holds no draws' contexts with their planes, and the model has the context branch "
+                             f"as well (a cache prepared from `{S.CONTEXT_EXPORT}` and `{S.CATALOGUE_EXPORT}`)")
+        if (int(meta["context_px"]), int(meta["context_down"])) != (model.context_px, model.context_down):
+            raise SystemExit(f"{a.eval}'s contexts are a {meta['context_px']} px window {meta['context_down']} times down, "
+                             f"the model reads a {model.context_px} px window {model.context_down} times down")
+    ok = [i for i in range(meta["cells"]) if has[i, 1]]
+    if not ok:
+        raise SystemExit(f"{a.eval}: no cell's first draw has its plane")
+    idx = np.asarray(ok)[np.linspace(0, len(ok) - 1, a.tiles).astype(int)]
+    tiles = np.asarray(mm[idx, 1], dtype=np.float32)
+    planes = np.asarray(sig[idx, 1], dtype=np.float32)[:, None]
+    cat = np.asarray(cats[idx, 0], dtype=np.float32)
+    feeds = [tiles, planes, cat]
+    names = ["image", "plane", "catalogue"]
+    if has_ctx:
+        feeds += [np.asarray(contexts[idx, 0], dtype=np.float32), np.asarray(context_planes[idx, 0], dtype=np.float32)[:, None]]
+        names += ["context", "context_plane"]
+    solved = int((cat[:, 0] > 0).any(axis=(1, 2)).sum())
+    print(f"parity tiles: {tiles.shape}, planes {planes.shape}, catalogue planes {cat.shape} ({solved} of {len(idx)} "
+          f"solved)" + (", contexts and their planes" if has_ctx else "") + f" from {a.eval}")
+
+    def torch_run(fs):
+        with torch.no_grad():
+            return model(*(torch.from_numpy(np.ascontiguousarray(f)) for f in fs)).numpy()
+
+    ref = torch_run(feeds)
+    scale = float(np.mean([np.std(t.mean(axis=0)) for t in tiles]))
+    print(f"tile signal sigma ~{scale:.5f}\n")
+
+    path = os.path.join(os.path.abspath(a.out), a.name or os.path.splitext(a.ckpt)[0] + ".onnx")
+    wrapper = CataloguedContexted() if has_ctx else Catalogued()
+    mb = export(wrapper.eval(), tuple(torch.from_numpy(f[:1]) for f in feeds), path, names,
+                {**{n: {0: "n"} for n in names}, "output": {0: "n"}})
+    got, inputs = run_ort(path, dict(zip(names, feeds)))
+    print(f"catalogue -> {os.path.basename(path)} ({mb:.2f} MiB), inputs {inputs}")
+    worst = report("catalogue", ref, got, scale)
+    parity_ok = worst < PARITY_BAR
+
+    def sensitivity(slots, what):
+        """What zeroing the inputs at `slots` does: to torch's output on these tiles, and to the exported graph's."""
+        zeroed = [np.zeros_like(f) if i in slots else f for i, f in enumerate(feeds)]
+        effect = float(np.abs(ref - torch_run(zeroed)).max())
+        gap = float(np.abs(got - run_ort(path, dict(zip(names, zeroed)))[0]).max())
+        verified = parity_ok and effect >= CATALOGUE_EFFECT_MIN and gap >= CATALOGUE_EFFECT_MIN
+        print(f"  {what} effect (torch with it vs zeros) max |diff| {effect:.3e}; exported graph with it vs fed zeros "
+              f"{gap:.3e}; needed {CATALOGUE_EFFECT_MIN:.0e}; parity {worst:.3e} against {PARITY_BAR:.0e}")
+        if not verified:
+            why = []
+            if not parity_ok:
+                why.append(f"the exported graph differs from torch by {worst:.3e}, over the {PARITY_BAR:.0e} parity bar")
+            if effect < CATALOGUE_EFFECT_MIN:
+                why.append(f"the {what} moves torch's output by {effect:.3e}, under {CATALOGUE_EFFECT_MIN:.0e}, so the "
+                           f"parity would pass for a graph that ignores it")
+            if gap < CATALOGUE_EFFECT_MIN:
+                why.append(f"the exported graph moves by {gap:.3e} when its {what} is zeroed, under "
+                           f"{CATALOGUE_EFFECT_MIN:.0e}: it does not read it")
+            print(f"\nWARNING: THE {what.upper()} PATH IS NOT VERIFIED: " + "; ".join(why) + f". The export is written, "
+                  f"marked {what}_verified false.", file=sys.stderr)
+        return effect, gap, verified
+
+    cat_effect, cat_gap, cat_ok = sensitivity({2}, "catalogue")
+    meta_out = {
+        "checkpoint": a.ckpt, "cache": a.cache, "eval": a.eval, "cond_map": True, "model_file": os.path.basename(path),
+        "params": int(nparam), "opset": OPSET, "tile": TILE, "border_px": S.BORDER, "plane_scale": S.PLANE_SCALE,
+        "parity_max_abs": worst, "tile_signal_sigma": scale, "parity_cells": [int(i) for i in idx],
+        "catalogue": True, "catalogue_version": model.catalogue_version, "catalogue_blank": model.catalogue_blank,
+        "catalogue_solved_tiles": solved, "catalogue_effect_max_abs": cat_effect, "catalogue_zero_gap_max_abs": cat_gap,
+        "catalogue_effect_min": CATALOGUE_EFFECT_MIN, "parity_bar": PARITY_BAR, "catalogue_verified": cat_ok,
+    }
+    if has_ctx:
+        ctx_effect, ctx_gap, ctx_ok = sensitivity({3, 4}, "context")
+        meta_out.update(context=True, context_px=model.context_px, context_down=model.context_down,
+                        context_effect_max_abs=ctx_effect, context_zero_gap_max_abs=ctx_gap,
+                        context_effect_min=CONTEXT_EFFECT_MIN, context_verified=ctx_ok)
+    with io.open(os.path.splitext(path)[0] + "_export.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump(meta_out, f, indent=1)
+    print(f"\nwritten {os.path.basename(os.path.splitext(path)[0])}_export.json")
+    written = write_contract(path, a.cache, context=(S.CH, model.context_px, model.context_down) if has_ctx else None,
+                             catalogue=(model.catalogue_version, model.catalogue_blank))
+    print(f"written {os.path.basename(written)}")
+    return 0
+
+
+# The planes' effect on the parity tiles must clear this, as the context's must (R15's rule), for the parity to count as
+# evidence that the exported graph reads its planes.
+CATALOGUE_EFFECT_MIN = CONTEXT_EFFECT_MIN
+
+
 def cache_black_point(cache):
     """The black point the cache's tiles were stretched from, as `--prepare` recorded it (n2n_smoke.BLACK_POINT_KEY): a
     number of sky-noise sigma under each channel's median, or None for the channel's minimum (#2309)."""
@@ -279,7 +409,7 @@ def cache_black_point(cache):
         return json.load(f).get(S.BLACK_POINT_KEY)
 
 
-def write_contract(path, cache=None, context=None):
+def write_contract(path, cache=None, context=None, catalogue=None):
     """The model contract (#824, ModelContract in C#) beside a `mapped` export: what the graph was trained on, which the
     loader checks against what the runner feeds before it builds a session, and refuses the model without. Written from
     the trainer's own constants, never typed by hand: the domain the cache tiles are stored in (the exporter's whole-frame
@@ -294,7 +424,12 @@ def write_contract(path, cache=None, context=None):
     `context` (R15, #2702) is None for a plain net, whose contract is the file it always was, or (channels, window px,
     down) for a --context net: its inputs then go on with `context` (role context, the tile's channels, window / down px
     square) and `context_plane` (role contextPlane, one channel, scaled exactly as the plane is), and two fields state the
-    window (`contextPx`) and its downsampling (`contextDown`). A build that does not know them refuses the contract."""
+    window (`contextPx`) and its downsampling (`contextDown`). A build that does not know them refuses the contract.
+
+    `catalogue` (R16, #2713) is None for a net without the stem, or (version, blank share) for a --catalogue net: the
+    input `catalogue` (role catalogue, CATALOGUE_CHANNELS planes, the tile's size) goes on after the plane, and four fields
+    say which planes it reads (`catalogueVersion`, `catalogueMaxMagnitude`, `catalogueSource`) and the share of rows it was
+    fed blank (`catalogueBlankShare`, the flag a runner reads before it feeds blank planes for an unsolved frame)."""
     import hashlib
 
     import n2n_operator as OP
@@ -313,6 +448,9 @@ def write_contract(path, cache=None, context=None):
         ],
         "output": "output",
     }
+    if catalogue is not None:
+        contract["inputs"].append({"name": "catalogue", "role": "catalogue", "channels": S.CATALOGUE_CHANNELS,
+                                   "height": TILE, "width": TILE})
     if context is not None:
         channels, px, down = (int(v) for v in context)
         side = px // down
@@ -323,6 +461,12 @@ def write_contract(path, cache=None, context=None):
         ]
         contract["contextPx"] = px
         contract["contextDown"] = down
+    if catalogue is not None:
+        version, blank = catalogue
+        contract["catalogueVersion"] = int(version)
+        contract["catalogueMaxMagnitude"] = S.CATALOGUE_MAX_MAGNITUDE
+        contract["catalogueSource"] = S.CATALOGUE_SOURCE
+        contract["catalogueBlankShare"] = float(blank)
     black_point = cache_black_point(cache)
     if black_point is not None:
         contract["stretchBlackPointSigma"] = black_point
@@ -387,7 +531,10 @@ def main():
     model.eval()
     nparam = sum(q.numel() for q in model.parameters())
     print(f"{args.ckpt}: cond planes {planes}, cond map {bool(getattr(model, 'cond_map', False))}, "
-          f"context {bool(getattr(model, 'has_context', False))}, {nparam/1e6:.3f} M params")
+          f"context {bool(getattr(model, 'has_context', False))}, catalogue {bool(getattr(model, 'has_catalogue', False))}, "
+          f"{nparam/1e6:.3f} M params")
+    if getattr(model, "has_catalogue", False):
+        return export_catalogue(model, args, nparam)
     if getattr(model, "has_context", False):
         return export_context(model, args, nparam)
     if getattr(model, "cond_map", False):

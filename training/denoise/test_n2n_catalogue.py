@@ -492,5 +492,134 @@ class Trainer(unittest.TestCase):
         self.assertTrue(model.has_catalogue and model.has_context)
 
 
+class Export(unittest.TestCase):
+    """n2n_export.py on catalogue nets (alone and with the context branch) and on a plain net trained on the same cache: the
+    inputs and their contract, parity against torch with the planes, the verified flag both ways, and the plain net's
+    contract as it always was."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.out = os.path.join(cls.tmp.name, "onnx")
+        os.makedirs(cls.out)
+        runs = []
+        cls.cache, cls.both = os.path.join(cls.tmp.name, "cache"), os.path.join(cls.tmp.name, "both_cache")
+        for name, cache, kw in (("export", cls.cache, {}), ("both_export", cls.both, dict(context=True))):
+            root = os.path.join(cls.tmp.name, name)
+            os.makedirs(root)
+            build_export(root, **kw)
+            runs.append(prepare(root, cache))
+        runs += [train(cls.cache, "plain.pt", 2), train(cls.cache, "cat.pt", 2, "--catalogue"),
+                 train(cls.both, "both.pt", 2, "--catalogue", "--context")]
+        # A stem at zero reads nothing (zero.pt), whatever parity says; strong.pt holds a drawn stem the planes move; the
+        # stacked net gets a drawn join too, so its context counts as read as well.
+        gen = torch.Generator().manual_seed(9)
+        cat = torch.load(os.path.join(cls.cache, "cat.pt"), map_location="cpu", weights_only=False)
+        cat["model"]["cat.weight"] = torch.zeros_like(cat["model"]["cat.weight"])
+        cat["model"]["cat.bias"] = torch.zeros_like(cat["model"]["cat.bias"])
+        torch.save(cat, os.path.join(cls.cache, "zero.pt"))
+        cat["model"]["cat.weight"] = torch.randn(cat["model"]["cat.weight"].shape, generator=gen) * 0.1
+        torch.save(cat, os.path.join(cls.cache, "strong.pt"))
+        both = torch.load(os.path.join(cls.both, "both.pt"), map_location="cpu", weights_only=False)
+        both["model"]["cat.weight"] = torch.randn(both["model"]["cat.weight"].shape, generator=gen) * 0.1
+        # The branch's deep features are small (a 0.05 join moved the output by 2e-6), so its join is drawn large.
+        both["model"]["ctx.proj.weight"] = torch.randn(both["model"]["ctx.proj.weight"].shape, generator=gen) * 500.0
+        torch.save(both, os.path.join(cls.both, "both_strong.pt"))
+        for cache, name in ((cls.cache, "plain.pt"), (cls.cache, "zero.pt"), (cls.cache, "strong.pt"),
+                            (cls.both, "both_strong.pt")):
+            runs.append(subprocess.run([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cache, "--ckpt",
+                                        name, "--eval", cache, "--out", cls.out, "--tiles", "4"],
+                                       capture_output=True, text=True, cwd=HERE, env=ENV))
+        cls.runs = runs
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def info(self, stem):
+        with open(os.path.join(self.out, stem + "_export.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def contract(self, stem):
+        with open(os.path.join(self.out, stem + ".contract.json"), "rb") as fh:
+            return fh.read()
+
+    def expected(self, stem, inputs, **top):
+        import hashlib
+        import n2n_operator as OP
+        with open(os.path.join(self.out, stem + ".onnx"), "rb") as fh:
+            sha = hashlib.sha256(fh.read()).hexdigest()
+        body = {"contractVersion": 1, "model": stem + ".onnx", "onnxSha256": sha, "domain": "mtfStretched",
+                "stretchMedianTarget": OP.TARGET_MEDIAN, "inputs": inputs, "output": "output", **top}
+        return (json.dumps(body, indent=2) + "\n").encode("utf-8")
+
+    PLAIN_INPUTS = [{"name": "image", "role": "image", "channels": 3, "height": 256, "width": 256},
+                    {"name": "plane", "role": "plane", "channels": 1, "height": 256, "width": 256, "scale": 67.45}]
+    CATALOGUE_INPUT = {"name": "catalogue", "role": "catalogue", "channels": 4, "height": 256, "width": 256}
+    CATALOGUE_FIELDS = dict(catalogueVersion=1, catalogueMaxMagnitude=11.0, catalogueSource="embedded",
+                            catalogueBlankShare=0.2)
+
+    def test_every_step_ran(self):
+        for run in self.runs:
+            self.assertEqual(run.returncode, 0, ok(run))
+
+    def test_a_catalogue_net_exports_three_inputs_and_the_stacked_net_five(self):
+        import onnxruntime as ort
+        names = lambda stem: [i.name for i in ort.InferenceSession(os.path.join(self.out, stem + ".onnx"),
+                                                                   providers=["CPUExecutionProvider"]).get_inputs()]
+        self.assertEqual(names("strong"), ["image", "plane", "catalogue"])
+        self.assertEqual(names("both_strong"), ["image", "plane", "catalogue", "context", "context_plane"])
+        self.assertTrue(self.info("strong")["catalogue"])
+
+    def test_a_stem_at_zero_is_reported_as_unverified(self):
+        info = self.info("zero")
+        self.assertEqual(info["catalogue_effect_max_abs"], 0.0)
+        self.assertFalse(info["catalogue_verified"], "planes that change nothing prove nothing about the graph")
+        self.assertIn("THE CATALOGUE PATH IS NOT VERIFIED", self.runs[-3].stderr)
+
+    def test_a_drawn_stem_exports_a_graph_that_reads_its_planes(self):
+        import onnxruntime as ort
+        info = self.info("strong")
+        self.assertLess(info["parity_max_abs"], 1e-4)
+        self.assertGreater(info["catalogue_effect_max_abs"], info["catalogue_effect_min"])
+        self.assertGreater(info["catalogue_zero_gap_max_abs"], info["catalogue_effect_min"])
+        self.assertTrue(info["catalogue_verified"])
+        self.assertNotIn("NOT VERIFIED", self.runs[-2].stderr)
+        # Independently of the exporter's own report: the graph fed zero planes differs from torch with the planes.
+        model, _ = S.load_model(self.cache, "strong.pt", "cpu")
+        mm, meta = S.open_cache(self.cache)
+        sig, has = S.open_sigma(self.cache, meta)
+        cats = S.open_catalogue(self.cache, meta)
+        i = next(c for c in range(meta["cells"]) if has[c, 1] and float(np.asarray(cats[c, 0, 0]).max()) > 0)
+        feeds = (np.asarray(mm[[i], 1], dtype=np.float32), np.asarray(sig[[i], 1], dtype=np.float32)[:, None],
+                 np.asarray(cats[[i], 0], dtype=np.float32))
+        with torch.no_grad():
+            ref = model(*(torch.from_numpy(f) for f in feeds)).numpy()
+        sess = ort.InferenceSession(os.path.join(self.out, "strong.onnx"), providers=["CPUExecutionProvider"])
+        names = ["image", "plane", "catalogue"]
+        got = sess.run(None, dict(zip(names, feeds)))[0]
+        zeros = sess.run(None, dict(zip(names, (feeds[0], feeds[1], np.zeros_like(feeds[2])))))[0]
+        self.assertLess(float(np.abs(got - ref).max()), 1e-4)
+        self.assertGreater(float(np.abs(zeros - ref).max()), 1e-4)
+
+    def test_the_stacked_net_verifies_both_its_planes_and_its_context(self):
+        info = self.info("both_strong")
+        self.assertTrue(info["catalogue_verified"] and info["context_verified"], info)
+        self.assertEqual((info["context_px"], info["context_down"]), (1024, 4))
+
+    def test_a_catalogue_nets_contract_is_the_formats(self):
+        self.assertEqual(self.contract("strong"),
+                         self.expected("strong", self.PLAIN_INPUTS + [self.CATALOGUE_INPUT], **self.CATALOGUE_FIELDS))
+        context = [{"name": "context", "role": "context", "channels": 3, "height": 256, "width": 256},
+                   {"name": "context_plane", "role": "contextPlane", "channels": 1, "height": 256, "width": 256,
+                    "scale": 67.45}]
+        self.assertEqual(self.contract("both_strong"),
+                         self.expected("both_strong", self.PLAIN_INPUTS + [self.CATALOGUE_INPUT] + context,
+                                       contextPx=1024, contextDown=4, **self.CATALOGUE_FIELDS))
+
+    def test_a_plain_nets_contract_is_the_one_it_always_was(self):
+        self.assertEqual(self.contract("plain"), self.expected("plain", self.PLAIN_INPUTS))
+
+
 if __name__ == "__main__":
     unittest.main()
