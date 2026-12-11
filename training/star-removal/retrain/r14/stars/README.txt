@@ -7,7 +7,10 @@ spike_probe.py     a master's brightest stars' ring residual at 2-, 4- and 6-fol
 spike_cat.py       StarSpikeDraw.Measure's reading again in Python on a session's catalogued saturated stars, with a minimum
                    top and (fifth argument) the distance under which a row is a star already read: on Running Chicken
                    2026-02-20 the first 25 by amplitude agree 0.65, the 4 px tops 0.82 at 0.6 degrees with lambda Cen read
-                   three times, and 0.74 with each star read once (the C# build: 23 stars at 0.59, so none drawn).
+                   three times, and 0.74 with each star read once. The 0.59 (23 stars, so none drawn) is the C# build's, and the verdict
+                   against the 0.7 line is the C#'s: the Python takes no absent mask and no finite check, uses a fixed 130 px
+                   edge rule where the C# uses the star's own outer radius, and reads the FITS master where the exporter reads
+                   the bake's channel planes, so its 0.74 is not the number the export acts on.
                    python spike_cat.py <master.fits> <plate.stars.csv> 4 400 32
 r14-stars-export.ps1  one session (Running Chicken 2026-02-20) with R13's recipe through the worktree's own Release build (or
                    -Bin, main's build for the identity check), at below-normal priority; -More adds R14's options,

@@ -276,7 +276,7 @@ public class BrightStarLookTests
         set.TaperPx.ShouldBe(StarInjection.MaxRadiusPx);
         // Scaled to the brightest clipped channel, the green: its clip over its peak, where its profile falls to that.
         var (u0, u1, u2) = (reference.NextDouble(), reference.NextDouble(), reference.NextDouble());
-        set.ShouldBe(draw.For(profile.RadiusAtFraction(0.9 / 6.0), 0.9 / 6.0, u0, u1, u2) with { TaperPx = StarInjection.MaxRadiusPx });
+        set.ShouldBe(draw.For(profile.RadiusAtFraction(0.9 / 6.0), 0.9 / 6.0, u0, u1, u2, StarInjection.MaxRadiusPx));
         rng.NextDouble().ShouldBe(reference.NextDouble());
         (spiked with { Profiles = clipped.Profiles }).ShouldBe(clipped, "nothing but the spikes changes");
         // A star with a reach of its own is tapered there.

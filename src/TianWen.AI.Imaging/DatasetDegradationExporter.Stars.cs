@@ -1564,7 +1564,7 @@ public static partial class DatasetDegradationExporter
         }
         var clipOverPeak = Math.Min(1.0, star.ClipLevels[m] / star.Amplitudes[m]);
         var top = star.Profiles[m].RadiusAtFraction(clipOverPeak);
-        var set = spikes.For(double.IsFinite(top) ? top : 1.0, clipOverPeak, u0, u1, u2) with { TaperPx = star.ReachPx ?? StarInjection.MaxRadiusPx };
+        var set = spikes.For(double.IsFinite(top) ? top : 1.0, clipOverPeak, u0, u1, u2, star.ReachPx ?? StarInjection.MaxRadiusPx);
         return star with { Profiles = [.. star.Profiles.Select(p => p with { Spikes = set })] };
     }
 

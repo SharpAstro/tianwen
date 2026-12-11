@@ -15250,7 +15250,7 @@ synthetic galaxies, #2697), 400 of 400 tiles and all 200 / 160 / 160 rows of its
 
 | option | what it draws | from |
 |---|---|---|
-| `--star-spikes` | four diffraction spikes on every drawn saturated star and giant, at the angle the session's own bright stars show (`StarSpikeDraw.Measure`); none in a session that shows none. Their light three top radii out is 0.002 to 0.02 of the clip, falling as u^-0.8 to u^-2, 0.6 to 1.4 PSF widths across. A drawn saturated star is rendered to 128 px (`StarInjection.MaxRadiusPx`), so its spikes fade out over its last quarter (`DiffractionSpikes.TaperPx`) instead of ending at an edge 3 to 30 noise high; a giant's run to the tile's edge | lambda Cen's spikes on Running Chicken 2026-02-20 (a training session): 26 to 45 noise to 80 px, 12 at 80 to 150 px, over a master of 7,238 at 0 to 8 px |
+| `--star-spikes` | four diffraction spikes on every drawn saturated star and giant, at the angle the session's own bright stars show (`StarSpikeDraw.Measure`); none in a session that shows none. Their light three top radii out is 0.002 to 0.02 of the clip (solved against the taper, for a top to about 37 px; a wider top's is what the 128 px taper leaves, none from 43 px), falling as u^-0.8 to u^-2, 0.6 to 1.4 PSF widths across. A drawn saturated star is rendered to 128 px (`StarInjection.MaxRadiusPx`), so its spikes fade out over its last quarter (`DiffractionSpikes.TaperPx`) instead of ending at an edge 3 to 30 noise high; a giant's run to the tile's edge | lambda Cen's spikes on Running Chicken 2026-02-20 (a training session): 26 to 45 noise to 80 px, 12 at 80 to 150 px, over a master of 7,238 at 0 to 8 px |
 | `--star-spike-angle deg` | with `--star-spikes`, every session's spikes at this angle instead of the measured one: for an export of one rig whose spider is known | |
 | `--giant-chromatic` | each channel's far wing at its own exponent: green 0 to 0.09 and blue 0.02 to 0.11 shallower than red, one number drawing both | the two listed saturated stars on TRAINING sessions, Antares 2024-05-28 and lambda Cen 2026-02-20: their master rings from 22 to 100 px over their 8-22 px colour (`r14/stars/chroma.py`; no held-out star, no StarXTerminator plate) |
 | `--giant-pedestal` | a flat skirt of 0.001 to 0.006 of the clip out to 2 to 5 top radii, falling as r^-8 past it | Running Chicken's plate keeps about 20 noise from 0 to 40 px round a star of 7,238 (investigator 3) |
@@ -15268,9 +15268,11 @@ How the pieces work:
   the demosaic's own four-fold texture at scattered angles.
 - **On Running Chicken 2026-02-20 the measure now draws no spikes** (pilot's review of #2699 asked where lambda Cen's own
   spikes point; `r14/stars/spike_cat.py`, a Python copy of the measure):
-  - **lambda Cen's own spikes:** its three catalogue rows that pass read 1.0 to 3.5 degrees, at significance 12 to 34;
+  - **lambda Cen's own spikes:** its three catalogue rows that pass read 1.0 to 3.5 degrees, at significance 12 to 34 (the Python copy's reading, not separately taken from the C# build);
   - **the other bright stars split:** four at 0.7 to 7 degrees, nine at 75 to 88 (that is -2 to -15), a few elsewhere;
-  - **read once each,** the 23 voting stars agree 0.59, under the 0.7 a session needs, so none are drawn (the log line now
+  - **read once each,** the 23 voting stars agree 0.59 in the C# build (the Python copy gives 0.74: it takes no absent mask and
+    no finite check, a fixed 130 px edge rule against the C#'s own outer radius, and the FITS master against the bake's planes; the
+    verdict is the C#'s), under the 0.7 a session needs, so none are drawn (the log line now
     gives the stars, agreement and angle when it refuses).
   - The first build read 89.4 degrees at 0.86 from 21 stars. That agreement was lambda Cen voting three times through its
     seven catalogue rows, once at significance 34 (weight 1,122 against 100 to 340 for the other stars). The angle was within 2
