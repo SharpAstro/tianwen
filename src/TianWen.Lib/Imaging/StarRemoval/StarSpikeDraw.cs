@@ -19,8 +19,8 @@ public sealed record SpikeAngleReading(double AngleRad, double Coherence, int St
 /// giants (<see cref="GiantStarDraw"/>) and its drawn saturated stars at the angle its own bright stars show
 /// (<see cref="Measure"/>), so the model sees a star's spikes and the truth without them. The investigators found no training
 /// row with a spike removed: no drawn star had any, and the few real ones the targets show are kept (2026-12-09). A spike's
-/// light three top radii out is <see cref="MinAt3Top"/> to <see cref="MaxAt3Top"/> of the clip, for a top to about 37 px under a
-/// 128 px taper (a wider one's is what the taper leaves, <see cref="MinTaperToSolve"/>) (on Running Chicken 2026-02-20,
+/// light three top radii out is <see cref="MinAt3Top"/> to <see cref="MaxAt3Top"/> of the clip, for a top to about 39 px under a
+/// 128 px taper (a wider one's is the share times the taper over <see cref="MinTaperToSolve"/>) (on Running Chicken 2026-02-20,
 /// a training session, lambda Cen's spikes stand 26 to 45 noise to 80 px and 12 at 80 to 150 px over a master of 7,238 noise
 /// at 0 to 8 px: 0.004 to 0.006 of it near three top radii), falling as u^-gamma with gamma <see cref="MinGamma"/> to
 /// <see cref="MaxGamma"/> (lambda Cen's falls about as u^-1.3 from 50 to 115 px), <see cref="MinWidthFwhm"/> to
@@ -61,14 +61,15 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
         var fraction = at3 * clipOverPeak * Math.Pow(10.0, 0.5 * gamma);
         var spikes = new DiffractionSpikes(AngleRad, Lines, fraction, alpha, gamma, width, taperPx);
         // With a taper the light three top radii out is the untapered one times the taper there, so the fraction is raised to
-        // meet the drawn share, where the taper has left at least MinTaperToSolve of it (a top of about 37 px at the 128 px
-        // taper); a wider top is drawn with the light the taper leaves, under its share.
+        // meet the drawn share, where the taper has left at least MinTaperToSolve of it (a top of about 39 px at the 128 px
+        // taper). Under that the divisor stays at MinTaperToSolve, so the raise is at most fourfold and the light there is the
+        // share times the taper over it: a ramp to nothing, not a step.
         var taper = spikes.Taper(3.0 * alpha);
-        return taper is > 0.0 and < 1.0 && taper >= MinTaperToSolve ? spikes with { Fraction = fraction / taper } : spikes;
+        return taper is >= 0.0 and < 1.0 ? spikes with { Fraction = fraction / Math.Max(taper, MinTaperToSolve) } : spikes;
     }
 
-    /// <summary>The least taper at three top radii out that <see cref="For"/> still solves its fraction against; under it the
-    /// raise would be over fourfold, and the star's spikes keep the light the taper leaves.</summary>
+    /// <summary>The least taper at three top radii out that <see cref="For"/> divides its fraction by; the raise is never over
+    /// fourfold, and under it the light there is the share times the taper over this.</summary>
     public const double MinTaperToSolve = 0.25;
 
     /// <summary>One star's spikes from <see cref="Numbers"/> numbers of <paramref name="rng"/>.</summary>

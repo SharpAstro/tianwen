@@ -75,7 +75,9 @@ public class BrightStarLookTests
         }
     }
 
-    private static float[] Field(double? spikeAngle, int seed)
+    /// <summary>The field's six stars, each with its own spike angle (<paramref name="anglesPerStar"/>, in Stars' order) when given,
+    /// else all at <paramref name="spikeAngle"/>, none with spikes when that is null too.</summary>
+    private static float[] Field(double? spikeAngle, int seed, double[]? anglesPerStar = null)
     {
         const int W = 700;
         var plane = new float[W * W];
@@ -85,14 +87,13 @@ public class BrightStarLookTests
             plane[i] = (float)(0.05 * StarInjectionGaussian(rng));
         }
         // Wide enough that its top (where its rings fall under a quarter of its core) is StarSpikeDraw.MinTopPx or more.
-        var profile = StarProfile.Round(StarProfileFamily.Moffat, 6.0, 2.5);
-        if (spikeAngle is { } a)
+        var round = StarProfile.Round(StarProfileFamily.Moffat, 6.0, 2.5);
+        for (var s = 0; s < Stars.Length; s++)
         {
-            profile = profile with { Spikes = new DiffractionSpikes(a, 2, 0.002, 4.0, 1.2, 2.0) };
-        }
-        var prepared = profile;
-        foreach (var (cx, cy) in new[] { (150.0, 150.0), (350.0, 160.0), (550.0, 150.0), (150.0, 450.0), (350.0, 470.0), (550.0, 450.0) })
-        {
+            var (cx, cy) = Stars[s];
+            var angle = anglesPerStar is { } per ? per[s] : spikeAngle;
+            var profile = angle is { } a ? round with { Spikes = new DiffractionSpikes(a, 2, 0.002, 4.0, 1.2, 2.0) } : round;
+            var prepared = profile.Prepare();
             for (var y = (int)cy - 60; y <= cy + 60; y++)
             {
                 for (var x = (int)cx - 60; x <= cx + 60; x++)
@@ -137,6 +138,10 @@ public class BrightStarLookTests
     {
         const int W = 300;
         var profile = StarProfile.Round(StarProfileFamily.Moffat, 6.0, 2.5) with { Spikes = new DiffractionSpikes(0.35, 2, 0.002, 4.0, 1.2, 2.0) };
+        var prepared = profile.Prepare();
+        // An absent mask the size of the frame: its indexer checks the column, so a pixel stepped off the left or right edge
+        // throws as the top and bottom do, instead of reading the next row's pixel.
+        var absent = new BitMatrix(W, W);
         for (var d = 40.0; d <= 140.0; d += 0.5)
         {
             foreach (var (cx, cy) in new[] { (W - d, 150.0), (150.0, W - d), (d - 1.0, 150.0), (150.0, d - 1.0) })
@@ -146,10 +151,10 @@ public class BrightStarLookTests
                 {
                     for (var x = Math.Max(0, (int)cx - 60); x <= Math.Min(W - 1, (int)cx + 60); x++)
                     {
-                        plane[(y * W) + x] += (float)(1000.0 * profile.PixelMean(x, y, cx, cy));
+                        plane[(y * W) + x] += (float)(1000.0 * prepared.PixelMean(x, y, cx, cy));
                     }
                 }
-                Should.NotThrow(() => StarSpikeDraw.Read([plane], W, W, null, [(cx, cy)]), $"a star at ({cx}, {cy})");
+                Should.NotThrow(() => StarSpikeDraw.Read([plane], W, W, absent, [(cx, cy)]), $"a star at ({cx}, {cy})");
             }
         }
     }
@@ -162,13 +167,40 @@ public class BrightStarLookTests
         var field = Field(20.0 * Math.PI / 180.0, 3);
         var listedAgain = Stars.SelectMany(static s => new[] { s, (s.X + 3.0, s.Y - 2.0), (s.X - 20.0, s.Y + 10.0) }).ToArray();
         StarSpikeDraw.Read([field], 700, 700, null, listedAgain).ShouldBe(StarSpikeDraw.Read([field], 700, 700, null, Stars));
-        // Round stars: a reading that does not show spikes is still given, with its numbers, and Measure refuses it.
-        var round = Field(null, 3);
-        if (StarSpikeDraw.Read([round], 700, 700, null, Stars) is { } refused)
+        // Six stars spiked at scattered angles: each votes, they disagree, so a reading is given with its numbers and Measure refuses it.
+        var scattered = Field(null, 3, [10.0, 25.0, 40.0, 55.0, 70.0, 85.0]);
+        var refused = StarSpikeDraw.Read([scattered], 700, 700, null, Stars).ShouldNotBeNull("stars with spikes vote, at whatever angle");
+        refused.ShowsSpikes.ShouldBeFalse();
+        refused.Coherence.ShouldBeLessThan(StarSpikeDraw.MinCoherence);
+        StarSpikeDraw.Measure([scattered], 700, 700, null, Stars).ShouldBeNull();
+        // Round stars in noise: nothing stands out, so Measure refuses them too.
+        StarSpikeDraw.Measure([Field(null, 3)], 700, 700, null, Stars).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ASpikeDrawnUnderATaperStandsAtItsShareThreeTopRadiiOutWhereTheTaperLeavesEnough()
+    {
+        var draw = new StarSpikeDraw(0.5, PsfFwhmPx: 2.5);
+        const double clip = 0.01, taperPx = 128.0;
+        double At3(double top, out DiffractionSpikes spikes)
         {
-            refused.ShowsSpikes.ShouldBeFalse();
+            spikes = draw.For(top, clip, 0.5, 0.5, 0.5, taperPx);
+            return spikes.AlongAt(3.0 * top);
         }
-        StarSpikeDraw.Measure([round], 700, 700, null, Stars).ShouldBeNull();
+        var share = draw.For(9.0, clip, 0.5, 0.5, 0.5).AlongAt(27.0);
+        // Where the taper at three top radii is still at least a quarter, the share is met.
+        foreach (var top in new[] { 20.0, 35.0, 38.0 })
+        {
+            At3(top, out _).ShouldBe(share, 1e-12);
+        }
+        // Past 39 px the divisor stays at the quarter: the share times the taper over it, a ramp and no step.
+        At3(40.0, out var forty).ShouldBe(share * forty.Taper(120.0) / StarSpikeDraw.MinTaperToSolve, 1e-12);
+        At3(40.0, out _).ShouldBeLessThan(share);
+        // Either side of the bound the light is continuous.
+        At3(39.0, out _).ShouldBe(share, 1e-12);
+        At3(39.2, out _).ShouldBe(share, share * 0.05);
+        // A top whose three radii lie past the taper has no light there.
+        At3(43.0, out _).ShouldBe(0.0);
     }
 
     [Fact]
