@@ -121,6 +121,10 @@ public static class DatasetTileExporter
     /// <param name="NoiseBackground">each channel's background level, and</param>
     /// <param name="NoiseSigma">each channel's noise sigma at that background, all linear in unit range. With the
     /// stretch they reproduce <see cref="SigmaTile"/> through <see cref="StretchedNoise.Plane"/>.</param>
+    /// <param name="ContextPx">A degradation export's draw with a context beside it (R15,
+    /// <see cref="DatasetDegradationExporter.ContextPathFor"/>): the window round the tile it covers, in pixels; null, and then
+    /// not written, for every other row, so a row without one is the bytes it always was.</param>
+    /// <param name="ContextDown">With <paramref name="ContextPx"/>: how many times down the window was taken.</param>
     /// <remarks>
     /// There is deliberately no session median FWHM here, and re-adding one would reintroduce a bug
     /// that already happened. This row is written once, at export time, and a session that resumes
@@ -160,7 +164,9 @@ public static class DatasetTileExporter
         double[]? StretchBalance = null,
         double? NoisePedestal = null,
         double[]? NoiseBackground = null,
-        double[]? NoiseSigma = null)
+        double[]? NoiseSigma = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextPx = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextDown = null)
     {
         /// <summary>
         /// True where <see cref="SigmaTile"/> was cut from the frame's MEASURED standard error

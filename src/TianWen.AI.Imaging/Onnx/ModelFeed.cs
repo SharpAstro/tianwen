@@ -32,6 +32,15 @@ internal sealed record ModelFeed(ModelDomain Domain, double? StretchMedianTarget
     /// frame's well-covered area alone (<see cref="WellCoveredStretch"/>); false where it reads every covered pixel, as every
     /// runner did before the option. Checked against <see cref="ModelContract.StretchWellCovered"/> both ways.</summary>
     public bool StretchWellCovered { get; init; }
+
+    /// <summary>For a runner that feeds a context (R15), the window round each tile it cuts the context from, in the frame's
+    /// pixels; <c>null</c> where it feeds none, as every runner before it. Checked against
+    /// <see cref="ModelContract.ContextPx"/> both ways.</summary>
+    public int? ContextPx { get; init; }
+
+    /// <summary>With <see cref="ContextPx"/>, how many times down the runner takes the window; checked against
+    /// <see cref="ModelContract.ContextDown"/> both ways.</summary>
+    public int? ContextDown { get; init; }
 }
 
 /// <summary>One input a runner fills.</summary>

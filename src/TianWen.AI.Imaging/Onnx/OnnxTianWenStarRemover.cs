@@ -14,6 +14,7 @@ using TianWen.AI.Inference;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.StarRemoval;
 
 namespace TianWen.AI.Imaging.Onnx;
 
@@ -44,6 +45,12 @@ namespace TianWen.AI.Imaging.Onnx;
 /// (<see cref="N2nLinearRunner.FrameNoise"/>), each window's plane from the very tile the net is fed
 /// (<see cref="N2nLinearRunner.ChunkPlane"/>), averaging in the stretched domain where the models were averaged when E6 was
 /// scored, then <see cref="Image.MtfUnstretch"/> back to the input's units. The canvas ring leaves as it came.</para>
+///
+/// <para><b>A context model (R15, #2702).</b> A model whose contract states a context (<see cref="ModelContract.ContextPx"/>,
+/// <see cref="ModelRoles.Context"/>) is also fed, beside each window, the window's context and context plane by
+/// <see cref="ContextWindow"/>'s rule, the exporter's own: cut from the stretched frame and from its frame-wide plane
+/// (<see cref="N2nLinearRunner.FramePlane"/>), clamped at the frame's edge where the tile is mirrored, and turned with the
+/// tile in every view (<see cref="StarRemoverRunner.ContextFeed"/>). A model without one is fed as before, in the same set.</para>
 ///
 /// <para><b>Mono.</b> A mono frame is refused unless the caller asks for it to be put in all three channels
 /// (<c>monoAsRgb</c>), the mean of the three outputs coming back. Until R7 every training session was one-shot colour;
@@ -144,12 +151,15 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                 var contract = ModelContract.LoadBeside(path);
                 using var options = ExecutionProviderResolver.CreateSessionOptions(deviceId: 0, logger: logger);
                 var session = new InferenceSession(path, options);
-                if (!OnnxIoNames.IsImagePlusPlane(session))
+                // A context model (R15) takes four inputs, each found by the role its contract gives it; any other takes the
+                // image and its plane, told apart by their channels as before.
+                var withContext = contract.InputFor(ModelRoles.Context) is not null;
+                if (!withContext && !OnnxIoNames.IsImagePlusPlane(session))
                 {
                     session.Dispose();
                     throw new NotSupportedException($"{file}: a star remover here takes an image and its noise plane; this graph does not.");
                 }
-                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma) with
+                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma, contract.ContextPx, contract.ContextDown) with
                     {
                         StretchWellCovered = contract.StretchWellCovered == true,
                         StretchBlackPointQuantile = contract.StretchBlackPointQuantile,
@@ -160,14 +170,32 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     session.Dispose();
                     throw ModelContractException.Refused(file, ModelContract.PathBeside(path), problems);
                 }
-                var (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
+                string imageInput, planeInput, output;
+                StarRemoverRunner.ModelContext? modelContext = null;
+                if (withContext)
+                {
+                    // The check above has held every role to a graph input and the window to a context, so none is missing here.
+                    if (contract.InputFor(ModelRoles.Image) is not { } image || contract.InputFor(ModelRoles.Plane) is not { } plane
+                        || contract.InputFor(ModelRoles.Context) is not { } context || contract.InputFor(ModelRoles.ContextPlane) is not { } contextPlane
+                        || contract.ContextPx is not { } contextPx || contract.ContextDown is not { } contextDown)
+                    {
+                        session.Dispose();
+                        throw new InvalidOperationException($"{file}: its contract passed its check without every context input it needs");
+                    }
+                    (imageInput, planeInput, output) = (image.Name, plane.Name, contract.Output);
+                    modelContext = new StarRemoverRunner.ModelContext(context.Name, contextPlane.Name, contextPx, contextDown);
+                }
+                else
+                {
+                    (imageInput, planeInput, output) = OnnxIoNames.ImagePlusPlane(session);
+                }
                 var (height, width) = OnnxIoNames.ImageInputTileSize(session, imageInput);
                 if (height is not { } tile || width != tile)
                 {
                     session.Dispose();
                     throw new NotSupportedException($"{file}: the graph must declare a fixed square tile, got {height?.ToString() ?? "dynamic"} x {width?.ToString() ?? "dynamic"}.");
                 }
-                models.Add(new StarRemoverRunner.Model(file, session, imageInput, planeInput, output, tile));
+                models.Add(new StarRemoverRunner.Model(file, session, imageInput, planeInput, output, tile, modelContext));
                 trainedBlackPoints.Add(contract.StretchBlackPointSigma);
                 trainedQuantiles.Add(contract.StretchBlackPointQuantile);
                 trainedAreas.Add(contract.StretchWellCovered == true);
@@ -185,6 +213,11 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
             if (trainedAreas.Distinct().Count() != 1)
             {
                 throw new NotSupportedException("the models must share one stretch area: their windows are averaged in one stretched frame.");
+            }
+            // A set may mix models with a context and without; those with one are fed it from one cut of the frame's blocks.
+            if (models.Where(static m => m.Context is not null).Select(static m => (m.Context?.Px, m.Context?.Down)).Distinct().Count() > 1)
+            {
+                throw new NotSupportedException("the context models must share one window and one downsampling: every window's context is cut from one grid of the frame's blocks.");
             }
         }
         catch
@@ -220,8 +253,25 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// comparison is with itself. The same field refuses such a model in a runner that cannot follow it (the denoiser's,
     /// whose feed leaves it unset).
     /// </summary>
-    internal static ModelFeed Feed(double? blackPointSigma)
-        => N2nDenoiser.Feed(planeConditioned: true) with { StretchBlackPointSigma = blackPointSigma };
+    /// <remarks>The context (R15) is taken from the contract the same way: this runner cuts any window at any downsampling by
+    /// <see cref="ContextWindow"/>'s rule, so for a model whose contract states one (<paramref name="contextPx"/> and
+    /// <paramref name="contextDown"/>) it feeds that context and its plane beside the image and the plane, the context in the
+    /// image's channels and the plane in the plane's units; for any other it feeds none, and a runner that feeds none
+    /// refuses a context model.</remarks>
+    internal static ModelFeed Feed(double? blackPointSigma, int? contextPx = null, int? contextDown = null)
+    {
+        var feed = N2nDenoiser.Feed(planeConditioned: true) with { StretchBlackPointSigma = blackPointSigma };
+        return contextPx is { } px && contextDown is { } down
+            ? feed with
+            {
+                Inputs = [.. feed.Inputs,
+                    new ModelFeedInput(ModelRoles.Context, feed.Inputs.Single(static i => i.Role == ModelRoles.Image).Channels),
+                    new ModelFeedInput(ModelRoles.ContextPlane, 1, StretchedNoise.PlaneScale)],
+                ContextPx = px,
+                ContextDown = down,
+            }
+            : feed;
+    }
 
     public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         => Task.Run(() => Remove(input, cancellationToken), cancellationToken);
@@ -280,7 +330,101 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
 /// </summary>
 internal static class StarRemoverRunner
 {
-    internal sealed record Model(string Name, InferenceSession Session, string ImageInput, string PlaneInput, string Output, int Tile);
+    internal sealed record Model(string Name, InferenceSession Session, string ImageInput, string PlaneInput, string Output, int Tile,
+        ModelContext? Context = null);
+
+    /// <summary>A context model's two context inputs and the window and downsampling its contract states (R15).</summary>
+    internal sealed record ModelContext(string Input, string PlaneInput, int Px, int Down);
+
+    /// <summary>
+    /// What a context model is fed beside each window (R15): the window's context and context plane by
+    /// <see cref="ContextWindow"/>'s rule, cut from the frame's block grids made once (<see cref="ContextBlocks"/>, the same
+    /// values as the rule per window) from the stretched frame and its plane, and turned with the tile in every view.
+    /// </summary>
+    internal sealed class ContextFeed
+    {
+        private readonly ContextBlocks[] _channels;
+        private readonly ContextBlocks _plane;
+        private readonly int[][] _maps;
+        private readonly float[] _context;
+        private readonly float[] _contextPlane;
+
+        private ContextFeed(ContextBlocks[] channels, ContextBlocks plane, int tile, int contextPx, int side, int[][] maps)
+        {
+            _channels = channels;
+            _plane = plane;
+            Tile = tile;
+            ContextPx = contextPx;
+            Side = side;
+            _maps = maps;
+            _context = new float[channels.Length * side * side];
+            _contextPlane = new float[side * side];
+        }
+
+        /// <summary>The tile the windows are cut at.</summary>
+        public int Tile { get; }
+
+        /// <summary>The window round each tile, in the frame's pixels.</summary>
+        public int ContextPx { get; }
+
+        /// <summary>A context's side in its own pixels.</summary>
+        public int Side { get; }
+
+        /// <summary>The channels of the context.</summary>
+        public int Channels => _channels.Length;
+
+        /// <summary>
+        /// The feed of a pass over <paramref name="stretched"/> (its frame-wide plane <paramref name="framePlane"/>) whose
+        /// windows of <paramref name="tile"/> px start, on the frame, from (<paramref name="minX"/>, <paramref name="minY"/>)
+        /// to (<paramref name="maxX"/>, <paramref name="maxY"/>), each seen in <paramref name="views"/>.
+        /// </summary>
+        public static ContextFeed Build(Image stretched, float[] framePlane, int tile, int contextPx, int down,
+            int minX, int maxX, int minY, int maxY, ImmutableArray<View> views)
+        {
+            var (channels, width, height) = stretched.Shape;
+            var blocks = new ContextBlocks[channels];
+            for (var c = 0; c < channels; c++)
+            {
+                blocks[c] = ContextBlocks.ForTiles(new ContextSource(stretched.GetChannelSpan(c), width, height), tile, contextPx, down, minX, maxX, minY, maxY);
+            }
+            var plane = ContextBlocks.ForTiles(new ContextSource(framePlane, width, height), tile, contextPx, down, minX, maxX, minY, maxY);
+            var side = ContextWindow.Side(contextPx, down);
+            return new ContextFeed(blocks, plane, tile, contextPx, side, [.. views.Select(v => ViewMap(v, side))]);
+        }
+
+        /// <summary>
+        /// The window whose tile starts at (<paramref name="x0"/>, <paramref name="y0"/>) on the frame: its context into
+        /// <paramref name="batchContext"/> (views x channels x side x side) and its context plane into
+        /// <paramref name="batchPlane"/> (views x side x side), each view turned as its tile is (<see cref="ViewMap"/>).
+        /// </summary>
+        public void Fill(int x0, int y0, Span<float> batchContext, Span<float> batchPlane)
+        {
+            var n = Side * Side;
+            for (var c = 0; c < _channels.Length; c++)
+            {
+                _channels[c].Cut(x0, y0, Tile, ContextPx, _context.AsSpan(c * n, n));
+            }
+            _plane.Cut(x0, y0, Tile, ContextPx, _contextPlane);
+            for (var k = 0; k < _maps.Length; k++)
+            {
+                var map = _maps[k];
+                for (var c = 0; c < _channels.Length; c++)
+                {
+                    var src = _context.AsSpan(c * n, n);
+                    var dst = batchContext.Slice(((k * _channels.Length) + c) * n, n);
+                    for (var i = 0; i < n; i++)
+                    {
+                        dst[i] = src[map[i]];
+                    }
+                }
+                var pdst = batchPlane.Slice(k * n, n);
+                for (var i = 0; i < n; i++)
+                {
+                    pdst[i] = _contextPlane[map[i]];
+                }
+            }
+        }
+    }
 
     /// <summary>A black point's rule in words, for a log line.</summary>
     internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
@@ -449,6 +593,14 @@ internal static class StarRemoverRunner
         var xs = Origins(pw, tile, step);
         var ys = Origins(ph, tile, step);
 
+        // A context model's context (R15): the frame's block grids once, the image's and its frame-wide plane's, each window's
+        // context cut from them at the window's place on the frame (its padded origin less the pad), clamped at the frame's
+        // edge as the rule says, never mirrored as the tile is.
+        var contextFeed = models.Select(static m => m.Context).FirstOrDefault(static c => c is not null) is { } contextShape
+            ? ContextFeed.Build(stretched, N2nLinearRunner.FramePlane(stretched, stretches, calibrations), tile, contextShape.Px, contextShape.Down,
+                xs[0] - pad, xs[^1] - pad, ys[0] - pad, ys[^1] - pad, views)
+            : null;
+
         var n = tile * tile;
         var v = views.Length;
         var acc = new float[channels][];
@@ -462,6 +614,9 @@ internal static class StarRemoverRunner
         var batchPlane = new float[v * n];
         var mean = new float[channels * n];
         var scale = 1f / (models.Length * v);
+        var contextN = contextFeed is null ? 0 : contextFeed.Side * contextFeed.Side;
+        var batchContext = new float[v * channels * contextN];
+        var batchContextPlane = new float[v * contextN];
 
         foreach (var y0 in ys)
         {
@@ -495,15 +650,25 @@ internal static class StarRemoverRunner
                         pdst[i] = plane[map[i]];
                     }
                 }
+                contextFeed?.Fill(x0 - pad, y0 - pad, batchContext, batchContextPlane);
 
                 Array.Clear(mean);
                 foreach (var model in models)
                 {
-                    using var result = model.Session.Run(
-                    [
-                        NamedOnnxValue.CreateFromTensor(model.ImageInput, new DenseTensor<float>(batchImage.AsMemory(), [v, channels, tile, tile])),
-                        NamedOnnxValue.CreateFromTensor(model.PlaneInput, new DenseTensor<float>(batchPlane.AsMemory(), [v, 1, tile, tile])),
-                    ]);
+                    NamedOnnxValue[] inputs = model.Context is { } modelContext && contextFeed is { } feed
+                        ?
+                        [
+                            NamedOnnxValue.CreateFromTensor(model.ImageInput, new DenseTensor<float>(batchImage.AsMemory(), [v, channels, tile, tile])),
+                            NamedOnnxValue.CreateFromTensor(model.PlaneInput, new DenseTensor<float>(batchPlane.AsMemory(), [v, 1, tile, tile])),
+                            NamedOnnxValue.CreateFromTensor(modelContext.Input, new DenseTensor<float>(batchContext.AsMemory(), [v, channels, feed.Side, feed.Side])),
+                            NamedOnnxValue.CreateFromTensor(modelContext.PlaneInput, new DenseTensor<float>(batchContextPlane.AsMemory(), [v, 1, feed.Side, feed.Side])),
+                        ]
+                        :
+                        [
+                            NamedOnnxValue.CreateFromTensor(model.ImageInput, new DenseTensor<float>(batchImage.AsMemory(), [v, channels, tile, tile])),
+                            NamedOnnxValue.CreateFromTensor(model.PlaneInput, new DenseTensor<float>(batchPlane.AsMemory(), [v, 1, tile, tile])),
+                        ];
+                    using var result = model.Session.Run(inputs);
                     var output = result.First(r => r.Name == model.Output).AsTensor<float>().ToDenseTensor().Buffer.Span;
                     for (var k = 0; k < v; k++)
                     {
@@ -570,8 +735,9 @@ internal static class StarRemoverRunner
             outData[c] = plane;
         }
         logger?.LogInformation(
-            "StarRemoverRunner: {W}x{H}x{C}, {Windows} windows of {Tile} px every {Step} px, {Models} model(s) x {Views} view(s), stretch {Stretched}, inference {InferMs} ms, total {TotalMs} ms",
-            width, height, channels, xs.Length * ys.Length, tile, step, models.Length, v, stretchApplied, inferMs, sw.ElapsedMilliseconds);
+            "StarRemoverRunner: {W}x{H}x{C}, {Windows} windows of {Tile} px every {Step} px, {Models} model(s) x {Views} view(s), stretch {Stretched}, context {Context}, inference {InferMs} ms, total {TotalMs} ms",
+            width, height, channels, xs.Length * ys.Length, tile, step, models.Length, v, stretchApplied,
+            contextFeed is null ? "none" : $"{contextFeed.ContextPx} px at {contextFeed.Side} px", inferMs, sw.ElapsedMilliseconds);
         return new Image(outData, BitDepth.Float32, input.MaxValue, input.MinValue, 0f, input.ImageMeta);
     }
 }

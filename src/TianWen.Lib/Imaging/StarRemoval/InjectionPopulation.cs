@@ -647,7 +647,7 @@ public sealed class InjectionPopulation
     public InjectionPlan Plan(
         int cellX, int cellY, int size, int margin, InjectionPlacement placement, StarProfileFamily family, double saturatedFraction, Random rng,
         ChannelVariation? variation = null, Random? variationRng = null, ChannelWingCut? wingCut = null, Random? faintRng = null,
-        ChromaticWidth? chromaticWidth = null, StarBeta? starBeta = null, bool saturatedAtOwnShare = false)
+        ChromaticWidth? chromaticWidth = null, StarBeta? starBeta = null, bool saturatedAtOwnShare = false, bool densityOverInFramePart = false)
     {
         ImmutableArray<(double LogHalo, double LogWidth)> factors = default;
         string? relationFrom = null;
@@ -758,9 +758,18 @@ public sealed class InjectionPopulation
             }
         }
 
+        // The count asks for the density of the cell's square; sites exist only on the frame, so a square hanging off it
+        // (a context draw near an edge) counts its in-frame part's density, not the in-frame share of it twice.
+        var cellArea = (double)size * size;
+        if (densityOverInFramePart)
+        {
+            var inFrameW = Math.Min(_width, cellX + size) - Math.Max(0, cellX);
+            var inFrameH = Math.Min(_height, cellY + size) - Math.Max(0, cellY);
+            cellArea = Math.Max(1.0, (double)Math.Max(0, inFrameW) * Math.Max(0, inFrameH));
+        }
         var requested = placement == InjectionPlacement.AtSite
             ? regionSites.Count
-            : (int)Math.Round(inCell * ((double)(x1 - x0) * (y1 - y0)) / ((double)size * size));
+            : (int)Math.Round(inCell * ((double)(x1 - x0) * (y1 - y0)) / cellArea);
         var stars = ImmutableArray.CreateBuilder<InjectedStar>(requested + 1);
         var placed = 0;
         var fallbackOwn = false;

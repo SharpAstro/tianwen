@@ -1,8 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.AI.Imaging;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.StarRemoval;
 using Xunit;
@@ -275,6 +278,194 @@ public sealed class GalaxyNucleiTests
         read[session].Select(static n => (n.Name, n.X, n.Y)).ShouldBe([("NGC 5236", 2092, 1392), ("NGC 5253", 10, 20)]);
         read[session][0].PeakSigma.ShouldBe(3131.0, 0.05);
         read[session][0].ExtendedShare.ShouldBe(0.512, 0.0005);
+        File.ReadLines(path).First().ShouldStartWith("# ");
+    }
+
+    /// <summary>
+    /// R14's teacher mask: a galaxy's ellipse is its catalogue extent carried through the solution. On a frame of one arcsec a
+    /// pixel, north towards +y and east towards -x, a 2 by 1 arcmin galaxy is 60 by 30 px in semi-axes, its major axis along y
+    /// at a position angle of 0 and along x at 90; a shape with no angle is a circle of its semi-major axis and one with no
+    /// size the unshaped 16 px.
+    /// </summary>
+    [Fact]
+    public void AGalaxysEllipseIsItsCatalogueExtentThroughTheSolution()
+    {
+        const int size = 1001;
+        var scale = 1.0 / 3600.0;
+        var wcs = new WCS(2.0, 30.0) { CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale };
+        var (cx, cy) = wcs.SkyToPixel(2.0, 30.0) ?? throw new InvalidOperationException("the centre projects");
+
+        var north = GalaxyNuclei.EllipseFor("N", new CelestialObjectShape((Half)2.0, (Half)1.0, (Half)0.0), 2.0, 30.0, cx, cy, wcs);
+        north.Shaped.ShouldBeTrue();
+        north.SemiMajorPx.ShouldBe(60.0, 0.5);
+        north.SemiMinorPx.ShouldBe(30.0, 0.5);
+        Math.Abs(Math.Sin(north.AngleRad)).ShouldBe(1.0, 1e-3, "north is along y");
+        GalaxyNuclei.Inside(north, cx, cy + 55).ShouldBeTrue();
+        GalaxyNuclei.Inside(north, cx + 35, cy).ShouldBeFalse("30 px across its minor axis");
+        GalaxyNuclei.Inside(north, cx + 35, cy, scale: 1.25).ShouldBeTrue("grown a quarter, 37.5 px across");
+
+        var east = GalaxyNuclei.EllipseFor("E", new CelestialObjectShape((Half)2.0, (Half)1.0, (Half)90.0), 2.0, 30.0, cx, cy, wcs);
+        Math.Abs(Math.Cos(east.AngleRad)).ShouldBe(1.0, 1e-3, "east is along x");
+        GalaxyNuclei.Inside(east, cx - 55, cy).ShouldBeTrue();
+        GalaxyNuclei.Inside(east, cx, cy + 35).ShouldBeFalse();
+
+        var noAngle = GalaxyNuclei.EllipseFor("A", new CelestialObjectShape((Half)2.0, (Half)1.0, Half.NaN), 2.0, 30.0, cx, cy, wcs);
+        (noAngle.SemiMajorPx, noAngle.SemiMinorPx).ShouldBe((noAngle.SemiMajorPx, noAngle.SemiMajorPx));
+        noAngle.SemiMajorPx.ShouldBe(60.0, 0.5);
+
+        var noSize = GalaxyNuclei.EllipseFor("S", new CelestialObjectShape((Half)0.0, (Half)0.0, Half.NaN), 2.0, 30.0, cx, cy, wcs);
+        noSize.Shaped.ShouldBeFalse();
+        (noSize.SemiMajorPx, noSize.SemiMinorPx).ShouldBe((GalaxyNuclei.UnshapedSemiAxisPx, GalaxyNuclei.UnshapedSemiAxisPx));
+    }
+
+    /// <summary>
+    /// PR #2700's review: a galaxy centred off the master whose body reaches into it is listed, by its extent's box against the
+    /// frame, and one whose box stays outside is not, whichever way its major axis lies.
+    /// </summary>
+    [Fact]
+    public void AnEllipseReachesTheFrameByItsAxisAlignedExtent()
+    {
+        const int size = 1000;
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("in", 500, 500, 30, 20, 0, true), size, size).ShouldBeTrue();
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("left, along x", -100, 500, 300, 50, 0, true), size, size).ShouldBeTrue("300 px along x reaches 200 px in");
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("left, along y", -100, 500, 300, 50, Math.PI / 2, true), size, size).ShouldBeFalse("50 px across x stops short");
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("far left", -400, 500, 300, 50, 0, true), size, size).ShouldBeFalse();
+        GalaxyNuclei.Reaches(new GalaxyNuclei.Ellipse("below", 500, size + 150, 300, 200, Math.PI / 2, true), size, size).ShouldBeTrue("300 px along y reaches 150 px in");
+    }
+
+    /// <summary>
+    /// PR #2700's review, through the real catalogue: a frame beside M83 (NGC 5236) whose edge is short of the galaxy's centre
+    /// lists the galaxy's extent (the walk's radius and pixel filter are widened by the reach) though
+    /// <see cref="GalaxyNuclei.InFrame"/> does not, and a frame far from it lists nothing.
+    /// </summary>
+    [Fact]
+    public async Task AGalaxyCentredOffTheFrameIsListedByItsExtentAndNotAsAnInFrameCandidate()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        const int size = 1000;
+        const double scale = 1.5 / 3600.0;
+        // M83 at 13h37m00.9s -29d51'57": the frame's centre is 15' north of it, so the frame's south edge is 2.5' north of M83.
+        static WCS Wcs(double ra, double dec) => new WCS(ra, dec)
+        {
+            CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale
+        };
+        var beside = Wcs(13.6169, -29.8658 + 0.25);
+
+        GalaxyNuclei.InFrame(db, beside, size, size).Select(static c => c.Name).ShouldNotContain(n => n.Contains("5236"));
+        var listed = GalaxyNuclei.EllipsesInFrame(db, beside, size, size).ToList();
+        var m83 = listed.FirstOrDefault(static e => e.Name.Contains("5236"));
+        m83.ShouldNotBeNull();
+        m83.Y.ShouldBeLessThan(0.0, "its centre is off the frame");
+        GalaxyNuclei.Reaches(m83, size, size).ShouldBeTrue();
+
+        GalaxyNuclei.EllipsesInFrame(db, Wcs(13.6169 + 5.0, -29.8658), size, size).Select(static e => e.Name)
+            .ShouldNotContain(n => n.Contains("5236"), "a frame 75 degrees away");
+    }
+
+    /// <summary>
+    /// PR #2700's review (R3.3, R4.1, R4.2): the walk's radius widened by its reach, through the real catalogue. The catalogue's
+    /// grid bins declination by whole degrees, so a galaxy is missed only from a cell the walk never visits. A 100 px frame of
+    /// 2 arcsec centred at +31.16 degrees walks down to +31.02 unwidened (its circumscribed circle plus 0.1 degree), never
+    /// visiting the +30 cell; M33 (NGC 598 at +30.66, its catalogued extent reaching 0.49 degree north of its centre) sits
+    /// there, and its extent's box reaches about 34 px over the frame's south edge. Widened by the reach (1000 px, 0.56
+    /// degree) the walk visits that cell and lists it.
+    /// </summary>
+    [Fact]
+    public async Task AGalaxyInACellTheFramesOwnWalkNeverVisitsIsFoundByTheWalksReach()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        const int size = 100;
+        const double scale = 2.0 / 3600.0;
+        // M33 at 01h33m50.9s +30d39'37": the frame at its right ascension, 0.5 degree north of it.
+        var wcs = new WCS(1.5641, 31.16)
+        {
+            CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale
+        };
+        var corner = wcs.PixelToSky(0, 0).ShouldNotBeNull();
+        (corner.Dec - 0.1).ShouldBeGreaterThan(31.0, "the unwidened walk starts in the +31 cell");
+
+        var listed = GalaxyNuclei.EllipsesInFrame(db, wcs, size, size).ToList();
+        var m33 = listed.FirstOrDefault(static e => e.Name == "NGC 598");
+        m33.ShouldNotBeNull($"its extent reaches the frame from the +30 cell; listed: {string.Join(", ", listed.Select(static e => e.Name))}");
+        m33.Y.ShouldBeLessThan(-500.0, "its centre is far below the frame");
+        GalaxyNuclei.Reaches(m33, size, size).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// PR #2700's review (R2.2, R2.3): the exporter's listing path. A session whose solved master has M83 beside it, centred
+    /// off the frame, lists the galaxy's extent in <c>Ellipses</c> though <c>Nuclei</c> is empty (no candidate is centred on
+    /// the frame); the extents loop sitting under the no-candidates check would fail this. M83 lies in a catalogue cell the
+    /// frame's own walk visits, so this pins the pixel filter's widening, not the radius's
+    /// (<see cref="AGalaxyInACellTheFramesOwnWalkNeverVisitsIsFoundByTheWalksReach"/> pins that).
+    /// </summary>
+    [Fact]
+    public async Task TheListingHoldsAnExtentForAGalaxyBesideTheFrameWithNoNucleusOnIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var db = await SharedCatalogDB.InitAsync(ct);
+        using var folders = new TempFolders();
+        var root = folders.Create("nuclei-listing-").FullName;
+        const string session = "TestCam/None/M83/2026-01-05|TestCam|M83|None";
+        const int size = 200;
+        const double scale = 1.5 / 3600.0;
+        var wcs = new WCS(13.6169, -29.8658 + 0.12)
+        {
+            CRPix1 = (size - 1) / 2.0, CRPix2 = (size - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale
+        };
+        GalaxyNuclei.InFrame(db, wcs, size, size).ShouldBeEmpty("no galaxy is centred on this frame");
+
+        var planes = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            planes[c] = new float[size, size];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    planes[c][y, x] = 100f;
+                }
+            }
+        }
+        var master = new Image(planes, BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f,
+            new ImageMeta { SensorType = SensorType.Color, Gain = 100, ExposureDuration = TimeSpan.FromSeconds(120) });
+        var bake = Path.Combine(root, "bake");
+        Directory.CreateDirectory(bake);
+        RetainedMasterStore.Write(bake, session, master, frameCount: 8, wcs: wcs);
+        var row = new DatasetTileExporter.TileManifestRow(
+            $"tiles/{DatasetTileExporter.Sanitize(session)}/x0_y0_master.f16", session, "TestCam", DatasetTileExporter.FrameMaster, "",
+            0, 0, 128, 3, 100, 120.0, 0.01);
+        File.WriteAllLines(Path.Combine(bake, DatasetTileExporter.ManifestFileName), [System.Text.Json.JsonSerializer.Serialize(row)]);
+        var platesDir = Path.Combine(root, "plates", "plates");
+        Directory.CreateDirectory(platesDir);
+        var channel = new FieldChannelProfile(MoffatPsf.AlphaFor(2.5, 2.7), 2.7, 1.5, [.. Enumerable.Range(0, 24).Select(static b => (float)(0.01 * Math.Exp(-b / 8.0)))]);
+        await StarlessFieldProfile.WriteAsync(StarlessFieldProfile.PathFor(platesDir, DatasetTileExporter.Sanitize(session)),
+            new StarlessFieldProfile([channel, channel, channel], channel), ct);
+
+        var listing = await DatasetDegradationExporter.ListGalaxyNucleiAsync(bake, Path.Combine(root, "plates"), db, [session], cancellationToken: ct);
+
+        listing.Sessions.ShouldBe(1);
+        listing.Unsolved.ShouldBeEmpty();
+        listing.Nuclei.ShouldBeEmpty("no galaxy is centred on the frame");
+        listing.Ellipses.ShouldContain(e => e.SessionId == session && e.Ellipse.Name.Contains("5236"));
+    }
+
+    [Fact]
+    public void AnEllipseListReadsBackWhatWasWritten()
+    {
+        using var folders = new TempFolders();
+        var path = Path.Combine(folders.Create("ellipses-").FullName, "ellipses.tsv");
+        const string session = "Cam/Filter/M83/2025-03-07|Cam|M83 OSC|IDAS D3 LPS";
+        GalaxyEllipseList.Write(path, ["tianwen dataset galaxy-nuclei --ellipses-out x"],
+            [(session, new GalaxyNuclei.Ellipse("NGC 5236", 2092.25, 1392.5, 180.0, 160.5, double.DegreesToRadians(-35.0), true)),
+             ("other|session", new GalaxyNuclei.Ellipse("IC 4329", 1, 2, 16, 16, 0, false))]);
+
+        var read = GalaxyEllipseList.Read(path);
+
+        read.Keys.Order(StringComparer.Ordinal).ShouldBe([session, "other|session"]);
+        var m83 = read[session].ShouldHaveSingleItem();
+        (m83.Name, m83.X, m83.Y, m83.SemiMajorPx, m83.SemiMinorPx, m83.Shaped).ShouldBe(("NGC 5236", 2092.25, 1392.5, 180.0, 160.5, true));
+        double.RadiansToDegrees(m83.AngleRad).ShouldBe(-35.0, 0.005);
+        read["other|session"].ShouldHaveSingleItem().Shaped.ShouldBeFalse();
         File.ReadLines(path).First().ShouldStartWith("# ");
     }
 }

@@ -15152,6 +15152,134 @@ in stellar shape that would be great". On M45 every model so far either leaves a
 glow and the nebula under it; none takes the one and keeps the other, as StarXTerminator does. No training cell ever held
 a bright star inside a nebula that star lights.
 
+#### R14: the teacher's galaxies masked, and losses that see digs and large structure (2026-12-10)
+
+The trainer and teacher half of R14, after the owner's choice of 2026-12-10 ("Data + loss now, context next") on four
+investigators' reports (scratch: D:/temp/tianwen-scratch/investigate/{ngc1365,m45,truth,innate}/REPORT.md). Tracked by
+#2698, R14's registration, which carries this half beside the exporter's (the synthetic galaxies, "R14: synthetic
+galaxies" below, and the bright stars' appearance) and links this section. Every option here is off by default, so R9c's
+line trains as it did.
+
+**The teacher's galaxies and biggest stars, out of its loss.** Investigators 1 and 3 read the real-pair teacher's
+targets (R11's teacher cache, r2-teach1r11) on the training sessions:
+- **Galaxies:** they keep a round blob at each listed nucleus and take the body, bar, arms and knots. M83 2023-05-15 is
+  taken 94 / 74 / 62 / 55 / 45 % at 0-4 / 4-8 / 8-16 / 16-32 / 32-64 px.
+- **The biggest stars:** their targets keep a median 13 % of the light at 0-8 px and 55 % at 22-70 px, spikes included.
+
+No other cell teaches the right thing there, so those pixels now teach nothing:
+- `tianwen dataset galaxy-nuclei --ellipses-out` writes the extent of every catalogued galaxy that reaches each solved
+  master (`GalaxyNuclei.EllipsesInFrame`): the catalogue's 25 B-mag/arcsec^2 isophote, its major axis's tip carried through
+  the master's WCS, so the frame's rotation, flip and scale come from the solution. A galaxy centred up to 1,000 px off the
+  master is listed when its extent's box meets the frame (`GalaxyNuclei.Reaches`, PR #2700's review), so a teacher cell at
+  a master's edge that its arms cover is masked too.
+- `training/star-removal/teacher_masks.py` turns that, the nuclei lists and the cache's own input tiles into a mask file
+  in the cache's cell order. Left out are:
+  - each galaxy's ellipse grown 1.25 times (semi-axes at least 16 px), but not within 8 px of a listed nucleus in it,
+    which the export put back, so there the target is right;
+  - the disc of 20 + 6 r px about every clipped top of equivalent radius r of 8 px or more.
+- A galaxy past 1,000 px in semi-major axis is left alone: at our scales the Magellanic Clouds (2,700 to 5,700 px) are the
+  frame resolved into stars, which the targets rightly take. The first pass without that rule left out 6.4 % of all
+  pixels.
+- The trainer reads the file with `--extra-loss-mask --extra-keep <file>`, so the cache another run reads is never
+  written to. The file's sidecar states the cells, the draws and a SHA-256 of the cache's keys, and a file packed for
+  another cache is refused.
+
+Over r2-teach1r11's 4,543 cells (4,223 training):
+
+| left out | cells (training) | pixels inside the rim |
+|---|---|---|
+| galaxies (49 galaxy and session pairs) | 48 (48) | 165,843 |
+| big stars | 21 (18) | 320,449 |
+| both | | 486,292, 0.21 % of the cache and 0.21 % of its training cells' |
+
+At 1:1 (scratch: C:/temp/tianwen-scratch/r14-teach-masks/look-top6.png), M83's whole disc and arms are left out with a
+disc kept at its nucleus, Cen A's body likewise, and NGC 5090's group as small ellipses. Cen A's catalogued ellipse
+reaches past its visible body at 135 mm, which costs a few star lessons in those cells.
+
+**Two loss terms in the trainer** (training/denoise/n2n_smoke.py), on the training objective only. The held-out objective
+stays the plain one, so the schedule selects as R9c's line does. R9c's line also carries `--save-best`, which under its
+cosine schedule kept nothing (only the plateau schedule computes the held-out objective), so R9c and R13 were scored on
+their last step; main's trainer refuses that pair (#2334), and R14's line leaves it out to the same effect.
+- `--undershoot-weight` (undershoot_term) charges the dig on its own side.
+  - **Why:** as trained, every model digs under 10 to 48 % of Andromeda's dark-sky stars. R9c s0 / s1 read dark flat
+    50.1 / 64.5 % and dug 48.3 / 32.4 %, blue at 1.5-3 px -1.38 / -0.99, where through the chain they read about 98.5 and
+    under 1. The dig fill hides it, and the pixel term charges a coherent ring a sigma deep as little as noise.
+  - **What it reads:** the truth less the output low-passed at 1.5 px, in the draw's own noise, where positive, within
+    12 px of a removed star (5 sigma in the star layer low-passed at 1 px). It is squared to 3 sigma and linear past it,
+    so a galaxy's body taken hundreds of sigmas deep cannot own a step.
+  - **Its coverage:** on crowded synthetic draws the 12 px reach covers most of the tile (93.7 % of a 48-draw batch), so
+    the term reads every coherent undershoot there, a dug ring and a taken glow or galaxy alike. The pixel term still
+    charges light left.
+- `--coarse-loss` (coarse_term, `--coarse-scales` default 32 64 128) charges the error's mean over large blocks, squared.
+  The band term stops at 8 px, and a block mean averages a tile's noise away and leaves a taken bulge or glow.
+
+**What the terms read on R9c s0** (training/star-removal/r14_terms_probe.py, CPU only; 48 training draws of R9c's own
+cache, and a hand-made galaxy tile: a 6 by 9 px core over a bulge, KeptCores' shape, its peak 0.35 in stretched units, in
+input and truth alike):
+
+| | pixel | undershoot | coarse |
+|---|---|---|---|
+| the batch of 48 | 6.2e-6 | 5.2e-2 | 2.3e-7 |
+| the draw R9c digs worst (eta Car Ha) | 1.1e-5 | 1.06 | 2.4e-6 |
+| the galaxy tile (R9c takes 89 / 82 / 69 / 39 % of it at 0-6 / 6-12 / 12-25 / 25-50 px) | 2.9e-4 | 25.9 | 1.1e-4 |
+
+**The weights:** `--undershoot-weight 3e-5 --coarse-loss 3`, set so that on an average batch each term adds about a tenth
+to a quarter of the pixel term, and on the failures the undershoot term is 2.7 to 2.9 times it, and the coarse term is 1.1 times it on the galaxy and
+only 0.65 times it on the dug draw (3 x 2.4e-6 = 7.2e-6 against a pixel term of 1.1e-5):
+- undershoot: 1.6e-6 on the batch (26 % of the pixel term), 3.2e-5 on the dug draw (2.9 times), 7.8e-4 on the galaxy
+  (2.7 times);
+- coarse: 6.8e-7 on the batch (11 %), 3.3e-4 on the galaxy (1.1 times).
+
+The coarse figures are as read with every edge block counted (`ceil_mode`, a review's finding): the first version's
+block grid left the right and bottom of the 224 px interior unread (at 128 px a single block, a third of it), and read the
+batch the same, the dug draw 3.7e-6 and the galaxy 1.5e-4. The weight of 3 stands; the galaxy is now 1.1 times the pixel
+term rather than 1.6; the owner's registration may lift the weight.
+
+**200 CPU steps of each** (training/star-removal/r14_terms_train_probe.py): R9c s0, Adam at 5e-5, batches of 4 of its
+own cache, the same batches in both arms, half the training tiles carrying a random galaxy in input and truth. The control
+is R9c's pixel and band terms alone; the other arm adds both terms at the weights above. Read on 16 held-out draws and a
+held-out galaxy tile, with the coarse term that reads the whole interior (re-run after the review; the first version's
+arm read 0 / 0 / 2 / 4 %, 1.17e-5, 3.6e-2 and 5.0e-7):
+
+| | before | control | with the terms |
+|---|---|---|---|
+| galaxy taken at 0-6 / 6-12 / 12-25 / 25-50 px | 87 / 80 / 65 / 37 % | 6 / 9 / 17 / 10 % | 0 / 0 / 3 / 6 % |
+| held-out pixel term | 1.06e-5 | 1.24e-5 | 1.15e-5 |
+| held-out undershoot | 3.5e-2 | 7.2e-2 | 3.8e-2 |
+| held-out coarse | 2.4e-7 | 8.5e-7 | 4.2e-7 |
+
+The terms train: the galaxy is kept almost whole, and the held-out draws pay less for the new data than the control's do.
+The control's undershoot doubles where the terms keep it near where it began. One seed and 200 steps: it shows the terms
+work as meant, not what a round will read. The weights stand.
+
+**The as-trained guard rows for R14's registration** (a draft for the registration, which decides the bars). Every row
+the chain hides is read as trained too, beside its chain row, from the step log's `w-<m> |` row and the fault reader:
+
+| row | as trained, R9c s0 / s1 | R12 s0 / s1 | proposed bar (guard) | proposed prediction |
+|---|---|---|---|---|
+| Andromeda dark flat | 50.1 / 64.5 % | 69.0 / 82.5 % | at least R9c's mean less 2 (55.3) | at least 85 % on the mean |
+| Andromeda dug | 48.3 / 32.4 % | 26.5 / 13.4 % | at most R9c's mean plus 2 (42.4) | at most 10 % on the mean |
+| Andromeda blue at 1.5-3 px | -1.38 / -0.99 | -0.76 / -0.46 | at least R9c's mean (-1.19) | above -0.5 on the mean |
+| Tarantula dark flat | 93.8 / 89.5 % | 95.2 / 95.2 % | at least R9c's mean less 2 (89.7) | reported |
+| M31's nucleus, central 6 px, per channel | registered since R10 | 34 / 82 % (worst channel) | at most 5 % (R10's fault line) | as registered |
+| NGC 1365's box | registered since R10 | 0.388 / 0.416 | at most 0.39 (R10's line) | toward the judge's 0.297 |
+
+The chain rows keep their bars: Andromeda dark flat at least 95, dug at most 3, Tarantula at least 91. A model that
+needs the chain for a row it reads badly as trained is then shown as such, so a fix can be retired only when its row holds
+without it.
+
+**R14's launch (2026-12-10 to 12-11): two faults, neither a change of recipe.**
+- **The export lost one session.** HD 70414 2026-02-20 threw in the spike measure: a bright star's last ring stepped a
+  pixel off the frame (fixed on #2699, with a test that sweeps a star to each edge). `dataset degrade` logs a failed
+  session and still exits 0, so the loss showed only at the prepare, as "train sessions not present in this root", and
+  15 hours went by. The session was exported again by R14's binary plus that fix. Its flipped copies came out
+  byte-identical to the first run's, which shows the options matched, and its rows were added. Every other session is
+  the first binary's. The round's chain now reads every export's "failed 0" before its next step.
+- **The trainer stopped before its first step** on the `--extra-loss-mask` log line, which read `keep_planes` off the
+  teacher cache's meta.json, where a mask file kept apart (`--extra-keep`) is never recorded. The line now counts the
+  masks themselves. The unit tests never reached `train()`, so a 40-step run of the round's own line through the GPU
+  lock, checkpoints included, went before the relaunch; it also met the `--save-best` refusal above.
+
 #### Reflection nebulae: a giant inside the nebula it lights (2026-12-09)
 
 `dataset degrade --reflection-nebulae <share>` (`ReflectionNebulae`, with `--background synthetic` and `--giant-stars`): a
@@ -15233,6 +15361,103 @@ The registration, its predictions, kill lines and guards are #2695's. In short:
 
 Scripts in `retrain/r13/`: the chain, the run and the scoring, R12's renamed, with R12's plates beside R13's.
 
+#### R14: bright stars as they look (2026-12-10)
+
+Part of R14 (issue #2698, milestone `star-remover-training`), after the owner chose "Data + loss now, context next" on the four investigators' reports
+(2026-12-09; `D:/temp/tianwen-scratch/investigate/*/REPORT.md`). Investigators 2 and 3 found R12's residue round M45's bright
+stars has three causes the data holds:
+- **The reflection nebula overlaps the giant's halo.** It is lit from the giant's own centre and falls like the halo, and the
+  truth keeps it, so the model split the glow: 0.36 to 0.44 of the halo left at 40 to 80 px, where the plate builder's own M45
+  truth leaves 0.04 to 0.28.
+- **The halo is one colour at every radius and the nebula always blue,** so "a blue glow round a star" read as nebula.
+- **No drawn star had spikes,** and every real spike a target shows is kept.
+
+Six options and an angle for one of them, all off by default. With every one off, an export is main's byte for byte: Running
+Chicken 2026-02-20 exported with R13's recipe through this build matches its export through main's own build (with the
+synthetic galaxies, #2697), 400 of 400 tiles and all 200 / 160 / 160 rows of its three manifests.
+
+| option | what it draws | from |
+|---|---|---|
+| `--star-spikes` | four diffraction spikes on every drawn saturated star and giant, at the angle the session's own bright stars show (`StarSpikeDraw.Measure`); none in a session that shows none. Their light three top radii out is 0.002 to 0.02 of the clip (solved against the taper, for a top to about 39 px, where the taper still leaves a quarter; a wider top's is the share times the taper over that quarter, falling smoothly to none from 43 px), falling as u^-0.8 to u^-2, 0.6 to 1.4 PSF widths across. A drawn saturated star is rendered to 128 px (`StarInjection.MaxRadiusPx`), so its spikes fade out over its last quarter (`DiffractionSpikes.TaperPx`) instead of ending at an edge 3 to 30 noise high; a giant's run to the tile's edge | lambda Cen's spikes on Running Chicken 2026-02-20 (a training session): 26 to 45 noise to 80 px, 12 at 80 to 150 px, over a master of 7,238 at 0 to 8 px |
+| `--star-spike-angle deg` | with `--star-spikes`, every session's spikes at this angle instead of the measured one: for an export of one rig whose spider is known | |
+| `--giant-chromatic` | each channel's far wing at its own exponent: green 0 to 0.09 and blue 0.02 to 0.11 shallower than red, one number drawing both | the two listed saturated stars on TRAINING sessions, Antares 2024-05-28 and lambda Cen 2026-02-20: their master rings from 22 to 100 px over their 8-22 px colour (`r14/stars/chroma.py`; no held-out star, no StarXTerminator plate) |
+| `--giant-pedestal` | a flat skirt of 0.001 to 0.006 of the clip out to 2 to 5 top radii, falling as r^-8 past it | Running Chicken's plate keeps about 20 noise from 0 to 40 px round a star of 7,238 (investigator 3) |
+| `--giant-on-plain` | a giant of the share stands on the faintest ground among its tries, its whole halo taken with nothing round it to keep | investigator 2's first proposal |
+| `--reflection-offset min,max` | the nebula lit from a place min to max of its scales from its star, its level still the drawn one on the star's 40 px ring | the same |
+| `--reflection-wide-colour` | the nebula's red and green over blue from 0.25 to 1.6 and 0.5 to 1.3, blue through neutral to brown | the same |
+
+How the pieces work:
+- **Spikes go into the star's profile** (`StarProfile.Spikes`, a `DiffractionSpikes`). Every way a star is drawn draws them,
+  a saturated star's virtual subs and their clip among them, and the truth (the cell's background alone) holds none.
+- **A session's spike angle is the four-fold harmonic of its bright stars' rings:** each pixel's excess over the ring median
+  at its own radius, against `e^(4 i theta)`. Only stars with a top of 4 px or more vote, weighed by their significance
+  squared, and each star once: a catalogue row within 32 px of a star already read is that star listed again. The
+  catalogue's "brightest" saturated stars by amplitude are mostly 2 to 3 px tops, and at 6 to 38 px they show the PSF's and
+  the demosaic's own four-fold texture at scattered angles.
+- **On Running Chicken 2026-02-20 the measure now draws no spikes** (pilot's review of #2699 asked where lambda Cen's own
+  spikes point; `r14/stars/spike_cat.py`, a Python copy of the measure):
+  - **lambda Cen's own spikes:** its three catalogue rows that pass read 1.0 to 3.5 degrees, at significance 12 to 34 (the Python copy's reading, not separately taken from the C# build);
+  - **the other bright stars split:** four at 0.7 to 7 degrees, nine at 75 to 88 (that is -2 to -15), a few elsewhere;
+  - **read once each,** the 23 voting stars agree 0.59 in the C# build (the Python copy gives 0.74: it takes no absent mask and
+    no finite check, a fixed 130 px edge rule against the C#'s own outer radius, and the FITS master against the bake's planes; the
+    verdict is the C#'s), under the 0.7 a session needs, so none are drawn (the log line now
+    gives the stars, agreement and angle when it refuses).
+  - The first build read 89.4 degrees at 0.86 from 21 stars. That agreement was lambda Cen voting three times through its
+    seven catalogue rows, once at significance 34 (weight 1,122 against 100 to 340 for the other stars). The angle was within 2
+    to 4 degrees of lambda Cen's own, and not the square grid's (a texture from the grid sits at 0 exactly), but the session's
+    other stars do not confirm it.
+  - Whether the measure finds a spider on other sessions is the registration's to read off that log line. Where a rig's
+    spider is known and the measure finds none, `--star-spike-angle` draws it.
+- **Every new draw takes its own stream.** A giant's looks take six numbers of their own whatever is drawn; a saturated
+  star's spikes take three of another; the nebula's offset takes two more of its own stream, only when set. Each one off
+  leaves the draw as it was.
+- **A channel the chromatic look does not shift keeps the shape's aureole.** The top channel, and every channel without
+  `--giant-chromatic`, draws the shape's exponent, so its top still meets the clip where the amplitude was set. Only a
+  shifted channel is floored (at 0.3, or at the shape's own exponent where `--giant-aureole` draws a lower one), so the
+  floor never steepens a channel bluer than the top (pilot's review of #2699).
+
+Tests: `BrightStarLookTests` covers:
+- the spike geometry;
+- a profile without spikes drawn to the bit;
+- the spikes' share of the clip;
+- the angle read back within 1 degree on a field of spiked stars, and none on round ones;
+- the chromatic aureole;
+- the pedestal;
+- the looks leaving the giant's stream alone;
+- the giant on the faintest try;
+- the offset nebula's level and its off case to the bit;
+- the wide colour;
+- a channel not shifted keeping the shape's aureole under any exponent, and the floor never steepening a bluer one;
+- a tapered spike untouched inside its fade, falling through it, gone past it, and a profile's prepared spikes the same as
+  the spikes alone;
+- `WithSpikes`: three numbers read whatever it draws, a star with no clipped channel returned as it is, every channel the
+  same set, scaled to the brightest clipped channel and tapered at the star's reach.
+
+Two exporter tests, each against the plain export:
+- `AGiantsLooksLeaveTheTruthAndTheOtherStarsAsTheyWereAndShowInItsRow`: the truth is byte for byte the same, every other
+  star's row is the same to the byte, and the giant's row carries its pedestal and per-channel aureoles.
+- `TheBrightStarLooksLeaveACellWithoutANebulaItsTruthAndEveryOtherStarItsRow`, with spikes at a given angle, the offset,
+  the wide colour and the giant on plain ground, nebulae in half the cells: a cell without a nebula keeps its truth byte for
+  byte; every star but the giant keeps its row but for its spikes; every saturated star carries spikes at the given angle,
+  a drawn one tapered at 128 px; every nebula's light stands 0.5 to 2 of its scales from its star, in the wide colours.
+
+**The smoke** (`r14/stars/sheet.py`): Running Chicken 2026-02-20 with R13's recipe and all six options on, giants at a share of
+0.05 and nebulae at 0.25 so the sheet has examples.
+- **The session's spikes:** measured, none (23 stars at 0.59, above). The smoke draws them at lambda Cen's own 1.6 degrees
+  through `--star-spike-angle` (`C:/temp/tianwen-scratch/r14-stars/sheet-angle.png`).
+- **What was drawn:** of 160 draws, 53 hold a giant (48 of them in a nebula); 1,025 stars carry spikes, each drawn saturated
+  star's tapered at 128 px; every nebula's light stands 0.89 to 1.97 of its scales from its star.
+- **At 1:1** (input, truth, what is taken), on every row:
+  - **in a nebula:** the giant's core, halo, pedestal and spikes are taken while the nebula stays, lit from off the star (the
+    tile's top in the rows shown);
+  - **on plain ground:** the whole halo and the spikes are taken;
+  - **the drawn saturated stars:** their spikes are taken with them.
+- **The giants' far wings:** blue and green shallower than red in every draw (for example 1.14 / 1.08 / 1.06).
+
+Not done here, and worth doing (investigator 3's third proposal, outside this piece): inpaint the plate round a saturated
+star it kept before the synthetic background takes its large scales, so the about 114 synthetic cells next to a kept halo or
+spike stop holding it as truth.
+
 #### R14: synthetic galaxies (2026-12-10)
 
 Part of R14 (issue #2698, milestone `star-remover-training`). The owner chose "Data + loss now, context next" after the four investigators' reports of
@@ -15272,6 +15497,195 @@ structure into that share of the synthetic cells' noise-free level, so the truth
 - The galaxies run 43 to 256 px across, with 0 to 25 knots, at 59 to 1,805 sigma.
 - At 1:1 (`D:/temp/tianwen-scratch/r14/galaxies/sheet-1.png` and `sheet-2.png`), each truth keeps its galaxy's nucleus,
   bar, arms and knots, and the light taken is the stars alone.
+
+#### R15: a wider view (2026-12-10)
+
+Tracked by #2702. The owner, 2026-12-10: "Data + loss now, context next". R14 (#2698) carries the data and loss changes;
+R15 gives the net context it cannot see today, trained on the repaired plates (#2701).
+
+**Why.** Investigator 4 measured R9c's net, a 4-level U-Net on 256 px tiles (2026-12-09,
+`D:/temp/tianwen-scratch/investigate/innate/REPORT.md` on the development machine):
+- **It uses all the context it is given:** 99 % of the gradient lies within 113 to 120 px, the half tile.
+- **Its nucleus call is local:** 80 % of its call on M31's nucleus comes from the inner 8 px.
+- **The failures are wider than the tile:** Alcyone's halo (40 to 170 px), NGC 1365's 400 px box and M45's nebula.
+- **StarXTerminator's view is wider:** its tile, read from its seams, is about 460 px or more.
+
+**The options, measured on the CPU** (`training/star-removal/r15_context_probe.py`; R9c's widths, the receptive field
+on a narrow copy with every weight positive so no path cancels; the probe is seeded (`torch.manual_seed(0)`) and its fields are
+measured gradient extents on that one draw, not a theoretical bound. The convolutional rows are each probed on an input larger than the field, so the number is the field. The attention row is probed on the 256 px tile and prints 256, the whole input, and the 512 px window row prints 256 of its 256 context px, the whole window: by construction the attention row is bounded by the tile and the context rows by the window):
+
+| option | receptive field | params | compute per 256 px | forward activations, batch 8 | CPU ms, batch 1 |
+|---|---|---|---|---|---|
+| R9c as is (4 levels, 256 tile) | 284 px, held to the 256 tile | 15.4 M | 1.00 | 2.1 GB | 1,370 |
+| dilated bottleneck (2, 4, 8) | 924 px measured, held to the tile | 22.1 M | 1.05 | 2.2 GB | 1,460 |
+| attention bottleneck (one block) | the whole 256 tile | 17.2 M | 1.01 | 2.2 GB | 1,433 |
+| 5 levels, 256 tile | 572 px measured, held to the tile | 23.4 M | 1.03 | 2.2 GB | 1,343 |
+| 5 levels, 512 tile | 572 px, 512 tile | 23.4 M | 1.03, 4 times per tile | 8.6 GB | 4,560 |
+| context branch, 1024 px window, 4 times down | 1,008 px of the window | 19.1 M | 1.12 | 2.7 GB | 1,506 |
+| context branch, 768 px window, 3 times down | 714 px of the window | 19.1 M | 1.12 | 2.7 GB | 1,477 |
+| context branch, 512 px window, 2 times down | 512 px | 19.1 M | 1.12 | 2.7 GB | 1,457 |
+
+What the table says:
+- **A deeper or dilated or attention bottleneck cannot see past the tile.** At inference the tile is the whole input, so
+  every one of them is held to 256 px however far it could reach on a larger input. They are cheap and would sharpen calls inside
+  the tile (M31's bulge, a nucleus against its disc), but not Alcyone's halo, NGC 1365 or M45.
+- **The 512 tile sees as far as its window at four times the cost per tile and per batch.**
+  - Its forward activations alone at batch 8 (8.6 GB) do not fit the GTX 1070's 8 GB, so it trains at batch 2.
+  - **The cost argument is derived from the table's compute, nothing here ran on the GPU.** At the same pixels per step
+    (batch 2 of 512 px tiles is batch 8 of 256 px tiles) a 30,000-step round would take about 3 hours a seed, as R9c's.
+    At the same number of TILES per step (batch 8 of 512 px, accumulated as 4 micro-batches of 2) it takes about 12 hours
+    (4 x 1.03 x 3), and that is the figure meant: the tile count per step is what the recipe's batch is.
+  - Its cache is four times larger at the same cells, or holds a quarter of the cells at the same size.
+  - It cannot start from R9c's weights to the bit (a new level).
+- **The context branch sees four times as far for 12 % more compute and 26 % more activations,** at the same batch and
+  the same tile.
+
+**The recommended design: the context branch.**
+- **Input:** the 1024 px round each tile, 4 times down by block mean, the image planes and the conditioning plane, a
+  256 x 256 input beside the tile.
+- **Its own encoder:** widths 32 to 256, down to 16 x 16, two blocks across.
+- **The join:** cut to the tile's footprint (the middle 4 x 4 features), resampled onto the bottleneck's 16 x 16 grid,
+  and added to the deepest skip through a zero-initialised 1 x 1 conv. So at step 0 the net is R9c (or R14) to the bit,
+  and fine-tuning starts from what ships.
+
+**The data problem, and what the exporter needs.**
+- **The synthetic cells have no surroundings for the branch to see.** A cell is drawn 256 px at a time: `SyntheticBackground.Cell(x0, y0, size, ...)` draws a texture on a grid twice the requested size with the cell at its middle, and the injected stars, giants, nebulae, galaxies and cores are planned for the cell alone. The coarse plate part reads frame coordinates, so it would continue past the cell; nothing else does.
+- **A context cell must be drawn over its whole window,** so the tile and its context share one background, one texture
+  and one star field. A giant whose halo leaves the tile, or a galaxy that fills it, must also stand in its context.
+  - `Cell` and the injection already take any size, so the first prototype draws the 1024 px window at full resolution
+    and cuts the tile from its middle.
+  - That is 16 times a cell's area. The cell loop is 84 % of the export (#2688), so a full export at full resolution
+    would run for most of a day. The full round's export draws the context at its own resolution instead: the coarse
+    part and the texture sampled 4 times down, and each star, giant, nebula and galaxy rendered into 4 x 4 binned pixels
+    by its profile's pixel mean (`StarProfile.PixelMean` over a 4 px pixel), the tile beside it at full resolution.
+- **A real pair's context is the master's own surroundings** (the teacher cache), cut and stretched as its tile is.
+- **Beyond the frame,** pixels take the nearest one's, as `Cell` already does and as the product's runner must match.
+- **The cache.** R9c's synthetic cache (`r2-synth32n`) holds 5,640 cells of 11 tile slots (24.4 GB) and its
+  conditioning planes (`sigma.f16`, 8,131,706,880 B = 5,640 x 11 x 256 x 256 x 2 B, so a plane is 131,072 B and 28,200 of
+  the 62,040 slots are filled, per `sigma_has.npy`). The figures below price a context as a 3 channel fp16 256 x 256 image
+  (393 KB) plus a 131 KB plane.
+  - A context per draw, 4 per cell with the plane per draw: 5,640 x 4 x (393 + 131) KB = 11.8 GB, 36 % of the 32.5 GB.
+  - One context per cell, its 4 planes still per draw: 5,640 x (393 KB + 4 x 131 KB) = 5.2 GB, but its stars would not be
+    the draw's own.
+  - The teacher cache adds one context per cell: 4,520 x 524 KB = 2.4 GB.
+
+**Inference and the product.**
+- **`OnnxTianWenStarRemover`:** windows of the model's tile every step px, unchanged. It downsamples the stretched image
+  once, 4 times by block mean (and the conditioning plane with it), and cuts each window's 256 px context from that, the
+  two views flipping it with the tile.
+- **`n2n_export.py`:** a third input, `context` (and its plane), with the same dynamic axes, checked against torch on
+  cache tiles with their contexts.
+- **`ModelContract`:** a new input role `context` (channels, height, width as today's inputs state them) and two fields,
+  the window in px and the downsampling factor.
+- **Old models still load:** a contract without a `context` input is fed as today. A new model needs the new runner, and
+  takes a new file name, as every retrain does.
+
+**The staged plan:**
+1. **The CPU probe:** done, the table above.
+2. **GPU speed and memory at batch 8,** for the context branch and the 512 tile, through `C:/temp/e2/gpu-run.ps1` once
+   R14 has been scored.
+   - **The context branch, measured (2026-12-11):** R14's net from R14's seed 0 on R14's training line less its extra
+     cache, 400 steps at batch 8 on 256 px tiles, on a small cache of synthetic draws with contexts. Without the branch
+     21.6 tiles/s and 1.95 GiB at peak (2.85 GiB reserved); with it 18.3 tiles/s and 2.36 GiB (3.21 GiB reserved), both
+     read over steps 100 to 400. So the branch costs 18 % more time a step and 0.41 GiB, and 3,000 steps take about
+     22 minutes against 18.5. The 512 tile is not measured.
+3. **Prototype the exporter and the trainer.**
+   - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
+   - The trainer's `--context`: the branch, zero-initialised.
+   - **The C# half is built** (#2702): `ContextWindow` (TianWen.Lib) is the one rule both sides cut a context by (the
+     window on the frame's 4 px grid, floored; the float32 mean of each block's 16 pixels, each clamped into the frame).
+     - **The exporter** draws a synthetic cell over its window and a 32 px margin round it (the plane's two low-passes reach
+       18 px), cuts the tile from the middle, and writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16` beside each draw.
+     - Each draw's manifest row gains `ContextPx` and `ContextDown`. Without the option every file is the bytes it was.
+     - **What a cell draws once is placed in the tile, as R14 places it** (`TileInDraw`): a kept core, a galaxy, a burnt
+       core, a reflection nebula (lit from off its star with `--reflection-offset`) and its giant, a giant on plain ground
+       or on the nebula with its chromatic aureole, pedestal and spikes, the extra saturated star, and the tile's own stars
+       and faint stars with their spikes, by the same rule and the same random numbers as without the option, in the tile's
+       coordinates. Their light is laid into the window, so a giant's halo, a spike or a galaxy that leaves the tile stands
+       in the context. The background, its texture and knots, the noise, and the stars round the tile (streams of their own,
+       their saturated ones spiked too) fill the window by density.
+     - **So the tile differs from R14's** only by what the window draws as a whole: the background's texture, knots and
+       noise are another draw of the same statistics, and the light of the window's own stars and knots reaches in. A cap
+       that reads the background at a source's place (a kept core's ceiling, a galaxy's and a nebula's fit, a giant's height
+       over its ground) can draw that source a little brighter or fainter. A burnt core, which stands on the background's
+       brightest smoothed nebula, can move, and a giant that chooses its ground (`--giant-on-plain`, `--giant-on-nebula`)
+       can stand at another of the same tries.
+     - The injection rows are the tile's own, as R14's, in its coordinates; the window's knots are recorded near the tile.
+     - **The contract** gains the `context` and `contextPlane` roles and `contextPx` and `contextDown`; old contracts
+       load and are fed as before.
+     - **`OnnxTianWenStarRemover`** feeds a context model each window's context from the frame's block grid made once,
+       turned with the tile in every view.
+     - Real pairs' contexts (the teacher cache) are not built yet.
+     - **`--prepare`** packs each draw's `.ctx.f16` and `.ctx.sigma.f16` into `context.f16` and `context_sigma.f16`, in
+       the cache's cell and draw order, and records `context_px`, `context_down` and `context_draws` in `meta.json`.
+       A draw without its context, while others have one, stops the prepare.
+     - **`--context`** (`n2n_smoke.build_model`) adds the second encoder and its join. The branch is built after the
+       plain net, so `--init-from` R14 loads every plain weight and the net starts as R14 to the bit (19.07 M params
+       against 15.43 M). The context and its plane take the tile's flips, quarter turns and grey share. The batches are
+       a plain run's, so an arm and its control train on the same rows. An extra cache must carry contexts too.
+     - **The branch starts at He's initialisation** (zero biases), not PyTorch's default. At the default, its dozen
+       convolutions in a row leave two different contexts' features 5e-5 apart: they are all bias, and the fresh
+       branch would start blind to its input. At He's they are 6e-2 apart.
+     - **`n2n_export.py`** exports the four inputs and the contract's two context entries. On R14's shape it matches
+       torch to 3.6e-7.
+4. **The cheap test, before a full round.** A small export (12 sessions, R14's recipe), then 3,000 steps from R14 with the
+   branch against the same 3,000 steps without it, on the same cache and batches, **two seeds per arm, judged on the mean
+   of the seeds** (this plan's rule: a bar is the seed spread), about 4 x 18 minutes on the 1070.
+   - **The 12 sessions are drawn from the train split and never from a held-out master's session.** NGC 1365, M31 and
+     Alcyone's masters are held out, so the rows below are read on masters the export never saw (the galaxy and
+     bright-star sessions among the 12 are other galaxies' and other stars'). The 12 are named on #2702 with the
+     registration, before the export is built; this plan does not choose them.
+   - **Read as trained:** NGC 1365's box, M31's nucleus, Alcyone's 40 to 170 px residue (`bright-stars.txt`'s rings),
+     Andromeda's dark flat, and the trained net's measured reach (investigator 4's probe on the new weights).
+   - **The bars are against the measured same-recipe spread.** NGC 1365's box differs between two seeds of one recipe by
+     0.014 to 0.021 (R7 0.429 / 0.415, R9c 0.433 / 0.416, R5b 0.439 / 0.418), though other same-recipe pairs sit 0.007
+     (R6) and 0.001 (R8) apart, so a two-seed gap is a noisy estimate. The spread is the gap between the control's two
+     seeds on NGC 1365's box, **taken as the larger of that gap and 0.014**. The control's two seeds are measured first;
+     the 0.03 stands only if it exceeds twice that spread, and is restated at it otherwise. **The fifth has its own
+     spread**, since it is a relative cut of Alcyone's 60 to 80 px residue, a different row in a different unit: it is
+     the control's two seeds' relative gap on that same residue (the plan holds no same-recipe pair for it to floor
+     against), read beside the NGC 1365 gap. The fifth stands only if it exceeds twice that relative gap, and is
+     restated at it otherwise. Both are settled before the arms are read.
+   - **It passes** if the branch's mean takes at least 0.03 less of NGC 1365's box and at least a fifth less of Alcyone's
+     60 to 80 px residue than its control's mean (bars as above), is no worse on the other rows, and the **p90 radius of
+     its gradient** (the radius holding 90 % of the gradient's mass, investigator 4's quantile radii) is over 200 px, against
+     R9c's 61 to 92 px. **The gradient is taken over the tile and the context together:** no pixel of a 256 px tile is
+     farther than 128 x sqrt 2 = 181 px from its centre, so a radius over 200 px can only come from the context input.
+     Each context pixel is placed at its full-resolution radius (4 px a pixel for the 1024 px window, 4 times down), and
+     investigator 4's probe (`erf_probe.py`, which reads the centre pixel's gradient over one tile only) is extended to
+     read the second input before the test is run.
+     - **The probe extended (2026-12-11):** `training/star-removal/r15/erf_probe.py`. R14's seed 0, which has no branch,
+       reads p50 / p90 of 28.4 / 61.5 px on M31's nucleus, 29.4 / 89.8 px on the dark-sky star and 39.8 / 93.7 px on
+       Alcyone. Its centre correction on the nucleus is -0.005, against R9c's -0.38, so that tile's context shares say
+       little. The same net with the branch at step 0 reads the same, with no context mass.
+     - **A check that the probe reads the context:** the same net with the join drawn at random and scaled until the
+       branch adds as much as the bottleneck holds. The context then carries 15 to 32 % of the mass, and p90 reaches 149
+       to 249 px. This is not a trained net.
+5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
+   on the repaired plates.
+
+**The context format (R15, #2702): the one spec the exporter, the runner and the trainer read.** The C# half (exporter and
+runner) is PR #2707 (branch `star-remover-r15-context-cs`); the trainer and the ONNX export are this PR (#2708).
+- **Files.** Beside each injected draw tile `<stem>.f16` the exporter (`tianwen dataset degrade --context-px 1024
+  --context-down 4`) writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16`. The truth and the master get none.
+- **Encoding.** fp16 little-endian. `.ctx.f16` is C x side x side (C = 3 for colour), `side = ContextPx / ContextDown`, in the
+  draw's own stars, background and stretch. `.ctx.sigma.f16` is side x side, the same block mean over the draw's noise plane,
+  in the plane's units (`PLANE_SCALE`).
+- **Manifest.** Each draw row states `ContextPx` and `ContextDown`.
+- **Window.** The `ContextPx` window round the 256 px tile, on the frame's `ContextDown` px grid: block row
+  `floor((y0 + tile / 2 - ContextPx / 2) / ContextDown)`, block column likewise (a window off the top-left has negative blocks).
+  Each context pixel is the float32 mean of its `ContextDown` x `ContextDown` pixels; every coordinate is first clamped into the
+  frame, so past the edge a pixel takes the nearest one's. The Python reference is `n2n_smoke.context_cut`.
+- **Cache.** `--prepare` packs them into `context.f16` [cells, draws, C, side, side] and `context_sigma.f16` [cells, draws, side,
+  side], draw d in sub slot d + 1; `--context` reads them.
+- **Exported graph.** Inputs `image`, `plane`, `context`, `context_plane` (dynamic batch), named in the contract with the window.
+  `n2n_export.py` checks parity on draw tiles and also records `context_effect_max_abs` and `context_verified` in
+  `_export.json`: parity only counts as proof that the graph reads its context when the context moves the output by more
+  than 1e-3 (a weakly trained join moves it by about 1e-7 and any graph would pass). `context_verified` is true only when
+  parity is under 1e-4 (`parity_bar`) AND the context moves torch's output by more than 1e-3 AND the exported graph itself
+  moves by more than 1e-3 when its context is zeroed (`context_zero_gap_max_abs`, the graph's own sensitivity: near zero
+  for a graph that ignores its context). A failing one prints NOT VERIFIED on stderr and still exits 0, so a script reads
+  the JSON flag.
 
 #### Training plates repaired: a galaxy's core put back, the digs filled (2026-12-10)
 
