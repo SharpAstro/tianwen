@@ -129,7 +129,7 @@ def main():
         write("e30", run_tiled(model, stretched, labels, kernels, args.beta, args.tile, args.margin, dev, "E3.0"))
     if "prior" in arms:
         from scipy.ndimage import zoom as ndzoom
-        model, _ = S.load_model(args.cache, args.checkpoint, dev)
+        model, _ = S.load_plain_model(args.cache, args.checkpoint, dev)
         model = model.eval()
         _, h, w = unit.shape
         zoomed = np.stack([ndzoom(unit[c], args.zoom, order=3) for c in range(3)]).astype(np.float32)
