@@ -112,6 +112,14 @@ public static class DatasetPlateRepair
             .Where(s => only is null || only.Contains(s))
             .Order(StringComparer.Ordinal)
             .ToArray();
+        if (only is not null)
+        {
+            var found = new HashSet<string>(stems, StringComparer.Ordinal);
+            foreach (var unmatched in only.Where(s => !found.Contains(s)).Order(StringComparer.Ordinal))
+            {
+                progress?.Report($"[repair] requested but no plate of that stem in {options.PlatesDir}: {unmatched}");
+            }
+        }
         int repaired = 0, skipped = 0, missing = 0, failed = 0;
         foreach (var stem in stems)
         {

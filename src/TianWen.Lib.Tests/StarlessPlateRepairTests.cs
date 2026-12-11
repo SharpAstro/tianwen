@@ -136,6 +136,48 @@ public sealed class StarlessPlateRepairTests(ITestOutputHelper output) : IDispos
         }
     }
 
+    // The scene with a second, smaller extended source and a nucleus on it, in the far corner so the two never merge into one source: the plate (model) holds the
+    // smooth light only, as a remover that took the nucleus leaves it.
+    private const int SecondX = 450, SecondY = 450;
+
+    private static (float[,] Frame, float[,] Model, List<FrameStar> Catalogue) TwoCoreScene()
+    {
+        var (frame, model, catalogue) = Scene();
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var d2 = ((x - SecondX) * (x - SecondX)) + ((y - SecondY) * (y - SecondY));
+                var smooth = (float)(400 * Noise * Math.Exp(-d2 / (2.0 * 20 * 20)));
+                var nucleus = d2 < 100 ? (float)(600 * Noise * Math.Exp(-d2 / (2.0 * 1.2 * 1.2))) : 0f;
+                frame[y, x] += smooth + nucleus;
+                model[y, x] += smooth;
+            }
+        }
+        return (frame, model, catalogue);
+    }
+
+    [Fact]
+    public void OnlyTheGalaxysCoreComesBackBesideACoreWithNoCataloguedGalaxy()
+    {
+        var (frame, model, catalogue) = TwoCoreScene();
+        GalaxyNuclei.Candidate[] first = [new("NGC 9999", Cx + 3, Cy - 2)];
+        GalaxyNuclei.Candidate[] both = [.. first, new("NGC 9997", SecondX + 3, SecondY - 2)];
+
+        var one = StarlessPlateRepair.Repair(ImageOf(frame), ImageOf(model), solved: true, catalogue, first);
+        output.WriteLine($"one galaxy catalogued: {one.Cores}, {one.CoreCount} cores, {one.GalaxyCores} galaxy");
+        one.Cores.ShouldBe(PlateCoreDecision.Protected);
+        one.CoreCount.ShouldBe(2);
+        one.GalaxyCores.ShouldBe(1);
+        Restored(one.Plate, frame, model, Cx, Cy).ShouldBe(1.0, 1e-3, "the catalogued galaxy's nucleus comes back");
+        Restored(one.Plate, frame, model, SecondX, SecondY).ShouldBe(0.0, 1e-3, "the core with no catalogued galaxy stays as the plate had it");
+
+        var two = StarlessPlateRepair.Repair(ImageOf(frame), ImageOf(model), solved: true, catalogue, both);
+        two.GalaxyCores.ShouldBe(2);
+        Restored(two.Plate, frame, model, Cx, Cy).ShouldBe(1.0, 1e-3);
+        Restored(two.Plate, frame, model, SecondX, SecondY).ShouldBe(1.0, 1e-3, "both galaxies catalogued: both nuclei come back");
+    }
+
     [Fact]
     public void KeepingNoCoreLeavesAMaskThatPutsNothingBackAndKeepingEveryCoreIsTheMaskItself()
     {

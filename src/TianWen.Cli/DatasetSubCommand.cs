@@ -1107,13 +1107,6 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
                 stems.AddRange(listed);
             }
-            var available = Directory.EnumerateFiles(platesDir, "*" + DatasetPlateRepair.PlateSuffix, SearchOption.TopDirectoryOnly)
-                .Select(static p => Path.GetFileName(p)[..^DatasetPlateRepair.PlateSuffix.Length])
-                .ToHashSet(StringComparer.Ordinal);
-            foreach (var unmatched in stems.Distinct(StringComparer.Ordinal).Where(s => !available.Contains(s)))
-            {
-                consoleHost.WriteScrollable($"[repair] requested but no plate of that stem in {platesDir}: {unmatched}");
-            }
             var result = await DatasetPlateRepair.RunAsync(
                 new DatasetPlateRepair.RunOptions(platesDir, masterDirs, parseResult.Required(outOpt),
                     CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), [.. stems], parseResult.GetValue(forceOpt)),
