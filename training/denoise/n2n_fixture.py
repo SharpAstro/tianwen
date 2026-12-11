@@ -198,7 +198,7 @@ def main():
                    help="where the fixture goes; the default is the C# test's embedded resource")
     a = p.parse_args()
 
-    model, planes_cond = S.load_model(a.cache, a.ckpt, "cpu")
+    model, planes_cond = S.load_plain_model(a.cache, a.ckpt, "cpu")
     model.eval()
     cond_map = bool(getattr(model, "cond_map", False))
     if cond_map and a.plane_calibration is None:

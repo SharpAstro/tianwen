@@ -45,7 +45,7 @@ def main():
     if not rows:
         raise SystemExit(f"no draw of {a.export} belongs to a session in {a.val_from_list}")
 
-    models = [S.load_model(a.cache, c.strip(), dev)[0] for c in a.ckpt.split(",")]
+    models = [S.load_plain_model(a.cache, c.strip(), dev)[0] for c in a.ckpt.split(",")]
     if len({m.cond_map for m in models}) != 1:
         raise SystemExit("an ensemble's checkpoints must all take the noise plane, or none")
     views = [(flip, turns) for flip in (False, True) for turns in range(4)]

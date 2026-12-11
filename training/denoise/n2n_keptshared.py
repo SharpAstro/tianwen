@@ -121,7 +121,7 @@ def main():
     for label, cache, pattern in ARMS:
         for si in range(3):
             try:
-                models[(label, si)] = S.load_model(cache, pattern % si, dev)
+                models[(label, si)] = S.load_plain_model(cache, pattern % si, dev)
             except FileNotFoundError:
                 print(f"  {label} seed {si}: no _final.pt (the gate never passed it)")
     print(f"device {dev}, {len(models)} checkpoints")

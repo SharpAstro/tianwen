@@ -827,17 +827,22 @@ namespace TianWen.AI.Imaging
                 throw new FileNotFoundException("no P0 tile manifest in the bake; the degradation exporter takes its cells from it", bakeManifest);
             }
 
+            // Only the bake's manifest is read here, so a refusal below writes nothing.
+            var cellsBySession = await ReadCellsAsync(bakeManifest, cancellationToken);
+            // R15: the window is checked against the cells' own tile size before the first session loads, not as each cell is drawn.
+            // A manifest row carries its own TileSize, so the largest tile binds the rule that the window holds the tile.
+            // The tiles of every session in the manifest count, not only the sessions this run selects; a bake exporter writes one
+            // TileSize per bake, so the sessions differ only in a hand-made manifest.
+            if (options.ContextPx is { } windowPx && options.ContextDown is { } windowDown && cellsBySession.Values.SelectMany(static cells => cells).Select(static c => c.TileSize).DefaultIfEmpty(0).Max() is var largestTile and > 0
+                && ContextWindow.Refusal(largestTile, windowPx, windowDown) is { } tileRefusal)
+            {
+                throw new ContextWindowRefusedException($"the bake's largest tile is {largestTile} px: {tileRefusal}", nameof(options));
+            }
+
             Directory.CreateDirectory(options.OutDir);
             var outTileManifest = Path.Combine(options.OutDir, DatasetTileExporter.ManifestFileName);
             var outDegManifest = Path.Combine(options.OutDir, DegradationManifestFileName);
 
-            var cellsBySession = await ReadCellsAsync(bakeManifest, cancellationToken);
-            // R15: the window is checked against the cells' own tile size before the first session loads, not as each cell is drawn.
-            if (options.ContextPx is { } windowPx && options.ContextDown is { } windowDown && cellsBySession.Values.SelectMany(static cells => cells).Select(static c => c.TileSize).DefaultIfEmpty(0).Min() is var smallestTile and > 0
-                && ContextWindow.Refusal(smallestTile, windowPx, windowDown) is { } tileRefusal)
-            {
-                throw new ArgumentException($"the bake's smallest tile is {smallestTile} px: {tileRefusal}", nameof(options));
-            }
             // Read whether or not --force re-exports the sessions: the rows already there say which black point the folder
             // was written with, and a stars export by another rule is refused before any work.
             var exportedBlackPoints = new HashSet<double?>();

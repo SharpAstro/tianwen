@@ -35,6 +35,10 @@ public static partial class DatasetDegradationExporter
     /// </summary>
     public const int DefaultContextMarginPx = 32;
 
+    /// <summary>The window asked for does not hold the bake's tile; thrown by <c>RunAsync</c> before anything is written, so a
+    /// verb can print it as one line.</summary>
+    public sealed class ContextWindowRefusedException(string message, string? paramName) : ArgumentException(message, paramName);
+
     /// <summary>The context file of the tile at <paramref name="tilePath"/>, beside it (<see cref="ContextTileExtension"/>).</summary>
     public static string ContextPathFor(string tilePath) => WithTileExtension(tilePath, ContextTileExtension);
 
@@ -51,8 +55,8 @@ public static partial class DatasetDegradationExporter
     /// Why <paramref name="options"/> cannot draw contexts, or null when it can or does not ask to. A context is drawn round a
     /// Stars-mode cell on the synthetic background (a real pair's context, the master's own surroundings, is the full
     /// round's); the window and the downsampling are given together and make a window (<see cref="ContextWindow.Refusal"/>,
-    /// read here against the smallest tile the window must hold, the window itself; the cell's own tile is checked as it is
-    /// drawn).
+    /// read here against the smallest tile the window must hold, the window itself; the bake's largest tile is checked up front
+    /// in <c>RunAsync</c>, before anything is written, and the cell's own tile again as it is drawn).
     /// </summary>
     public static string? ContextRefusal(Options options)
     {

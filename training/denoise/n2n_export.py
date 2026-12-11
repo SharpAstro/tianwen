@@ -24,6 +24,12 @@ units exactly as the cache stores it. The host computes the plane (N2nLinearRunn
 definition. Parity is measured on real master tiles WITH their stored planes (`--eval`, a cache prepared
 with planes).
 
+A `--context` checkpoint (R15, #2702: the net also reads the window round its tile, some times down) exports
+`context` instead: inputs `image`, `plane`, `context` [N,C,256,256] and `context_plane` [N,1,256,256], the
+context plane in the plane's units, all with a dynamic batch. Only a draw has a context, so its parity is
+measured on draw tiles of a cache prepared WITH contexts, each with its plane, context and context plane
+(export_context), and its contract states the two inputs and the window (write_contract).
+
 Both are checked on REAL master tiles from the eval cache, not on noise: the estimator reads
 the darkest half of the luminance, so a uniform-random tile exercises none of the distribution
 the model actually meets. The run also writes a fixture of per-tile sigma values, which is what
@@ -168,6 +174,102 @@ def export_mapped(model, a, nparam):
     return 0
 
 
+# The context's effect on the parity tiles must clear this (ten times the 1e-4 parity bar) for the parity to count as
+# evidence that the exported graph reads its context.
+CONTEXT_EFFECT_MIN = 1e-3
+# The parity bar the plan and the tests use: the exported graph may differ from torch by less than this.
+PARITY_BAR = 1e-4
+
+
+def export_context(model, a, nparam):
+    """A --context checkpoint (R15, #2702): `image`, `plane`, `context` and `context_plane` in (dynamic batch), denoised image
+    out. Checked against torch on draw tiles of a cache prepared with contexts (--eval), each with its plane, its context
+    and the context's plane, as the trainer feeds them: only a draw has a context, so the parity tiles are each cell's
+    first draw (sub slot 1), not its master. The contract names the two context inputs and the window."""
+    import torch
+    import torch.nn as nn
+
+    class Contexted(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.net = model
+
+        def forward(self, image, plane, context, context_plane):
+            return self.net(image, plane, context, context_plane)
+
+    mm, meta = S.open_cache(a.eval)
+    sig, has = S.open_sigma(a.eval, meta)
+    contexts, context_planes = S.open_context(a.eval, meta)
+    if sig is None or contexts is None or context_planes is None:
+        raise SystemExit(f"{a.eval} holds no draws' contexts with their planes; a --context export is checked on draw tiles "
+                         f"WITH their planes and contexts (a cache prepared from `{S.CONTEXT_EXPORT}`)")
+    if (int(meta["context_px"]), int(meta["context_down"])) != (model.context_px, model.context_down):
+        raise SystemExit(f"{a.eval}'s contexts are a {meta['context_px']} px window {meta['context_down']} times down, the "
+                         f"model reads a {model.context_px} px window {model.context_down} times down")
+    ok = [i for i in range(meta["cells"]) if has[i, 1]]
+    if not ok:
+        raise SystemExit(f"{a.eval}: no cell's first draw has its plane")
+    idx = np.asarray(ok)[np.linspace(0, len(ok) - 1, a.tiles).astype(int)]
+    tiles = np.asarray(mm[idx, 1], dtype=np.float32)
+    planes = np.asarray(sig[idx, 1], dtype=np.float32)[:, None]
+    ctx = np.asarray(contexts[idx, 0], dtype=np.float32)
+    ctx_planes = np.asarray(context_planes[idx, 0], dtype=np.float32)[:, None]
+    print(f"parity tiles: {tiles.shape}, planes {planes.shape}, contexts {ctx.shape} and their planes {ctx_planes.shape} "
+          f"from {a.eval}")
+    feeds = (tiles, planes, ctx, ctx_planes)
+    with torch.no_grad():
+        ref = model(*(torch.from_numpy(f) for f in feeds)).numpy()
+    scale = float(np.mean([np.std(t.mean(axis=0)) for t in tiles]))
+    print(f"tile signal sigma ~{scale:.5f}\n")
+
+    names = ["image", "plane", "context", "context_plane"]
+    path = os.path.join(os.path.abspath(a.out), a.name or os.path.splitext(a.ckpt)[0] + ".onnx")
+    mb = export(Contexted().eval(), tuple(torch.from_numpy(f[:1]) for f in feeds), path, names,
+                {**{n: {0: "n"} for n in names}, "output": {0: "n"}})
+    got, inputs = run_ort(path, dict(zip(names, feeds)))
+    print(f"context -> {os.path.basename(path)} ({mb:.2f} MiB), inputs {inputs}")
+    worst = report("context", ref, got, scale)
+    # Parity alone cannot tell a graph that reads its context from one that ignores it when the join is weak (a net trained
+    # a few steps moves its output by ~1e-7 with or without the context). So measure what the context does to the output on
+    # these tiles, and what a zero context does to the exported graph; a verified export needs both well above the bar.
+    with torch.no_grad():
+        blind = model(*(torch.from_numpy(f) for f in (tiles, planes, np.zeros_like(ctx), np.zeros_like(ctx_planes)))).numpy()
+    effect = float(np.abs(ref - blind).max())
+    zero_feed = dict(zip(names, (tiles, planes, np.zeros_like(ctx), np.zeros_like(ctx_planes))))
+    # The exported graph's own sensitivity: near zero for a graph that ignores its context, near `effect` for one that reads it.
+    onnx_zero_gap = float(np.abs(got - run_ort(path, zero_feed)[0]).max())
+    parity_ok = worst < PARITY_BAR
+    verified = parity_ok and effect >= CONTEXT_EFFECT_MIN and onnx_zero_gap >= CONTEXT_EFFECT_MIN
+    print(f"  context effect (torch with context vs zeros) max |diff| {effect:.3e}; exported graph with context vs fed "
+          f"zeros {onnx_zero_gap:.3e}; needed {CONTEXT_EFFECT_MIN:.0e}; parity {worst:.3e} against {PARITY_BAR:.0e}")
+    if not verified:
+        why = []
+        if not parity_ok:
+            why.append(f"the exported graph differs from torch by {worst:.3e}, over the {PARITY_BAR:.0e} parity bar")
+        if effect < CONTEXT_EFFECT_MIN:
+            why.append(f"the context moves torch's output by {effect:.3e}, under {CONTEXT_EFFECT_MIN:.0e}, so the parity "
+                       "would pass for a graph that ignores `context` and `context_plane`")
+        if onnx_zero_gap < CONTEXT_EFFECT_MIN:
+            why.append(f"the exported graph moves by {onnx_zero_gap:.3e} when its context is zeroed, under "
+                       f"{CONTEXT_EFFECT_MIN:.0e}: it does not read its context")
+        print("\nWARNING: THE CONTEXT PATH IS NOT VERIFIED: " + "; ".join(why) + ". The export is written, marked "
+              "context_verified false.", file=sys.stderr)
+    meta_out = {
+        "checkpoint": a.ckpt, "cache": a.cache, "eval": a.eval, "cond_map": True, "context": True,
+        "context_px": model.context_px, "context_down": model.context_down, "model_file": os.path.basename(path),
+        "params": int(nparam), "opset": OPSET, "tile": TILE, "border_px": S.BORDER, "plane_scale": S.PLANE_SCALE,
+        "parity_max_abs": worst, "tile_signal_sigma": scale, "parity_cells": [int(i) for i in idx],
+        "context_effect_max_abs": effect, "context_zero_gap_max_abs": onnx_zero_gap,
+        "context_effect_min": CONTEXT_EFFECT_MIN, "parity_bar": PARITY_BAR, "context_verified": verified,
+    }
+    with io.open(os.path.splitext(path)[0] + "_export.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump(meta_out, f, indent=1)
+    print(f"\nwritten {os.path.basename(os.path.splitext(path)[0])}_export.json")
+    written = write_contract(path, a.cache, context=(S.CH, model.context_px, model.context_down))
+    print(f"written {os.path.basename(written)}")
+    return 0
+
+
 def cache_black_point(cache):
     """The black point the cache's tiles were stretched from, as `--prepare` recorded it (n2n_smoke.BLACK_POINT_KEY): a
     number of sky-noise sigma under each channel's median, or None for the channel's minimum (#2309)."""
@@ -177,7 +279,7 @@ def cache_black_point(cache):
         return json.load(f).get(S.BLACK_POINT_KEY)
 
 
-def write_contract(path, cache=None):
+def write_contract(path, cache=None, context=None):
     """The model contract (#824, ModelContract in C#) beside a `mapped` export: what the graph was trained on, which the
     loader checks against what the runner feeds before it builds a session, and refuses the model without. Written from
     the trainer's own constants, never typed by hand: the domain the cache tiles are stored in (the exporter's whole-frame
@@ -187,7 +289,12 @@ def write_contract(path, cache=None):
     The stretch's black point is read from `cache` (#2309): where its export set it by sky noise the contract says how
     deep (`stretchBlackPointSigma`), and the remover then stretches a frame that way; where it is each channel's minimum
     the contract says nothing, as every contract before did. A build older than the field refuses a contract that has
-    it, which is right: it could not stretch that way."""
+    it, which is right: it could not stretch that way.
+
+    `context` (R15, #2702) is None for a plain net, whose contract is the file it always was, or (channels, window px,
+    down) for a --context net: its inputs then go on with `context` (role context, the tile's channels, window / down px
+    square) and `context_plane` (role contextPlane, one channel, scaled exactly as the plane is), and two fields state the
+    window (`contextPx`) and its downsampling (`contextDown`). A build that does not know them refuses the contract."""
     import hashlib
 
     import n2n_operator as OP
@@ -206,6 +313,16 @@ def write_contract(path, cache=None):
         ],
         "output": "output",
     }
+    if context is not None:
+        channels, px, down = (int(v) for v in context)
+        side = px // down
+        contract["inputs"] += [
+            {"name": "context", "role": "context", "channels": channels, "height": side, "width": side},
+            {"name": "context_plane", "role": "contextPlane", "channels": 1, "height": side, "width": side,
+             "scale": S.PLANE_SCALE},
+        ]
+        contract["contextPx"] = px
+        contract["contextDown"] = down
     black_point = cache_black_point(cache)
     if black_point is not None:
         contract["stretchBlackPointSigma"] = black_point
@@ -269,7 +386,10 @@ def main():
     model, planes = S.load_model(args.cache, args.ckpt, "cpu")
     model.eval()
     nparam = sum(q.numel() for q in model.parameters())
-    print(f"{args.ckpt}: cond planes {planes}, cond map {bool(getattr(model, 'cond_map', False))}, {nparam/1e6:.3f} M params")
+    print(f"{args.ckpt}: cond planes {planes}, cond map {bool(getattr(model, 'cond_map', False))}, "
+          f"context {bool(getattr(model, 'has_context', False))}, {nparam/1e6:.3f} M params")
+    if getattr(model, "has_context", False):
+        return export_context(model, args, nparam)
     if getattr(model, "cond_map", False):
         return export_mapped(model, args, nparam)
     if planes != 1:

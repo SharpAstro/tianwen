@@ -40,7 +40,7 @@ def main():
     if not meta.get("injected"):
         raise SystemExit(f"{a.cache} holds real subs, not injected draws: a teacher's target needs a synthetic cache")
     names = [c.strip() for c in a.ckpt.split(",")]
-    models = [S.load_model(a.cache, c, dev)[0] for c in names]
+    models = [S.load_plain_model(a.cache, c, dev)[0] for c in names]
     if not all(m.cond_map for m in models):
         raise SystemExit("every member must take the stored noise plane (--cond-map), as the line's models do")
     if planes is None or not has[:, 1:draws + 1].all():

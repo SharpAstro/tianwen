@@ -96,7 +96,7 @@ def main():
 
     curves = {}
     for cfg, cache, name in CKPTS:
-        model, planes = S.load_model(cache, name, dev)
+        model, planes = S.load_plain_model(cache, name, dev)
         rows = curve(gate, model, planes)
         curves.setdefault(cfg, []).append((name, rows))
         span = f"{rows[0]['noise']:.2f}-{rows[-1]['noise']:.2f}"
