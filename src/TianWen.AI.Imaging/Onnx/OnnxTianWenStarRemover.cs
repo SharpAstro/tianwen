@@ -151,15 +151,16 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                 var contract = ModelContract.LoadBeside(path);
                 using var options = ExecutionProviderResolver.CreateSessionOptions(deviceId: 0, logger: logger);
                 var session = new InferenceSession(path, options);
-                // A context model (R15) takes four inputs, each found by the role its contract gives it; any other takes the
-                // image and its plane, told apart by their channels as before.
+                // A context model (R15) and a catalogue model (R16) take more inputs, each found by the role its contract gives it;
+                // any other takes the image and its plane, told apart by their channels as before.
                 var withContext = contract.InputFor(ModelRoles.Context) is not null;
-                if (!withContext && !OnnxIoNames.IsImagePlusPlane(session))
+                var withCatalogue = contract.InputFor(ModelRoles.Catalogue) is not null;
+                if (!withContext && !withCatalogue && !OnnxIoNames.IsImagePlusPlane(session))
                 {
                     session.Dispose();
                     throw new NotSupportedException($"{file}: a star remover here takes an image and its noise plane; this graph does not.");
                 }
-                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma, contract.ContextPx, contract.ContextDown) with
+                var problems = contract.Check(path, Feed(contract.StretchBlackPointSigma, contract.ContextPx, contract.ContextDown, withCatalogue) with
                     {
                         StretchWellCovered = contract.StretchWellCovered == true,
                         StretchBlackPointQuantile = contract.StretchBlackPointQuantile,
@@ -172,18 +173,30 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                 }
                 string imageInput, planeInput, output;
                 StarRemoverRunner.ModelContext? modelContext = null;
-                if (withContext)
+                StarRemoverRunner.ModelCatalogue? modelCatalogue = null;
+                if (withContext || withCatalogue)
                 {
                     // The check above has held every role to a graph input and the window to a context, so none is missing here.
-                    if (contract.InputFor(ModelRoles.Image) is not { } image || contract.InputFor(ModelRoles.Plane) is not { } plane
-                        || contract.InputFor(ModelRoles.Context) is not { } context || contract.InputFor(ModelRoles.ContextPlane) is not { } contextPlane
-                        || contract.ContextPx is not { } contextPx || contract.ContextDown is not { } contextDown)
+                    if (contract.InputFor(ModelRoles.Image) is not { } image || contract.InputFor(ModelRoles.Plane) is not { } plane)
                     {
                         session.Dispose();
-                        throw new InvalidOperationException($"{file}: its contract passed its check without every context input it needs");
+                        throw new InvalidOperationException($"{file}: its contract passed its check without the image and plane inputs it needs");
                     }
                     (imageInput, planeInput, output) = (image.Name, plane.Name, contract.Output);
-                    modelContext = new StarRemoverRunner.ModelContext(context.Name, contextPlane.Name, contextPx, contextDown);
+                    if (withContext)
+                    {
+                        if (contract.InputFor(ModelRoles.Context) is not { } context || contract.InputFor(ModelRoles.ContextPlane) is not { } contextPlane
+                            || contract.ContextPx is not { } contextPx || contract.ContextDown is not { } contextDown)
+                        {
+                            session.Dispose();
+                            throw new InvalidOperationException($"{file}: its contract passed its check without every context input it needs");
+                        }
+                        modelContext = new StarRemoverRunner.ModelContext(context.Name, contextPlane.Name, contextPx, contextDown);
+                    }
+                    if (contract.InputFor(ModelRoles.Catalogue) is { } catalogue)
+                    {
+                        modelCatalogue = new StarRemoverRunner.ModelCatalogue(catalogue.Name, contract.CatalogueBlankShare ?? 0.0);
+                    }
                 }
                 else
                 {
@@ -195,7 +208,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     session.Dispose();
                     throw new NotSupportedException($"{file}: the graph must declare a fixed square tile, got {height?.ToString() ?? "dynamic"} x {width?.ToString() ?? "dynamic"}.");
                 }
-                models.Add(new StarRemoverRunner.Model(file, session, imageInput, planeInput, output, tile, modelContext));
+                models.Add(new StarRemoverRunner.Model(file, session, imageInput, planeInput, output, tile, modelContext, modelCatalogue));
                 trainedBlackPoints.Add(contract.StretchBlackPointSigma);
                 trainedQuantiles.Add(contract.StretchBlackPointQuantile);
                 trainedAreas.Add(contract.StretchWellCovered == true);
@@ -258,26 +271,43 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// <paramref name="contextDown"/>) it feeds that context and its plane beside the image and the plane, the context in the
     /// image's channels and the plane in the plane's units; for any other it feeds none, and a runner that feeds none
     /// refuses a context model.</remarks>
-    internal static ModelFeed Feed(double? blackPointSigma, int? contextPx = null, int? contextDown = null)
+    internal static ModelFeed Feed(double? blackPointSigma, int? contextPx = null, int? contextDown = null, bool catalogue = false)
     {
         var feed = N2nDenoiser.Feed(planeConditioned: true) with { StretchBlackPointSigma = blackPointSigma };
-        return contextPx is { } px && contextDown is { } down
-            ? feed with
+        if (contextPx is { } px && contextDown is { } down)
+        {
+            feed = feed with
             {
                 Inputs = [.. feed.Inputs,
                     new ModelFeedInput(ModelRoles.Context, feed.Inputs.Single(static i => i.Role == ModelRoles.Image).Channels),
                     new ModelFeedInput(ModelRoles.ContextPlane, 1, StretchedNoise.PlaneScale)],
                 ContextPx = px,
                 ContextDown = down,
-            }
+            };
+        }
+        // The catalogue (R16) the same way: this runner draws the planes of any model of this build's version
+        // (CataloguePlanes.Version, checked by the contract), so it feeds them to a model whose contract has the input.
+        return catalogue
+            ? feed with { Inputs = [.. feed.Inputs, new ModelFeedInput(ModelRoles.Catalogue, CataloguePlanes.Channels)] }
             : feed;
     }
 
-    public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
-        => Task.Run(() => Remove(input, cancellationToken), cancellationToken);
+    /// <summary>Whether a model of the set reads catalogue planes (R16), and the caller owes it the frame's scene
+    /// (<see cref="EnhanceOptions.Catalogue"/>).</summary>
+    public bool TakesCatalogue => _models.Any(static m => m.Catalogue is not null);
 
-    private Image Remove(Image input, CancellationToken ct)
+    public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
+        => Task.Run(() => Remove(input, scene: null, cancellationToken), cancellationToken);
+
+    /// <summary>With the frame's catalogue scene (<see cref="EnhanceOptions.Catalogue"/>) for a model that reads one.</summary>
+    public Task<Image> EnhanceAsync(Image input, EnhanceOptions options, IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        => Task.Run(() => Remove(input, options.Catalogue, cancellationToken), cancellationToken);
+
+    private Image Remove(Image input, CatalogueScene? scene, CancellationToken ct)
     {
+        var catalogue = TakesCatalogue
+            ? StarRemoverRunner.SceneFor(scene, _models.Where(static m => m.Catalogue is not null).Select(static m => (m.Name, m.Catalogue?.BlankShare ?? 0.0)), _logger)
+            : null;
         // The trainer's tiles were normalised by Image.UnitScaleDivisor; far outside [0, 1] is raw ADU, not a frame
         // these models can be expected to handle (the denoiser's own guard, and its 1.5 tolerance for an enhanced master).
         if (input.MaxValue > 1.5f)
@@ -287,7 +317,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         switch (input.ChannelCount)
         {
             case 3:
-                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct);
+                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct, catalogue);
             case 1 when _monoAsRgb:
                 _logger?.LogInformation("{Name}: a mono frame put in all three channels, the mean of the three taken back (R7 and R9c were trained so; the R2 line was not)", Name);
                 var (_, w, h) = input.Shape;
@@ -299,7 +329,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     grey.CopyTo(MemoryMarshal.CreateSpan(ref rgb[c][0, 0], w * h));
                 }
                 var colour = new Image(rgb, BitDepth.Float32, input.MaxValue, input.MinValue, input.Pedestal, input.ImageMeta);
-                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct);
+                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct, catalogue);
                 var mean = new float[h, w];
                 var dst = MemoryMarshal.CreateSpan(ref mean[0, 0], w * h);
                 ReadOnlySpan<float> r = starless.GetChannelSpan(0), g = starless.GetChannelSpan(1), b = starless.GetChannelSpan(2);
@@ -331,10 +361,101 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
 internal static class StarRemoverRunner
 {
     internal sealed record Model(string Name, InferenceSession Session, string ImageInput, string PlaneInput, string Output, int Tile,
-        ModelContext? Context = null);
+        ModelContext? Context = null, ModelCatalogue? Catalogue = null);
 
     /// <summary>A context model's two context inputs and the window and downsampling its contract states (R15).</summary>
     internal sealed record ModelContext(string Input, string PlaneInput, int Px, int Down);
+
+    /// <summary>A catalogue model's catalogue input and the share of its training samples whose planes were blank (R16):
+    /// over 0, it meets a frame with no plate solution as it met them; 0, it never met one.</summary>
+    internal sealed record ModelCatalogue(string Input, double BlankShare);
+
+    /// <summary>
+    /// The scene a set with catalogue models is fed (R16): the frame's, where it comes from a plate solution; otherwise the
+    /// blank scene, said in one line, and refused when a model of the set was trained with no blank planes, which it would
+    /// then meet for the first time.
+    /// </summary>
+    internal static CatalogueScene SceneFor(CatalogueScene? scene, IEnumerable<(string Name, double BlankShare)> catalogueModels, ILogger? logger)
+    {
+        if (scene is { Solved: true } solved)
+        {
+            return solved;
+        }
+        foreach (var (name, blankShare) in catalogueModels)
+        {
+            if (!(blankShare > 0))
+            {
+                throw new NotSupportedException($"{name} reads the frame's catalogue and was trained with no blank planes, so it cannot run on a frame "
+                    + "with no plate solution (or with its catalogue left out); tianwen solve writes one.");
+            }
+        }
+        logger?.LogInformation("StarRemoverRunner: no plate solution, so the star remover runs without its catalogue (blank planes, as it was trained on a share of its samples); tianwen solve writes one");
+        return CatalogueScene.Unsolved;
+    }
+
+    /// <summary>
+    /// What a catalogue model is fed beside each window (R16): the window's planes by <see cref="CataloguePlanes"/>' rule, the
+    /// exporter's own renderer, drawn at the window's place on the frame. Past the frame's edge the window is the frame's
+    /// mirror (<see cref="Mirror"/>), and its planes are the mirror's too, so a tile's planes show what its pixels show. Each
+    /// view's planes are turned as its tile is.
+    /// </summary>
+    internal sealed class CatalogueFeed
+    {
+        private readonly CatalogueScene _scene;
+        private readonly int _width;
+        private readonly int _height;
+        private readonly int[][] _maps;
+        private readonly int[] _columns;
+        private readonly int[] _rows;
+        private readonly float[] _planes;
+
+        private CatalogueFeed(CatalogueScene scene, int tile, int width, int height, int[][] maps)
+        {
+            _scene = scene;
+            Tile = tile;
+            _width = width;
+            _height = height;
+            _maps = maps;
+            _columns = new int[tile];
+            _rows = new int[tile];
+            _planes = new float[CataloguePlanes.Channels * tile * tile];
+        }
+
+        /// <summary>The tile the windows are cut at.</summary>
+        public int Tile { get; }
+
+        /// <summary>The feed of <paramref name="scene"/> for windows of <paramref name="tile"/> px over a frame of
+        /// <paramref name="width"/> by <paramref name="height"/>, each seen in <paramref name="views"/>.</summary>
+        public static CatalogueFeed Build(CatalogueScene scene, int tile, int width, int height, ImmutableArray<View> views)
+            => new(scene, tile, width, height, [.. views.Select(v => ViewMap(v, tile))]);
+
+        /// <summary>The planes of the window whose tile starts at (<paramref name="x0"/>, <paramref name="y0"/>) on the frame
+        /// (negative or past the frame where the window reaches into its mirror) into <paramref name="batch"/> (views x
+        /// <see cref="CataloguePlanes.Channels"/> x tile x tile), each view turned as its tile is.</summary>
+        public void Fill(int x0, int y0, Span<float> batch)
+        {
+            for (var k = 0; k < Tile; k++)
+            {
+                _columns[k] = Mirror(x0 + k, _width);
+                _rows[k] = Mirror(y0 + k, _height);
+            }
+            CataloguePlanes.Render(_scene, _columns, _rows, _planes);
+            var n = Tile * Tile;
+            for (var k = 0; k < _maps.Length; k++)
+            {
+                var map = _maps[k];
+                for (var c = 0; c < CataloguePlanes.Channels; c++)
+                {
+                    var src = _planes.AsSpan(c * n, n);
+                    var dst = batch.Slice(((k * CataloguePlanes.Channels) + c) * n, n);
+                    for (var i = 0; i < n; i++)
+                    {
+                        dst[i] = src[map[i]];
+                    }
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// What a context model is fed beside each window (R15): the window's context and context plane by
@@ -556,8 +677,10 @@ internal static class StarRemoverRunner
     /// <paramref name="wellCoveredStretch"/> the stretch's statistics are read over the frame's well-covered area alone
     /// (<see cref="WellCoveredStretch"/>, from the autocrop estimate). <paramref name="blackPointQuantile"/> is the third
     /// rule, the black point at that quantile of each channel's pixels (R11), never set with a depth.</summary>
+    /// <remarks>A catalogue model (R16) is fed each window's planes of <paramref name="catalogue"/> (<see cref="SceneFor"/>
+    /// chose it: the frame's, or the blank scene).</remarks>
     public static Image Run(Image input, ImmutableArray<Model> models, int viewCount, double? blackPointSigma, bool wellCoveredStretch,
-        double? blackPointQuantile, ILogger? logger, CancellationToken ct)
+        double? blackPointQuantile, ILogger? logger, CancellationToken ct, CatalogueScene? catalogue = null)
     {
         var (channels, width, height) = input.Shape;
         var tile = models[0].Tile;
@@ -617,6 +740,11 @@ internal static class StarRemoverRunner
         var contextN = contextFeed is null ? 0 : contextFeed.Side * contextFeed.Side;
         var batchContext = new float[v * channels * contextN];
         var batchContextPlane = new float[v * contextN];
+        // A catalogue model's planes (R16), drawn per window at its place on the frame, mirrored past the edge as the tile is.
+        var catalogueFeed = models.Any(static m => m.Catalogue is not null)
+            ? CatalogueFeed.Build(catalogue ?? CatalogueScene.Unsolved, tile, width, height, views)
+            : null;
+        var batchCatalogue = new float[catalogueFeed is null ? 0 : v * CataloguePlanes.Channels * n];
 
         foreach (var y0 in ys)
         {
@@ -651,23 +779,26 @@ internal static class StarRemoverRunner
                     }
                 }
                 contextFeed?.Fill(x0 - pad, y0 - pad, batchContext, batchContextPlane);
+                catalogueFeed?.Fill(x0 - pad, y0 - pad, batchCatalogue);
 
                 Array.Clear(mean);
                 foreach (var model in models)
                 {
-                    NamedOnnxValue[] inputs = model.Context is { } modelContext && contextFeed is { } feed
-                        ?
-                        [
-                            NamedOnnxValue.CreateFromTensor(model.ImageInput, new DenseTensor<float>(batchImage.AsMemory(), [v, channels, tile, tile])),
-                            NamedOnnxValue.CreateFromTensor(model.PlaneInput, new DenseTensor<float>(batchPlane.AsMemory(), [v, 1, tile, tile])),
-                            NamedOnnxValue.CreateFromTensor(modelContext.Input, new DenseTensor<float>(batchContext.AsMemory(), [v, channels, feed.Side, feed.Side])),
-                            NamedOnnxValue.CreateFromTensor(modelContext.PlaneInput, new DenseTensor<float>(batchContextPlane.AsMemory(), [v, 1, feed.Side, feed.Side])),
-                        ]
-                        :
-                        [
-                            NamedOnnxValue.CreateFromTensor(model.ImageInput, new DenseTensor<float>(batchImage.AsMemory(), [v, channels, tile, tile])),
-                            NamedOnnxValue.CreateFromTensor(model.PlaneInput, new DenseTensor<float>(batchPlane.AsMemory(), [v, 1, tile, tile])),
-                        ];
+                    var inputs = new List<NamedOnnxValue>(5)
+                    {
+                        NamedOnnxValue.CreateFromTensor(model.ImageInput, new DenseTensor<float>(batchImage.AsMemory(), [v, channels, tile, tile])),
+                        NamedOnnxValue.CreateFromTensor(model.PlaneInput, new DenseTensor<float>(batchPlane.AsMemory(), [v, 1, tile, tile])),
+                    };
+                    if (model.Context is { } modelContext && contextFeed is { } feed)
+                    {
+                        inputs.Add(NamedOnnxValue.CreateFromTensor(modelContext.Input, new DenseTensor<float>(batchContext.AsMemory(), [v, channels, feed.Side, feed.Side])));
+                        inputs.Add(NamedOnnxValue.CreateFromTensor(modelContext.PlaneInput, new DenseTensor<float>(batchContextPlane.AsMemory(), [v, 1, feed.Side, feed.Side])));
+                    }
+                    if (model.Catalogue is { } modelCatalogue && catalogueFeed is not null)
+                    {
+                        inputs.Add(NamedOnnxValue.CreateFromTensor(modelCatalogue.Input,
+                            new DenseTensor<float>(batchCatalogue.AsMemory(), [v, CataloguePlanes.Channels, tile, tile])));
+                    }
                     using var result = model.Session.Run(inputs);
                     var output = result.First(r => r.Name == model.Output).AsTensor<float>().ToDenseTensor().Buffer.Span;
                     for (var k = 0; k < v; k++)
@@ -735,9 +866,11 @@ internal static class StarRemoverRunner
             outData[c] = plane;
         }
         logger?.LogInformation(
-            "StarRemoverRunner: {W}x{H}x{C}, {Windows} windows of {Tile} px every {Step} px, {Models} model(s) x {Views} view(s), stretch {Stretched}, context {Context}, inference {InferMs} ms, total {TotalMs} ms",
+            "StarRemoverRunner: {W}x{H}x{C}, {Windows} windows of {Tile} px every {Step} px, {Models} model(s) x {Views} view(s), stretch {Stretched}, context {Context}, catalogue {Catalogue}, inference {InferMs} ms, total {TotalMs} ms",
             width, height, channels, xs.Length * ys.Length, tile, step, models.Length, v, stretchApplied,
-            contextFeed is null ? "none" : $"{contextFeed.ContextPx} px at {contextFeed.Side} px", inferMs, sw.ElapsedMilliseconds);
+            contextFeed is null ? "none" : $"{contextFeed.ContextPx} px at {contextFeed.Side} px",
+            catalogueFeed is null ? "none" : catalogue is { Solved: true } fed ? $"{fed.Stars.Length} stars, {fed.Galaxies.Length} galaxies, {fed.Nebulae.Length} nebulae" : "blank",
+            inferMs, sw.ElapsedMilliseconds);
         return new Image(outData, BitDepth.Float32, input.MaxValue, input.MinValue, 0f, input.ImageMeta);
     }
 }

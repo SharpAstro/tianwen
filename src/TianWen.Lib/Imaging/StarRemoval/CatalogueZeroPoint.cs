@@ -155,6 +155,119 @@ public static class CatalogueZeroPoint
     }
 
     /// <summary>
+    /// A frame's FWHM read off its catalogued stars, for a zero point where no field profile is at hand (a scoring read's
+    /// <c>--catalogue-extra</c>): over the stars of <see cref="MinMagnitude"/> to <see cref="MaxMagnitude"/> with no other
+    /// catalogued star within 24 px, unsaturated and on the frame, the radius where each one's luminance, less the median of
+    /// its 16 to 24 px annulus, falls to half its peak (by 0.25 px rings, linear between them), doubled; the median of them.
+    /// Null under <see cref="MinStars"/> such stars.
+    /// </summary>
+    public static double? FieldFwhm(Image image, IReadOnlyList<FrameStar> stars, BitMatrix? absent = null)
+    {
+        const int reach = 24;
+        const int skyInner = 16;
+        const double ring = 0.25;
+        var (_, width, height) = image.Shape;
+        var lum = GalaxyNuclei.Luminance(image);
+        var max = float.MinValue;
+        foreach (var v in lum)
+        {
+            if (float.IsFinite(v) && v > max)
+            {
+                max = v;
+            }
+        }
+        var widths = new List<double>();
+        var sky = new List<float>();
+        var sums = new double[(int)(skyInner / ring) + 1];
+        var counts = new int[sums.Length];
+        for (var k = 0; k < stars.Count; k++)
+        {
+            var star = stars[k];
+            var cx = (int)Math.Round(star.X);
+            var cy = (int)Math.Round(star.Y);
+            if (!(star.Magnitude >= MinMagnitude && star.Magnitude <= MaxMagnitude) || cx - reach < 0 || cy - reach < 0 || cx + reach >= width || cy + reach >= height)
+            {
+                continue;
+            }
+            var isolated = true;
+            for (var o = 0; o < stars.Count && isolated; o++)
+            {
+                isolated = o == k || Math.Pow(stars[o].X - star.X, 2) + Math.Pow(stars[o].Y - star.Y, 2) >= reach * reach;
+            }
+            if (!isolated)
+            {
+                continue;
+            }
+            sky.Clear();
+            Array.Clear(sums);
+            Array.Clear(counts);
+            var peak = float.MinValue;
+            var usable = true;
+            for (var y = cy - reach; y <= cy + reach && usable; y++)
+            {
+                for (var x = cx - reach; x <= cx + reach; x++)
+                {
+                    var i = (y * width) + x;
+                    if ((absent is { } a && a[y, x]) || !float.IsFinite(lum[i]))
+                    {
+                        usable = false;
+                        break;
+                    }
+                    var r = Math.Sqrt(Math.Pow(x - star.X, 2) + Math.Pow(y - star.Y, 2));
+                    if (r >= skyInner && r < reach)
+                    {
+                        sky.Add(lum[i]);
+                    }
+                    else if (r < skyInner)
+                    {
+                        var bin = (int)(r / ring);
+                        sums[bin] += lum[i];
+                        counts[bin]++;
+                        if (r < 1.5)
+                        {
+                            peak = Math.Max(peak, lum[i]);
+                        }
+                    }
+                }
+            }
+            if (!usable || sky.Count == 0 || !(peak < UnsaturatedShare * max))
+            {
+                continue;
+            }
+            sky.Sort();
+            var level = sky[sky.Count / 2];
+            var half = (peak - level) / 2.0;
+            if (!(half > 0))
+            {
+                continue;
+            }
+            double? previous = null;
+            for (var b = 0; b < sums.Length; b++)
+            {
+                if (counts[b] == 0)
+                {
+                    continue;
+                }
+                var value = (sums[b] / counts[b]) - level;
+                var r = (b + 0.5) * ring;
+                if (value <= half)
+                {
+                    var hwhm = previous is { } p && p > value ? r - (ring * (half - value) / (p - value)) : r;
+                    widths.Add(2.0 * hwhm);
+                    break;
+                }
+                previous = value;
+            }
+        }
+        if (widths.Count < MinStars)
+        {
+            return null;
+        }
+        widths.Sort();
+        return widths[widths.Count / 2];
+    }
+
+    /// <summary>
     /// A drawn star's luminance flux on the unit scale inside <paramref name="apertureRadiusPx"/>, as <see cref="Measure"/>
     /// reads a real one: per channel its amplitude times its round profile's integral to the aperture (the core with its wing
     /// gain, a radial Simpson's rule over 256 steps), the mean over the first three channels. A saturated star's is its

@@ -96,27 +96,10 @@ public static class CatalogueEntries
         var listed = ImmutableArray.CreateBuilder<FrameStar>();
         foreach (var star in stars)
         {
-            if (star.Lobe)
+            if (!star.Lobe && Entered(originX + star.X, originY + star.Y, CatalogueZeroPoint.ApertureFlux(star, apertureRadiusPx), zp.ZeroPoint, rng) is { } entry)
             {
-                continue;
+                listed.Add(entry);
             }
-            // Every star takes its numbers whether it enters or not, so a draw's later stars are listed the same either way.
-            var jitter = MagnitudeJitter * Gaussian(rng);
-            var dx = PositionJitterPx * Gaussian(rng);
-            var dy = PositionJitterPx * Gaussian(rng);
-            var keep = rng.NextDouble();
-            var drop = rng.NextDouble();
-            var flux = CatalogueZeroPoint.ApertureFlux(star, apertureRadiusPx);
-            if (!(flux > 0))
-            {
-                continue;
-            }
-            var v = zp.ZeroPoint - (2.5 * Math.Log10(flux)) + jitter;
-            if (v > CatalogueScene.MaxMagnitude || keep >= CompletenessAt(v) || drop < DropShare)
-            {
-                continue;
-            }
-            listed.Add(new FrameStar((float)(originX + star.X + dx), (float)(originY + star.Y + dy), (float)v));
         }
         var (galaxies, nebulae) = MasterShapes(master, rng);
         if (galaxy is not null)
@@ -139,6 +122,52 @@ public static class CatalogueEntries
             }
         }
         return master with { Stars = listed.ToImmutable(), Galaxies = galaxies, Nebulae = nebulae };
+    }
+
+    /// <summary>
+    /// The planted stars of a scoring read (<c>image remove-stars --catalogue-extra</c>) as a catalogue would list them: each
+    /// plant's <c>Flux</c> (its light, on the scale <paramref name="zeroPoint"/> was read on) made a magnitude by the zero
+    /// point and entered by the synthetic draws' own rule, from a stream seeded by its whole-pixel position
+    /// (<see cref="PlantSeed"/>), so a read repeats exactly. None with no zero point.
+    /// </summary>
+    public static ImmutableArray<FrameStar> ForPlants(CatalogueZeroPoint.Result? zeroPoint, IEnumerable<(double X, double Y, double Flux)> plants)
+    {
+        if (zeroPoint is not { } zp)
+        {
+            return [];
+        }
+        var listed = ImmutableArray.CreateBuilder<FrameStar>();
+        foreach (var (x, y, flux) in plants)
+        {
+            if (Entered(x, y, flux, zp.ZeroPoint, new Random(PlantSeed(x, y))) is { } entry)
+            {
+                listed.Add(entry);
+            }
+        }
+        return listed.ToImmutable();
+    }
+
+    /// <summary>The seed of a plant's entry, from its whole-pixel position.</summary>
+    public static int PlantSeed(double x, double y) => unchecked(((int)Math.Round(x) * 73856093) ^ ((int)Math.Round(y) * 19349663) ^ 0x2545f491);
+
+    // One star as a catalogue would list it: its magnitude from the zero point less its flux, jittered, kept with the
+    // completeness and the drop, moved a fraction of a pixel. Every star takes its five numbers whether it enters or not, so
+    // the stars after it are listed the same either way.
+    private static FrameStar? Entered(double x, double y, double flux, double zeroPoint, Random rng)
+    {
+        var jitter = MagnitudeJitter * Gaussian(rng);
+        var dx = PositionJitterPx * Gaussian(rng);
+        var dy = PositionJitterPx * Gaussian(rng);
+        var keep = rng.NextDouble();
+        var drop = rng.NextDouble();
+        if (!(flux > 0))
+        {
+            return null;
+        }
+        var v = zeroPoint - (2.5 * Math.Log10(flux)) + jitter;
+        return v > CatalogueScene.MaxMagnitude || keep >= CompletenessAt(v) || drop < DropShare
+            ? null
+            : new FrameStar((float)(x + dx), (float)(y + dy), (float)v);
     }
 
     // The master's galaxies and nebulae, each dropped with DropShare and moved by PositionJitterPx.
