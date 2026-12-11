@@ -54,6 +54,7 @@ jobs:
     outputs:
       version-prefix: ${{ steps.resolve-version.outputs.prefix }}
       tested-on-pr: ${{ steps.tested-on-pr.outputs.tested-on-pr }}
+      designs-only: ${{ steps.designs-only.outputs.designs-only }}
     # The repo's default token is read-only for contents alone; the tested-on-pr step below also reads
     # the PR a pushed commit came from and that PR's workflow runs. Stated per job, so no other job gains
     # anything.
@@ -102,6 +103,33 @@ jobs:
         fi
         echo "tested-on-pr=$tested"
         echo "tested-on-pr=$tested" >> "$GITHUB_OUTPUT"
+    # A change that touches nothing outside docs/designs/ builds and tests nothing, and gate passes it. A design is its
+    # HTML, its DESIGN.md and its renders, kept on main beside the code it draws (docs/designs/README.md); no project,
+    # test or tool reads that folder, so a run for a design alone would be the whole build and every suite over an
+    # unchanged tree. Asked of GitHub's compare of the change's base and head: the PR's, the merge group's (every PR
+    # queued ahead of it included) or the push's. A file anywhere else, a compare too long to list in full (300 files),
+    # an API error or a release run builds and tests as ever.
+    - name: Does the change touch designs alone
+      id: designs-only
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+      run: |
+        only=false
+        if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -n "$BASE" ] && [ "${BASE#0000000}" = "$BASE" ]; then
+          if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" \
+              --jq 'if (.files | length) < 300 then .files[].filename else "(more files than one compare lists)" end'); then
+            echo "$files"
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^docs/designs/'; then
+              only=true
+            fi
+          else
+            echo "the compare of $BASE...$HEAD did not answer"
+          fi
+        fi
+        echo "designs-only=$only"
+        echo "designs-only=$only" >> "$GITHUB_OUTPUT"
     - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
@@ -128,6 +156,8 @@ jobs:
   build:
     timeout-minutes: 20   # healthy 3m18s
     needs: plan
+    # Not for a change to designs alone (plan's designs-only); gate passes that.
+    if: needs.plan.outputs.designs-only != 'true'
     runs-on: ubuntu-latest
     env:
       VERSION_PREFIX: ${{ needs.plan.outputs.version-prefix }}
@@ -314,7 +344,7 @@ jobs:
     needs: plan
     # Not again on a push to main whose tree its PR's passing run already tested (plan's tested-on-pr), nor in the
     # merge queue, which only builds (see merge_group above).
-    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group'
+    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     env:
       VERSION_PREFIX: ${{ needs.plan.outputs.version-prefix }}
     strategy:
@@ -397,7 +427,7 @@ jobs:
   test-unit:
     timeout-minutes: 15   # each shard is meant to stay under 10 minutes
     needs: [plan, build-linux]
-    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group'
+    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -539,7 +569,7 @@ jobs:
   test-unit-debug:
     timeout-minutes: 15   # 4 to 6 min
     needs: plan
-    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group'
+    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     env:
       VERSION_PREFIX: ${{ needs.plan.outputs.version-prefix }}
     name: test-unit (debug)
@@ -595,7 +625,7 @@ jobs:
   test-functional:
     timeout-minutes: 15   # each shard is meant to stay under 10 minutes; unsharded, the suite tested for 8 min
     needs: [plan, build-linux]
-    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group'
+    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -678,7 +708,7 @@ jobs:
   build-windows:
     timeout-minutes: 15   # 6m01s for both suites in one job, with analyzers (run 42814136317)
     needs: plan
-    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group'
+    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     env:
       VERSION_PREFIX: ${{ needs.plan.outputs.version-prefix }}
     runs-on: windows-latest
@@ -761,7 +791,7 @@ jobs:
     timeout-minutes: 15   # each shard is meant to stay under 10 minutes
     needs: [plan, build-windows]
     # Not again on a push of a tree its PR tested, nor in the merge queue: as test-unit.
-    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group'
+    if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1366,7 +1396,8 @@ jobs:
   # still stops the push. `!cancelled()` is what makes the condition evaluated at all once a need was
   # skipped.
   # The one check main's ruleset requires, for a PR and for the merge queue: build passed, and each test job passed
-  # or was skipped as it should be (the merge queue, or a push of a tree its PR tested).
+  # or was skipped as it should be (the merge queue, or a push of a tree its PR tested). A change to designs alone
+  # (plan's designs-only) skips build and every test job, and passes.
   gate:
     timeout-minutes: 5
     needs: [plan, build, build-linux, test-unit, test-unit-debug, test-functional, build-windows, test-windows]
@@ -1375,8 +1406,8 @@ jobs:
     steps:
     - name: Build and tests passed
       run: |
-        echo "plan: ${{ needs.plan.result }}, build: ${{ needs.build.result }}, build-linux: ${{ needs.build-linux.result }}, test-unit: ${{ needs.test-unit.result }}, test-unit-debug: ${{ needs.test-unit-debug.result }}, test-functional: ${{ needs.test-functional.result }}, build-windows: ${{ needs.build-windows.result }}, test-windows: ${{ needs.test-windows.result }}, event: ${{ github.event_name }}, tested-on-pr: ${{ needs.build.outputs.tested-on-pr }}"
-        ok() { [ "$1" = success ] || { [ "$1" = skipped ] && { [ "${{ github.event_name }}" = merge_group ] || [ "${{ needs.build.outputs.tested-on-pr }}" = true ]; }; }; }
+        echo "plan: ${{ needs.plan.result }}, build: ${{ needs.build.result }}, build-linux: ${{ needs.build-linux.result }}, test-unit: ${{ needs.test-unit.result }}, test-unit-debug: ${{ needs.test-unit-debug.result }}, test-functional: ${{ needs.test-functional.result }}, build-windows: ${{ needs.build-windows.result }}, test-windows: ${{ needs.test-windows.result }}, event: ${{ github.event_name }}, tested-on-pr: ${{ needs.build.outputs.tested-on-pr }}, designs-only: ${{ needs.plan.outputs.designs-only }}"
+        ok() { [ "$1" = success ] || { [ "$1" = skipped ] && { [ "${{ github.event_name }}" = merge_group ] || [ "${{ needs.build.outputs.tested-on-pr }}" = true ] || [ "${{ needs.plan.outputs.designs-only }}" = true ]; }; }; }
         refused=0
         # Each need is judged on its own, so the annotation names the job that refused the gate and what its result means.
         refuse() {
@@ -1393,7 +1424,8 @@ jobs:
         [ "${{ needs.plan.result }}" = success ] || refuse plan "${{ needs.plan.result }}"
         # build must have succeeded; the others may also be skipped as ok allows. The test builds are checked too,
         # though a failed one already skips its tests (which ok refuses on a PR): so the check reads as what it means.
-        [ "${{ needs.build.result }}" = success ] || refuse build "${{ needs.build.result }}"
+        [ "${{ needs.build.result }}" = success ] || { [ "${{ needs.build.result }}" = skipped ] && [ "${{ needs.plan.outputs.designs-only }}" = true ]; } \
+          || refuse build "${{ needs.build.result }}"
         ok "${{ needs.build-linux.result }}" || refuse build-linux "${{ needs.build-linux.result }}"
         ok "${{ needs.build-windows.result }}" || refuse build-windows "${{ needs.build-windows.result }}"
         ok "${{ needs.test-unit.result }}" || refuse test-unit "${{ needs.test-unit.result }}"
