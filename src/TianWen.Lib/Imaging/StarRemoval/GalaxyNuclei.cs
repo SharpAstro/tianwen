@@ -205,6 +205,17 @@ public static class GalaxyNuclei
 
     // The catalogued galaxies on the frame: each one's index, its sky position (RA hours, Dec degrees) and its frame pixel.
     private static IEnumerable<(CatalogIndex Index, double RA, double Dec, double X, double Y)> GalaxiesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height, double reachPx)
+        => CataloguedInFrame(db, wcs, width, height, reachPx, GalaxyTypes).Select(static o => (o.Index, o.RA, o.Dec, o.X, o.Y));
+
+    /// <summary>
+    /// The catalogued deep-sky objects of the <paramref name="types"/> whose position falls on the frame or within
+    /// <paramref name="reachPx"/> of it, each once, with its type, its sky position (RA hours, Dec degrees) and its frame
+    /// pixel: the deep sky grid walked over the frame's circumscribed circle widened by the reach, as
+    /// <see cref="EllipsesInFrame"/> walks it for the galaxies and the catalogue planes (<see cref="CatalogueScene"/>) for the
+    /// nebulae.
+    /// </summary>
+    internal static IEnumerable<(CatalogIndex Index, ObjectType Type, double RA, double Dec, double X, double Y)> CataloguedInFrame(
+        ICelestialObjectDB db, WCS wcs, int width, int height, double reachPx, IReadOnlySet<ObjectType> types)
     {
         if (!wcs.HasCDMatrix || wcs.PixelToSky(width / 2.0, height / 2.0) is not { } centre)
         {
@@ -238,14 +249,14 @@ public static class GalaxyNuclei
                 {
                     if (!seen.Add(index)
                         || !db.TryLookupByIndex(index, out var obj)
-                        || !GalaxyTypes.Contains(obj.ObjectType)
+                        || !types.Contains(obj.ObjectType)
                         || double.IsNaN(obj.RA) || double.IsNaN(obj.Dec)
                         || wcs.SkyToPixel(obj.RA, obj.Dec) is not { } pixel
                         || pixel.X < -reachPx || pixel.Y < -reachPx || pixel.X >= width + reachPx || pixel.Y >= height + reachPx)
                     {
                         continue;
                     }
-                    yield return (index, obj.RA, obj.Dec, pixel.X, pixel.Y);
+                    yield return (index, obj.ObjectType, obj.RA, obj.Dec, pixel.X, pixel.Y);
                 }
             }
         }
