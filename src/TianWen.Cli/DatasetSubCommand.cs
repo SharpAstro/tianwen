@@ -2791,7 +2791,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
 
-            var result = await DatasetDegradationExporter.RunAsync(options, logger, ct);
+            DatasetDegradationExporter.RunResult result;
+            try
+            {
+                result = await DatasetDegradationExporter.RunAsync(options, logger, ct);
+            }
+            catch (DatasetDegradationExporter.ContextWindowRefusedException refused)
+            {
+                consoleHost.WriteError($"--context-px {options.ContextPx?.ToString(CultureInfo.InvariantCulture) ?? "(none)"} --context-down {options.ContextDown?.ToString(CultureInfo.InvariantCulture) ?? "(none)"}: {refused.Message}");
+                return 1;
+            }
             var degraded = result.Sessions.Sum(s => s.DegradedTiles);
             consoleHost.WriteScrollable(
                 $"[degrade] {result.Sessions.Length} sessions, {degraded} degraded tiles + {result.Sessions.Sum(s => s.CleanTiles)} clean, " +

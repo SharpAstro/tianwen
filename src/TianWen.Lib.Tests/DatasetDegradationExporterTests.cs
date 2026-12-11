@@ -3783,7 +3783,7 @@ namespace TianWen.Lib.Tests
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
                 ContextPx: 128, ContextDown: 4);
             DatasetDegradationExporter.ContextRefusal(options).ShouldBeNull("the options alone make a window; it is the bake's tile that it does not hold");
-            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
+            (await Should.ThrowAsync<DatasetDegradationExporter.ContextWindowRefusedException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
                 .Message.ShouldContain("holds the tile");
             Directory.Exists(options.OutDir).ShouldBeFalse("a refused export writes nothing");
         }

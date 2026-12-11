@@ -35,6 +35,10 @@ public static partial class DatasetDegradationExporter
     /// </summary>
     public const int DefaultContextMarginPx = 32;
 
+    /// <summary>The window asked for does not hold the bake's tile; thrown by <c>RunAsync</c> before anything is written, so a
+    /// verb can print it as one line.</summary>
+    public sealed class ContextWindowRefusedException(string message, string? paramName) : ArgumentException(message, paramName);
+
     /// <summary>The context file of the tile at <paramref name="tilePath"/>, beside it (<see cref="ContextTileExtension"/>).</summary>
     public static string ContextPathFor(string tilePath) => WithTileExtension(tilePath, ContextTileExtension);
 
