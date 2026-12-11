@@ -143,10 +143,13 @@ public class BrightStarLookTests
         // throws as the top and bottom do, instead of reading the next row's pixel.
         var absent = new BitMatrix(W, W);
         var plane = new float[W * W];
-        // One pixel apart, every other place a half pixel on, so both roundings of the ring pixel are met at half the places.
-        for (var k = 0; k <= 100; k++)
+        // Half pixel places over d = 40 to 60, whole pixels from 61 to 140. The ring centre is (int)Math.Round(c), which rounds
+        // half to even, so only some half pixel places round up; the one that stepped off the frame in the export is d = 50.5
+        // (cx = 249.5 rounds up to 250), and it is met here. Of this star, the old unclamped loop steps off only the right and
+        // bottom edges (at d = 50.5); the left and top legs guard the same clamp but do not pin it.
+        var places = Enumerable.Range(0, 41).Select(static k => 40.0 + (0.5 * k)).Concat(Enumerable.Range(61, 80).Select(static k => (double)k));
+        foreach (var d in places)
         {
-            var d = 40.0 + k + (0.5 * (k % 2));
             foreach (var (cx, cy) in new[] { (W - d, 150.0), (150.0, W - d), (d - 1.0, 150.0), (150.0, d - 1.0) })
             {
                 Array.Clear(plane);
