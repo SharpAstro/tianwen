@@ -619,10 +619,24 @@ namespace TianWen.AI.Imaging
         /// draw is the one it was without it. A cell that holds a kept core or a listed nucleus draws none, and a cell that holds
         /// a galaxy draws no burnt core and no reflection nebula. Each galaxy is in its draws' injections.jsonl rows
         /// (<c>Galaxy</c>). Null, every export is what it was.</param>
+        /// <param name="StarSpikes">R14: each session's diffraction spikes, at the angle its own bright stars show
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.Measure"/>), drawn on its saturated stars and giants and
+        /// taken in the truth, from streams of their own; a session whose stars show none draws none. Each star's spikes are in
+        /// its injections.jsonl row (<c>Spikes</c>). False, every export is what it was.</param>
+        /// <param name="ReflectionOffset">R14, with <paramref name="ReflectionNebulae"/>: the nebula lit from a place this many of its
+        /// scales from its star, (min, max) uniform (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.OffsetScales"/>);
+        /// recorded per nebula (<c>LightX</c>, <c>LightY</c>). Null, lit from the star, as R12 drew it.</param>
+        /// <param name="ReflectionWideColour">R14, with <paramref name="ReflectionNebulae"/>: the nebula's colour drawn from blue
+        /// through neutral to brown (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.WideColour"/>) instead of the
+        /// Pleiades' blue alone.</param>
+        /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
+        /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
+        /// read. Null, measured per session.</param>
         /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
         /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
         /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
-        /// once (a kept core, a galaxy, a burnt core, a reflection nebula, a giant, the extra saturated star) and the tile's own stars
+        /// once (a kept core, a galaxy, a burnt core, a reflection nebula and the place its light falls from, a giant on any ground
+        /// with its chromatic aureole, pedestal and spikes, the extra saturated star) and the tile's own stars with their spikes
         /// are placed in the tile by the rule and the numbers of the export without the option
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.TileInDraw"/>), their light laid into the window; the background, its texture
         /// and knots, the noise and the stars round the tile (from streams of their own) fill the window by density. Beside each draw
@@ -705,6 +719,10 @@ namespace TianWen.AI.Imaging
             double? ReflectionNebulae = null,
             int CellsAtOnce = 1,
             double? SyntheticGalaxies = null,
+            bool StarSpikes = false,
+            (double Min, double Max)? ReflectionOffset = null,
+            bool ReflectionWideColour = false,
+            double? StarSpikeAngleDeg = null,
             int? ContextPx = null,
             int? ContextDown = null,
             int ContextMarginPx = DefaultContextMarginPx);

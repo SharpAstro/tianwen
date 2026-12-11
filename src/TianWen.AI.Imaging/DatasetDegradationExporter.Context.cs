@@ -174,6 +174,10 @@ public static partial class DatasetDegradationExporter
     /// <summary>The stream a context draw's faint stars round its tile are drawn from.</summary>
     private const int ContextFaintStream = 0x165667b1;
 
+    /// <summary>The stream the spikes (R14, <see cref="Options.StarSpikes"/>) of a context draw's saturated stars round its tile
+    /// are drawn from; the tile's own stars' spikes are a tile drawn alone's.</summary>
+    private const int ContextSpikesStream = 0x61c88647;
+
     /// <summary>
     /// The stars of a plan over a context draw's whole square that lie off its tile's own region (the tile and
     /// <see cref="InjectionMarginPx"/> round it, where the tile's own plan places its stars), in the draw's coordinates

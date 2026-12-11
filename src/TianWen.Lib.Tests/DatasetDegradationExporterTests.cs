@@ -2359,6 +2359,137 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// R14's giant looks (<see cref="GiantStarDraw.Chromatic"/>, <see cref="GiantStarDraw.Pedestal"/>): the truth, every clean tile
+        /// and its plane, is byte for byte the plain giant export's, every other star keeps its row to the byte, and the giant
+        /// keeps its place, brightness and clip, since the looks draw from a stream of their own; the giant's row carries a
+        /// pedestal and, on a colour master, far wings of more than one exponent.
+        /// </summary>
+        [Fact]
+        public async Task AGiantsLooksLeaveTheTruthAndTheOtherStarsAsTheyWereAndShowInItsRow()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "looks-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                GiantStars: new GiantStarDraw(1.0, 10.0, 10.0));
+            var looked = plain with { OutDir = Path.Combine(_root, "looks-on"), GiantStars = new GiantStarDraw(1.0, 10.0, 10.0) { Chromatic = true, Pedestal = true } };
+            foreach (var o in new[] { plain, looked })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+            foreach (var row in ReadDegradationRows(plain.OutDir))
+            {
+                var clean = CleanTileOf(row);
+                File.ReadAllBytes(Path.Combine(looked.OutDir, clean)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, clean)), $"the truth: {clean}");
+            }
+            var before = ReadInjectionRows(plain.OutDir);
+            var after = ReadInjectionRows(looked.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var channels = 0;
+            foreach (var (b, a) in before.Zip(after))
+            {
+                var others = a.Stars.Where(static s => !s.Giant).ToArray();
+                JsonSerializer.Serialize(others, ManifestJson).ShouldBe(JsonSerializer.Serialize(b.Stars.Where(static s => !s.Giant).ToArray(), ManifestJson));
+                var (g0, g1) = (b.Stars.Single(static s => s.Giant), a.Stars.Single(static s => s.Giant));
+                (g1.X, g1.Y).ShouldBe((g0.X, g0.Y));
+                g1.Amplitude.ShouldBe(g0.Amplitude);
+                g1.ClipLevel.ShouldBe(g0.ClipLevel);
+                g0.Pedestal.ShouldBeNull();
+                var pedestal = g1.Pedestal.ShouldNotBeNull();
+                pedestal.Fraction.ShouldBeGreaterThan(0.0);
+                pedestal.HalfRadiusPx.ShouldBeGreaterThanOrEqualTo(2.0 * 10.0 - 1.0);
+                var halo = g1.OuterHalo.ShouldNotBeNull();
+                channels = halo.Length;
+                if (halo.Length == 3)
+                {
+                    // The top channel keeps its exponent; the others are shallower when bluer than it.
+                    halo.Select(static h => h.Beta).Distinct().Count().ShouldBeGreaterThan(1);
+                }
+            }
+            channels.ShouldBeGreaterThan(0);
+        }
+
+        /// <summary>
+        /// R14's bright-star looks together on the synthetic background, with M45's nebulae in half the cells: spikes at a given
+        /// angle (<c>StarSpikeAngleDeg</c>, so the fixture need not show any), each nebula lit from off its star in the wide
+        /// colour, and a giant on the faintest ground. A cell that draws no nebula keeps its truth byte for byte; every star but
+        /// the giant keeps its row but for its spikes, which every saturated one carries at the given angle, ending at the
+        /// render's reach; and every nebula row carries its light's centre at the asked share of its scale from its star, in the
+        /// wide colour.
+        /// </summary>
+        [Fact]
+        public async Task TheBrightStarLooksLeaveACellWithoutANebulaItsTruthAndEveryOtherStarItsRow()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "bright-looks-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, GiantStars: new GiantStarDraw(0.5), ReflectionNebulae: 0.5);
+            var looked = plain with
+            {
+                OutDir = Path.Combine(_root, "bright-looks-on"),
+                GiantStars = new GiantStarDraw(0.5) { OnFaintestBackground = true },
+                StarSpikes = true,
+                StarSpikeAngleDeg = 30.0,
+                ReflectionOffset = (0.5, 2.0),
+                ReflectionWideColour = true,
+            };
+            foreach (var o in new[] { plain, looked })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+
+            var before = ReadInjectionRows(plain.OutDir);
+            var after = ReadInjectionRows(looked.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var (plainCells, nebulae, spiked) = (0, 0, 0);
+            foreach (var (b, a) in before.Zip(after))
+            {
+                a.Tile.ShouldBe(b.Tile);
+                JsonSerializer.Serialize(a.Stars.Where(static s => !s.Giant).Select(static s => s with { Spikes = null }).ToArray(), ManifestJson)
+                    .ShouldBe(JsonSerializer.Serialize(b.Stars.Where(static s => !s.Giant).ToArray(), ManifestJson), $"{a.Tile}: every other star's row");
+                foreach (var s in a.Stars)
+                {
+                    if (!s.Saturated || s.Lobe)
+                    {
+                        s.Spikes.ShouldBeNull($"{a.Tile}: a star that does not clip draws no spikes");
+                        continue;
+                    }
+                    var spikes = s.Spikes.ShouldNotBeNull($"{a.Tile}: a saturated star at ({s.X:F1}, {s.Y:F1})");
+                    spikes.AngleDeg.ShouldBe(30.0, 1e-9);
+                    spikes.Lines.ShouldBe(StarSpikeDraw.Lines);
+                    if (!s.Giant)
+                    {
+                        spikes.TaperPx.ShouldBe(StarInjection.MaxRadiusPx, "a drawn star's spikes end where its render does");
+                        spiked++;
+                    }
+                }
+                b.Stars.ShouldAllBe(static s => s.Spikes == null);
+                (a.Reflection is null).ShouldBe(b.Reflection is null, $"{a.Tile}: the same cells hold a nebula");
+                if (a.Reflection is not { } nebula)
+                {
+                    plainCells++;
+                    var clean = $"tiles/{DatasetTileExporter.Sanitize(a.SessionId)}/x{a.CellX}_y{a.CellY}_{DatasetDegradationExporter.FrameClean}.f16";
+                    File.ReadAllBytes(Path.Combine(looked.OutDir, clean)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, clean)), $"the truth: {clean}");
+                    continue;
+                }
+                nebulae++;
+                b.Reflection.ShouldNotBeNull().LightX.ShouldBeNull("lit from its star, the row is as before");
+                var (lightX, lightY) = (nebula.LightX.ShouldNotBeNull(), nebula.LightY.ShouldNotBeNull());
+                var distance = Math.Sqrt(((lightX - nebula.X) * (lightX - nebula.X)) + ((lightY - nebula.Y) * (lightY - nebula.Y)));
+                distance.ShouldBeInRange((0.5 * nebula.ScalePx) - 1e-9, (2.0 * nebula.ScalePx) + 1e-9, $"{a.Tile}: the light's offset");
+                nebula.Colour[0].ShouldBeInRange(ReflectionNebulae.WideRedOverBlue.Min, ReflectionNebulae.WideRedOverBlue.Max);
+                nebula.Colour[1].ShouldBeInRange(ReflectionNebulae.WideGreenOverBlue.Min, ReflectionNebulae.WideGreenOverBlue.Max);
+                nebula.Colour[2].ShouldBe(1.0);
+            }
+            plainCells.ShouldBeGreaterThan(0, "a cell without a nebula was read");
+            nebulae.ShouldBeGreaterThan(0, "a cell with a nebula was read");
+            spiked.ShouldBeGreaterThan(0, "a drawn saturated star carried spikes");
+        }
+
+        /// <summary>
         /// #2292's <c>GiantStars</c>: off, no row says Giant; on, every draw gains one giant row, its flat top as wide as asked
         /// in the draw tile, while the clean tiles (the truth) and their planes are byte for byte the ones without it and every
         /// other star keeps its place, brightness and clip, since the giant draws from a stream of its own.
@@ -3650,33 +3781,63 @@ namespace TianWen.Lib.Tests
         [Fact]
         [Trait("Category", "Heavy")] // 42 s on the development machine: three seeds' context exports at R15's 1,088 px draw
         public async Task AContextPlacesEverySourceACellDrawsOnceWhereATileDrawnAloneDoes()
+            => await PlacedAsInATileAloneAsync("placed",
+                (bake, platesRoot, seed) => new DatasetDegradationExporter.Options(bake, "", Mode: DatasetDegradationExporter.DegradationMode.Stars,
+                    Draws: 2, CellsPerSession: 0, Seed: seed, NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration,
+                    PlatesRoot: platesRoot, SaturatedFraction: 1.0, SyntheticBackground: true, NoiseAsRecorded: true, KeptCores: true,
+                    BurntCores: 1.0, GiantStars: new GiantStarDraw(0.5), ReflectionNebulae: 1.0, SyntheticGalaxies: 0.5),
+                ["burnt", "core", "galaxy", "giant", "reflection"]);
+
+        /// <summary>
+        /// #2699's bright stars under R15's context, placed as a tile drawn alone places them: the session's spikes on the tile's own
+        /// saturated stars (every field of their rows), a giant with its chromatic aureole, pedestal and spikes (the same looks from
+        /// the same numbers), and a reflection nebula lit from off its star (the same centre and the same place its light falls
+        /// from), its wide colour with it. A giant on plain ground stands at the faintest of its tries, which reads the ground, so
+        /// with the window's texture it can stand at another of the same tries; it stays on plain ground, off the fixture's nebula.
+        /// </summary>
+        [Fact]
+        [Trait("Category", "Heavy")] // several seeds' context exports at R15's 1,088 px draw
+        public async Task AContextPlacesR14sBrightStarsWhereATileDrawnAloneDoes()
+            => await PlacedAsInATileAloneAsync("placed-r14",
+                (bake, platesRoot, seed) => new DatasetDegradationExporter.Options(bake, "", Mode: DatasetDegradationExporter.DegradationMode.Stars,
+                    Draws: 2, CellsPerSession: 0, Seed: seed, NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration,
+                    PlatesRoot: platesRoot, SaturatedFraction: 1.0, SyntheticBackground: true, NoiseAsRecorded: true,
+                    GiantStars: new GiantStarDraw(0.5) { OnFaintestBackground = true, Chromatic = true, Pedestal = true },
+                    ReflectionNebulae: 0.5, ReflectionOffset: (0.5, 2.0), ReflectionWideColour: true, StarSpikes: true, StarSpikeAngleDeg: 30.0),
+                ["giant", "giant-on-plain", "giant-spikes", "offset", "pedestal", "reflection", "spikes"]);
+
+        /// <summary>
+        /// The export of <paramref name="optionsFor"/>'s options for each seed from 1, with and without R15's context, compared row by
+        /// row until the seeds compared hold every source in <paramref name="all"/> (the two tests above say what must agree).
+        /// </summary>
+        private async Task PlacedAsInATileAloneAsync(string name, Func<string, string, int, DatasetDegradationExporter.Options> optionsFor, string[] all)
         {
             var bake = BuildBakeWithHalves();
             var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
             WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
-            string[] all = ["burnt", "core", "galaxy", "giant", "reflection"];
             var covered = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
             var compared = 0;
             for (var seed = 1; seed <= 40 && covered.Count < all.Length; seed++)
             {
-                var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"placed-plain-{seed}"),
-                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
-                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
-                    SyntheticBackground: true, NoiseAsRecorded: true, KeptCores: true, BurntCores: 1.0, GiantStars: new GiantStarDraw(0.5),
-                    ReflectionNebulae: 1.0, SyntheticGalaxies: 0.5);
+                var plain = optionsFor(bake, platesRoot, seed) with { OutDir = Path.Combine(_root, $"{name}-plain-{seed}") };
                 (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
                 var before = ReadInjectionRows(plain.OutDir);
                 var holds = before.SelectMany(static r => new[]
                 {
                     r.Core is null ? null : "core", r.Galaxy is null ? null : "galaxy", r.Reflection is null ? null : "reflection",
+                    r.Reflection is { LightX: not null } ? "offset" : null,
                     r.Stars.Any(static s => s.Giant) ? "giant" : null, r.Burnt is null ? null : "burnt",
-                }).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                    r.Reflection is null && r.Stars.Any(static s => s.Giant) ? "giant-on-plain" : null,
+                    r.Stars.Any(static s => s.Giant && s.Spikes is not null) ? "giant-spikes" : null,
+                    r.Stars.Any(static s => s.Giant && s.Pedestal is not null) ? "pedestal" : null,
+                    r.Stars.Any(static s => !s.Giant && s.Spikes is not null) ? "spikes" : null,
+                }).OfType<string>().Where(all.Contains).ToHashSet(StringComparer.Ordinal);
                 if (holds.IsSubsetOf(covered))
                 {
                     continue;
                 }
 
-                var withContext = plain with { OutDir = Path.Combine(_root, $"placed-context-{seed}"), ContextPx = 1024, ContextDown = 4 };
+                var withContext = plain with { OutDir = Path.Combine(_root, $"{name}-context-{seed}"), ContextPx = 1024, ContextDown = 4 };
                 (await DatasetDegradationExporter.RunAsync(withContext, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
                 var after = ReadInjectionRows(withContext.OutDir);
                 after.Length.ShouldBe(before.Length);
@@ -3688,20 +3849,33 @@ namespace TianWen.Lib.Tests
                     (a.Requested, a.Placed, a.SaturatedFallback, a.FaintCapped, a.RelationFrom)
                         .ShouldBe((b.Requested, b.Placed, b.SaturatedFallback, b.FaintCapped, b.RelationFrom), where);
 
-                    // The tile's own stars and faint stars: the export without the option's, every field.
-                    static string Json(DatasetDegradationExporter.InjectedStarRow s) => JsonSerializer.Serialize(s, ManifestJson);
-                    string.Join('\n', a.Stars.Where(static s => !s.Giant).Select(Json))
-                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant).Select(Json)), where);
+                    // The tile's own stars and faint stars, their spikes with them: the export without the option's, every field.
+                    string.Join('\n', a.Stars.Where(static s => !s.Giant).Select(RowJson))
+                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant).Select(RowJson)), where);
 
-                    // The giant: held in both or neither, at the same place, with the same shape and clips.
+                    // The giant: held in both or neither, with the same shape, clips and looks, at the same place unless it chose
+                    // its ground (plain ground: the faintest of the same tries, which the window's texture can change).
                     var (bg, ag) = (b.Stars.SingleOrDefault(static s => s.Giant), a.Stars.SingleOrDefault(static s => s.Giant));
                     (ag is null).ShouldBe(bg is null, where);
                     if (bg is not null && ag is not null)
                     {
-                        (ag.X, ag.Y).ShouldBe((bg.X, bg.Y), where);
                         string.Join(',', ag.FwhmPx).ShouldBe(string.Join(',', bg.FwhmPx), where);
                         string.Join(',', ag.Beta).ShouldBe(string.Join(',', bg.Beta), where);
                         string.Join(',', ag.ClipLevel ?? []).ShouldBe(string.Join(',', bg.ClipLevel ?? []), where);
+                        RowJson(ag.Spikes).ShouldBe(RowJson(bg.Spikes), where);
+                        RowJson(ag.Pedestal).ShouldBe(RowJson(bg.Pedestal), where);
+                        var onGround = plain.GiantStars is { OnFaintestBackground: true } && b.Reflection is null;
+                        if (!onGround)
+                        {
+                            (ag.X, ag.Y).ShouldBe((bg.X, bg.Y), where);
+                        }
+                        else
+                        {
+                            var (nx, ny) = (192.0 - b.CellX, 160.0 - b.CellY);
+                            output.WriteLine($"{where}: giant on plain ground at ({bg.X:F1}, {bg.Y:F1}) alone, ({ag.X:F1}, {ag.Y:F1}) with the context");
+                            Math.Sqrt(((ag.X - nx) * (ag.X - nx)) + ((ag.Y - ny) * (ag.Y - ny)))
+                                .ShouldBeGreaterThan(45.0, $"{where}: the giant on plain ground stands off the fixture's nebula, as alone");
+                        }
                     }
 
                     (a.Core is null).ShouldBe(b.Core is null, where);
@@ -3716,6 +3890,7 @@ namespace TianWen.Lib.Tests
                     {
                         (agx with { Peak = bgx.Peak, Capped = bgx.Capped }).ShouldBe(bgx, where);
                     }
+                    // A reflection nebula: the same centre, and the same place its light falls from (R14's offset).
                     (a.Reflection is null).ShouldBe(b.Reflection is null, where);
                     if (b.Reflection is { } br && a.Reflection is { } ar)
                     {
@@ -3739,9 +3914,11 @@ namespace TianWen.Lib.Tests
                 covered.UnionWith(holds);
                 output.WriteLine($"seed {seed}: compared, holding {string.Join(", ", holds.Order(StringComparer.Ordinal))}");
             }
-            string.Join(", ", covered.Order(StringComparer.Ordinal)).ShouldBe(string.Join(", ", all), "the seeds tried draw every source a cell draws once");
+            string.Join(", ", covered.Order(StringComparer.Ordinal)).ShouldBe(string.Join(", ", all.Order(StringComparer.Ordinal)), "the seeds tried draw every source asked for");
             compared.ShouldBeGreaterThan(0);
         }
+
+        private static string RowJson<T>(T row) => JsonSerializer.Serialize(row, ManifestJson);
 
         /// <summary>A context is drawn round a synthetic cell only, by a window and a downsampling given together that make one.</summary>
         [Fact]
