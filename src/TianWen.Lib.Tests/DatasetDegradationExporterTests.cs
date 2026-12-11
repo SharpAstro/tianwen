@@ -3637,6 +3637,112 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>
+        /// With R15's context every source a cell draws once lands where a tile drawn alone puts it, from the same numbers, in the
+        /// tile's coordinates: the kept core, the galaxy, the reflection nebula and its giant, a plain giant, and the burnt core's
+        /// own numbers; and the tile's own stars (the extra saturated star with them) and faint stars are the export without the
+        /// option's, every field. What the window draws as a whole is another draw of the same statistics (the background's
+        /// texture, its knots and the noise), so what reads the background at a source's place may differ: a kept core's, a
+        /// galaxy's and a nebula's brightness under their ceilings, a giant's height over its ground, and the burnt core's centre,
+        /// which stands on the brightest smoothed nebula (held here to the fixture's broad nebula, alone and with the context: on
+        /// its flat top the texture moves the brightest pixel, by 6 and 14 px on seed 2).
+        /// </summary>
+        [Fact]
+        [Trait("Category", "Heavy")] // 42 s on the development machine: three seeds' context exports at R15's 1,088 px draw
+        public async Task AContextPlacesEverySourceACellDrawsOnceWhereATileDrawnAloneDoes()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            string[] all = ["burnt", "core", "galaxy", "giant", "reflection"];
+            var covered = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            var compared = 0;
+            for (var seed = 1; seed <= 40 && covered.Count < all.Length; seed++)
+            {
+                var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, $"placed-plain-{seed}"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: seed,
+                    NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                    SyntheticBackground: true, NoiseAsRecorded: true, KeptCores: true, BurntCores: 1.0, GiantStars: new GiantStarDraw(0.5),
+                    ReflectionNebulae: 1.0, SyntheticGalaxies: 0.5);
+                (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var before = ReadInjectionRows(plain.OutDir);
+                var holds = before.SelectMany(static r => new[]
+                {
+                    r.Core is null ? null : "core", r.Galaxy is null ? null : "galaxy", r.Reflection is null ? null : "reflection",
+                    r.Stars.Any(static s => s.Giant) ? "giant" : null, r.Burnt is null ? null : "burnt",
+                }).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                if (holds.IsSubsetOf(covered))
+                {
+                    continue;
+                }
+
+                var withContext = plain with { OutDir = Path.Combine(_root, $"placed-context-{seed}"), ContextPx = 1024, ContextDown = 4 };
+                (await DatasetDegradationExporter.RunAsync(withContext, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                var after = ReadInjectionRows(withContext.OutDir);
+                after.Length.ShouldBe(before.Length);
+                compared++;
+                foreach (var (b, a) in before.Zip(after))
+                {
+                    var where = $"seed {seed}, {b.Tile}";
+                    a.Tile.ShouldBe(b.Tile);
+                    (a.Requested, a.Placed, a.SaturatedFallback, a.FaintCapped, a.RelationFrom)
+                        .ShouldBe((b.Requested, b.Placed, b.SaturatedFallback, b.FaintCapped, b.RelationFrom), where);
+
+                    // The tile's own stars and faint stars: the export without the option's, every field.
+                    static string Json(DatasetDegradationExporter.InjectedStarRow s) => JsonSerializer.Serialize(s, ManifestJson);
+                    string.Join('\n', a.Stars.Where(static s => !s.Giant).Select(Json))
+                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant).Select(Json)), where);
+
+                    // The giant: held in both or neither, at the same place, with the same shape and clips.
+                    var (bg, ag) = (b.Stars.SingleOrDefault(static s => s.Giant), a.Stars.SingleOrDefault(static s => s.Giant));
+                    (ag is null).ShouldBe(bg is null, where);
+                    if (bg is not null && ag is not null)
+                    {
+                        (ag.X, ag.Y).ShouldBe((bg.X, bg.Y), where);
+                        string.Join(',', ag.FwhmPx).ShouldBe(string.Join(',', bg.FwhmPx), where);
+                        string.Join(',', ag.Beta).ShouldBe(string.Join(',', bg.Beta), where);
+                        string.Join(',', ag.ClipLevel ?? []).ShouldBe(string.Join(',', bg.ClipLevel ?? []), where);
+                    }
+
+                    (a.Core is null).ShouldBe(b.Core is null, where);
+                    if (b.Core is { } bc && a.Core is { } ac)
+                    {
+                        (ac.X, ac.Y, ac.FwhmMinorPx, ac.FwhmMajorPx, ac.AngleDeg, ac.BulgeShare, ac.BulgeScale)
+                            .ShouldBe((bc.X, bc.Y, bc.FwhmMinorPx, bc.FwhmMajorPx, bc.AngleDeg, bc.BulgeShare, bc.BulgeScale), where);
+                        ac.DrawnSigma.ShouldBe(bc.DrawnSigma, where);
+                    }
+                    (a.Galaxy is null).ShouldBe(b.Galaxy is null, where);
+                    if (b.Galaxy is { } bgx && a.Galaxy is { } agx)
+                    {
+                        (agx with { Peak = bgx.Peak, Capped = bgx.Capped }).ShouldBe(bgx, where);
+                    }
+                    (a.Reflection is null).ShouldBe(b.Reflection is null, where);
+                    if (b.Reflection is { } br && a.Reflection is { } ar)
+                    {
+                        (ar with { LevelSigma = br.LevelSigma, Colour = br.Colour }).ShouldBe(br, where);
+                        string.Join(',', ar.Colour).ShouldBe(string.Join(',', br.Colour), where);
+                    }
+                    (a.Burnt is null).ShouldBe(b.Burnt is null, where);
+                    if (b.Burnt is { } bb && a.Burnt is { } ab)
+                    {
+                        (ab.SigmaMajorPx, ab.SigmaMinorPx, ab.AngleDeg, ab.Over, ab.Lumps, ab.LaneDepth)
+                            .ShouldBe((bb.SigmaMajorPx, bb.SigmaMinorPx, bb.AngleDeg, bb.Over, bb.Lumps, bb.LaneDepth), where);
+                        // Both stand on the fixture's nebula (sigma 30 px at frame x 192 y 160), on its flat top, where the
+                        // window's texture moves the brightest smoothed pixel by a few pixels.
+                        var (nx, ny) = (192.0 - b.CellX, 160.0 - b.CellY);
+                        output.WriteLine($"{where}: burnt core at ({bb.X}, {bb.Y}) alone, ({ab.X}, {ab.Y}) with the context, the nebula at ({nx}, {ny})");
+                        Math.Sqrt(((bb.X - nx) * (bb.X - nx)) + ((bb.Y - ny) * (bb.Y - ny))).ShouldBeLessThan(30.0, where);
+                        Math.Sqrt(((ab.X - nx) * (ab.X - nx)) + ((ab.Y - ny) * (ab.Y - ny)))
+                            .ShouldBeLessThan(30.0, $"{where}: the burnt core stands on the tile's brightest smoothed nebula, as alone");
+                    }
+                }
+                covered.UnionWith(holds);
+                output.WriteLine($"seed {seed}: compared, holding {string.Join(", ", holds.Order(StringComparer.Ordinal))}");
+            }
+            string.Join(", ", covered.Order(StringComparer.Ordinal)).ShouldBe(string.Join(", ", all), "the seeds tried draw every source a cell draws once");
+            compared.ShouldBeGreaterThan(0);
+        }
+
         /// <summary>A context is drawn round a synthetic cell only, by a window and a downsampling given together that make one.</summary>
         [Fact]
         public async Task AContextIsRefusedWhereNoSyntheticCellDrawsItOrNoWindowIsMade()

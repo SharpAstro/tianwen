@@ -15495,12 +15495,17 @@ What the table says:
      - **The exporter** draws a synthetic cell over its window and a 32 px margin round it (the plane's two low-passes reach
        18 px), cuts the tile from the middle, and writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16` beside each draw.
      - Each draw's manifest row gains `ContextPx` and `ContextDown`. Without the option every file is the bytes it was.
-     - **A share drawn per cell now lands in the window.** A kept core, a galaxy, a burnt core, a reflection nebula and a
-       giant are placed in the window as they were in the cell, so the tile holds one about the tile's share of the window's
-       area as often (a 256 px square in a 1,088 px one, about 6 %) and its context holds the rest. The cheap test's export sets
-       those shares knowing it.
-     - The injection rows keep what a tile drawn alone records: stars within 8 px of the tile, every giant and every
-       core, galaxy and nebula, in the tile's coordinates.
+     - **What a cell draws once is placed in the tile, as R14 places it** (`TileInDraw`): a kept core, a galaxy, a burnt
+       core, a reflection nebula and its giant, a giant, the extra saturated star, and the tile's own stars and faint stars,
+       by the same rule and the same random numbers as without the option, in the tile's coordinates. Their light is laid
+       into the window, so a giant's halo or a galaxy that leaves the tile stands in the context. The background, its
+       texture and knots, the noise, and the stars round the tile (streams of their own) fill the window by density.
+     - **So the tile differs from R14's** only by what the window draws as a whole: the background's texture, knots and
+       noise are another draw of the same statistics, and the light of the window's own stars and knots reaches in. A cap
+       that reads the background at a source's place (a kept core's ceiling, a galaxy's and a nebula's fit, a giant's height
+       over its ground) can draw that source a little brighter or fainter. A burnt core, which stands on the background's
+       brightest smoothed nebula, can move.
+     - The injection rows are the tile's own, as R14's, in its coordinates; the window's knots are recorded near the tile.
      - **The contract** gains the `context` and `contextPlane` roles and `contextPx` and `contextDown`; old contracts
        load and are fed as before.
      - **`OnnxTianWenStarRemover`** feeds a context model each window's context from the frame's block grid made once,

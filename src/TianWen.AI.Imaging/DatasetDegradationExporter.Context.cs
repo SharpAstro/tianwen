@@ -142,6 +142,9 @@ public static partial class DatasetDegradationExporter
         /// <summary>The tile's top row in the draw.</summary>
         public int OffsetY => TileY - Y;
 
+        /// <summary>The tile's place in the draw, where a source drawn once per cell is placed (<see cref="TileInDraw"/>).</summary>
+        public TileInDraw Tile => new(TileSize, OffsetX, OffsetY);
+
         /// <summary>The draw for the tile of <paramref name="tileSize"/> at (<paramref name="tileX"/>, <paramref name="tileY"/>)
         /// on a frame <paramref name="frameWidth"/> by <paramref name="frameHeight"/>.</summary>
         public static ContextDraw For(int tileX, int tileY, int tileSize, int frameWidth, int frameHeight, int contextPx, int contextDown, int marginPx)
@@ -156,10 +159,40 @@ public static partial class DatasetDegradationExporter
         }
 
         /// <summary>Whether a source drawn at (<paramref name="x"/>, <paramref name="y"/>) in the draw lies on the tile or
-        /// within <paramref name="marginPx"/> of it: the sources a tile's own export records, so the record of a draw is the
-        /// tile's whatever the window round it.</summary>
+        /// within <paramref name="marginPx"/> of it: the region a tile drawn alone places its stars in.</summary>
         public bool NearTile(double x, double y, int marginPx)
             => x >= OffsetX - marginPx && x < OffsetX + TileSize + marginPx && y >= OffsetY - marginPx && y < OffsetY + TileSize + marginPx;
+    }
+
+    /// <summary>The stream a context draw's stars round its tile are drawn from (the tile's own are a tile drawn alone's).</summary>
+    private const int ContextStarsStream = 0x27d4eb2f;
+
+    /// <summary>The stream a context draw's faint stars round its tile are drawn from.</summary>
+    private const int ContextFaintStream = 0x165667b1;
+
+    /// <summary>
+    /// The stars of a plan over a context draw's whole square that lie off its tile's own region (the tile and
+    /// <see cref="InjectionMarginPx"/> round it, where the tile's own plan places its stars), in the draw's coordinates
+    /// (the square's origin on the frame at (<paramref name="drawX"/>, <paramref name="drawY"/>)). A lobe goes with the star
+    /// before it.
+    /// </summary>
+    private static InjectedStar[] RoundTheTile(IEnumerable<InjectedStar> stars, ContextDraw context, int drawX, int drawY)
+    {
+        var kept = new List<InjectedStar>();
+        var keep = false;
+        foreach (var star in stars)
+        {
+            var local = star with { X = star.X - drawX, Y = star.Y - drawY };
+            if (!star.Lobe)
+            {
+                keep = !context.NearTile(local.X, local.Y, InjectionMarginPx);
+            }
+            if (keep)
+            {
+                kept.Add(local);
+            }
+        }
+        return [.. kept];
     }
 
     /// <summary>The tile at (<paramref name="x0"/>, <paramref name="y0"/>) of <paramref name="image"/>, a new image of its own.</summary>

@@ -183,17 +183,21 @@ public sealed class SyntheticGalaxies
     /// <summary>
     /// Draws a galaxy into <see cref="Share"/> of the cells from <paramref name="random"/>, adding it to <paramref name="planes"/>
     /// (one <paramref name="size"/> px cell per channel, the level it is held under its ceiling against), its peak in
-    /// <paramref name="noiseSigma"/> per channel. Returns the galaxy, or null for a cell without one.
+    /// <paramref name="noiseSigma"/> per channel. Returns the galaxy, or null for a cell without one. With <paramref name="tile"/>
+    /// (R15's context) the planes are a wider square round the cell's tile: the galaxy is placed in the tile, in its coordinates,
+    /// and held under its ceiling over the tile, as a cell drawn alone has it; its light is laid into the whole square, each pixel
+    /// past the tile held under the ceiling on its own.
     /// </summary>
-    public SyntheticGalaxy? AddTo(float[][] planes, int size, ReadOnlySpan<double> noiseSigma, Random random)
+    public SyntheticGalaxy? AddTo(float[][] planes, int size, ReadOnlySpan<double> noiseSigma, Random random, TileInDraw? tile = null)
     {
         if (random.NextDouble() >= Share)
         {
             return null;
         }
+        var at = tile ?? TileInDraw.Whole(size);
         var channels = planes.Length;
-        var x = RimPx + (random.NextDouble() * Math.Max(0, size - (2 * RimPx)));
-        var y = RimPx + (random.NextDouble() * Math.Max(0, size - (2 * RimPx)));
+        var x = RimPx + (random.NextDouble() * Math.Max(0, at.TileSize - (2 * RimPx)));
+        var y = RimPx + (random.NextDouble() * Math.Max(0, at.TileSize - (2 * RimPx)));
         var diameter = MinDiameterPx * Math.Pow(MaxDiameterPx / MinDiameterPx, random.NextDouble());
         var h = diameter * ScaleOfDiameter;
         var q = MinAxisRatio + ((1 - MinAxisRatio) * random.NextDouble());
@@ -278,20 +282,24 @@ public sealed class SyntheticGalaxies
         }
         var fit = 1.0;
         var reach = ReachPx(shape);
-        var x0 = Math.Max(0, (int)Math.Floor(x - reach));
-        var x1 = Math.Min(size - 1, (int)Math.Ceiling(x + reach));
-        var y0 = Math.Max(0, (int)Math.Floor(y - reach));
-        var y1 = Math.Min(size - 1, (int)Math.Ceiling(y + reach));
+        // The galaxy is in the tile's coordinates; px and py walk the square round it.
+        var x0 = Math.Max(0, (int)Math.Floor(x - reach) + at.OffsetX);
+        var x1 = Math.Min(size - 1, (int)Math.Ceiling(x + reach) + at.OffsetX);
+        var y0 = Math.Max(0, (int)Math.Floor(y - reach) + at.OffsetY);
+        var y1 = Math.Min(size - 1, (int)Math.Ceiling(y + reach) + at.OffsetY);
+        var beyondTile = false;
         for (var py = y0; py <= y1; py++)
         {
             for (var px = x0; px <= x1; px++)
             {
-                var (bodyLight, armLight, knotLight) = Parts(shape, px, py);
+                var (bodyLight, armLight, knotLight) = Parts(shape, px - at.OffsetX, py - at.OffsetY);
                 if (bodyLight <= 0 && armLight <= 0 && knotLight <= 0)
                 {
                     continue;
                 }
                 var i = (py * size) + px;
+                var onTile = at.Holds(px, py);
+                beyondTile |= !onTile;
                 for (var c = 0; c < channels; c++)
                 {
                     // The arms are between the body's colour and the knots'.
@@ -305,7 +313,7 @@ public sealed class SyntheticGalaxies
                         {
                             galaxy[c][i] = 0f;
                         }
-                        else if (add > room)
+                        else if (add > room && onTile)
                         {
                             fit = Math.Min(fit, room / add);
                         }
@@ -317,11 +325,18 @@ public sealed class SyntheticGalaxies
         {
             var plane = planes[c];
             var add = galaxy[c];
+            var ceiling = beyondTile && c < Ceilings.Length && double.IsFinite(Ceilings[c]) ? CeilingShare * Ceilings[c] : double.PositiveInfinity;
             for (var i = 0; i < plane.Length; i++)
             {
                 if (add[i] != 0)
                 {
-                    plane[i] += (float)(fit * add[i]);
+                    // Past the tile (R15's context) the fit is the tile's, and a pixel is held under the ceiling on its own.
+                    var value = fit * add[i];
+                    if (beyondTile && !at.Holds(i % size, i / size))
+                    {
+                        value = Math.Min(value, ceiling - plane[i]);
+                    }
+                    plane[i] += (float)value;
                 }
             }
         }

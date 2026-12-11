@@ -621,15 +621,15 @@ namespace TianWen.AI.Imaging
         /// (<c>Galaxy</c>). Null, every export is what it was.</param>
         /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
         /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
-        /// side), the background, its texture, the noise, every star, giant, nebula, core and galaxy at the window's size and full
-        /// resolution, and the tile cut from the window's middle, so tile and context share one draw. Beside each draw go its context
-        /// (<see cref="ContextTileExtension"/>) and context plane (<see cref="ContextSigmaTileExtension"/>) by
+        /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
+        /// once (a kept core, a galaxy, a burnt core, a reflection nebula, a giant, the extra saturated star) and the tile's own stars
+        /// are placed in the tile by the rule and the numbers of the export without the option
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.TileInDraw"/>), their light laid into the window; the background, its texture
+        /// and knots, the noise and the stars round the tile (from streams of their own) fill the window by density. Beside each draw
+        /// go its context (<see cref="ContextTileExtension"/>) and context plane (<see cref="ContextSigmaTileExtension"/>) by
         /// <see cref="TianWen.Lib.Imaging.StarRemoval.ContextWindow"/>'s rule, and its tile manifest row says the window and the
-        /// downsampling; the clean tile gets none. A share of cells drawn with a source (a kept core, a galaxy, a burnt core, a
-        /// reflection nebula, a giant) places it in the window, so the tile holds it less often than a cell drawn alone does. The
-        /// injection rows record, in the tile's coordinates, the sources a tile's own export records (stars within
-        /// <see cref="InjectionMarginPx"/> of it, every giant and every core, galaxy and nebula). Null, every export is what it
-        /// was.</param>
+        /// downsampling; the clean tile gets none. The injection rows are the tile's own, in its coordinates, with the window's knots
+        /// near the tile. Null, every export is what it was.</param>
         /// <param name="ContextDown">With <paramref name="ContextPx"/>: how many times down the window is taken by block mean.</param>
         /// <param name="ContextMarginPx">With <paramref name="ContextPx"/>: how much wider than the window a cell is drawn on every
         /// side (<see cref="DefaultContextMarginPx"/>).</param>

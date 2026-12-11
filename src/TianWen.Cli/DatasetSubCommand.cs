@@ -2213,7 +2213,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "With --background synthetic and --context-down (R15, #2702): draw every cell over the window of this many " +
                           "pixels round its tile (1024 in R15), at full resolution, and cut the tile from the window's middle, so tile and " +
-                          "context share one draw; beside each draw write <stem>.ctx.f16 (its channels, the window's block mean, " +
+                          "context share one draw. What a cell draws once (kept cores, galaxies, burnt cores, reflection nebulae, giants) " +
+                          "and the tile's own stars are placed in the tile as without the option, their light reaching into the window; " +
+                          "the background, knots, noise and the stars round the tile fill the window. Beside each draw write " +
+                          "<stem>.ctx.f16 (its channels, the window's block mean, " +
                           "window/down px square) and <stem>.ctx.sigma.f16 (its conditioning plane's), by the runner's own rule. Each " +
                           "draw's manifest row says ContextPx and ContextDown. A cell takes about the window's area over the tile's " +
                           "longer to draw (16 times at 1024 px). Off by default.",
