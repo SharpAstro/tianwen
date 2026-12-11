@@ -842,14 +842,13 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // task directly: teardown cancels work.Token and awaits it, which keeps the loop from
         // logging into a finished test.
         await using var work = new BackgroundWork(ct);
+        timeProvider.ExternalTimePump = true; // after the setup above, which sleeps on the self-advancing clock
         var runTask = work.Track(Task.Run(async () => await session.RunAsync(work.Token), work.Token));
 
-        var maxPumps = (int)(TimeSpan.FromHours(24) / subExposure);
-        for (var i = 0; i < maxPumps && !runTask.IsCompleted && !ct.IsCancellationRequested; i++)
-        {
-            await timeProvider.SleepAsync(subExposure, ct);
-            await Task.Delay(50, ct);
-        }
+        // Paced to the loop (PumpUntilCompletedAsync with the imaging tick probe), so fake time advances only while the
+        // session is parked on a sleep and a fake-time deadline cannot fire during real work on a loaded runner.
+        await timeProvider.PumpUntilCompletedAsync(runTask, TimeSpan.FromHours(24),
+            progress: () => session.ImagingLoopTicks, cancellationToken: ct);
 
         runTask.IsCompleted.ShouldBeTrue("RunAsync should complete within timeout");
         await runTask; // propagate any exceptions
