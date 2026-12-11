@@ -15487,9 +15487,26 @@ What the table says:
 1. **The CPU probe:** done, the table above.
 2. **GPU speed and memory at batch 8,** for the context branch and the 512 tile, through `C:/temp/e2/gpu-run.ps1` once
    R14 has been scored.
+   - **The context branch, measured (2026-12-11):** R14's net from R14's seed 0 on R14's training line less its extra
+     cache, 400 steps at batch 8 on 256 px tiles, on a small cache of synthetic draws with contexts. Without the branch
+     21.6 tiles/s and 1.95 GiB at peak (2.85 GiB reserved); with it 18.3 tiles/s and 2.36 GiB (3.21 GiB reserved), both
+     read over steps 100 to 400. So the branch costs 18 % more time a step and 0.41 GiB, and 3,000 steps take about
+     22 minutes against 18.5. The 512 tile is not measured.
 3. **Prototype the exporter and the trainer.**
    - `dataset degrade --context-px 1024 --context-down 4`: full resolution for a small export.
    - The trainer's `--context`: the branch, zero-initialised.
+     - **`--prepare`** packs each draw's `.ctx.f16` and `.ctx.sigma.f16` into `context.f16` and `context_sigma.f16`, in
+       the cache's cell and draw order, and records `context_px`, `context_down` and `context_draws` in `meta.json`.
+       A draw without its context, while others have one, stops the prepare.
+     - **`--context`** (`n2n_smoke.build_model`) adds the second encoder and its join. The branch is built after the
+       plain net, so `--init-from` R14 loads every plain weight and the net starts as R14 to the bit (19.07 M params
+       against 15.43 M). The context and its plane take the tile's flips, quarter turns and grey share. The batches are
+       a plain run's, so an arm and its control train on the same rows. An extra cache must carry contexts too.
+     - **The branch starts at He's initialisation** (zero biases), not PyTorch's default. At the default, its dozen
+       convolutions in a row leave two different contexts' features 5e-5 apart: they are all bias, and the fresh
+       branch would start blind to its input. At He's they are 6e-2 apart.
+     - **`n2n_export.py`** exports the four inputs and the contract's two context entries. On R14's shape it matches
+       torch to 3.6e-7.
 4. **The cheap test, before a full round.** A small export (12 sessions, R14's recipe), then 3,000 steps from R14 with the
    branch against the same 3,000 steps without it, on the same cache and batches, **two seeds per arm, judged on the mean
    of the seeds** (this plan's rule: a bar is the seed spread), about 4 x 18 minutes on the 1070.
@@ -15516,6 +15533,13 @@ What the table says:
      Each context pixel is placed at its full-resolution radius (4 px a pixel for the 1024 px window, 4 times down), and
      investigator 4's probe (`erf_probe.py`, which reads the centre pixel's gradient over one tile only) is extended to
      read the second input before the test is run.
+     - **The probe extended (2026-12-11):** `training/star-removal/r15/erf_probe.py`. R14's seed 0, which has no branch,
+       reads p50 / p90 of 28.4 / 61.5 px on M31's nucleus, 29.4 / 89.8 px on the dark-sky star and 39.8 / 93.7 px on
+       Alcyone. Its centre correction on the nucleus is -0.005, against R9c's -0.38, so that tile's context shares say
+       little. The same net with the branch at step 0 reads the same, with no context mass.
+     - **A check that the probe reads the context:** the same net with the join drawn at random and scaled until the
+       branch adds as much as the bottleneck holds. The context then carries 15 to 32 % of the mass, and p90 reaches 149
+       to 249 px. This is not a trained net.
 5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
    on the repaired plates.
 

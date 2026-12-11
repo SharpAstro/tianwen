@@ -198,6 +198,113 @@ def prepare_keep(args):
           f"inside the rim left out of the loss")
 
 
+# R15's context (docs/plans/star-remover-training.md, "R15: a wider view (2026-12-10)", #2702). Beside each injected draw
+# <stem>.f16 the exporter (tianwen dataset degrade --context-px 1024 --context-down 4) writes <stem>.ctx.f16, the window
+# of ContextPx round the tile ContextDown times down by block mean (C x side x side fp16, side = ContextPx / ContextDown, the
+# draw's own stars, background and stretch), and beside the draw's plane <stem>.ctx.sigma.f16, the same mean over that plane
+# (side x side, PLANE_SCALE units like the plane). The truth and the master get none; the manifest's draw rows state
+# ContextPx and ContextDown. --prepare packs them into context.f16 [cells, draws, C, side, side] and context_sigma.f16
+# [cells, draws, side, side] in the cache's own cell and draw order (draw d is sub slot d + 1), and --context reads them.
+CONTEXT_EXT = ".ctx.f16"
+CONTEXT_SIGMA_EXT = ".ctx.sigma.f16"
+CONTEXT_FILE = "context.f16"
+CONTEXT_SIGMA_FILE = "context_sigma.f16"
+CONTEXT_EXPORT = "tianwen dataset degrade --context-px 1024 --context-down 4"
+CONTEXT_PREFIX = "ctx."           # the context branch's weights in a state dict; every other key is the plain net's
+
+
+def context_path_for(rel):
+    """A draw's context sidecar: its .f16 replaced by .ctx.f16."""
+    if not rel.endswith(TILE_EXT):
+        raise ValueError(f"{rel} is not a {TILE_EXT} tile")
+    return rel[:-len(TILE_EXT)] + CONTEXT_EXT
+
+
+def context_sigma_path_for(rel):
+    """The plane of a draw's context: its .f16 replaced by .ctx.sigma.f16."""
+    if not rel.endswith(TILE_EXT):
+        raise ValueError(f"{rel} is not a {TILE_EXT} tile")
+    return rel[:-len(TILE_EXT)] + CONTEXT_SIGMA_EXT
+
+
+def open_context(cache, meta):
+    """(contexts, planes): contexts [cells, context_draws, C, side, side] fp16 and their planes [cells, context_draws, side,
+    side] fp16 (None when the export wrote no planes), or (None, None) for a cache prepared without contexts."""
+    if not meta.get("context_px"):
+        return None, None
+    side = int(meta["context_px"]) // int(meta["context_down"])
+    shape = (int(meta["cells"]), int(meta["context_draws"]))
+    contexts = np.memmap(os.path.join(cache, CONTEXT_FILE), dtype=np.float16, mode="r",
+                         shape=shape + (int(meta.get("channels", 3)), side, side))
+    path = os.path.join(cache, CONTEXT_SIGMA_FILE)
+    planes = np.memmap(path, dtype=np.float16, mode="r", shape=shape + (side, side)) if os.path.exists(path) else None
+    return contexts, planes
+
+
+def load_context_geometry(root, manifest):
+    """{tile: (ContextPx, ContextDown)} for every manifest row that states a context (R15's draw rows); empty for an export
+    drawn without one."""
+    out = {}
+    with open(os.path.join(root, manifest), encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            d = json.loads(line)
+            if d.get("ContextPx") is not None:
+                out[d["Tile"]] = (int(d["ContextPx"]), int(d.get("ContextDown") or 0))
+    return out
+
+
+def prepare_context_geometry(root, cells, keys, draws, stated):
+    """(ContextPx, ContextDown) of the contexts the cache's draws carry (the first `draws` of each cell, sorted as --prepare
+    packs them), or None when none carries one. Then every one must carry its <stem>.ctx.f16 and state one and the same
+    geometry in its manifest row: a draw without, while others have one, stops the prepare, as --prepare-keep stops on a draw
+    without its mask (a cache half with contexts would train half its rows on a branch shown nothing)."""
+    packed = [rel for key in keys for rel in sorted(cells[key]["subs"])[:draws]]
+    present = [os.path.exists(os.path.join(root, context_path_for(rel).replace("/", os.sep))) for rel in packed]
+    if not any(present) and not any(rel in stated for rel in packed):
+        return None
+    for rel, here in zip(packed, present):
+        if not here:
+            raise SystemExit(f"{os.path.join(root, context_path_for(rel))} is missing while other draws carry their context: "
+                             f"a cache is prepared from an export that drew every draw's context ({CONTEXT_EXPORT}) or none")
+        if rel not in stated:
+            raise SystemExit(f"{rel} has a context beside it but its manifest row states no ContextPx and ContextDown")
+    shapes = sorted({stated[rel] for rel in packed})
+    if len(shapes) != 1:
+        raise SystemExit(f"the draws' contexts state {len(shapes)} geometries ({shapes[:3]}); one cache is one window")
+    px, down = shapes[0]
+    if px <= 0 or down <= 0 or px % down:
+        raise SystemExit(f"a context of {px} px {down} times down is not a whole number of pixels")
+    return px, down
+
+
+def context_cut(frame, x0, y0, tile=TILE, px=1024, down=4):
+    """The context of the `tile` px tile at (x0, y0) on `frame` [C, H, W], by the format's rule (R15, the exporter's and the
+    runner's): the `px` window round the tile on the frame's `down` px grid, block row floor((y0 + tile / 2 - px / 2) / down)
+    and block column likewise (Python's // floors toward minus infinity, so a window off the top-left has negative blocks),
+    each context pixel the float32 mean of its down x down pixels, every coordinate first clamped into the frame (beyond it
+    a pixel takes the nearest one's). [C, px / down, px / down] float32. A reference for the probes, not the exporter's
+    summation order to the bit."""
+    c, h, w = frame.shape
+    side = px // down
+    by0 = (y0 + tile // 2 - px // 2) // down
+    bx0 = (x0 + tile // 2 - px // 2) // down
+    rows = np.clip(down * by0 + np.arange(side * down), 0, h - 1)
+    cols = np.clip(down * bx0 + np.arange(side * down), 0, w - 1)
+    window = np.asarray(frame, dtype=np.float32)[:, rows][:, :, cols]
+    return window.reshape(c, side, down, side, down).mean(axis=(2, 4), dtype=np.float32)
+
+
+def context_offsets(y0, tile=TILE, px=1024, down=4):
+    """Each context row's centre in full-resolution px from the tile's centre pixel (row y0 + tile // 2), on context_cut's
+    grid; the same for columns with x0. Where a reach probe places a context pixel's gradient: with an x0 a multiple of
+    `down` the tile's own rows are context rows 96 to 159 (for 256, 1024 and 4) at -126.5 to +125.5 px."""
+    by0 = (y0 + tile // 2 - px // 2) // down
+    return down * (by0 + np.arange(px // down)) + (down - 1) / 2.0 - (y0 + tile // 2)
+
+
 def masked_mean(err, mask):
     """The mean of err [B, C, H, W] over the pixels mask [B, 1, H, W] keeps, every channel alike."""
     return (err * mask).sum() / (mask.sum() * err.shape[1]).clamp_min(1.0)
@@ -510,16 +617,36 @@ def flux_term(pred, x, y, labels, count, border):
 
 def init_weights(model, saved, args):
     """Loads a finished run's weights (its --out file) into `model` for --init-from, refusing a file of another shape: the
-    base width and the upsample switch are in the file, and the state must fit the model key for key."""
+    base width and the upsample switch are in the file, and the state must fit the model key for key.
+
+    A context net (R15's --context) also takes a plain net's file: every plain weight is loaded and the branch keeps the
+    weights it was built with (its join at zero, so the net begins as the file's to the bit). Returns True then, False when
+    the file held the whole model. A context file is refused by a plain net, and by a context net of another window."""
     if "model" not in saved:
         raise SystemExit(f"--init-from: {args.init_from} holds no model state")
     for key in ("base", "upsample"):
         if key in saved and saved[key] != getattr(args, key):
             raise SystemExit(f"--init-from: {args.init_from} was trained with {key} {saved[key]}, this run asks {getattr(args, key)}")
+    if getattr(model, "has_context", False):
+        if saved.get("context") and (saved.get("context_px"), saved.get("context_down")) != (model.context_px, model.context_down):
+            raise SystemExit(f"--init-from: {args.init_from}'s context branch reads a {saved.get('context_px')} px window "
+                             f"{saved.get('context_down')} times down, this run's a {model.context_px} px window "
+                             f"{model.context_down} times down")
+        branch = {k for k in model.state_dict() if k.startswith(CONTEXT_PREFIX)}
+        try:
+            missing, unexpected = model.load_state_dict(saved["model"], strict=False)
+        except RuntimeError as e:
+            raise SystemExit(f"--init-from: {args.init_from} does not fit this model: {e}")
+        if unexpected or (missing and set(missing) != branch):
+            raise SystemExit(f"--init-from: {args.init_from} does not fit this model: missing {sorted(set(missing) - branch)[:4]} "
+                             f"of the plain net, {len(set(missing) & branch)} of {len(branch)} branch keys missing, unexpected "
+                             f"{sorted(unexpected)[:4]}")
+        return bool(missing)
     try:
         model.load_state_dict(saved["model"])
     except RuntimeError as e:
         raise SystemExit(f"--init-from: {args.init_from} does not fit this model: {e}")
+    return False
 
 
 def should_init_from(args, resume_path):
@@ -598,6 +725,9 @@ def resume_fingerprint(args, meta):
         fp.update(extra_loss_mask=True)
     if getattr(args, "extra_keep", None):
         fp.update(extra_keep=os.path.basename(args.extra_keep))
+    # R15: only when set, so every earlier checkpoint still resumes; the window's geometry is the cache's.
+    if getattr(args, "context", False):
+        fp.update(context=True, context_px=meta.get("context_px"), context_down=meta.get("context_down"))
     fp.update(cells=meta["cells"], train_cells=meta["train_cells"])
     if args.schedule == "cosine":
         fp["steps"] = args.steps
@@ -820,18 +950,68 @@ def grey_rows(x, y, plane, grey):
     array when a row was marked. That plane is the one the net is CONDITIONED on (with_plane) and nothing else: what
     reads a draw's star layer in its noise (star_layer_sigmas, for --bright-weight, --crowd-weight, --speckle-weight
     and --flux-loss) keeps the stored plane, since a marked row's star layer is the colour row's channels' mean and
-    its noise the stored one. Against the lowered plane it would stand a root of the channel count too high."""
+    its noise the stored one. Against the lowered plane it would stand a root of the channel count too high.
+
+    A y of None stays None: R15's context and its plane are shown so with no target of their own (augment_rows)."""
     import torch
     mark = np.asarray(grey, dtype=bool)
     if not mark.any():
         return x, y, plane
     sel = torch.from_numpy(mark).to(x.device)[:, None, None, None]
     x = torch.where(sel, x.mean(dim=1, keepdim=True).expand_as(x), x)
-    y = torch.where(sel, y.mean(dim=1, keepdim=True).expand_as(y), y)
+    if y is not None:
+        y = torch.where(sel, y.mean(dim=1, keepdim=True).expand_as(y), y)
     if plane is not None:
         plane = plane.detach().cpu().numpy() if torch.is_tensor(plane) else np.asarray(plane)
         plane = np.where(mark[:, None, None], plane.astype(np.float32) / np.sqrt(x.shape[1]), plane.astype(np.float32))
     return x, y, plane
+
+
+def augment_rows(x, y, plane, keep, context=None, context_plane=None, views=None, grey=None):
+    """A synthetic batch in its training views and grey share, the tile, its target, its planes, its loss mask and R15's
+    context and the context's plane ALIKE: the views first (dihedral_views: each row mirrored, then turned), then the rows
+    `grey` marks shown as a mono frame is run (grey_rows). Returns (x, y, plane, cond, keep, context, context_cond): `plane`
+    is the draw's stored plane in its view (what the star-layer readers take), `cond` the plane the net is conditioned on
+    (lowered on a marked row) and `context_cond` the context's. A None stays None; with neither views nor a mark every array
+    comes back as it was given."""
+    if views is not None:
+        x, y = apply_views(x, views), apply_views(y, views)
+        plane = apply_views(np.asarray(plane), views) if plane is not None else None
+        keep = apply_views(np.asarray(keep), views) if keep is not None else None
+        if context is not None:
+            context = apply_views(context, views)
+            context_plane = apply_views(np.asarray(context_plane), views) if context_plane is not None else None
+    cond, context_cond = plane, context_plane
+    if grey is not None:
+        x, y, cond = grey_rows(x, y, plane, grey)
+        if context is not None:
+            context, _, context_cond = grey_rows(context, None, context_plane, grey)
+    return x, y, plane, cond, keep, context, context_cond
+
+
+def context_rows(contexts, planes, idx, a, extra=None, pick=None):
+    """A batch's contexts [B, C, S, S] and their planes [B, S, S] (numpy, R15's --context): row i the context of draw a[i] of
+    cell idx[i] (its context index a - 1, as a keep mask is indexed), or with an extra cache's pick (pick_extra) an extra
+    row's own, read off the extra cache's contexts as its tile is."""
+    if pick is None:
+        return np.ascontiguousarray(contexts[idx, a - 1]), np.ascontiguousarray(planes[idx, a - 1])
+    fe, ie, ae = pick
+    return (mixed_rows(contexts, idx, a - 1, extra.context, ie, ae - 1, fe),
+            mixed_rows(planes, idx, a - 1, extra.context_sigma, ie, ae - 1, fe))
+
+
+def net_forward(model, x, plane, context=None, context_plane=None):
+    """The --cond-map net on a batch: the plain net on the tile with its plane appended (with_plane), or R15's context net
+    on its four inputs, the tile x [B, C, H, W], its plane, the context [B, C, S, S] and the context's plane, each plane
+    [B, H, W] (numpy or torch, PLANE_SCALE units) taken as one channel on the tile's device and dtype."""
+    import torch
+    if context is None:
+        return model(with_plane(x, plane))
+
+    def channel(p):
+        t = p if torch.is_tensor(p) else torch.from_numpy(np.ascontiguousarray(p, dtype=np.float32))
+        return t.to(x.device, dtype=x.dtype).unsqueeze(1)
+    return model(x, channel(plane), context, channel(context_plane))
 
 
 # --------------------------------------------------------------------------- a second cache (R2q, the synthetic clusters)
@@ -842,18 +1022,22 @@ def grey_rows(x, y, plane, grey):
 class ExtraCache:
     """A second synthetic cache's arrays: tiles, metadata, its training cells, its filled draws, and its planes and masks."""
 
-    def __init__(self, cache, mm, meta, sigma=None, has=None, keep=None):
+    def __init__(self, cache, mm, meta, sigma=None, has=None, keep=None, context=None, context_sigma=None):
         self.cache, self.mm, self.meta = cache, mm, meta
         self.n_train = int(meta["train_cells"])
         self.draws = int(meta.get("draws", SUBS_PER_CELL))
         self.sigma, self.has, self.keep = sigma, has, keep
+        self.context, self.context_sigma = context, context_sigma
 
     @classmethod
-    def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None, keep_file=None):
+    def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None, keep_file=None,
+             context=None):
         """Opens `cache` as an extra cache for a main cache of `channels`, refusing one that cannot join: a cache of real subs,
         another channel count, no draw, a plane or mask the run needs and the cache lacks, or tiles stretched from another
         black point than the main cache's `black_point` and `black_point_quantile` (#2309: one model has one domain, stated
-        once in its contract). With `keep_file` (R14's --extra-keep) the masks are that file's, not the cache's keep.u8."""
+        once in its contract). With `keep_file` (R14's --extra-keep) the masks are that file's, not the cache's keep.u8.
+        With `context` (R15's --context: the main cache's (context_px, context_down)) its draws' contexts and their planes
+        too, of that same window."""
         meta = json.load(open(os.path.join(cache, "meta.json"), encoding="utf-8"))
         if not meta.get("injected"):
             raise SystemExit(f"--extra-cache {cache} holds real subs; only an injected (synthetic) cache has a truth to train toward")
@@ -886,6 +1070,17 @@ class ExtraCache:
                                  "(tianwen dataset plate-masks, then --prepare-keep)")
             if int(meta["keep_draws"]) < out.draws:
                 raise SystemExit(f"--extra-cache {cache}: its masks cover {meta['keep_draws']} draws, it trains {out.draws}")
+        if context is not None:
+            out.context, out.context_sigma = open_context(cache, meta)
+            if out.context is None or out.context_sigma is None:
+                raise SystemExit(f"--extra-cache {cache}: --context needs its draws' contexts and their planes too: export it "
+                                 f"with `{CONTEXT_EXPORT}` and re-run --prepare")
+            if (int(meta["context_px"]), int(meta["context_down"])) != tuple(int(v) for v in context):
+                raise SystemExit(f"--extra-cache {cache}: its contexts are a {meta['context_px']} px window "
+                                 f"{meta['context_down']} times down, the main cache's a {context[0]} px window {context[1]} "
+                                 f"times down")
+            if int(meta["context_draws"]) < out.draws:
+                raise SystemExit(f"--extra-cache {cache}: its contexts cover {meta['context_draws']} draws, it trains {out.draws}")
         return out
 
 
@@ -1491,6 +1686,13 @@ def prepare(args):
             raise SystemExit("--compact leaves out the half slots, and some of these cells carry a half pair")
         slots = 1 + max(min(len(cells[k]["subs"]), SUBS_PER_CELL) for k in keys)
         print(f"  compact: {slots} slots a cell (the master and {slots - 1} sub or draw slot(s)), no half slots")
+    # How many sub slots EVERY cell fills. An injected export may write fewer draws than there are slots (R1's
+    # star exports write 4 of 8), and a slot it does not fill stays a zero tile, which a trainer drawing from all
+    # eight would regress onto the target half the time, silently. Recorded so the trainer samples only these.
+    draws = min((min(len(cells[key]["subs"]), SUBS_PER_CELL) for key in keys if cells[key]["subs"]), default=0)
+    # R15's contexts, all or none, settled before a byte is written: a draw without its context while others have one stops
+    # the prepare here (prepare_context_geometry). None, the cache is the file it always was.
+    context = prepare_context_geometry(args.root, cells, keys, draws, load_context_geometry(args.root, args.manifest))
     path = os.path.join(args.cache, "tiles.f16")
     mm = np.memmap(path, dtype=np.float16, mode="w+",
                    shape=(n, slots, CH, TILE, TILE))
@@ -1546,6 +1748,41 @@ def prepare(args):
             sigma[i, slot] = mono_plane_as_rgb(plane) if as_rgb else plane
             sigma_has[i, slot] = True
 
+    # R15's contexts: [cells, draws, C, side, side] and, when the cache holds planes, the contexts' planes beside them. A
+    # session --mono-as-rgb holds takes its one-channel context in all three channels and its context's plane a root of three
+    # lower, as its tile and plane.
+    contexts = context_planes = None
+    if context is not None:
+        context_side = context[0] // context[1]
+        contexts = np.memmap(os.path.join(args.cache, CONTEXT_FILE), dtype=np.float16, mode="w+",
+                             shape=(n, draws, CH, context_side, context_side))
+        if sigma is not None:
+            context_planes = np.memmap(os.path.join(args.cache, CONTEXT_SIGMA_FILE), dtype=np.float16, mode="w+",
+                                       shape=(n, draws, context_side, context_side))
+
+    def put_context(i, d, rel, slot, as_rgb=False):
+        """Draw `rel`'s context into draw index d of cell i, and its plane where the draw (sub slot `slot`) has one."""
+        p = os.path.join(args.root, context_path_for(rel).replace("/", os.sep))
+        with open(p, "rb") as fh:
+            raw = fh.read()
+        want = context_side * context_side * 2 * (1 if as_rgb else CH)
+        if len(raw) != want:
+            raise SystemExit(f"context {p} is {len(raw)} bytes, expected {want}")
+        one = np.frombuffer(raw, "<f2").reshape(-1, context_side, context_side)
+        contexts[i, d] = np.repeat(one, 3, axis=0) if as_rgb else one
+        if context_planes is None or not sigma_has[i, slot]:
+            return
+        p = os.path.join(sigma_root, context_sigma_path_for(rel).replace("/", os.sep))
+        if not os.path.exists(p):
+            raise SystemExit(f"{p} is missing beside a draw that has its plane: the export writes a context's plane "
+                             f"wherever its draw has one")
+        with open(p, "rb") as fh:
+            raw = fh.read()
+        if len(raw) != context_side * context_side * 2:
+            raise SystemExit(f"context plane {p} is {len(raw)} bytes, expected {context_side * context_side * 2}")
+        plane = np.frombuffer(raw, "<f2").reshape(context_side, context_side)
+        context_planes[i, d] = mono_plane_as_rgb(plane) if as_rgb else plane
+
     # The E3 operator's session stretch parameters, BEFORE the tile read: the proof against the cache's
     # clean tiles reads them straight from the export, so a parameter set that fails costs seconds
     # here rather than the fifteen minutes of tile packing it would otherwise sit behind.
@@ -1565,6 +1802,8 @@ def prepare(args):
         for slot, rel in enumerate(paths):
             mm[i, slot] = read_tile(rel, as_rgb)
             put_sigma(i, slot, rel, as_rgb)
+            if contexts is not None and 1 <= slot <= draws:
+                put_context(i, slot - 1, rel, slot, as_rgb)
             if slot > 0 and rel in psf01_by_tile:
                 psf01[i, slot - 1] = psf01_by_tile[rel]
             if slot > 0 and rel in kernel_by_tile:
@@ -1609,12 +1848,17 @@ def prepare(args):
         os.path.basename(rel).rsplit("_", 1)[-1].startswith("deg")
         for key in keys for rel in cells[key]["subs"][:SUBS_PER_CELL])
     print(f"  sub slots: {'INJECTED draws' if injected else 'real subs' if has_subs else 'EMPTY (a pair cache: train with --half-only)'}")
-    # How many sub slots EVERY cell fills. An injected export may write fewer draws than there are slots (R1's
-    # star exports write 4 of 8), and a slot it does not fill stays a zero tile, which a trainer drawing from all
-    # eight would regress onto the target half the time, silently. Recorded so the trainer samples only these.
-    draws = min((min(len(cells[key]["subs"]), SUBS_PER_CELL) for key in keys if cells[key]["subs"]), default=0)
     if has_subs:
         print(f"  filled sub slots per cell: {draws} of {SUBS_PER_CELL}")
+    if contexts is not None:
+        contexts.flush()
+        if context_planes is not None:
+            context_planes.flush()
+        print(f"  contexts: {n * draws} draws' {context[0]} px windows {context[1]} times down ({context_side} px) -> "
+              f"{CONTEXT_FILE}" + (f", their planes -> {CONTEXT_SIGMA_FILE}" if context_planes is not None
+                                   else ", no planes (the cache holds none)"))
+    else:
+        print("  contexts: NONE (no .ctx.f16 beside the draws)")
 
     labelled = int(np.isfinite(psf01).sum())
     if labelled:
@@ -1667,6 +1911,9 @@ def prepare(args):
     # Written only when the switch is on, so a cache prepared without it is the file it always was.
     if mono_as_rgb:
         meta["mono_as_rgb_sessions"] = mono_held
+    # R15: only when the draws carried contexts, likewise.
+    if contexts is not None:
+        meta["context_px"], meta["context_down"], meta["context_draws"] = int(context[0]), int(context[1]), int(draws)
     # The black point the export's stretch was written with (#2309), kept only when it is not the minimum, so a cache of
     # an older export is the file it always was. n2n_export.py states it in the model's contract.
     black_point = load_black_point_sigma(args.root)
@@ -1749,7 +1996,11 @@ def prepare_stars(cache, max_per_tile=32):
 
 
 # --------------------------------------------------------------------------- model
-def build_model(base, upsample=False, cond=0, levels=2, max_ch=0):
+CONTEXT_WIDTHS = (32, 64, 128, 256)   # R15's context encoder, a level each
+CONTEXT_GRID = 16                     # the side the context encoder pools down to; the tile's footprint is its middle
+
+
+def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None):
     """cond is a PLANE COUNT, not a flag: 0 off, 1 the scalar background sigma, COND_BANDS the
     per-band profile. It reads as a bool at every call site that only asks "is conditioning on",
     and `int(True) == 1`, so checkpoints written when it really was a bool still load correctly.
@@ -1758,7 +2009,14 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0):
     model before R2n is (256, 128 and 64 px, about 66 px of reach), with the same parameter names, so their checkpoints
     load unchanged. Each level doubles the channels, capped at `max_ch` when it is set (0: no cap), and doubles the reach:
     4 levels take a 256 px tile down to 16 px, a reach about the tile's own size, the way StarNet2's eight levels reach
-    across its 512 px window."""
+    across its 512 px window.
+
+    `context` (R15's --context, docs/plans/star-remover-training.md, "R15: a wider view") is None for the plain net, or
+    (window px, down): the net then also reads the window round its tile `down` times down, with that window's plane, through
+    an encoder of its own (ContextBranch, the `ctx.` weights) joined at the bottleneck by a 1 x 1 conv that starts at zero,
+    so at its start it is the plain net to the bit and --init-from a plain net's file starts from that net. Its forward
+    takes (x, plane, context, context_plane), each plane one channel; it is built for one plane (--cond-map) only. The
+    branch is built after the plain net, so a seed draws the plain net's weights as a plain build draws them."""
     import torch.nn as nn
 
     def block(cin, cout):
@@ -1808,11 +2066,18 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0):
             self.out = nn.Conv2d(base, CH, 1)
             self.pool = nn.MaxPool2d(2)
             self.levels = levels
+            self.deepest = ch[levels + 1]      # the bottleneck's channels, which R15's join projects onto
 
-        def forward(self, x):
+        has_context = False
+
+        def encode(self, x):
+            """The skips, finest first; the last is the bottleneck (the deepest skip), which only `mid` reads."""
             skips = [getattr(self, "e1")(x)]
             for i in range(2, self.levels + 2):
                 skips.append(getattr(self, f"e{i}")(self.pool(skips[-1])))
+            return skips
+
+        def decode(self, x, skips):
             d = self.mid(skips[-1])
             for j in range(self.levels + 1, 1, -1):
                 d = getattr(self, f"d{j}")(torch.cat([getattr(self, f"u{j}")(d), skips[j - 2]], 1))
@@ -1821,7 +2086,82 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0):
             # conditioning plane is an input only, so the residual adds to the IMAGE channels.
             return x[:, :CH] + self.out(d)
 
-    return UNet()
+        def forward(self, x):
+            return self.decode(x, self.encode(x))
+
+    if context is None:
+        return UNet()
+
+    class ContextBranch(nn.Module):
+        """R15's second encoder. The context and its plane (CH + 1 channels, window / down px square) go through
+        CONTEXT_WIDTHS, one block a level with a 2 x 2 pool between, are pooled on to CONTEXT_GRID px and take two blocks
+        across there (r15_context_probe.py's design, which the plan's costs were measured on), every convolution drawn at
+        He's initialisation so the fresh branch sees its input. The features are then cut to
+        the tile's footprint (the middle CONTEXT_GRID * TILE / window of them: 4 x 4 for a 1024 px window), resampled onto
+        the bottleneck's grid by NEAREST neighbour (each feature repeated over the bottleneck cells inside its footprint, so
+        a cell reads the context cell it lies in), and projected onto the bottleneck's channels by a 1 x 1 conv whose
+        weight and bias start at zero."""
+
+        def __init__(self, cin, out_ch, grid, window, down):
+            super().__init__()
+            side = window // down
+            if window % down or side % 2 ** (len(CONTEXT_WIDTHS) - 1):
+                raise ValueError(f"a {window} px window {down} times down is not a context this branch can read")
+            layers, c = [], cin
+            for i, width in enumerate(CONTEXT_WIDTHS):
+                layers += ([nn.MaxPool2d(2)] if i else []) + [block(c, width)]
+                c = width
+            size = side // 2 ** (len(CONTEXT_WIDTHS) - 1)
+            while size > CONTEXT_GRID and size % 2 == 0:
+                layers.append(nn.MaxPool2d(2))
+                size //= 2
+            if size != CONTEXT_GRID:
+                raise ValueError(f"a {side} px context does not pool down to {CONTEXT_GRID} px")
+            layers += [block(c, c), block(c, c)]
+            self.enc = nn.Sequential(*layers)
+            # He's initialisation for the LeakyReLU (fan in, zero biases), not PyTorch's default: at the default a dozen
+            # convolutions in a row with no skip leave the features of two different contexts 5e-5 apart (relative, R14's
+            # widths), all bias, so a fresh branch would start blind to its input and spend a short run's steps finding it;
+            # at He's they stand 6e-2 apart. The join below still starts at zero, so the net starts as the plain one.
+            for m in self.enc.modules():
+                if isinstance(m, nn.Conv2d):
+                    nn.init.kaiming_normal_(m.weight, a=0.1, nonlinearity="leaky_relu")
+                    nn.init.zeros_(m.bias)
+            k = CONTEXT_GRID * TILE // window
+            if k < 1 or CONTEXT_GRID * TILE % window or (CONTEXT_GRID - k) % 2 or grid % k:
+                raise ValueError(f"a {TILE} px tile's footprint in a {window} px window is not whole cells of the "
+                                 f"{CONTEXT_GRID} x {CONTEXT_GRID} features, or does not tile a {grid} x {grid} bottleneck")
+            self.k, self.c0, self.grid = k, (CONTEXT_GRID - k) // 2, grid
+            self.proj = nn.Conv2d(c, out_ch, 1)
+            nn.init.zeros_(self.proj.weight)
+            nn.init.zeros_(self.proj.bias)
+
+        def forward(self, ctx):
+            f = self.enc(ctx)
+            f = f[..., self.c0:self.c0 + self.k, self.c0:self.c0 + self.k]
+            f = nn.functional.interpolate(f, size=(self.grid, self.grid), mode="nearest")
+            return self.proj(f)
+
+    class ContextUNet(UNet):
+        """The plain net and R15's context branch, added to its bottleneck (the deepest skip) before `mid`."""
+
+        has_context = True
+
+        def __init__(self):
+            super().__init__()
+            self.context_px, self.context_down = int(context[0]), int(context[1])
+            # Built LAST, so a seed draws the plain net's weights exactly as a plain build does.
+            self.ctx = ContextBranch(CH + 1, self.deepest, TILE // 2 ** levels, self.context_px, self.context_down)
+
+        def forward(self, x, plane, context, context_plane):
+            xc = torch.cat([x, plane], dim=1)
+            skips = self.encode(xc)
+            skips[-1] = skips[-1] + self.ctx(torch.cat([context, context_plane], dim=1))
+            return self.decode(xc, skips)
+
+    if int(cond) != 1:
+        raise ValueError(f"the context branch is the --cond-map net's: one plane beside the tile, not {int(cond)}")
+    return ContextUNet()
 
 
 # --------------------------------------------------------------------- noise conditioning
@@ -1936,7 +2276,10 @@ def load_model(cache, name, dev):
                                   every=ck.get("prior_every", 1))
         model = OP.RLOperator(ck["rl_k"], prior=prior).to(dev)
     else:
-        model = build_model(ck["base"], ck.get("upsample", False), planes, ck.get("levels", 2), ck.get("max_ch", 0)).to(dev)
+        # R15: a --context checkpoint says so, with its window; the net then takes (x, plane, context, context_plane).
+        geometry = (ck["context_px"], ck["context_down"]) if ck.get("context") else None
+        model = build_model(ck["base"], ck.get("upsample", False), planes, ck.get("levels", 2), ck.get("max_ch", 0),
+                            context=geometry).to(dev)
     model.load_state_dict(ck["model"])
     model.eval()
     # E16: a model that conditions on the stored per-pixel plane says so, so no caller can feed it the scalar.
@@ -2362,6 +2705,26 @@ def train(args):
         sample = np.asarray(sigma_planes[:min(64, meta["cells"]), 1], dtype=np.float32)
         print(f"conditioning on the STORED per-pixel noise plane (sigma.f16): draw planes p5 "
               f"{np.percentile(sample, 5):.3f} p50 {np.percentile(sample, 50):.3f} p95 {np.percentile(sample, 95):.3f}")
+    # R15's --context: each draw's context (the window round its tile, packed by --prepare from the export's .ctx.f16) and
+    # the context's plane, read with the tile and turned with it, into the net's second encoder (build_model).
+    context = context_sigma = context_geometry = None
+    if args.context:
+        if sigma_planes is None:
+            raise SystemExit("--context reads each context's plane beside the tile's own: it needs --cond-map")
+        if args.gate_every > 0:
+            raise SystemExit("--context: the gate's probes feed the net a tile alone; run it with --gate-every 0")
+        context, context_sigma = open_context(args.cache, meta)
+        if context is None:
+            raise SystemExit(f"--context needs each draw's context in {args.cache}, and this cache holds none: export with "
+                             f"`{CONTEXT_EXPORT}` and re-run --prepare")
+        if context_sigma is None:
+            raise SystemExit(f"--context: {args.cache} holds contexts without their planes ({CONTEXT_SIGMA_FILE})")
+        if int(meta["context_draws"]) < draws:
+            raise SystemExit(f"--context: the cache's contexts cover {meta['context_draws']} draws, training draws {draws}")
+        context_geometry = (int(meta["context_px"]), int(meta["context_down"]))
+        print(f"context ON (--context, R15): each draw's {context_geometry[0]} px window {context_geometry[1]} times down "
+              f"({context.shape[-1]} px) and its plane, into an encoder of its own joined at the bottleneck by a 1 x 1 conv "
+              f"that starts at zero; views and the grey share turn and grey it with its tile")
     if args.channel_noise:
         if CH == 1:
             raise SystemExit("--channel-noise weighs the channels against each other: a mono cache has one")
@@ -2489,7 +2852,7 @@ def train(args):
         # stored plates, which keep sources of their own; the main cache's are synthetic and keep none).
         extra = ExtraCache.open(args.extra_cache, CH, sigma_planes is not None, keep_planes is not None or args.extra_loss_mask,
                                 black_point=meta.get(BLACK_POINT_KEY), black_point_quantile=meta.get(BLACK_POINT_QUANTILE_KEY),
-                                keep_file=args.extra_keep)
+                                keep_file=args.extra_keep, context=context_geometry)
         share = extra_share(n_train, draws, extra.n_train, extra.draws)
         print(f"extra cache ON: {extra.n_train} training cells x {extra.draws} draw(s) of {args.extra_cache}, "
               f"{share:.1%} of the training draw, each regressing onto its own truth; "
@@ -2539,8 +2902,12 @@ def train(args):
               f"every {args.prior_every} iteration(s), zero-initialised so step 0 IS E3.0), "
               f"{params/1e6:.2f} M params; the row's kernel and the session's stretch ride on the label planes")
     else:
-        model = build_model(args.base, args.upsample, cond_planes, args.levels, args.max_ch).to(dev)
+        model = build_model(args.base, args.upsample, cond_planes, args.levels, args.max_ch, context=context_geometry).to(dev)
         params = sum(p.numel() for p in model.parameters())
+        if context_geometry is not None:
+            print(f"  the context branch: {sum(p.numel() for p in model.ctx.parameters()) / 1e6:.2f} M of the params, joined "
+                  f"at the {model.ctx.grid} x {model.ctx.grid} bottleneck from the middle {model.ctx.k} x {model.ctx.k} of its "
+                  f"{CONTEXT_GRID} x {CONTEXT_GRID} features (nearest)", flush=True)
     # R2o's running average of the weights: a shadow the optimiser never touches, updated after every step and saved as the
     # run's output, with the live weights saved beside it (_raw). The schedule still reads the live weights, so the raw
     # model is exactly the recipe without the average.
@@ -2739,10 +3106,11 @@ def train(args):
         held_parts = {}
         mono_parts = {}
 
-        def score(mm_, sigma_, keep_, cells, draws_, target_slot, grey=False, mono_flags=None):
+        def score(mm_, sigma_, keep_, cells, draws_, target_slot, grey=False, mono_flags=None, ctx_=None, ctx_sigma_=None):
             """The training objective (pixel plus band terms, rim masked) over `cells`, two fixed draws each, every tile
             against slot `target_slot` (the clean truth): the main cache as it always was, or the extra cache's. With
-            `grey`, every tile is shown as a mono frame is run (grey_rows): --grey-share's logged objective."""
+            `grey`, every tile is shown as a mono frame is run (grey_rows): --grey-share's logged objective. With R15's
+            `ctx_` and `ctx_sigma_` each tile's context and its plane go to the net with it, greyed with it."""
             total = 0.0
             for j0 in range(0, len(cells), 16):
                 vi = cells[j0:j0 + 16]
@@ -2752,15 +3120,20 @@ def train(args):
                     x = torch.from_numpy(np.ascontiguousarray(mm_[vi, slots])).to(dev).float()
                     # cond_v is the plane the net is conditioned on. The star-layer helpers below keep the stored one.
                     y, cond_v = y0, (sigma_[vi, slots] if sigma_ is not None else None)
+                    ctx_v = ctx_cond_v = None
+                    if ctx_ is not None:
+                        ctx_v = torch.from_numpy(np.ascontiguousarray(ctx_[vi, slots - 1])).to(dev).float()
+                        ctx_cond_v = np.ascontiguousarray(ctx_sigma_[vi, slots - 1])
                     mono_v = mono_flags[vi] if mono_flags is not None else None
                     if grey:
                         # A mono-as-rgb cell is a mono frame already (its plane lowered in the cache): not marked again.
-                        x, y, cond_v = grey_rows(x, y0, cond_v,
-                                                 np.ones(len(vi), dtype=bool) if mono_v is None else ~mono_v)
+                        x, y, _, cond_v, _, ctx_v, ctx_cond_v = augment_rows(
+                            x, y0, cond_v, None, ctx_v, ctx_cond_v,
+                            grey=np.ones(len(vi), dtype=bool) if mono_v is None else ~mono_v)
                     star_v = star_layer_planes(sigma_[vi, slots], mono_v) if sigma_ is not None else None
                     yc = y[:, :, BORDER:-BORDER, BORDER:-BORDER]
-                    pred = model(with_plane(x, cond_v) if sigma_ is not None
-                                 else with_sigma(x, planes=cond_planes) if cond_planes else x)
+                    pred = (net_forward(model, x, cond_v, ctx_v, ctx_cond_v) if sigma_ is not None
+                            else model(with_sigma(x, planes=cond_planes) if cond_planes else x))
                     pc = pred[:, :, BORDER:-BORDER, BORDER:-BORDER]
                     mc = None
                     if keep_ is not None:
@@ -2801,13 +3174,15 @@ def train(args):
             was = model.training
             model.eval()
             with torch.no_grad():
-                main = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, mono_flags=mono_cell)
+                main = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, mono_flags=mono_cell,
+                             ctx_=context, ctx_sigma_=context_sigma)
                 if args.grey_share:
                     # Logged, never scheduled on: the main cache's held-out cells shown as a mono frame is run.
                     mono_parts["mono"] = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, grey=True,
-                                           mono_flags=mono_cell)
+                                           mono_flags=mono_cell, ctx_=context, ctx_sigma_=context_sigma)
                 if extra is not None:
-                    other = score(extra.mm, extra.sigma, extra.keep, evsel, extra.draws, SLOT_MASTER)
+                    other = score(extra.mm, extra.sigma, extra.keep, evsel, extra.draws, SLOT_MASTER,
+                                  ctx_=extra.context, ctx_sigma_=extra.context_sigma)
                     main, parts = scheduled_objective(main, other, share, args.schedule_on)
                     held_parts.update(parts)
             if was:
@@ -2885,8 +3260,11 @@ def train(args):
     # --init-from: the model begins at another run's saved weights (a continuation with a changed objective), with a
     # fresh optimiser, schedule and plateau history. A resume checkpoint of THIS run, when one exists, wins below.
     if should_init_from(args, resume_path):
-        init_weights(model, torch.load(args.init_from, map_location=dev, weights_only=False), args)
+        fresh_branch = init_weights(model, torch.load(args.init_from, map_location=dev, weights_only=False), args)
         print(f"init from {args.init_from}: the model begins at those weights; optimiser, schedule and plateau are fresh", flush=True)
+        if fresh_branch:
+            print("  the file is a plain net's: every weight of it is loaded and the context branch begins fresh, its join at "
+                  "zero, so the net begins as the file's to the bit", flush=True)
     if args.resume and os.path.exists(resume_path):
         ck = torch.load(resume_path, map_location=dev, weights_only=False)
         if ck["fingerprint"] != fingerprint:
@@ -3018,17 +3396,17 @@ def train(args):
             plane_now = mixed_rows(sigma_planes, idx, a, extra.sigma, ie, ae, fe) if sigma_planes is not None else None
             keep_now = (mixed_rows(keep_planes, idx, a - 1, extra.keep, ie, ae - 1, fe) if keep_planes is not None
                         else extra_only_keep(extra.keep, ie, ae - 1, fe) if args.extra_loss_mask else None)
-        if args.dihedral and k == SYNTH:
-            # R2o: the tile, its target and its planes in one random view per sample, so one model learns the answer
-            # averaging its eight views gave (E2: +6.0 points on bright stars). Drawn only when on, so earlier runs keep
-            # their generator stream.
-            views = dihedral_views(rng, args.batch)
-            x, y = apply_views(x, views), apply_views(y, views)
-            plane_now = apply_views(np.asarray(plane_now), views) if plane_now is not None else None
-            keep_now = apply_views(np.asarray(keep_now), views) if keep_now is not None else None
-        # cond_now is the plane the net is conditioned on. plane_now stays the draw's stored noise, which the star-layer
-        # helpers below read (bright_weights, crowd_weights, add_speckle, flux_footprints).
-        cond_now = plane_now
+        # R15's --context: each row's context and the context's plane, the draw's own (an extra row's its own), picked with
+        # the tile so the views and the grey share below take them alike. No draw from the rng: the batches are a plain
+        # run's, so a run with the branch and its control train on the same rows.
+        ctx_now = ctx_plane_now = None
+        if context is not None:
+            ctx_rows, ctx_plane_now = context_rows(context, context_sigma, idx, a, extra, pick)
+            ctx_now = torch.from_numpy(ctx_rows).to(dev).float()
+        # R2o: the tile, its target and its planes in one random view per sample, so one model learns the answer averaging
+        # its eight views gave (E2: +6.0 points on bright stars). Drawn only when on, so earlier runs keep their generator
+        # stream.
+        views = dihedral_views(rng, args.batch) if args.dihedral and k == SYNTH else None
         # A mono-as-rgb row stores the lowered plane (conditioning keeps it); the star-layer readers get it scaled back up
         # (star_layer_planes). Only main-cache rows: an extra cache's cells are never mono-as-rgb.
         mono_rows = None
@@ -3036,12 +3414,18 @@ def train(args):
             mono_rows = mono_cell[idx]
             if extra is not None:
                 mono_rows = mono_rows & ~np.asarray(pick[0], dtype=bool)
+        grey = None
         if args.grey_share and k == SYNTH:
             # --grey-share: a share of the batch's rows shown as a mono frame is run, tile, target and conditioning plane
             # (grey_rows). Drawn only when on, so earlier runs keep their generator stream. A mono-as-rgb row is a mono
             # frame already, its plane lowered in the cache, so it is not marked again (it would be lowered twice).
             grey = rng.random(args.batch) < args.grey_share
-            x, y, cond_now = grey_rows(x, y, plane_now, grey if mono_rows is None else grey & ~mono_rows)
+            grey = grey if mono_rows is None else grey & ~mono_rows
+        # cond_now is the plane the net is conditioned on. plane_now stays the draw's stored noise, which the star-layer
+        # helpers below read (bright_weights, crowd_weights, add_speckle, flux_footprints). The context and its plane take
+        # the views and the grey share with the tile (augment_rows).
+        x, y, plane_now, cond_now, keep_now, ctx_now, ctx_cond_now = augment_rows(
+            x, y, plane_now, keep_now, ctx_now, ctx_plane_now, views, grey)
         plane_now = star_layer_planes(plane_now, mono_rows)
 
         if psf01_labels is not None:
@@ -3077,8 +3461,9 @@ def train(args):
                     lab = np.where(np.isfinite(lab), lab, float(np.median(good)) if good.size else 0.5)
             pred = model(DG.with_psf01(x, lab))
         elif sigma_planes is not None:
-            # Each sample's plane follows the SLOT it was drawn from: the draw's own noise, per pixel.
-            pred = model(with_plane(x, cond_now))
+            # Each sample's plane follows the SLOT it was drawn from: the draw's own noise, per pixel. With --context the
+            # net also reads the draw's context and its plane (net_forward).
+            pred = net_forward(model, x, cond_now, ctx_now, ctx_cond_now)
         else:
             pred = model(with_sigma(x, planes=cond_planes) if cond_planes else x)
         # Mask the rim: at inference no output pixel comes from a chunk edge, so a loss over
@@ -3433,18 +3818,26 @@ def train(args):
     if len(regimes) > 1:
         print("  steps per regime: " + "  ".join(
             f"{k}={regime_steps[k]}" for k in regimes))
+    if dev.type == "cuda":
+        # R15's step 2 reads a net's memory off this line beside the log's tiles/s.
+        print(f"  peak GPU memory: {torch.cuda.max_memory_allocated(dev) / 2**30:.2f} GiB allocated, "
+              f"{torch.cuda.max_memory_reserved(dev) / 2**30:.2f} GiB reserved", flush=True)
 
     def save(state, path, selected_at):
-        torch.save({"model": state, "base": args.base, "upsample": args.upsample, "channels": CH,
-                    "levels": args.levels, "max_ch": args.max_ch, "dihedral": args.dihedral, "ema": args.ema,
-                    "cond": cond_planes, "cond_map": sigma_planes is not None, "half_pairs": args.half_pairs,
-                    "loss_mask": keep_planes is not None, "extra_cache": args.extra_cache,
-                    "extra_loss_mask": bool(args.extra_loss_mask),
-                    "regimes": [str(k) for k in regimes], "selected_at_step": selected_at,
-                    "pair_time": args.pair_time, "star_loss_w": star_w,
-                    "operator": args.operator, "rl_k": args.rl_k,
-                    "prior_base": args.prior_base, "prior_every": args.prior_every},
-                   os.path.join(args.cache, path))
+        saved = {"model": state, "base": args.base, "upsample": args.upsample, "channels": CH,
+                 "levels": args.levels, "max_ch": args.max_ch, "dihedral": args.dihedral, "ema": args.ema,
+                 "cond": cond_planes, "cond_map": sigma_planes is not None, "half_pairs": args.half_pairs,
+                 "loss_mask": keep_planes is not None, "extra_cache": args.extra_cache,
+                 "extra_loss_mask": bool(args.extra_loss_mask),
+                 "regimes": [str(k) for k in regimes], "selected_at_step": selected_at,
+                 "pair_time": args.pair_time, "star_loss_w": star_w,
+                 "operator": args.operator, "rl_k": args.rl_k,
+                 "prior_base": args.prior_base, "prior_every": args.prior_every}
+        # R15: a context net's file says so, with its window (load_model builds the branch from it); a plain net's file is
+        # the one it always was.
+        if context_geometry is not None:
+            saved.update(context=True, context_px=context_geometry[0], context_down=context_geometry[1])
+        torch.save(saved, os.path.join(args.cache, path))
         print(f"saved -> {os.path.join(args.cache, path)}")
 
     for state, at in snapshots:
@@ -4016,6 +4409,14 @@ if __name__ == "__main__":
                         "optimiser, schedule and plateau history: a continuation under a changed objective. The file must "
                         "fit this run's model (base, levels, channel cap, upsample). Off by default; when set it is part of "
                         "the resume fingerprint, and this run's own resume checkpoint wins over it")
+    p.add_argument("--context", action="store_true",
+                   help="R15 (#2702): also feed the net each draw's context, the window round its tile some times down with its "
+                        "plane (context.f16 and context_sigma.f16, packed by --prepare from an export made with "
+                        "`tianwen dataset degrade --context-px 1024 --context-down 4`), through an encoder of its own joined at "
+                        "the bottleneck by a 1 x 1 conv that starts at zero; flips, quarter turns and the grey share take the "
+                        "context with its tile. With --init-from a plain net's file the run starts from that net to the bit. "
+                        "Needs --cond-map and --gate-every 0; with --extra-cache that cache needs contexts too. Off by default; "
+                        "when set it is part of the resume fingerprint")
     p.add_argument("--snapshot-at", type=int, default=0,
                    help="also save the weights as they stand at this step, as <out>_at<step>.pt: what a run "
                         "capped there saves, from a longer run; 0 (default) saves none")
