@@ -429,6 +429,16 @@ class Fingerprint(unittest.TestCase):
         on = S.resume_fingerprint(argparse.Namespace(**base, context=True), meta)
         self.assertEqual((on["context"], on["context_px"], on["context_down"]), (True, 1024, 4))
 
+    def test_context_lr_joins_the_fingerprint_only_when_set(self):
+        meta = {"cells": 4, "train_cells": 3}
+        base = dict(schedule="plateau", steps=10)
+        unset = S.resume_fingerprint(argparse.Namespace(**base, context_lr=None), meta)
+        self.assertEqual(unset, S.resume_fingerprint(argparse.Namespace(**base), meta), "an earlier checkpoint still resumes")
+        self.assertNotIn("context_lr", unset)
+        on = S.resume_fingerprint(argparse.Namespace(**base, context_lr=1e-3), meta)
+        self.assertEqual(on["context_lr"], 1e-3)
+        self.assertNotEqual(on, unset)
+
 
 class Trainer(unittest.TestCase):
     """The trainer itself on the CPU: a cache with contexts, one without, and two extra caches (with and without)."""
@@ -534,6 +544,35 @@ class Trainer(unittest.TestCase):
         refused = train(self.caches["ctx"], "x_plain_lr.pt", 1, "--context-lr", "1e-3")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("--context-lr is the context branch's rate", refused.stderr + refused.stdout)
+
+
+class ContextLrGroups(unittest.TestCase):
+    """The two-group optimiser: a zero is refused, the plateau halving and the cosine schedule act on each group."""
+
+    def test_a_zero_or_negative_rate_is_refused_not_ignored(self):
+        for bad in (0.0, -1e-3):
+            with self.assertRaises(SystemExit) as cm:
+                S.optimizer_groups(context_net(), 5e-5, bad)
+            self.assertIn("is not a rate", str(cm.exception))
+
+    def test_the_plateau_halving_halves_each_groups_own_rate(self):
+        net = context_net()
+        opt = torch.optim.Adam(S.optimizer_groups(net, 5e-5, 1e-3), 5e-5)
+        S.halve_group_rates(opt)
+        self.assertEqual([g["lr"] for g in opt.param_groups], [2.5e-5, 5e-4])
+        self.assertIn("context 5.00e-04", S.rates_text(opt))
+        self.assertNotIn("context", S.rates_text(torch.optim.Adam(S.optimizer_groups(net, 5e-5), 5e-5)))
+
+    def test_cosine_scales_each_group_from_its_own_rate(self):
+        net = context_net()
+        opt = torch.optim.Adam(S.optimizer_groups(net, 5e-5, 1e-3), 5e-5)
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=10)
+        for _ in range(7):
+            opt.step()
+            sched.step()
+            trunk, branch = (g["lr"] for g in opt.param_groups)
+            self.assertAlmostEqual(branch / trunk, 20.0, places=6, msg="the 20x ratio holds through the schedule")
+        self.assertLess(branch, 1e-3)
 
 
 class Export(unittest.TestCase):

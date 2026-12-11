@@ -728,7 +728,7 @@ def resume_fingerprint(args, meta):
     # R15: only when set, so every earlier checkpoint still resumes; the window's geometry is the cache's.
     if getattr(args, "context", False):
         fp.update(context=True, context_px=meta.get("context_px"), context_down=meta.get("context_down"))
-    if getattr(args, "context_lr", None):
+    if getattr(args, "context_lr", None) is not None:
         fp.update(context_lr=args.context_lr)
     fp.update(cells=meta["cells"], train_cells=meta["train_cells"])
     if args.schedule == "cosine":
@@ -2577,13 +2577,29 @@ def optimizer_groups(model, lr, context_lr=None):
     """The optimiser's parameter groups: one at `lr`, or with R15's --context-lr the context branch (its encoder and its
     join, the parameters under `ctx.`) in a group of its own at `context_lr` and the trunk at `lr`. Every parameter is in
     exactly one group; a net without the branch refuses `context_lr`."""
-    if not context_lr:
+    if context_lr is None:
         return [{"params": list(model.parameters())}]
+    if not context_lr > 0:
+        raise SystemExit(f"--context-lr {context_lr} is not a rate: give a positive one (a branch to leave untrained is "
+                         f"left out of the net by dropping --context, not frozen by a zero)")
     named = list(model.named_parameters())
-    ctx = [p for n, p in named if n.startswith("ctx.")]
+    ctx = [p for n, p in named if n.startswith(CONTEXT_PREFIX)]
     if not ctx:
         raise SystemExit("--context-lr is the context branch's rate: give --context with it")
-    return [{"params": [p for n, p in named if not n.startswith("ctx.")]}, {"params": ctx, "lr": context_lr}]
+    return [{"params": [p for n, p in named if not n.startswith(CONTEXT_PREFIX)]}, {"params": ctx, "lr": context_lr}]
+
+
+def halve_group_rates(opt):
+    """The plateau halving: each parameter group halves its own rate (--context-lr's group has one of its own)."""
+    for g in opt.param_groups:
+        g["lr"] = g["lr"] * 0.5
+
+
+def rates_text(opt):
+    """The log's rate: the trunk's, and with --context-lr's second group the branch's beside it."""
+    groups = opt.param_groups
+    text = f"{groups[0]['lr']:.2e}"
+    return text if len(groups) < 2 else f"{text} (context {groups[1]['lr']:.2e})"
 
 
 def train(args):
@@ -2953,7 +2969,7 @@ def train(args):
     if args.dihedral:
         print("training views ON: each sample mirrored and turned at random (the 8 views averaging used at inference)", flush=True)
     opt = torch.optim.Adam(optimizer_groups(model, args.lr, getattr(args, "context_lr", None)), args.lr)
-    if getattr(args, "context_lr", None):
+    if getattr(args, "context_lr", None) is not None:
         print(f"context branch at its own rate: {args.context_lr:.2e} (the trunk {args.lr:.2e}), each group scheduled from "
               f"its own rate", flush=True)
     print(f"device {dev}, U-Net base={args.base}, levels={args.levels}{f' (channels capped at {args.max_ch})' if args.max_ch else ''}, {params/1e6:.2f} M params, "
@@ -3332,7 +3348,7 @@ def train(args):
         start = ck["step"] + 1
         resumed = True
         print(f"resumed from {resume_path} after step {ck['step']} (best {val_best:.6e} at {val_best_step}, "
-              f"{val_decays} halvings, lr {opt.param_groups[0]['lr']:.2e})", flush=True)
+              f"{val_decays} halvings, lr {rates_text(opt)})", flush=True)
     # The main cache's target: its clean tile, or with --teacher the teacher's output on the draw (R2p).
     def target_of(i, slot):
         return mm[i, synth_target] if teacher is None else teacher[i, slot - 1]
@@ -3667,7 +3683,7 @@ def train(args):
             # (the smoke run: 4.38e-5, 6.06e-5, 4.42e-5), so a lucky low would trigger every halving.
             val_hist.append(held_out())
             v = float(np.mean(val_hist[-VAL_WINDOW:]))
-            lr_now = opt.param_groups[0]["lr"]
+            lr_now = rates_text(opt)
             note = ""
             if len(val_hist) < VAL_WINDOW:
                 pass
@@ -3684,11 +3700,10 @@ def train(args):
                 else:
                     val_decays += 1
                     val_bad = 0
-                    for g in opt.param_groups:
-                        g["lr"] = g["lr"] * 0.5   # each group halves its own rate (--context-lr's group has its own)
-                    note = f"plateau: rate halved to {lr_now * 0.5:.2e} ({val_decays}/{args.max_decays})"
+                    halve_group_rates(opt)
+                    note = f"plateau: rate halved to {rates_text(opt)} ({val_decays}/{args.max_decays})"
             print(f"  val  {step:6d}   held-out {val_hist[-1]:.6e}   window {v:.6e}   best {val_best:.6e} at "
-                  f"{val_best_step}   lr {lr_now:.2e}   {note}", flush=True)
+                  f"{val_best_step}   lr {lr_now}   {note}", flush=True)
             if held_parts:
                 print(f"  val  {step:6d}   held-out main {held_parts['main']:.6e}   extra {held_parts['extra']:.6e}   "
                       f"combined {held_parts['combined']:.6e} ({1 - share:.3f} / {share:.3f}), the schedule reads "
