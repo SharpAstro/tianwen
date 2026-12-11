@@ -3772,6 +3772,22 @@ namespace TianWen.Lib.Tests
             Directory.Exists(synthetic.OutDir).ShouldBeFalse("a refused export writes nothing");
         }
 
+        /// <summary>A window that does not hold the bake's tile is refused up front, before the out folder is made.</summary>
+        [Fact]
+        public async Task AWindowThatDoesNotHoldTheBakesTileIsRefusedBeforeAnythingIsWritten()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "context-small-window"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                ContextPx: 128, ContextDown: 4);
+            DatasetDegradationExporter.ContextRefusal(options).ShouldBeNull("the options alone make a window; it is the bake's tile that it does not hold");
+            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("holds the tile");
+            Directory.Exists(options.OutDir).ShouldBeFalse("a refused export writes nothing");
+        }
+
         /// <summary>The mean of the 4 x 4 block (<paramref name="i"/>, <paramref name="j"/>) of a 256 px plane.</summary>
         private static double BlockMeanOf(float[] plane, int i, int j)
         {

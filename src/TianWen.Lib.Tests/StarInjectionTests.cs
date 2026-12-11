@@ -340,6 +340,20 @@ public class StarInjectionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TheContextRoundPlanAsksForTheInFramePartsDensityAtACorner()
+    {
+        var (population, _) = BuildPopulation();
+        var options = new DatasetDegradationExporter.Options("bake", "out", Profile: StarProfileFamily.Moffat);
+        const int seed = 5;
+        var round = DatasetDegradationExporter.PlanContextRound(options, population, null, null, seed, -64, -64, 256);
+        var inFramePart = population.Plan(-64, -64, 256, DatasetDegradationExporter.InjectionMarginPx, options.Placement, options.Profile, 0.0, new Random(seed),
+            densityOverInFramePart: true);
+        var plain = population.Plan(-64, -64, 256, DatasetDegradationExporter.InjectionMarginPx, options.Placement, options.Profile, 0.0, new Random(seed));
+        round.Requested.ShouldBe(inFramePart.Requested, "the round plan is the density of the draw's in-frame part");
+        round.Requested.ShouldBeGreaterThan(plain.Requested, "dropping the in-frame-part density brings the twice-shared, thinner count back");
+    }
+
+    [Fact]
     public void AnAtSiteStarSitsOnASubtractedSite()
     {
         var (population, catalogue) = BuildPopulation();
