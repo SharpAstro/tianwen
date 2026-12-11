@@ -643,6 +643,20 @@ class Export(unittest.TestCase):
         self.assertIn("ctx.pt is a --context checkpoint", str(raised.exception))
         S.load_plain_model(self.cache, "plain.pt", "cpu")
 
+    def test_only_the_scripts_that_handle_context_call_load_model_directly(self):
+        # Every other script feeds (x, plane) by hand and must go through load_plain_model.
+        allowed = {"n2n_smoke.py", "n2n_export.py", "n2n_operator_export.py", "test_n2n_context.py"}
+        training = os.path.dirname(HERE)
+        offenders = []
+        for root, dirs, files in os.walk(training):
+            dirs[:] = [d for d in dirs if d != "frozen"]
+            for f in files:
+                if f.endswith(".py") and f not in allowed:
+                    with open(os.path.join(root, f), encoding="utf-8") as fh:
+                        if "S.load_model(" in fh.read():
+                            offenders.append(f)
+        self.assertEqual(offenders, [])
+
     def test_denoise_net_refuses_a_context_checkpoint_by_name(self):
         with self.assertRaises(SystemExit) as raised:
             S.denoise_net(self.cache, "ctx.pt", np.zeros((1, 3, 256, 256), np.float32), "cpu",

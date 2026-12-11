@@ -129,7 +129,7 @@ def main():
     sheet_cols = [('input A', S.crop(half_a))]
     for spec in a.models:
         slug, ckpt = spec.split('=', 1)
-        model, planes = S.load_model(a.cache, ckpt, dev)
+        model, planes = S.load_plain_model(a.cache, ckpt, dev)
         if planes != 1:
             print(f'{slug}: conditioning planes {planes}, not the scalar plane; skipped')
             continue

@@ -83,7 +83,7 @@ def main():
 
     results = {}
     for arm, (wu, wc) in (("control", (0.0, 0.0)), ("terms", (a.undershoot, a.coarse))):
-        model, _ = S.load_model(CACHE, MODEL, dev)
+        model, _ = S.load_plain_model(CACHE, MODEL, dev)
         model.train()
         opt = torch.optim.Adam(model.parameters(), lr=5e-5)
         before = read(model.eval(), *held), read(model, gx, gy, gp)
