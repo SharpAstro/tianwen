@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using TianWen.Lib.Imaging.BackgroundExtraction;
 using TianWen.Lib.Stat;
 
@@ -414,6 +415,41 @@ public sealed class ExtendedCoreMask
         return footprint is null
             ? new ExtendedCoreMask(mask.Width, mask.Height, mask.Weight, mask.Cores, mask.SkySigma, report)
             : mask.LeavingOut(footprint, report);
+    }
+
+    /// <summary>
+    /// This mask with only the cores <paramref name="keep"/> chooses: each pixel the mask puts the input back in belongs to the
+    /// core whose peak is nearest it, and a pixel of a core not kept puts nothing back. The training plates' repair keeps a
+    /// galaxy's core and no other (<see cref="StarlessPlateRepair"/>).
+    /// </summary>
+    public ExtendedCoreMask Keeping(Func<Core, bool> keep)
+    {
+        ArgumentNullException.ThrowIfNull(keep);
+        var kept = Cores.Select(keep).ToArray();
+        if (kept.All(static k => k))
+        {
+            return this;
+        }
+        var weight = new float[Weight.Length];
+        for (var i = 0; i < Weight.Length; i++)
+        {
+            if (Weight[i] <= 0f)
+            {
+                continue;
+            }
+            var (x, y) = (i % Width, i / Width);
+            var (nearest, best) = (-1, double.MaxValue);
+            for (var c = 0; c < Cores.Length; c++)
+            {
+                var d = ((x - Cores[c].X) * (double)(x - Cores[c].X)) + ((y - Cores[c].Y) * (double)(y - Cores[c].Y));
+                if (d < best)
+                {
+                    (nearest, best) = (c, d);
+                }
+            }
+            weight[i] = nearest >= 0 && kept[nearest] ? Weight[i] : 0f;
+        }
+        return new ExtendedCoreMask(Width, Height, weight, [.. Cores.Where((_, c) => kept[c])], SkySigma, StarsLeftOut);
     }
 
     /// <summary>
