@@ -507,6 +507,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildGradientReportCommand(),
                 BuildSkyModelCommand(),
                 BuildStarlessPlatesCommand(),
+                BuildRepairPlatesCommand(),
                 BuildGradientExportCommand(),
                 BuildDegradeCommand(),
                 BuildStarlessEvalCommand(),
@@ -1028,6 +1029,92 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             return result.Failed > 0 && result.Measured == 0 ? 2 : 0;
         });
 
+        return command;
+    }
+
+    /// <summary>
+    /// <c>tianwen dataset repair-plates</c>: every plate of a starless-plates root repaired against its master
+    /// (<see cref="DatasetPlateRepair"/>, <see cref="StarlessPlateRepair"/>) into a new root the training export reads as a store.
+    /// </summary>
+    private Command BuildRepairPlatesCommand()
+    {
+        var platesOpt = new Option<string>("--plates")
+        {
+            Description = "The source root (a starless-plates output, or a teacher's combined plates): its plates/ folder is read, never written.",
+            Required = true,
+        };
+        var mastersOpt = new Option<string[]>("--masters")
+        {
+            Description = "Folders the masters are looked for in as <stem>.fits, in order (a bake's session-masters); repeatable.",
+            Required = true,
+            AllowMultipleArgumentsPerToken = true,
+        };
+        var outOpt = new Option<string>("--out", "-o") { Description = "The new root: plates/ and stats/ land here.", Required = true };
+        var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
+        catalogueOpt.Description = "The star catalogue asked to tell a catalogued star inside a galaxy's core from its nucleus (a plate-solved "
+            + "master only): auto (the star database ASTAP installs, else the embedded Tycho-2), embedded (Tycho-2 alone), or none (no "
+            + "catalogue: nothing is protected and every core stays as the plate had it, so no galaxy's core is put back).";
+        var onlyOpt = new Option<string[]>("--only")
+        {
+            Description = "Repair only these plates, by stem (the sanitised session id); repeatable.",
+            AllowMultipleArgumentsPerToken = true,
+        };
+        var sessionsFileOpt = new Option<string>("--sessions-file")
+        {
+            Description = "A file of session ids, one a line (an export's session list): repair only their plates, with any --only.",
+        };
+        var forceOpt = new Option<bool>("--force") { Description = "Repair plates the new root's store already holds again." };
+        var command = new Command("repair-plates",
+            "Repair every plate of a starless-plates root against its master into a new root of the same layout: a catalogued galaxy's "
+            + "core put back where the master is plate-solved and the catalogue tells its stars from a nucleus (the catalogued stars "
+            + "inside the core stay removed; an unsolved master, and a cluster's or a nebula's core, keep the plate's own), then the "
+            + "digs filled and the plate held at or under the input, "
+            + "as image remove-stars does after its remover. The plate's sidecars are copied beside it. Resumes; create <out>/"
+            + DatasetPlateRepair.StopFileName + " to stop before the next plate.")
+        {
+            Options = { platesOpt, mastersOpt, outOpt, catalogueOpt, onlyOpt, sessionsFileOpt, forceOpt },
+        };
+        command.SetAction(async (parseResult, ct) =>
+        {
+            var root = parseResult.Required(platesOpt);
+            var platesDir = Path.Combine(root, "plates");
+            if (!Directory.Exists(platesDir))
+            {
+                consoleHost.WriteError($"no plates folder in {root}");
+                return 1;
+            }
+            var masterDirs = (parseResult.GetValue(mastersOpt) ?? []).ToImmutableArray();
+            foreach (var dir in masterDirs.Where(static d => !Directory.Exists(d)))
+            {
+                consoleHost.WriteError($"--masters folder does not exist: {dir}");
+                return 1;
+            }
+            var stems = (parseResult.GetValue(onlyOpt) ?? []).ToList();
+            if (parseResult.GetValue(sessionsFileOpt) is { } sessionsFile)
+            {
+                if (!File.Exists(sessionsFile))
+                {
+                    consoleHost.WriteError($"--sessions-file does not exist: {sessionsFile}");
+                    return 1;
+                }
+                var listed = (await File.ReadAllLinesAsync(sessionsFile, ct))
+                    .Select(static l => l.Trim()).Where(static l => l.Length > 0).Select(DatasetPlateRepair.StemOf).ToList();
+                if (listed.Count == 0)
+                {
+                    // An empty stem list means every plate to the run: a truncated file must not repair the whole root.
+                    consoleHost.WriteError($"--sessions-file lists no session: {sessionsFile}");
+                    return 1;
+                }
+                stems.AddRange(listed);
+            }
+            var result = await DatasetPlateRepair.RunAsync(
+                new DatasetPlateRepair.RunOptions(platesDir, masterDirs, parseResult.Required(outOpt),
+                    CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), [.. stems], parseResult.GetValue(forceOpt)),
+                objectDb, logger, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+            consoleHost.WriteScrollable(
+                $"[repair] {(result.Stopped ? $"STOPPED by {DatasetPlateRepair.StopFileName}: " : "")}repaired {result.Repaired}, skipped {result.Skipped}, no master {result.Missing}, failed {result.Failed}");
+            return result.Failed > 0 && result.Repaired == 0 ? 2 : 0;
+        });
         return command;
     }
 
