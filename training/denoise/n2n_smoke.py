@@ -305,6 +305,104 @@ def context_offsets(y0, tile=TILE, px=1024, down=4):
     return down * (by0 + np.arange(px // down)) + (down - 1) / 2.0 - (y0 + tile // 2)
 
 
+# R16's catalogue planes (#2713; the format: CATALOGUE-SPEC.md, the plan's "R16: the catalogue as input"). Beside each
+# injected draw <stem>.f16 the exporter (tianwen dataset degrade --catalogue) writes <stem>.cat.f16, CATALOGUE_CHANNELS x
+# TILE x TILE fp16 (channel-major, then row-major, little-endian): `solved`, catalogued stars, galaxies and nebulae, each in
+# [0, 1], drawn from the frame's plate solution by the ONE C# renderer (CataloguePlanes.Render), which the runner also
+# uses, so Python never draws a plane. The truth and the master get none; the manifest's draw rows state CatalogueVersion
+# and CatalogueSolved. --prepare packs them into catalogue.f16 [cells, draws, CATALOGUE_CHANNELS, TILE, TILE] in the
+# cache's own cell and draw order (draw d is sub slot d + 1), and --catalogue reads them.
+CATALOGUE_EXT = ".cat.f16"
+CATALOGUE_FILE = "catalogue.f16"
+CATALOGUE_EXPORT = "tianwen dataset degrade --catalogue"
+CATALOGUE_PREFIX = "cat."          # the catalogue stem's weights in a state dict
+CATALOGUE_CHANNELS = 4             # solved, stars, galaxies, nebulae (CataloguePlanes, version 1)
+CATALOGUE_MAX_MAGNITUDE = 11.0     # the embedded Tycho-2's cut the planes are drawn to (the contract states it)
+CATALOGUE_SOURCE = "embedded"      # never Gaia: every install sees the catalogue the model was trained on
+
+
+def catalogue_path_for(rel):
+    """A draw's catalogue planes: its .f16 replaced by .cat.f16."""
+    if not rel.endswith(TILE_EXT):
+        raise ValueError(f"{rel} is not a {TILE_EXT} tile")
+    return rel[:-len(TILE_EXT)] + CATALOGUE_EXT
+
+
+def open_catalogue(cache, meta):
+    """The draws' planes [cells, catalogue_draws, CATALOGUE_CHANNELS, TILE, TILE] fp16, or None for a cache prepared
+    without them."""
+    if not meta.get("catalogue_version"):
+        return None
+    return np.memmap(os.path.join(cache, CATALOGUE_FILE), dtype=np.float16, mode="r",
+                     shape=(int(meta["cells"]), int(meta["catalogue_draws"]), CATALOGUE_CHANNELS, TILE, TILE))
+
+
+def load_catalogue_versions(root, manifest):
+    """{tile: CatalogueVersion} for every manifest row that states one (R16's draw rows); empty for an export drawn
+    without the catalogue."""
+    out = {}
+    with open(os.path.join(root, manifest), encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            d = json.loads(line)
+            if d.get("CatalogueVersion") is not None:
+                out[d["Tile"]] = int(d["CatalogueVersion"])
+    return out
+
+
+def prepare_catalogue_version(root, cells, keys, draws, stated):
+    """The version of the planes the cache's draws carry (the first `draws` of each cell, sorted as --prepare packs them),
+    or None when none carries any. Then every one must carry its <stem>.cat.f16 and state one and the same version in its
+    manifest row: a draw without, while others have one, stops the prepare, as a draw without its context does (a cache
+    half with planes would train half its rows with a catalogue that says nothing)."""
+    packed = [rel for key in keys for rel in sorted(cells[key]["subs"])[:draws]]
+    present = [os.path.exists(os.path.join(root, catalogue_path_for(rel).replace("/", os.sep))) for rel in packed]
+    if not any(present) and not any(rel in stated for rel in packed):
+        return None
+    for rel, here in zip(packed, present):
+        if not here:
+            raise SystemExit(f"{os.path.join(root, catalogue_path_for(rel))} is missing while other draws carry their "
+                             f"catalogue planes: a cache is prepared from an export that drew every draw's planes "
+                             f"({CATALOGUE_EXPORT}) or none")
+        if rel not in stated:
+            raise SystemExit(f"{rel} has catalogue planes beside it but its manifest row states no CatalogueVersion")
+    versions = sorted({stated[rel] for rel in packed})
+    if len(versions) != 1:
+        raise SystemExit(f"the draws' catalogue planes state {len(versions)} versions ({versions}); one cache is one rule")
+    if versions[0] < 1:
+        raise SystemExit(f"catalogue version {versions[0]} is not a version")
+    return versions[0]
+
+
+def catalogue_rows(catalogue, idx, a, extra=None, pick=None):
+    """A batch's planes [B, CATALOGUE_CHANNELS, TILE, TILE] (numpy, R16's --catalogue): row i the planes of draw a[i] of
+    cell idx[i] (index a - 1, as a context is indexed), or with an extra cache's pick an extra row's own."""
+    if pick is None:
+        return np.ascontiguousarray(catalogue[idx, a - 1])
+    fe, ie, ae = pick
+    return mixed_rows(catalogue, idx, a - 1, extra.catalogue, ie, ae - 1, fe)
+
+
+def blank_catalogue_rows(rows, share, rng):
+    """--catalogue-blank: each row's whole planes set to zero with probability `share` (all four channels, so `solved` is 0
+    too), as a frame with no plate solution is fed; the rest come back as they were. `rows` is torch [B, 4, H, W] or numpy;
+    `rng` the run's OWN blanking generator, never the batch's, so the batches stay a plain run's."""
+    import torch
+    if not share:
+        return rows
+    drop = rng.random(rows.shape[0]) < share
+    if not drop.any():
+        return rows
+    if torch.is_tensor(rows):
+        keep = torch.from_numpy(~drop).to(rows.device)[:, None, None, None]
+        return torch.where(keep, rows, torch.zeros_like(rows))
+    out = np.array(rows, copy=True)
+    out[drop] = 0
+    return out
+
+
 def masked_mean(err, mask):
     """The mean of err [B, C, H, W] over the pixels mask [B, 1, H, W] keeps, every channel alike."""
     return (err * mask).sum() / (mask.sum() * err.shape[1]).clamp_min(1.0)
@@ -1695,6 +1793,9 @@ def prepare(args):
     # R15's contexts, all or none, settled before a byte is written: a draw without its context while others have one stops
     # the prepare here (prepare_context_geometry). None, the cache is the file it always was.
     context = prepare_context_geometry(args.root, cells, keys, draws, load_context_geometry(args.root, args.manifest))
+    # R16's catalogue planes, likewise all or none, and of one version.
+    catalogue_version = prepare_catalogue_version(args.root, cells, keys, draws,
+                                                  load_catalogue_versions(args.root, args.manifest))
     path = os.path.join(args.cache, "tiles.f16")
     mm = np.memmap(path, dtype=np.float16, mode="w+",
                    shape=(n, slots, CH, TILE, TILE))
@@ -1785,6 +1886,22 @@ def prepare(args):
         plane = np.frombuffer(raw, "<f2").reshape(context_side, context_side)
         context_planes[i, d] = mono_plane_as_rgb(plane) if as_rgb else plane
 
+    # R16's catalogue planes: [cells, draws, CATALOGUE_CHANNELS, TILE, TILE]. The planes say what the catalogue holds where,
+    # whatever the camera, so a session --mono-as-rgb holds takes its planes as they are.
+    catalogue = None
+    if catalogue_version is not None:
+        catalogue = np.memmap(os.path.join(args.cache, CATALOGUE_FILE), dtype=np.float16, mode="w+",
+                              shape=(n, draws, CATALOGUE_CHANNELS, TILE, TILE))
+
+    def put_catalogue(i, d, rel):
+        """Draw `rel`'s planes into draw index d of cell i."""
+        p = os.path.join(args.root, catalogue_path_for(rel).replace("/", os.sep))
+        with open(p, "rb") as fh:
+            raw = fh.read()
+        if len(raw) != CATALOGUE_CHANNELS * TILE * TILE * 2:
+            raise SystemExit(f"catalogue planes {p} are {len(raw)} bytes, expected {CATALOGUE_CHANNELS * TILE * TILE * 2}")
+        catalogue[i, d] = np.frombuffer(raw, "<f2").reshape(CATALOGUE_CHANNELS, TILE, TILE)
+
     # The E3 operator's session stretch parameters, BEFORE the tile read: the proof against the cache's
     # clean tiles reads them straight from the export, so a parameter set that fails costs seconds
     # here rather than the fifteen minutes of tile packing it would otherwise sit behind.
@@ -1806,6 +1923,8 @@ def prepare(args):
             put_sigma(i, slot, rel, as_rgb)
             if contexts is not None and 1 <= slot <= draws:
                 put_context(i, slot - 1, rel, slot, as_rgb)
+            if catalogue is not None and 1 <= slot <= draws:
+                put_catalogue(i, slot - 1, rel)
             if slot > 0 and rel in psf01_by_tile:
                 psf01[i, slot - 1] = psf01_by_tile[rel]
             if slot > 0 and rel in kernel_by_tile:
@@ -1861,6 +1980,12 @@ def prepare(args):
                                    else ", no planes (the cache holds none)"))
     else:
         print("  contexts: NONE (no .ctx.f16 beside the draws)")
+    if catalogue is not None:
+        catalogue.flush()
+        print(f"  catalogue planes: {n * draws} draws' {CATALOGUE_CHANNELS} planes (version {catalogue_version}) -> "
+              f"{CATALOGUE_FILE}")
+    else:
+        print(f"  catalogue planes: NONE (no {CATALOGUE_EXT} beside the draws)")
 
     labelled = int(np.isfinite(psf01).sum())
     if labelled:
@@ -1916,6 +2041,9 @@ def prepare(args):
     # R15: only when the draws carried contexts, likewise.
     if contexts is not None:
         meta["context_px"], meta["context_down"], meta["context_draws"] = int(context[0]), int(context[1]), int(draws)
+    # R16: only when the draws carried catalogue planes, likewise.
+    if catalogue is not None:
+        meta["catalogue_version"], meta["catalogue_draws"] = int(catalogue_version), int(draws)
     # The black point the export's stretch was written with (#2309), kept only when it is not the minimum, so a cache of
     # an older export is the file it always was. n2n_export.py states it in the model's contract.
     black_point = load_black_point_sigma(args.root)
