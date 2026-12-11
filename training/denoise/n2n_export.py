@@ -174,6 +174,11 @@ def export_mapped(model, a, nparam):
     return 0
 
 
+# The context's effect on the parity tiles must clear this (ten times the 1e-4 parity bar) for the parity to count as
+# evidence that the exported graph reads its context.
+CONTEXT_EFFECT_MIN = 1e-3
+
+
 def export_context(model, a, nparam):
     """A --context checkpoint (R15, #2702): `image`, `plane`, `context` and `context_plane` in (dynamic batch), denoised image
     out. Checked against torch on draw tiles of a cache prepared with contexts (--eval), each with its plane, its context
@@ -222,11 +227,28 @@ def export_context(model, a, nparam):
     got, inputs = run_ort(path, dict(zip(names, feeds)))
     print(f"context -> {os.path.basename(path)} ({mb:.2f} MiB), inputs {inputs}")
     worst = report("context", ref, got, scale)
+    # Parity alone cannot tell a graph that reads its context from one that ignores it when the join is weak (a net trained
+    # a few steps moves its output by ~1e-7 with or without the context). So measure what the context does to the output on
+    # these tiles, and what a zero context does to the exported graph; a verified export needs both well above the bar.
+    with torch.no_grad():
+        blind = model(*(torch.from_numpy(f) for f in (tiles, planes, np.zeros_like(ctx), np.zeros_like(ctx_planes)))).numpy()
+    effect = float(np.abs(ref - blind).max())
+    zero_feed = dict(zip(names, (tiles, planes, np.zeros_like(ctx), np.zeros_like(ctx_planes))))
+    onnx_zero_gap = float(np.abs(run_ort(path, zero_feed)[0] - ref).max())
+    verified = effect >= CONTEXT_EFFECT_MIN and onnx_zero_gap >= CONTEXT_EFFECT_MIN
+    print(f"  context effect (torch with context vs zeros) max |diff| {effect:.3e}; exported graph fed zeros vs torch with "
+          f"context {onnx_zero_gap:.3e}; needed {CONTEXT_EFFECT_MIN:.0e}")
+    if not verified:
+        print("\nWARNING: THE CONTEXT PATH IS NOT VERIFIED. The context moves the output by less than "
+              f"{CONTEXT_EFFECT_MIN:.0e} on these tiles, so the parity above would pass for a graph that ignores `context` and "
+              "`context_plane`. The export is written, marked context_verified false.", file=sys.stderr)
     meta_out = {
         "checkpoint": a.ckpt, "cache": a.cache, "eval": a.eval, "cond_map": True, "context": True,
         "context_px": model.context_px, "context_down": model.context_down, "model_file": os.path.basename(path),
         "params": int(nparam), "opset": OPSET, "tile": TILE, "border_px": S.BORDER, "plane_scale": S.PLANE_SCALE,
         "parity_max_abs": worst, "tile_signal_sigma": scale, "parity_cells": [int(i) for i in idx],
+        "context_effect_max_abs": effect, "context_zero_gap_max_abs": onnx_zero_gap,
+        "context_effect_min": CONTEXT_EFFECT_MIN, "context_verified": verified,
     }
     with io.open(os.path.splitext(path)[0] + "_export.json", "w", encoding="utf-8", newline="\n") as f:
         json.dump(meta_out, f, indent=1)

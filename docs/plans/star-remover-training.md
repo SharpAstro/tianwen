@@ -15543,6 +15543,25 @@ What the table says:
 5. **R15 itself,** registered on #2702 before it trains: the full export with the context drawn at its own resolution,
    on the repaired plates.
 
+**The context format (R15, #2702): the one spec the exporter, the runner and the trainer read.** The C# half (exporter and
+runner) is PR #2707 (branch `star-remover-r15-context-cs`); the trainer and the ONNX export are this PR (#2708).
+- **Files.** Beside each injected draw tile `<stem>.f16` the exporter (`tianwen dataset degrade --context-px 1024
+  --context-down 4`) writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16`. The truth and the master get none.
+- **Encoding.** fp16 little-endian. `.ctx.f16` is C x side x side (C = 3 for colour), `side = ContextPx / ContextDown`, in the
+  draw's own stars, background and stretch. `.ctx.sigma.f16` is side x side, the same block mean over the draw's noise plane,
+  in the plane's units (`PLANE_SCALE`).
+- **Manifest.** Each draw row states `ContextPx` and `ContextDown`.
+- **Window.** The `ContextPx` window round the 256 px tile, on the frame's `ContextDown` px grid: block row
+  `floor((y0 + tile / 2 - ContextPx / 2) / ContextDown)`, block column likewise (a window off the top-left has negative blocks).
+  Each context pixel is the float32 mean of its `ContextDown` x `ContextDown` pixels; every coordinate is first clamped into the
+  frame, so past the edge a pixel takes the nearest one's. The Python reference is `n2n_smoke.context_cut`.
+- **Cache.** `--prepare` packs them into `context.f16` [cells, draws, C, side, side] and `context_sigma.f16` [cells, draws, side,
+  side], draw d in sub slot d + 1; `--context` reads them.
+- **Exported graph.** Inputs `image`, `plane`, `context`, `context_plane` (dynamic batch), named in the contract with the window.
+  `n2n_export.py` checks parity on draw tiles and also records `context_effect_max_abs` and `context_verified` in
+  `_export.json`: parity only counts as proof that the graph reads its context when the context moves the output by more
+  than 1e-3 (a weakly trained join moves it by about 1e-7 and any graph would pass).
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square

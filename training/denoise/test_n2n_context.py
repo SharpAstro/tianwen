@@ -517,6 +517,8 @@ class Export(unittest.TestCase):
     """n2n_export.py on a context net and on a plain net trained on the same cache: the four inputs and their contract,
     parity against torch with contexts, and the plain net's contract as it always was."""
 
+    JOIN_GAIN = 30000.0
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -528,7 +530,12 @@ class Export(unittest.TestCase):
         os.makedirs(cls.out)
         runs = [prepare(root, cls.cache)]
         runs += [train(cls.cache, "plain.pt", 2), train(cls.cache, "ctx.pt", 2, "--context")]
-        for name in ("plain.pt", "ctx.pt"):
+        # A net trained two steps has a join so weak that its context moves the output by ~1e-7, which no parity can see.
+        # strong.pt is the same net with the join scaled up (as erf_probe.scale_join does), so the context matters.
+        weak = torch.load(os.path.join(cls.cache, "ctx.pt"), map_location="cpu", weights_only=False)
+        weak["model"]["ctx.proj.weight"] = weak["model"]["ctx.proj.weight"] * cls.JOIN_GAIN
+        torch.save(weak, os.path.join(cls.cache, "strong.pt"))
+        for name in ("plain.pt", "ctx.pt", "strong.pt"):
             runs.append(subprocess.run([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cls.cache, "--ckpt",
                                         name, "--eval", cls.cache, "--out", cls.out, "--tiles", "3"],
                                        capture_output=True, text=True, cwd=HERE, env=ENV))
@@ -558,17 +565,52 @@ class Export(unittest.TestCase):
         for run in self.runs:
             self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
 
-    def test_a_context_net_exports_four_inputs_and_matches_torch_with_contexts(self):
+    def info(self, stem):
+        with open(os.path.join(self.out, stem + "_export.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_a_context_net_exports_four_inputs(self):
         import onnxruntime as ort
         sess = ort.InferenceSession(os.path.join(self.out, "ctx.onnx"), providers=["CPUExecutionProvider"])
         self.assertEqual([i.name for i in sess.get_inputs()], ["image", "plane", "context", "context_plane"])
-        with open(os.path.join(self.out, "ctx_export.json"), encoding="utf-8") as fh:
-            info = json.load(fh)
-        self.assertTrue(info["context"])
+        self.assertTrue(self.info("ctx")["context"])
+
+    def test_a_weak_join_is_reported_as_unverified(self):
+        info = self.info("ctx")
+        self.assertLess(info["context_effect_max_abs"], info["context_effect_min"])
+        self.assertFalse(info["context_verified"], "a join whose context changes nothing proves nothing about the graph")
+        self.assertIn("NOT VERIFIED", self.runs[-2].stderr)
+
+    def test_a_strong_join_exports_a_graph_that_reads_its_context(self):
+        import onnxruntime as ort
+        info = self.info("strong")
         self.assertLess(info["parity_max_abs"], 1e-4)
-        saved = torch.load(os.path.join(self.cache, "ctx.pt"), map_location="cpu", weights_only=False)
-        self.assertGreater(int(torch.count_nonzero(saved["model"]["ctx.proj.weight"])), 0,
-                           "the parity reads a branch that adds something")
+        self.assertGreater(info["context_effect_max_abs"], info["context_effect_min"])
+        self.assertGreater(info["context_zero_gap_max_abs"], info["context_effect_min"])
+        self.assertTrue(info["context_verified"])
+        self.assertNotIn("NOT VERIFIED", self.runs[-1].stderr)
+        # Independently of the exporter's own report: the graph fed a zero context differs from torch with the context.
+        model, _ = S.load_model(self.cache, "strong.pt", "cpu")
+        mm, meta = S.open_cache(self.cache)
+        sig, has = S.open_sigma(self.cache, meta)
+        contexts, context_planes = S.open_context(self.cache, meta)
+        i = next(c for c in range(meta["cells"]) if has[c, 1])
+        feeds = (np.asarray(mm[[i], 1], dtype=np.float32), np.asarray(sig[[i], 1], dtype=np.float32)[:, None],
+                 np.asarray(contexts[[i], 0], dtype=np.float32), np.asarray(context_planes[[i], 0], dtype=np.float32)[:, None])
+        with torch.no_grad():
+            ref = model(*(torch.from_numpy(f) for f in feeds)).numpy()
+        sess = ort.InferenceSession(os.path.join(self.out, "strong.onnx"), providers=["CPUExecutionProvider"])
+        names = ["image", "plane", "context", "context_plane"]
+        with_ctx = sess.run(None, dict(zip(names, feeds)))[0]
+        zeros = sess.run(None, dict(zip(names, (feeds[0], feeds[1], np.zeros_like(feeds[2]), np.zeros_like(feeds[3])))))[0]
+        self.assertLess(float(np.abs(with_ctx - ref).max()), 1e-4)
+        self.assertGreater(float(np.abs(zeros - ref).max()), 1e-4)
+
+    def test_denoise_net_refuses_a_context_checkpoint_by_name(self):
+        with self.assertRaises(SystemExit) as raised:
+            S.denoise_net(self.cache, "ctx.pt", np.zeros((1, 3, 256, 256), np.float32), "cpu",
+                          planes=np.zeros((1, 256, 256), np.float32))
+        self.assertIn("ctx.pt is a --context checkpoint", str(raised.exception))
 
     def test_a_context_nets_contract_is_the_formats(self):
         inputs = self.PLAIN_INPUTS + [

@@ -2352,6 +2352,10 @@ def denoise_net(cache, name, src, dev, batch=16, strength=1.0, planes=None, repl
     model, plane_count = load_model(cache, name, dev)
     net_channels = CH
     # load_model set the module's count to the checkpoint's; the array's own count is the one the caller reads back.
+    if getattr(model, "has_context", False):
+        raise SystemExit(f"{name} is a --context checkpoint (R15): it takes each tile's context and the context's plane as "
+                         f"well, which denoise_net does not feed. Score it through the exported graph and the C# runner "
+                         f"(n2n_export.py, then tianwen), or run the model by hand with its contexts.")
     use_channels(src.shape[1])
     replicate = net_channels != src.shape[1]
     if replicate and not (replicate_mono and net_channels == 3 and src.shape[1] == 1):
