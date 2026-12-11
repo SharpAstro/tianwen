@@ -15361,6 +15361,103 @@ The registration, its predictions, kill lines and guards are #2695's. In short:
 
 Scripts in `retrain/r13/`: the chain, the run and the scoring, R12's renamed, with R12's plates beside R13's.
 
+#### R14: bright stars as they look (2026-12-10)
+
+Part of R14 (issue #2698, milestone `star-remover-training`), after the owner chose "Data + loss now, context next" on the four investigators' reports
+(2026-12-09; `D:/temp/tianwen-scratch/investigate/*/REPORT.md`). Investigators 2 and 3 found R12's residue round M45's bright
+stars has three causes the data holds:
+- **The reflection nebula overlaps the giant's halo.** It is lit from the giant's own centre and falls like the halo, and the
+  truth keeps it, so the model split the glow: 0.36 to 0.44 of the halo left at 40 to 80 px, where the plate builder's own M45
+  truth leaves 0.04 to 0.28.
+- **The halo is one colour at every radius and the nebula always blue,** so "a blue glow round a star" read as nebula.
+- **No drawn star had spikes,** and every real spike a target shows is kept.
+
+Six options and an angle for one of them, all off by default. With every one off, an export is main's byte for byte: Running
+Chicken 2026-02-20 exported with R13's recipe through this build matches its export through main's own build (with the
+synthetic galaxies, #2697), 400 of 400 tiles and all 200 / 160 / 160 rows of its three manifests.
+
+| option | what it draws | from |
+|---|---|---|
+| `--star-spikes` | four diffraction spikes on every drawn saturated star and giant, at the angle the session's own bright stars show (`StarSpikeDraw.Measure`); none in a session that shows none. Their light three top radii out is 0.002 to 0.02 of the clip (solved against the taper, for a top to about 39 px, where the taper still leaves a quarter; a wider top's is the share times the taper over that quarter, falling smoothly to none from 43 px), falling as u^-0.8 to u^-2, 0.6 to 1.4 PSF widths across. A drawn saturated star is rendered to 128 px (`StarInjection.MaxRadiusPx`), so its spikes fade out over its last quarter (`DiffractionSpikes.TaperPx`) instead of ending at an edge 3 to 30 noise high; a giant's run to the tile's edge | lambda Cen's spikes on Running Chicken 2026-02-20 (a training session): 26 to 45 noise to 80 px, 12 at 80 to 150 px, over a master of 7,238 at 0 to 8 px |
+| `--star-spike-angle deg` | with `--star-spikes`, every session's spikes at this angle instead of the measured one: for an export of one rig whose spider is known | |
+| `--giant-chromatic` | each channel's far wing at its own exponent: green 0 to 0.09 and blue 0.02 to 0.11 shallower than red, one number drawing both | the two listed saturated stars on TRAINING sessions, Antares 2024-05-28 and lambda Cen 2026-02-20: their master rings from 22 to 100 px over their 8-22 px colour (`r14/stars/chroma.py`; no held-out star, no StarXTerminator plate) |
+| `--giant-pedestal` | a flat skirt of 0.001 to 0.006 of the clip out to 2 to 5 top radii, falling as r^-8 past it | Running Chicken's plate keeps about 20 noise from 0 to 40 px round a star of 7,238 (investigator 3) |
+| `--giant-on-plain` | a giant of the share stands on the faintest ground among its tries, its whole halo taken with nothing round it to keep | investigator 2's first proposal |
+| `--reflection-offset min,max` | the nebula lit from a place min to max of its scales from its star, its level still the drawn one on the star's 40 px ring | the same |
+| `--reflection-wide-colour` | the nebula's red and green over blue from 0.25 to 1.6 and 0.5 to 1.3, blue through neutral to brown | the same |
+
+How the pieces work:
+- **Spikes go into the star's profile** (`StarProfile.Spikes`, a `DiffractionSpikes`). Every way a star is drawn draws them,
+  a saturated star's virtual subs and their clip among them, and the truth (the cell's background alone) holds none.
+- **A session's spike angle is the four-fold harmonic of its bright stars' rings:** each pixel's excess over the ring median
+  at its own radius, against `e^(4 i theta)`. Only stars with a top of 4 px or more vote, weighed by their significance
+  squared, and each star once: a catalogue row within 32 px of a star already read is that star listed again. The
+  catalogue's "brightest" saturated stars by amplitude are mostly 2 to 3 px tops, and at 6 to 38 px they show the PSF's and
+  the demosaic's own four-fold texture at scattered angles.
+- **On Running Chicken 2026-02-20 the measure now draws no spikes** (pilot's review of #2699 asked where lambda Cen's own
+  spikes point; `r14/stars/spike_cat.py`, a Python copy of the measure):
+  - **lambda Cen's own spikes:** its three catalogue rows that pass read 1.0 to 3.5 degrees, at significance 12 to 34 (the Python copy's reading, not separately taken from the C# build);
+  - **the other bright stars split:** four at 0.7 to 7 degrees, nine at 75 to 88 (that is -2 to -15), a few elsewhere;
+  - **read once each,** the 23 voting stars agree 0.59 in the C# build (the Python copy gives 0.74: it takes no absent mask and
+    no finite check, a fixed 130 px edge rule against the C#'s own outer radius, and the FITS master against the bake's planes; the
+    verdict is the C#'s), under the 0.7 a session needs, so none are drawn (the log line now
+    gives the stars, agreement and angle when it refuses).
+  - The first build read 89.4 degrees at 0.86 from 21 stars. That agreement was lambda Cen voting three times through its
+    seven catalogue rows, once at significance 34 (weight 1,122 against 100 to 340 for the other stars). The angle was within 2
+    to 4 degrees of lambda Cen's own, and not the square grid's (a texture from the grid sits at 0 exactly), but the session's
+    other stars do not confirm it.
+  - Whether the measure finds a spider on other sessions is the registration's to read off that log line. Where a rig's
+    spider is known and the measure finds none, `--star-spike-angle` draws it.
+- **Every new draw takes its own stream.** A giant's looks take six numbers of their own whatever is drawn; a saturated
+  star's spikes take three of another; the nebula's offset takes two more of its own stream, only when set. Each one off
+  leaves the draw as it was.
+- **A channel the chromatic look does not shift keeps the shape's aureole.** The top channel, and every channel without
+  `--giant-chromatic`, draws the shape's exponent, so its top still meets the clip where the amplitude was set. Only a
+  shifted channel is floored (at 0.3, or at the shape's own exponent where `--giant-aureole` draws a lower one), so the
+  floor never steepens a channel bluer than the top (pilot's review of #2699).
+
+Tests: `BrightStarLookTests` covers:
+- the spike geometry;
+- a profile without spikes drawn to the bit;
+- the spikes' share of the clip;
+- the angle read back within 1 degree on a field of spiked stars, and none on round ones;
+- the chromatic aureole;
+- the pedestal;
+- the looks leaving the giant's stream alone;
+- the giant on the faintest try;
+- the offset nebula's level and its off case to the bit;
+- the wide colour;
+- a channel not shifted keeping the shape's aureole under any exponent, and the floor never steepening a bluer one;
+- a tapered spike untouched inside its fade, falling through it, gone past it, and a profile's prepared spikes the same as
+  the spikes alone;
+- `WithSpikes`: three numbers read whatever it draws, a star with no clipped channel returned as it is, every channel the
+  same set, scaled to the brightest clipped channel and tapered at the star's reach.
+
+Two exporter tests, each against the plain export:
+- `AGiantsLooksLeaveTheTruthAndTheOtherStarsAsTheyWereAndShowInItsRow`: the truth is byte for byte the same, every other
+  star's row is the same to the byte, and the giant's row carries its pedestal and per-channel aureoles.
+- `TheBrightStarLooksLeaveACellWithoutANebulaItsTruthAndEveryOtherStarItsRow`, with spikes at a given angle, the offset,
+  the wide colour and the giant on plain ground, nebulae in half the cells: a cell without a nebula keeps its truth byte for
+  byte; every star but the giant keeps its row but for its spikes; every saturated star carries spikes at the given angle,
+  a drawn one tapered at 128 px; every nebula's light stands 0.5 to 2 of its scales from its star, in the wide colours.
+
+**The smoke** (`r14/stars/sheet.py`): Running Chicken 2026-02-20 with R13's recipe and all six options on, giants at a share of
+0.05 and nebulae at 0.25 so the sheet has examples.
+- **The session's spikes:** measured, none (23 stars at 0.59, above). The smoke draws them at lambda Cen's own 1.6 degrees
+  through `--star-spike-angle` (`C:/temp/tianwen-scratch/r14-stars/sheet-angle.png`).
+- **What was drawn:** of 160 draws, 53 hold a giant (48 of them in a nebula); 1,025 stars carry spikes, each drawn saturated
+  star's tapered at 128 px; every nebula's light stands 0.89 to 1.97 of its scales from its star.
+- **At 1:1** (input, truth, what is taken), on every row:
+  - **in a nebula:** the giant's core, halo, pedestal and spikes are taken while the nebula stays, lit from off the star (the
+    tile's top in the rows shown);
+  - **on plain ground:** the whole halo and the spikes are taken;
+  - **the drawn saturated stars:** their spikes are taken with them.
+- **The giants' far wings:** blue and green shallower than red in every draw (for example 1.14 / 1.08 / 1.06).
+
+Not done here, and worth doing (investigator 3's third proposal, outside this piece): inpaint the plate round a saturated
+star it kept before the synthetic background takes its large scales, so the about 114 synthetic cells next to a kept halo or
+spike stop holding it as truth.
+
 #### R14: synthetic galaxies (2026-12-10)
 
 Part of R14 (issue #2698, milestone `star-remover-training`). The owner chose "Data + loss now, context next" after the four investigators' reports of
@@ -15496,15 +15593,18 @@ What the table says:
        18 px), cuts the tile from the middle, and writes `<stem>.ctx.f16` and `<stem>.ctx.sigma.f16` beside each draw.
      - Each draw's manifest row gains `ContextPx` and `ContextDown`. Without the option every file is the bytes it was.
      - **What a cell draws once is placed in the tile, as R14 places it** (`TileInDraw`): a kept core, a galaxy, a burnt
-       core, a reflection nebula and its giant, a giant, the extra saturated star, and the tile's own stars and faint stars,
-       by the same rule and the same random numbers as without the option, in the tile's coordinates. Their light is laid
-       into the window, so a giant's halo or a galaxy that leaves the tile stands in the context. The background, its
-       texture and knots, the noise, and the stars round the tile (streams of their own) fill the window by density.
+       core, a reflection nebula (lit from off its star with `--reflection-offset`) and its giant, a giant on plain ground
+       or on the nebula with its chromatic aureole, pedestal and spikes, the extra saturated star, and the tile's own stars
+       and faint stars with their spikes, by the same rule and the same random numbers as without the option, in the tile's
+       coordinates. Their light is laid into the window, so a giant's halo, a spike or a galaxy that leaves the tile stands
+       in the context. The background, its texture and knots, the noise, and the stars round the tile (streams of their own,
+       their saturated ones spiked too) fill the window by density.
      - **So the tile differs from R14's** only by what the window draws as a whole: the background's texture, knots and
        noise are another draw of the same statistics, and the light of the window's own stars and knots reaches in. A cap
        that reads the background at a source's place (a kept core's ceiling, a galaxy's and a nebula's fit, a giant's height
        over its ground) can draw that source a little brighter or fainter. A burnt core, which stands on the background's
-       brightest smoothed nebula, can move.
+       brightest smoothed nebula, can move, and a giant that chooses its ground (`--giant-on-plain`, `--giant-on-nebula`)
+       can stand at another of the same tries.
      - The injection rows are the tile's own, as R14's, in its coordinates; the window's knots are recorded near the tile.
      - **The contract** gains the `context` and `contextPlane` roles and `contextPx` and `contextDown`; old contracts
        load and are fed as before.
