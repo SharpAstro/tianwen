@@ -1123,6 +1123,15 @@ def context_rows(contexts, planes, idx, a, extra=None, pick=None):
             mixed_rows(planes, idx, a - 1, extra.context_sigma, ie, ae - 1, fe))
 
 
+def catalogue_batch(rows, views, blank_share, blank_rng):
+    """R16's --catalogue planes of a batch [B, 4, H, W] taken into the batch's training views (the tile's own turn and
+    mirror: apply_views) and then --catalogue-blank's rows blanked from the blanking generator. The grey share leaves them
+    (a mono frame has the same sky), so it is not an argument."""
+    if views is not None:
+        rows = apply_views(rows, views)
+    return blank_catalogue_rows(rows, blank_share, blank_rng)
+
+
 def net_forward(model, x, plane, context=None, context_plane=None, catalogue=None):
     """The --cond-map net on a batch: the plain net on the tile with its plane appended (with_plane), or R15's context net
     on its four inputs, the tile x [B, C, H, W], its plane, the context [B, C, S, S] and the context's plane, each plane
@@ -3430,12 +3439,13 @@ def train(args):
         mono_parts = {}
 
         def score(mm_, sigma_, keep_, cells, draws_, target_slot, grey=False, mono_flags=None, ctx_=None, ctx_sigma_=None,
-                  cat_=None):
+                  cat_=None, blank_cat=False):
             """The training objective (pixel plus band terms, rim masked) over `cells`, two fixed draws each, every tile
             against slot `target_slot` (the clean truth): the main cache as it always was, or the extra cache's. With
             `grey`, every tile is shown as a mono frame is run (grey_rows): --grey-share's logged objective. With R15's
             `ctx_` and `ctx_sigma_` each tile's context and its plane go to the net with it, greyed with it. With R16's
-            `cat_` each tile's catalogue planes go with it as the export wrote them (never blanked here, never greyed)."""
+            `cat_` each tile's catalogue planes go with it as the export wrote them (never greyed); with `blank_cat` they are
+            fed blank (all zero, `solved` too), as an unsolved frame's are: the logged blank read."""
             total = 0.0
             for j0 in range(0, len(cells), 16):
                 vi = cells[j0:j0 + 16]
@@ -3458,6 +3468,8 @@ def train(args):
                     star_v = star_layer_planes(sigma_[vi, slots], mono_v) if sigma_ is not None else None
                     yc = y[:, :, BORDER:-BORDER, BORDER:-BORDER]
                     cat_v = np.ascontiguousarray(cat_[vi, slots - 1]) if cat_ is not None else None
+                    if cat_v is not None and blank_cat:
+                        cat_v = np.zeros_like(cat_v)
                     pred = (net_forward(model, x, cond_v, ctx_v, ctx_cond_v, catalogue=cat_v) if sigma_ is not None
                             else model(with_sigma(x, planes=cond_planes) if cond_planes else x))
                     pc = pred[:, :, BORDER:-BORDER, BORDER:-BORDER]
@@ -3507,6 +3519,11 @@ def train(args):
                     mono_parts["mono"] = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, grey=True,
                                            mono_flags=mono_cell, ctx_=context, ctx_sigma_=context_sigma,
                                            cat_=catalogue_planes)
+                if catalogue_planes is not None:
+                    # Logged, never scheduled on: the same cells with blank planes, how the net does on an unsolved frame.
+                    mono_parts["blank"] = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target,
+                                                mono_flags=mono_cell, ctx_=context, ctx_sigma_=context_sigma,
+                                                cat_=catalogue_planes, blank_cat=True)
                 if extra is not None:
                     other = score(extra.mm, extra.sigma, extra.keep, evsel, extra.draws, SLOT_MASTER,
                                   ctx_=extra.context, ctx_sigma_=extra.context_sigma, cat_=extra.catalogue)
@@ -3608,6 +3625,9 @@ def train(args):
         if sched is not None:
             sched.load_state_dict(ck["sched"])
         rng.bit_generator.state = ck["rng"]
+        # --catalogue-blank's own generator continues too (read with get: a checkpoint written before it still resumes).
+        if blank_rng is not None and ck.get("blank_rng") is not None:
+            blank_rng.bit_generator.state = ck["blank_rng"]
         # map_location moves every tensor in the checkpoint to the device, the saved generator states too, and both
         # setters take a CPU ByteTensor only: a resume on a GPU failed here (R2i seed 1 on the T4, 2026-10-17), where the
         # CPU check of #1602 had passed.
@@ -3762,10 +3782,8 @@ def train(args):
         # blanking generator, never the batch's, so the catalogue run and its control train on the same rows.
         cat_now = None
         if catalogue_planes is not None:
-            cat_now = torch.from_numpy(catalogue_rows(catalogue_planes, idx, a, extra, pick)).to(dev).float()
-            if views is not None:
-                cat_now = apply_views(cat_now, views)
-            cat_now = blank_catalogue_rows(cat_now, args.catalogue_blank, blank_rng)
+            cat_now = catalogue_batch(torch.from_numpy(catalogue_rows(catalogue_planes, idx, a, extra, pick)).to(dev).float(),
+                                      views, args.catalogue_blank, blank_rng)
 
         if psf01_labels is not None:
             # Each sample's label follows the SLOT it was drawn from, since that is the tile the
@@ -3996,9 +4014,13 @@ def train(args):
                 print(f"  val  {step:6d}   held-out main {held_parts['main']:.6e}   extra {held_parts['extra']:.6e}   "
                       f"combined {held_parts['combined']:.6e} ({1 - share:.3f} / {share:.3f}), the schedule reads "
                       f"{args.schedule_on}", flush=True)
-            if mono_parts:
+            if "mono" in mono_parts:
                 print(f"  val  {step:6d}   held-out as mono {mono_parts['mono']:.6e}   (the main cache's held-out cells shown "
                       f"as a mono frame is run; logged, the schedule does not read it)", flush=True)
+            if "blank" in mono_parts:
+                print(f"  val  {step:6d}   held-out with blank planes {mono_parts['blank']:.6e}   (the main cache's held-out "
+                      f"cells fed blank catalogue planes, as an unsolved frame is; logged, the schedule does not read it)",
+                      flush=True)
             if args.clip_grad:
                 print(f"  clip {step:6d}   clipped {clipped} of the last {args.val_every} steps, median gradient norm "
                       f"{float(np.median(grad_hist)):.3e}, largest {grad_max:.3e}", flush=True)
@@ -4133,6 +4155,7 @@ def train(args):
                         "sched": sched.state_dict() if sched is not None else None, "rng": rng.bit_generator.state,
                         "torch_rng": torch.get_rng_state(),
                         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+                        "blank_rng": blank_rng.bit_generator.state if blank_rng is not None else None,
                         "plateau": (val_best, val_best_step, val_bad, val_decays), "val_hist": val_hist,
                         "star_w": star_w, "flux_w": flux_w, "running": running[-args.log_every:],
                         "running_star": running_star[-args.log_every:], "regime_steps": dict(regime_steps),

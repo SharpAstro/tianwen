@@ -78,6 +78,15 @@ def check_use():
         moved = cu.read(folder / "master.fits", folder / "bump.fits", folder / "blank.fits", stars)
         assert moved["used"] and moved["max"] > 1.5, moved
         assert moved["stars"] == 1 and moved["near_mean"] > 10 * moved["elsewhere_mean"], moved
+        # A bump over under 0.1 % of the frame (a disc of 10 px is 0.78 % of this small frame, so a 3 px one: 0.07 %) moves
+        # the 99.9th percentile by nothing, and reads used only through the stars.
+        tiny = blank.copy()
+        tiny[np.hypot(xx - 100, yy - 100) <= 1.5] += 20.0
+        fits.writeto(folder / "tiny.fits", tiny)
+        few = cu.read(folder / "master.fits", folder / "tiny.fits", folder / "blank.fits")
+        assert not few["used"] and few["p999"] < cu.USED_SIGMA, few
+        few = cu.read(folder / "master.fits", folder / "tiny.fits", folder / "blank.fits", [(100.0, 100.0, 4.0)])
+        assert few["p999"] < cu.USED_SIGMA and few["used"], few
         same = cu.read(folder / "master.fits", folder / "blank.fits", folder / "blank.fits")
         assert not same["used"] and same["max"] == 0.0, same
         colour = cu.read(folder / "master.fits", folder / "rgb.fits", folder / "blank.fits")

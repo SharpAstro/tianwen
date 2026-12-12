@@ -8,7 +8,8 @@ It prints the change in sky sigma over the whole frame (the median, the 99th and
 the share of pixels moved by a sigma or more), and with --stars (a csv with x, y and mag columns, the frame's catalogued
 stars in 0-based pixels, as plant_stars.py's catalogue reads) the mean change within 10 px of the stars of V 11 or
 brighter against the mean elsewhere. Its first line says whether the planes were used: a model whose plate moves by under
-USED_SIGMA at the 99.9th percentile read nothing from them, and that is said before any other read of the arm.
+USED_SIGMA at the 99.9th percentile read nothing from them, and that is said before any other read of the arm. The stars
+can cover under 0.1 % of a frame, so with --stars a mean change of USED_SIGMA near them also reads as used.
 
 The sky noise is plant_stars.py's estimator (the median absolute step along every third row, over the root of two), on
 the master's luminance (the mean of its planes).
@@ -60,6 +61,11 @@ def read(master, with_planes, blank, stars=None):
         out["stars"] = len(bright)
         out["near_mean"] = float(d[near].mean()) if near.any() else float("nan")
         out["elsewhere_mean"] = float(d[~near].mean()) if (~near).any() else float("nan")
+        # A model that reads its planes moves the plate at the catalogued stars, which can cover under 0.1 % of a frame
+        # (60 stars of V 11 within 10 px: 0.08 % of 24 MP), so the 99.9th percentile alone reads near 0 for it. With the
+        # stars given, a mean change near them of USED_SIGMA also counts as used.
+        out["used_near"] = out["near_mean"] >= USED_SIGMA
+        out["used"] = out["used"] or out["used_near"]
     return out
 
 
@@ -77,7 +83,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     r = read(a.master, a.with_planes, a.blank, read_stars(a.stars) if a.stars else None)
     print(f"planes {'USED' if r['used'] else 'NOT USED'}: the plate moves {r['p999']:.3f} sky sigma at the 99.9th "
-          f"percentile when its planes are blanked (used from {USED_SIGMA:g})")
+          f"percentile when its planes are blanked (used from {USED_SIGMA:g}"
+          + ("; with --stars, also from that mean change near the catalogued stars)" if "stars" in r else ")"))
     print(f"change |with - blank| in sky sigma ({r['noise']:.4g}): median {r['p50']:.4f}, p99 {r['p99']:.3f}, "
           f"p99.9 {r['p999']:.3f}, max {r['max']:.2f}; {100 * r['over_1']:.3f} % of the pixels moved a sigma or more")
     if "stars" in r:

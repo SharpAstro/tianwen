@@ -427,6 +427,7 @@ class Trainer(unittest.TestCase):
         self.assertIn("20% of the rows fed blank planes", done.stdout)
         self.assertEqual(len([line for line in done.stdout.splitlines() if "held-out as mono" in line]), 2,
                          "the held-out cells are scored with their planes, as colour and as mono")
+        self.assertIn("held-out with blank planes", done.stdout, "the blank read is logged beside the planes-present one")
         saved = self.saved(self.caches["cat"], "cat.pt")
         self.assertEqual((saved["catalogue"], saved["catalogue_version"], saved["catalogue_blank"]), (True, 1, 0.2))
         self.assertGreater(int(torch.count_nonzero(saved["model"]["cat.weight"])), 0, "the stem has trained")
@@ -458,20 +459,78 @@ class Trainer(unittest.TestCase):
         self.assertEqual(len(losses[0]), 1)
         self.assertEqual(losses[0], losses[1], "the first step's loss is the plain run's")
 
+    def train_keeping(self, cache, out, steps, *extra):
+        """train(), but the run's resume checkpoint is renamed to <out stem>.resume.pt.kept instead of removed at the end, so
+        a test can read the state a checkpoint holds, or put it back and resume from it."""
+        script = os.path.join(HERE, "n2n_smoke.py")
+        code = ("import os, sys, runpy\n"
+                "real = os.remove\n"
+                "def rm(p, *a, **k):\n"
+                "    real(p, *a, **k) if not str(p).endswith('.resume.pt') else os.replace(p, str(p) + '.kept')\n"
+                "os.remove = rm\n"
+                "sys.argv = sys.argv[1:]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        base = [script, "--train", "--cache", cache, "--synthetic", "--loss", "l2", "--upsample", "--cond-map", *NET,
+                "--batch", "2", "--schedule", "plateau", "--val-every", "2", "--patience", "100000", "--max-decays", "1",
+                "--gate-every", "0", "--seed", "0", "--steps", str(steps), "--log-every", "1", "--out", out, *extra]
+        return subprocess.run([sys.executable, "-c", code, *base], capture_output=True, text=True, cwd=HERE, env=ENV)
+
+    def kept(self, cache, out):
+        return torch.load(os.path.join(cache, out.replace(".pt", ".resume.pt.kept")), map_location="cpu", weights_only=False)
+
     def test_blanking_draws_nothing_from_the_batches_generator(self):
-        # With blanks at 0.5 the stem's first step differs, but the batch is the plain run's: the plain weights come out of
-        # one step equal whatever the blanking share, since at zero the stem adds nothing to either.
+        # The batches' generator (and so the rows every step draws) is the same whatever the blanking share; only the
+        # blanking generator moves: untouched at a share of 0, advanced at 0.5. Read off the checkpoint after step 2.
         cache = self.caches["cat"]
-        start = train(cache, "start2.pt", 2)
-        self.assertEqual(start.returncode, 0, ok(start))
-        aug = ("--dihedral", "--init-from", os.path.join(cache, "start2.pt"))
-        none = train(cache, "b0.pt", 1, "--catalogue", "--catalogue-blank", "0", *aug)
-        half = train(cache, "b5.pt", 1, "--catalogue", "--catalogue-blank", "0.5", *aug)
+        none = self.train_keeping(cache, "g0.pt", 3, "--catalogue", "--catalogue-blank", "0", "--dihedral",
+                                  "--checkpoint-every", "2")
+        half = self.train_keeping(cache, "g5.pt", 3, "--catalogue", "--catalogue-blank", "0.5", "--dihedral",
+                                  "--checkpoint-every", "2")
         self.assertEqual(none.returncode, 0, ok(none))
         self.assertEqual(half.returncode, 0, ok(half))
-        a, b = self.saved(cache, "b0.pt")["model"], self.saved(cache, "b5.pt")["model"]
-        self.assertTrue(same({k: v for k, v in a.items() if not k.startswith(S.CATALOGUE_PREFIX)},
-                             {k: v for k, v in b.items() if not k.startswith(S.CATALOGUE_PREFIX)}))
+        a, b = self.kept(cache, "g0.pt"), self.kept(cache, "g5.pt")
+        self.assertEqual(a["rng"], b["rng"], "the batches' generator is the plain run's whatever the blanking share")
+        fresh = np.random.default_rng([0, S.CATALOGUE_BLANK_STREAM]).bit_generator.state
+        self.assertEqual(a["blank_rng"], fresh, "a share of 0 draws nothing from the blanking generator")
+        self.assertNotEqual(b["blank_rng"], fresh, "a share of 0.5 advances it")
+
+    def test_a_resumed_run_blanks_the_rows_an_uninterrupted_one_does(self):
+        # Stopped after step 2 and resumed to 3, against 3 straight: the blanking generator continues its stream, so the
+        # run is the same one (the stem, trained on step 2's blanked batch, then step 3's, comes out to the bit).
+        cache = self.caches["cat"]
+        args = ("--catalogue", "--catalogue-blank", "0.5", "--dihedral")
+        straight = self.train_keeping(cache, "r_a.pt", 3, *args)
+        part = self.train_keeping(cache, "r_b.pt", 3, *args, "--checkpoint-every", "2")
+        self.assertEqual(straight.returncode, 0, ok(straight))
+        self.assertEqual(part.returncode, 0, ok(part))
+        ck = self.kept(cache, "r_b.pt")
+        self.assertEqual(ck["step"], 2)
+        fresh = np.random.default_rng([0, S.CATALOGUE_BLANK_STREAM]).bit_generator.state
+        self.assertNotEqual(ck["blank_rng"], fresh, "the checkpoint carries the blanking generator's state")
+        os.replace(os.path.join(cache, "r_b.resume.pt.kept"), os.path.join(cache, "r_b.resume.pt"))
+        resumed = train(cache, "r_b.pt", 3, *args, "--resume")
+        self.assertEqual(resumed.returncode, 0, ok(resumed))
+        self.assertIn("resumed from", resumed.stdout)
+        self.assertTrue(same(self.saved(cache, "r_a.pt")["model"], self.saved(cache, "r_b.pt")["model"]),
+                        "a resumed run is the uninterrupted one")
+
+    def test_the_views_take_the_planes_with_their_tile(self):
+        # A plane that is not symmetric: each row comes out as apply_views of its own planes, in the view the tile has, and
+        # blanking (a share of 0 here) is applied after the views.
+        gen = np.random.default_rng(4)
+        views = S.dihedral_views(gen, 16)
+        rows = torch.from_numpy(gen.random((16, K, 8, 8), dtype=np.float32))
+        out = S.catalogue_batch(rows, views, 0.0, None)
+        self.assertTrue(torch.equal(out, S.apply_views(rows, views)))
+        self.assertFalse(torch.equal(out, rows), "some row has moved")
+        for i in range(16):
+            want = rows[i].flip(-1) if views[0][i] else rows[i]
+            self.assertTrue(torch.equal(out[i], torch.rot90(want, int(views[1][i]), dims=(-2, -1))))
+        self.assertIs(S.catalogue_batch(rows, None, 0.0, None), rows, "no views, no blanks: the rows as they were")
+        blanked = S.catalogue_batch(rows, views, 0.5, np.random.default_rng(1))
+        drop = (blanked.flatten(1) == 0).all(dim=1)
+        self.assertTrue(bool(drop.any()) and not bool(drop.all()))
+        self.assertTrue(torch.equal(blanked[~drop], out[~drop]), "the rows left are in their views")
 
     def test_an_extra_cache_joins_only_with_its_own_planes(self):
         refused = train(self.caches["cat"], "x_refused.pt", 1, "--catalogue", "--extra-cache", self.caches["extra_plain"])
