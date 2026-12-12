@@ -298,55 +298,68 @@ public static class DigFill
         var work = new float[n];
         var floors = new float[removal.Channels][];
         var any = false;
+        HoldCache? cache = null;
         for (var c = 0; c < removal.Channels; c++)
         {
             var (xc, sig) = (removal.Inputs[c], removal.Sigma[c]);
-            // The sky is read over the valid pixels too: an exact-zero ring pixel is present to the fill but is no sky.
-            var skyC = removal.Sky;
-            var nearWeight = removal.NearWeight;
-            var farWeight = removal.FarWeight;
+            // A master's zero ring is the same in every channel, so the sky without it and the valid-pixel weights are built
+            // once and reused by the next channel whose zero and absent pixels are the same.
+            var absentC = removal.Absent[c];
+            var zeroC = new bool[n];
             var hasZero = false;
-            for (var i = 0; i < n && !hasZero; i++)
+            for (var i = 0; i < n; i++)
             {
-                hasZero = xc[i] == 0f && removal.Sky[i] > 0f;
+                zeroC[i] = xc[i] == 0f;
+                hasZero |= zeroC[i] && removal.Sky[i] > 0f;
             }
-            if (hasZero)
+            if (cache is null || !cache.Matches(zeroC, absentC))
             {
-                skyC = new float[n];
+                var skyC = removal.Sky;
+                var nearWeight = removal.NearWeight;
+                var farWeight = removal.FarWeight;
+                if (hasZero)
+                {
+                    skyC = new float[n];
+                    for (var i = 0; i < n; i++)
+                    {
+                        skyC[i] = !zeroC[i] ? removal.Sky[i] : 0f;
+                    }
+                    nearWeight = Gaussian(skyC, removal.Width, removal.Height, SkyBlurPx);
+                    var thin = false;
+                    for (var i = 0; i < n && !thin; i++)
+                    {
+                        thin = nearWeight[i] < ThinSkyWeight;
+                    }
+                    farWeight = thin ? Gaussian(skyC, removal.Width, removal.Height, FarSkyBlurPx) : null;
+                }
+                var valid = new float[n];
                 for (var i = 0; i < n; i++)
                 {
-                    skyC[i] = xc[i] != 0f ? removal.Sky[i] : 0f;
+                    valid[i] = !absentC[i] && !zeroC[i] ? 1f : 0f;
                 }
-                nearWeight = Gaussian(skyC, removal.Width, removal.Height, SkyBlurPx);
-                var thin = false;
-                for (var i = 0; i < n && !thin; i++)
-                {
-                    thin = nearWeight[i] < ThinSkyWeight;
-                }
-                farWeight = thin ? Gaussian(skyC, removal.Width, removal.Height, FarSkyBlurPx) : null;
+                cache = new HoldCache(zeroC, absentC, skyC, nearWeight, farWeight, valid,
+                    Gaussian(valid, removal.Width, removal.Height, SmoothBlurPx));
             }
-            var background = SkyUnderSet(xc, skyC, nearWeight, farWeight, work, removal.Width, removal.Height);
+            var background = SkyUnderSet(xc, cache.SkyC, cache.NearWeight, cache.FarWeight, work, removal.Width, removal.Height);
 
+            // A hole is a valid pixel: an exact-zero ring pixel or an absent one keeps the plain hold, so the ring stays exact zero.
             // A pinhole is small: the input's departure from its sky, blurred over a few pixels, stays above the threshold
             // around it (a clipped core's hole sits in a star's light). A dark globule or dust lane is dark all over, so its
             // blurred departure is under the threshold too and it is not a hole: the plain hold keeps it, as DigFill keeps a globule.
             // The blur takes valid pixels only (blur(work * valid) / blur(valid)): an absent pixel or the master's exact-zero
             // canvas ring would otherwise enter as about minus the sky and pull every set pixel within a few px under the threshold.
-            var absentC = removal.Absent[c];
-            var validWeight = new float[n];
+            var validWeight = cache.ValidWeight;
             for (var i = 0; i < n; i++)
             {
-                var valid = !absentC[i] && xc[i] != 0f;
-                validWeight[i] = valid ? 1f : 0f;
-                work[i] = valid ? xc[i] - background[i] : 0f;
+                work[i] = validWeight[i] > 0f ? xc[i] - background[i] : 0f;
             }
             var neighbourhood = Gaussian(work, removal.Width, removal.Height, SmoothBlurPx);
-            var neighbourhoodWeight = Gaussian(validWeight, removal.Width, removal.Height, SmoothBlurPx);
+            var neighbourhoodWeight = cache.NeighbourhoodWeight;
             var floor = new float[n];
             for (var i = 0; i < n; i++)
             {
                 var departure = neighbourhoodWeight[i] > 1e-3f ? neighbourhood[i] / neighbourhoodWeight[i] : 0f;
-                var hole = removal.Set[i] && (xc[i] - background[i]) < (-InputPinholeSigma * sig[i])
+                var hole = removal.Set[i] && validWeight[i] > 0f && (xc[i] - background[i]) < (-InputPinholeSigma * sig[i])
                     && departure >= (-InputPinholeSigma * sig[i]);
                 floor[i] = hole ? background[i] : float.NegativeInfinity;
                 any |= hole;
@@ -354,6 +367,12 @@ public static class DigFill
             floors[c] = floor;
         }
         return any ? floors : null;
+    }
+
+    private sealed record HoldCache(bool[] Zero, bool[] Absent, float[] SkyC, float[] NearWeight, float[]? FarWeight,
+        float[] ValidWeight, float[] NeighbourhoodWeight)
+    {
+        public bool Matches(bool[] zero, bool[] absent) => Zero.AsSpan().SequenceEqual(zero) && Absent.AsSpan().SequenceEqual(absent);
     }
 
     // Steps 1 to 3, read once for the fill (Apply) and once for the hold's floor (InputPinholeSky): the two images on flat

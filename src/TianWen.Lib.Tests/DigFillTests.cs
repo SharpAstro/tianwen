@@ -674,12 +674,12 @@ public class DigFillTests
     [InlineData(0f)]
     public void AbsentOrZeroPixelsNearAHoleDoNotUnfloorIt(float ring)
     {
-        // A star near the canvas ring or the frame edge: a column of absent (NaN) or exact-zero (the master's ring) pixels 2 px
-        // from the hole. They are held out of the blur that tells a hole from a globule, so the hole is still floored.
+        // A star near the canvas ring or the frame edge: a column of absent (NaN) or exact-zero (the master's ring) pixels next
+        // to the hole (Cx + 2, beside the second hole pixel: a blur over every pixel unfloors it, one over valid pixels does not). They are held out of the blur that tells a hole from a globule, so the hole is still floored.
         var (frame, model) = HoledCore();
         for (var y = 0; y < Size; y++)
         {
-            frame[y, Cx + 3] = ring;
+            frame[y, Cx + 2] = ring;
         }
 
         var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
@@ -688,6 +688,22 @@ public class DigFillTests
         {
             held[0, Cy, x].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), $"({x}, {Cy}): the hole beside the ring is still floored at the sky");
         }
+    }
+
+    [Fact]
+    public void AnExactZeroRingPixelInTheSetKeepsThePlainHold()
+    {
+        // The ring is no hole: where the plate stands over a ring pixel the plain hold gives 0, never the sky.
+        var (frame, model) = HoledCore();
+        for (var y = 0; y < Size; y++)
+        {
+            frame[y, Cx + 2] = 0f;
+        }
+        model[Cy, Cx + 2] = Sky;
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
+
+        held[0, Cy, Cx + 2].ShouldBe(0f, "the ring stays exact zero");
     }
 
     [Fact]

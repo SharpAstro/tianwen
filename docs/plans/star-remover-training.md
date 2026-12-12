@@ -16222,7 +16222,7 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
   - The masters' holes are 22 to 33 sigma deep, so 5 sigma, the star finder's threshold, keeps them and leaves the noise
     alone.
 - **Read on Centaurus A and M83 of 2023** (`image fill-digs` of the old store plates, the repair's own step;
-  `review-2026-12-12/R17-hold/floored_check.py`), SNR 1,000+ stars dug / left: 0.9 / 9.0 % and 0.5 / 2.2 %, where the
+  `review-2026-12-12/R17-hold/floored_check.py`), SNR 1,000+ stars dug / left (read before the valid-pixels-only blur and the zero-aware sky, not re-read): 0.9 / 9.0 % and 0.5 / 2.2 %, where the
   repair as merged read 55.2 / 1.9 and 46.1 / 1.3 and the hold off 0.5 / 11.0 and 0.2 / 2.4.
 - **Where the plate now stands over its master** (`over_check.py`, `over_sample.py`): 90 to 95 % of those pixels lie
   more than 5 sigma under the master's own 64 px sky, so they are the master's holes. They are many more than the bright
