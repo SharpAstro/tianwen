@@ -189,6 +189,8 @@ imageRenderer.CanvasBackground = canvasBackground;
 var loop = new SdlEventLoop(sdlWindow, renderer)
 {
     BackgroundColor = canvasBackground,
+    // The loop blinks the caret of the screen's text fields and lets it rest 5 s after the last input (#2723).
+    Ui = host.Screen.Ui,
     OnResize = (rw, rh) =>
     {
         imageRenderer.DpiScale = sdlWindow.DisplayScale;

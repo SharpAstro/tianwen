@@ -2351,6 +2351,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "With --context-px: how many times down the window is taken by block mean (4 in R15).",
         };
+        var catalogueOpt = new Option<bool>("--catalogue")
+        {
+            Description = "--mode stars (R16, #2713): beside each draw write <stem>.cat.f16, its catalogue planes (4 x tile x tile " +
+                          "fp16: solved, catalogued stars to V 11 as cones by magnitude, galaxy extents with the nucleus marked, " +
+                          "nebulae by type), drawn by the runner's own renderer from the embedded Tycho-2 and OpenNGC through the " +
+                          "master's plate solution. A real pair's are its master's; a synthetic draw's are what a catalogue would list " +
+                          "for it (its stars by the master's zero point, with drops, jitter and the catalogue's completeness; burnt and " +
+                          "kept cores never). An unsolved master's draws get blank planes. Each draw's manifest row says CatalogueVersion " +
+                          "and CatalogueSolved. Off by default.",
+        };
 
         var cellsAtOnceOpt = new Option<int>("--cells-at-once")
         {
@@ -2365,7 +2375,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2959,7 +2969,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 ReflectionWideColour: reflectionWideColour,
                 StarSpikeAngleDeg: starSpikeAngle,
                 ContextPx: parseResult.GetValue(contextPxOpt),
-                ContextDown: parseResult.GetValue(contextDownOpt));
+                ContextDown: parseResult.GetValue(contextDownOpt),
+                Catalogue: parseResult.GetValue(catalogueOpt),
+                CatalogueDb: objectDb);
+            if (DatasetDegradationExporter.CatalogueRefusal(options) is { } catalogueRefusal)
+            {
+                consoleHost.WriteError($"--catalogue: {catalogueRefusal}");
+                return 1;
+            }
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

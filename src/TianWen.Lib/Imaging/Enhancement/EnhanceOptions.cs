@@ -99,6 +99,15 @@ public sealed record EnhanceOptions(
     public static readonly EnhanceOptions Default = new();
 
     /// <summary>
+    /// The frame's catalogue scene, for a star remover that reads catalogue planes (R16, #2713,
+    /// <see cref="IStarRemover.TakesCatalogue"/>): read from the frame's plate solution by
+    /// <see cref="StarRemoval.CatalogueScene.FromSolutionAsync"/>, where the callers that read catalogued stars for core
+    /// protection read them. Null, or an unsolved scene, feeds such a model blank planes, as an unsolved frame; every other
+    /// enhancer ignores it.
+    /// </summary>
+    public StarRemoval.CatalogueScene? Catalogue { get; init; }
+
+    /// <summary>
     /// Parses an immutable <see cref="EnhanceOptions"/> from a backend string and per-product
     /// strength overrides. The single source of truth for the <c>auto</c>/<c>rc</c>/<c>tianwen</c>
     /// mapping and the "null override =&gt; enhancer default" tuning gate, shared by the CLI

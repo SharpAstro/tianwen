@@ -359,9 +359,6 @@ namespace TianWen.UI.Gui
 
         private RGBAColor32 _canvasBackground = new RGBAColor32(0x12, 0x12, 0x18, 0xff);
 
-        /// <summary>The caret blink phase the last frame was painted in; see <see cref="CaretBlink"/>.</summary>
-        public long PaintedCaretPhase { get; private set; }
-
         /// <summary>
         /// A control the last frame painted moves with the motion clock (a spinner, a sliding switch knob): the host owes
         /// another frame while this holds (<see cref="GuiFrameInputs.Moving"/>) and none once it falls.
@@ -392,25 +389,14 @@ namespace TianWen.UI.Gui
             }
 
             BeginFrame();
-            // The caret blinks on the clock (DIR.Lib's CaretBlink); PaintedCaretPhase is what the host's
-            // redraw check compares against, so a focused field costs a frame per blink, not every frame.
-            var caretPhase = CaretBlink.PhaseAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
-            PaintedCaretPhase = caretPhase;
-            // The motion clock, once per frame beside the caret's phase, read off the same ITimeProvider (a test turns it).
+            // The event loop sets the window's caret phase (SdlEventLoop.Ui), and every tab reads it through the shared Ui
+            // from ShareUiContext; the host blinks nothing by hand (#2723).
+            // The motion clock, once per frame read off the same ITimeProvider (a test turns it).
             // tianwen-fits sets it too, for its Enhance popover's spinner (StandaloneViewerHost); tianwen-edit and the web host
             // paint no spinner or sliding knob, so neither sets it (and neither asks for a frame for it).
             Ui.MotionMilliseconds = MotionClock.MillisecondsAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
-            _equipmentTab.CaretPhase = caretPhase;
-            _plannerTab.CaretPhase = caretPhase;
-            _sessionTab.CaretPhase = caretPhase;
-            _skyMapTab.CaretPhase = caretPhase;
             // A frame that repaints part of the window draws the sky of the frame before it (SkyMapTab.HoldViewingTime).
             _skyMapTab.HoldViewingTime = _renderer.LastFrameWasPartial;
-            _liveSessionTab.CaretPhase = caretPhase;
-            _guiderTab.CaretPhase = caretPhase;
-            _planetaryTab.CaretPhase = caretPhase;
-            _notificationsTab.CaretPhase = caretPhase;
-            _homeTab.CaretPhase = caretPhase;
 
             _activeTab = appState.ActiveTab switch
             {

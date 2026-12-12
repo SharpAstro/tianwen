@@ -67,11 +67,27 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
             && modelPath is { } path
             && File.Exists(ModelContract.PathBeside(path));
 
+    /// <summary>Whether the shipped model reads catalogue planes (R16), from its contract alone (a file read, never a session
+    /// build): a step's key and its caller ask it before any inference.</summary>
+    public bool TakesCatalogue
+        => modelResolver.TryResolve(ModelFileName, out var modelPath)
+            && modelPath is { } path
+            && File.Exists(ModelContract.PathBeside(path))
+            && ModelContract.LoadBeside(path).InputFor(ModelRoles.Catalogue) is not null;
+
     public async Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         var remover = await Task.Run(Acquire, cancellationToken);
         return await remover.EnhanceAsync(input, cancellationToken);
+    }
+
+    /// <summary>With the frame's catalogue scene (<see cref="EnhanceOptions.Catalogue"/>), for a shipped model that reads one.</summary>
+    public async Task<Image> EnhanceAsync(Image input, EnhanceOptions options, IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var remover = await Task.Run(Acquire, cancellationToken);
+        return await remover.EnhanceAsync(input, options, progress, cancellationToken);
     }
 
     private OnnxTianWenStarRemover Acquire()

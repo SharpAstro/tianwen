@@ -214,6 +214,8 @@ public static partial class DatasetDegradationExporter
             var truthPlate = keptPlate ?? unitPlate;
             plateStretched = truthPlate.MtfStretchWith(origMin, balances);
             masterStretched = unitMaster.MtfStretchWith(origMin, balances);
+            // R16: the master's own catalogue scene, from its plate solution, which every cell's planes are drawn from.
+            var catalogueScene = options.Catalogue ? await MasterSceneAsync(options, sessionId, master.Width, master.Height, logger, cancellationToken) : null;
 
             var tileRows = ImmutableArray.CreateBuilder<DatasetTileExporter.TileManifestRow>();
             var degRows = ImmutableArray.CreateBuilder<DegradationRow>();
@@ -268,6 +270,17 @@ public static partial class DatasetDegradationExporter
                 DatasetTileExporter.WriteTile(masterStretched, origin, size, Path.Combine(tilesDir, file), sessionId);
                 WriteMasterSigmaTile(unitMaster, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, sigmaFile));
                 WritePlaneFile(keep, Path.Combine(tilesDir, StarRemovalMasks.KeepPathFor(file)));
+                // R16: the input tile's catalogue planes, its master's scene as the runner reads it for the same window, each
+                // entry dropped and jittered by the draw's own stream unless the export draws them exactly (CatalogueAugment).
+                bool? catalogueSolved = null;
+                if (catalogueScene is not null)
+                {
+                    var scene = options.CatalogueAugment
+                        ? CatalogueEntries.ForRealPair(catalogueScene, new Random(DrawSeed(options.Seed, sessionId, cell.X, cell.Y, 0) ^ CatalogueStream))
+                        : catalogueScene;
+                    WriteCatalogueTile(scene, cell.X, cell.Y, size, Path.Combine(tilesDir, file));
+                    catalogueSolved = scene.Solved;
+                }
 
                 var tile = $"tiles/{slug}/{file}";
                 var fieldRadius = halfDiagonal > 0
@@ -280,7 +293,8 @@ public static partial class DatasetDegradationExporter
                 tileRows.Add(new DatasetTileExporter.TileManifestRow(
                     Tile: tile, SessionId: sessionId, Camera: cell.Camera, Frame: frame,
                     SourceFile: "", CellX: cell.X, CellY: cell.Y, TileSize: size, Channels: channels,
-                    Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: calibrations[0].OneSubSigmaAdu * masterDepth));
+                    Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: calibrations[0].OneSubSigmaAdu * masterDepth,
+                    CatalogueVersion: catalogueScene is null ? null : CataloguePlanes.Version, CatalogueSolved: catalogueSolved));
                 degRows.Add(new DegradationRow(
                     Tile: tile,
                     SessionId: sessionId,

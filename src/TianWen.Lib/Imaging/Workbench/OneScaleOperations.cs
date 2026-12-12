@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.StarRemoval;
@@ -512,7 +514,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     public override (string By, string Tag) Served(RemoveStarsSettings settings)
     {
         var (name, tag) = IEnhancerAvailability.ServedOf(starRemover, EnhanceOptions.Default);
-        return (name + (settings.ProtectCores ? "; cores by " + CoreCatalogue.Source(settings.Catalogue) : string.Empty), tag);
+        // A remover that reads catalogue planes (R16) is served by the catalogue too, and its rule's version.
+        var catalogue = starRemover is { TakesCatalogue: true }
+            ? string.Create(CultureInfo.InvariantCulture, $"; catalogue planes v{CataloguePlanes.Version} from {CatalogueScene.Source}")
+            : string.Empty;
+        return (name + catalogue + (settings.ProtectCores ? "; cores by " + CoreCatalogue.Source(settings.Catalogue) : string.Empty), tag);
     }
 
     /// <inheritdoc/>
@@ -584,8 +590,18 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// The split through <paramref name="remover"/>: what <c>image remove-stars</c> calls, with the registered remover
     /// or with one of its own (weights named on its command line). A remover's own failure is thrown.
     /// </summary>
-    public async ValueTask<OperationOutcome> SplitAsync(IStarRemover remover, RemoveStarsSettings settings, IReadOnlyList<OperationInput> members,
+    public ValueTask<OperationOutcome> SplitAsync(IStarRemover remover, RemoveStarsSettings settings, IReadOnlyList<OperationInput> members,
         IReadOnlyList<StepOutputs> outputs, Action<string>? say, CancellationToken cancellationToken)
+        => SplitAsync(remover, settings, members, outputs, RemoveStarsCatalogueRead.Plain, say, cancellationToken);
+
+    /// <summary>
+    /// The split, with how a remover that reads catalogue planes (R16) is given them: the frame's scene from its plate
+    /// solution, its planted stars entered as a catalogue would list them (<paramref name="catalogue"/>'s plants, a scoring
+    /// read's <c>--catalogue-extra</c>), or blank planes on any frame (<c>--no-catalogue</c>). A remover that reads none is
+    /// run as without it.
+    /// </summary>
+    public async ValueTask<OperationOutcome> SplitAsync(IStarRemover remover, RemoveStarsSettings settings, IReadOnlyList<OperationInput> members,
+        IReadOnlyList<StepOutputs> outputs, RemoveStarsCatalogueRead catalogue, Action<string>? say, CancellationToken cancellationToken)
     {
         if (JointCommandLine.Mismatch(Id, members, outputs) is { } mismatch)
         {
@@ -598,12 +614,23 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         }
 
         say?.Invoke($"{members.Count} master(s) through {remover.Name}");
+        // One choice of backend for the run (IStarRemover.ChooseFor), so the catalogue goes to the remover that runs.
+        var chosen = remover.ChooseFor(EnhanceOptions.Default);
+        var options = EnhanceOptions.Default;
+        if (chosen.TakesCatalogue)
+        {
+            options = options with { Catalogue = await CatalogueSceneAsync(masters[0], wcs, catalogue, say, cancellationToken) };
+        }
+        else if (catalogue.Blank || catalogue.Plants.Length > 0)
+        {
+            say?.Invoke("this remover reads no catalogue planes, so leaving them out or entering planted stars changes nothing");
+        }
         var coreOptions = settings.ProtectCores ? ExtendedCoreMask.Options.Default : null;
         var catalogStars = coreOptions is null
             ? null
             : await CoreCatalogue.ReadAsync(settings.Catalogue, wcs, masters[0].Width, masters[0].Height, objectDb, say, cancellationToken);
         var (starless, stars, cores, filled) = await NarrowbandCombination.SplitStarsAsync(
-            masters, remover, coreOptions, fillDigs: settings.FillDigs, catalogStars, holdAtOrUnderPlane: !settings.KeepOvershoot, cancellationToken);
+            masters, chosen, coreOptions, fillDigs: settings.FillDigs, catalogStars, holdAtOrUnderPlane: !settings.KeepOvershoot, options, progress: null, cancellationToken);
         for (var i = 0; i < starless.Length; i++)
         {
             if (filled is not null)
@@ -626,5 +653,103 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         }
 
         return OperationOutcome.Done;
+    }
+
+    /// <summary>
+    /// The scene a catalogue-reading remover is given for <paramref name="master"/> (R16): blank where the read asks for none
+    /// or the frame has no plate solution, otherwise the frame's own, with its planted stars entered by the zero point read
+    /// on the master as it is (its FWHM from its own catalogued stars) and the synthetic draws' entry rule
+    /// (<see cref="CatalogueEntries.ForPlants"/>). Each case said in one line.
+    /// </summary>
+    private async ValueTask<CatalogueScene> CatalogueSceneAsync(Image master, WCS? wcs, RemoveStarsCatalogueRead read, Action<string>? say,
+        CancellationToken cancellationToken)
+    {
+        if (read.Blank)
+        {
+            say?.Invoke("catalogue planes left out (--no-catalogue): blank planes, as for a frame with no plate solution");
+            return CatalogueScene.Unsolved;
+        }
+        if (objectDb is null)
+        {
+            say?.Invoke("the embedded catalogue is not at hand here, so the star remover runs without its catalogue planes");
+            return CatalogueScene.Unsolved;
+        }
+        var scene = await CatalogueScene.FromSolutionAsync(wcs, master.Width, master.Height, objectDb, cancellationToken);
+        if (!scene.Solved)
+        {
+            say?.Invoke("the master carries no plate solution, so the star remover runs without its catalogue planes; tianwen solve writes one");
+            return scene;
+        }
+        say?.Invoke($"catalogue planes from its plate solution: {scene.Stars.Length} stars to V {CatalogueScene.MaxMagnitude}, {scene.Galaxies.Length} galaxies, {scene.Nebulae.Length} nebulae");
+        if (read.Plants.Length == 0)
+        {
+            return scene;
+        }
+        var absent = master.AbsentPixels();
+        var fwhm = CatalogueZeroPoint.FieldFwhm(master, scene.Stars, absent);
+        var zeroPoint = fwhm is { } width ? CatalogueZeroPoint.Measure(master, 1.0, scene.Stars, width, absent) : null;
+        var entered = CatalogueEntries.ForPlants(zeroPoint, read.Plants);
+        say?.Invoke(zeroPoint is { } zp
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{entered.Length} of {read.Plants.Length} planted stars entered the catalogue (zero point {zp.ZeroPoint:F2} over {zp.Stars} stars at a FWHM of {fwhm:F2} px)")
+            : $"too few catalogued stars on the frame to read a zero point (under {CatalogueZeroPoint.MinStars}), so none of its {read.Plants.Length} planted stars entered the catalogue");
+        return scene.WithExtraStars(entered);
+    }
+}
+
+/// <summary>
+/// How <c>image remove-stars</c> gives a remover that reads catalogue planes (R16, #2713) its scene, beside the frame's own
+/// plate solution: a scoring read's planted stars (<c>--catalogue-extra</c>: each one's frame position and its light in the
+/// master's stored units, entered as a catalogue would list it) or blank planes on any frame (<c>--no-catalogue</c>).
+/// </summary>
+/// <param name="Plants">The planted stars, empty for none.</param>
+/// <param name="Blank">Feed blank planes, as for a frame with no plate solution.</param>
+public sealed record RemoveStarsCatalogueRead(ImmutableArray<(double X, double Y, double Flux)> Plants, bool Blank)
+{
+    /// <summary>The frame's own scene, nothing added.</summary>
+    public static readonly RemoveStarsCatalogueRead Plain = new([], false);
+
+    /// <summary>
+    /// The planted stars of a <c>--catalogue-extra</c> file: a header line <c>x&lt;TAB&gt;y&lt;TAB&gt;flux</c>, then one plant a
+    /// row (its centre in 0-based frame pixels, its whole stamp summed in the master's stored units; the zero point reads the
+    /// 2.5 FWHM aperture, a few percent under that, well inside the entry rule's 0.15 mag jitter). Null with the reason
+    /// for a file that is not that.
+    /// </summary>
+    public static ImmutableArray<(double X, double Y, double Flux)>? ReadPlants(string path, out string? refusal)
+    {
+        refusal = null;
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            refusal = $"{path} cannot be read: {e.Message}";
+            return null;
+        }
+        // Blank lines are skipped, but a line keeps its own number in the file, so a refusal names the line to look at.
+        var rows = lines.Select(static (l, i) => (Line: i + 1, Text: l)).Where(static l => l.Text.Length > 0).ToArray();
+        if (rows.Length == 0 || !string.Equals(rows[0].Text.Trim(), "x\ty\tflux", StringComparison.Ordinal))
+        {
+            refusal = $"{path} does not start with the header 'x<TAB>y<TAB>flux'";
+            return null;
+        }
+        var plants = ImmutableArray.CreateBuilder<(double X, double Y, double Flux)>(rows.Length - 1);
+        for (var r = 1; r < rows.Length; r++)
+        {
+            var cells = rows[r].Text.Split('\t');
+            if (cells.Length != 3
+                || !double.TryParse(cells[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                || !double.TryParse(cells[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+                || !double.TryParse(cells[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var flux)
+                || !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(flux))
+            {
+                refusal = $"{path} line {rows[r].Line} is not three numbers x, y and flux: '{rows[r].Text}'";
+                return null;
+            }
+            plants.Add((x, y, flux));
+        }
+        return plants.ToImmutable();
     }
 }

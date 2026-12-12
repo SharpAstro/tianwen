@@ -423,3 +423,13 @@ picture.
 frame` lines in its file log over a few seconds next to the GPU engine counter for its pid. An idle window draws nothing, or its clock
 once a second where it shows one ("A clock tick paints the clock" above). A count above that is a cause to name, never a cost to accept:
 log which term of the host's redraw question is true, as here, and the answer is usually one flag nothing clears.
+
+**The caret is the loop's** (#2723, SharpAstro/.github#13). Since #2723 `SdlEventLoop` owns the caret: `tianwen-gui` hands it the window's
+settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the keyboard, lets it rest drawn 5 s after the last input
+(`CaretRestsAfter`), and then owes no frame. The host's own blink (a per-tab `CaretPhase`, a phase compared in the redraw check, a timed
+need for the next flip) is gone, and `NoHostDrivesTheCaretTests` keeps it gone. A narrowed frame carries the focused caret's rectangle
+(`GuiFrameScheduler.BeginFrame`, its `caret` argument) because SdlVulkan.Renderer 7.126 arms the caret's frame as the check's own, so the
+check cannot tell it from a clock tick or a pointer move and would narrow it, leaving the caret's pixels in the phase before. The host
+passes it only while the loop's phase differs from the one the last whole paint drew, so a caret at rest costs the clock-alone tick once a
+second, and a blinking one a narrowed frame (clock plus caret) at each flip. Once the renderer arms it as a cause of its own, the caret
+rectangle in `BeginFrame` can go.

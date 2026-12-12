@@ -790,6 +790,10 @@ public static partial class DatasetDegradationExporter
                     (synthetic.BrightKnotsWide ? ", compact knots kept faint" : "") + (synthetic.NebulaKnots ? ", knots drawn as the nebula's" : "")
                     + (synthetic.Steered is { } st ? string.Create(CultureInfo.InvariantCulture, $", steered {st.Strength},{st.Exponent},{st.Wander},{st.Fine}") : ""));
             }
+            // R16: the master's catalogue scene and its zero point, which every draw's catalogue planes are made from.
+            var catalogueDraw = options.Catalogue
+                ? await SessionCatalogueAsync(options, sessionId, master, divisor, field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm), absent, logger, cancellationToken)
+                : null;
             // #1658: bright galaxy-like cores the target keeps, in a share of the synthetic background's cells.
             var keptCores = synthetic is not null && options.KeptCores
                 ? new KeptCores(synthetic.Fwhm, KeptCores.RedderColours(population.Colours, channels), population.FallbackClips)
@@ -1002,11 +1006,11 @@ public static partial class DatasetDegradationExporter
                 for (var draw = 0; draw < options.Draws; draw++)
                 {
                     var seed = DrawSeed(options.Seed, sessionId, cell.X, cell.Y, draw);
-                    var (row, injection) = InjectCell(sessionOptions, unitPlate, absent, population, drawn, draw, seed, stackedFrames, fieldRadius,
+                    var (row, injection, catalogueSolved) = InjectCell(sessionOptions, unitPlate, absent, population, drawn, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
                         noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
                         giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize, galaxy) : null,
-                        reflection: reflection, galaxy: galaxy, spikes: spikeDraw, context: context);
+                        reflection: reflection, galaxy: galaxy, spikes: spikeDraw, context: context, catalogue: catalogueDraw);
                     cellDegradations.Add(row with
                     {
                         Stretch = options.StretchFromMaster ? "master" : "plate",
@@ -1024,7 +1028,8 @@ public static partial class DatasetDegradationExporter
                         Tile: row.Tile, SessionId: sessionId, Camera: cell.Camera, Frame: row.Frame,
                         SourceFile: "", CellX: cell.X, CellY: cell.Y, TileSize: cell.TileSize, Channels: channels,
                         Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: row.OneSubSigma * row.DepthScale * (options.NoiseScale ?? 1.0),
-                        ContextPx: context?.ContextPx, ContextDown: context?.ContextDown));
+                        ContextPx: context?.ContextPx, ContextDown: context?.ContextDown,
+                        CatalogueVersion: catalogueDraw is null ? null : CataloguePlanes.Version, CatalogueSolved: catalogueSolved));
                 }
                 return new CellExport(cell, plateNoiseRatio, cellTiles, cellDegradations, cellInjections);
             }
@@ -1257,7 +1262,7 @@ public static partial class DatasetDegradationExporter
     /// is laid on that cell, and the stars' own noise and the conditioning plane are at <paramref name="noiseScale"/> times the
     /// master's depth, while the render's floors stay at the master's own, so the stars are rendered as without it.
     /// </summary>
-    private static (DegradationRow Row, InjectionRow Injection) InjectCell(
+    private static (DegradationRow Row, InjectionRow Injection, bool? CatalogueSolved) InjectCell(
         Options options,
         Image unitPlate,
         BitMatrix? absent,
@@ -1289,7 +1294,8 @@ public static partial class DatasetDegradationExporter
         ReflectionNebula? reflection = null,
         SyntheticGalaxy? galaxy = null,
         StarSpikeDraw? spikes = null,
-        ContextDraw? context = null)
+        ContextDraw? context = null,
+        CatalogueDraw? catalogue = null)
     {
         // With a context (R15) the cell is its draw's square and the tile its middle. The tile's own stars (with the extra
         // saturated star and the faint ones) are the plan a tile drawn alone makes, from the same numbers, and the giant is placed
@@ -1487,6 +1493,18 @@ public static partial class DatasetDegradationExporter
             cellImage.Release();
         }
 
+        // R16: the draw's catalogue planes beside its tile, the scene a catalogue would list for what it holds: the master's
+        // galaxies and nebulae, the draw's stars by magnitude (in the draw's coordinates, its square on the frame at the cell's
+        // place), its galaxy and reflection nebula (in the tile's), from a stream of their own. Burnt and kept cores never enter.
+        bool? catalogueSolved = null;
+        if (catalogue is not null)
+        {
+            var scene = CatalogueEntries.ForSyntheticDraw(catalogue.Master, catalogue.ZeroPoint, catalogue.ApertureRadiusPx,
+                [.. drawn, .. faintToRender], cell.X, cell.Y, galaxy, reflection, tileX, tileY, new Random(seed ^ CatalogueStream));
+            WriteCatalogueTile(scene, tileX, tileY, context?.TileSize ?? size, Path.Combine(tilesDir, file));
+            catalogueSolved = scene.Solved;
+        }
+
         // The rows are the tile's own, in its coordinates: its stars, faint stars and giant, and its kept core, galaxy, burnt core
         // and reflection nebula, as a tile drawn alone records them. A context draw's other stars stand only in its context, and
         // its knots (drawn over the square) are recorded where they stand on the tile or near it.
@@ -1569,7 +1587,7 @@ public static partial class DatasetDegradationExporter
                 : new SyntheticGalaxyRow(galaxy.X, galaxy.Y, galaxy.DiameterPx, galaxy.AxisRatio, galaxy.AngleRad * 180.0 / Math.PI,
                     galaxy.NucleusFwhmPx, galaxy.BulgeReffPx, galaxy.DiscScalePx, galaxy.BarLengthPx, galaxy.Arms, galaxy.PitchRad * 180.0 / Math.PI,
                     galaxy.Knots.Length, galaxy.DrawnSigma, [.. galaxy.Peak], galaxy.Capped));
-        return (row, injection);
+        return (row, injection, catalogueSolved);
     }
 
     /// <summary>A giant's pedestal read back off its outer halo's table (<see cref="GiantStarDraw.PedestalTable"/>): its flat level

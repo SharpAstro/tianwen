@@ -225,7 +225,7 @@ namespace TianWen.Lib.Tests
         /// still has its input. <paramref name="subScale"/> puts the subs on a unit scale that many times smaller than the
         /// master's, as a real bake does when each frame is divided by its own unit divisor (1.08 to 8.3, E16b's D2).
         /// </summary>
-        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null)
+        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null)
         {
             var bake = Path.Combine(_root, "bake-halves");
             Directory.CreateDirectory(bake);
@@ -274,7 +274,7 @@ namespace TianWen.Lib.Tests
             }
             var standardError = new Image(errorPlanes, BitDepth.Float32, 65535f, 0f, 0f, truth.ImageMeta);
             truth.Release();
-            RetainedMasterStore.Write(bake, SessionId, master, frameCount: stackedFrames, standardError: standardError);
+            RetainedMasterStore.Write(bake, SessionId, master, frameCount: stackedFrames, wcs: wcs, standardError: standardError);
 
             var slug = DatasetTileExporter.Sanitize(SessionId);
             var tilesDir = Path.Combine(bake, "tiles", slug);
@@ -2652,6 +2652,155 @@ namespace TianWen.Lib.Tests
             => new DatasetDegradationExporter.Options(bake, outDir,
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, RealPairs: true);
+
+        /// <summary>R16's fixture frame: lambda Cen's field at 15"/px, about 1.6 by 1.3 degrees of the Milky Way in Centaurus,
+        /// so its embedded Tycho-2 holds enough stars to read a zero point on.</summary>
+        private static TianWen.Lib.Astrometry.WCS CatalogueFrameWcs()
+        {
+            const double scale = 15.0 / 3600.0;
+            return new TianWen.Lib.Astrometry.WCS(11.5964, -63.0198)
+            {
+                CRPix1 = (W - 1) / 2.0, CRPix2 = (H - 1) / 2.0, CD1_1 = -scale, CD1_2 = 0, CD2_1 = 0, CD2_2 = scale,
+            };
+        }
+
+        /// <summary>
+        /// R16's bake: the master solved as <see cref="CatalogueFrameWcs"/>, its stars drawn at its catalogued stars' places
+        /// (all at one amplitude, so the zero point reads their magnitudes' median), the first one twice so the frame's
+        /// brightest pixel, where a sensor's clip would stand, lies well above every other star; and the plates store's
+        /// catalogue on the same sites.
+        /// </summary>
+        private async Task<(string Bake, string Plates, TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB Db)> BuildCatalogueBakeAsync()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var db = await SharedCatalogDB.InitAsync(ct);
+            var wcs = CatalogueFrameWcs();
+            var scene = await CatalogueScene.FromSolutionAsync(wcs, W, H, db, ct);
+            var onFrame = scene.Stars.Where(static s => s.X >= 20 && s.Y >= 20 && s.X < W - 20 && s.Y < H - 20).Select(static s => (s.X, s.Y)).ToArray();
+            onFrame.Length.ShouldBeGreaterThan(40, "the fixture's field holds the catalogued stars a zero point is read over");
+            (float X, float Y)[] shared = [.. onFrame, onFrame[0]];
+            var bake = BuildBakeWithHalves(sharedStars: shared, wcs: wcs);
+            var (plates, _) = await BuildPlatesStoreAsync(bake, sharedStars: shared);
+            return (bake, plates, db);
+        }
+
+        /// <summary>
+        /// R16 (#2713): a synthetic export with <c>--catalogue</c> writes beside each draw its catalogue planes (4 x 256 x 256
+        /// fp16) and says on its manifest row the planes' version and that they come from a solution; the clean tile gets none
+        /// and its row says nothing of them. Every other file is the export without the option, byte for byte, its manifest's
+        /// rows but for the two fields: the entries take a stream of their own. The master's zero point is read, so the draws'
+        /// planes hold the drawn stars a catalogue would list. One folder holds one rule.
+        /// </summary>
+        [Fact]
+        public async Task ACatalogueExportWritesEachDrawsPlanesAndChangesNothingElse()
+        {
+            var (bake, platesRoot, db) = await BuildCatalogueBakeAsync();
+            var without = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "catalogue-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 7,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                GiantStars: new GiantStarDraw(1.0));
+            var with = without with { OutDir = Path.Combine(_root, "catalogue-on"), Catalogue = true, CatalogueDb = db };
+            DatasetDegradationExporter.CatalogueRefusal(with).ShouldBeNull();
+            (await DatasetDegradationExporter.RunAsync(without, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(with, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var offFiles = Directory.GetFiles(without.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(without.OutDir, f)).Order(StringComparer.Ordinal).ToArray();
+            var onFiles = Directory.GetFiles(with.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(with.OutDir, f)).Order(StringComparer.Ordinal).ToArray();
+            onFiles.Except(offFiles).ShouldAllBe(static f => f.EndsWith(DatasetDegradationExporter.CatalogueTileExtension, StringComparison.Ordinal));
+            offFiles.Except(onFiles).ShouldBeEmpty();
+            foreach (var file in offFiles.Where(static f => !f.EndsWith(DatasetTileExporter.ManifestFileName, StringComparison.Ordinal)))
+            {
+                File.ReadAllBytes(Path.Combine(with.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(without.OutDir, file)), file);
+            }
+
+            var offLines = File.ReadAllLines(Path.Combine(without.OutDir, DatasetTileExporter.ManifestFileName)).Where(static l => l.Length > 0).ToArray();
+            var onLines = File.ReadAllLines(Path.Combine(with.OutDir, DatasetTileExporter.ManifestFileName)).Where(static l => l.Length > 0).ToArray();
+            offLines.ShouldAllBe(static l => !l.Contains("Catalogue", StringComparison.Ordinal), "an export without the option writes the rows it always wrote");
+            onLines.Length.ShouldBe(offLines.Length);
+            var solvedDraws = 0;
+            var starred = 0;
+            foreach (var (on, off) in onLines.Zip(offLines))
+            {
+                var row = JsonSerializer.Deserialize<DatasetTileExporter.TileManifestRow>(on, ManifestJson).ShouldNotBeNull();
+                var plain = JsonSerializer.Deserialize<DatasetTileExporter.TileManifestRow>(off, ManifestJson).ShouldNotBeNull();
+                (row with { CatalogueVersion = null, CatalogueSolved = null }).ShouldBe(plain with { CatalogueVersion = null, CatalogueSolved = null });
+                var planesPath = Path.Combine(with.OutDir, DatasetDegradationExporter.CataloguePathFor(row.Tile));
+                if (row.Frame == DatasetDegradationExporter.FrameClean)
+                {
+                    on.ShouldNotContain("Catalogue", Case.Sensitive, "a target's row says nothing of the planes");
+                    File.Exists(planesPath).ShouldBeFalse("a target gets no planes");
+                    continue;
+                }
+                row.CatalogueVersion.ShouldBe(CataloguePlanes.Version);
+                row.CatalogueSolved.ShouldNotBeNull();
+                var bytes = File.ReadAllBytes(planesPath);
+                bytes.Length.ShouldBe(CataloguePlanes.Channels * TileSize * TileSize * 2);
+                var solvedPlane = (float)BitConverter.ToHalf(bytes, 0);
+                solvedPlane.ShouldBe(row.CatalogueSolved == true ? 1f : 0f, "the solved channel says what the row says");
+                if (row.CatalogueSolved == true)
+                {
+                    solvedDraws++;
+                    var stars = Enumerable.Range(0, TileSize * TileSize).Select(i => (float)BitConverter.ToHalf(bytes, ((TileSize * TileSize) + i) * 2));
+                    starred += stars.Any(static v => v > 0f) ? 1 : 0;
+                }
+            }
+            solvedDraws.ShouldBe(4, "two cells of two draws, each on a master whose zero point was read");
+            starred.ShouldBeGreaterThan(0, "the draws' stars a catalogue would list are in their planes");
+
+            // One folder holds one rule, with --force as without it.
+            (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(
+                without with { OutDir = with.OutDir, Force = true }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("one folder holds one rule");
+        }
+
+        /// <summary>
+        /// R16's pinning test: a real pair's planes, exported as they are (<c>CatalogueAugment</c> off), are what the runner's
+        /// catalogue feed draws for the same window of the same frame, as fp16, bit for bit. The exporter and the runner draw
+        /// with one renderer from one scene read the one way, so a model meets at inference the planes it was trained on.
+        /// </summary>
+        [Fact]
+        public async Task TheExportersPlanesForARealTileAreTheRunnersForTheSameWindow()
+        {
+            var (bake, platesRoot, db) = await BuildCatalogueBakeAsync();
+            var options = RealPairOptions(bake, Path.Combine(_root, "catalogue-real"), platesRoot) with { Catalogue = true, CatalogueDb = db, CatalogueAugment = false };
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            // The scene as the app reads it for this master: its header's solution, through the same one call.
+            var wcs = DatasetDegradationExporter.ReadMasterWcs(RetainedMasterStore.PathFor(bake, SessionId)).ShouldNotBeNull();
+            var scene = await CatalogueScene.FromSolutionAsync(wcs, W, H, db, TestContext.Current.CancellationToken);
+            scene.Solved.ShouldBeTrue();
+            var feed = StarRemoverRunner.CatalogueFeed.Build(scene, TileSize, W, H, StarRemoverRunner.Views(1));
+            var rows = ReadDegradationRows(options.OutDir);
+            rows.Length.ShouldBeGreaterThan(0);
+            foreach (var row in rows)
+            {
+                var fed = new float[CataloguePlanes.Channels * TileSize * TileSize];
+                feed.Fill(row.CellX, row.CellY, fed);
+                var expected = new byte[fed.Length * 2];
+                for (var i = 0; i < fed.Length; i++)
+                {
+                    BitConverter.TryWriteBytes(expected.AsSpan(i * 2, 2), (Half)fed[i]).ShouldBeTrue();
+                }
+                var written = File.ReadAllBytes(Path.Combine(options.OutDir, DatasetDegradationExporter.CataloguePathFor(row.Tile)));
+                written.ShouldBeTheSameBytesAs(expected, row.Tile);
+                fed.Skip(TileSize * TileSize).Take(TileSize * TileSize).ShouldContain(static v => v > 0f, $"{row.Tile}: its catalogued stars are in the planes");
+            }
+
+            // With the entries dropped and jittered (the default), a real pair's planes are another realisation of the same scene.
+            var augmented = options with { OutDir = Path.Combine(_root, "catalogue-real-augmented"), CatalogueAugment = true };
+            (await DatasetDegradationExporter.RunAsync(augmented, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            rows.Any(row => !File.ReadAllBytes(Path.Combine(augmented.OutDir, DatasetDegradationExporter.CataloguePathFor(row.Tile)))
+                .AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(options.OutDir, DatasetDegradationExporter.CataloguePathFor(row.Tile))))).ShouldBeTrue();
+        }
+
+        [Fact]
+        public void TheCataloguePlanesAreRefusedOutsideStarsModeOrWithoutTheCatalogue()
+        {
+            var options = new DatasetDegradationExporter.Options("bake", "out", Mode: DatasetDegradationExporter.DegradationMode.Noise, Catalogue: true);
+            DatasetDegradationExporter.CatalogueRefusal(options).ShouldNotBeNull().ShouldContain("--mode stars");
+            DatasetDegradationExporter.CatalogueRefusal(options with { Mode = DatasetDegradationExporter.DegradationMode.Stars }).ShouldNotBeNull().ShouldContain("embedded catalogue");
+            DatasetDegradationExporter.CatalogueRefusal(options with { Catalogue = false }).ShouldBeNull();
+        }
 
         // #1658: the fixture's brightest master pixel at least 64 px inside the first cell (0, 0), a compact source the plate
         // lacks, which a nuclei list then names as the session's one nucleus. The fixture holds no galaxy; the exporter does
