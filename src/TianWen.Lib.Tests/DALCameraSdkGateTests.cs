@@ -397,6 +397,22 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         state.CallsInside.ShouldBe(0);
     }
 
+    /// <summary>
+    /// A seam that throws fails the reader with its own exception: the stream is started anyway and stopped, so the reader's
+    /// cleanup does not wait on a task that never ran.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ASeamThatThrowsFailsTheReaderInsteadOfHangingIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, _, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        camera.BeforeVideoStreamStarts = () => throw new InvalidOperationException("seam failed");
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        var ex = await Should.ThrowAsync<InvalidOperationException>(async () => await frames.MoveNextAsync().AsTask().WaitAsync(ct));
+        ex.Message.ShouldBe("seam failed");
+    }
+
     /// <summary>Reads a stream to its end, taking the frames still buffered, and returns what ended it: a stream that ends with no reason fails the test.</summary>
     private static async Task<Exception> ReaderEndsAsync(IAsyncEnumerator<Image> frames)
     {

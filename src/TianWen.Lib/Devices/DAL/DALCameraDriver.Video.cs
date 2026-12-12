@@ -309,12 +309,19 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             var run = new Task<Task>(() => RunVideoAsync(options, frames, started, stop.Token), CancellationToken.None, TaskCreationOptions.DenyChildAttach);
             streamEnded = run.Unwrap();
             Volatile.Write(ref _videoStreamEnded, streamEnded);
-            if (BeforeVideoStreamStarts is { } beforeStart)
+            try
             {
-                await beforeStart();
+                if (BeforeVideoStreamStarts is { } beforeStart)
+                {
+                    await beforeStart();
+                }
             }
-
-            run.Start(TaskScheduler.Default);
+            finally
+            {
+                // Always started: a seam that throws must fail the reader with its own exception, not leave the finally below
+                // awaiting a task that never ran. The outer finally cancels stop, so the started stream ends at once.
+                run.Start(TaskScheduler.Default);
+            }
 
             // A stream the body refused to start throws here, naming what was refused. Keeps its context, as the frame wait
             // below does (NextVideoFrameAsync), so a reader of its own goes on there from the first frame.
