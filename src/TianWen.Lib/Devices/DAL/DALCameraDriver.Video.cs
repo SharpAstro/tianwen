@@ -102,6 +102,12 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
     private CancellationTokenSource? _videoStop;
     private Task? _videoStreamEnded;
 
+    /// <summary>
+    /// Test seam: awaited by the reader after the stream's task is published and before it is started. A test runs a disconnect
+    /// there and checks it finds the unstarted stream and waits for it, so the publish-before-start order is pinned (#2620).
+    /// </summary>
+    internal Func<Task>? BeforeVideoStreamStarts { get; set; }
+
     // The window as the capture thread last set it, published whole; null while no stream runs.
     private StrongBox<RoiRect>? _videoWindow;
 
@@ -296,8 +302,26 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
         Task? streamEnded = null;
         try
         {
-            streamEnded = Task.Run(() => RunVideoAsync(options, frames, started, stop.Token), CancellationToken.None);
+            // Published BEFORE it runs, so a disconnect finds the stream from its first SDK call on, stops it and waits for it.
+            // Started first and published after, a disconnect that came between the two (from the segment's own setup, with the
+            // reader still on its way to the write) found no stream, shut the SDK gate under the segment instead, and the reader's
+            // stream failed as one closed by something other than itself (#2620).
+            var run = new Task<Task>(() => RunVideoAsync(options, frames, started, stop.Token), CancellationToken.None, TaskCreationOptions.DenyChildAttach);
+            streamEnded = run.Unwrap();
             Volatile.Write(ref _videoStreamEnded, streamEnded);
+            try
+            {
+                if (BeforeVideoStreamStarts is { } beforeStart)
+                {
+                    await beforeStart();
+                }
+            }
+            finally
+            {
+                // Always started: a seam that throws must fail the reader with its own exception, not leave the finally below
+                // awaiting a task that never ran. The outer finally cancels stop, so the started stream ends at once.
+                run.Start(TaskScheduler.Default);
+            }
 
             // A stream the body refused to start throws here, naming what was refused. Keeps its context, as the frame wait
             // below does (NextVideoFrameAsync), so a reader of its own goes on there from the first frame.

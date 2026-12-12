@@ -31,6 +31,14 @@ await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(4),
     progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
 ```
 
+**Pump only what waits on the fake clock.** Work that waits on nothing the clock drives (a disconnect waiting for a
+stream's task, a stream that ends on a flag) is awaited on the test's token, bounded by the fact's `Timeout`, and never
+pumped. With nothing parked on the clock the pump steps its coarsest 5 s after each 50 ms of wall-clock time, so a
+10 s cap is about 100 ms of real time, and a probe cannot help when what runs late (a thread start, a hop through the
+pool) moves no counter. `DALCameraSdkGateTests.ADisconnectDuringSetupEndsTheSegmentBeforeAnyWindowIsSet` was pumped
+that way and failed five times on Windows CI with "Pumped 00:00:10 of fake time over 2 advances" (#2620); holding the
+segment's thread 150 ms reproduced it 20 times in 20.
+
 **No test chooses a step: each advance goes to the next instant something waits for** (#1122). That is the
 earliest target of a parked `SleepAsync` or due time of a ONE-SHOT timer made on the clock (a fake camera's
 exposure ending, a slew arriving, a `Task.Delay`), held between a finest step of 100 ms and a coarsest of 5 s
