@@ -44,7 +44,7 @@ to be out of date: it counted inline scroll, drag and gesture math, and the hand
 | `EquipmentTab` | UI.Abstractions | device list, segment buttons, confirm strips | the device-list rows (badge, name, source and dot as hand columns) and the profile-switch notice, a hand-placed modal whose backdrop does not swallow a press (#1444) |
 | `SessionTab` | UI.Abstractions | config panel, text inputs | the config form's scroll (field y recomputed beside the tree) and the observation list, which stops at the panel edge and does not scroll (#1445) |
 | `LiveSessionTab` | UI.Abstractions | exposure log, preview pan/zoom, charts (display) | the exposure log's rows, the running Flats / Polar rows and the frame split, all placed by hand (`viewer-layout-engine.md` P3); the abort confirm's backdrop does not swallow a press (#1444). Scroll is `ListScrollController` (P4), preview `PanZoomController` (P5) |
-| `NotificationsTab` | UI.Abstractions | list | none |
+| `NotificationsTab` | UI.Abstractions | DIR.Lib's list frame (`NotificationsLayout.BuildList`, drawn from `NotificationsProjection`: heading, Clear, scrolled rows), the desktop-alert choice above it | none. It has no row, heading, Clear or scroll code; above the list it keeps only the alert choice and, on a rig's view, the rig's name. Clear on a rig's view hides its notes on this computer only (the node keeps them) |
 | `GuiderTab` | UI.Abstractions | none (`HandleInput => false`) | none |
 | `SkyMapTab` | UI.Abstractions | map pan + click-vs-drag, wheel/pinch FOV zoom, F3 search modal | none (click-vs-drag on `TapOrDragGesture`, P5); FOV zoom stays custom by design (unproject-based, not pixel pan-zoom) |
 | `ImageRendererBase` -> `VkImageRenderer` | UI.Abstractions -> UI.Shared | file list, WB/wavelet/scrub sliders, viewport pan/zoom, resize divider, before/after split divider, toolbar dropdown, histogram | no drag flags (#1489): the WB, wavelet and scrub drags are `Content.Slider` leaves and both dividers self-dragging `Layout.Builder.Split`s (DIR.Lib 11.18); the toolbar buttons, the file list's header and rows and the info panel's headings are nodes, while the info panel's body and the transport's readout are still hand-painted (T3); the split's state is `SplitCompareController`'s |
@@ -59,7 +59,7 @@ chromeless Live Session / polar / guide-cam previews (`ViewerState.HideChrome`).
 
 | Control | Lives in | Used by | Notes |
 |---|---|---|---|
-| `ListScrollController` | DIR.Lib | Planner, Equipment, Notifications, Session config, LiveSession log, FITS FileList | the "atom" scroll model; fully adopted (6/6 lists) |
+| `ListScrollController` | DIR.Lib | Planner, Equipment, Session config, LiveSession log, FITS FileList | the "atom" scroll model; fully adopted (5/5 lists; the Notifications tab's list scrolls through DIR.Lib's `NotificationsState`) |
 | `TapOrDragGesture` | DIR.Lib | `ListScrollController` (internal), `SkyMapTab` click-vs-drag | adopted (P5) |
 | `PanZoomController` | DIR.Lib | `ImageRendererBase` viewport, `LiveSessionTab` preview | adopted (P5); gesture on the controller, display transform stays on `ViewerState` (seed per gesture, write back) |
 | `ClickableRegion` / `HitResult` + Layout `.Clickable` | DIR.Lib | everything | the universal button/row primitive |
