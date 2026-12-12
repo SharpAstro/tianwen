@@ -116,3 +116,30 @@ both outputs carry must be the same file, or the build fails naming it.
 | UI / GPU | SDL3 + Vulkan (SdlVulkan.Renderer) |
 | Hosting | ASP.NET Core Minimal API, SharpAstro.Jpeg (preview encode) |
 | Astronomy | ASCOM, ZWOptical.SDK, QHYCCD.SDK, IAU SOFA (C# port) |
+
+## Moved from CLAUDE.md, 2026-12-12
+
+Two texts of `CLAUDE.md` as it carried them until 2026-12-12, word for word. Each is newer than its counterpart in this
+document: the paragraph on skills counts the six UI projects `chrome-review.yml` reads today, where the one under
+"Custom Skills (from CLAUDE.md)" still says five, and the tree carries `TianWen.UI.Workbench` (`tianwen-edit`), which
+the tree under "Solution Structure (from CLAUDE.md)" lacks. `CLAUDE.md` keeps the paragraph's short form, and where the
+tree stood it points here and names the eight projects that set `PublishAot` in a line of its own.
+
+Skills are in `.claude/skills/<name>/SKILL.md` and listed by the session. The `chrome-review` agent runs in CI on every
+non-draft PR that touches a `.cs` or `.razor` file of the six UI projects (`.github/workflows/chrome-review.yml`; a
+push that leaves the UI and chrome-test diff unchanged is not reviewed again) and fails the check on a
+high-confidence finding; run `/chrome-review` before marking a PR ready to see it first.
+
+```
+src/
+├── TianWen.slnx, Directory.Build.props; Directory.Packages.props is at the REPO ROOT
+├── TianWen.Lib/ (core)   TianWen.Devices.Native/ (ZWO + QHYCCD drivers)   TianWen.Lib.SourceGenerators/
+├── TianWen.Lib.Tests/ (unit)   .Tests.Functional/ (Session loops, fake time)   .Tests.Gpu/ (real GPU, own process)
+├── TianWen.Lib.Tests.Simulators/ (live Alpaca/ASCOM simulators; gated, skip by default)
+├── TianWen.Cli/ (`tianwen`)   TianWen.Server/ (`tianwen-server`)   TianWen.AscomHost/ (`tianwen-ascomhost`)
+├── TianWen.Hosting.Contracts/ (wire DTOs)   TianWen.Hosting/ (REST + WebSocket + Alpaca)   TianWen.RemoteClient/
+├── TianWen.UI.Abstractions/ (widgets, layout, state)   TianWen.UI.Shared/ (Vulkan pipelines)
+├── TianWen.UI.Gui/ (`tianwen-gui`)   TianWen.UI.FitsViewer/ (`tianwen-fits`)   TianWen.UI.Workbench/ (`tianwen-edit`)
+├── TianWen.UI.Web/ (WebAssembly)   .Web.E2E/ (Playwright)   TianWen.UI.Benchmarks/
+└── TianWen.AI/ (ORT facade)   TianWen.AI.Imaging/   TianWen.AI.MCP/ (`tianwen-mcp`)
+```

@@ -13,6 +13,23 @@ the two rules of "Clock and logging" on unhandled exceptions and on the file log
 `docs/architecture/image-pipeline.md`. Of the last three, the unhandled-exception rule was held by no document, and the
 file-log rule and the embedded-data rule only in part (`coding-rules.md` and `docs/plans/web-showcase.md`).
 
+**Cut again on 2026-12-12**, from 40,142 characters to 38,210. No heading changed, so the table below stands. Three
+texts moved, each word for word under "Moved from CLAUDE.md, 2026-12-12" in its document, because a fact in it was held
+by `CLAUDE.md` alone: the paragraph on skills and the `chrome-review` workflow (six UI projects, where the document's
+copy said five) and the tree of `src/` (the document's tree lacked `TianWen.UI.Workbench`), both to
+`docs/architecture/project-tracking.md`, and the classical background extraction rule, whose parenthesis defining the
+working grid no document held in those words, to `docs/plans/background-extraction.md`. "Project Overview" now points
+to the tree and names the eight projects that set `PublishAot` itself. Every other cut was text its document already
+held in full, so nothing was copied: in "Project Overview", the devices and the repository's address
+(`project-tracking.md`); in "Build & Test", the runner's replacement options and the two suites that have them
+(`testing.md`); in "Sibling Libraries and Releases", the pointer to the org `CLAUDE.md`, the `-getProperty` check and
+the `SiblingReference` bullet's words on which list a test checks (`sibling-builds-and-releases.md`); in "Clock and
+logging", the unhandled-exception rule's reason (`coding-rules.md`, under "Moved from CLAUDE.md, 2026-11-30"); in
+"Viewer, rendering, stretch", the light-grade rule's pointer to "FITS Viewer Widget (from CLAUDE.md)"; in "Layout and
+input", the list of DSN-1's controls and a second pointer to `widgets-and-controls.md`; and in "Operations and the
+workbench", the note that the section's former text ends its document, which the head of `CLAUDE.md` says of every
+section.
+
 | Former section | Section of `CLAUDE.md` now | Text in full |
 |---|---|---|
 | Project Tracking Docs | Project Tracking | `docs/architecture/project-tracking.md` |

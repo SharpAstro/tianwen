@@ -779,3 +779,15 @@ reference review, and every measurement: this document. Rules that bite:
 - **`tianwen dataset gradient-report` is the measurement tool.** A TianWen master's canvas ring is
   EXACT ZERO where no frame covered it and must be masked to NaN before fitting, or the fit chases the
   edge. `docs/plans/gradient-remover-training.md` H1.
+
+## Moved from CLAUDE.md, 2026-12-12
+
+The rule on this extractor as `CLAUDE.md` carried it until 2026-12-12, word for word. Every clause is stated in this
+document (the working grid, the two stages, the CFA split and the per-plane level under "What it does", the canvas ring
+under "Moved from CLAUDE.md, 2026-11-15"); only the parenthesis defining the working grid in pixels was `CLAUDE.md`'s
+alone in those words. `CLAUDE.md` keeps the rule without it.
+
+- **Classical background extraction** (`ClassicalBackgroundExtractor`, chosen by `GradientBackend`): thresholds are in
+  noise units of the working grid (a block mean of `Downsample^2` pixels); the polynomial iterates, the surface runs
+  once; a one-channel RGGB input is fitted per photosite colour; the level is per plane; a master's zero canvas ring is
+  masked to NaN before fitting.
