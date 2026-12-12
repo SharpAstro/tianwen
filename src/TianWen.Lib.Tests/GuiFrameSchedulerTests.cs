@@ -536,7 +536,7 @@ public class GuiFrameSchedulerTests
     }
 
     [Fact]
-    public void ACaretOnAnIdleWindowAsksForNoFrameOfItsOwn()
+    public void AFocusedFieldOnAnIdleWindowIsStillOneNarrowedFrameASecond()
     {
         var frames = Drawn();
         var narrow = 0;
@@ -552,5 +552,27 @@ public class GuiFrameSchedulerTests
         }
 
         narrow.ShouldBe(10, "one narrowed frame a second, the clock's");
+    }
+
+    // The frame #2723 is about: SdlEventLoop arms the caret's frame as the check's own (PendingForCheckAndMovesAlone),
+    // with no tick and no stated move, so it has no narrow reason and is drawn whole.
+    [Fact]
+    public void TheLoopsCaretFrameOffTheTickIsDrawnFull()
+    {
+        var frames = Drawn();
+        frames.Check(500, Idle() with { RedrawPending = true, PendingForCheckAndMovesAlone = true }).ShouldBeTrue();
+
+        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).ShouldBeEmpty();
+        frames.FrameIsNarrow.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TheLoopsCaretFrameOnATickCarriesTheCaret()
+    {
+        var frames = Drawn();
+        frames.Check(1_000, Idle() with { RedrawPending = true, PendingForCheckAndMovesAlone = true }).ShouldBeTrue();
+
+        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).ShouldBe([Clock, PaddedCaret]);
+        frames.FrameIsClockAlone.ShouldBeFalse();
     }
 }

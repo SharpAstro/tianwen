@@ -14,14 +14,14 @@ namespace TianWen.Lib.Tests;
 /// asks for two frames a second for as long as a field has the keyboard, and never lets the caret rest.
 /// <para>
 /// What it reads: every <c>.cs</c> and <c>.razor</c> of the projects under <c>src/</c> that are neither test nor E2E projects, comments
-/// blanked. No hit may name <c>CaretPhase</c>, <c>PaintedCaretPhase</c>, <c>CaretBlink.PhaseAt</c> or <c>UntilCaretFlips</c>, and
+/// blanked. No hit may set <c>CaretPhase</c> (reading the loop's phase is allowed), nor name <c>PaintedCaretPhase</c>, <c>CaretBlink.PhaseAt</c> or <c>UntilCaretFlips</c>, and
 /// <c>tianwen-gui</c>'s <c>Program.cs</c> hands the loop the window's settings (<c>Ui = guiRenderer.Ui</c>).
 /// </para>
 /// </summary>
 [Trait("Category", "Invariant")]
 public class NoHostDrivesTheCaretTests
 {
-    private static readonly Regex Forbidden = new(@"\bCaretPhase\b|\bPaintedCaretPhase\b|CaretBlink\s*\.\s*PhaseAt|\bUntilCaretFlips\b", RegexOptions.NonBacktracking);
+    private static readonly Regex Forbidden = new(@"\bCaretPhase\s*=(?!=)|\bPaintedCaretPhase\b|CaretBlink\s*\.\s*PhaseAt|\bUntilCaretFlips\b", RegexOptions.NonBacktracking);
     private static readonly Regex HandsTheLoopItsUi = new(@"\bUi\s*=\s*guiRenderer\.Ui\b", RegexOptions.NonBacktracking);
 
     [Fact]

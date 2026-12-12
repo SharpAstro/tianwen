@@ -429,5 +429,7 @@ settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the 
 (`CaretRestsAfter`), and then owes no frame. The host's own blink (a per-tab `CaretPhase`, a phase compared in the redraw check, a timed
 need for the next flip) is gone, and `NoHostDrivesTheCaretTests` keeps it gone. A narrowed frame carries the focused caret's rectangle
 (`GuiFrameScheduler.BeginFrame`, its `caret` argument) because SdlVulkan.Renderer 7.126 arms the caret's frame as the check's own, so the
-check cannot tell it from a clock tick or a pointer move and would narrow it, leaving the caret's pixels in the phase before. Once the
-renderer arms it as a cause of its own, the caret rectangle in `BeginFrame` can go.
+check cannot tell it from a clock tick or a pointer move and would narrow it, leaving the caret's pixels in the phase before. The host
+passes it only while the loop's phase differs from the one the last whole paint drew, so a caret at rest costs the clock-alone tick once a
+second, and a blinking one a narrowed frame (clock plus caret) at each flip. Once the renderer arms it as a cause of its own, the caret
+rectangle in `BeginFrame` can go.

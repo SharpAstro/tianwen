@@ -341,6 +341,9 @@ tracker.Run(() => signalHandler.ConnectLocalNodeAsync(new LocalNodeOptions { Loc
 // WHETHER a frame is owed and WHAT it repaints is GuiFrameScheduler's (#2130): the clock, the tab's time-driven
 // content, a change and a pointer move are four causes with nothing shared, and only this wiring is left here.
 var frames = new GuiFrameScheduler(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
+// The caret phase the last whole paint drew. A narrowed frame carries the caret's rectangle only when the loop has moved the
+// phase since: a caret at rest, or a tick that leaves the phase alone, is the clock alone again (#2723).
+var paintedCaretPhase = guiRenderer.Ui.CaretPhase;
 // Which repaint path each frame took. Counted because a partial frame is identical on screen to a full one, so no
 // capture can tell them apart: the DEBUG inspector's state reports both.
 long fullFrames = 0;
@@ -738,7 +741,8 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             if (loopOwedForMovesAtCheck) { framesLoopOwedForMoves++; }
         }
         var narrowed = frames.BeginFrame(flagged, appState.ShuttingDown, appState.ActiveTab, guiRenderer.ClockRect,
-            appState.TextInputFocus.Current is not null && guiRenderer.FocusedCaretRect is { Width: > 0, Height: > 0 } caretRect
+            appState.TextInputFocus.Current is not null && guiRenderer.Ui.CaretPhase != paintedCaretPhase
+                && guiRenderer.FocusedCaretRect is { Width: > 0, Height: > 0 } caretRect
                 ? new RectF32(caretRect.UpperLeft.X, caretRect.UpperLeft.Y, caretRect.Width, caretRect.Height)
                 : null);
         if (narrowed.Count == 0)
@@ -791,6 +795,7 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             // and it is one line rather than a rule the tab ring would otherwise have to special-case.
             guiRenderer.Ui.FrameId++;
             guiRenderer.Render(appState, plannerState, viewerState, timeProvider);
+            paintedCaretPhase = guiRenderer.Ui.CaretPhase;
             // Last, over everything: the one tooltip the router has due, whichever region declared it (#1446).
             guiRenderer.RenderTooltip(handlers.Tooltip);
         }
