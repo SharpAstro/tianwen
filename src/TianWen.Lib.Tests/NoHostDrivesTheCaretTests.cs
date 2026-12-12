@@ -21,7 +21,7 @@ namespace TianWen.Lib.Tests;
 [Trait("Category", "Invariant")]
 public class NoHostDrivesTheCaretTests
 {
-    private static readonly Regex Forbidden = new(@"\bCaretPhase\s*=(?!=)|\bPaintedCaretPhase\b|CaretBlink\s*\.\s*PhaseAt|\bUntilCaretFlips\b", RegexOptions.NonBacktracking);
+    private static readonly Regex Forbidden = new(@"\bCaretPhase\s*=[^=]|\bPaintedCaretPhase\b|CaretBlink\s*\.\s*PhaseAt|\bUntilCaretFlips\b", RegexOptions.NonBacktracking);
     private static readonly Regex HandsTheLoopItsUi = new(@"\bUi\s*=\s*guiRenderer\.Ui\b", RegexOptions.NonBacktracking);
 
     [Fact]
