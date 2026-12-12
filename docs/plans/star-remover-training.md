@@ -15807,9 +15807,12 @@ What the sample says:
   - **The hold at or under the input (#2433) pulled that residue down into each hole.** Repaired with the hold off
     (`image fill-digs --keep-overshoot`), the minimum of that plate and the master is the repaired plate on every finite
     pixel. The fill itself dug nothing.
-  - **Read dug / left at SNR 1,000+** (old store; repaired; hold off; hold at or under max(input, local sky)): Centaurus A
-    (774 stars) 8.9 / 38.2; 55.2 / 1.9; 0.5 / 11.0; 0.5 / 8.4. M83 (462) 7.6 / 35.3; 45.7 / 1.5; 0.2 / 2.8; 0.2 / 2.6.
-    At 1:1 the repaired plates show a dark pixel at each star's centre.
+  - **Read dug / left at SNR 1,000+** (old store; repaired; hold off; the FIRST CUT of the floor, a hold at or under
+    max(input, local sky), which was DROPPED for the rule in "Floored at the sky where the input is itself a hole" below):
+    Centaurus A (774 stars) 8.9 / 38.2; 55.2 / 1.9; 0.5 / 11.0; 0.5 / 8.4. M83 (462) 7.6 / 35.3; 45.7 / 1.5; 0.2 / 2.8;
+    0.2 / 2.6. This is the earlier reading, on that reading's star list; the section below re-read the same two sessions
+    (repaired 55.2 / 1.9 and 46.1 / 1.3, hold off 0.5 / 11.0 and 0.2 / 2.4) and its numbers, with the final rule's, are the
+    ones to quote. At 1:1 the repaired plates show a dark pixel at each star's centre.
   - **The teacher's plates read 65.5 and 54.1 % dug on these two,** likely the same holes; not checked pixel by pixel.
   - **11 of the 109 training masters hold such holes at more than 5 % of their bright stars:** the ASI533MC with the IDAS
     LPS-D3 or no filter in 2023 and 2024 (Centaurus A 66 %, M83 39 %, Vela SNR panels 1 to 5 and 9 at 5 to 13 %), the
@@ -16227,6 +16230,14 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
   starless plate is clean of them.
 - **Everywhere else the hold is the input's, bit for bit as before.** The stars at a hole are the input less a plate at
   the sky, so negative, and plate plus stars is still the input.
+- **A hole is small.** A pixel counts as a hole only when the input's departure from its sky, blurred by
+  `DigFill.SmoothBlurPx`, is not itself under the 5 sigma threshold: a clipped core's hole sits in a star's light, while a
+  dark globule or dust lane is dark all over and keeps the plain hold (`ADarkGlobuleAcrossARemovedStarIsNotAHoleAndTheInputStillHoldsThePlate`).
+  The hold also skips the plate's own sky, which only the fill reads. Peak memory and time of the hold on a 24 MP colour
+  master were not measured.
+- **A store built before this rule is not rebuilt by a re-run.** `dataset repair-plates` skips a stem already in the
+  store and its record carries no rule version, so rebuild into a new output root or pass `--force`, before the plates
+  feed training.
 - **Not floored at the sky everywhere.** A floor of max(input, sky) at every pixel would let a plate stand over its input
   wherever noise dips under the smooth sky, which is half the sky's pixels. That is the overshoot this section's clamp
   removed.

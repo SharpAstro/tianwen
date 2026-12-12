@@ -630,6 +630,80 @@ public class DigFillTests
         }
     }
 
+    [Fact]
+    public void AHoleInOneChannelOnlyFloorsThatChannel()
+    {
+        // The floors are per channel and the set is shared: the hole is in green only, so red and blue keep the plain hold, bit for bit.
+        var (clean, model) = Scene(left: 0.3f);
+        var (holed, _) = HoledCore();
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model, model, model), ImageOf(clean, holed, clean));
+
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                held[0, y, x].ShouldBe(MathF.Min(model[y, x], clean[y, x]), $"red ({x}, {y})");
+                held[2, y, x].ShouldBe(MathF.Min(model[y, x], clean[y, x]), $"blue ({x}, {y})");
+                if (IsHole(x, y))
+                {
+                    held[1, y, x].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), $"green ({x}, {y}): floored at the sky");
+                }
+                else
+                {
+                    held[1, y, x].ShouldBe(MathF.Min(model[y, x], holed[y, x]), $"green ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void AnAbsentPixelUnderAHoleStaysAbsentAndItsNeighbourIsStillFloored()
+    {
+        var (frame, model) = HoledCore();
+        frame[Cy, Cx] = float.NaN;
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
+
+        float.IsNaN(held[0, Cy, Cx]).ShouldBeTrue("an absent pixel is absent in the held plate");
+        held[0, Cy, Cx + 1].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), "the hole beside it is still floored at the sky");
+    }
+
+    [Fact]
+    public void ADarkGlobuleAcrossARemovedStarIsNotAHoleAndTheInputStillHoldsThePlate()
+    {
+        // A dust lane or globule is dark over many pixels, unlike a clipped core's 1 to 2 px hole: the hold keeps it as the
+        // input has it, and the plate is not let up to the sky there.
+        var (frame, model) = Scene(left: 0.3f);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r2 = ((x - Cx) * (x - Cx)) + ((y - Cy) * (y - Cy));
+                if (r2 <= 8 * 8)
+                {
+                    frame[y, x] -= 40 * Noise;
+                    model[y, x] -= 40 * Noise;
+                    if (r2 >= 3 * 3)
+                    {
+                        model[y, x] += 8 * Noise;
+                    }
+                }
+            }
+        }
+        model[Cy, Cx + 4].ShouldBeGreaterThan(frame[Cy, Cx + 4], "the premise: the plate stands over the input in the globule");
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
+
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                held[0, y, x].ShouldBe(MathF.Min(model[y, x], frame[y, x]), $"({x}, {y})");
+            }
+        }
+    }
+
     private const int GalaxySize = 512, GalaxyX = 256, GalaxyY = 240, DugStarX = 70, DugStarY = 70;
     private const float GalaxySky = 0.02f, GalaxyNoise = 1e-4f;
 

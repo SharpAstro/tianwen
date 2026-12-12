@@ -288,7 +288,7 @@ public static class DigFill
     /// </summary>
     internal static float[][]? InputPinholeSky(Image input, Image plate)
     {
-        if (ReadRemoval(input, plate) is not { } removal)
+        if (ReadRemoval(input, plate, plateSky: false) is not { } removal)
         {
             return null;
         }
@@ -300,10 +300,20 @@ public static class DigFill
         {
             var (xc, sig) = (removal.Inputs[c], removal.Sigma[c]);
             var background = SkyUnderSet(xc, removal.Sky, removal.NearWeight, removal.FarWeight, work, removal.Width, removal.Height);
+
+            // A pinhole is small: the input's departure from its sky, blurred over a few pixels, stays above the threshold
+            // around it (a clipped core's hole sits in a star's light). A dark globule or dust lane is dark all over, so its
+            // blurred departure is under the threshold too and it is not a hole: the plain hold keeps it, as DigFill keeps a globule.
+            for (var i = 0; i < n; i++)
+            {
+                work[i] = xc[i] - background[i];
+            }
+            var neighbourhood = Gaussian(work, removal.Width, removal.Height, SmoothBlurPx);
             var floor = new float[n];
             for (var i = 0; i < n; i++)
             {
-                var hole = removal.Set[i] && (xc[i] - background[i]) < (-InputPinholeSigma * sig[i]);
+                var hole = removal.Set[i] && (xc[i] - background[i]) < (-InputPinholeSigma * sig[i])
+                    && neighbourhood[i] >= (-InputPinholeSigma * sig[i]);
                 floor[i] = hole ? background[i] : float.NegativeInfinity;
                 any |= hole;
             }
@@ -319,7 +329,8 @@ public static class DigFill
         float[][] Plates, float[][] Sigma, float[] Strongest, bool[] Set, float[] Inside, float[] Sky, long Masked,
         float[] NearWeight, float[]? FarWeight, float[][] Backgrounds);
 
-    private static Removal? ReadRemoval(Image input, Image starless)
+    // plateSky false skips step 3 on the plate (Backgrounds comes back empty), for the hold's floor, which never reads it.
+    private static Removal? ReadRemoval(Image input, Image starless, bool plateSky = true)
     {
         if (input.Width != starless.Width || input.Height != starless.Height)
         {
@@ -422,12 +433,15 @@ public static class DigFill
         }
         var farWeight = thin ? Gaussian(sky, width, height, FarSkyBlurPx) : null;
 
-        // 3. The sky under the set, per channel.
+        // 3. The sky under the set, per channel: the plate's own, which only the fill reads (the hold reads the input's).
         var backgrounds = new float[channels][];
-        var work = new float[n];
-        for (var c = 0; c < channels; c++)
+        if (plateSky)
         {
-            backgrounds[c] = SkyUnderSet(o[c], sky, nearWeight, farWeight, work, width, height);
+            var work = new float[n];
+            for (var c = 0; c < channels; c++)
+            {
+                backgrounds[c] = SkyUnderSet(o[c], sky, nearWeight, farWeight, work, width, height);
+            }
         }
 
         return new Removal(channels, width, height, present, absent, x, o, sigma, strongest, set, inside, sky, masked, nearWeight,
