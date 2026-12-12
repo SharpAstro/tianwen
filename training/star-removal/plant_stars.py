@@ -28,6 +28,12 @@ master's sky noise.
 Per seed: planted-<seed>.fits (the master plus the stamps, the master's header) and plants-<seed>.tsv (kind, x, y, the
 donor, the light planted in sky sigma, the spot's level and its local noise over the sky's). plant_read.py reads them.
 A one-plane master is expected (the Sagittarius scoring master is one).
+
+R16 (#2713, the catalogue planes): beside them plants-<seed>.catalogue.tsv, `x<TAB>y<TAB>flux`, each plant's whole
+stamp summed, in the master's stored units: what `image remove-stars --catalogue-extra` reads to enter the plants in the
+remover's catalogue scene as a catalogue would carry them (the "entered" read; the guard reads without it, as a real
+catalogue sees a planted star). The magnitude, the completeness draw and the jitter are the runner's, by the one rule
+the exporter enters a drawn star with (CatalogueEntries, from the master's own zero point), never Python's.
 """
 import argparse
 import csv
@@ -184,10 +190,15 @@ for seed in (int(s) for s in a.seeds.split(",")):
             dx, dy, mag, light, stamp = donors[j]
         for kind, (x, y) in (("bright", bright[k]), ("dark", dark[k])):
             planted[y - R:y + R + 1, x - R:x + R + 1] += stamp
-            rows.append((kind, x, y, dx, dy, mag, light, float(lvl[y // B, x // B]), local_noise(x, y)))
+            rows.append((kind, x, y, dx, dy, mag, light, float(lvl[y // B, x // B]), local_noise(x, y), float(stamp.sum())))
     fits.writeto(os.path.join(a.out, f"planted-{seed}.fits"), planted.astype(np.float32), hdr, overwrite=True)
     with open(os.path.join(a.out, f"plants-{seed}.tsv"), "w", encoding="utf-8", newline="\n") as f:
         f.write("kind\tx\ty\tdonor_x\tdonor_y\tmag\tlight\tlevel\tlocal_noise\n")
         for r in rows:
             f.write(f"{r[0]}\t{r[1]}\t{r[2]}\t{r[3]}\t{r[4]}\t{r[5]:.2f}\t{r[6]:.2f}\t{r[7]:.1f}\t{r[8]:.2f}\n")
+    # R16: each plant's whole planted light, for the runner to enter by its own rule (--catalogue-extra).
+    with open(os.path.join(a.out, f"plants-{seed}.catalogue.tsv"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("x\ty\tflux\n")
+        for r in rows:
+            f.write(f"{r[1]}\t{r[2]}\t{r[9]:.9g}\n")
     print(f"seed {seed}: {n} stars planted twice ({len(bright)} bright spots, {len(dark)} dark spots found)")
