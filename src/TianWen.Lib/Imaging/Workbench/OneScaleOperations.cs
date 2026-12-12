@@ -708,7 +708,8 @@ public sealed record RemoveStarsCatalogueRead(ImmutableArray<(double X, double Y
 
     /// <summary>
     /// The planted stars of a <c>--catalogue-extra</c> file: a header line <c>x&lt;TAB&gt;y&lt;TAB&gt;flux</c>, then one plant a
-    /// row (its centre in 0-based frame pixels, its whole stamp summed in the master's stored units). Null with the reason
+    /// row (its centre in 0-based frame pixels, its whole stamp summed in the master's stored units; the zero point reads the
+    /// 2.5 FWHM aperture, a few percent under that, well inside the entry rule's 0.15 mag jitter). Null with the reason
     /// for a file that is not that.
     /// </summary>
     public static ImmutableArray<(double X, double Y, double Flux)>? ReadPlants(string path, out string? refusal)
@@ -724,8 +725,9 @@ public sealed record RemoveStarsCatalogueRead(ImmutableArray<(double X, double Y
             refusal = $"{path} cannot be read: {e.Message}";
             return null;
         }
-        var rows = lines.Where(static l => l.Length > 0).ToArray();
-        if (rows.Length == 0 || !string.Equals(rows[0].Trim(), "x\ty\tflux", StringComparison.Ordinal))
+        // Blank lines are skipped, but a line keeps its own number in the file, so a refusal names the line to look at.
+        var rows = lines.Select(static (l, i) => (Line: i + 1, Text: l)).Where(static l => l.Text.Length > 0).ToArray();
+        if (rows.Length == 0 || !string.Equals(rows[0].Text.Trim(), "x\ty\tflux", StringComparison.Ordinal))
         {
             refusal = $"{path} does not start with the header 'x<TAB>y<TAB>flux'";
             return null;
@@ -733,14 +735,14 @@ public sealed record RemoveStarsCatalogueRead(ImmutableArray<(double X, double Y
         var plants = ImmutableArray.CreateBuilder<(double X, double Y, double Flux)>(rows.Length - 1);
         for (var r = 1; r < rows.Length; r++)
         {
-            var cells = rows[r].Split('\t');
+            var cells = rows[r].Text.Split('\t');
             if (cells.Length != 3
                 || !double.TryParse(cells[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
                 || !double.TryParse(cells[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
                 || !double.TryParse(cells[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var flux)
                 || !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(flux))
             {
-                refusal = $"{path} line {r + 1} is not three numbers x, y and flux: '{rows[r]}'";
+                refusal = $"{path} line {rows[r].Line} is not three numbers x, y and flux: '{rows[r].Text}'";
                 return null;
             }
             plants.Add((x, y, flux));

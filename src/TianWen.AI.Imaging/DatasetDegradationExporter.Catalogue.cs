@@ -35,7 +35,7 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>What a Stars-mode session's draws are given their scenes from: its master's scene, its zero point (null with
     /// too few calibration stars, and its synthetic draws are then blank) and the aperture a drawn star's flux is read in.</summary>
-    internal sealed record CatalogueDraw(CatalogueScene Master, CatalogueZeroPoint.Result? ZeroPoint, double ApertureRadiusPx, bool Augment);
+    internal sealed record CatalogueDraw(CatalogueScene Master, CatalogueZeroPoint.Result? ZeroPoint, double ApertureRadiusPx);
 
     /// <summary>Why <paramref name="options"/> cannot draw catalogue planes, or null when it can or does not ask to. The
     /// planes go beside a Stars-mode draw, the star remover's own training, and are read from the embedded catalogue, which
@@ -107,8 +107,9 @@ public static partial class DatasetDegradationExporter
     }
 
     /// <summary>The plate solution in the header of the master at <paramref name="masterPath"/>, or null where it holds none
-    /// or will not read: a header read alone, not the pixels again.</summary>
-    internal static WCS? ReadMasterWcs(string masterPath)
+    /// or will not read: a header read alone, not the pixels again. A master that will not read is logged with its exception
+    /// (<paramref name="logger"/>), so it is told from one that holds no solution.</summary>
+    internal static WCS? ReadMasterWcs(string masterPath, ILogger? logger = null)
     {
         try
         {
@@ -117,6 +118,7 @@ public static partial class DatasetDegradationExporter
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
+            logger?.LogWarning(e, "[degrade] the master {Master} would not read, so it has no plate solution here", masterPath);
             return null;
         }
     }
@@ -125,7 +127,7 @@ public static partial class DatasetDegradationExporter
     private static async Task<CatalogueScene> MasterSceneAsync(Options options, string sessionId, int width, int height, ILogger? logger, CancellationToken cancellationToken)
     {
         var db = options.CatalogueDb ?? throw new InvalidOperationException("the catalogue planes need the embedded catalogue");
-        var wcs = ReadMasterWcs(RetainedMasterStore.PathFor(options.BakeRoot, sessionId));
+        var wcs = ReadMasterWcs(RetainedMasterStore.PathFor(options.BakeRoot, sessionId), logger);
         var scene = await CatalogueScene.FromSolutionAsync(wcs, width, height, db, cancellationToken);
         if (scene.Solved)
         {
@@ -156,7 +158,7 @@ public static partial class DatasetDegradationExporter
             logger?.LogWarning("[degrade] {Session}: fewer than {Min} catalogued stars to read a zero point on, so its synthetic draws' catalogue planes are blank",
                 sessionId, CatalogueZeroPoint.MinStars);
         }
-        return new CatalogueDraw(scene, zeroPoint, CatalogueZeroPoint.ApertureFwhm * fwhmPx, options.CatalogueAugment);
+        return new CatalogueDraw(scene, zeroPoint, CatalogueZeroPoint.ApertureFwhm * fwhmPx);
     }
 
     /// <summary>The planes of <paramref name="scene"/> for the tile of <paramref name="size"/> at (<paramref name="x0"/>,

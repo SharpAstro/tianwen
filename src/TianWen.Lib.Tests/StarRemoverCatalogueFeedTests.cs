@@ -29,8 +29,11 @@ public sealed class StarRemoverCatalogueFeedTests
     {
         var planes = new float[CataloguePlanes.Channels * Tile * Tile];
         CataloguePlanes.Render(Scene, x0, y0, Tile, planes);
-        return planes;
+        return Fp16(planes);
     }
+
+    /// <summary>The values as the exporter stores them, fp16, which the runner feeds too.</summary>
+    private static float[] Fp16(float[] values) => [.. values.Select(static v => (float)(Half)v)];
 
     /// <summary>A window on the frame is fed the renderer's planes of that window, as the exporter writes them.</summary>
     [Fact]
@@ -53,7 +56,7 @@ public sealed class StarRemoverCatalogueFeedTests
         var rows = Enumerable.Range(-8, Tile).Select(static y => StarRemoverRunner.Mirror(y, 150)).ToArray();
         var mirrored = new float[fed.Length];
         CataloguePlanes.Render(Scene, columns, rows, mirrored);
-        fed.ShouldBe(mirrored);
+        fed.ShouldBe(Fp16(mirrored), "fed through fp16, as the exporter stores the planes");
         fed.ShouldNotBe(Rendered(-20, -8), "past the edge the planes are the mirror's, not the off-frame sky's");
     }
 
@@ -131,6 +134,11 @@ public sealed class StarRemoverCatalogueFeedTests
         File.WriteAllLines(bad, ["x\ty\tflux", "10\t20"]);
         RemoveStarsCatalogueRead.ReadPlants(bad, out refusal).ShouldBeNull();
         refusal.ShouldNotBeNull().ShouldContain("line 2");
+
+        var gap = Path.Combine(dir, "gap.tsv");
+        File.WriteAllLines(gap, ["x\ty\tflux", "", "10\t20\t5", "", "oops"]);
+        RemoveStarsCatalogueRead.ReadPlants(gap, out refusal).ShouldBeNull();
+        refusal.ShouldNotBeNull().ShouldContain("line 5", Case.Sensitive);
     }
 
     /// <summary>The frame's FWHM, read off its catalogued stars where no field profile is at hand, is the drawn stars' own.</summary>

@@ -450,7 +450,8 @@ internal static class StarRemoverRunner
                     var dst = batch.Slice(((k * CataloguePlanes.Channels) + c) * n, n);
                     for (var i = 0; i < n; i++)
                     {
-                        dst[i] = src[map[i]];
+                        // Through fp16, as the exporter stores a tile's planes, so the model is fed the values it was trained on to the bit.
+                        dst[i] = (float)(Half)src[map[i]];
                     }
                 }
             }
