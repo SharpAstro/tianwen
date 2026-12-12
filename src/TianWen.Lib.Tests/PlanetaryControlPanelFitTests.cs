@@ -145,6 +145,12 @@ public class PlanetaryControlPanelFitTests
                             Walk(child, into);
                         }
                         break;
+                    case Layout.Node.Wrap wrap:
+                        foreach (var child in wrap.Children)
+                        {
+                            Walk(child, into);
+                        }
+                        break;
                 }
             }
         }

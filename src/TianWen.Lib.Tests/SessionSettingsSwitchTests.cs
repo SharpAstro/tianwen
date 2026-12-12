@@ -303,6 +303,9 @@ public class SessionSettingsSwitchTests
             case Layout.Node.Stack s:
                 foreach (var c in s.Children) foreach (var n in Flatten(c)) yield return n;
                 break;
+            case Layout.Node.Wrap w:
+                foreach (var c in w.Children) foreach (var n in Flatten(c)) yield return n;
+                break;
             case Layout.Node.Dock d:
                 foreach (var dc in d.Docked) foreach (var n in Flatten(dc.Child)) yield return n;
                 foreach (var n in Flatten(d.Fill)) yield return n;

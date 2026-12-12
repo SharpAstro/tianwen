@@ -304,6 +304,9 @@ namespace TianWen.Lib.Tests
                 case Layout.Node.Stack stack:
                     foreach (var child in stack.Children) Walk(child, visit);
                     break;
+                case Layout.Node.Wrap wrap:
+                    foreach (var child in wrap.Children) Walk(child, visit);
+                    break;
                 case Layout.Node.Anchored anchored:
                     Walk(anchored.Child, visit);
                     break;

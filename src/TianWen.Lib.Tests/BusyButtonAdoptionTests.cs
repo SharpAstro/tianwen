@@ -45,6 +45,8 @@ public class BusyButtonAdoptionTests
         {
             Layout.Node.Stack s => s.Children,
             Layout.Node.Overlay o => [o.Base, o.Top],
+            // DIR.Lib 11.134 and later put a button's label one level deeper, inside a Wrap.
+            Layout.Node.Wrap w => w.Children,
             _ => [],
         };
         foreach (var child in children)

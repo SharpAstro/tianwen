@@ -126,7 +126,8 @@ namespace TianWen.Lib.Tests
             data.Add("info heading", new HeadingRow("OTA 1", IsSelected: true), ["OTA 1"]);
             data.Add("info stepper", new StepperRow("Exposure", "5.0s", _ => { }, _ => { }, "Capture", _ => { }),
                 ["[-]", "5.0s", "[+]", "[Capture]"]);
-            data.Add("info progress", new ProgressRow("Exposing", 3, 10), ["3/10s"]);
+            data.Add("info progress", new ProgressRow("Exposing", 3, 10), ["Exposing: ", "3/10s"]);
+            data.Add("info gauge", new ErrorGaugeRow("Az", 1.2), ["  Az  [", "] +1.2\u2032"]);
             data.Add("info action", new ActionRow([
                 new ActionRow.Button("Save", _ => { }, new VtStyle(SgrColor.BrightWhite, SgrColor.Green)),
                 new ActionRow.Button("Solve", _ => { }, new VtStyle(SgrColor.BrightWhite, SgrColor.Blue)),

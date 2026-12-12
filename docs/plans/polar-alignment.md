@@ -590,7 +590,7 @@ logic. Records of (rate, duration) live on the session struct.
 - The TUI version (`TuiLiveSessionTab`) follows the same pattern: a
   third mode that swaps in a text panel rendering the same state.
   No annotation layer (text-only); ASCII arrow toward the target offset
-  ("axis 47' off-frame ↗"), text gauges, status line.
+  ("axis 47' off-frame ↗"), Console.Lib CellGauge gauges (tianwen#2710), status line.
 
 ## Phasing
 
@@ -600,7 +600,7 @@ logic. Records of (rate, duration) live on the session struct.
 | **2** | `PolarAlignmentSession` orchestrator + `ICaptureSource` shims + adaptive exposure ramp + auto-selection ranking + axis reverse-restore | Functional test using `FakeMountDriver` + `FakeCameraDriver` (synthetic star field with known mount pole offset, ramp picks shortest exposure that yields ≥15 stars, reverse restores within arcmin) |
 | **3a** | Generic `WcsAnnotationLayer` in `TianWen.UI.Shared`: data-driven `SkyMarker` + `SkyRing` + `SkyEdge` inputs, fragment-shader render alongside existing WCS grid. Reusable by FITS viewer / live preview / mosaic composer / polar alignment. | Visual smoke test in FITS viewer |
 | **3b** | Polar-align mode wired into existing `LiveSessionTab` (no new tab): mode toggle, signals, `PolarAlignmentActions` helper, side-panel widgets, polar mode contributes `WcsAnnotation` to the layer. Reuses image surface + OTA selector + WCS pipeline. | Manual GUI test |
-| **4** | Polar mode parity in `TuiLiveSessionTab`: text gauges + ASCII arrow + status line, same `LiveSessionState` fields. | Manual TUI test |
+| **4** | Polar mode parity in `TuiLiveSessionTab`: Console.Lib CellGauge gauges (tianwen#2710) + ASCII arrow + status line, same `LiveSessionState` fields. | Manual TUI test |
 | **5** | PHD2 path verified end-to-end with `Save Images` enabled | Manual real-rig test |
 
 Phases 1-2 are pure code + tests, mergeable independently. Phase 3 is the

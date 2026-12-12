@@ -47,7 +47,6 @@ internal sealed class TuiLiveSessionTab(
     private LiveSessionState LiveState => contexts.Active.LiveSession;
 
     private const int LeftPanelCols = 40;
-    private const int ProgressBarWidth = 20;
     private const int SparklineWidth = 20;
     private const string SparkChars = "▁▂▃▄▅▆▇█";
 
@@ -538,11 +537,9 @@ internal sealed class TuiLiveSessionTab(
             var azArcmin = solve.SmoothedAzErrorRad * radToArcmin;
             var altArcmin = solve.SmoothedAltErrorRad * radToArcmin;
 
-            // Az gauge: bracketed band centred on zero, character needle at the offset.
-            _rows.Add(new TextRow($"  Az  {BuildErrorBar(azArcmin)} {azArcmin:+0.0;-0.0}\u2032",
-                ErrorBarStyle(azArcmin)));
-            _rows.Add(new TextRow($"  Alt {BuildErrorBar(altArcmin)} {altArcmin:+0.0;-0.0}\u2032",
-                ErrorBarStyle(altArcmin)));
+            // Az and Alt gauges: Console.Lib's CellGauge, painted by the row (full scale 30 arcmin).
+            _rows.Add(new ErrorGaugeRow("Az", azArcmin));
+            _rows.Add(new ErrorGaugeRow("Alt", altArcmin));
 
             // Direction hints: ASCII arrows so they render on every terminal,
             // including the ones that swallow the rich Unicode codepoints.
@@ -588,33 +585,6 @@ internal sealed class TuiLiveSessionTab(
         {
             _rows.Add(new ActionRow(buttons));
         }
-    }
-
-    /// <summary>
-    /// Build a fixed-width text gauge: 21 cells centred on zero, '#' at the
-    /// scaled needle position. Full-scale is +/-30 arcmin (matches the GPU
-    /// side panel so both UIs convey the same magnitude at a glance).
-    /// </summary>
-    private static string BuildErrorBar(double arcmin)
-    {
-        const int Half = 10;
-        const double FullScaleArcmin = 30.0;
-        var clamped = Math.Clamp(arcmin, -FullScaleArcmin, FullScaleArcmin);
-        var pos = (int)Math.Round(clamped / FullScaleArcmin * Half);
-
-        Span<char> cells = stackalloc char[Half * 2 + 1];
-        cells.Fill('-');
-        cells[Half] = '|';
-        cells[Half + pos] = '#';
-        return $"[{new string(cells)}]";
-    }
-
-    private static VtStyle ErrorBarStyle(double arcmin)
-    {
-        var abs = Math.Abs(arcmin);
-        return abs < 1.0 ? TuiRowPalette.Good.Style
-            : abs < 5.0 ? TuiRowPalette.Warn.Style
-            : TuiRowPalette.Error.Style;
     }
 
     private void BuildCameraRows(ISessionTelemetry session)

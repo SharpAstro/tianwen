@@ -40,6 +40,8 @@
     <!-- A tile-compressed (.fz) image: empty primary HDU, pixels in the extension, which is
          the layout fpack has no choice but to write. Regenerate with tools/make-fz-fixture.py. -->
     <EmbeddedResource Include="Data/*.fz" />
+    <!-- The TUI live-session tab painted into a CellBuffer: the BEFORE capture of tianwen#2710 (hand-rolled bar and gauge). -->
+    <EmbeddedResource Include="Data/TuiLiveSession.capture.md" />
   </ItemGroup>
 
   <!-- Canon raw fixtures: LFS-tracked, copied to test output dir. Resolved via

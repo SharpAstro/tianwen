@@ -24,7 +24,7 @@
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->
     <PackageVersion Include="Node.Lib" Version="1.4.*" />
     <PackageVersion Include="Node.Lib.Hosting" Version="1.4.*" />
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.8.391" />
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.471" />
     <PackageVersion Include="GeoTimeZone" Version="6.1.0" />
 
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
@@ -61,9 +61,9 @@
 
     <PackageVersion Include="System.CommandLine" Version="2.0.12" />
 
-    <PackageVersion Include="DIR.Lib" Version="11.133.*" />
-    <PackageVersion Include="DIR.Lib.Testing" Version="11.133.*" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.133.*" />
+    <PackageVersion Include="DIR.Lib" Version="11.138.*" />
+    <PackageVersion Include="DIR.Lib.Testing" Version="11.138.*" />
+    <PackageVersion Include="DIR.Lib.Debug" Version="11.138.*" />
 
     <PackageVersion Include="SharpAstro.Tiff" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Exif" Version="$(SharpAstroCodecsVersion)" />
@@ -80,8 +80,8 @@
 
     <PackageVersion Include="SharpAstro.Codecs" Version="$(SharpAstroCodecsVersion)" />
 
-    <PackageVersion Include="Console.Lib" Version="5.47.*" />
-    <PackageVersion Include="Console.Lib.Debug" Version="5.47.*" />
+    <PackageVersion Include="Console.Lib" Version="5.53.*" />
+    <PackageVersion Include="Console.Lib.Debug" Version="5.53.*" />
 
     <PackageVersion Include="SdlVulkan.Renderer" Version="7.126.*" />
     <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.126.*" />
