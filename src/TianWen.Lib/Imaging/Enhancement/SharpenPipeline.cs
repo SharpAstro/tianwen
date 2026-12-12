@@ -566,7 +566,8 @@ public sealed class SharpenPipeline(
                         //   Additive (default): the one star removal, image remove-stars' (the owner's choice,
                         //     2026-11-26): on one scale, each galaxy's and nebula's core kept out of the stars
                         //     (#1658), the holes TianWen's own models dig filled (#2204), and the plate held at or
-                        //     under its input (#2433), so the stars are the input less the plate and never negative.
+                        //     under its input (#2433), so the stars are the input less the plate and never negative,
+                        //     but at a hole of the input's own, where the plate is held at the sky instead (#2701).
                         //     Physically correct in linear-light photon space.
                         //   Screen: StarsOnly = unscreen(Source, Starless).
                         //     Matches the stretched-space identity NAFNet was

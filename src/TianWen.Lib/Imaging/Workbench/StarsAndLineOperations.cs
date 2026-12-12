@@ -155,9 +155,12 @@ public sealed class FillDigsOperation : Operation<FillDigsSettings>
     public const string Id = "fill-digs";
 
     /// <inheritdoc/>
+    /// <remarks>Version 2 (2026-12-12, #2701 R1.7): the hold is floored at the sky where the input is itself a hole
+    /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a master's own hole at a clipped core is no longer copied into
+    /// the plate; the same settings give other pixels on such a master.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        Version: 2,
         Title: "Fill digs",
         Verb: "image fill-digs",
         OperationOutputKind.Stored,
@@ -165,7 +168,7 @@ public sealed class FillDigsOperation : Operation<FillDigsSettings>
         Settings:
         [
             new OperationSetting("keepOvershoot", "Leave the filled plate where it stands over the input. By default it is held at or under "
-                + "the input, as remove-stars holds it."),
+                + "the input (at or under the sky where the input is itself a hole, #2701), as remove-stars holds it."),
         ]) { Summary = "Fills the dark rings a star remover leaves around bright stars from the pixels around them." };
 
     /// <inheritdoc/>

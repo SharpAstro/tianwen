@@ -90,6 +90,15 @@ public static class DigFill
     /// <summary>A pixel of the set this many sigmas under the sky is a pinhole and is set to the sky.</summary>
     public const float PinholeSigma = 2.5f;
 
+    /// <summary>
+    /// A pixel of the set this many sigmas under the INPUT's own sky about it is a hole of the input's (a clipped core's),
+    /// which the split's hold does not copy into a plate (<see cref="InputPinholeSky"/>, #2701 R1.7). A master's holes stand
+    /// 22 to 33 sky sigma under its sky; the star finder's 5 sigma separates them from the input's own noise, where
+    /// <see cref="PinholeSigma"/> would take one pixel in 160 of a set's sky for a hole and let an overshooting plate stand over
+    /// its input there (73,123 pixels of Centaurus A 2023's plate did, at 2.5 against the plate's sky).
+    /// </summary>
+    public const float InputPinholeSigma = 5f;
+
     /// <summary>The blur that separates the plate's smooth departure from the sky (moved) from its pixel noise (kept).</summary>
     public const double SmoothBlurPx = 1.5;
 
@@ -161,106 +170,17 @@ public static class DigFill
     /// </summary>
     public static (Image Plate, double MaskedShare) Apply(Image input, Image starless)
     {
-        if (input.Width != starless.Width || input.Height != starless.Height)
-        {
-            throw new ArgumentException($"the input is {input.Width}x{input.Height} and the starless {starless.Width}x{starless.Height}: put them on one grid first");
-        }
-        var (channels, width, height) = starless.Shape;
-        var n = width * height;
-
-        // Absent in either image is absent in both here, and the pixel is held out of every channel's measures.
-        var present = new bool[n];
-        Array.Fill(present, true);
-        var absent = new bool[channels][];
-        var x = new float[channels][];
-        var o = new float[channels][];
-        for (var c = 0; c < channels; c++)
-        {
-            var a = input.GetChannelSpan(Math.Min(c, input.ChannelCount - 1));
-            var s = starless.GetChannelSpan(c);
-            var gone = new bool[n];
-            var xc = new float[n];
-            var oc = new float[n];
-            for (var i = 0; i < n; i++)
-            {
-                if (float.IsFinite(a[i]) && float.IsFinite(s[i]))
-                {
-                    xc[i] = a[i];
-                    oc[i] = s[i];
-                }
-                else
-                {
-                    gone[i] = true;
-                    present[i] = false;
-                }
-            }
-            absent[c] = gone;
-            x[c] = xc;
-            o[c] = oc;
-        }
-
-        // 1. The noise, and 2. where a star was taken.
-        var sigma = new float[channels][];
-        var strongest = new float[n];
-        Array.Fill(strongest, float.NegativeInfinity);
-        for (var c = 0; c < channels; c++)
-        {
-            if (NoiseMap(x[c], present, width, height) is not { } map)
-            {
-                return (starless, 0);
-            }
-            sigma[c] = map;
-            var inSigmas = new float[n];
-            for (var i = 0; i < n; i++)
-            {
-                inSigmas[i] = (x[c][i] - o[c][i]) / map[i];
-            }
-            var removed = Gaussian(inSigmas, width, height, RemovedBlurPx);
-            for (var i = 0; i < n; i++)
-            {
-                strongest[i] = MathF.Max(strongest[i], removed[i]);
-            }
-        }
-        var set = new bool[n];
-        var any = false;
-        for (var i = 0; i < n; i++)
-        {
-            set[i] = strongest[i] > RemovedSigma;
-            any |= set[i];
-        }
-        if (!any)
+        // 1. The noise, 2. where a star was taken and 3. the sky under it, read as the hold's floor reads them.
+        if (ReadRemoval(input, starless) is not { } removal)
         {
             return (starless, 0);
         }
-        for (var step = 0; step < GrowPx; step++)
-        {
-            set = Dilate(set, width, height);
-        }
-        long masked = 0;
-        var sky = new float[n];       // 1 on present pixels outside the set
-        var inside = new float[n];    // 1 on the set
-        for (var i = 0; i < n; i++)
-        {
-            set[i] &= present[i];
-            if (set[i])
-            {
-                inside[i] = 1f;
-                masked++;
-            }
-            else if (present[i])
-            {
-                sky[i] = 1f;
-            }
-        }
+        var (channels, width, height, n) = (removal.Channels, removal.Width, removal.Height, removal.Width * removal.Height);
+        var (absent, present, x, o, sigma) = (removal.Absent, removal.Present, removal.Inputs, removal.Plates, removal.Sigma);
+        var (strongest, set, sky, inside, masked) = (removal.Strongest, removal.Set, removal.Sky, removal.Inside, removal.Masked);
+        var (nearWeight, farWeight, backgrounds) = (removal.NearWeight, removal.FarWeight, removal.Backgrounds);
 
-        // The weights every channel shares: how much sky each Gaussian reaches, the smooth part's normaliser, the taper.
-        var nearWeight = Gaussian(sky, width, height, SkyBlurPx);
-        var thin = false;
-        for (var i = 0; i < n && !thin; i++)
-        {
-            thin = nearWeight[i] < ThinSkyWeight;
-        }
-        var farWeight = thin ? Gaussian(sky, width, height, FarSkyBlurPx) : null;
+        // The smooth part's normaliser and the taper, the fill's own.
         var smoothWeight = Gaussian(inside, width, height, SmoothBlurPx);
         var taper = Gaussian(inside, width, height, TaperBlurPx);
         for (var i = 0; i < n; i++)
@@ -268,27 +188,7 @@ public static class DigFill
             smoothWeight[i] = MathF.Max(smoothWeight[i], MinWeight);
             taper[i] = MathF.Min(MathF.Max((2f * taper[i]) - 1f, 0f), 1f);
         }
-
-        // 3. The sky under the set, per channel.
-        var backgrounds = new float[channels][];
         var work = new float[n];
-        for (var c = 0; c < channels; c++)
-        {
-            var oc = o[c];
-            for (var i = 0; i < n; i++)
-            {
-                work[i] = oc[i] * sky[i];
-            }
-            var background = Gaussian(work, width, height, SkyBlurPx);
-            var far = farWeight is null ? null : Gaussian(work, width, height, FarSkyBlurPx);
-            for (var i = 0; i < n; i++)
-            {
-                background[i] = far is not null && farWeight is not null && nearWeight[i] < ThinSkyWeight
-                    ? far[i] / MathF.Max(farWeight[i], MinWeight)
-                    : background[i] / MathF.Max(nearWeight[i], MinWeight);
-            }
-            backgrounds[c] = background;
-        }
 
         // 7. How far that sky can be trusted: the largest of the channels' scatters.
         var trust = SkyTrust(o, sky, sigma, set, nearWeight, farWeight is not null, width, height);
@@ -372,6 +272,186 @@ public static class DigFill
             ? new Image(planes, BitDepth.Float32, max, min, starless.Pedestal, starless.ImageMeta)
             : new Image(planes, BitDepth.Float32, starless.MaxValue, starless.MinValue, starless.Pedestal, starless.ImageMeta);
         return (filled, (double)masked / n);
+    }
+
+    /// <summary>
+    /// The level under which the split's hold (<see cref="NarrowbandCombination.AtOrUnderPlane"/>) may not take a plate where
+    /// the INPUT is itself a hole, per channel of <paramref name="plate"/> (#2701 R1.7), and negative infinity everywhere else.
+    /// A master holds such holes at its clipped cores: 1 to 2 px, 22 to 33 sky sigma under the sky, at 275 of Centaurus A
+    /// 2023's 415 bright stars in blue. Held at or under its input there, a plate takes the master's own hole into a starless
+    /// target.
+    /// <para>The sky is step 3's (the pixels outside the set of removed stars, spread in under it by the same Gaussians), read
+    /// off the INPUT, not the plate: a remover that lifts its whole plate over its input lifts the plate's sky with it, and a
+    /// floor at that sky would let the lift through. A hole is a pixel of the set more than <see cref="InputPinholeSigma"/>
+    /// noise sigmas under that sky, and the floor there is that sky.</para>
+    /// <para>Null when no star was taken, no noise can be read, or the input has no such hole: then nothing is floored.</para>
+    /// </summary>
+    internal static float[][]? InputPinholeSky(Image input, Image plate)
+    {
+        if (ReadRemoval(input, plate) is not { } removal)
+        {
+            return null;
+        }
+        var n = removal.Width * removal.Height;
+        var work = new float[n];
+        var floors = new float[removal.Channels][];
+        var any = false;
+        for (var c = 0; c < removal.Channels; c++)
+        {
+            var (xc, sig) = (removal.Inputs[c], removal.Sigma[c]);
+            var background = SkyUnderSet(xc, removal.Sky, removal.NearWeight, removal.FarWeight, work, removal.Width, removal.Height);
+            var floor = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                var hole = removal.Set[i] && (xc[i] - background[i]) < (-InputPinholeSigma * sig[i]);
+                floor[i] = hole ? background[i] : float.NegativeInfinity;
+                any |= hole;
+            }
+            floors[c] = floor;
+        }
+        return any ? floors : null;
+    }
+
+    // Steps 1 to 3, read once for the fill (Apply) and once for the hold's floor (InputPinholeSky): the two images on flat
+    // planes with an absent pixel held out of both, each channel's noise, the grown set of removed-star pixels and the sky
+    // under it. Null when no noise can be read or no star was taken.
+    private sealed record Removal(int Channels, int Width, int Height, bool[] Present, bool[][] Absent, float[][] Inputs,
+        float[][] Plates, float[][] Sigma, float[] Strongest, bool[] Set, float[] Inside, float[] Sky, long Masked,
+        float[] NearWeight, float[]? FarWeight, float[][] Backgrounds);
+
+    private static Removal? ReadRemoval(Image input, Image starless)
+    {
+        if (input.Width != starless.Width || input.Height != starless.Height)
+        {
+            throw new ArgumentException($"the input is {input.Width}x{input.Height} and the starless {starless.Width}x{starless.Height}: put them on one grid first");
+        }
+        var (channels, width, height) = starless.Shape;
+        var n = width * height;
+
+        // Absent in either image is absent in both here, and the pixel is held out of every channel's measures.
+        var present = new bool[n];
+        Array.Fill(present, true);
+        var absent = new bool[channels][];
+        var x = new float[channels][];
+        var o = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            var a = input.GetChannelSpan(Math.Min(c, input.ChannelCount - 1));
+            var s = starless.GetChannelSpan(c);
+            var gone = new bool[n];
+            var xc = new float[n];
+            var oc = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                if (float.IsFinite(a[i]) && float.IsFinite(s[i]))
+                {
+                    xc[i] = a[i];
+                    oc[i] = s[i];
+                }
+                else
+                {
+                    gone[i] = true;
+                    present[i] = false;
+                }
+            }
+            absent[c] = gone;
+            x[c] = xc;
+            o[c] = oc;
+        }
+
+        // 1. The noise, and 2. where a star was taken.
+        var sigma = new float[channels][];
+        var strongest = new float[n];
+        Array.Fill(strongest, float.NegativeInfinity);
+        for (var c = 0; c < channels; c++)
+        {
+            if (NoiseMap(x[c], present, width, height) is not { } map)
+            {
+                return null;
+            }
+            sigma[c] = map;
+            var inSigmas = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                inSigmas[i] = (x[c][i] - o[c][i]) / map[i];
+            }
+            var removed = Gaussian(inSigmas, width, height, RemovedBlurPx);
+            for (var i = 0; i < n; i++)
+            {
+                strongest[i] = MathF.Max(strongest[i], removed[i]);
+            }
+        }
+        var set = new bool[n];
+        var any = false;
+        for (var i = 0; i < n; i++)
+        {
+            set[i] = strongest[i] > RemovedSigma;
+            any |= set[i];
+        }
+        if (!any)
+        {
+            return null;
+        }
+        for (var step = 0; step < GrowPx; step++)
+        {
+            set = Dilate(set, width, height);
+        }
+        long masked = 0;
+        var sky = new float[n];       // 1 on present pixels outside the set
+        var inside = new float[n];    // 1 on the set
+        for (var i = 0; i < n; i++)
+        {
+            set[i] &= present[i];
+            if (set[i])
+            {
+                inside[i] = 1f;
+                masked++;
+            }
+            else if (present[i])
+            {
+                sky[i] = 1f;
+            }
+        }
+
+        // The weights every channel shares: how much sky each Gaussian reaches.
+        var nearWeight = Gaussian(sky, width, height, SkyBlurPx);
+        var thin = false;
+        for (var i = 0; i < n && !thin; i++)
+        {
+            thin = nearWeight[i] < ThinSkyWeight;
+        }
+        var farWeight = thin ? Gaussian(sky, width, height, FarSkyBlurPx) : null;
+
+        // 3. The sky under the set, per channel.
+        var backgrounds = new float[channels][];
+        var work = new float[n];
+        for (var c = 0; c < channels; c++)
+        {
+            backgrounds[c] = SkyUnderSet(o[c], sky, nearWeight, farWeight, work, width, height);
+        }
+
+        return new Removal(channels, width, height, present, absent, x, o, sigma, strongest, set, inside, sky, masked, nearWeight,
+            farWeight, backgrounds);
+    }
+
+    // Step 3 for one plane: the plane outside the set (sky is 1 there), spread in by the near Gaussian, or the far one where
+    // the near one reaches too little sky. The fill reads it off the plate; the hold's floor off the input. work is scratch.
+    private static float[] SkyUnderSet(float[] plane, float[] sky, float[] nearWeight, float[]? farWeight, float[] work, int width, int height)
+    {
+        var n = width * height;
+        for (var i = 0; i < n; i++)
+        {
+            work[i] = plane[i] * sky[i];
+        }
+        var background = Gaussian(work, width, height, SkyBlurPx);
+        var far = farWeight is null ? null : Gaussian(work, width, height, FarSkyBlurPx);
+        for (var i = 0; i < n; i++)
+        {
+            background[i] = far is not null && farWeight is not null && nearWeight[i] < ThinSkyWeight
+                ? far[i] / MathF.Max(farWeight[i], MinWeight)
+                : background[i] / MathF.Max(nearWeight[i], MinWeight);
+        }
+        return background;
     }
 
     // Step 8, what the lowering (stands) and the fill (lies) each keep of their correction. The plate less its sky is averaged

@@ -44,10 +44,12 @@ public sealed class CombineOperation(
     /// (2026-11-26, the enhance retrofit): its colour denoise runs the gated passes of the one denoise. Version 4
     /// (2026-12-03): its star split runs StarXTerminator at its largest tile overlap, 0.5
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
-    /// settings give other pixels.</remarks>
+    /// settings give other pixels. Version 5 (2026-12-12, #2701 R1.7): its star split's hold is floored at the sky where a
+    /// master is itself a hole (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer
+    /// copied into the starless plate; the same settings give other pixels on such a master.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 4,
+        Version: 5,
         Title: "Combine",
         Verb: "image combine",
         OperationOutputKind.Stored,

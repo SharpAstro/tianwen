@@ -531,6 +531,105 @@ public class DigFillTests
         alone[0, 4, 4].ShouldBe(frame[4, 4], "held at its input");
     }
 
+    // #2701 R1.7: a clipped core with a hole of the MASTER's own at its centre. The ASI533MC behind the 135 mm lens left 1 to
+    // 2 px of 22 to 33 sky sigma under the sky at the clipped cores of Centaurus A and M83 of 2023, and the remover left part
+    // of the core standing over them. The two hole pixels are (Cx, Cy) and (Cx + 1, Cy).
+    private const float HoleDepth = 30 * Noise;
+
+    private static (float[,] Frame, float[,] Model) HoledCore()
+    {
+        var (frame, model) = Scene(left: 0.3f);
+        frame[Cy, Cx] = Sky - HoleDepth;
+        frame[Cy, Cx + 1] = Sky - (0.8f * HoleDepth);
+        return (frame, model);
+    }
+
+    private static bool IsHole(int x, int y) => y == Cy && (x == Cx || x == Cx + 1);
+
+    [Fact]
+    public void TheHoldDoesNotCopyAHoleOfTheInputsOwnIntoThePlate()
+    {
+        // Held at or under its input (#2433), the plate took the master's hole in: a dark pixel at each bright star's centre in
+        // a starless target, the share of Centaurus A's bright stars read dug going from 8.9 to 55.2 %. Where the input is
+        // itself a pinhole under the sky about a removed star, the plate is held at or under that sky instead.
+        var (frame, model) = HoledCore();
+        model[Cy, Cx].ShouldBeGreaterThan(frame[Cy, Cx] + HoleDepth, "the premise: the remover's residue stands over the hole");
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
+
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var h = held[0, y, x];
+                h.ShouldBeLessThanOrEqualTo(model[y, x], "the hold never raises a plate");
+                h.ShouldBeLessThanOrEqualTo(MathF.Max(frame[y, x], Sky + (3 * Noise)), "nothing stands above the input and the sky");
+                if (IsHole(x, y))
+                {
+                    h.ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), $"({x}, {y}): the hole is not copied, the plate is held at the sky about it");
+                }
+                else
+                {
+                    h.ShouldBe(MathF.Min(model[y, x], frame[y, x]), $"({x}, {y}): everywhere else the input holds the plate, bit for bit");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void WithNoHoleOfItsOwnTheInputStillHoldsThePlateBitForBit()
+    {
+        // A star the remover left some of, and a remover that stands over its input on the top quarter of the frame: the
+        // floored hold is the plain one, pixel for pixel, the stars never negative.
+        var (frame, model) = Scene(left: 0.3f);
+        for (var y = 0; y < Size / 4; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                model[y, x] = frame[y, x] + (2 * Noise);
+            }
+        }
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
+
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                held[0, y, x].ShouldBe(MathF.Min(model[y, x], frame[y, x]), $"({x}, {y})");
+                (frame[y, x] - held[0, y, x]).ShouldBeGreaterThanOrEqualTo(0f, "the stars are never negative here");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TheSplitAndTheFillStepAloneLeaveTheSkyAtAHoleOfTheInputsOwn()
+    {
+        // image remove-stars (the split) and the repair's step (FillDigsAlone, which dataset repair-plates runs) both end in the
+        // floored hold: the hole stays out of the plate, the stars are negative there, and plate plus stars is the input.
+        var (frame, model) = HoledCore();
+        var input = ImageOf(frame);
+        var ct = TestContext.Current.CancellationToken;
+        var own = new FixedRemover(model, PeakOf(frame), takesDigFill: true);
+
+        var (starless, stars, _, _) = await NarrowbandCombination.SplitStarsAsync([input], own, protectCores: null, fillDigs: true, ct);
+        var (alone, _) = NarrowbandCombination.FillDigsAlone(input, ImageOf(model));
+
+        foreach (var x in new[] { Cx, Cx + 1 })
+        {
+            starless[0][0, Cy, x].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), "the split leaves the sky at the hole");
+            alone[0, Cy, x].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), "and so does the fill step alone (the repair's)");
+            stars[0][0, Cy, x].ShouldBeLessThan(-HoleDepth / 2, "the stars hold the hole as negative light");
+        }
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                stars[0][0, y, x].ShouldBe(frame[y, x] - starless[0][0, y, x], "the stars are the input less the plate");
+            }
+        }
+    }
+
     private const int GalaxySize = 512, GalaxyX = 256, GalaxyY = 240, DugStarX = 70, DugStarY = 70;
     private const float GalaxySky = 0.02f, GalaxyNoise = 1e-4f;
 
