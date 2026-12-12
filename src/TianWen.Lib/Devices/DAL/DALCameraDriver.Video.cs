@@ -103,10 +103,10 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
     private Task? _videoStreamEnded;
 
     /// <summary>
-    /// Test seam: awaited by the reader right after the stream's task has started and before it waits for the stream to start.
-    /// A test holds the reader there, so the stream's first SDK call runs before anything else the reader does (#2620).
+    /// Test seam: awaited by the reader after the stream's task is published and before it is started. A test runs a disconnect
+    /// there and checks it finds the unstarted stream and waits for it, so the publish-before-start order is pinned (#2620).
     /// </summary>
-    internal Func<Task>? AfterVideoStreamStarted { get; set; }
+    internal Func<Task>? BeforeVideoStreamStarts { get; set; }
 
     // The window as the capture thread last set it, published whole; null while no stream runs.
     private StrongBox<RoiRect>? _videoWindow;
@@ -309,11 +309,12 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
             var run = new Task<Task>(() => RunVideoAsync(options, frames, started, stop.Token), CancellationToken.None, TaskCreationOptions.DenyChildAttach);
             streamEnded = run.Unwrap();
             Volatile.Write(ref _videoStreamEnded, streamEnded);
-            run.Start(TaskScheduler.Default);
-            if (AfterVideoStreamStarted is { } afterStarted)
+            if (BeforeVideoStreamStarts is { } beforeStart)
             {
-                await afterStarted();
+                await beforeStart();
             }
+
+            run.Start(TaskScheduler.Default);
 
             // A stream the body refused to start throws here, naming what was refused. Keeps its context, as the frame wait
             // below does (NextVideoFrameAsync), so a reader of its own goes on there from the first frame.

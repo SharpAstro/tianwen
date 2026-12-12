@@ -285,21 +285,32 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         time.ExternalTimePump = true;
 
         Task<bool>? close = null;
+        var closeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         state.OnSetControl = control =>
         {
             if (control is CMOSControlType.Exposure && close is null)
             {
                 // On the segment's thread, inside its count: the closer shuts the gate and then waits for this segment.
                 close = camera.CloseFromAnotherFlowAsync().AsTask();
+                closeStarted.TrySetResult();
             }
         };
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
         var first = frames.MoveNextAsync().AsTask();
-        // No probe: nothing in FakeCmosState.Progress moves while the segment is still in setup, so it would be a no-op here.
-        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
-        close.ShouldNotBeNull("the hook ran during the segment's setup");
-        await time.PumpUntilCompletedAsync(close, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        // The closer is created late (the stream's thread start and pool hops), and nothing is parked on the clock until then:
+        // wait for it on the token, then pump only it, which does sleep on the fake clock. The reader needs no clock; it ends
+        // once the segment does, with the closed-from-outside reason or none, which this test does not judge (#2620).
+        await closeStarted.Task.WaitAsync(ct);
+        await time.PumpUntilCompletedAsync(close.ShouldNotBeNull(), TimeSpan.FromSeconds(10), cancellationToken: ct);
+        try
+        {
+            await first.WaitAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The stream was closed from outside: the reason is what the first read faults with.
+        }
 
         (await close).ShouldBeTrue("the segment left, so the drain did not give up");
         state.Closes.ShouldBe(1);
@@ -351,33 +362,32 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A stream is published before it runs, so a disconnect from its first SDK call finds it even while the reader has not
-    /// gone on from starting it (#2620): the disconnect stops the stream and waits for it, the stream ends with no frame and
-    /// no failure, and the camera closes under no call. Started first and published after, that disconnect found no stream,
+    /// A stream is published before it runs, so a disconnect that comes while it is still unstarted finds it (#2620): the
+    /// disconnect stops the stream and waits for it, the stream ends with no frame and no failure, and the camera closes
+    /// under no call. Started first and published after, that disconnect found no stream,
     /// shut the SDK gate under the segment instead, and the stream failed as one closed by something other than itself.
     /// </summary>
     [Fact(Timeout = 60_000)]
-    public async Task ADisconnectFromTheStreamsFirstCallFindsTheStreamWhileTheReaderIsStillStartingIt()
+    public async Task ADisconnectBeforeTheStreamStartsFindsTheStreamAndWaitsForIt()
     {
         var ct = TestContext.Current.CancellationToken;
         var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
 
-        // The reader is held right after the stream's task started, until the stream's first SDK call has begun the disconnect.
-        var disconnectBegun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        camera.AfterVideoStreamStarted = () => disconnectBegun.Task;
+        // The reader is held after the stream is published and before it is started: a disconnect from here must find the
+        // unstarted stream and wait for it. Run before the publish, it would find none and shut the SDK gate instead.
         Task? disconnect = null;
-        state.OnSetControl = control =>
+        var waitedForTheStream = false;
+        camera.BeforeVideoStreamStarts = () =>
         {
-            if (control is CMOSControlType.Exposure && disconnect is null)
-            {
-                disconnect = camera.DisconnectAsync(ct).AsTask();
-                disconnectBegun.TrySetResult();
-            }
+            disconnect = camera.DisconnectAsync(ct).AsTask();
+            waitedForTheStream = !disconnect.IsCompleted;
+            return Task.CompletedTask;
         };
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
         (await frames.MoveNextAsync().AsTask().WaitAsync(ct)).ShouldBeFalse("the disconnect found the stream and stopped it: no frame and no failure");
-        await disconnect.ShouldNotBeNull("the hook ran during the segment's setup").WaitAsync(ct);
+        await disconnect.ShouldNotBeNull("the seam ran before the stream started").WaitAsync(ct);
+        waitedForTheStream.ShouldBeTrue("the disconnect waited for the unstarted stream rather than finishing without it");
 
         camera.Connected.ShouldBeFalse();
         state.Closes.ShouldBe(1, "the disconnect closed the camera once the stream had left the SDK");
