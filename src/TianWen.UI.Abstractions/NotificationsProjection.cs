@@ -57,7 +57,27 @@ public sealed class NotificationsProjection
     public static DirStyle Style { get; } = new();
 
     /// <summary>The colours the list is drawn in, from the current theme (read per call so a theme switch shows).</summary>
-    public static DirColors Colors => DirColors.From(GuiTheme.Theme);
+    /// <remarks>Cached on <see cref="GuiTheme.PaletteGeneration"/>: every row asks for it every frame.</remarks>
+    public static DirColors Colors
+    {
+        get
+        {
+            var generation = GuiTheme.PaletteGeneration;
+            var cached = _colors;
+            if (cached is not null && cached.Generation == generation)
+            {
+                return cached.Colors;
+            }
+
+            var made = new CachedColors(generation, DirColors.From(GuiTheme.Theme));
+            _colors = made;
+            return made.Colors;
+        }
+    }
+
+    private sealed record CachedColors(int Generation, DirColors Colors);
+
+    private static CachedColors? _colors;
 
     public NotificationsProjection() => _feed.Changed += OnFeedChanged;
 
@@ -158,6 +178,9 @@ public sealed class NotificationsProjection
     {
         var colors = Colors;
         var severity = ToDir(entry.Severity);
+        // The list's mark is a Layout icon, so it draws alike in pixels and cells; SeverityMarks' baked bitmaps stay for the window
+        // chrome's status line, which paints a keyed Fill and has no cell host. SeverityMarks.HasMark is the one rule for which
+        // severities carry a mark.
         var mark = SeverityMarks.HasMark(entry.Severity)
             ? Layout.Builder.Icon(entry.Severity == NotificationSeverity.Error ? Layout.IconKind.Error : Layout.IconKind.Warning, MarkWidth, colors.Of(severity))
                 .WFixed(MarkWidth).HStar()

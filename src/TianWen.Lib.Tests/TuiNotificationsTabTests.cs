@@ -222,6 +222,32 @@ public class TuiNotificationsTabTests
     }
 
     [Fact]
+    public void UpAndTheWheelUpMoveTowardTheNewestAndDownAndTheWheelDownTowardTheOldest()
+    {
+        var screen = new Screen(80, 10);
+        var app = App();
+        for (var i = 0; i < 30; i++)
+        {
+            app.RecordNotification(Now.AddMinutes(i), NotificationSeverity.Info, $"note {i:00}");
+        }
+
+        var tab = Open(screen, app, new ViewContexts());
+        tab.ListScrollOffset.ShouldBe(0);
+
+        Press(tab, InputKey.Down);
+        Press(tab, InputKey.Down);
+        tab.ListScrollOffset.ShouldBe(2, "Down moves toward the oldest");
+        Press(tab, InputKey.Up);
+        tab.ListScrollOffset.ShouldBe(1, "Up moves back toward the newest");
+
+        tab.HandleInput(new InputEvent.Scroll(-1, 4f, 4f));
+        var afterWheelDown = tab.ListScrollOffset;
+        afterWheelDown.ShouldBeGreaterThan(1, "the wheel turned down moves toward the oldest");
+        tab.HandleInput(new InputEvent.Scroll(1, 4f, 4f));
+        tab.ListScrollOffset.ShouldBeLessThan(afterWheelDown, "the wheel turned up moves toward the newest");
+    }
+
+    [Fact]
     public void AtEightyColumnsALongMessageEndsInAnEllipsisInsideItsRow()
     {
         var screen = new Screen(80, 12);

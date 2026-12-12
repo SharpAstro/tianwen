@@ -64,6 +64,7 @@ public class WireframeSweepTests
     private static readonly float[] Scales = [1f, 1.5f];
 
     private const string PicturesEnvVar = "TIANWEN_WIREFRAME_PICTURES";
+    private const string ThemeEnvVar = "TIANWEN_WIREFRAME_THEME";
 
     private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
 
@@ -507,7 +508,12 @@ public class WireframeSweepTests
             ? Directory.CreateDirectory(folder).FullName
             : null;
         var report = new StringBuilder();
-
+        // Names a palette (Light, Dark or Night) the pictures are painted in; Dark when unset.
+        var theme = Environment.GetEnvironmentVariable(ThemeEnvVar) is { Length: > 0 } t
+            && Enum.TryParse<UiThemeState>(t, true, out var picked) ? picked : UiThemeState.Dark;
+        GuiTheme.Apply(theme, true);
+        try
+        {
         foreach (var scale in Scales)
         {
             foreach (var height in Heights)
@@ -538,6 +544,12 @@ public class WireframeSweepTests
                     }
                 }
             }
+        }
+
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
         }
 
         return report.ToString();

@@ -239,12 +239,6 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>Whether these are this computer's own notes, the only ones it can clear: a rig's are its node's.</summary>
         public bool IsLocal => RigName is null;
-
-        /// <summary>The tab's heading.</summary>
-        public string Header => IsLocal ? $"Notifications ({Entries.Length})" : $"Notifications from {RigName} ({Entries.Length})";
-
-        /// <summary>What the tab says with nothing to list.</summary>
-        public string EmptyText => IsLocal ? "No notifications yet." : $"No notes from {RigName} yet.";
     }
 
     /// <summary>

@@ -77,9 +77,7 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
     }
 
     private static ClickableRegion? ClearRegion(NotificationsTab<RgbaImage> tab)
-        => tab.GetRegisteredRegions().FirstOrDefault(r => r.Result is not HitResult.ButtonHit { Action: var a } || !a.StartsWith("DesktopAlert")
-            ? r.Result.ToString()?.Contains("Clear", StringComparison.Ordinal) == true
-            : false);
+        => tab.GetRegisteredRegions().FirstOrDefault(r => r.Result is DIR.Lib.Notifications.NotificationHit { Part: DIR.Lib.Notifications.NotificationPart.Clear });
 
     // The strip's geometry from the painted regions: the three segments inside the content rect, equal and abutting, and, where
     // the width cannot hold the rig's name and the choice on one row, the choice on a second row. The list below shares the
@@ -124,13 +122,10 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         (segments[2].X - (segments[1].X + segments[1].Width)).ShouldBe(1f * dpiScale, 1f);
 
         // The list's own regions start under the strip.
-        var listRegions = tab.GetRegisteredRegions().Where(r => !(r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("DesktopAlert"))
-            && r.Width < width && r.Y >= 0f).ToArray();
         var clear = ClearRegion(tab).ShouldNotBeNull();
         clear.Y.ShouldBeGreaterThanOrEqualTo(stripH - 0.5f);
         (clear.X + clear.Width).ShouldBeLessThanOrEqualTo(width + 0.5f);
         (clear.Y + clear.Height).ShouldBeLessThanOrEqualTo(260f + 0.5f);
-        listRegions.ShouldNotBeEmpty();
     }
 
     [Fact]

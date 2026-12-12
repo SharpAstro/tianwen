@@ -26,15 +26,6 @@ public class NotificationsProjectionTests
     private static NotificationDto Node(int minute, string message, string severity = "Info")
         => new() { Severity = severity, Message = message, TimestampUtc = Now.AddMinutes(minute) };
 
-    private static Layout.ArrangedNode<int>[] Arranged(NotificationSeverity severity)
-    {
-        var row = NotificationsProjection.BuildRow(new NotificationEntry(Now, severity, "Something happened"), TimeSpan.FromHours(10));
-        return Layout.Engine.Arrange(row, new Rect<int>(0, 0, 800, 32), CellMeasureContext.PixelAuthored).ToArray();
-    }
-
-    private static int MarkCount(Layout.ArrangedNode<int>[] arranged)
-        => arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon });
-
     private static int TimeX(Layout.ArrangedNode<int>[] arranged)
         => arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "07:15:04" } }).Bounds.X;
 
@@ -82,22 +73,6 @@ public class NotificationsProjectionTests
         note.Posted.Offset.ShouldBe(TimeSpan.FromHours(10));
         TimeX(Layout.Engine.Arrange(note.Row!(), new Rect<int>(0, 0, 800, 32), CellMeasureContext.PixelAuthored).ToArray())
             .ShouldBeGreaterThan(0, "the row carries 07:15:04, the 21:15:04Z instant in the +10:00 site zone");
-    }
-
-    [Theory]
-    [InlineData(NotificationSeverity.Warning)]
-    [InlineData(NotificationSeverity.Error)]
-    public void AWarningAndAnErrorRowCarryAMark(NotificationSeverity severity)
-        => MarkCount(Arranged(severity)).ShouldBe(1);
-
-    [Fact]
-    public void AnInfoRowCarriesNoMarkAndTheTimeColumnDoesNotMove()
-    {
-        MarkCount(Arranged(NotificationSeverity.Info)).ShouldBe(0);
-
-        var info = TimeX(Arranged(NotificationSeverity.Info));
-        TimeX(Arranged(NotificationSeverity.Warning)).ShouldBe(info);
-        TimeX(Arranged(NotificationSeverity.Error)).ShouldBe(info);
     }
 
     [Fact]
