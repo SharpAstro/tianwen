@@ -40,6 +40,12 @@ namespace TianWen.Lib.Tests
                         foreach (var n in Flatten(child)) yield return n;
                     }
                     break;
+                case Layout.Node.Wrap w:
+                    foreach (var child in w.Children)
+                    {
+                        foreach (var n in Flatten(child)) yield return n;
+                    }
+                    break;
                 case Layout.Node.Dock d:
                     foreach (var dc in d.Docked)
                     {
