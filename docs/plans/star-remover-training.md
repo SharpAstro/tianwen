@@ -16217,16 +16217,19 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
   10,293), and on M83 2023 at 10,029, where the rule before the small-hole condition stood at 20,584 and 10,042: the
   condition gives back 534 pixels on Centaurus A (55 red, 232 green, 247 blue) and 13 on M83. With its first blur, which
   took absent and exact-zero ring pixels in, it gave back 699 and 178, because that blur un-floored holes near the ring
-  and the frame edge (227 of the 699 lie within 4 px of a zero pixel of the master). Re-read on the PR's last code
-  (`review-2026-12-12/R17-hold/head_check.py`, then `over_check.py` and `over_sample.py` on its plates).
+  and the frame edge (227 of the 699 lie within 4 px of a zero pixel of the master). Re-read on the last code of #2718
+  (head 40f9accfe, whose `src/` equals main; `review-2026-12-12/R17-hold/head_check.py`, then `over_check.py` and
+  `over_sample.py` on its plates, which are in `C:/temp/e2/r17-head`: run both scripts from that folder, since they read
+  `floored/` relative to it and the `floored/` beside the scripts still holds the plates of the rule before the
+  small-hole condition).
   - A remover that lifts its plate lifts the plate's sky with it, so a floor at that sky lets the lift through.
   - At 2.5 sigma, one pixel in 160 of a set's sky is the input's own noise dip.
   - The masters' holes are 22 to 33 sigma deep, so 5 sigma, the star finder's threshold, keeps them and leaves the noise
     alone.
 - **Read on Centaurus A and M83 of 2023** (`image fill-digs` of the old store plates, the repair's own step;
   `review-2026-12-12/R17-hold/head_check.py`, re-read on the PR's last code), SNR 1,000+ stars dug / left: 0.9 / 9.0 % and
-  0.5 / 2.2 %, the same as the rule's first build, where the repair as merged read 55.2 / 1.9 and 46.1 / 1.3 and the hold
-  off 0.5 / 11.0 and 0.2 / 2.4. The 1:1 crops of three holed bright stars per master (`head_check.py`, beside the earlier
+  0.5 / 2.2 %, the same as the rule before the small-hole condition, where the repair as merged read 55.2 / 1.9 and 46.1 / 1.3 and the hold
+  off 0.5 / 11.0 and 0.2 / 2.4. The 4x crops (pixel-replicated) of three holed bright stars per master (`head_check.py`, beside the earlier
   `crops-*.png`) show no hole at any core.
 - **Where the plate now stands over its master** (`over_check.py`, `over_sample.py`): 92 to 95 % of those pixels lie
   more than 5 sigma under the master's own 64 px sky, so they are the master's holes. They are many more than the bright
