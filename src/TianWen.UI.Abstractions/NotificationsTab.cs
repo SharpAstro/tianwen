@@ -14,109 +14,42 @@ namespace TianWen.UI.Abstractions
     /// </summary>
     public class NotificationsTab<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer)
     {
-        // Colours: muted, readable on the standard dark chrome background.
-        // Properties, NOT static readonly fields. A field initialiser snapshots the palette at
-        // type-init, so this feed would have gone on painting the old scheme through every theme
-        // switch. RGBAColor32 is a struct, so reading through per access allocates nothing.
-        private static RGBAColor32 ContentBg    => GuiTheme.Palette.ContentBg;
-        private static RGBAColor32 HeaderBg     => GuiTheme.Palette.HeaderBg;
-        private static RGBAColor32 HeaderText   => GuiTheme.Palette.HeaderText;
-        private static RGBAColor32 RowAltBg     => GuiTheme.Palette.HeaderBg;
-        private static RGBAColor32 BodyText     => GuiTheme.Palette.BodyText;
-        private static RGBAColor32 DimText      => GuiTheme.Palette.DimText;
-        private static RGBAColor32 EmptyText    => GuiTheme.Palette.DimText;
-        // Shared with the home card's last-note line, so the same warning is the same colour on both.
-        private static RGBAColor32 InfoStripe   => GuiTheme.Palette.Info;
-        private static RGBAColor32 WarnStripe   => GuiTheme.Palette.Warn;
-        private static RGBAColor32 ErrorStripe  => GuiTheme.Palette.Error;
+        private static RGBAColor32 ContentBg  => GuiTheme.Palette.ContentBg;
+        private static RGBAColor32 HeaderBg   => GuiTheme.Palette.HeaderBg;
+        private static RGBAColor32 HeaderText => GuiTheme.Palette.HeaderText;
+        private static RGBAColor32 BodyText   => GuiTheme.Palette.BodyText;
+        private static RGBAColor32 DimText    => GuiTheme.Palette.DimText;
 
-        private const float BaseRowHeight = 32f;
-        private const float BaseFontSize  = 13f;
-        private const float BasePadding   = 10f;
+        private const float BaseFontSize = 13f;
+        private const float BasePadding  = 10f;
 
-        // Atom-model scroll controller (DIR.Lib): one notification row is one atom. Smooth (pixel-precise)
-        // sub-row scrolling with an interactive (grabbable-thumb) scrollbar + body drag-to-scroll; owns
-        // the offset + wheel accumulator + clamp, and VisibleRows() owns row placement.
-        private readonly ListScrollController _scroll = new ListScrollController { Mode = ScrollBarMode.Interactive };
+        // One adapter per tab: it keeps DIR.Lib's feed and the list's state in step with the view on show.
+        private readonly NotificationsProjection _projection = new();
 
-        private RectF32 _listRect;
-
-        public void Render(
-            GuiAppState appState,
-            ViewContext view,
-            RectF32 contentRect)
+        public void Render(GuiAppState appState, ViewContext view, RectF32 contentRect)
         {
-            // Drops last frame's clickable regions, as every other tab's Render does. This was missing, so
-            // the Clear button's region was re-registered on every frame for as long as the tab was open --
-            // harmless to click (the duplicates are identical) but an unbounded list, and hit testing walks
-            // all of them.
+            // Drops last frame's clickable regions, as every other tab's Render does.
             BeginFrame();
-
-            // DPI + font come from the inherited DpiScale / FontPath (host-set); local aliases keep the
-            // px math + draw calls unchanged.
-            var dpiScale = DpiScale;
-            var fontPath = FontPath;
-            var rowH = BaseRowHeight * dpiScale;
-            var fontSize = BaseFontSize * dpiScale;
-
             RenderLayout(Layout.Builder.Spacer().Bg(ContentBg), contentRect);
 
-            // Header: one declared tree (heading | alert choice | Clear, or two rows where that does not fit). Its height is the
-            // engine's measurement of it at this width, never a count of rows.
+            _projection.Sync(view, appState);
             var feed = NotificationFeed.Of(view, appState);
-            var entries = feed.Entries;
-            var ctx = MeasureContext();
-            var (segmentWidth, choiceFont) = AlertChoiceFit(contentRect.Width / dpiScale);
-            var header = BuildHeader(feed, appState, level => PostSignal(new SetDesktopAlertLevelSignal(level)), segmentWidth, choiceFont);
-            var headerH = Layout.Engine.Measure(header, new Layout.Size<float>(contentRect.Width, contentRect.Height), ctx).Height;
-            RenderLayout(header, new RectF32(contentRect.X, contentRect.Y, contentRect.Width, headerH));
 
-            // List area
-            _listRect = new RectF32(
-                contentRect.X,
-                contentRect.Y + headerH,
-                contentRect.Width,
-                contentRect.Height - headerH);
-
-            if (entries.IsEmpty)
+            // The strip holds only what is tianwen's: the desktop alert choice and, on a rig's view, the rig's name. Its height is
+            // the engine's measurement of it at this width; with nothing to hold there is no strip.
+            var (segmentWidth, choiceFont) = AlertChoiceFit(contentRect.Width / DpiScale);
+            var strip = BuildStrip(feed, appState, level => PostSignal(new SetDesktopAlertLevelSignal(level)), segmentWidth, choiceFont);
+            var stripH = 0f;
+            if (strip is not null)
             {
-                DrawText(feed.EmptyText.AsSpan(), fontPath,
-                    _listRect.X, _listRect.Y, _listRect.Width, _listRect.Height,
-                    fontSize, EmptyText, TextAlign.Center, TextAlign.Center);
-                return;
+                stripH = Layout.Engine.Measure(strip, new Layout.Size<float>(contentRect.Width, contentRect.Height), MeasureContext()).Height;
+                RenderLayout(strip, new RectF32(contentRect.X, contentRect.Y, contentRect.Width, stripH));
             }
 
-            // Hand the controller this frame's geometry (viewport = list rect, one atom = one row). It owns
-            // the offset + wheel accumulator (a trackpad delta no longer truncates to zero) + clamp;
-            // VisibleRows() places each row with the smooth sub-row shift and reserves the scrollbar column.
-            _scroll.SetExtent(_listRect, rowH, entries.Length, Scale);
-
-            // A smooth-scrolled list shows the row at its edge part way; clip to the list so that row ends at the list's
-            // edge and not at its own (it used to draw past the list, over whatever lies below it).
-            PushClip(_listRect.X, _listRect.Y, _listRect.Width, _listRect.Height);
-            foreach (var (i, rowRect) in _scroll.VisibleRows())
-            {
-                var entry = entries[i];
-
-                // Timestamp (HH:mm:ss) in the single app-wide site timezone -- never the machine TZ.
-                var tsText = entry.When.ToOffset(appState.SiteTimeZone).ToString("HH:mm:ss");
-
-                var row = BuildRow(entry, tsText, alternate: (i & 1) == 1);
-                // The severity mark is a keyed baked-icon Fill (SeverityMarks), painted here; DrawCoverageMask is
-                // not a re-entry into the layout, so it is safe inside the drawFill callback.
-                RenderLayout(row, rowRect, drawFill: (fill, rect) =>
-                {
-                    if (SeverityMarks.TryPlace(fill.Key, rect, out var mask, out var sq, out var ink))
-                    {
-                        DrawCoverageMask(mask, sq.X, sq.Y, sq.Width, ink);
-                    }
-                });
-            }
-
-            PopClip();
-
-            // Interactive scrollbar at the right edge (hidden when the list fits).
-            _scroll.DrawScrollBar(FillRect);
+            // The list is DIR.Lib's frame (heading, Clear, scrolled rows); colours are read per frame so a theme switch repaints.
+            var list = DIR.Lib.Notifications.NotificationsLayout.BuildList(
+                _projection.Feed, _projection.State, NotificationsProjection.Colors, NotificationsProjection.Style);
+            RenderLayout(list, new RectF32(contentRect.X, contentRect.Y + stripH, contentRect.Width, contentRect.Height - stripH));
         }
 
         // One header row's height, design units. The controls on it fill what its vertical padding leaves, so they share one
@@ -235,116 +168,47 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// The header as one declared tree: [heading | spacer | alert choice | Clear], or, where that does not fit the room, the
-        /// same pieces on two rows (<c>OrWhenNarrow</c>, decided by the engine's own measurement). The choice is this computer's
-        /// setting, so it shows on a rig's view too; it is left out where the host has no alerts (no
-        /// <see cref="GuiAppState.DesktopAlerts"/>, or none on this OS). Clear stays on this computer's own feed.
+        /// The strip above the list as one declared tree: [rig name | spacer | alert choice], or, where that does not fit, the same
+        /// pieces on two rows (<c>OrWhenNarrow</c>, by the engine's own measurement). The choice is this computer's setting, so it
+        /// shows on a rig's view too; it is left out where the host has no alerts. Null where the strip would hold nothing.
         /// </summary>
         /// <param name="segmentWidth">Design units each segment of the choice takes (see <c>AlertChoiceFit</c>).</param>
-        internal static Layout.Node BuildHeader(NotificationFeed feed, GuiAppState appState, Action<DesktopAlertLevel> onLevel, float segmentWidth, float choiceFontSize = AlertChoiceFontSize)
+        internal static Layout.Node? BuildStrip(NotificationFeed feed, GuiAppState appState, Action<DesktopAlertLevel> onLevel, float segmentWidth, float choiceFontSize = AlertChoiceFontSize)
         {
-            static Layout.Node Row(List<Layout.Node> nodes)
-                => Layout.Builder.HStack([.. nodes]).WithGap(HeaderRowGap).Pad(BasePadding, 3f).CrossCenter().WStar().HFixed(HeaderRowHeight).Bg(HeaderBg);
-
-            Layout.Node Heading()
-                => Layout.Builder.Text(feed.Header, BaseFontSize * 1.05f, HeaderText, TextAlign.Near, TextAlign.Center).HStar();
-
             Layout.Node? choice = null;
             if (appState.DesktopAlerts is { IsAvailable: true } alerts)
             {
                 var style = AlertChoiceStyle(segmentWidth);
-                // The ring is reserved inside the choice's box by the engine, so the box stays the row's height and the segments
-                // sit within it.
                 choice = Layout.Builder.ButtonGroup<DesktopAlertLevel>(AlertOptions, alerts.Level, onLevel, style, choiceFontSize)
                     .Border(HeaderControlEdge, GuiTheme.Metrics.ControlEdgeWidth, GuiTheme.Metrics.ControlRadius)
                     .WithTooltip(AlertTooltip(alerts)).HStar();
             }
 
-            // Clear: this computer's own notes only, since a rig's are its node's. A standard button: the header controls' fill and
-            // ring, the same as the choice beside it.
-            Layout.Node? clear = null;
-            if (feed.IsLocal && !feed.Entries.IsEmpty)
+            var rig = feed.RigName;
+            if (choice is null && rig is null)
             {
-                clear = Layout.Builder.Button("Clear", Layout.ButtonKind.Standard, () =>
-                    {
-                        appState.ClearNotifications();
-                        appState.NeedsRedraw = true;
-                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("NotificationsClear")).WAuto();
+                return null;
             }
 
-            var oneRow = new List<Layout.Node> { Heading(), Layout.Builder.Spacer().WStar() };
-            if (choice is not null)
-            {
-                oneRow.Add(choice);
-            }
-            if (clear is not null)
-            {
-                oneRow.Add(clear);
-            }
-            var full = Row(oneRow);
+            static Layout.Node Row(List<Layout.Node> nodes)
+                => Layout.Builder.HStack([.. nodes]).WithGap(HeaderRowGap).Pad(BasePadding, 3f).CrossCenter().WStar().HFixed(HeaderRowHeight).Bg(HeaderBg);
+
+            Layout.Node Name()
+                => Layout.Builder.Text($"Notes from {rig}", BaseFontSize * 1.05f, HeaderText, TextAlign.Near, TextAlign.Center, TextTrim.End)
+                    .WithTooltip($"Notes from {rig}").WStar().HStar();
+
             if (choice is null)
             {
-                return full;
+                return Row([Name()]);
+            }
+            if (rig is null)
+            {
+                return Row([Layout.Builder.Spacer().WStar(), choice]);
             }
 
-            // Narrow: the choice is wider than the room beside the heading and Clear, so it takes a row of its own, at the right.
-            var top = new List<Layout.Node> { Heading(), Layout.Builder.Spacer().WStar() };
-            if (clear is not null)
-            {
-                top.Add(clear);
-            }
-            var twoRows = Layout.Builder.VStack(Row(top), Row([Layout.Builder.Spacer().WStar(), choice])).WStar();
+            var full = Row([Name(), choice]);
+            var twoRows = Layout.Builder.VStack(Row([Name()]), Row([Layout.Builder.Spacer().WStar(), choice])).WStar();
             return full.OrWhenNarrow(twoRows);
-        }
-
-        // Width of the severity-mark slot, in design units: the mark's own square. Reserved for Info rows too (an empty
-        // spacer), so the timestamp column never moves with a row's severity.
-        internal const float SeverityMarkWidth = BaseFontSize;
-
-        /// <summary>
-        /// One row tree: [severity stripe | gap | mark slot | gap | timestamp | message] with an alternating background.
-        /// A Warning and an Error carry a mark beside the stripe (#2025), so they are told from an accented control by
-        /// form as well as colour; an Info row reserves the slot, empty. Was a FillRect bg + FillRect stripe + two
-        /// hand-positioned DrawTexts.
-        /// </summary>
-        internal static Layout.Node BuildRow(NotificationEntry entry, string timestamp, bool alternate)
-        {
-            var stripeColor = entry.Severity switch
-            {
-                NotificationSeverity.Error   => ErrorStripe,
-                NotificationSeverity.Warning => WarnStripe,
-                _                            => InfoStripe
-            };
-
-            var row = Layout.Builder.HStack(
-                    Layout.Builder.Box(3f, 0f, stripeColor).WFixed(3f).HStar(),
-                    Layout.Builder.Spacer().WFixed(7f).HStar(),
-                    SeverityMarks.Slot(entry.Severity, SeverityMarkWidth),
-                    Layout.Builder.Spacer().WFixed(6f).HStar(),
-                    Layout.Builder.Text(timestamp, BaseFontSize * 0.9f, DimText).WFixed(70f).HStar(),
-                    Layout.Builder.Spacer().WFixed(8f).HStar(),
-                    Layout.Builder.Text(entry.Message, BaseFontSize, BodyText).WStar().HStar(),
-                    Layout.Builder.Spacer().WFixed(BasePadding).HStar());
-            return alternate ? row.Bg(RowAltBg) : row;
-        }
-
-        public override bool HandleInput(InputEvent evt) => evt switch
-        {
-            InputEvent.Scroll(_, var mx, var my, _) when _listRect.Contains(mx, my) => _scroll.HandleInput(evt),
-            // Unclaimed presses (the host dispatches registered clickables first) arm body drag-to-scroll
-            // or grab the thumb; move/up continue the gesture (false when idle, so they fall through).
-            InputEvent.MouseDown or InputEvent.MouseMove or InputEvent.MouseUp => HandleListMouse(evt),
-            _ => false
-        };
-
-        private bool HandleListMouse(InputEvent evt)
-        {
-            if (!_scroll.HandleInput(evt))
-            {
-                return false;
-            }
-            _scroll.TakeAtomTap(); // rows have no tap action -- discard so a tap never lingers
-            return true;
         }
     }
 }

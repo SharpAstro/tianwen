@@ -122,11 +122,6 @@ namespace TianWen.Lib.Tests
                 Name: "M 42", Info: "2.5h", ObjectType: "Nebula", IsPinned: true, IsSelected: false,
                 HasConflict: false, Index: 0, Rating: 8.5)), ["M 42", "Nebu", "2.5h"]);
 
-            data.Add("notification", new NotificationListItem(
-                new NotificationEntry(new DateTimeOffset(2026, 7, 30, 21, 15, 4, TimeSpan.Zero),
-                    NotificationSeverity.Warning, "Guide star lost"),
-                TimeSpan.Zero), ["21:15:04", "[WARN]", "Guide star lost"]);
-
             data.Add("info text", new TextRow("Cooling to -10C"), ["Cooling to -10C"]);
             data.Add("info heading", new HeadingRow("OTA 1", IsSelected: true), ["OTA 1"]);
             data.Add("info stepper", new StepperRow("Exposure", "5.0s", _ => { }, _ => { }, "Capture", _ => { }),
@@ -249,9 +244,6 @@ namespace TianWen.Lib.Tests
                 Profile = new Profile(Guid.Empty, "Backyard", ProfileData.Empty),
                 IsActive = false,
             });
-            data.Add("notification", new NotificationListItem(
-                new NotificationEntry(DateTimeOffset.UnixEpoch, NotificationSeverity.Info, "Slewing"),
-                TimeSpan.Zero));
             return data;
         }
 

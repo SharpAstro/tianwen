@@ -139,7 +139,8 @@ namespace TianWen.UI.Abstractions
                 }
 
                 var notes = mirror.Notes;
-                if (Volatile.Read(ref _nodeNotes) is { } cached && cached.Source == notes)
+                var hidden = Volatile.Read(ref _hiddenThroughTicks);
+                if (Volatile.Read(ref _nodeNotes) is { } cached && cached.Source == notes && cached.HiddenThrough == hidden)
                 {
                     return cached.Entries;
                 }
@@ -147,9 +148,13 @@ namespace TianWen.UI.Abstractions
                 var entries = ImmutableArray.CreateBuilder<NotificationEntry>(notes.Length);
                 for (var i = notes.Length - 1; i >= 0; i--)
                 {
+                    if (notes[i].TimestampUtc.UtcTicks <= hidden)
+                    {
+                        continue;
+                    }
                     entries.Add(NotificationEntry.FromNode(notes[i]));
                 }
-                var mapped = new NodeNotesCache(notes, entries.MoveToImmutable());
+                var mapped = new NodeNotesCache(notes, entries.ToImmutable(), hidden);
                 // A reference swap: two render loops (the GUI's, the TUI's) mapping the same notes at once write the same
                 // thing, so the last write winning is harmless.
                 Volatile.Write(ref _nodeNotes, mapped);
@@ -157,7 +162,24 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        private sealed record NodeNotesCache(ImmutableArray<TianWen.Hosting.Dto.NotificationDto> Source, ImmutableArray<NotificationEntry> Entries);
+        private sealed record NodeNotesCache(ImmutableArray<TianWen.Hosting.Dto.NotificationDto> Source, ImmutableArray<NotificationEntry> Entries, long HiddenThrough);
+
+        // UtcTicks of the newest node note a Clear hid (0 for none), on the NODE's own clock, so a note it records later still
+        // shows. Local to this computer: the node keeps every note, and the Home card's last-note line reads the mirror.
+        private long _hiddenThroughTicks;
+
+        /// <summary>Hides this view's node notes stamped at or before <paramref name="utcTicks"/> from <see cref="NodeNotes"/> (the Notifications list's Clear). Never lowers the mark.</summary>
+        internal void HideNodeNotesThrough(long utcTicks)
+        {
+            long current;
+            while (utcTicks > (current = Volatile.Read(ref _hiddenThroughTicks)))
+            {
+                if (Interlocked.CompareExchange(ref _hiddenThroughTicks, utcTicks, current) == current)
+                {
+                    break;
+                }
+            }
+        }
 
         private NodeNotesCache? _nodeNotes;
 
@@ -217,12 +239,6 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>Whether these are this computer's own notes, the only ones it can clear: a rig's are its node's.</summary>
         public bool IsLocal => RigName is null;
-
-        /// <summary>The tab's heading.</summary>
-        public string Header => IsLocal ? $"Notifications ({Entries.Length})" : $"Notifications from {RigName} ({Entries.Length})";
-
-        /// <summary>What the tab says with nothing to list.</summary>
-        public string EmptyText => IsLocal ? "No notifications yet." : $"No notes from {RigName} yet.";
     }
 
     /// <summary>

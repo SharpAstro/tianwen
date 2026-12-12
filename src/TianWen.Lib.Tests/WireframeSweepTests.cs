@@ -54,7 +54,7 @@ namespace TianWen.Lib.Tests;
 /// could not see an overflow that turned CI red (#2560). <c>SweepMeasuresInTheAppFaceTests</c> guards it.
 /// </para>
 /// </remarks>
-[Collection("UI")]
+[Collection(ThemeCollection.Name)]
 public class WireframeSweepTests
 {
     // The content area a tab is given: the window less the sidebar and the bars, from a narrow half-screen window
@@ -64,6 +64,7 @@ public class WireframeSweepTests
     private static readonly float[] Scales = [1f, 1.5f];
 
     private const string PicturesEnvVar = "TIANWEN_WIREFRAME_PICTURES";
+    private const string ThemeEnvVar = "TIANWEN_WIREFRAME_THEME";
 
     private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
 
@@ -507,37 +508,47 @@ public class WireframeSweepTests
             ? Directory.CreateDirectory(folder).FullName
             : null;
         var report = new StringBuilder();
-
-        foreach (var scale in Scales)
+        // Names a palette (Light, Dark or Night) the pictures are painted in; Dark when unset.
+        var theme = Environment.GetEnvironmentVariable(ThemeEnvVar) is { Length: > 0 } t
+            && Enum.TryParse<UiThemeState>(t, true, out var picked) ? picked : UiThemeState.Dark;
+        GuiTheme.Apply(theme, true);
+        try
         {
-            foreach (var height in Heights)
+            foreach (var scale in Scales)
             {
-                foreach (var width in Widths)
+                foreach (var height in Heights)
                 {
-                    var (surfaceW, surfaceH) = surface(width, height, scale);
-                    using var renderer = new WireframeRenderer(surfaceW, surfaceH, paint: pictures is not null);
-                    renderer.Begin();
-                    await draw(renderer, new RectF32(0, 0, width, height), scale);
-                    if (pictures is not null)
+                    foreach (var width in Widths)
                     {
-                        var file = $"{name.Replace(' ', '-').Replace(',', '_')}_{width}x{height}_{scale:0.0}.png";
-                        await File.WriteAllBytesAsync(Path.Combine(pictures, file),
-                            PngWriter.Encode(renderer.Surface.Pixels, (int)surfaceW, (int)surfaceH), ct);
-                    }
+                        var (surfaceW, surfaceH) = surface(width, height, scale);
+                        using var renderer = new WireframeRenderer(surfaceW, surfaceH, paint: pictures is not null);
+                        renderer.Begin();
+                        await draw(renderer, new RectF32(0, 0, width, height), scale);
+                        if (pictures is not null)
+                        {
+                            var file = $"{name.Replace(' ', '-').Replace(',', '_')}_{width}x{height}_{scale:0.0}.png";
+                            await File.WriteAllBytesAsync(Path.Combine(pictures, file),
+                                PngWriter.Encode(renderer.Surface.Pixels, (int)surfaceW, (int)surfaceH), ct);
+                        }
 
-                    var frame = renderer.Frame;
-                    (frame.Texts.Length + frame.Regions.Length).ShouldBeGreaterThan(0, $"{name} drew nothing at {width}x{height}");
-                    var findings = Wireframe.Check(frame, options(frame))
-                        .Select(f => f.Message)
-                        .Concat(shown is not null ? NotShownWhole(frame, shown) : [])
-                        .ToArray();
-                    if (findings.Length > 0)
-                    {
-                        report.Append($"{name} at {width}x{height}, scale {scale:0.0}:\n  ")
-                            .Append(string.Join("\n  ", findings)).Append('\n');
+                        var frame = renderer.Frame;
+                        (frame.Texts.Length + frame.Regions.Length).ShouldBeGreaterThan(0, $"{name} drew nothing at {width}x{height}");
+                        var findings = Wireframe.Check(frame, options(frame))
+                            .Select(f => f.Message)
+                            .Concat(shown is not null ? NotShownWhole(frame, shown) : [])
+                            .ToArray();
+                        if (findings.Length > 0)
+                        {
+                            report.Append($"{name} at {width}x{height}, scale {scale:0.0}:\n  ")
+                                .Append(string.Join("\n  ", findings)).Append('\n');
+                        }
                     }
                 }
             }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
         }
 
         return report.ToString();
