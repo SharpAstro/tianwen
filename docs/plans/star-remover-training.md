@@ -16254,6 +16254,11 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
 - **A store built before this rule is not rebuilt by a re-run.** `dataset repair-plates` skips a stem already in the
   store and its record carries no rule version, so rebuild into a new output root or pass `--force`, before the plates
   feed training.
+- **Rebuilt with this rule (2026-12-12, #2721): `D:/temp/tianwen-scratch/repair-floored/{store,r8}` is the root a round
+  exports from** (`--plates .../store` for the 138, `.../r8` for R8's nine, as "Training plates repaired" above lays
+  out). The plan's two lines ran with main's binary after this rule (frozen in `repair-floored/bin`) in 42 minutes:
+  138 store plates and 9 of R8's repaired, none failed. Centaurus A 2023's rebuilt plate equals the floored plate read on
+  the rule's merged code to the value (0 of 27,578,100 differ). The teacher's plates are not rebuilt, as decided above.
 - **Not floored at the sky everywhere.** A floor of max(input, sky) at every pixel would let a plate stand over its input
   wherever noise dips under the smooth sky, which is half the sky's pixels. That is the overshoot this section's clamp
   removed.
