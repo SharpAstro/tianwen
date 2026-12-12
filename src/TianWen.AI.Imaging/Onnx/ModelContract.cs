@@ -61,6 +61,10 @@ internal static class ModelRoles
     /// <summary>The noise plane round the tile, cut and averaged as <see cref="Context"/> is, one channel in the plane's own
     /// units (R15).</summary>
     public const string ContextPlane = "contextPlane";
+
+    /// <summary>The catalogue planes of the tile (NCHW, <see cref="CataloguePlanes.Channels"/> channels at the image's tile), by
+    /// <see cref="CataloguePlanes"/>' rule from the frame's plate solution: a star remover's catalogue (R16).</summary>
+    public const string Catalogue = "catalogue";
 }
 
 /// <summary>One graph input as a contract describes it.</summary>
@@ -179,6 +183,21 @@ internal sealed record ModelContract
     /// input is <c>ContextPx / ContextDown</c> pixels square.</summary>
     public int? ContextDown { get; init; }
 
+    /// <summary>For a model with a <see cref="ModelRoles.Catalogue"/> input (R16, #2713), the rule its planes were drawn by
+    /// (<see cref="CataloguePlanes.Version"/>); a runner of another version refuses it. Absent for every model without one.</summary>
+    public int? CatalogueVersion { get; init; }
+
+    /// <summary>With <see cref="CatalogueVersion"/>, the faintest star its planes held (<see cref="CatalogueScene.MaxMagnitude"/>).</summary>
+    public double? CatalogueMaxMagnitude { get; init; }
+
+    /// <summary>With <see cref="CatalogueVersion"/>, the catalogue its planes were read from (<see cref="CatalogueScene.Source"/>).</summary>
+    public string? CatalogueSource { get; init; }
+
+    /// <summary>With <see cref="CatalogueVersion"/>, the share of training samples whose planes were blank (no plate
+    /// solution). Over 0, a frame with no plate solution is fed blank planes, as the model met them in training; 0 or
+    /// absent, such a frame is refused, since the model never saw one.</summary>
+    public double? CatalogueBlankShare { get; init; }
+
     /// <summary>Every input of the graph, each by name and role.</summary>
     public required ImmutableArray<ModelContractInput> Inputs { get; init; }
 
@@ -251,8 +270,64 @@ internal sealed record ModelContract
         CheckWeights(modelPath, problems);
         CheckRunner(feed, problems);
         CheckContext(problems);
+        CheckCatalogue(problems);
         CheckGraph(graph, problems);
         return problems.ToImmutable();
+    }
+
+    /// <summary>
+    /// A catalogue model's own statement holds together (R16): a <see cref="ModelRoles.Catalogue"/> input and its
+    /// <see cref="CatalogueVersion"/> come together; the version is the one this build draws (<see cref="CataloguePlanes.Version"/>),
+    /// from the catalogue it reads (<see cref="CatalogueScene.Source"/>, to <see cref="CatalogueScene.MaxMagnitude"/>); the input
+    /// holds the planes at the image's tile; the blank share is a share. A contract with neither is a model without a catalogue.
+    /// </summary>
+    private void CheckCatalogue(ImmutableArray<string>.Builder problems)
+    {
+        var catalogue = InputFor(ModelRoles.Catalogue);
+        if (CatalogueVersion is not { } version)
+        {
+            if (catalogue is not null)
+            {
+                problems.Add("it describes a catalogue input and states no catalogueVersion, the rule its planes were drawn by");
+            }
+            if (CatalogueMaxMagnitude is not null || CatalogueSource is not null || CatalogueBlankShare is not null)
+            {
+                problems.Add("it states how its catalogue planes were made and no catalogueVersion");
+            }
+            return;
+        }
+        if (catalogue is null)
+        {
+            problems.Add($"it states catalogue planes of version {version} and describes no '{ModelRoles.Catalogue}' input");
+        }
+        if (version != CataloguePlanes.Version)
+        {
+            problems.Add($"its catalogue planes are of version {version} and this build draws version {CataloguePlanes.Version}");
+        }
+        if (CatalogueSource is { } source && !string.Equals(source, CatalogueScene.Source, StringComparison.Ordinal))
+        {
+            problems.Add($"its catalogue planes were read from '{source}' and this build reads them from '{CatalogueScene.Source}'");
+        }
+        if (CatalogueMaxMagnitude is { } depth && !Near(depth, CatalogueScene.MaxMagnitude))
+        {
+            problems.Add($"its catalogue planes held stars to V {depth} and this build draws them to V {CatalogueScene.MaxMagnitude}");
+        }
+        if (CatalogueBlankShare is { } share && !(share >= 0 && share < 1))
+        {
+            problems.Add($"it states a blank share of {share}, and a share lies in [0, 1)");
+        }
+        if (catalogue is not null)
+        {
+            if (catalogue.Channels != CataloguePlanes.Channels)
+            {
+                problems.Add($"'{catalogue.Name}' has {DescribeChannels(catalogue.Channels)} and the catalogue planes are {CataloguePlanes.Channels}");
+            }
+            var image = InputFor(ModelRoles.Image);
+            if ((catalogue.Height is { } h && image?.Height is { } ih && h != ih) || (catalogue.Width is { } w && image?.Width is { } iw && w != iw))
+            {
+                problems.Add($"'{catalogue.Name}' is {catalogue.Height} x {catalogue.Width} and the image's tile {image?.Height} x {image?.Width}: the planes are drawn at the tile");
+            }
+        }
     }
 
     /// <summary>

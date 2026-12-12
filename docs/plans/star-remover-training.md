@@ -15867,6 +15867,66 @@ run's work folder:
   python -I training/star-removal/teacher_masks.py --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
   ```
 
+#### R16: the catalogue as input planes (2026-12-12)
+
+Tracked by #2713. The owner, 2026-12-12: the star remover is to be one model that knows both R9c's guards and R14's fault
+fixes, with no router of two models ("SXT doesn't need it"). On a 256 px tile alone a net cannot tell a galaxy's nucleus
+(#1658) or a burnt emission core (#2642) from a clipped bright star such as lambda Cen; R10 to R14 each taught one case at
+the cost of another. The owner then asked whether the plate solve could tell the model what is where, and approved the idea:
+the catalogue as maps aligned with the pixels, not as counts.
+
+**The planes.** A model with the catalogue takes one more input, `catalogue`: four channels at the tile, fp16, values in
+[0, 1], drawn from the frame's scene (`CatalogueScene`) by one renderer (`CataloguePlanes.Render`, version 1):
+- `solved`: 1 where the scene comes from a plate solution. With none, the whole tensor is 0, so the net tells "nothing
+  catalogued here" from "no catalogue".
+- `stars`: each embedded Tycho-2 star to V 11 a cone, `(13 - V) / 17` high at its centre (V 3.1 reads 0.58) and reaching
+  `12" * 10^(0.2 (10 - V))` (3 to 256 px), so one channel says where a star is, how bright and how far its light reaches. A
+  bright star off the tile still reaches into it (lambda Cen at 2"/px: 144 px).
+- `galaxies`: each OpenNGC extent (`GalaxyNuclei.EllipsesInFrame`, the R14 masks' own list) a taper from 0.4 at its centre
+  to 0 at the isophote, its centre (the nucleus) marked at 1 by a Gaussian of 3" (1.5 px or more).
+- `nebulae`: each NGC/IC or Ced nebula with a catalogued shape at its type's value (reflection 1, emission and supernova
+  remnants 0.5, planetary 0.25), full inside 0.8 of its extent and falling by a smoothstep to its edge. Dark clouds are left
+  out; Sharpless and RCW have no sizes and do not enter.
+
+Sizes are in arcseconds through the WCS, so the planes scale with the frame and no number states the optics. They read the
+WCS and the catalogue, never the image's pixels.
+
+**One renderer, one scene.** `CatalogueScene.FromSolutionAsync` is the only way a scene is read from the sky, by the exporter
+for a real pair and by the app for its frame; `CataloguePlanes.Render` is the only renderer, the exporter's for every draw and
+the runner's for every window. The runner's windows past the frame's edge are the frame's mirror, and their planes are the
+mirror's too. `TheExportersPlanesForARealTileAreTheRunnersForTheSameWindow` pins the two bit for bit.
+
+**Training draws** (`CatalogueEntries`). A real pair's scene is its master's, each entry dropped with 0.05 and moved by 0.3
+px. A synthetic draw's holds the master's galaxies and nebulae and its own drawn stars, each at the magnitude a catalogue
+would carry it at: `V = ZP - 2.5 log10(F)`, F its aperture flux (2.5 FWHM) and ZP the master's zero point read on its
+catalogued stars of V 6 to 10.5 (`CatalogueZeroPoint`; under 20 such stars the draw's planes are blank), jittered by 0.15 mag,
+kept with the catalogue's completeness (0.98 to V 10, falling to 0.5 at V 11, none past it). A synthetic galaxy enters with
+0.9 and a reflection nebula round a giant with 0.8, each jittered. Burnt and kept cores never enter: an emission core or a
+knot no catalogue lists as a star is the source the star channel must stay silent on. The trainer blanks a further share of
+samples (`--catalogue-blank`), and the contract states that share.
+
+**The export.** `tianwen dataset degrade --catalogue` (Stars mode) writes beside each draw tile `<stem>.cat.f16`, and the
+draw's manifest row gains `CatalogueVersion` and `CatalogueSolved`. Without the option every file is the export it was, byte
+for byte (`ACatalogueExportWritesEachDrawsPlanesAndChangesNothingElse`: the entries take a stream of their own); one folder
+holds one rule.
+
+**The app.** A contract with a `catalogue` input states `catalogueVersion` (refused by a runner of another),
+`catalogueMaxMagnitude`, `catalogueSource` (`embedded`) and `catalogueBlankShare`. `OnnxTianWenStarRemover` reads the frame's
+scene from `EnhanceOptions.Catalogue`, which `image remove-stars` builds from the master's solution; with no solution it
+feeds blank planes to a model trained with blanks and refuses one trained with none. A remover that reads the catalogue is
+served by it in a step's key (`catalogue planes v1 from embedded`). `image remove-stars --catalogue-extra <tsv>` (rows of x,
+y and flux in the master's stored units) enters a scoring read's planted stars by the same rule, the zero point read on the
+master itself at its own FWHM; `--no-catalogue` feeds blank planes on any frame.
+
+**Decided (the owner, 2026-12-12).** The nebula channel goes in now; planted stars are read both ways, the blank read being
+the guard; whether R16 stacks on R15's context waits for R15's read; lambda Cen's two teacher cells stay masked for the
+cheap test, so a fix can be credited to the catalogue. Taken as defaults: the embedded Tycho-2 alone, never Gaia (the same
+catalogue on every install); `image remove-stars` does not plate-solve an unsolved input in this work.
+
+**Not yet.** A re-solve that moves a frame's WCS is not in a step's key (the store keys a frame by its pixels); the WCS cards'
+digest belongs there before a catalogue model ships. The cheap test (R15's 12 sessions, control and catalogue arms from R14
+s0 and s1) is registered on #2713 before any export.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square

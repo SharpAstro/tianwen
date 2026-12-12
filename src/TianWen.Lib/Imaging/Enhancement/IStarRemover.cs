@@ -31,6 +31,13 @@ public interface IStarRemover : IImageEnhancer
     bool TakesDigFill => false;
 
     /// <summary>
+    /// Whether this remover reads the frame's catalogue planes (R16, #2713, <see cref="StarRemoval.CatalogueScene"/>): true
+    /// only for a TianWen model whose contract has a catalogue input. A caller that runs it hands it the frame's scene through
+    /// <see cref="EnhanceOptions.Catalogue"/>, read from the frame's plate solution.
+    /// </summary>
+    bool TakesCatalogue => false;
+
+    /// <summary>
     /// The remover <paramref name="options"/> run, chosen ONCE: this one for a remover that is one model; for a dispatcher
     /// that chooses its backend per run (StarXTerminator where it serves, else TianWen's own), that backend. The split
     /// (<c>NarrowbandCombination.SplitStarsAsync</c>) runs what this returns and asks the same remover whether its plate

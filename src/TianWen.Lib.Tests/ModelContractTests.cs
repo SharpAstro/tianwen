@@ -795,4 +795,113 @@ public class ModelContractTests : IDisposable
 
         problems.ShouldContain(p => p.Contains(expected, StringComparison.Ordinal), string.Join(Environment.NewLine, problems));
     }
+
+    /// <summary>R16's catalogue model's interface, by hand: the image and its plane, then the four catalogue planes at the tile
+    /// (<c>n2n_export.py</c> with <c>--catalogue</c>).</summary>
+    private static ModelGraph CatalogueGraph(int channels = 4) => new(
+        [
+            new ModelGraphTensor("image", [-1, 3, 256, 256]),
+            new ModelGraphTensor("plane", [-1, 1, 256, 256]),
+            new ModelGraphTensor("catalogue", [-1, channels, 256, 256]),
+        ],
+        ["output"]);
+
+    /// <summary>A catalogue model's contract as the trainer writes it (CATALOGUE-SPEC.md, section 5): today's two inputs, then
+    /// the catalogue, and the four top-level fields.</summary>
+    private static string CatalogueContractJson(byte[] weights) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""
+        {
+          "contractVersion": 1,
+          "model": "{{N2nDenoiser.ModelFileName}}",
+          "onnxSha256": "{{Sha256Of(weights)}}",
+          "domain": "mtfStretched",
+          "stretchMedianTarget": {{AiNafnetInputs.TargetMedian}},
+          "inputs": [
+            {"name": "image", "role": "image", "channels": 3, "height": 256, "width": 256},
+            {"name": "plane", "role": "plane", "channels": 1, "height": 256, "width": 256, "scale": {{StretchedNoise.PlaneScale}}},
+            {"name": "catalogue", "role": "catalogue", "channels": 4, "height": 256, "width": 256}
+          ],
+          "output": "output",
+          "catalogueVersion": 1,
+          "catalogueMaxMagnitude": 11.0,
+          "catalogueSource": "embedded",
+          "catalogueBlankShare": 0.2
+        }
+        """);
+
+    private string PlaceCatalogueModel()
+    {
+        var modelPath = Place(StandInWeights, contract: null);
+        File.WriteAllText(ModelContract.PathBeside(modelPath), CatalogueContractJson(StandInWeights));
+        return modelPath;
+    }
+
+    [Fact]
+    public void ACatalogueModelsContractReadsAsTheTrainerWritesItAndTheRemoverFeedsItsPlanes()
+    {
+        var modelPath = PlaceCatalogueModel();
+        var contract = ModelContract.LoadBeside(modelPath);
+        var feed = OnnxTianWenStarRemover.Feed(contract.StretchBlackPointSigma, catalogue: true);
+
+        contract.CatalogueVersion.ShouldBe(TianWen.Lib.Imaging.StarRemoval.CataloguePlanes.Version);
+        contract.CatalogueMaxMagnitude.ShouldBe(11.0);
+        contract.CatalogueSource.ShouldBe("embedded");
+        contract.CatalogueBlankShare.ShouldBe(0.2);
+        var catalogue = contract.InputFor(ModelRoles.Catalogue).ShouldNotBeNull();
+        catalogue.Name.ShouldBe("catalogue");
+        catalogue.Channels.ShouldBe(4);
+        feed.Inputs.Select(static i => i.Role).ShouldBe([ModelRoles.Image, ModelRoles.Plane, ModelRoles.Catalogue]);
+        contract.Check(modelPath, feed, CatalogueGraph()).ShouldBeEmpty();
+
+        // A runner that feeds no catalogue refuses it, and the round trip keeps every field.
+        ModelContract.LoadBeside(modelPath).Check(modelPath, OnnxTianWenStarRemover.Feed(contract.StretchBlackPointSigma), CatalogueGraph())
+            .ShouldContain(static p => p.Contains("describes a 'catalogue' input ('catalogue') that the runner does not feed", StringComparison.Ordinal));
+        var text = JsonSerializer.Serialize(contract, ModelContractJsonContext.Default.ModelContract);
+        text.ShouldContain("\"catalogueVersion\": 1");
+        (ModelContract.Parse(Encoding.UTF8.GetBytes(text), N2nDenoiser.ModelFileName, "round-trip") with { Inputs = contract.Inputs }).ShouldBe(contract);
+        // A contract written before R16 says nothing of a catalogue and is fed as before.
+        File.ReadAllText(ModelContract.PathBeside(Place(StandInWeights, Bound(StandInWeights)))).ShouldNotContain("catalogue", Case.Insensitive);
+    }
+
+    [Theory]
+    [InlineData("no-version", "describes a catalogue input and states no catalogueVersion")]
+    [InlineData("no-input", "describes no 'catalogue' input")]
+    [InlineData("other-version", "this build draws version 1")]
+    [InlineData("other-source", "this build reads them from 'embedded'")]
+    [InlineData("other-depth", "this build draws them to V 11")]
+    [InlineData("bad-share", "a share lies in [0, 1)")]
+    [InlineData("fields-without-version", "states how its catalogue planes were made and no catalogueVersion")]
+    public void ACatalogueContractThatDoesNotHoldTogetherIsRefused(string change, string expected)
+    {
+        var modelPath = PlaceCatalogueModel();
+        var stated = ModelContract.LoadBeside(modelPath);
+        var contract = change switch
+        {
+            "no-version" => stated with { CatalogueVersion = null, CatalogueMaxMagnitude = null, CatalogueSource = null, CatalogueBlankShare = null },
+            "no-input" => stated with { Inputs = [.. stated.Inputs.Where(static i => i.Role != ModelRoles.Catalogue)] },
+            "other-version" => stated with { CatalogueVersion = 2 },
+            "other-source" => stated with { CatalogueSource = "gaia" },
+            "other-depth" => stated with { CatalogueMaxMagnitude = 12.0 },
+            "bad-share" => stated with { CatalogueBlankShare = 1.0 },
+            "fields-without-version" => stated with { CatalogueVersion = null, Inputs = [.. stated.Inputs.Where(static i => i.Role != ModelRoles.Catalogue)] },
+            _ => throw new ArgumentOutOfRangeException(nameof(change)),
+        };
+        WriteContract(modelPath, contract);
+
+        var reread = ModelContract.LoadBeside(modelPath);
+        var problems = reread.Check(modelPath, OnnxTianWenStarRemover.Feed(reread.StretchBlackPointSigma, catalogue: reread.InputFor(ModelRoles.Catalogue) is not null), CatalogueGraph());
+
+        problems.ShouldContain(p => p.Contains(expected, StringComparison.Ordinal), string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void ACataloguePlanesInputOfAnotherChannelCountIsRefused()
+    {
+        var modelPath = PlaceCatalogueModel();
+        var stated = ModelContract.LoadBeside(modelPath);
+        WriteContract(modelPath, stated with { Inputs = [.. stated.Inputs.Select(static i => i.Role == ModelRoles.Catalogue ? i with { Channels = 3 } : i)] });
+
+        var problems = ModelContract.LoadBeside(modelPath).Check(modelPath, OnnxTianWenStarRemover.Feed(null, catalogue: true), CatalogueGraph(channels: 3));
+
+        problems.ShouldContain(static p => p.Contains("'catalogue' has 3 channel(s) and the catalogue planes are 4", StringComparison.Ordinal), string.Join(Environment.NewLine, problems));
+    }
 }

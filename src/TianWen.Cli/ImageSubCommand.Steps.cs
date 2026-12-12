@@ -183,12 +183,24 @@ internal sealed partial class ImageSubCommand
                 + "contract states it was trained: at that depth, or from each channel's minimum where the contract is silent. "
                 + "This runs a model outside its contract, and the log says so.",
         };
+        var catalogueExtraOpt = new Option<string?>("--catalogue-extra")
+        {
+            Description = "For a model that reads catalogue planes (R16), a scoring read's planted stars: a TSV with the header x<TAB>y<TAB>flux "
+                + "and one plant a row (its centre in 0-based frame pixels, its whole stamp summed in the master's stored units). Each is "
+                + "entered in the frame's catalogue as a catalogue would list it: its magnitude from the master's own zero point, then the "
+                + "training draws' jitter, completeness and drop, seeded by its position so a read repeats. Needs a plate-solved master.",
+        };
+        var noCatalogueOpt = new Option<bool>("--no-catalogue")
+        {
+            Description = "For a model that reads catalogue planes (R16): feed blank planes on any frame, as for one with no plate solution "
+                + "(the read of the model without its catalogue). Refused for a model trained with no blank planes.",
+        };
         var cmd = new Command("remove-stars", "Star removal (RC-Astro StarXTerminator where licensed, else TianWen's own R9c that ships; --model names other weights): the starless "
             + "plate and the stars it took out, each on its input's scale, so image add-stars puts them back exactly. Several masters "
             + "go through on one scale, so a scale measured between two of them still holds between their plates.")
         {
             Arguments = { mastersArg },
-            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noFillDigsOpt, keepOvershootOpt, blackPointSigmaOpt },
+            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noFillDigsOpt, keepOvershootOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
         };
         var removeStars = new RemoveStarsOperation(starRemover, objectDb);
         cmd.SetAction(async (parseResult, ct) =>
@@ -206,6 +218,27 @@ internal sealed partial class ImageSubCommand
             {
                 consoleHost.WriteScrollable($"[remove-stars] {blackPointRefusal}");
                 return 1;
+            }
+            // R16: how a catalogue model is given its planes beside the frame's own solution.
+            var catalogueRead = RemoveStarsCatalogueRead.Plain;
+            var noCatalogue = parseResult.GetValue(noCatalogueOpt);
+            if (parseResult.GetValue(catalogueExtraOpt) is { Length: > 0 } extraPath)
+            {
+                if (noCatalogue)
+                {
+                    consoleHost.WriteError("[remove-stars] --catalogue-extra enters stars in the catalogue planes and --no-catalogue leaves them out; give one");
+                    return 1;
+                }
+                if (RemoveStarsCatalogueRead.ReadPlants(extraPath, out var plantsRefusal) is not { } plants)
+                {
+                    consoleHost.WriteError($"[remove-stars] --catalogue-extra: {plantsRefusal}");
+                    return 1;
+                }
+                catalogueRead = catalogueRead with { Plants = plants };
+            }
+            else if (noCatalogue)
+            {
+                catalogueRead = catalogueRead with { Blank = true };
             }
             if (!TryStepOutputs("remove-stars", paths, "_starless", parseResult.GetValue(outputOpt), out var starless))
             {
@@ -251,7 +284,7 @@ internal sealed partial class ImageSubCommand
             using var own = parseResult.GetValue(modelOpt) is { Length: > 0 } models
                 ? OnnxTianWenStarRemover.Open(models, parseResult.GetValue(viewsOpt), parseResult.GetValue(monoAsRgbOpt), logger, blackPointSigma)
                 : null;
-            var outcome = await removeStars.SplitAsync(own ?? starRemover, settings, [.. paths.Select(OperationInput.FromFile)], outputs,
+            var outcome = await removeStars.SplitAsync(own ?? starRemover, settings, [.. paths.Select(OperationInput.FromFile)], outputs, catalogueRead,
                 line => consoleHost.WriteScrollable($"[remove-stars] {line}"), ct);
             if (!outcome.Succeeded)
             {

@@ -144,6 +144,13 @@ namespace TianWen.AI.Imaging.RcAstro
         /// Throws, as a run would, when nothing serves.
         /// </summary>
         public IStarRemover ChooseFor(EnhanceOptions options) => Require(options.Backend) as IStarRemover ?? this;
+
+        /// <summary>
+        /// Whether the backend Auto resolves reads catalogue planes (R16): the in-house lane does where its model has a catalogue
+        /// input, StarXTerminator never. A step's key asks this of the registered remover (<c>RemoveStarsOperation.Served</c>), so
+        /// the dispatcher answers for what it would run, as <see cref="ChooseFor"/> does; never throws when nothing serves.
+        /// </summary>
+        public bool TakesCatalogue => Backend is IStarRemover { TakesCatalogue: true };
     }
 
     /// <summary>Deferred bxt -&gt; <see cref="INonStellarDeconvolver"/> dispatcher. RC-Astro only until

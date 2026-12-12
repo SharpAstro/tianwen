@@ -125,6 +125,11 @@ public static class DatasetTileExporter
     /// <see cref="DatasetDegradationExporter.ContextPathFor"/>): the window round the tile it covers, in pixels; null, and then
     /// not written, for every other row, so a row without one is the bytes it always was.</param>
     /// <param name="ContextDown">With <paramref name="ContextPx"/>: how many times down the window was taken.</param>
+    /// <param name="CatalogueVersion">A degradation export's draw with its catalogue planes beside it (R16,
+    /// <see cref="DatasetDegradationExporter.CataloguePathFor"/>): the planes' rule
+    /// (<see cref="TianWen.Lib.Imaging.StarRemoval.CataloguePlanes.Version"/>); null, and then not written, for every other row.</param>
+    /// <param name="CatalogueSolved">With <paramref name="CatalogueVersion"/>: whether the draw's planes come from a plate
+    /// solution; false where they are blank (an unsolved master, or a synthetic draw of a master with no zero point).</param>
     /// <remarks>
     /// There is deliberately no session median FWHM here, and re-adding one would reintroduce a bug
     /// that already happened. This row is written once, at export time, and a session that resumes
@@ -166,7 +171,9 @@ public static class DatasetTileExporter
         double[]? NoiseBackground = null,
         double[]? NoiseSigma = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextPx = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextDown = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextDown = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CatalogueVersion = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CatalogueSolved = null)
     {
         /// <summary>
         /// True where <see cref="SigmaTile"/> was cut from the frame's MEASURED standard error
