@@ -50,7 +50,8 @@ to be out of date: it counted inline scroll, drag and gesture math, and the hand
 | `ImageRendererBase` -> `VkImageRenderer` | UI.Abstractions -> UI.Shared | file list, WB/wavelet/scrub sliders, viewport pan/zoom, resize divider, before/after split divider, toolbar dropdown, histogram | no drag flags (#1489): the WB, wavelet and scrub drags are `Content.Slider` leaves and both dividers self-dragging `Layout.Builder.Split`s (DIR.Lib 11.18); the toolbar buttons, the file list's header and rows and the info panel's headings are nodes, while the info panel's body and the transport's readout are still hand-painted (T3); the split's state is `SplitCompareController`'s |
 | `VkPlanetaryTab` (extends `VkImageRenderer`) | UI.Gui | PiP ROI drag + inherited viewer surfaces | PiP drag (drag-to-position; gesture adoption optional) |
 | `PixelMenuWidget` | DIR.Lib | dropdown menu list | clip-only by design |
-| `TuiPlanner/Equipment/Session/LiveSession/Notifications/GuiderTab`, `TuiTabBar` | Cli/Tui | keyboard | n/a (pointer primitives do not apply) |
+| `TuiPlanner/Equipment/Session/LiveSession/GuiderTab`, `TuiTabBar` | Cli/Tui | keyboard | n/a (pointer primitives do not apply) |
+| `TuiNotificationsTab` | Cli/Tui | DIR.Lib's list frame (`NotificationsLayout.BuildList`) drawn in cells from the same `NotificationsProjection` as the GUI's tab, arranged pixel-authored; one status-bar row below, and on a rig's view a one-row line naming the rig | Up/Down one row, PgUp/PgDn a page, Home/End, wheel; all through the list's `ListScroll` (Mode None, atom one cell row). C and a click on the list's Clear both end in `NotificationsProjection.ClearShown`, on every view. No ScrollableList, no row type of its own |
 
 Viewer hosts: the ONE `ImageRendererBase` serves tianwen-fits (standalone), the GUI viewer tab, and the
 chromeless Live Session / polar / guide-cam previews (`ViewerState.HideChrome`).
