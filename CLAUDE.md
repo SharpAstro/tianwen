@@ -43,7 +43,7 @@ PR ready.
 ## Project Overview
 
 TianWen is a .NET 10 library for astronomical device management, image processing and astrometry, published as
-`TianWen.Lib` on NuGet plus AOT binaries. The devices it drives and the tree of `src/`:
+`TianWen.Lib` on NuGet plus AOT binaries. The devices it drives and the tree of `src/` (under "Solution Structure"):
 `docs/architecture/project-tracking.md`.
 
 - Eight projects set `PublishAot` (`tianwen`, `tianwen-server`, `tianwen-ascomhost`, `tianwen-gui`, `tianwen-fits`,
