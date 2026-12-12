@@ -494,4 +494,63 @@ public class GuiFrameSchedulerTests
         frames.Check(2_100, Idle()).ShouldBeTrue();
         frames.BeginFrame(flagged: false, shuttingDown: true, GuiTab.Home, Clock).ShouldBeEmpty();
     }
+
+    // The loop arms a focused caret's frame as the check's own (SdlVulkan.Renderer 7.126), so a narrowed frame carries it.
+    private static readonly RectF32 Caret = new RectF32(100f, 200f, 2f, 18f);
+    private static readonly RectF32 PaddedCaret = new RectF32(99f, 199f, 4f, 20f);
+
+    [Fact]
+    public void AClockTickFrameCarriesTheCaretAndIsNotClockAlone()
+    {
+        var frames = Drawn();
+        frames.Check(1_000, Idle()).ShouldBeTrue();
+
+        var damage = frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret);
+
+        damage.ShouldBe([Clock, PaddedCaret]);
+        frames.FrameIsNarrow.ShouldBeTrue();
+        frames.FrameIsClockAlone.ShouldBeFalse("it draws the caret too");
+    }
+
+    [Fact]
+    public void AStatedPointerMovesNarrowedFrameCarriesTheCaretToo()
+    {
+        var frames = Drawn(GuiTab.Planner);
+        frames.Check(100, Idle(GuiTab.Planner) with { RedrawPending = true, PendingForPointerMoveAlone = true, PointerMoveChanged = Crosshair })
+            .ShouldBeTrue();
+
+        var damage = frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock, Caret);
+
+        damage.ShouldBe([Crosshair, PaddedCaret]);
+        frames.FrameIsClockAlone.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AFullFrameStaysFullWithACaretGiven()
+    {
+        var frames = Drawn();
+        frames.Check(100, Idle() with { Changed = true }).ShouldBeTrue();
+
+        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).ShouldBeEmpty();
+        frames.FrameIsNarrow.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ACaretOnAnIdleWindowAsksForNoFrameOfItsOwn()
+    {
+        var frames = Drawn();
+        var narrow = 0;
+        for (var now = 10L; now <= 10_000; now += 10)
+        {
+            if (!frames.Check(now, Idle()))
+            {
+                continue;
+            }
+
+            frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).Count.ShouldBe(2);
+            narrow++;
+        }
+
+        narrow.ShouldBe(10, "one narrowed frame a second, the clock's");
+    }
 }

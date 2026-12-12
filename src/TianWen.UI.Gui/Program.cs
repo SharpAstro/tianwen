@@ -421,6 +421,8 @@ SdlEventLoop? eventLoop = null;
 var loop = new SdlEventLoop(sdlWindow, renderer)
 {
     BackgroundColor = canvasBackground,
+    // The loop blinks the caret for this window and lets it rest 5 s after the last input.
+    Ui = guiRenderer.Ui,
     // The loop asks it after every presented frame, right after OnPostFrame: where a collection that is nearly due
     // costs no frame anything (BetweenFramesCollector, the renderer's since 7.115, its threshold learned since 7.116).
     BetweenFrames = betweenFrames,
@@ -661,12 +663,6 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             || (appState.ActiveTab == GuiTab.Planner && guiRenderer.PlannerChartPendingDraw)
             // The orrery playing: a standing reason, since the one-shot flag a played frame sets is cleared after it.
             || (appState.ActiveTab == GuiTab.SkyMap && guiRenderer.SkyMapState.NeedsContinuousFrames)
-            // A focused field needs a frame only when its caret FLIPS, twice a second: the blink is on
-            // the clock now (DIR.Lib CaretBlink). It used to be counted in frames, so a focused field
-            // asked for one on every iteration and the whole GUI rendered continuously while it had the
-            // keyboard.
-            || (appState.ActiveTextInput is { IsActive: true }
-                && CaretBlink.PhaseAt(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency) != guiRenderer.PaintedCaretPhase)
             // A tooltip's hover delay runs out while the pointer RESTS, which nothing else notices.
             || handlers.TooltipNeedsFrame;
 
@@ -713,12 +709,6 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
         if (eventLoop is { } idling)
         {
             var idle = frames.NextTimedNeed(now, inputs);
-            // A focused field's caret flips on the clock too, and the check above is what notices that it has.
-            if (appState.ActiveTextInput is { IsActive: true })
-            {
-                var caret = GuiTimeCadence.UntilCaretFlips(now, timeProvider.TimestampFrequency);
-                idle = caret < idle ? caret : idle;
-            }
             idling.IdleCheckInterval = owed ? TimeSpan.Zero : idle < idlePollInterval ? idle : idlePollInterval;
         }
 
@@ -747,7 +737,10 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             if (loopOwedAtCheck) { framesLoopOwed++; }
             if (loopOwedForMovesAtCheck) { framesLoopOwedForMoves++; }
         }
-        var narrowed = frames.BeginFrame(flagged, appState.ShuttingDown, appState.ActiveTab, guiRenderer.ClockRect);
+        var narrowed = frames.BeginFrame(flagged, appState.ShuttingDown, appState.ActiveTab, guiRenderer.ClockRect,
+            appState.TextInputFocus.Current is not null && guiRenderer.FocusedCaretRect is { Width: > 0, Height: > 0 } caretRect
+                ? new RectF32(caretRect.UpperLeft.X, caretRect.UpperLeft.Y, caretRect.Width, caretRect.Height)
+                : null);
         if (narrowed.Count == 0)
         {
             renderer.MarkFullFrameDamage();
