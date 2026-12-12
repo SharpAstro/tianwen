@@ -153,7 +153,7 @@ namespace TianWen.Cli.Tui
         public static RowPen BarTrack { get; } = new RowPen(SgrColor.White, SgrColor.Blue);
 
         /// <summary>The polar gauge's track glyphs, on the ground.</summary>
-        public static RowPen GaugeTrack { get; } = new RowPen(SgrColor.BrightBlack, SgrColor.Black);
+        public static RowPen GaugeTrack { get; } = new RowPen(SgrColor.Cyan, SgrColor.Black);
 
         /// <summary>The polar gauge's centre tick, on the ground.</summary>
         public static RowPen GaugeCentre { get; } = new RowPen(SgrColor.White, SgrColor.Black);

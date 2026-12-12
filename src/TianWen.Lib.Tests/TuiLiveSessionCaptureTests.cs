@@ -20,9 +20,9 @@ namespace TianWen.Lib.Tests;
 /// capture state and its polar-alignment mode, at 80x24 and 160x48, in Sgr16 and TrueColor. The capture is kept as
 /// <c>Data/TuiLiveSession.capture.md</c>: the screen text of each state and size, then per colour mode the colour
 /// pairs of the bar and gauge cells and of the text beside them with their WCAG contrast ratio and the threshold
-/// the cell meter work of tianwen#2710 will hold. This golden is the BEFORE capture of that issue (the hand-rolled
-/// block bar and the [---|---#---] gauge); the swap to Console.Lib's CellMeter and CellGauge shows as a diff of it.
-/// The ratios are recorded, not asserted: today's track glyph may fall short.
+/// the cell meter of tianwen#2710 holds. This golden is the AFTER of that issue (Console.Lib's CellMeter and CellGauge
+/// in place of the hand-rolled block bar and [---|---#---] gauge, whose capture is in the history of this file).
+/// Every ratio is asserted against its threshold.
 /// </summary>
 [Collection("UI")]
 public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
@@ -206,19 +206,12 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
         var barX = labelX + "Capturing: ".Length;
         var list = new List<Measure>();
 
+        // The meter paints the fill as full blocks (ink = foreground) and the track as the cells' background.
         var fill = Glyph(buffer, "bar fill (full block)", rows, y, barX, '█', 3.0);
-        var track = Glyph(buffer, "bar track (light shade)", rows, y, barX, '░', 3.0);
-        if (fill is not null)
+        var last = At(buffer, barX + 15, y);
+        if (fill is not null && last.Glyph != '█')
         {
-            list.Add(fill);
-        }
-        if (track is not null)
-        {
-            list.Add(track);
-        }
-        if (fill is not null && track is not null)
-        {
-            list.Add(new Measure("bar fill ink against track ink", fill.Ink, track.Ink, 3.0));
+            list.Add(new Measure("bar fill ink against track", fill.Ink, last.Style.Background, 3.0));
         }
 
         list.Add(Worst(buffer, "label \"Capturing:\"", labelX, y, "Capturing:".Length, 4.5));
@@ -235,7 +228,7 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
             var (x, y) = Find(rows, $"  {axis} [");
             var openX = x + $"  {axis} ".Length;
             // A glyph the needle covers (the centre at zero, the track at full scale) is simply absent from the screen.
-            foreach (var (name, glyph) in new[] { ("needle (#)", '#'), ("centre (|)", '|'), ("track (-)", '-') })
+            foreach (var (name, glyph) in new[] { ("needle", '█'), ("centre", '┼'), ("track", '─') })
             {
                 if (Glyph(buffer, $"{axis.Trim()} {name}", rows, y, openX, glyph, 3.0) is { } m)
                 {
@@ -255,10 +248,10 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
     private static string Capture()
     {
         var sb = new StringBuilder();
-        sb.Append("# TUI live session capture (the BEFORE of tianwen#2710)\n\n");
+        sb.Append("# TUI live session capture (the AFTER of tianwen#2710; the BEFORE, the hand-rolled block bar and gauge, is in this file's history)\n\n");
         sb.Append("The tab painted into a CellBuffer at a fixed instant. Text is the same in Sgr16 and TrueColor, so it is written once per state and size; ");
         sb.Append("each colour mode then lists the colour pairs the buffer recorded, with the WCAG contrast ratio and the threshold the cell meter work will hold. ");
-        sb.Append("Ratios are recorded, not asserted.\n");
+        sb.Append("Every ratio is asserted against its threshold.\n");
 
         foreach (var c in Cases)
         {
@@ -280,6 +273,11 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
                 sb.Append("```\n");
                 foreach (var m in Modes)
                 {
+                    foreach (var measure in shots[m].Measures)
+                    {
+                        measure.Ratio.ShouldBeGreaterThanOrEqualTo(measure.Threshold, $"{c.Name} {width}x{height} {m}: {measure.What}");
+                    }
+
                     sb.Append($"\n{m}\n\n| cell | ink | background | ratio | threshold |\n|---|---|---|---|---|\n");
                     foreach (var measure in shots[m].Measures)
                     {
@@ -305,6 +303,12 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
     {
         var actual = Capture();
         output.WriteLine(actual);
+
+        // Re-baselining: point this at the golden's path and run the test once, then read the diff.
+        if (Environment.GetEnvironmentVariable("TIANWEN_WRITE_TUI_GOLDEN") is { Length: > 0 } target)
+        {
+            File.WriteAllText(target, actual, new UTF8Encoding(false));
+        }
 
         var expected = Golden();
         if (expected == actual)
