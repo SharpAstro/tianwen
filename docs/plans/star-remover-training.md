@@ -15810,7 +15810,9 @@ What the sample says:
   - **Read dug / left at SNR 1,000+** (old store; repaired; hold off; the FIRST CUT of the floor, a hold at or under
     max(input, local sky), which was DROPPED for the rule in "Floored at the sky where the input is itself a hole" below):
     Centaurus A (774 stars) 8.9 / 38.2; 55.2 / 1.9; 0.5 / 11.0; 0.5 / 8.4. M83 (462) 7.6 / 35.3; 45.7 / 1.5; 0.2 / 2.8;
-    0.2 / 2.6. This is the earlier reading, on that reading's star list; the section below re-read the same two sessions
+    0.2 / 2.6. This is the earlier reading, on its own star lists (Centaurus A 774 stars, the same 774 in the section
+    below; M83's 462 are the dark-sky stars only, where the section below reads 594 over both backgrounds, which is why
+    its 45.7 / 1.5 and 46.1 / 1.3 differ); the section below re-read the same two sessions
     (repaired 55.2 / 1.9 and 46.1 / 1.3, hold off 0.5 / 11.0 and 0.2 / 2.4) and its numbers, with the final rule's, are the
     ones to quote. At 1:1 the repaired plates show a dark pixel at each star's centre.
   - **The teacher's plates read 65.5 and 54.1 % dug on these two,** likely the same holes; not checked pixel by pixel.
@@ -16210,7 +16212,11 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
   sky is added. The sky is the dig fill's estimate (its step 3: the pixels outside the set of removed stars, spread in
   under it), read off the input rather than the plate.
 - **Why the input's sky and 5 sigma.** The first version read the plate's sky and the fill's own 2.5 sigma pinhole test.
-  On Centaurus A 2023 its plate then stood over the master at 73,123 pixels; this rule's at 20,584 (M83 2023: 10,042).
+  On Centaurus A 2023 its plate then stood over the master at 73,123 pixels; the rule with the small-hole condition, before the valid-pixels-only blur, was at 19,885 (M83 2023: 9,864; the
+  condition gave back 699 pixels on Centaurus A, 91 red, 284 green, 324 blue, and 178 on M83, of the 20,584 and 10,042 of
+  the rule before it). The blur then took absent and exact-zero ring pixels in, which un-floored holes near the ring and
+  the frame edge (227 of those 699 pixels lie within 4 px of a zero pixel of the master); it now takes valid pixels only,
+  so the standing-over counts here and the blue breakdown below were read before that fix and are not re-read.
   - A remover that lifts its plate lifts the plate's sky with it, so a floor at that sky lets the lift through.
   - At 2.5 sigma, one pixel in 160 of a set's sky is the input's own noise dip.
   - The masters' holes are 22 to 33 sigma deep, so 5 sigma, the star finder's threshold, keeps them and leaves the noise
@@ -16231,7 +16237,10 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
 - **Everywhere else the hold is the input's, bit for bit as before.** The stars at a hole are the input less a plate at
   the sky, so negative, and plate plus stars is still the input.
 - **A hole is small.** A pixel counts as a hole only when the input's departure from its sky, blurred by
-  `DigFill.SmoothBlurPx`, is not itself under the 5 sigma threshold: a clipped core's hole sits in a star's light, while a
+  `DigFill.SmoothBlurPx` over the valid pixels only (blur(departure * valid) / blur(valid); an absent pixel and the master's
+  exact-zero canvas ring are held out, `AbsentOrZeroPixelsNearAHoleDoNotUnfloorIt`), is not itself under the 5 sigma
+  threshold. On the old store plates the condition gives back 699 pixels on Centaurus A 2023 and 178 on M83 2023 that the
+  rule before it floored. A clipped core's hole sits in a star's light, while a
   dark globule or dust lane is dark all over and keeps the plain hold (`ADarkGlobuleAcrossARemovedStarIsNotAHoleAndTheInputStillHoldsThePlate`).
   The hold also skips the plate's own sky, which only the fill reads. Peak memory and time of the hold on a 24 MP colour
   master were not measured.

@@ -669,6 +669,27 @@ public class DigFillTests
         held[0, Cy, Cx + 1].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), "the hole beside it is still floored at the sky");
     }
 
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(0f)]
+    public void AbsentOrZeroPixelsNearAHoleDoNotUnfloorIt(float ring)
+    {
+        // A star near the canvas ring or the frame edge: a column of absent (NaN) or exact-zero (the master's ring) pixels 2 px
+        // from the hole. They are held out of the blur that tells a hole from a globule, so the hole is still floored.
+        var (frame, model) = HoledCore();
+        for (var y = 0; y < Size; y++)
+        {
+            frame[y, Cx + 3] = ring;
+        }
+
+        var held = NarrowbandCombination.AtOrUnderPlane(ImageOf(model), ImageOf(frame));
+
+        foreach (var x in new[] { Cx, Cx + 1 })
+        {
+            held[0, Cy, x].ShouldBeInRange(Sky - (3 * Noise), Sky + (3 * Noise), $"({x}, {Cy}): the hole beside the ring is still floored at the sky");
+        }
+    }
+
     [Fact]
     public void ADarkGlobuleAcrossARemovedStarIsNotAHoleAndTheInputStillHoldsThePlate()
     {

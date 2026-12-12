@@ -532,7 +532,8 @@ public static class NarrowbandCombination
     /// starless plate showed a dark pixel at each bright star's centre: the repair wrote it into the training targets (the
     /// share of the bright stars read dug went from 8.9 to 55.2 % on Centaurus A), and <c>image remove-stars</c> into a user's
     /// plate. So where the plane lies more than <see cref="DigFill.InputPinholeSigma"/> noise sigmas under its own sky about a
-    /// removed star (<see cref="DigFill.InputPinholeSky"/>: the dig fill's sky estimate read off the plane), the plate is held
+    /// removed star, in a hole that is small (its departure blurred over a few valid pixels stays above that threshold, so a
+    /// dark globule is not one; <see cref="DigFill.InputPinholeSky"/>: the dig fill's sky estimate read off the plane), the plate is held
     /// at or under that sky instead: the hole is not copied, and nothing above the sky is added. The stars there are the plane
     /// less a plate at the sky, so negative, and plate plus stars is still the plane. Everywhere else the hold is the plane's,
     /// bit for bit as before.</para>

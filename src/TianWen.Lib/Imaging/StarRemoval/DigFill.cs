@@ -283,7 +283,9 @@ public static class DigFill
     /// <para>The sky is step 3's (the pixels outside the set of removed stars, spread in under it by the same Gaussians), read
     /// off the INPUT, not the plate: a remover that lifts its whole plate over its input lifts the plate's sky with it, and a
     /// floor at that sky would let the lift through. A hole is a pixel of the set more than <see cref="InputPinholeSigma"/>
-    /// noise sigmas under that sky, and the floor there is that sky.</para>
+    /// noise sigmas under that sky, and the floor there is that sky. A hole is also SMALL: its departure from the sky, blurred
+    /// over <see cref="SmoothBlurPx"/> across the valid pixels only (absent and exact-zero ring pixels are held out), stays at
+    /// or above that threshold; a globule or dust lane is dark all over and is not one.</para>
     /// <para>Null when no star was taken, no noise can be read, or the input has no such hole: then nothing is floored.</para>
     /// </summary>
     internal static float[][]? InputPinholeSky(Image input, Image plate)
@@ -299,21 +301,53 @@ public static class DigFill
         for (var c = 0; c < removal.Channels; c++)
         {
             var (xc, sig) = (removal.Inputs[c], removal.Sigma[c]);
-            var background = SkyUnderSet(xc, removal.Sky, removal.NearWeight, removal.FarWeight, work, removal.Width, removal.Height);
+            // The sky is read over the valid pixels too: an exact-zero ring pixel is present to the fill but is no sky.
+            var skyC = removal.Sky;
+            var nearWeight = removal.NearWeight;
+            var farWeight = removal.FarWeight;
+            var hasZero = false;
+            for (var i = 0; i < n && !hasZero; i++)
+            {
+                hasZero = xc[i] == 0f && removal.Sky[i] > 0f;
+            }
+            if (hasZero)
+            {
+                skyC = new float[n];
+                for (var i = 0; i < n; i++)
+                {
+                    skyC[i] = xc[i] != 0f ? removal.Sky[i] : 0f;
+                }
+                nearWeight = Gaussian(skyC, removal.Width, removal.Height, SkyBlurPx);
+                var thin = false;
+                for (var i = 0; i < n && !thin; i++)
+                {
+                    thin = nearWeight[i] < ThinSkyWeight;
+                }
+                farWeight = thin ? Gaussian(skyC, removal.Width, removal.Height, FarSkyBlurPx) : null;
+            }
+            var background = SkyUnderSet(xc, skyC, nearWeight, farWeight, work, removal.Width, removal.Height);
 
             // A pinhole is small: the input's departure from its sky, blurred over a few pixels, stays above the threshold
             // around it (a clipped core's hole sits in a star's light). A dark globule or dust lane is dark all over, so its
             // blurred departure is under the threshold too and it is not a hole: the plain hold keeps it, as DigFill keeps a globule.
+            // The blur takes valid pixels only (blur(work * valid) / blur(valid)): an absent pixel or the master's exact-zero
+            // canvas ring would otherwise enter as about minus the sky and pull every set pixel within a few px under the threshold.
+            var absentC = removal.Absent[c];
+            var validWeight = new float[n];
             for (var i = 0; i < n; i++)
             {
-                work[i] = xc[i] - background[i];
+                var valid = !absentC[i] && xc[i] != 0f;
+                validWeight[i] = valid ? 1f : 0f;
+                work[i] = valid ? xc[i] - background[i] : 0f;
             }
             var neighbourhood = Gaussian(work, removal.Width, removal.Height, SmoothBlurPx);
+            var neighbourhoodWeight = Gaussian(validWeight, removal.Width, removal.Height, SmoothBlurPx);
             var floor = new float[n];
             for (var i = 0; i < n; i++)
             {
+                var departure = neighbourhoodWeight[i] > 1e-3f ? neighbourhood[i] / neighbourhoodWeight[i] : 0f;
                 var hole = removal.Set[i] && (xc[i] - background[i]) < (-InputPinholeSigma * sig[i])
-                    && neighbourhood[i] >= (-InputPinholeSigma * sig[i]);
+                    && departure >= (-InputPinholeSigma * sig[i]);
                 floor[i] = hole ? background[i] : float.NegativeInfinity;
                 any |= hole;
             }
