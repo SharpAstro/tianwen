@@ -9,7 +9,7 @@ namespace TianWen.UI.Abstractions;
 /// <param name="RunGoingOn">A session or a polar alignment routine runs, in the local or the viewed context.</param>
 /// <param name="PreviewCapturing">A preview exposure is in flight on the viewed context.</param>
 /// <param name="SlewInFlight">The mount is on its way to a target whose ETA the top bar counts down.</param>
-/// <param name="Changed">A redraw flag is set, or one of the host's standing reasons holds (a caret's flip, a tooltip
+/// <param name="Changed">A redraw flag is set, or one of the host's standing reasons holds (a tooltip
 /// falling due, a chart's pending draw, an animation that plays).</param>
 /// <param name="RedrawPending">The loop already owes the window a frame for a cause of its own
 /// (<c>SdlWindowView.RedrawPending</c>): input a handler took, an expose, a resize, a frame held back.</param>
@@ -318,7 +318,13 @@ public sealed class GuiFrameScheduler
     /// <param name="shuttingDown">The window is closing: its frames are full.</param>
     /// <param name="tab">The tab on show.</param>
     /// <param name="clockRect">Where the last frame painted the clock, or null when it painted none.</param>
-    public IReadOnlyList<RectF32> BeginFrame(bool flagged, bool shuttingDown, GuiTab tab, RectF32? clockRect)
+    /// <param name="caret">The focused field's caret rectangle from the last paint; null when no field has the keyboard.
+    /// The loop arms the caret's frame as this check's own (SdlVulkan.Renderer 7.126 uses <c>ArmForCheck</c>), so the check
+    /// cannot tell it from a clock tick or a pointer move and may narrow it. A narrowed frame that left the caret out would
+    /// keep its pixels in the phase before, and the frame that brings it to rest could leave it hidden. So a narrowed frame
+    /// carries the caret's rectangle, padded a pixel each side for its anti-aliased ink, and is then no clock-alone frame.
+    /// A full frame is unchanged.</param>
+    public IReadOnlyList<RectF32> BeginFrame(bool flagged, bool shuttingDown, GuiTab tab, RectF32? clockRect, RectF32? caret = null)
     {
         _narrowed.Clear();
         _statedMove = false;
@@ -360,8 +366,15 @@ public sealed class GuiFrameScheduler
             return _narrowed;
         }
 
+        var withCaret = false;
+        if (caret is { Width: > 0f, Height: > 0f } c)
+        {
+            _narrowed.Add(new RectF32(c.X - 1f, c.Y - 1f, c.Width + 2f, c.Height + 2f));
+            withCaret = true;
+        }
+
         FrameIsNarrow = true;
-        FrameIsClockAlone = clock && !movesStated;
+        FrameIsClockAlone = clock && !movesStated && !withCaret;
         // A narrowed frame inside a full one's window would be counted into it: that reading is dropped.
         _costFrameAt = 0;
         return _narrowed;

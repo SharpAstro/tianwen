@@ -12,6 +12,7 @@ using TianWen.AI.Imaging.RcAstro;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -51,6 +52,19 @@ public class TianWenStarRemoverTests
         public string Name => "Test/in-house";
 
         public bool TakesDigFill => true;
+
+        public bool CanServe(int channelCount, EnhanceOptions options) => true;
+
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
+    }
+
+    private sealed class InHouseWithCatalogue : IStarRemover, IEnhancerAvailability
+    {
+        public string Name => "Test/in-house-catalogue";
+
+        public bool TakesDigFill => true;
+
+        public bool TakesCatalogue => true;
 
         public bool CanServe(int channelCount, EnhanceOptions options) => true;
 
@@ -169,6 +183,26 @@ public class TianWenStarRemoverTests
 
         remover.NameUnder(UnderTianWen).ShouldBe("Test/in-house");
         remover.ChooseFor(UnderTianWen).ShouldBeOfType<InHouse>().TakesDigFill.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TheDispatcherAnswersTakesCatalogueForTheBackendItWouldRun()
+    {
+        DeferredStarRemover With(RcAstroCli cli) => new(cli, static () => new StarXTerminator(), static () => new InHouseWithCatalogue());
+
+        With(NotInstalled()).TakesCatalogue.ShouldBeTrue("the in-house lane's model has a catalogue input, so the step key must say so");
+        With(Licensed()).TakesCatalogue.ShouldBeFalse("StarXTerminator serves under Auto and reads no catalogue");
+        Dispatcher(NotInstalled()).TakesCatalogue.ShouldBeFalse("an in-house model with no catalogue input");
+    }
+
+    [Fact]
+    public void TheRemoveStarsStepKeyNamesTheCataloguePlanesBehindTheDispatcher()
+    {
+        var withCatalogue = new RemoveStarsOperation(new DeferredStarRemover(NotInstalled(), static () => new StarXTerminator(), static () => new InHouseWithCatalogue()), null, null);
+        var without = new RemoveStarsOperation(Dispatcher(NotInstalled()), null, null);
+
+        withCatalogue.ServedBy(new RemoveStarsSettings()).ShouldContain("catalogue planes v");
+        without.ServedBy(new RemoveStarsSettings()).ShouldNotContain("catalogue planes");
     }
 
     [Fact]

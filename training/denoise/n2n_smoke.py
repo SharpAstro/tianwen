@@ -305,6 +305,106 @@ def context_offsets(y0, tile=TILE, px=1024, down=4):
     return down * (by0 + np.arange(px // down)) + (down - 1) / 2.0 - (y0 + tile // 2)
 
 
+# R16's catalogue planes (#2713; the format: CATALOGUE-SPEC.md, the plan's "R16: the catalogue as input"). Beside each
+# injected draw <stem>.f16 the exporter (tianwen dataset degrade --catalogue) writes <stem>.cat.f16, CATALOGUE_CHANNELS x
+# TILE x TILE fp16 (channel-major, then row-major, little-endian): `solved`, catalogued stars, galaxies and nebulae, each in
+# [0, 1], drawn from the frame's plate solution by the ONE C# renderer (CataloguePlanes.Render), which the runner also
+# uses, so Python never draws a plane. The truth and the master get none; the manifest's draw rows state CatalogueVersion
+# and CatalogueSolved. --prepare packs them into catalogue.f16 [cells, draws, CATALOGUE_CHANNELS, TILE, TILE] in the
+# cache's own cell and draw order (draw d is sub slot d + 1), and --catalogue reads them.
+CATALOGUE_EXT = ".cat.f16"
+CATALOGUE_FILE = "catalogue.f16"
+CATALOGUE_EXPORT = "tianwen dataset degrade --catalogue"
+CATALOGUE_PREFIX = "cat."          # the catalogue stem's weights in a state dict
+CATALOGUE_CHANNELS = 4             # solved, stars, galaxies, nebulae (CataloguePlanes, version 1)
+CATALOGUE_MAX_MAGNITUDE = 11.0     # the embedded Tycho-2's cut the planes are drawn to (the contract states it)
+CATALOGUE_SOURCE = "embedded"      # never Gaia: every install sees the catalogue the model was trained on
+CATALOGUE_BLANK_DEFAULT = 0.2      # --catalogue-blank's share of rows fed blank planes, as an unsolved frame is fed
+CATALOGUE_BLANK_STREAM = 0xCA7A    # the blanking generator's second seed word: a stream apart from the batches'
+
+
+def catalogue_path_for(rel):
+    """A draw's catalogue planes: its .f16 replaced by .cat.f16."""
+    if not rel.endswith(TILE_EXT):
+        raise ValueError(f"{rel} is not a {TILE_EXT} tile")
+    return rel[:-len(TILE_EXT)] + CATALOGUE_EXT
+
+
+def open_catalogue(cache, meta):
+    """The draws' planes [cells, catalogue_draws, CATALOGUE_CHANNELS, TILE, TILE] fp16, or None for a cache prepared
+    without them."""
+    if not meta.get("catalogue_version"):
+        return None
+    return np.memmap(os.path.join(cache, CATALOGUE_FILE), dtype=np.float16, mode="r",
+                     shape=(int(meta["cells"]), int(meta["catalogue_draws"]), CATALOGUE_CHANNELS, TILE, TILE))
+
+
+def load_catalogue_versions(root, manifest):
+    """{tile: CatalogueVersion} for every manifest row that states one (R16's draw rows); empty for an export drawn
+    without the catalogue."""
+    out = {}
+    with open(os.path.join(root, manifest), encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            d = json.loads(line)
+            if d.get("CatalogueVersion") is not None:
+                out[d["Tile"]] = int(d["CatalogueVersion"])
+    return out
+
+
+def prepare_catalogue_version(root, cells, keys, draws, stated):
+    """The version of the planes the cache's draws carry (the first `draws` of each cell, sorted as --prepare packs them),
+    or None when none carries any. Then every one must carry its <stem>.cat.f16 and state one and the same version in its
+    manifest row: a draw without, while others have one, stops the prepare, as a draw without its context does (a cache
+    half with planes would train half its rows with a catalogue that says nothing)."""
+    packed = [rel for key in keys for rel in sorted(cells[key]["subs"])[:draws]]
+    present = [os.path.exists(os.path.join(root, catalogue_path_for(rel).replace("/", os.sep))) for rel in packed]
+    if not any(present) and not any(rel in stated for rel in packed):
+        return None
+    for rel, here in zip(packed, present):
+        if not here:
+            raise SystemExit(f"{os.path.join(root, catalogue_path_for(rel))} is missing while other draws carry their "
+                             f"catalogue planes: a cache is prepared from an export that drew every draw's planes "
+                             f"({CATALOGUE_EXPORT}) or none")
+        if rel not in stated:
+            raise SystemExit(f"{rel} has catalogue planes beside it but its manifest row states no CatalogueVersion")
+    versions = sorted({stated[rel] for rel in packed})
+    if len(versions) != 1:
+        raise SystemExit(f"the draws' catalogue planes state {len(versions)} versions ({versions}); one cache is one rule")
+    if versions[0] < 1:
+        raise SystemExit(f"catalogue version {versions[0]} is not a version")
+    return versions[0]
+
+
+def catalogue_rows(catalogue, idx, a, extra=None, pick=None):
+    """A batch's planes [B, CATALOGUE_CHANNELS, TILE, TILE] (numpy, R16's --catalogue): row i the planes of draw a[i] of
+    cell idx[i] (index a - 1, as a context is indexed), or with an extra cache's pick an extra row's own."""
+    if pick is None:
+        return np.ascontiguousarray(catalogue[idx, a - 1])
+    fe, ie, ae = pick
+    return mixed_rows(catalogue, idx, a - 1, extra.catalogue, ie, ae - 1, fe)
+
+
+def blank_catalogue_rows(rows, share, rng):
+    """--catalogue-blank: each row's whole planes set to zero with probability `share` (all four channels, so `solved` is 0
+    too), as a frame with no plate solution is fed; the rest come back as they were. `rows` is torch [B, 4, H, W] or numpy;
+    `rng` the run's OWN blanking generator, never the batch's, so the batches stay a plain run's."""
+    import torch
+    if not share:
+        return rows
+    drop = rng.random(rows.shape[0]) < share
+    if not drop.any():
+        return rows
+    if torch.is_tensor(rows):
+        keep = torch.from_numpy(~drop).to(rows.device)[:, None, None, None]
+        return torch.where(keep, rows, torch.zeros_like(rows))
+    out = np.array(rows, copy=True)
+    out[drop] = 0
+    return out
+
+
 def masked_mean(err, mask):
     """The mean of err [B, C, H, W] over the pixels mask [B, 1, H, W] keeps, every channel alike."""
     return (err * mask).sum() / (mask.sum() * err.shape[1]).clamp_min(1.0)
@@ -620,33 +720,48 @@ def init_weights(model, saved, args):
     base width and the upsample switch are in the file, and the state must fit the model key for key.
 
     A context net (R15's --context) also takes a plain net's file: every plain weight is loaded and the branch keeps the
-    weights it was built with (its join at zero, so the net begins as the file's to the bit). Returns True then, False when
-    the file held the whole model. A context file is refused by a plain net, and by a context net of another window."""
+    weights it was built with (its join at zero, so the net begins as the file's to the bit). A catalogue net (R16's
+    --catalogue) takes a plain net's or a context net's file the same way, its stem left at zero. Returns the names of the
+    parts left fresh ("context", "catalogue"; empty, so false, when the file held the whole model). A file with a part the
+    model lacks is refused, as is a context file of another window and a catalogue file of another version; a part is
+    loaded whole or left whole, never half."""
     if "model" not in saved:
         raise SystemExit(f"--init-from: {args.init_from} holds no model state")
     for key in ("base", "upsample"):
         if key in saved and saved[key] != getattr(args, key):
             raise SystemExit(f"--init-from: {args.init_from} was trained with {key} {saved[key]}, this run asks {getattr(args, key)}")
+    parts = {}
     if getattr(model, "has_context", False):
         if saved.get("context") and (saved.get("context_px"), saved.get("context_down")) != (model.context_px, model.context_down):
             raise SystemExit(f"--init-from: {args.init_from}'s context branch reads a {saved.get('context_px')} px window "
                              f"{saved.get('context_down')} times down, this run's a {model.context_px} px window "
                              f"{model.context_down} times down")
-        branch = {k for k in model.state_dict() if k.startswith(CONTEXT_PREFIX)}
+        parts["context"] = {k for k in model.state_dict() if k.startswith(CONTEXT_PREFIX)}
+    if getattr(model, "has_catalogue", False):
+        version = getattr(args, "catalogue_version", None)
+        if saved.get("catalogue") and version is not None and saved.get("catalogue_version") != version:
+            raise SystemExit(f"--init-from: {args.init_from}'s catalogue stem reads planes of version "
+                             f"{saved.get('catalogue_version')}, this run's cache version {version}")
+        parts["catalogue"] = {k for k in model.state_dict() if k.startswith(CATALOGUE_PREFIX)}
+    if not parts:
         try:
-            missing, unexpected = model.load_state_dict(saved["model"], strict=False)
+            model.load_state_dict(saved["model"])
         except RuntimeError as e:
             raise SystemExit(f"--init-from: {args.init_from} does not fit this model: {e}")
-        if unexpected or (missing and set(missing) != branch):
-            raise SystemExit(f"--init-from: {args.init_from} does not fit this model: missing {sorted(set(missing) - branch)[:4]} "
-                             f"of the plain net, {len(set(missing) & branch)} of {len(branch)} branch keys missing, unexpected "
-                             f"{sorted(unexpected)[:4]}")
-        return bool(missing)
+        return []
+    fresh_keys = set().union(*parts.values())
     try:
-        model.load_state_dict(saved["model"])
+        missing, unexpected = model.load_state_dict(saved["model"], strict=False)
     except RuntimeError as e:
         raise SystemExit(f"--init-from: {args.init_from} does not fit this model: {e}")
-    return False
+    missing = set(missing)
+    fresh = [name for name, keys in parts.items() if keys and keys <= missing]
+    whole = set().union(*(parts[name] for name in fresh)) if fresh else set()
+    if unexpected or missing != whole:
+        raise SystemExit(f"--init-from: {args.init_from} does not fit this model: missing {sorted(missing - fresh_keys)[:4]} "
+                         f"of the plain net, {len(missing & fresh_keys)} of {len(fresh_keys)} branch and stem keys missing "
+                         f"(a part is loaded whole or not at all), unexpected {sorted(unexpected)[:4]}")
+    return sorted(fresh)
 
 
 def should_init_from(args, resume_path):
@@ -730,6 +845,12 @@ def resume_fingerprint(args, meta):
         fp.update(context=True, context_px=meta.get("context_px"), context_down=meta.get("context_down"))
     if getattr(args, "context_lr", None) is not None:
         fp.update(context_lr=args.context_lr)
+    # R16: likewise only when set; the planes' version is the cache's.
+    if getattr(args, "catalogue", False):
+        fp.update(catalogue=True, catalogue_version=meta.get("catalogue_version"),
+                  catalogue_blank=getattr(args, "catalogue_blank", None))
+    if getattr(args, "catalogue_lr", None) is not None:
+        fp.update(catalogue_lr=args.catalogue_lr)
     fp.update(cells=meta["cells"], train_cells=meta["train_cells"])
     if args.schedule == "cosine":
         fp["steps"] = args.steps
@@ -1002,18 +1123,38 @@ def context_rows(contexts, planes, idx, a, extra=None, pick=None):
             mixed_rows(planes, idx, a - 1, extra.context_sigma, ie, ae - 1, fe))
 
 
-def net_forward(model, x, plane, context=None, context_plane=None):
+def catalogue_batch(rows, views, blank_share, blank_rng):
+    """R16's --catalogue planes of a batch [B, 4, H, W] taken into the batch's training views (the tile's own turn and
+    mirror: apply_views) and then --catalogue-blank's rows blanked from the blanking generator. The grey share leaves them
+    (a mono frame has the same sky), so it is not an argument."""
+    if views is not None:
+        rows = apply_views(rows, views)
+    return blank_catalogue_rows(rows, blank_share, blank_rng)
+
+
+def net_forward(model, x, plane, context=None, context_plane=None, catalogue=None):
     """The --cond-map net on a batch: the plain net on the tile with its plane appended (with_plane), or R15's context net
     on its four inputs, the tile x [B, C, H, W], its plane, the context [B, C, S, S] and the context's plane, each plane
-    [B, H, W] (numpy or torch, PLANE_SCALE units) taken as one channel on the tile's device and dtype."""
+    [B, H, W] (numpy or torch, PLANE_SCALE units) taken as one channel on the tile's device and dtype. A net with R16's
+    catalogue stem takes the planes [B, CATALOGUE_CHANNELS, H, W] (numpy or torch) as well, and with them the context
+    when it has the branch too. A net and its inputs that do not match are refused, never run on what was there."""
     import torch
-    if context is None:
+    has_cat = getattr(model, "has_catalogue", False)
+    if has_cat != (catalogue is not None):
+        raise ValueError("a --catalogue net takes each tile's catalogue planes, and only it does")
+    if context is None and not has_cat:
         return model(with_plane(x, plane))
 
     def channel(p):
         t = p if torch.is_tensor(p) else torch.from_numpy(np.ascontiguousarray(p, dtype=np.float32))
         return t.to(x.device, dtype=x.dtype).unsqueeze(1)
-    return model(x, channel(plane), context, channel(context_plane))
+    if not has_cat:
+        return model(x, channel(plane), context, channel(context_plane))
+    cat = catalogue if torch.is_tensor(catalogue) else torch.from_numpy(np.ascontiguousarray(catalogue, dtype=np.float32))
+    cat = cat.to(x.device, dtype=x.dtype)
+    if getattr(model, "has_context", False):
+        return model(x, channel(plane), cat, context, channel(context_plane))
+    return model(x, channel(plane), cat)
 
 
 # --------------------------------------------------------------------------- a second cache (R2q, the synthetic clusters)
@@ -1024,16 +1165,17 @@ def net_forward(model, x, plane, context=None, context_plane=None):
 class ExtraCache:
     """A second synthetic cache's arrays: tiles, metadata, its training cells, its filled draws, and its planes and masks."""
 
-    def __init__(self, cache, mm, meta, sigma=None, has=None, keep=None, context=None, context_sigma=None):
+    def __init__(self, cache, mm, meta, sigma=None, has=None, keep=None, context=None, context_sigma=None, catalogue=None):
         self.cache, self.mm, self.meta = cache, mm, meta
         self.n_train = int(meta["train_cells"])
         self.draws = int(meta.get("draws", SUBS_PER_CELL))
         self.sigma, self.has, self.keep = sigma, has, keep
         self.context, self.context_sigma = context, context_sigma
+        self.catalogue = catalogue
 
     @classmethod
     def open(cls, cache, channels, need_sigma, need_keep, black_point=None, black_point_quantile=None, keep_file=None,
-             context=None):
+             context=None, catalogue=None):
         """Opens `cache` as an extra cache for a main cache of `channels`, refusing one that cannot join: a cache of real subs,
         another channel count, no draw, a plane or mask the run needs and the cache lacks, or tiles stretched from another
         black point than the main cache's `black_point` and `black_point_quantile` (#2309: one model has one domain, stated
@@ -1083,6 +1225,17 @@ class ExtraCache:
                                  f"times down")
             if int(meta["context_draws"]) < out.draws:
                 raise SystemExit(f"--extra-cache {cache}: its contexts cover {meta['context_draws']} draws, it trains {out.draws}")
+        if catalogue is not None:
+            out.catalogue = open_catalogue(cache, meta)
+            if out.catalogue is None:
+                raise SystemExit(f"--extra-cache {cache}: --catalogue needs its draws' catalogue planes too: export it with "
+                                 f"`{CATALOGUE_EXPORT}` and re-run --prepare")
+            if int(meta["catalogue_version"]) != int(catalogue):
+                raise SystemExit(f"--extra-cache {cache}: its catalogue planes are version {meta['catalogue_version']}, the "
+                                 f"main cache's version {catalogue}")
+            if int(meta["catalogue_draws"]) < out.draws:
+                raise SystemExit(f"--extra-cache {cache}: its catalogue planes cover {meta['catalogue_draws']} draws, it "
+                                 f"trains {out.draws}")
         return out
 
 
@@ -1695,6 +1848,9 @@ def prepare(args):
     # R15's contexts, all or none, settled before a byte is written: a draw without its context while others have one stops
     # the prepare here (prepare_context_geometry). None, the cache is the file it always was.
     context = prepare_context_geometry(args.root, cells, keys, draws, load_context_geometry(args.root, args.manifest))
+    # R16's catalogue planes, likewise all or none, and of one version.
+    catalogue_version = prepare_catalogue_version(args.root, cells, keys, draws,
+                                                  load_catalogue_versions(args.root, args.manifest))
     path = os.path.join(args.cache, "tiles.f16")
     mm = np.memmap(path, dtype=np.float16, mode="w+",
                    shape=(n, slots, CH, TILE, TILE))
@@ -1785,6 +1941,22 @@ def prepare(args):
         plane = np.frombuffer(raw, "<f2").reshape(context_side, context_side)
         context_planes[i, d] = mono_plane_as_rgb(plane) if as_rgb else plane
 
+    # R16's catalogue planes: [cells, draws, CATALOGUE_CHANNELS, TILE, TILE]. The planes say what the catalogue holds where,
+    # whatever the camera, so a session --mono-as-rgb holds takes its planes as they are.
+    catalogue = None
+    if catalogue_version is not None:
+        catalogue = np.memmap(os.path.join(args.cache, CATALOGUE_FILE), dtype=np.float16, mode="w+",
+                              shape=(n, draws, CATALOGUE_CHANNELS, TILE, TILE))
+
+    def put_catalogue(i, d, rel):
+        """Draw `rel`'s planes into draw index d of cell i."""
+        p = os.path.join(args.root, catalogue_path_for(rel).replace("/", os.sep))
+        with open(p, "rb") as fh:
+            raw = fh.read()
+        if len(raw) != CATALOGUE_CHANNELS * TILE * TILE * 2:
+            raise SystemExit(f"catalogue planes {p} are {len(raw)} bytes, expected {CATALOGUE_CHANNELS * TILE * TILE * 2}")
+        catalogue[i, d] = np.frombuffer(raw, "<f2").reshape(CATALOGUE_CHANNELS, TILE, TILE)
+
     # The E3 operator's session stretch parameters, BEFORE the tile read: the proof against the cache's
     # clean tiles reads them straight from the export, so a parameter set that fails costs seconds
     # here rather than the fifteen minutes of tile packing it would otherwise sit behind.
@@ -1806,6 +1978,8 @@ def prepare(args):
             put_sigma(i, slot, rel, as_rgb)
             if contexts is not None and 1 <= slot <= draws:
                 put_context(i, slot - 1, rel, slot, as_rgb)
+            if catalogue is not None and 1 <= slot <= draws:
+                put_catalogue(i, slot - 1, rel)
             if slot > 0 and rel in psf01_by_tile:
                 psf01[i, slot - 1] = psf01_by_tile[rel]
             if slot > 0 and rel in kernel_by_tile:
@@ -1861,6 +2035,12 @@ def prepare(args):
                                    else ", no planes (the cache holds none)"))
     else:
         print("  contexts: NONE (no .ctx.f16 beside the draws)")
+    if catalogue is not None:
+        catalogue.flush()
+        print(f"  catalogue planes: {n * draws} draws' {CATALOGUE_CHANNELS} planes (version {catalogue_version}) -> "
+              f"{CATALOGUE_FILE}")
+    else:
+        print(f"  catalogue planes: NONE (no {CATALOGUE_EXT} beside the draws)")
 
     labelled = int(np.isfinite(psf01).sum())
     if labelled:
@@ -1916,6 +2096,9 @@ def prepare(args):
     # R15: only when the draws carried contexts, likewise.
     if contexts is not None:
         meta["context_px"], meta["context_down"], meta["context_draws"] = int(context[0]), int(context[1]), int(draws)
+    # R16: only when the draws carried catalogue planes, likewise.
+    if catalogue is not None:
+        meta["catalogue_version"], meta["catalogue_draws"] = int(catalogue_version), int(draws)
     # The black point the export's stretch was written with (#2309), kept only when it is not the minimum, so a cache of
     # an older export is the file it always was. n2n_export.py states it in the model's contract.
     black_point = load_black_point_sigma(args.root)
@@ -2002,7 +2185,7 @@ CONTEXT_WIDTHS = (32, 64, 128, 256)   # R15's context encoder, a level each
 CONTEXT_GRID = 16                     # the side the context encoder pools down to; the tile's footprint is its middle
 
 
-def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None):
+def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None, catalogue=False):
     """cond is a PLANE COUNT, not a flag: 0 off, 1 the scalar background sigma, COND_BANDS the
     per-band profile. It reads as a bool at every call site that only asks "is conditioning on",
     and `int(True) == 1`, so checkpoints written when it really was a bool still load correctly.
@@ -2018,7 +2201,14 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None):
     an encoder of its own (ContextBranch, the `ctx.` weights) joined at the bottleneck by a 1 x 1 conv that starts at zero,
     so at its start it is the plain net to the bit and --init-from a plain net's file starts from that net. Its forward
     takes (x, plane, context, context_plane), each plane one channel; it is built for one plane (--cond-map) only. The
-    branch is built after the plain net, so a seed draws the plain net's weights as a plain build draws them."""
+    branch is built after the plain net, so a seed draws the plain net's weights as a plain build draws them.
+
+    `catalogue` (R16's --catalogue, #2713, "R16: the catalogue as input") adds the stem `cat`: a 3 x 3 conv from the
+    CATALOGUE_CHANNELS planes to the first block's channels, its weight and bias at zero, added to the first conv's output
+    before the first LeakyReLU. At its start the net is the plain one (or the context one) to the bit, and since its input
+    is not zero its weights take a gradient from the first step. Its forward takes (x, plane, catalogue) or, with
+    `context` as well, (x, plane, catalogue, context, context_plane). Built last of all, so a seed draws the plain net and
+    the context branch as a build without it draws them; --cond-map only, as the branch."""
     import torch.nn as nn
 
     def block(cin, cout):
@@ -2071,10 +2261,19 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None):
             self.deepest = ch[levels + 1]      # the bottleneck's channels, which R15's join projects onto
 
         has_context = False
+        has_catalogue = False
 
-        def encode(self, x):
-            """The skips, finest first; the last is the bottleneck (the deepest skip), which only `mid` reads."""
-            skips = [getattr(self, "e1")(x)]
+        def encode(self, x, catalogue=None):
+            """The skips, finest first; the last is the bottleneck (the deepest skip), which only `mid` reads. With
+            `catalogue` (R16's stem) the stem's output is added to the first conv's, before the first LeakyReLU."""
+            if catalogue is None:
+                first = getattr(self, "e1")(x)
+            else:
+                e1 = getattr(self, "e1")
+                first = e1[0](x) + self.cat(catalogue)
+                for layer in list(e1)[1:]:
+                    first = layer(first)
+            skips = [first]
             for i in range(2, self.levels + 2):
                 skips.append(getattr(self, f"e{i}")(self.pool(skips[-1])))
             return skips
@@ -2091,7 +2290,7 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None):
         def forward(self, x):
             return self.decode(x, self.encode(x))
 
-    if context is None:
+    if context is None and not catalogue:
         return UNet()
 
     class ContextBranch(nn.Module):
@@ -2161,9 +2360,35 @@ def build_model(base, upsample=False, cond=0, levels=2, max_ch=0, context=None):
             skips[-1] = skips[-1] + self.ctx(torch.cat([context, context_plane], dim=1))
             return self.decode(xc, skips)
 
+    class CatalogueUNet(UNet):
+        """The plain net with R16's catalogue stem (`cat`) on its first conv, and R15's context branch at its bottleneck
+        when `context` is given too."""
+
+        has_catalogue = True
+
+        def __init__(self):
+            super().__init__()
+            self.has_context = context is not None
+            if self.has_context:
+                self.context_px, self.context_down = int(context[0]), int(context[1])
+                self.ctx = ContextBranch(CH + 1, self.deepest, TILE // 2 ** levels, self.context_px, self.context_down)
+            # Built LAST, so a seed draws the plain net (and the branch) exactly as a build without the stem does; drawn
+            # by PyTorch's default and then set to zero, so the net begins as the one without it.
+            self.cat = nn.Conv2d(CATALOGUE_CHANNELS, getattr(self, "e1")[0].out_channels, 3, padding=1)
+            nn.init.zeros_(self.cat.weight)
+            nn.init.zeros_(self.cat.bias)
+
+        def forward(self, x, plane, catalogue, context=None, context_plane=None):
+            xc = torch.cat([x, plane], dim=1)
+            skips = self.encode(xc, catalogue)
+            if self.has_context:
+                skips[-1] = skips[-1] + self.ctx(torch.cat([context, context_plane], dim=1))
+            return self.decode(xc, skips)
+
     if int(cond) != 1:
-        raise ValueError(f"the context branch is the --cond-map net's: one plane beside the tile, not {int(cond)}")
-    return ContextUNet()
+        raise ValueError(f"the {'context branch' if context is not None else 'catalogue stem'} is the --cond-map net's: one "
+                         f"plane beside the tile, not {int(cond)}")
+    return CatalogueUNet() if catalogue else ContextUNet()
 
 
 # --------------------------------------------------------------------- noise conditioning
@@ -2279,9 +2504,13 @@ def load_model(cache, name, dev):
         model = OP.RLOperator(ck["rl_k"], prior=prior).to(dev)
     else:
         # R15: a --context checkpoint says so, with its window; the net then takes (x, plane, context, context_plane).
+        # R16: a --catalogue checkpoint says so too; the net then takes the planes after the tile's plane.
         geometry = (ck["context_px"], ck["context_down"]) if ck.get("context") else None
         model = build_model(ck["base"], ck.get("upsample", False), planes, ck.get("levels", 2), ck.get("max_ch", 0),
-                            context=geometry).to(dev)
+                            context=geometry, catalogue=bool(ck.get("catalogue", False))).to(dev)
+        if ck.get("catalogue"):
+            model.catalogue_version = int(ck["catalogue_version"])
+            model.catalogue_blank = float(ck.get("catalogue_blank", 0.0))
     model.load_state_dict(ck["model"])
     model.eval()
     # E16: a model that conditions on the stored per-pixel plane says so, so no caller can feed it the scalar.
@@ -2290,8 +2519,13 @@ def load_model(cache, name, dev):
 
 
 def refuse_context_model(model, name):
-    """Exit naming the checkpoint when `model` is a --context net (R15): it takes each tile's context and the context's
-    plane as well, which a script that feeds (x, plane) alone does not supply."""
+    """Exit naming the checkpoint when `model` is a --context net (R15) or a --catalogue net (R16): it takes each tile's
+    context and the context's plane, or its catalogue planes, as well, which a script that feeds (x, plane) alone does not
+    supply."""
+    if getattr(model, "has_catalogue", False):
+        raise SystemExit(f"{name} is a --catalogue checkpoint (R16): it takes each tile's catalogue planes as well, which "
+                         f"this script does not feed. Score it through the exported graph and the C# runner (n2n_export.py, "
+                         f"then tianwen), which draws the planes from the frame's plate solution.")
     if getattr(model, "has_context", False):
         raise SystemExit(f"{name} is a --context checkpoint (R15): it takes each tile's context and the context's plane as "
                          f"well, which this script does not feed. Score it through the exported graph and the C# runner "
@@ -2573,33 +2807,45 @@ def observer_cells(meta, n_selecting, limit):
     return out
 
 
-def optimizer_groups(model, lr, context_lr=None):
+def optimizer_groups(model, lr, context_lr=None, catalogue_lr=None):
     """The optimiser's parameter groups: one at `lr`, or with R15's --context-lr the context branch (its encoder and its
-    join, the parameters under `ctx.`) in a group of its own at `context_lr` and the trunk at `lr`. Every parameter is in
-    exactly one group; a net without the branch refuses `context_lr`."""
-    if context_lr is None:
-        return [{"params": list(model.parameters())}]
-    if not context_lr > 0:
-        raise SystemExit(f"--context-lr {context_lr} is not a rate: give a positive one (a branch to leave untrained is "
-                         f"left out of the net by dropping --context, not frozen by a zero)")
+    join, the parameters under `ctx.`) in a group of its own at `context_lr`, and with R16's --catalogue-lr the catalogue
+    stem (`cat.`) in one at `catalogue_lr`, the trunk keeping `lr`. Every parameter is in exactly one group, a part without
+    its own rate stays in the trunk's, and a net without the part refuses its rate. The trunk's group comes first, then
+    the context's, then the catalogue's; each extra group carries its `name` for the log."""
     named = list(model.named_parameters())
-    ctx = [p for n, p in named if n.startswith(CONTEXT_PREFIX)]
-    if not ctx:
-        raise SystemExit("--context-lr is the context branch's rate: give --context with it")
-    return [{"params": [p for n, p in named if not n.startswith(CONTEXT_PREFIX)]}, {"params": ctx, "lr": context_lr}]
+    extra = []
+    for rate, prefix, name, option, switch in ((context_lr, CONTEXT_PREFIX, "context", "--context-lr", "--context"),
+                                               (catalogue_lr, CATALOGUE_PREFIX, "catalogue", "--catalogue-lr", "--catalogue")):
+        if rate is None:
+            continue
+        if not rate > 0:
+            part = "branch" if name == "context" else "stem"
+            raise SystemExit(f"{option} {rate} is not a rate: give a positive one (a {part} to leave untrained is left out "
+                             f"of the net by dropping {switch}, not frozen by a zero)")
+        params = [p for n, p in named if n.startswith(prefix)]
+        if not params:
+            raise SystemExit(f"{option} is the {name} {'branch' if name == 'context' else 'stem'}'s rate: give {switch} with it")
+        extra.append((prefix, {"params": params, "lr": rate, "name": name}))
+    if not extra:
+        return [{"params": list(model.parameters())}]
+    own = tuple(prefix for prefix, _ in extra)
+    return [{"params": [p for n, p in named if not n.startswith(own)]}] + [g for _, g in extra]
 
 
 def halve_group_rates(opt):
-    """The plateau halving: each parameter group halves its own rate (--context-lr's group has one of its own)."""
+    """The plateau halving: each parameter group halves its own rate (--context-lr's and --catalogue-lr's groups have one
+    of their own)."""
     for g in opt.param_groups:
         g["lr"] = g["lr"] * 0.5
 
 
 def rates_text(opt):
-    """The log's rate: the trunk's, and with --context-lr's second group the branch's beside it."""
+    """The log's rate: the trunk's, and each group with a rate of its own beside it, by name."""
     groups = opt.param_groups
     text = f"{groups[0]['lr']:.2e}"
-    return text if len(groups) < 2 else f"{text} (context {groups[1]['lr']:.2e})"
+    extra = [f"{g.get('name', 'context')} {g['lr']:.2e}" for g in groups[1:]]
+    return text if not extra else f"{text} ({', '.join(extra)})"
 
 
 def train(args):
@@ -2773,6 +3019,32 @@ def train(args):
         print(f"context ON (--context, R15): each draw's {context_geometry[0]} px window {context_geometry[1]} times down "
               f"({context.shape[-1]} px) and its plane, into an encoder of its own joined at the bottleneck by a 1 x 1 conv "
               f"that starts at zero; views and the grey share turn and grey it with its tile")
+    # R16's --catalogue: each draw's catalogue planes (packed by --prepare from the export's .cat.f16), read with the tile
+    # and turned with it, into a stem on the net's first conv (build_model). --catalogue-blank feeds a share of the rows
+    # blank planes, as a frame with no plate solution is fed, from a generator of its own so the batches stay a plain run's.
+    catalogue_planes = blank_rng = None
+    if getattr(args, "catalogue_blank", None) is not None and not getattr(args, "catalogue", False):
+        raise SystemExit("--catalogue-blank is the share of --catalogue's rows fed blank planes: give --catalogue with it")
+    if getattr(args, "catalogue", False):
+        if sigma_planes is None:
+            raise SystemExit("--catalogue is the --cond-map net's stem: it needs --cond-map")
+        if args.gate_every > 0:
+            raise SystemExit("--catalogue: the gate's probes feed the net a tile alone; run it with --gate-every 0")
+        catalogue_planes = open_catalogue(args.cache, meta)
+        if catalogue_planes is None:
+            raise SystemExit(f"--catalogue needs each draw's catalogue planes in {args.cache}, and this cache holds none: "
+                             f"export with `{CATALOGUE_EXPORT}` and re-run --prepare")
+        if int(meta["catalogue_draws"]) < draws:
+            raise SystemExit(f"--catalogue: the cache's planes cover {meta['catalogue_draws']} draws, training draws {draws}")
+        if args.catalogue_blank is None:
+            args.catalogue_blank = CATALOGUE_BLANK_DEFAULT
+        if not 0.0 <= args.catalogue_blank < 1.0:
+            raise SystemExit(f"--catalogue-blank {args.catalogue_blank} is not a share of the rows (0 to under 1)")
+        args.catalogue_version = int(meta["catalogue_version"])
+        blank_rng = np.random.default_rng([int(args.seed), CATALOGUE_BLANK_STREAM])
+        print(f"catalogue ON (--catalogue, R16): each draw's {CATALOGUE_CHANNELS} catalogue planes (version "
+              f"{args.catalogue_version}) into a 3 x 3 stem on the first conv that starts at zero; views turn them with their "
+              f"tile, the grey share leaves them; {args.catalogue_blank:.0%} of the rows fed blank planes (--catalogue-blank)")
     if args.channel_noise:
         if CH == 1:
             raise SystemExit("--channel-noise weighs the channels against each other: a mono cache has one")
@@ -2900,7 +3172,8 @@ def train(args):
         # stored plates, which keep sources of their own; the main cache's are synthetic and keep none).
         extra = ExtraCache.open(args.extra_cache, CH, sigma_planes is not None, keep_planes is not None or args.extra_loss_mask,
                                 black_point=meta.get(BLACK_POINT_KEY), black_point_quantile=meta.get(BLACK_POINT_QUANTILE_KEY),
-                                keep_file=args.extra_keep, context=context_geometry)
+                                keep_file=args.extra_keep, context=context_geometry,
+                                catalogue=meta.get("catalogue_version") if catalogue_planes is not None else None)
         share = extra_share(n_train, draws, extra.n_train, extra.draws)
         print(f"extra cache ON: {extra.n_train} training cells x {extra.draws} draw(s) of {args.extra_cache}, "
               f"{share:.1%} of the training draw, each regressing onto its own truth; "
@@ -2950,12 +3223,16 @@ def train(args):
               f"every {args.prior_every} iteration(s), zero-initialised so step 0 IS E3.0), "
               f"{params/1e6:.2f} M params; the row's kernel and the session's stretch ride on the label planes")
     else:
-        model = build_model(args.base, args.upsample, cond_planes, args.levels, args.max_ch, context=context_geometry).to(dev)
+        model = build_model(args.base, args.upsample, cond_planes, args.levels, args.max_ch, context=context_geometry,
+                            catalogue=catalogue_planes is not None).to(dev)
         params = sum(p.numel() for p in model.parameters())
         if context_geometry is not None:
             print(f"  the context branch: {sum(p.numel() for p in model.ctx.parameters()) / 1e6:.2f} M of the params, joined "
                   f"at the {model.ctx.grid} x {model.ctx.grid} bottleneck from the middle {model.ctx.k} x {model.ctx.k} of its "
                   f"{CONTEXT_GRID} x {CONTEXT_GRID} features (nearest)", flush=True)
+        if catalogue_planes is not None:
+            print(f"  the catalogue stem: {sum(p.numel() for p in model.cat.parameters())} params, "
+                  f"{CATALOGUE_CHANNELS} planes onto the first conv's {model.cat.out_channels} channels", flush=True)
     # R2o's running average of the weights: a shadow the optimiser never touches, updated after every step and saved as the
     # run's output, with the live weights saved beside it (_raw). The schedule still reads the live weights, so the raw
     # model is exactly the recipe without the average.
@@ -2968,10 +3245,14 @@ def train(args):
               f"weights beside it as _raw", flush=True)
     if args.dihedral:
         print("training views ON: each sample mirrored and turned at random (the 8 views averaging used at inference)", flush=True)
-    opt = torch.optim.Adam(optimizer_groups(model, args.lr, getattr(args, "context_lr", None)), args.lr)
+    opt = torch.optim.Adam(optimizer_groups(model, args.lr, getattr(args, "context_lr", None),
+                                            getattr(args, "catalogue_lr", None)), args.lr)
     if getattr(args, "context_lr", None) is not None:
         print(f"context branch at its own rate: {args.context_lr:.2e} (the trunk {args.lr:.2e}), each group scheduled from "
               f"its own rate", flush=True)
+    if getattr(args, "catalogue_lr", None) is not None:
+        print(f"catalogue stem at its own rate: {args.catalogue_lr:.2e} (the trunk {args.lr:.2e}), each group scheduled "
+              f"from its own rate", flush=True)
     print(f"device {dev}, U-Net base={args.base}, levels={args.levels}{f' (channels capped at {args.max_ch})' if args.max_ch else ''}, {params/1e6:.2f} M params, "
           f"{n_train} train cells, conditioning planes {cond_planes}")
     gate_labels = operator_labels if operator_labels is not None else psf01_labels
@@ -3157,11 +3438,14 @@ def train(args):
         held_parts = {}
         mono_parts = {}
 
-        def score(mm_, sigma_, keep_, cells, draws_, target_slot, grey=False, mono_flags=None, ctx_=None, ctx_sigma_=None):
+        def score(mm_, sigma_, keep_, cells, draws_, target_slot, grey=False, mono_flags=None, ctx_=None, ctx_sigma_=None,
+                  cat_=None, blank_cat=False):
             """The training objective (pixel plus band terms, rim masked) over `cells`, two fixed draws each, every tile
             against slot `target_slot` (the clean truth): the main cache as it always was, or the extra cache's. With
             `grey`, every tile is shown as a mono frame is run (grey_rows): --grey-share's logged objective. With R15's
-            `ctx_` and `ctx_sigma_` each tile's context and its plane go to the net with it, greyed with it."""
+            `ctx_` and `ctx_sigma_` each tile's context and its plane go to the net with it, greyed with it. With R16's
+            `cat_` each tile's catalogue planes go with it as the export wrote them (never greyed); with `blank_cat` they are
+            fed blank (all zero, `solved` too), as an unsolved frame's are: the logged blank read."""
             total = 0.0
             for j0 in range(0, len(cells), 16):
                 vi = cells[j0:j0 + 16]
@@ -3183,7 +3467,10 @@ def train(args):
                             grey=np.ones(len(vi), dtype=bool) if mono_v is None else ~mono_v)
                     star_v = star_layer_planes(sigma_[vi, slots], mono_v) if sigma_ is not None else None
                     yc = y[:, :, BORDER:-BORDER, BORDER:-BORDER]
-                    pred = (net_forward(model, x, cond_v, ctx_v, ctx_cond_v) if sigma_ is not None
+                    cat_v = np.ascontiguousarray(cat_[vi, slots - 1]) if cat_ is not None else None
+                    if cat_v is not None and blank_cat:
+                        cat_v = np.zeros_like(cat_v)
+                    pred = (net_forward(model, x, cond_v, ctx_v, ctx_cond_v, catalogue=cat_v) if sigma_ is not None
                             else model(with_sigma(x, planes=cond_planes) if cond_planes else x))
                     pc = pred[:, :, BORDER:-BORDER, BORDER:-BORDER]
                     mc = None
@@ -3226,14 +3513,20 @@ def train(args):
             model.eval()
             with torch.no_grad():
                 main = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, mono_flags=mono_cell,
-                             ctx_=context, ctx_sigma_=context_sigma)
+                             ctx_=context, ctx_sigma_=context_sigma, cat_=catalogue_planes)
                 if args.grey_share:
                     # Logged, never scheduled on: the main cache's held-out cells shown as a mono frame is run.
                     mono_parts["mono"] = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target, grey=True,
-                                           mono_flags=mono_cell, ctx_=context, ctx_sigma_=context_sigma)
+                                           mono_flags=mono_cell, ctx_=context, ctx_sigma_=context_sigma,
+                                           cat_=catalogue_planes)
+                if catalogue_planes is not None:
+                    # Logged, never scheduled on: the same cells with blank planes, how the net does on an unsolved frame.
+                    mono_parts["blank"] = score(mm, sigma_planes, keep_planes, vsel, draws, synth_target,
+                                                mono_flags=mono_cell, ctx_=context, ctx_sigma_=context_sigma,
+                                                cat_=catalogue_planes, blank_cat=True)
                 if extra is not None:
                     other = score(extra.mm, extra.sigma, extra.keep, evsel, extra.draws, SLOT_MASTER,
-                                  ctx_=extra.context, ctx_sigma_=extra.context_sigma)
+                                  ctx_=extra.context, ctx_sigma_=extra.context_sigma, cat_=extra.catalogue)
                     main, parts = scheduled_objective(main, other, share, args.schedule_on)
                     held_parts.update(parts)
             if was:
@@ -3311,11 +3604,14 @@ def train(args):
     # --init-from: the model begins at another run's saved weights (a continuation with a changed objective), with a
     # fresh optimiser, schedule and plateau history. A resume checkpoint of THIS run, when one exists, wins below.
     if should_init_from(args, resume_path):
-        fresh_branch = init_weights(model, torch.load(args.init_from, map_location=dev, weights_only=False), args)
+        fresh_parts = init_weights(model, torch.load(args.init_from, map_location=dev, weights_only=False), args)
         print(f"init from {args.init_from}: the model begins at those weights; optimiser, schedule and plateau are fresh", flush=True)
-        if fresh_branch:
+        if "context" in fresh_parts:
             print("  the file is a plain net's: every weight of it is loaded and the context branch begins fresh, its join at "
                   "zero, so the net begins as the file's to the bit", flush=True)
+        if "catalogue" in fresh_parts:
+            print("  the file has no catalogue stem: every weight of it is loaded and the stem begins fresh at zero, so the "
+                  "net begins as the file's to the bit", flush=True)
     if args.resume and os.path.exists(resume_path):
         ck = torch.load(resume_path, map_location=dev, weights_only=False)
         if ck["fingerprint"] != fingerprint:
@@ -3329,6 +3625,9 @@ def train(args):
         if sched is not None:
             sched.load_state_dict(ck["sched"])
         rng.bit_generator.state = ck["rng"]
+        # --catalogue-blank's own generator continues too (read with get: a checkpoint written before it still resumes).
+        if blank_rng is not None and ck.get("blank_rng") is not None:
+            blank_rng.bit_generator.state = ck["blank_rng"]
         # map_location moves every tensor in the checkpoint to the device, the saved generator states too, and both
         # setters take a CPU ByteTensor only: a resume on a GPU failed here (R2i seed 1 on the T4, 2026-10-17), where the
         # CPU check of #1602 had passed.
@@ -3478,6 +3777,13 @@ def train(args):
         x, y, plane_now, cond_now, keep_now, ctx_now, ctx_cond_now = augment_rows(
             x, y, plane_now, keep_now, ctx_now, ctx_plane_now, views, grey)
         plane_now = star_layer_planes(plane_now, mono_rows)
+        # R16's --catalogue: each row's planes, the draw's own (an extra row's its own), in the row's view; the grey share
+        # leaves them (a mono frame has the same sky). Then --catalogue-blank's rows fed blank planes, drawn from the
+        # blanking generator, never the batch's, so the catalogue run and its control train on the same rows.
+        cat_now = None
+        if catalogue_planes is not None:
+            cat_now = catalogue_batch(torch.from_numpy(catalogue_rows(catalogue_planes, idx, a, extra, pick)).to(dev).float(),
+                                      views, args.catalogue_blank, blank_rng)
 
         if psf01_labels is not None:
             # Each sample's label follows the SLOT it was drawn from, since that is the tile the
@@ -3514,7 +3820,7 @@ def train(args):
         elif sigma_planes is not None:
             # Each sample's plane follows the SLOT it was drawn from: the draw's own noise, per pixel. With --context the
             # net also reads the draw's context and its plane (net_forward).
-            pred = net_forward(model, x, cond_now, ctx_now, ctx_cond_now)
+            pred = net_forward(model, x, cond_now, ctx_now, ctx_cond_now, catalogue=cat_now)
         else:
             pred = model(with_sigma(x, planes=cond_planes) if cond_planes else x)
         # Mask the rim: at inference no output pixel comes from a chunk edge, so a loss over
@@ -3708,9 +4014,13 @@ def train(args):
                 print(f"  val  {step:6d}   held-out main {held_parts['main']:.6e}   extra {held_parts['extra']:.6e}   "
                       f"combined {held_parts['combined']:.6e} ({1 - share:.3f} / {share:.3f}), the schedule reads "
                       f"{args.schedule_on}", flush=True)
-            if mono_parts:
+            if "mono" in mono_parts:
                 print(f"  val  {step:6d}   held-out as mono {mono_parts['mono']:.6e}   (the main cache's held-out cells shown "
                       f"as a mono frame is run; logged, the schedule does not read it)", flush=True)
+            if "blank" in mono_parts:
+                print(f"  val  {step:6d}   held-out with blank planes {mono_parts['blank']:.6e}   (the main cache's held-out "
+                      f"cells fed blank catalogue planes, as an unsolved frame is; logged, the schedule does not read it)",
+                      flush=True)
             if args.clip_grad:
                 print(f"  clip {step:6d}   clipped {clipped} of the last {args.val_every} steps, median gradient norm "
                       f"{float(np.median(grad_hist)):.3e}, largest {grad_max:.3e}", flush=True)
@@ -3845,6 +4155,7 @@ def train(args):
                         "sched": sched.state_dict() if sched is not None else None, "rng": rng.bit_generator.state,
                         "torch_rng": torch.get_rng_state(),
                         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+                        "blank_rng": blank_rng.bit_generator.state if blank_rng is not None else None,
                         "plateau": (val_best, val_best_step, val_bad, val_decays), "val_hist": val_hist,
                         "star_w": star_w, "flux_w": flux_w, "running": running[-args.log_every:],
                         "running_star": running_star[-args.log_every:], "regime_steps": dict(regime_steps),
@@ -3887,6 +4198,10 @@ def train(args):
         # the one it always was.
         if context_geometry is not None:
             saved.update(context=True, context_px=context_geometry[0], context_down=context_geometry[1])
+        # R16: a catalogue net's file says so, with the planes' version and the share of rows it was fed blank (the
+        # contract's catalogueBlankShare: a runner feeds a blank tensor only to a model trained with blanks).
+        if catalogue_planes is not None:
+            saved.update(catalogue=True, catalogue_version=args.catalogue_version, catalogue_blank=args.catalogue_blank)
         torch.save(saved, os.path.join(args.cache, path))
         print(f"saved -> {os.path.join(args.cache, path)}")
 
@@ -4473,6 +4788,21 @@ if __name__ == "__main__":
                         "context with its tile. With --init-from a plain net's file the run starts from that net to the bit. "
                         "Needs --cond-map and --gate-every 0; with --extra-cache that cache needs contexts too. Off by default; "
                         "when set it is part of the resume fingerprint")
+    p.add_argument("--catalogue", action="store_true",
+                   help="R16 (#2713): also feed the net each draw's catalogue planes (solved, stars, galaxies, nebulae: "
+                        "catalogue.f16, packed by --prepare from an export made with `tianwen dataset degrade --catalogue`) "
+                        "through a 3 x 3 stem on the first conv that starts at zero; flips and quarter turns take the planes "
+                        "with their tile, the grey share leaves them. With --init-from a file without the stem the run starts "
+                        "from that net to the bit. Needs --cond-map and --gate-every 0; with --extra-cache that cache needs "
+                        "planes of the same version too. Off by default; when set it is part of the resume fingerprint")
+    p.add_argument("--catalogue-blank", type=float, default=None,
+                   help=f"R16: with --catalogue, the share of rows fed blank planes (all four zero, `solved` too), as a frame "
+                        f"with no plate solution is fed, drawn from a generator apart from the batches' (default "
+                        f"{CATALOGUE_BLANK_DEFAULT}); written to the checkpoint, and the contract's catalogueBlankShare")
+    p.add_argument("--catalogue-lr", type=float, default=None,
+                   help="R16: with --catalogue, the stem (the cat. parameters) trains at this rate in an optimiser group of "
+                        "its own while the trunk keeps --lr, as --context-lr does for the context branch; the schedule "
+                        "scales each group from its own rate. Off by default; part of the resume fingerprint when set")
     p.add_argument("--snapshot-at", type=int, default=0,
                    help="also save the weights as they stand at this step, as <out>_at<step>.pt: what a run "
                         "capped there saves, from a longer run; 0 (default) saves none")

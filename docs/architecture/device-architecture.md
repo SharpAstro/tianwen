@@ -534,7 +534,10 @@ Exempt, deliberately: calls made inside the connect transition (`InitDeviceAsync
 beside; and values a binding caches at open (size, Bayer pattern, name). A video stream is not exempt (#2574): each
 segment is counted in the gate for its whole life, and ends itself within one frame wait once a closer has shut it,
 stopping the body's stream inside its own count, so a disconnect, a reset or any other close waits for it and closes
-under nothing. A segment closed from outside ends the stream with a plain reason and climbs no recovery rung; the
+under nothing. A disconnect stops the stream first and waits for its task, which `CaptureVideoAsync` publishes before
+the stream runs: published after it had started, a disconnect from the segment's own setup found no stream, shut the
+gate under the segment instead, and the stream failed as one closed from outside (#2620).
+A segment closed from outside ends the stream with a plain reason and climbs no recovery rung; the
 stream's own rungs (reopen, reset and reopen) run between segments, outside any count. The planetary capture loop
 reaches the DAL only through `IVideoCameraDriver.CaptureVideoAsync`, so the same count covers it. The `RoiConstraints`
 getter, polled from outside the stream (a live reframe, the hub's readings), enters the gate too, and a refusal answers

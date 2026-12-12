@@ -1297,7 +1297,7 @@ public static class SessionRegistrar
 
     /// <summary>Maps a portable session id (<c>relative/dir|CAMERA</c>) to a single
     /// filesystem-safe scratch folder name.</summary>
-    private static string Sanitize(string id)
+    internal static string Sanitize(string id)
     {
         var buf = id.ToCharArray();
         for (var i = 0; i < buf.Length; i++)

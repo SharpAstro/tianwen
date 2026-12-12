@@ -50,7 +50,7 @@ public static class NarrowbandCombination
     /// <summary>
     /// Every plane split into its starless plate and its stars (the plane less the plate) on one scale
     /// (<see cref="StarlessAsync"/>), the remover's own output with no core protected and no dig filled, only held at or under
-    /// its plane (<see cref="AtOrUnderPlane"/>), so the stars are never negative.
+    /// its plane (<see cref="AtOrUnderPlane"/>), so the stars are never negative but at a hole of the plane's own.
     /// </summary>
     public static Task<(Image[] Starless, Image[] Stars)> SplitStarsAsync(
         IReadOnlyList<Image> planes, IStarRemover remover, CancellationToken cancellationToken = default)
@@ -78,9 +78,10 @@ public static class NarrowbandCombination
     /// <para>With <paramref name="fillDigs"/>, and only for a remover that takes it (<see cref="IStarRemover.TakesDigFill"/> of the
     /// remover <see cref="IStarRemover.ChooseFor"/> picks: TianWen's own, never RC-Astro's), each plate then has the holes the model dug under its stars filled
     /// (<see cref="DigFill"/>, #2204). Also the share of each plate's pixels the step could change; null when it did not run.</para>
-    /// <para>Whatever ran, each plate is then held at or under its plane (<see cref="AtOrUnderPlane"/>, #2433).</para>
+    /// <para>Whatever ran, each plate is then held at or under its plane (<see cref="AtOrUnderPlane"/>, #2433), or at or under
+    /// the sky where the plane is itself a hole (#2701).</para>
     /// <para>The stars are the plane less the FINISHED plate, so plate plus stars is the plane whatever ran, and the stars
-    /// are never negative.</para>
+    /// are never negative but at such a hole.</para>
     /// </summary>
     public static Task<(Image[] Starless, Image[] Stars, ExtendedCoreMask[]? Cores, double[]? DigFillShare)> SplitStarsAsync(
         IReadOnlyList<Image> planes, IStarRemover remover, ExtendedCoreMask.Options? protectCores, bool fillDigs,
@@ -156,7 +157,8 @@ public static class NarrowbandCombination
                     plate.Release();
                 }
             }
-            // Last, after whatever ran: the plate is held at or under its plane, so the stars are never negative (#2433).
+            // Last, after whatever ran: the plate is held at or under its plane, so the stars are never negative (#2433), or at
+            // or under the sky where the plane is itself a hole, which is then not copied into the plate (#2701).
             if (holdAtOrUnderPlane)
             {
                 var plate = starless[i];
@@ -524,8 +526,22 @@ public static class NarrowbandCombination
     /// stars onto the plate give the plane back (that is short of it by plate times stars). On the three held-out whole masters
     /// TianWen's own plate stood over its input on 4 to 16 % of the pixels, mostly by a few hundredths to a few tenths of the
     /// noise; StarXTerminator's plate stood over its input on 0 to 0.6 % of the pixels. The clamp lowered a frame's mean by 0.006 to 0.026 of the noise.
+    /// <para><b>Floored at the sky where the plane is itself a pinhole</b> (#2701 R1.7, the owner's choice of 2026-12-12): a
+    /// master can hold a hole of its own at a clipped core, 1 to 2 px and 22 to 33 sky sigma under its sky (Centaurus A and
+    /// M83 of 2023, the ASI533MC behind the 135 mm lens). Held at or under the plane there, a plate took that hole in, and the
+    /// starless plate showed a dark pixel at each bright star's centre: the repair wrote it into the training targets (the
+    /// share of the bright stars read dug went from 8.9 to 55.2 % on Centaurus A), and <c>image remove-stars</c> into a user's
+    /// plate. So where the plane lies more than <see cref="DigFill.InputPinholeSigma"/> noise sigmas under its own sky about a
+    /// removed star, in a hole that is small (its departure blurred over a few valid pixels stays above that threshold, so a
+    /// dark globule is not one; <see cref="DigFill.InputPinholeSky"/>: the dig fill's sky estimate read off the plane), the plate is held
+    /// at or under that sky instead: the hole is not copied, and nothing above the sky is added. The stars there are the plane
+    /// less a plate at the sky, so negative, and plate plus stars is still the plane. Everywhere else the hold is the plane's,
+    /// bit for bit as before.</para>
     /// </summary>
-    public static Image AtOrUnderPlane(Image plate, Image plane) => Combine(plate, plane, static (p, input) => MathF.Min(p, input));
+    public static Image AtOrUnderPlane(Image plate, Image plane)
+        => DigFill.InputPinholeSky(plane, plate) is { } floors
+            ? Combine(plate, plane, floors, static (p, input, floor) => MathF.Min(p, MathF.Max(input, floor)))
+            : Combine(plate, plane, static (p, input) => MathF.Min(p, input));
 
     /// <summary>A starless plane with its stars (<see cref="Stars"/>) put back.</summary>
     public static Image WithStars(Image starless, Image stars) => Combine(starless, stars, static (a, b) => a + b);
@@ -582,6 +598,10 @@ public static class NarrowbandCombination
     }
 
     private static Image Combine(Image a, Image b, Func<float, float, float> op)
+        => Combine(a, b, extra: null, (x, y, _) => op(x, y));
+
+    // As above with a third plane per channel of a, read beside the two (the hold's floor); null reads negative infinity.
+    private static Image Combine(Image a, Image b, float[][]? extra, Func<float, float, float, float> op)
     {
         if (a.Width != b.Width || a.Height != b.Height)
         {
@@ -593,13 +613,16 @@ public static class NarrowbandCombination
         {
             var x = a.GetChannelSpan(c);
             var y = b.GetChannelSpan(Math.Min(c, b.ChannelCount - 1));
+            var z = extra?[c];
             var plane = new float[height, width];
             for (var py = 0; py < height; py++)
             {
                 for (var px = 0; px < width; px++)
                 {
                     var at = (py * width) + px;
-                    plane[py, px] = float.IsFinite(x[at]) && float.IsFinite(y[at]) ? op(x[at], y[at]) : float.NaN;
+                    plane[py, px] = float.IsFinite(x[at]) && float.IsFinite(y[at])
+                        ? op(x[at], y[at], z is null ? float.NegativeInfinity : z[at])
+                        : float.NaN;
                 }
             }
             planes[c] = plane;

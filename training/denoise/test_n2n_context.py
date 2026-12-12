@@ -707,7 +707,7 @@ class Export(unittest.TestCase):
 
     def test_only_the_scripts_that_handle_context_call_load_model_directly(self):
         # Every other script feeds (x, plane) by hand and must go through load_plain_model.
-        allowed = {"n2n_smoke.py", "n2n_export.py", "n2n_operator_export.py", "test_n2n_context.py"}
+        allowed = {"n2n_smoke.py", "n2n_export.py", "n2n_operator_export.py", "test_n2n_context.py", "test_n2n_catalogue.py"}
         training = os.path.dirname(HERE)
         offenders = []
         for root, dirs, files in os.walk(training):

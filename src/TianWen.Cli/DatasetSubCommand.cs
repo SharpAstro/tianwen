@@ -507,6 +507,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildGradientReportCommand(),
                 BuildSkyModelCommand(),
                 BuildStarlessPlatesCommand(),
+                BuildRepairPlatesCommand(),
                 BuildGradientExportCommand(),
                 BuildDegradeCommand(),
                 BuildStarlessEvalCommand(),
@@ -1028,6 +1029,92 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             return result.Failed > 0 && result.Measured == 0 ? 2 : 0;
         });
 
+        return command;
+    }
+
+    /// <summary>
+    /// <c>tianwen dataset repair-plates</c>: every plate of a starless-plates root repaired against its master
+    /// (<see cref="DatasetPlateRepair"/>, <see cref="StarlessPlateRepair"/>) into a new root the training export reads as a store.
+    /// </summary>
+    private Command BuildRepairPlatesCommand()
+    {
+        var platesOpt = new Option<string>("--plates")
+        {
+            Description = "The source root (a starless-plates output, or a teacher's combined plates): its plates/ folder is read, never written.",
+            Required = true,
+        };
+        var mastersOpt = new Option<string[]>("--masters")
+        {
+            Description = "Folders the masters are looked for in as <stem>.fits, in order (a bake's session-masters); repeatable.",
+            Required = true,
+            AllowMultipleArgumentsPerToken = true,
+        };
+        var outOpt = new Option<string>("--out", "-o") { Description = "The new root: plates/ and stats/ land here.", Required = true };
+        var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
+        catalogueOpt.Description = "The star catalogue asked to tell a catalogued star inside a galaxy's core from its nucleus (a plate-solved "
+            + "master only): auto (the star database ASTAP installs, else the embedded Tycho-2), embedded (Tycho-2 alone), or none (no "
+            + "catalogue: nothing is protected and every core stays as the plate had it, so no galaxy's core is put back).";
+        var onlyOpt = new Option<string[]>("--only")
+        {
+            Description = "Repair only these plates, by stem (the sanitised session id); repeatable.",
+            AllowMultipleArgumentsPerToken = true,
+        };
+        var sessionsFileOpt = new Option<string>("--sessions-file")
+        {
+            Description = "A file of session ids, one a line (an export's session list): repair only their plates, with any --only.",
+        };
+        var forceOpt = new Option<bool>("--force") { Description = "Repair plates the new root's store already holds again." };
+        var command = new Command("repair-plates",
+            "Repair every plate of a starless-plates root against its master into a new root of the same layout: a catalogued galaxy's "
+            + "core put back where the master is plate-solved and the catalogue tells its stars from a nucleus (the catalogued stars "
+            + "inside the core stay removed; an unsolved master, and a cluster's or a nebula's core, keep the plate's own), then the "
+            + "digs filled and the plate held at or under the input, "
+            + "as image remove-stars does after its remover. The plate's sidecars are copied beside it. Resumes; create <out>/"
+            + DatasetPlateRepair.StopFileName + " to stop before the next plate.")
+        {
+            Options = { platesOpt, mastersOpt, outOpt, catalogueOpt, onlyOpt, sessionsFileOpt, forceOpt },
+        };
+        command.SetAction(async (parseResult, ct) =>
+        {
+            var root = parseResult.Required(platesOpt);
+            var platesDir = Path.Combine(root, "plates");
+            if (!Directory.Exists(platesDir))
+            {
+                consoleHost.WriteError($"no plates folder in {root}");
+                return 1;
+            }
+            var masterDirs = (parseResult.GetValue(mastersOpt) ?? []).ToImmutableArray();
+            foreach (var dir in masterDirs.Where(static d => !Directory.Exists(d)))
+            {
+                consoleHost.WriteError($"--masters folder does not exist: {dir}");
+                return 1;
+            }
+            var stems = (parseResult.GetValue(onlyOpt) ?? []).ToList();
+            if (parseResult.GetValue(sessionsFileOpt) is { } sessionsFile)
+            {
+                if (!File.Exists(sessionsFile))
+                {
+                    consoleHost.WriteError($"--sessions-file does not exist: {sessionsFile}");
+                    return 1;
+                }
+                var listed = (await File.ReadAllLinesAsync(sessionsFile, ct))
+                    .Select(static l => l.Trim()).Where(static l => l.Length > 0).Select(DatasetPlateRepair.StemOf).ToList();
+                if (listed.Count == 0)
+                {
+                    // An empty stem list means every plate to the run: a truncated file must not repair the whole root.
+                    consoleHost.WriteError($"--sessions-file lists no session: {sessionsFile}");
+                    return 1;
+                }
+                stems.AddRange(listed);
+            }
+            var result = await DatasetPlateRepair.RunAsync(
+                new DatasetPlateRepair.RunOptions(platesDir, masterDirs, parseResult.Required(outOpt),
+                    CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), [.. stems], parseResult.GetValue(forceOpt)),
+                objectDb, logger, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+            consoleHost.WriteScrollable(
+                $"[repair] {(result.Stopped ? $"STOPPED by {DatasetPlateRepair.StopFileName}: " : "")}repaired {result.Repaired}, skipped {result.Skipped}, no master {result.Missing}, failed {result.Failed}");
+            return result.Failed > 0 && result.Repaired == 0 ? 2 : 0;
+        });
         return command;
     }
 
@@ -2264,6 +2351,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "With --context-px: how many times down the window is taken by block mean (4 in R15).",
         };
+        var catalogueOpt = new Option<bool>("--catalogue")
+        {
+            Description = "--mode stars (R16, #2713): beside each draw write <stem>.cat.f16, its catalogue planes (4 x tile x tile " +
+                          "fp16: solved, catalogued stars to V 11 as cones by magnitude, galaxy extents with the nucleus marked, " +
+                          "nebulae by type), drawn by the runner's own renderer from the embedded Tycho-2 and OpenNGC through the " +
+                          "master's plate solution. A real pair's are its master's; a synthetic draw's are what a catalogue would list " +
+                          "for it (its stars by the master's zero point, with drops, jitter and the catalogue's completeness; burnt and " +
+                          "kept cores never). An unsolved master's draws get blank planes. Each draw's manifest row says CatalogueVersion " +
+                          "and CatalogueSolved. Off by default.",
+        };
 
         var cellsAtOnceOpt = new Option<int>("--cells-at-once")
         {
@@ -2278,7 +2375,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2872,7 +2969,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 ReflectionWideColour: reflectionWideColour,
                 StarSpikeAngleDeg: starSpikeAngle,
                 ContextPx: parseResult.GetValue(contextPxOpt),
-                ContextDown: parseResult.GetValue(contextDownOpt));
+                ContextDown: parseResult.GetValue(contextDownOpt),
+                Catalogue: parseResult.GetValue(catalogueOpt),
+                CatalogueDb: objectDb);
+            if (DatasetDegradationExporter.CatalogueRefusal(options) is { } catalogueRefusal)
+            {
+                consoleHost.WriteError($"--catalogue: {catalogueRefusal}");
+                return 1;
+            }
             if (DatasetDegradationExporter.RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 consoleHost.WriteError($"--background real: {realPairsRefusal}");

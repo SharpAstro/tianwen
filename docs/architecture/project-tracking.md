@@ -55,7 +55,7 @@ auto-invocable when the request matches, or via `/<name>`): `release-lib`, `rele
 `plan-report` workflow), `tick-todo` (close a backlog ISSUE, preferably through its PR, and update CLAUDE.md,
 the plan files and memory), `chrome-review` (runs the read-only `.claude/agents/chrome-review.md` reviewer, on
 Sonnet, over a branch's UI diff for layout arithmetic the engine should own). **It runs mechanically in CI**:
-`.github/workflows/chrome-review.yml` runs it on every non-draft PR whose diff touches a `.cs` or `.razor` file of the five UI projects (a push that leaves the UI and chrome-test diff unchanged is not reviewed again), keeps one
+`.github/workflows/chrome-review.yml` runs it on every non-draft PR whose diff touches a `.cs` or `.razor` file of the six UI projects (a push that leaves the UI and chrome-test diff unchanged is not reviewed again), keeps one
 comment on the PR with its report, and fails the check on a high-confidence finding. Until 2026-11-19 a Stop hook
 asked each session for it instead; of its 106 asks, 34 ran the agent and 20, mostly in pilot flight worktrees, were
 ignored and still counted as reviewed, so the ask moved to the one place every change passes.
@@ -91,12 +91,14 @@ src/
 ├── TianWen.UI.Abstractions/ (widget system, layout, state, shared types)
 ├── TianWen.UI.Shared/ (Vulkan FITS pipeline, VkSkyMap pipeline + tab; the SDL→InputKey map is SdlVulkan.Renderer's `SdlInputMapping`)
 ├── TianWen.UI.Gui/ (N.I.N.A.-style GUI, AOT → `tianwen-gui`)   TianWen.UI.FitsViewer/ (AOT → `tianwen-fits`)
+├── TianWen.UI.Workbench/ (AOT → `tianwen-edit`)   TianWen.Shell.Thumbnails/ (AOT, Explorer thumbnail handler)   ShaderTest/
 ├── TianWen.UI.Web/ (WebAssembly showcase, WebGl renderer)   .Web.E2E/ (Playwright)   TianWen.UI.Benchmarks/ (BenchmarkDotNet)
 └── TianWen.AI/ (ORT facade)   TianWen.AI.Imaging/ (image ↔ tensor bridge + enhancer wrappers)   TianWen.AI.MCP/ (MCP stdio server, AOT → `tianwen-mcp`)
 ```
 
-Six projects set `PublishAot` + an `<AssemblyName>` short lower-case name: `tianwen`,
-`tianwen-server`, `tianwen-fits`, `tianwen-gui`, `tianwen-mcp`, `tianwen-ascomhost`. **Only the
+Eight projects set `PublishAot` (each with an `<AssemblyName>` short lower-case name): `tianwen`,
+`tianwen-server`, `tianwen-fits`, `tianwen-gui`, `tianwen-edit`, `tianwen-mcp`, `tianwen-ascomhost` and
+`TianWen.Shell.Thumbnails`. **Only the
 first four are packaged as release assets** by `.github/workflows/dotnet.yml`; adding a binary to
 the release means adding it to the upload/glob steps there as well as setting the properties here.
 **A program another one starts ships BESIDE it, in a checkout as in a release** (`src/ExeBeside.targets`,
@@ -116,3 +118,29 @@ both outputs carry must be the same file, or the build fails naming it.
 | UI / GPU | SDL3 + Vulkan (SdlVulkan.Renderer) |
 | Hosting | ASP.NET Core Minimal API, SharpAstro.Jpeg (preview encode) |
 | Astronomy | ASCOM, ZWOptical.SDK, QHYCCD.SDK, IAU SOFA (C# port) |
+
+## Moved from CLAUDE.md, 2026-12-12
+
+Two texts of `CLAUDE.md` as it carried them until 2026-12-12, word for word, kept as the record of what it said. The
+sections above ("Custom Skills", "Solution Structure") were brought up to date in the same change, so the two now agree;
+the tree here is the shorter form and omits `TianWen.Shell.Thumbnails` and `ShaderTest`, which the one above lists. `CLAUDE.md` keeps the paragraph's short form, and where the
+tree stood it points here and names the eight projects that set `PublishAot` in a line of its own.
+
+Skills are in `.claude/skills/<name>/SKILL.md` and listed by the session. The `chrome-review` agent runs in CI on every
+non-draft PR that touches a `.cs` or `.razor` file of the six UI projects (`.github/workflows/chrome-review.yml`; a
+push that leaves the UI and chrome-test diff unchanged is not reviewed again) and fails the check on a
+high-confidence finding; run `/chrome-review` before marking a PR ready to see it first.
+
+```
+src/
+├── TianWen.slnx, Directory.Build.props; Directory.Packages.props is at the REPO ROOT
+├── TianWen.Lib/ (core)   TianWen.Devices.Native/ (ZWO + QHYCCD drivers)   TianWen.Lib.SourceGenerators/
+├── TianWen.Lib.Tests/ (unit)   .Tests.Functional/ (Session loops, fake time)   .Tests.Gpu/ (real GPU, own process)
+├── TianWen.Lib.Tests.Simulators/ (live Alpaca/ASCOM simulators; gated, skip by default)
+├── TianWen.Cli/ (`tianwen`)   TianWen.Server/ (`tianwen-server`)   TianWen.AscomHost/ (`tianwen-ascomhost`)
+├── TianWen.Hosting.Contracts/ (wire DTOs)   TianWen.Hosting/ (REST + WebSocket + Alpaca)   TianWen.RemoteClient/
+├── TianWen.UI.Abstractions/ (widgets, layout, state)   TianWen.UI.Shared/ (Vulkan pipelines)
+├── TianWen.UI.Gui/ (`tianwen-gui`)   TianWen.UI.FitsViewer/ (`tianwen-fits`)   TianWen.UI.Workbench/ (`tianwen-edit`)
+├── TianWen.UI.Web/ (WebAssembly)   .Web.E2E/ (Playwright)   TianWen.UI.Benchmarks/
+└── TianWen.AI/ (ORT facade)   TianWen.AI.Imaging/   TianWen.AI.MCP/ (`tianwen-mcp`)
+```

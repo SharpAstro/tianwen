@@ -31,36 +31,23 @@ Full rules: `docs/architecture/project-tracking.md`.
 | `docs/plans/summary.md` | Status of every plan |
 | `docs/plans/*.md` | Per-feature plans: the design and the why |
 | `docs/architecture/*.md` | One deep-dive per subject (`ls docs/architecture/` is the index) |
+| `docs/designs/<issue>/` | A design's screens, on main; a change to it alone skips CI (`docs/designs/README.md`) |
 | `TODO.md`, `docs/todo/*.md` | The DONE archive only |
 | `docs/known-limitations.md` | Root causes; read before "fixing" a suspected bug |
 | `CHANGELOG.md` | One section per `MAJOR.MINOR`, added in the same commit as a version bump |
 
-Skills are in `.claude/skills/<name>/SKILL.md` and listed by the session. The `chrome-review` agent runs in CI on every
-non-draft PR that touches a `.cs` or `.razor` file of the six UI projects (`.github/workflows/chrome-review.yml`; a
-push that leaves the UI and chrome-test diff unchanged is not reviewed again) and fails the check on a
-high-confidence finding; run `/chrome-review` before marking a PR ready to see it first.
+Skills are in `.claude/skills/<name>/SKILL.md`. The `chrome-review` agent runs in CI on every non-draft PR that touches
+a UI project's `.cs` or `.razor` and fails the check on a high-confidence finding; run `/chrome-review` before marking a
+PR ready.
 
 ## Project Overview
 
-TianWen is a .NET 10 library for astronomical device management, image processing and astrometry: cameras, mounts,
-focusers, filter wheels, covers, power boxes and guiders over ASCOM, Alpaca, vendor SDKs and native serial protocols.
-Published as `TianWen.Lib` on NuGet plus AOT binaries. Repository: https://github.com/SharpAstro/tianwen
+TianWen is a .NET 10 library for astronomical device management, image processing and astrometry, published as
+`TianWen.Lib` on NuGet plus AOT binaries. The devices it drives and the tree of `src/` (under "Solution Structure"):
+`docs/architecture/project-tracking.md`.
 
-```
-src/
-├── TianWen.slnx, Directory.Build.props; Directory.Packages.props is at the REPO ROOT
-├── TianWen.Lib/ (core)   TianWen.Devices.Native/ (ZWO + QHYCCD drivers)   TianWen.Lib.SourceGenerators/
-├── TianWen.Lib.Tests/ (unit)   .Tests.Functional/ (Session loops, fake time)   .Tests.Gpu/ (real GPU, own process)
-├── TianWen.Lib.Tests.Simulators/ (live Alpaca/ASCOM simulators; gated, skip by default)
-├── TianWen.Cli/ (`tianwen`)   TianWen.Server/ (`tianwen-server`)   TianWen.AscomHost/ (`tianwen-ascomhost`)
-├── TianWen.Hosting.Contracts/ (wire DTOs)   TianWen.Hosting/ (REST + WebSocket + Alpaca)   TianWen.RemoteClient/
-├── TianWen.UI.Abstractions/ (widgets, layout, state)   TianWen.UI.Shared/ (Vulkan pipelines)
-├── TianWen.UI.Gui/ (`tianwen-gui`)   TianWen.UI.FitsViewer/ (`tianwen-fits`)   TianWen.UI.Workbench/ (`tianwen-edit`)
-├── TianWen.UI.Web/ (WebAssembly)   .Web.E2E/ (Playwright)   TianWen.UI.Benchmarks/
-└── TianWen.AI/ (ORT facade)   TianWen.AI.Imaging/   TianWen.AI.MCP/ (`tianwen-mcp`)
-```
-
-- Eight projects set `PublishAot` (the seven named above and `TianWen.Shell.Thumbnails`, the Explorer thumbnail handler);
+- Eight projects set `PublishAot` (`tianwen`, `tianwen-server`, `tianwen-ascomhost`, `tianwen-gui`, `tianwen-fits`,
+  `tianwen-edit`, `tianwen-mcp` and `TianWen.Shell.Thumbnails`, the Explorer thumbnail handler);
   **only `tianwen`, `tianwen-server`, `tianwen-gui`, `tianwen-fits` are release assets**
   (`.github/workflows/dotnet.yml`; a new one needs its upload steps there).
 - **A program another one starts ships beside it** (`src/ExeBeside.targets`, `<ExeBesideThis>`); never find a sibling's
@@ -76,28 +63,27 @@ dotnet test TianWen.Lib.Tests --filter "FullyQualifiedName~Catalog"
 ```
 
 **Tests run on Microsoft.Testing.Platform, not VSTest** (opt-in and the SDK floor in `global.json`). `--filter` is
-unchanged; `--output Detailed`, `--report-trx --report-trx-filename x.trx`, `--crashdump`, `--hangdump --hangdump-timeout
-5min` and `--minimum-expected-tests N` replace the VSTest `--logger` and `--blame-*` options, which now fail the run. The
-dump and TRX options exist on `TianWen.Lib.Tests` and `.Functional` only. Details: `docs/architecture/testing.md`.
+unchanged; the VSTest `--logger` and `--blame-*` options fail the run. Their replacements, and the two suites that have
+the dump and TRX ones: `docs/architecture/testing.md`.
 
 **A whole suite is CI's to run, not a workstation's**: locally, build the test project and run the tests of the change
 by `--filter`; the PR's checks are the full run. A whole local run needs the owner's ask or an intermittent failure to
 hunt (`docs/architecture/testing.md`).
 
-Packages are versioned centrally in `Directory.Packages.props`, never in a `.csproj`.
+Packages are versioned centrally in `Directory.Packages.props` (at the repo root), never in a `.csproj`.
 
 ## Sibling Libraries and Releases
 
-Full rules: `docs/architecture/sibling-builds-and-releases.md`; the org-wide versioning rule is in the imported org
-`CLAUDE.md` (a release is one edit of `<VersionMajorMinor>`; a version literal in a csproj or workflow is a regression).
+Full rules: `docs/architecture/sibling-builds-and-releases.md`. A release is one edit of `<VersionMajorMinor>`; a
+version literal in a csproj or workflow is a regression.
 
 - In-house libraries (`DIR.Lib`, `SdlVulkan.Renderer`, `Console.Lib`, `FITS.Lib`, `FC.SDK`, `ZWOptical.SDK`, `QHYCCD.SDK`,
   `Fonts.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `LAN.Lib`, `Node.Lib`, `WebGl.Renderer`, `AppShell`, `TianWen.DAL`,
   `Codecs`) are sibling clones at `../<repo>`.
 - **One property, `UseLocalSiblings`, switches all of them to ProjectReference, and only when EVERY sibling folder exists
-  under its repo's current name.** `dotnet msbuild src/TianWen.Lib/TianWen.Lib.csproj -getProperty:UseLocalSiblings`;
-  override with `-p:UseLocalSiblings=false`. CI always uses packages.
-- A sibling is one `SiblingReference` line in the csproj (never a paired ItemGroup) and must be in its `Exists(...)` list (unchecked) and in `open-vs.ps1`'s project list (`LocalSiblingsListsTests` checks that half).
+  under its repo's current name**; override with `-p:UseLocalSiblings=false`. CI always uses packages.
+- A sibling is one `SiblingReference` line in the csproj (never a paired ItemGroup), also in the `Exists(...)` list
+  (unchecked) and in `open-vs.ps1` (`LocalSiblingsListsTests`).
 - No CPM opt-outs in `src/`. Never a local nupkg feed or `dotnet pack` to skip a release: commit, push, wait for NuGet.
 - `TianWen.UI.Web` is in `TianWen.slnx`; only `.E2E` stays out (run it explicitly).
 - A new CI job that builds or publishes needs both halves of the `VERSION_PREFIX` hand-off and `DOTNET_NOLOGO: 1`.
@@ -163,8 +149,7 @@ General coding rules in full: `docs/architecture/coding-rules.md`.
 - **`TIANWEN_NOW`** (ISO-8601, ideally with an offset) anchors the whole process clock to a simulated instant that then
   runs at real rate (`StartupTimeOverride`, wired once in `AddExternal`).
 - **Every program hooks its unhandled exceptions once** (`UnhandledExceptionLog.HookForTheProcess`; with no file
-  log, `UnhandledExceptions.HookForTheProcess` and a stderr writer), so a crash and an unawaited task's exception
-  are logged with their stack (#1811, `EveryProgramLogsItsUnhandledExceptions`).
+  log, `UnhandledExceptions.HookForTheProcess` and a stderr writer; #1811, `EveryProgramLogsItsUnhandledExceptions`).
 - **The file log writes on a thread of its own** (`FileLoggerProvider`, #541): a line is on disk after `Flush()`, not
   after `Log`. Code that ends the process by `Environment.FailFast` owes `FileLoggerProvider.FlushAll()` first; a
   test that reads a log file flushes first.
@@ -337,14 +322,13 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
 - **Mono colour composition:** each step is one verb on one routine; `image combine` is `ColourComposition.RunAsync`
   calling those routines and nothing between. A step writes on its input's scale. Stars are never denoised.
 - **Classical background extraction** (`ClassicalBackgroundExtractor`, chosen by `GradientBackend`): thresholds are in
-  noise units of the working grid (a block mean of `Downsample^2` pixels); the polynomial iterates, the surface runs once; a one-channel RGGB input is fitted per
-  photosite colour; the level is per plane; a master's zero canvas ring is masked to NaN before fitting.
+  noise units of the working grid; the polynomial iterates, the surface runs once; a one-channel RGGB input is fitted
+  per photosite colour; the level is per plane; a master's zero canvas ring is masked to NaN before fitting.
 
 ### Operations and the workbench (`TianWen.Lib.Imaging.Workbench`)
 
-Full rules: `docs/architecture/workbench-operations.md` (this section's former text is at its end); the design:
-`docs/plans/stacking-workbench.md`; the app (`tianwen-edit`, the shared host, the screen):
-`docs/architecture/workbench-app.md`.
+Full rules: `docs/architecture/workbench-operations.md`; the design: `docs/plans/stacking-workbench.md`; the app
+(`tianwen-edit`, the shared host, the screen): `docs/architecture/workbench-app.md`.
 
 - **A verb's file-to-file work is its operation's routine** (`Operation<TSettings>`), which `WorkbenchRunner` reaches
   too. A new operation ships its step in `WorkbenchVerbParityTests`, to the byte (the enhance's:
@@ -447,8 +431,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
 - Read the catalogue through `ImageRendererBase.LoadedCatalog`. **The docked info strip reports; settings live in
   toolbar popovers.** A popover is a `Layout.Builder.Popover` node plus a `PopoverState`.
 - **A light's grade is judged in one place, `LightGrading.Verdict`** (Lib); a reject is the `BAD_<CAUSE>_` rename;
-  `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`. The cloud terms, thresholds and
-  baselines: `docs/architecture/widgets-and-controls.md`, "FITS Viewer Widget (from CLAUDE.md)".
+  `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`.
 - **Stretch: wire a new stage into BOTH `image.frag` and the CPU helpers** (`StretchTests_NewPipeline`).
   `Image.StretchValue()` is the one scalar stretch. `StretchMode.Auto` and `.Planetary` are UI intents resolved before
   any `StretchUniforms`, by every renderer. Background neutralisation is solved post-WB. Luma weights come from
@@ -477,7 +460,9 @@ it before layout work.
 - Build trees with `Layout.Builder` and the fluent methods; `global using Layout = DIR.Lib.Layout;`.
 - A text field is `Layout.Builder.TextInput(state, fontSize)`; a choice, checkbox and double-click are declarations; a
   mark is a `Layout.Content.Icon`; a tooltip is `.WithTooltip`; a control's key is `.WithShortcut`.
-- **DSN-1's family** (switch, confirm in place, busy button, segmented): an on/off preference is a `Switch`, a cost asks in place, a long task is a `BusyButton`, a host that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall** (`EveryTextButtonIsABuilderButtonTests`; `docs/architecture/widgets-and-controls.md`).
+- **DSN-1's family**: an on/off preference is a `Switch`, a cost asks in place, a long task is a `BusyButton`, a host
+  that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall**
+  (`EveryTextButtonIsABuilderButtonTests`).
 - **A box is the engine's measurement of its content**, never a sum of constants. **A declared node takes design units**
   (`DeclaredLayoutTakesDesignUnitsTests`).
 - **Every host routes press, move and release through `DIR.Lib.InputRouter`** and calls `AfterPaint()`; a press on a

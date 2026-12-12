@@ -15687,6 +15687,246 @@ runner) is PR #2707 (branch `star-remover-r15-context-cs`); the trainer and the 
   for a graph that ignores its context). A failing one prints NOT VERIFIED on stderr and still exits 0, so a script reads
   the JSON flag.
 
+#### Training plates repaired: a galaxy's core put back, the digs filled (2026-12-10)
+
+The owner looked at the training plates at 1:1 on 2026-12-10 (the comparison page of the store plate, the teacher's
+target, StarXTerminator as the judge only, R12 and R9c) and asked: "why don't we use the core protection to prevent the
+core from being taken as this large star? That way we might have a better training plate", and "I still see quite a bit
+of residue on some of the plates, and some have small black spots". The owner chose "Repair plates first"; R14 launched
+on the current plates the same day, so the repair feeds R15.
+
+**The audit** (`training/star-removal/plate_repair_audit.py`, totals by `plate_repair_aggregate.py`). Every training
+master is read by the scorecard's own star check (`tianwen dataset starless-check stars`, #2694) with its plates beside
+each other, so one detection of the input serves them all:
+- **Sessions:** the 138 of R14's synthetic export with their store plates, R8's nine with theirs, and the teacher's
+  plate for the 113 that have one.
+- **Per star** (compact on green, 5 sigma): the plate's mean inside 6 px against the input's own background, in the noise
+  map's sigma. LEFT over +0.5 is residue, DUG under -0.5 is a pit (the owner's "small black spots").
+- **Bands:** by the star's peak SNR, 20 to 100, 100 to 1,000 and over; on dark sky and on smooth-bright background.
+
+The whole audit (C:/temp/tianwen-scratch/plate-repair/audit: `before/rows` per session, `agg-before` the per-session
+tables and worst lists, `look-before` the worst sessions' stars at 1:1), as a share of the stars:
+
+| Plate | Sessions | Stars | Left | Dug | Left, bright ground | Left, SNR 1,000+ | Dug, SNR 1,000+ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| store (138 + R8's 9) | 147 | 2,102,058 | 20.1 | 3.9 | 24.6 | 28.0 | 10.7 |
+| teacher | 113 | 1,558,793 | 2.1 | 3.1 | 4.6 | 0.5 | 9.5 |
+
+- **The store's worst residue** (32 to 43 % of the stars) is on wide fields and dense ones: the 35 mm Prawn, Lobster and
+  Seagull, the Vela mosaic panels, the Rim and the Lagoon and Trifid behind the dual-band filters, the LMC, eta Carinae and
+  Running Chicken. The teacher's worst is 7 to 9 %, on the same fields.
+- **The worst pits are the masters' own:** M42's 2021 mono luminance (38.7 %; the master is speckled with single black
+  pixels), the three LMC 2021 colour masters (25 to 35 % on the store, 38 to 54 % on the teacher; a strong diagonal colour
+  pattern), Centaurus A of 2023 (the teacher's 31.7 %; see the sample below), the SMC of 2024. After those the store's
+  worst is 6 to 14 %, mostly under bright stars, and one store plate (LMC 2021, flip b) holds a block far under its
+  input.
+
+What the audit says:
+- **The store plates leave about a fifth of the stars, the teacher a fiftieth.** The store plates' residue stands at every
+  band, the 20 to 100 sigma stars included. Those stars are four times the builder's 5 sigma finder, so the residue is
+  the subtraction's (its PSF model's wings), not stars the finder missed.
+- **Why the store's residue matters.** The store plate is the synthetic cells' background. A star it leaves is in the
+  input AND the truth, so the model is taught to keep it. That is the fault R8's diagnosis found and R9a to R9c weighed:
+  the recipe leaving faint stars on bright ground even on its own training cells.
+- **The pits are mostly under bright stars,** on both kinds of plate.
+
+**The galaxy cores** (`plate_repair_galaxy_cores.py`): every catalogued galaxy with a peak of 20 pixel sigma or more on a
+plate-solved training master (`dataset galaxy-nuclei --min-sigma 20`). The read is m31_nucleus.py's: the share of the
+input's light the plate no longer holds, the median over the central 6 px and over 6 to 12 px.
+- **175 nuclei on 13 training sessions.** The store takes more than 10 % of the central light on 14 of them and more than
+  20 % on one: M83 of 2025-03-07, 70 % (R8's set). The teacher takes more than 20 % on one: M83 of 2023-05-15, 22 %.
+- **Every one of the worst is already in R10's nucleus lists** (100 sigma, #1658), so the export puts its nucleus back
+  into the truth, the teacher's real pairs included (R11's teacher export reads the same list). What the lists do not
+  reach is a galaxy's body, which R14's teacher mask (#2700) leaves out of the loss instead of making right.
+
+**The repair** (`tianwen dataset repair-plates`, `DatasetPlateRepair`, `StarlessPlateRepair`) runs the two steps
+`image remove-stars` runs after its remover, the product's own code, on a plate a builder wrote or a teacher combined.
+It writes a new root of the same layout, the sidecars the export reads copied:
+- **Core protection on a plate-solved master** (`ExtendedCoreMask`, the catalogued stars inside a core left removed,
+  #2242). An unsolved master, no catalogue, or no zero point to tell a catalogued star from a nucleus leaves the plate's
+  cores as they were: the teacher's first build put eta Carinae's stars back that way ("The teacher").
+- **A galaxy's core and no other** (`ExtendedCoreMask.Keeping`, a catalogued galaxy within 16 px or the core's radius of
+  its peak). Run on every core first (the peak counts are over all the cores a master has, the record's `PeaksInCores`), it put back omega Centauri's core with 71 of its 162 compact peaks, none
+  catalogued, and the eta Carinae cores of 2022 and 2025 with 34 of 207 and 177 of 300: stars the target must not keep.
+  A bright nebula's core holds the very faint stars on bright ground R9c was weighed for.
+- **Then the digs** (`NarrowbandCombination.FillDigsAlone`, #2204): a pit under a removed star is filled to the sky
+  about it, light left standing above that sky is lowered by at most a share of what was taken, and the plate is held at
+  or under the input (#2433).
+
+**What the core step cannot do:**
+- **Only a bright, large core comes back.** `ExtendedCoreMask` asks 50 sky sigma (task 23, NGC 1365) and 16 blocks of
+  8 px, so on the training sessions it found M83's core on both rigs and nothing in Virgo (M87 and M49 stay 19 % taken).
+- **A nucleus the star catalogue holds stays removed.** M33's (the SBIG luminance of 2021-12-29, not a training
+  session) is catalogued as a star: its core was protected, the nucleus stayed 48.5 % taken, and the core put back
+  dozens of M33's resolved points, which a target must not keep. Such a session is a case for `--core-catalogue none`.
+- **It comes back round,** a galaxy's arms and knots staying as the plate had them. The teacher took M83's whole body in
+  2023, so its repaired target holds the round core inside a ring where the arms are still taken. R14's teacher mask
+  (#2700) leaves every catalogued galaxy's ellipse out of the loss beyond 8 px of a listed nucleus, so that ring teaches
+  nothing.
+
+**The sample** (C:/temp/tianwen-scratch/plate-repair/sample): the comparison page's sessions, store and teacher, and R8's
+M83 and Virgo. Five more plates were repaired for their galaxies (M33's four and the Leo Triplet, the bake's worst
+galaxy cores) and turned out to be outside the training lists. Read by the same star check, the plates beside each other
+(the share of the master's stars, before and after the repair):
+
+| Session | Plate | Stars | Left | Dug | Left, SNR 1,000+ | Dug, SNR 1,000+ |
+|---|---|---:|---|---|---|---|
+| M83 2025-03-07 (R8) | store | 4,327 | 19.4 to 3.6 | 7.2 to 2.4 | 22.0 to 1.0 | 25.8 to 0.7 |
+| Virgo 2026-05-14 (R8) | store | 3,092 | 6.0 to 1.8 | 3.1 to 0.5 | 15.1 to 3.9 | 11.9 to 0.0 |
+| Running Chicken 2026-02-20 | store | 27,198 | 36.1 to 11.7 | 4.0 to 1.8 | 36.5 to 5.4 | 13.6 to 1.8 |
+| | teacher | | 2.4 to 2.3 | 2.2 to 2.2 | 1.6 to 1.5 | 3.3 to 1.9 |
+| eta Car 2025-01-31, L-Ultimate | store | 14,514 | 19.7 to 11.2 | 5.5 to 3.7 | 28.6 to 12.7 | 10.0 to 2.5 |
+| | teacher | | 7.1 to 6.9 | 3.2 to 3.1 | 3.5 to 4.3 | 2.5 to 2.4 |
+| eta Car 2022-12-24, UV/IR | store | 49,191 | 32.0 to 22.2 | 3.3 to 1.2 | 34.5 to 16.8 | 9.5 to 0.5 |
+| | teacher | | 2.6 to 2.9 | 0.9 to 1.0 | 1.2 to 1.8 | 0.4 to 0.4 |
+| M83 2023-05-15 | store | 13,674 | 23.2 to 6.1 | 3.5 to 5.4 | 34.9 to 1.3 | 7.9 to 46.1 |
+| | teacher | | 0.4 to 0.3 | 5.3 to 5.2 | 0.0 to 0.0 | 58.4 to 56.8 |
+| Centaurus A 2023-04-02 | store | 2,643 | 31.5 to 1.8 | 6.5 to 27.6 | 38.2 to 1.9 | 8.9 to 55.2 |
+| | teacher | | 0.1 to 0.1 | 31.7 to 29.8 | 0.0 to 0.0 | 65.5 to 63.3 |
+| **All eight, star-weighted** | store | 114,677 | 29.2 to 14.7 | 4.0 to 2.8 | 33.4 to 7.8 | 11.3 to 15.0 |
+| | teacher | 107,258 | 2.8 to 2.9 | 2.9 to 2.8 | 1.2 to 1.5 | 20.2 to 19.2 |
+
+(omega Centauri's 38 stars: the store's left 13.2 to 7.9, nothing dug.)
+
+What the sample says:
+- **The store's residue halves, and at the brightest stars falls to a quarter** (29.2 to 14.7 % of the stars; 33.4 to
+  7.8 % at SNR 1,000 and over). The fill lowers what the subtraction left standing, by at most a share of what it took,
+  so it reaches the residue of a bright star and not the light round a faint one. It stays well above the teacher's 3 %.
+- **The pits fall on five of the seven sessions that were dug** (M83 2025, Virgo, Running Chicken, eta Carinae 2025 and
+  2022; M83 2025's brightest stars 25.8 to 0.7 %); they RISE on M83 2023 (3.5 to 5.4 %) and Centaurus A (6.5 to 27.6 %),
+  and omega Centauri has nothing dug. Over all eight the brightest stars' pits rise (11.3 to 15.0 %), all of it those two
+  sessions below.
+- **On Centaurus A and M83 of 2023 the brightest stars read DUG after the repair, and the repair's hold put the holes
+  there** (#2701's review point R1.7, measured 2026-12-12 in `D:/temp/tianwen-scratch/review-2026-12-12/R17-hold/`). An
+  earlier reading of this paragraph said the store plate already kept the masters' holes; it held none of them.
+  - **The masters hold holes at their bright stars' centres.** Both are the ASI533MC behind the 135 mm lens with the IDAS
+    filter. Each hole is 1 to 2 px, 22 to 33 sky sigma under the sky, mostly in blue and green: Centaurus A's red, green
+    and blue planes hold one at 17, 102 and 275 of its 415 bright stars, M83's at 3, 98 and 173 of 442.
+  - **The old store plate held none of them.** Its residue stood over the cores: 38.2 % of Centaurus A's SNR 1,000+
+    stars read left, 35.3 % of M83's.
+  - **The hold at or under the input (#2433) pulled that residue down into each hole.** Repaired with the hold off
+    (`image fill-digs --keep-overshoot`), the minimum of that plate and the master is the repaired plate on every finite
+    pixel. The fill itself dug nothing.
+  - **Read dug / left at SNR 1,000+** (old store; repaired; hold off; the FIRST CUT of the floor, a hold at or under
+    max(input, local sky), which was DROPPED for the rule in "Floored at the sky where the input is itself a hole" below):
+    Centaurus A (774 stars) 8.9 / 38.2; 55.2 / 1.9; 0.5 / 11.0; 0.5 / 8.4. M83 (462) 7.6 / 35.3; 45.7 / 1.5; 0.2 / 2.8;
+    0.2 / 2.6. This is the earlier reading, on its own star lists (Centaurus A 774 stars, the same 774 in the section
+    below; M83's 462 are the dark-sky stars only, where the section below reads 594 over both backgrounds, which is why
+    its 45.7 / 1.5 and 46.1 / 1.3 differ); the section below re-read the same two sessions
+    (repaired 55.2 / 1.9 and 46.1 / 1.3, hold off 0.5 / 11.0 and 0.2 / 2.4) and its numbers, with the final rule's, are the
+    ones to quote. At 1:1 the repaired plates show a dark pixel at each star's centre.
+  - **The teacher's plates read 65.5 and 54.1 % dug on these two,** likely the same holes; not checked pixel by pixel.
+  - **11 of the 109 training masters hold such holes at more than 5 % of their bright stars:** the ASI533MC with the IDAS
+    LPS-D3 or no filter in 2023 and 2024 (Centaurus A 66 %, M83 39 %, Vela SNR panels 1 to 5 and 9 at 5 to 13 %), the
+    ASI294MM luminance of 2022 (Centaurus A 25 %, Vela 9.6 %) and Orion Wide 2022 (6 %).
+  - **The owner's decision (2026-12-12): the hold is floored at the sky, in the repair and in `image remove-stars`.** See
+    "The starless held at or under its input" below. No training store had used a repaired plate yet.
+
+  The glow round M83's four bright clipped stars, read by `starless-check glow`, is the same before and after the repair
+  (green median 114 to 125, blue 152 to 117).
+- **The teacher barely moves:** it was dig-filled when it was combined.
+- **No nebula is taken:** on the page's eight boxes the repaired plates take 0.1 to 1.4 points more of the box's light,
+  and at 1:1 the light taken is stars alone; M83's core boxes give light back (R8's 27.2 to 16.4 %).
+
+**The detection threshold stays at 5 sigma.** #2203's sweep (`--detection-sigma`, step 1 above) found a lower threshold
+no answer: at 4 sigma M42's plate moved 7.6 and 8.8 sigma against the 5 sigma one (nebula texture taken as stars), and
+the Tarantula's densest cell stayed rougher than the model's own output at every threshold. The audit adds that the
+store's residue is on stars of 20 sigma and more, which the 5 sigma finder already finds, so a lower threshold cannot
+reach it; the dig fill does.
+
+**For R15** (the repaired roots replace the plates; nothing else in the chain changes). `<R>` is the new root and `<W>` the
+run's work folder:
+- **Repair the store and R8's nine; keep the teacher's cache and R14's mask as they are.** The repair moves the store's
+  plates, the synthetic cells' background, and barely moves the teacher's (it was dig-filled when it was combined). The
+  one core it puts back there, M83 of 2023, lies inside the galaxy ellipse R14's mask already leaves out of the loss.
+  A new teacher root would cost a full re-export, a 27 GB cache and a new mask for that.
+- **Size and time, measured:** the 138 store plates with their sidecars are 15.4 GiB, R8's nine 1.1 GiB (16.5 GiB for the
+  two), the teacher's 113 13.6 GiB. A plate takes 13 to 17 s on one process, so the 147 take about 40 minutes.
+- **The repair** (the third line only if the teacher is rebuilt after all):
+
+  ```
+  tianwen dataset repair-plates --plates D:/Astro-Dataset/2026-10-12-full/starless --masters D:/Astro-Dataset/2026-10-12-full/session-masters --sessions-file C:/temp/e2/r10/synth-sessions.txt --out <R>/store
+  tianwen dataset repair-plates --plates C:/temp/tianwen-scratch/r8/starless --masters C:/temp/tianwen-scratch/r8/bake/session-masters --out <R>/r8
+  tianwen dataset repair-plates --plates E:/tianwen-scratch/h4/teacher-med --masters D:/Astro-Dataset/2026-10-12-full/session-masters --out <R>/teacher
+  ```
+
+- **The synthetic export:** R14's chain with `<R>/store` as the 138's `--plates` and `<R>/r8` as R8's nine's.
+- **The teacher's real pairs, if rebuilt:** R11's line (`C:/temp/e2/r11/chain.ps1`, step 4) with `--plates <R>/teacher`, then its
+  prepare in R4h's trainer (step 5: the nucleus cells by `cells_in_root.py`, 26 expected, then `n2n_smoke.py --prepare`
+  with the same lists and the stretch keys written into `meta.json`):
+
+  ```
+  tianwen dataset degrade --bake D:/Astro-Dataset/2026-10-12-full --plates <R>/teacher --mode stars --background real --cells 40 --draws 1 --seed 1 --keep-nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv --extra-cells C:/temp/e2/r10/nuclei/store-cells.tsv --stretch-well-covered --black-point-quantile 1e-5 --out <W>/teach --session <each of C:/temp/e2/h4/sessions.txt>
+  ```
+
+- **The teacher's loss mask, built again for the new cache** (`teacher_masks.py`, #2700): it is packed in the cache's
+  cell order and checked against the cache's keys digest, so R14's mask does not fit a new cache. R14's rule is the
+  script's defaults:
+
+  ```
+  python -I training/star-removal/teacher_masks.py --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
+  ```
+
+#### R16: the catalogue as input planes (2026-12-12)
+
+Tracked by #2713. The owner, 2026-12-12: the star remover is to be one model that knows both R9c's guards and R14's fault
+fixes, with no router of two models ("SXT doesn't need it"). On a 256 px tile alone a net cannot tell a galaxy's nucleus
+(#1658) or a burnt emission core (#2642) from a clipped bright star such as lambda Cen; R10 to R14 each taught one case at
+the cost of another. The owner then asked whether the plate solve could tell the model what is where, and approved the idea:
+the catalogue as maps aligned with the pixels, not as counts.
+
+**The planes.** A model with the catalogue takes one more input, `catalogue`: four channels at the tile, fp16, values in
+[0, 1], drawn from the frame's scene (`CatalogueScene`) by one renderer (`CataloguePlanes.Render`, version 1):
+- `solved`: 1 where the scene comes from a plate solution. With none, the whole tensor is 0, so the net tells "nothing
+  catalogued here" from "no catalogue".
+- `stars`: each embedded Tycho-2 star to V 11 a cone, `(13 - V) / 17` high at its centre (V 3.1 reads 0.58) and reaching
+  `12" * 10^(0.2 (10 - V))` (3 to 256 px), so one channel says where a star is, how bright and how far its light reaches. A
+  bright star off the tile still reaches into it (lambda Cen at 2"/px: 144 px).
+- `galaxies`: each OpenNGC extent (`GalaxyNuclei.EllipsesInFrame`, the R14 masks' own list) a taper from 0.4 at its centre
+  to 0 at the isophote, its centre (the nucleus) marked at 1 by a Gaussian of 3" (1.5 px or more).
+- `nebulae`: each NGC/IC or Ced nebula with a catalogued shape at its type's value (reflection 1, emission and supernova
+  remnants 0.5, planetary 0.25), full inside 0.8 of its extent and falling by a smoothstep to its edge. Dark clouds are left
+  out; Sharpless and RCW have no sizes and do not enter.
+
+Sizes are in arcseconds through the WCS, so the planes scale with the frame and no number states the optics. They read the
+WCS and the catalogue, never the image's pixels.
+
+**One renderer, one scene.** `CatalogueScene.FromSolutionAsync` is the only way a scene is read from the sky, by the exporter
+for a real pair and by the app for its frame; `CataloguePlanes.Render` is the only renderer, the exporter's for every draw and
+the runner's for every window. The runner's windows past the frame's edge are the frame's mirror, and their planes are the
+mirror's too. `TheExportersPlanesForARealTileAreTheRunnersForTheSameWindow` pins the two bit for bit.
+
+**Training draws** (`CatalogueEntries`). A real pair's scene is its master's, each entry dropped with 0.05 and moved by 0.3
+px. A synthetic draw's holds the master's galaxies and nebulae and its own drawn stars, each at the magnitude a catalogue
+would carry it at: `V = ZP - 2.5 log10(F)`, F its aperture flux (2.5 FWHM) and ZP the master's zero point read on its
+catalogued stars of V 6 to 10.5 (`CatalogueZeroPoint`; under 20 such stars the draw's planes are blank), jittered by 0.15 mag,
+kept with the catalogue's completeness (0.98 to V 10, falling to 0.5 at V 11, none past it). A synthetic galaxy enters with
+0.9 and a reflection nebula round a giant with 0.8, each jittered. Burnt and kept cores never enter: an emission core or a
+knot no catalogue lists as a star is the source the star channel must stay silent on. The trainer blanks a further share of
+samples (`--catalogue-blank`), and the contract states that share.
+
+**The export.** `tianwen dataset degrade --catalogue` (Stars mode) writes beside each draw tile `<stem>.cat.f16`, and the
+draw's manifest row gains `CatalogueVersion` and `CatalogueSolved`. Without the option every file is the export it was, byte
+for byte (`ACatalogueExportWritesEachDrawsPlanesAndChangesNothingElse`: the entries take a stream of their own); one folder
+holds one rule.
+
+**The app.** A contract with a `catalogue` input states `catalogueVersion` (refused by a runner of another),
+`catalogueMaxMagnitude`, `catalogueSource` (`embedded`) and `catalogueBlankShare`. `OnnxTianWenStarRemover` reads the frame's
+scene from `EnhanceOptions.Catalogue`, which `image remove-stars` builds from the master's solution; with no solution it
+feeds blank planes to a model trained with blanks and refuses one trained with none. A remover that reads the catalogue is
+served by it in a step's key (`catalogue planes v1 from embedded`). `image remove-stars --catalogue-extra <tsv>` (rows of x,
+y and flux in the master's stored units) enters a scoring read's planted stars by the same rule, the zero point read on the
+master itself at its own FWHM; `--no-catalogue` feeds blank planes on any frame.
+
+**Decided (the owner, 2026-12-12).** The nebula channel goes in now; planted stars are read both ways, the blank read being
+the guard; whether R16 stacks on R15's context waits for R15's read; lambda Cen's two teacher cells stay masked for the
+cheap test, so a fix can be credited to the catalogue. Taken as defaults: the embedded Tycho-2 alone, never Gaia (the same
+catalogue on every install); `image remove-stars` does not plate-solve an unsolved input in this work.
+
+**Not yet.** A re-solve that moves a frame's WCS is not in a step's key (the store keys a frame by its pixels); the WCS cards'
+digest belongs there before a catalogue model ships. The cheap test (R15's 12 sessions, control and catalogue arms from R14
+s0 and s1) is registered on #2713 before any export.
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
@@ -16019,6 +16259,72 @@ model not to overshoot (a one-sided term in the loss) would be an arm of its own
 measurement: the scorers (`score_whole.py`, `score-arm.ps1`) and the `--no-fill-digs` helpers pass it with `--no-protect-cores`
 and `--no-fill-digs`, so a row is the model's own output as past rows were and the `added` row (#2245) still sees an overshoot.
 `sky_noise` in `screen_back.py` is a strided sample of far pixel pairs with the zero canvas ring masked out. The pedestal and fog columns of the table above were measured with the earlier unit (first 200,000 far pixels, consecutive differences, ring not excluded) and were not re-run with this one, so a re-run differs slightly.
+
+**Floored at the sky where the input is itself a hole (2026-12-12, #2701 R1.7, the owner's decision).**
+- **Why.** A master can hold a hole of its own at a clipped core: 1 to 2 px, 22 to 33 sky sigma under the sky, on the
+  ASI533MC behind the 135 mm lens (Centaurus A and M83 of 2023, the Vela panels), the 2022 ASI294MM luminance and Orion
+  Wide 2022. Held at or under such an input, a plate took the hole in. The repair wrote a dark pixel at each bright
+  star's centre into training targets (Centaurus A's bright stars read dug 8.9 to 55.2 %, "Training plates repaired"
+  above), and `image remove-stars` did the same to a user's plate.
+- **The rule** (`NarrowbandCombination.AtOrUnderPlane`, `DigFill.InputPinholeSky`). The plate is held at or under the
+  input everywhere, except where the input lies more than `DigFill.InputPinholeSigma` (5) noise sigmas under its own sky
+  about a removed star. There the plate is held at or under that sky, so the hole is not copied and no light above the
+  sky is added. The sky is the dig fill's estimate (its step 3: the pixels outside the set of removed stars, spread in
+  under it), read off the input rather than the plate.
+- **Why the input's sky and 5 sigma.** The first version read the plate's sky and the fill's own 2.5 sigma pinhole test.
+  On Centaurus A 2023 its plate then stood over the master at 73,123 pixels. The rule as built (the small-hole condition,
+  its blur over valid pixels only, a hole a valid pixel) stands over it at 20,050 pixels (red 3,502, green 6,255, blue
+  10,293), and on M83 2023 at 10,029, where the rule before the small-hole condition stood at 20,584 and 10,042: the
+  condition gives back 534 pixels on Centaurus A (55 red, 232 green, 247 blue) and 13 on M83. With its first blur, which
+  took absent and exact-zero ring pixels in, it gave back 699 and 178, because that blur un-floored holes near the ring
+  and the frame edge (227 of the 699 lie within 4 px of a zero pixel of the master). Re-read on the last code of #2718
+  (head 40f9accfe, whose `src/` equals main; `review-2026-12-12/R17-hold/head_check.py`, then `over_check.py` and
+  `over_sample.py` on its plates, which are in `C:/temp/e2/r17-head`: run both scripts from that folder, since they read
+  `floored/` relative to it and the `floored/` beside the scripts still holds the plates of the rule before the
+  small-hole condition).
+  - A remover that lifts its plate lifts the plate's sky with it, so a floor at that sky lets the lift through.
+  - At 2.5 sigma, one pixel in 160 of a set's sky is the input's own noise dip.
+  - The masters' holes are 22 to 33 sigma deep, so 5 sigma, the star finder's threshold, keeps them and leaves the noise
+    alone.
+- **Read on Centaurus A and M83 of 2023** (`image fill-digs` of the old store plates, the repair's own step;
+  `review-2026-12-12/R17-hold/head_check.py`, re-read on the last code of #2718), SNR 1,000+ stars dug / left: 0.9 / 9.0 % and
+  0.5 / 2.2 %, the same as the rule before the small-hole condition, where the repair as merged read 55.2 / 1.9 and 46.1 / 1.3 and the hold
+  off 0.5 / 11.0 and 0.2 / 2.4. The 4x crops (pixel-replicated) of three holed bright stars per master (`head_check.py`, beside the earlier
+  `crops-*.png`) show no hole at any core.
+- **Where the plate now stands over its master** (`over_check.py`, `over_sample.py`): 92 to 95 % of those pixels lie
+  more than 5 sigma under the master's own 64 px sky, so they are the master's holes. They are many more than the bright
+  stars': the camera digs them beside medium stars' cores too. On Centaurus A's blue, 6,991 of the 10,293 are away from
+  any bright core, and 6,209 of those have a star's peak over 20 sigma within 3 px. The 782 near no star are nearly all
+  (685) within 64 px of the canvas edge, where the stack's border runs darker than its interior and the plate now stands
+  over it by a few sigma.
+- **The round trip is exact.** The stars layer is written as float32 with its negative pixels, and `image add-stars` of
+  the floored plate and the master less it gives the master back: 0 at every floored pixel, at most 0.0078 ADU (float
+  rounding on values to 89,430) elsewhere. So the holes come back when stars are added to the plate, and only the
+  starless plate is clean of them.
+- **Everywhere else the hold is the input's, bit for bit as before.** The stars at a hole are the input less a plate at
+  the sky, so negative, and plate plus stars is still the input.
+- **A hole is small.** A pixel counts as a hole only when the input's departure from its sky, blurred by
+  `DigFill.SmoothBlurPx` over the valid pixels only (blur(departure * valid) / blur(valid); an absent pixel and the master's
+  exact-zero canvas ring are held out, `AbsentOrZeroPixelsNearAHoleDoNotUnfloorIt`), is not itself under the 5 sigma
+  threshold. On the old store plates the condition gives back 534 pixels on Centaurus A 2023 and 13 on M83 2023 that the
+  rule before it floored. A clipped core's hole sits in a star's light, while a
+  dark globule or dust lane is dark all over and keeps the plain hold (`ADarkGlobuleAcrossARemovedStarIsNotAHoleAndTheInputStillHoldsThePlate`).
+  The hold also skips the plate's own sky, which only the fill reads. Peak memory and time of the hold on a 24 MP colour
+  master were not measured.
+- **A store built before this rule is not rebuilt by a re-run.** `dataset repair-plates` skips a stem already in the
+  store and its record carries no rule version, so rebuild into a new output root or pass `--force`, before the plates
+  feed training.
+- **Rebuilt with this rule (2026-12-12, #2721): `D:/temp/tianwen-scratch/repair-floored/{store,r8}` is the root a round
+  exports from** (`--plates .../store` for the 138, `.../r8` for R8's nine, as "Training plates repaired" above lays
+  out). The plan's two lines ran with main's binary after this rule (frozen in `repair-floored/bin`) in 42 minutes:
+  138 store plates and 9 of R8's repaired, none failed. Centaurus A 2023's rebuilt plate equals the floored plate read on
+  the rule's merged code to the value (0 of 27,578,100 differ). The teacher's plates are not rebuilt, as decided above.
+- **Not floored at the sky everywhere.** A floor of max(input, sky) at every pixel would let a plate stand over its input
+  wherever noise dips under the smooth sky, which is half the sky's pixels. That is the overshoot this section's clamp
+  removed.
+- **It reaches every path that held a plate:** `image remove-stars` and the enhance's star split, `image fill-digs`,
+  `dataset repair-plates`, and `image combine`'s star split. Their workbench operations' versions are bumped. The
+  enhance's screen split never held its plate and is unchanged.
 
 #### The synthetics review: what tells the training data from real, measured (2026-10-21)
 

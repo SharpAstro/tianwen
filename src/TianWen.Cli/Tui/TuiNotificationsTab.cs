@@ -1,50 +1,92 @@
 using System.Diagnostics.CodeAnalysis;
 using Console.Lib;
 using DIR.Lib;
+using DIR.Lib.Notifications;
 using TianWen.UI.Abstractions;
 
 namespace TianWen.Cli.Tui;
 
 /// <summary>
-/// TUI notifications history tab. Newest first. Keyboard: Up/Down scroll one row,
-/// PgUp/PgDn page, Home/End jump to ends, C clears. Mouse wheel scrolls.
+/// TUI notifications history tab. It draws DIR.Lib's <see cref="NotificationsLayout.BuildList"/> in cells from the same
+/// <see cref="NotificationsProjection"/> the GUI's tab draws, so the two hosts draw one declaration (#2230). Newest first.
+/// Keyboard: Up/Down scroll one row, PgUp/PgDn page, Home/End jump to ends, C clears. Mouse wheel scrolls; a click on the
+/// list's Clear clears.
 /// </summary>
-internal sealed class TuiNotificationsTab(GuiAppState appState, ViewContexts contexts) : TuiTabBase
+internal sealed class TuiNotificationsTab : TuiTabBase
 {
-    private ScrollableList<NotificationListItem>? _list;
+    private readonly GuiAppState _appState;
+    private readonly ViewContexts _contexts;
+
+    // One projection per tab instance, so the list's scroll position survives a tab switch (Attach rebuilds the widgets,
+    // not this).
+    private readonly NotificationsProjection _projection = new();
     private TextBar? _statusBar;
 
-    [MemberNotNullWhen(true, nameof(_list), nameof(_statusBar))]
-    protected override bool IsReady => _list is not null && _statusBar is not null;
-
-    // Fill-leaf keys. The tree names these; PaintHost draws them.
-    internal const string ListKey = "list";
-    private const string StatusKey = "status";
-
-    protected override void CreateWidgets()
+    public TuiNotificationsTab(GuiAppState appState, ViewContexts contexts)
     {
-        // HostList, so the cursor survives a tab switch: Attach rebuilds the list.
-        _list = HostList<NotificationListItem>(ListKey);
-        _statusBar = new TextBar(Host(StatusKey));
+        _appState = appState;
+        _contexts = contexts;
+
+        // A cell host draws no scrollbar (CellLayout), and a row of this list is one cell row: one design unit of the
+        // pixel-authored convention is 1/16 of a row, so an atom is stated as one row's 16.
+        var scroll = _projection.State.ListScroll;
+        scroll.Mode = ScrollBarMode.None;
+        scroll.AtomDesignUnits = CellRowDesignUnits;
+        scroll.WheelStepAtoms = 1f;
     }
 
-    /// <summary>The list takes everything the one-row status bar does not.</summary>
-    protected override Layout.Node BuildLayout() =>
-        Layout.Builder.VStack(
-            Layout.Builder.Fill(key: ListKey).Stretch(),
-            Layout.Builder.Fill(key: StatusKey).RowH(1));
+    /// <summary>
+    /// The shared list is a pixel-authored tree, so it is arranged as one; this tab's own pieces (the rig's line, the
+    /// status bar) state their heights in the same units.
+    /// </summary>
+    protected override CellMeasureContext MeasureContext => CellMeasureContext.PixelAuthored;
+
+    /// <summary>Design units in one cell row under <see cref="CellMeasureContext.PixelAuthored"/>.</summary>
+    private const float CellRowDesignUnits = 16f;
+
+    /// <summary>How many rows a wheel notch moves.</summary>
+    private const int WheelRows = 3;
+
+    /// <summary>The list's look in cells: no gap between rows (a row is a whole cell row), padding that is one column a side.</summary>
+    internal static NotificationsStyle CellStyle { get; } = new()
+    {
+        FontSize = CellRowDesignUnits,
+        Padding = 8f,
+        Gap = 0f,
+    };
+
+    /// <summary>The list's scroll, in rows from the newest; what a tab switch must keep.</summary>
+    internal int ListScrollOffset => (int)_projection.State.ListScroll.Offset;
+
+    [MemberNotNullWhen(true, nameof(_statusBar))]
+    protected override bool IsReady => _statusBar is not null;
+
+    private const string StatusKey = "status";
+
+    protected override void CreateWidgets() => _statusBar = new TextBar(Host(StatusKey));
+
+    /// <summary>On a rig's view a line naming the rig, then DIR.Lib's list, then the one-row status bar.</summary>
+    protected override Layout.Node BuildLayout()
+    {
+        var list = NotificationsLayout.BuildList(_projection.Feed, _projection.State, NotificationsProjection.Colors, CellStyle).Stretch();
+        var status = Layout.Builder.Fill(key: StatusKey).RowH(CellRowDesignUnits);
+
+        if (TianWen.UI.Abstractions.NotificationFeed.Of(_contexts.Active, _appState).RigName is { } rig)
+        {
+            var colors = NotificationsProjection.Colors;
+            var name = Layout.Builder.Text($" Notes from {rig}", CellRowDesignUnits, colors.Dim, TextAlign.Near, TextAlign.Center, TextTrim.End)
+                .WithTooltip($"Notes from {rig}").Bg(colors.Surface).WStar().RowH(CellRowDesignUnits);
+            return Layout.Builder.VStack(name, list, status);
+        }
+
+        return Layout.Builder.VStack(list, status);
+    }
 
     protected override void PaintHost(string key, Rect<int> rect, bool geometryChanged)
     {
-        switch (key)
+        if (key == StatusKey)
         {
-            case ListKey:
-                _list?.Render();
-                break;
-
-            case StatusKey:
-                _statusBar?.Render();
-                break;
+            _statusBar?.Render();
         }
     }
 
@@ -53,39 +95,20 @@ internal sealed class TuiNotificationsTab(GuiAppState appState, ViewContexts con
         if (!IsReady) return;
 
         // The feed of the view on show (P5b part 6): this computer's, or the rig on screen's node's notes.
-        var feed = NotificationFeed.Of(contexts.Active, appState);
-        var entries = feed.Entries;
-        var items = new NotificationListItem[entries.Length];
-        for (var i = 0; i < entries.Length; i++)
-        {
-            items[i] = new NotificationListItem(entries[i], appState.SiteTimeZone);
-        }
+        _projection.Sync(_contexts.Active, _appState);
 
-        _list.Items(items).Header(" " + (entries.Length > 0 ? feed.Header : feed.EmptyText));
-
-        _statusBar.Text(feed.IsLocal
-            ? " \u2191\u2193:scroll  PgUp/PgDn:page  Home/End:jump  C:clear  Q:quit"
-            : " \u2191\u2193:scroll  PgUp/PgDn:page  Home/End:jump  Q:quit");
-        _statusBar.RightText(appState.StatusMessage ?? "");
+        _statusBar.Text(" ↑↓:scroll  PgUp/PgDn:page  Home/End:jump  C:clear  Q:quit");
+        _statusBar.RightText(_appState.StatusMessage ?? "");
     }
 
-    public override bool HandleRawMouse(MouseEvent mouse)
+    protected override void HandleTabInput(InputEvent evt)
     {
-        if (_list is { } list && list.HandleMouse(mouse))
-        {
-            NeedsRedraw = true;
-            return true;
-        }
-        return false;
-    }
-
-    protected override void HandleTabInput(InputEvent evt){
         if (!IsReady) return;
 
         switch (evt)
         {
             case InputEvent.Scroll(var delta, _, _, _):
-                if (_list.HandleWheel(delta > 0 ? 3 : -3))
+                if (ScrollRows(delta > 0 ? WheelRows : -WheelRows))
                 {
                     NeedsRedraw = true;
                 }
@@ -97,24 +120,20 @@ internal sealed class TuiNotificationsTab(GuiAppState appState, ViewContexts con
                 _ = HandleKey(key);
                 break;
         }
-        return;
     }
 
     private bool HandleKey(InputKey key)
     {
-        if (!IsReady) return false;
-
-        // Up/Down/PageUp/PageDown/Home/End all delegate to the list's cursor.
-        // The cursor auto-scrolls so the focused row stays visible.
-        var page = System.Math.Max(1, _list.VisibleRows - 1);
+        var scroll = _projection.State.ListScroll;
+        var page = System.Math.Max(1, scroll.VisibleAtoms - 1);
         var moved = key switch
         {
-            InputKey.Up => _list.MoveCursor(-1),
-            InputKey.Down => _list.MoveCursor(+1),
-            InputKey.PageUp => _list.MoveCursor(-page),
-            InputKey.PageDown => _list.MoveCursor(+page),
-            InputKey.Home => _list.MoveTo(0),
-            InputKey.End => _list.MoveTo(int.MaxValue),
+            InputKey.Up => ScrollRows(+1),
+            InputKey.Down => ScrollRows(-1),
+            InputKey.PageUp => ScrollRows(+page),
+            InputKey.PageDown => ScrollRows(-page),
+            InputKey.Home => ScrollRows(+int.MaxValue),
+            InputKey.End => ScrollRows(-int.MaxValue),
             _ => false,
         };
         if (moved)
@@ -123,13 +142,26 @@ internal sealed class TuiNotificationsTab(GuiAppState appState, ViewContexts con
             return false;
         }
 
-        // This computer's own notes only: a rig's are its node's.
-        if (key == InputKey.C && contexts.Active.IsLocal)
+        // The same Clear the list's own button runs: this computer's notes on its own view, a rig's hidden here only.
+        if (key == InputKey.C)
         {
-            appState.ClearNotifications();
+            _projection.ClearShown();
             NeedsRedraw = true;
-            return false;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Scrolls the list by <paramref name="rows"/> (positive toward the newest), through the controller's own input so the
+    /// clamp and the offset stay its. The event lands in the middle of the list's viewport, which is where the controller
+    /// asks for it.
+    /// </summary>
+    private bool ScrollRows(int rows)
+    {
+        var scroll = _projection.State.ListScroll;
+        var viewport = scroll.Viewport;
+        var before = scroll.Offset;
+        scroll.HandleInput(new InputEvent.Scroll(rows, viewport.X + viewport.Width / 2f, viewport.Y + viewport.Height / 2f));
+        return scroll.Offset != before;
     }
 }

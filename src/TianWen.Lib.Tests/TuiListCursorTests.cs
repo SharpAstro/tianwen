@@ -84,113 +84,82 @@ public class TuiListCursorTests
         tab.ListCursorIndex(TuiEquipmentTab.SettingsKey).ShouldBe(3);
     }
 
-    [Fact]
-    public void TheNotificationRowSurvivesATabSwitch()
+    private static GuiAppState WithNotes(int count)
     {
-        var terminal = Terminal();
         var appState = new GuiAppState();
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < count; i++)
         {
             appState.AppendNotification(Now.AddMinutes(i), NotificationSeverity.Info, $"note {i}");
         }
 
+        return appState;
+    }
+
+    /// <summary>A terminal short enough that twenty notes overflow the list, so it has a scroll position to keep.</summary>
+    private static IVirtualTerminal ShortTerminal()
+    {
+        var terminal = Substitute.For<IVirtualTerminal>();
+        terminal.Size.Returns((80, 8));
+        return terminal;
+    }
+
+    /// <summary>The notifications list has no cursor now (#2230): its place is the scroll, which a tab switch keeps.</summary>
+    [Fact]
+    public void TheNotificationsScrollSurvivesATabSwitch()
+    {
+        var terminal = ShortTerminal();
+        var appState = WithNotes(20);
         var tab = new TuiNotificationsTab(appState, new ViewContexts());
         tab.Attach(terminal);
         tab.Render();
         Press(tab, InputKey.Down, 3);
         tab.Render();
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(3);
+        tab.ListScrollOffset.ShouldBe(3);
 
         SwitchAwayAndBack(tab, EquipmentTab(appState), terminal);
 
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(3);
+        tab.ListScrollOffset.ShouldBe(3);
     }
 
-    /// <summary>A resize re-attaches without a render in between; the remembered row must outlive that.</summary>
+    /// <summary>A resize re-attaches without a render in between; the place must outlive that.</summary>
     [Fact]
-    public void TwoAttachesBeforeARenderKeepTheRow()
+    public void TwoAttachesBeforeARenderKeepTheScroll()
     {
-        var terminal = Terminal();
-        var appState = new GuiAppState();
-        for (var i = 0; i < 6; i++)
-        {
-            appState.AppendNotification(Now.AddMinutes(i), NotificationSeverity.Info, $"note {i}");
-        }
-
-        var tab = new TuiNotificationsTab(appState, new ViewContexts());
+        var terminal = ShortTerminal();
+        var tab = new TuiNotificationsTab(WithNotes(20), new ViewContexts());
         tab.Attach(terminal);
         tab.Render();
         Press(tab, InputKey.Down, 3);
+        tab.Render();
 
         tab.Attach(terminal);
         tab.Attach(terminal);
         tab.Render();
 
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(3);
+        tab.ListScrollOffset.ShouldBe(3);
     }
 
     [Fact]
-    public void TheRowIsClampedWhenTheRebuiltListIsShorter()
+    public void AClearFollowedByNewNotesStartsAtTheTop()
     {
-        var terminal = Terminal();
-        var appState = new GuiAppState();
-        for (var i = 0; i < 6; i++)
-        {
-            appState.AppendNotification(Now.AddMinutes(i), NotificationSeverity.Info, $"note {i}");
-        }
-
+        var terminal = ShortTerminal();
+        var appState = WithNotes(20);
         var tab = new TuiNotificationsTab(appState, new ViewContexts());
         tab.Attach(terminal);
         tab.Render();
-        Press(tab, InputKey.Down, 5);
+        Press(tab, InputKey.End);
         tab.Render();
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(5);
+        tab.ListScrollOffset.ShouldBeGreaterThan(0);
 
-        var other = EquipmentTab(appState);
-        other.Attach(terminal);
-        other.Render();
-
-        // While away, the list shrinks to three rows.
-        appState.ClearNotifications();
-        for (var i = 0; i < 3; i++)
+        Press(tab, InputKey.C);
+        tab.Render();
+        for (var i = 0; i < 20; i++)
         {
-            appState.AppendNotification(Now.AddMinutes(10 + i), NotificationSeverity.Info, $"later {i}");
+            appState.AppendNotification(Now.AddHours(1).AddMinutes(i), NotificationSeverity.Info, $"later {i}");
         }
 
-        tab.Attach(terminal);
         tab.Render();
 
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(2);
-    }
-
-    [Fact]
-    public void AnEmptyRebuiltListStaysAtRowZero()
-    {
-        var terminal = Terminal();
-        var appState = new GuiAppState();
-        for (var i = 0; i < 6; i++)
-        {
-            appState.AppendNotification(Now.AddMinutes(i), NotificationSeverity.Info, $"note {i}");
-        }
-
-        var tab = new TuiNotificationsTab(appState, new ViewContexts());
-        tab.Attach(terminal);
-        tab.Render();
-        Press(tab, InputKey.Down, 4);
-
-        appState.ClearNotifications();
-        tab.Attach(terminal);
-        tab.Render();
-
-        // Nothing to select, so the restore leaves the list exactly as a never-touched empty one is.
-        var fresh = new TuiNotificationsTab(appState, new ViewContexts());
-        fresh.Attach(terminal);
-        fresh.Render();
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(fresh.ListCursorIndex(TuiNotificationsTab.ListKey));
-
-        // And the row is not held over to reappear once the list refills.
-        appState.AppendNotification(Now.AddMinutes(20), NotificationSeverity.Info, "again");
-        tab.Render();
-        tab.ListCursorIndex(TuiNotificationsTab.ListKey).ShouldBe(0);
+        tab.ListScrollOffset.ShouldBe(0);
     }
 }

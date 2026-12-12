@@ -285,21 +285,32 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         time.ExternalTimePump = true;
 
         Task<bool>? close = null;
+        var closeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         state.OnSetControl = control =>
         {
             if (control is CMOSControlType.Exposure && close is null)
             {
                 // On the segment's thread, inside its count: the closer shuts the gate and then waits for this segment.
                 close = camera.CloseFromAnotherFlowAsync().AsTask();
+                closeStarted.TrySetResult();
             }
         };
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
         var first = frames.MoveNextAsync().AsTask();
-        // No probe: nothing in FakeCmosState.Progress moves while the segment is still in setup, so it would be a no-op here.
-        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
-        close.ShouldNotBeNull("the hook ran during the segment's setup");
-        await time.PumpUntilCompletedAsync(close, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        // The closer is created late (the stream's thread start and pool hops), and nothing is parked on the clock until then:
+        // wait for it on the token, then pump only it, which does sleep on the fake clock. The reader needs no clock; it ends
+        // once the segment does, with the closed-from-outside reason or none, which this test does not judge (#2620).
+        await closeStarted.Task.WaitAsync(ct);
+        await time.PumpUntilCompletedAsync(close.ShouldNotBeNull(), TimeSpan.FromSeconds(10), cancellationToken: ct);
+        try
+        {
+            await first.WaitAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The stream was closed from outside: the reason is what the first read faults with.
+        }
 
         (await close).ShouldBeTrue("the segment left, so the drain did not give up");
         state.Closes.ShouldBe(1);
@@ -314,12 +325,19 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
     /// closes anything, so the gate is still open when the segment checks: the <c>!Connected</c> half of the setup check
     /// must end the segment before any window is set or the body's stream starts (#2574, review note R5.1).
     /// </summary>
+    /// <remarks>
+    /// Nothing here waits on the fake clock: the disconnect waits for the stream's task, never for the SDK gate to drain,
+    /// so nothing pumps it, and both tasks are awaited on the test's token (#2620). It was pumped with no progress probe,
+    /// and a pump with nothing parked on the clock steps its coarsest 5 s after each 50 ms of wall-clock time, so its 10 s
+    /// cap failed the test whenever the stream's thread start and pool hops took longer than about 100 ms on a busy runner.
+    /// The clock is left auto-advancing: a drain that ever had to wait here would run out its bound at once and fail the
+    /// disconnect, rather than park until the fact's timeout.
+    /// </remarks>
     [Fact(Timeout = 60_000)]
     public async Task ADisconnectDuringSetupEndsTheSegmentBeforeAnyWindowIsSet()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
-        time.ExternalTimePump = true;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
 
         Task? disconnect = null;
         state.OnSetControl = control =>
@@ -332,11 +350,8 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         };
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
-        var first = frames.MoveNextAsync().AsTask();
-        // No probe: nothing in FakeCmosState.Progress moves while the segment is still in setup, so it would be a no-op here.
-        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
-        disconnect.ShouldNotBeNull("the hook ran during the segment's setup");
-        await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        (await frames.MoveNextAsync().AsTask().WaitAsync(ct)).ShouldBeFalse("the disconnect stopped the stream, which ended with no frame and no failure");
+        await disconnect.ShouldNotBeNull("the hook ran during the segment's setup").WaitAsync(ct);
 
         camera.Connected.ShouldBeFalse();
         state.Closes.ShouldBe(1);
@@ -344,6 +359,58 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         state.ClosedOrResetUnderACall.ShouldBe(0);
         state.CallsOnAStaleHandle.ShouldBe(0);
         state.CallsInside.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A stream is published before it runs, so a disconnect that comes while it is still unstarted finds it (#2620): the
+    /// disconnect stops the stream and waits for it, the stream ends with no frame and no failure, and the camera closes
+    /// under no call. Started first and published after, that disconnect found no stream,
+    /// shut the SDK gate under the segment instead, and the stream failed as one closed by something other than itself.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ADisconnectBeforeTheStreamStartsFindsTheStreamAndWaitsForIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+
+        // The reader is held after the stream is published and before it is started: a disconnect from here must find the
+        // unstarted stream and wait for it. Run before the publish, it would find none and shut the SDK gate instead.
+        Task? disconnect = null;
+        var waitedForTheStream = false;
+        camera.BeforeVideoStreamStarts = () =>
+        {
+            disconnect = camera.DisconnectAsync(ct).AsTask();
+            waitedForTheStream = !disconnect.IsCompleted;
+            return Task.CompletedTask;
+        };
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await frames.MoveNextAsync().AsTask().WaitAsync(ct)).ShouldBeFalse("the disconnect found the stream and stopped it: no frame and no failure");
+        await disconnect.ShouldNotBeNull("the seam ran before the stream started").WaitAsync(ct);
+        waitedForTheStream.ShouldBeTrue("the disconnect waited for the unstarted stream rather than finishing without it");
+
+        camera.Connected.ShouldBeFalse();
+        state.Closes.ShouldBe(1, "the disconnect closed the camera once the stream had left the SDK");
+        state.VideoStarts.ShouldBe(0);
+        state.ClosedOrResetUnderACall.ShouldBe(0);
+        state.CallsOnAStaleHandle.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A seam that throws fails the reader with its own exception: the stream is started anyway and stopped, so the reader's
+    /// cleanup does not wait on a task that never ran.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ASeamThatThrowsFailsTheReaderInsteadOfHangingIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, _, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+        camera.BeforeVideoStreamStarts = () => throw new InvalidOperationException("seam failed");
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        var ex = await Should.ThrowAsync<InvalidOperationException>(async () => await frames.MoveNextAsync().AsTask().WaitAsync(ct));
+        ex.Message.ShouldBe("seam failed");
     }
 
     /// <summary>Reads a stream to its end, taking the frames still buffered, and returns what ended it: a stream that ends with no reason fails the test.</summary>

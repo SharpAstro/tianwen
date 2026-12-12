@@ -149,9 +149,11 @@ PixInsight's word, and the owner's words quoted above still do. *Function* was t
 which this plan leaves out. In code the type is never a bare `Process`, which is an operating-system process here
 (`BoundedProcess`). The drawing's screen is still named Process, as drawn.
 
-**The drawing.** The design is DSN-1, kept in #1640 with its renders on the branch `design/1640` (six versions on 2026-11-19: the
-Guided, Stack, Process and Workflow screens, crop, the windowed mode, the edit list). It is a drawing made without reading the
-code. Where it and this plan disagree, the plan says so in the section concerned, and the code decides.
+**The drawing.** The design is DSN-1, kept in #1640, its files in [`docs/designs/1640/`](../designs/1640/DESIGN.md) (eight
+versions from 2026-11-19 to 2026-11-27: the Guided, Stack, Process and Workflow screens, crop, the windowed mode, the edit list,
+the workbench layout; on the branch `design/1640` until 2026-12-12). It is a drawing made without reading the code. Where it and
+this plan disagree, the plan says so in the section concerned, and the code decides. The owner's later mockup in
+`docs/designs/workbench/` is the one the screens follow (see "Redesign, #2553" below).
 
 ### An operation
 

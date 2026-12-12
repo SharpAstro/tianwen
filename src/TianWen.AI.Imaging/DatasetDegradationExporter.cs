@@ -647,6 +647,15 @@ namespace TianWen.AI.Imaging
         /// <param name="ContextDown">With <paramref name="ContextPx"/>: how many times down the window is taken by block mean.</param>
         /// <param name="ContextMarginPx">With <paramref name="ContextPx"/>: how much wider than the window a cell is drawn on every
         /// side (<see cref="DefaultContextMarginPx"/>).</param>
+        /// <param name="Catalogue">R16 (#2713), Stars mode: beside each draw tile its catalogue planes
+        /// (<see cref="CatalogueTileExtension"/>, <see cref="TianWen.Lib.Imaging.StarRemoval.CataloguePlanes"/>), a real pair's from
+        /// its master's plate solution and a synthetic draw's as a catalogue would list what it holds
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.CatalogueEntries"/>); its tile manifest row says the planes' version and
+        /// whether they come from a solution. The clean tile gets none. False, every export is what it was, byte for byte.</param>
+        /// <param name="CatalogueDb">With <paramref name="Catalogue"/>: the embedded catalogue the scenes are read from.</param>
+        /// <param name="CatalogueAugment">With <paramref name="Catalogue"/>: a real pair's entries are dropped and jittered as a
+        /// synthetic draw's are (<see cref="TianWen.Lib.Imaging.StarRemoval.CatalogueEntries.ForRealPair"/>). False draws a real
+        /// pair's planes exactly as the runner draws them for the same window, which the pinning test reads.</param>
         public sealed record Options(
             string BakeRoot,
             string OutDir,
@@ -725,7 +734,10 @@ namespace TianWen.AI.Imaging
             double? StarSpikeAngleDeg = null,
             int? ContextPx = null,
             int? ContextDown = null,
-            int ContextMarginPx = DefaultContextMarginPx);
+            int ContextMarginPx = DefaultContextMarginPx,
+            bool Catalogue = false,
+            TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? CatalogueDb = null,
+            bool CatalogueAugment = true);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -815,6 +827,10 @@ namespace TianWen.AI.Imaging
             {
                 throw new ArgumentException(contextRefusal, nameof(options));
             }
+            if (CatalogueRefusal(options) is { } catalogueRefusal)
+            {
+                throw new ArgumentException(catalogueRefusal, nameof(options));
+            }
             SessionFilter.Require(options.SessionFilters);
             if (Path.GetFullPath(options.BakeRoot).Equals(Path.GetFullPath(options.OutDir), StringComparison.OrdinalIgnoreCase))
             {
@@ -868,6 +884,11 @@ namespace TianWen.AI.Imaging
             if (AnotherContextRefusal(await ReadExportedContextsAsync(outTileManifest, cancellationToken), options.ContextPx, options.ContextDown) is { } contextFolderRefusal)
             {
                 throw new InvalidOperationException($"{options.OutDir}: {contextFolderRefusal}");
+            }
+            // R16: and one catalogue rule.
+            if (AnotherCatalogueRefusal(await ReadExportedCataloguesAsync(outTileManifest, cancellationToken), options.Catalogue ? CataloguePlanes.Version : null) is { } catalogueFolderRefusal)
+            {
+                throw new InvalidOperationException($"{options.OutDir}: {catalogueFolderRefusal}");
             }
             var alreadyDone = options.Force ? [] : exported;
             var extraCells = options.ExtraCellsPath is { } extraPath

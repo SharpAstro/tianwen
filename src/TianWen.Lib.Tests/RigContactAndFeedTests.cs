@@ -366,13 +366,11 @@ public class RigContactAndFeedTests
             var local = NotificationFeed.Of(contexts.Local, app);
             local.IsLocal.ShouldBeTrue();
             local.Entries.ShouldHaveSingleItem().Message.ShouldBe("Profile saved");
-            local.Header.ShouldBe("Notifications (1)");
 
             var remote = NotificationFeed.Of(rig, app);
             remote.IsLocal.ShouldBeFalse("a rig's notes are its node's, which this computer cannot clear");
             remote.Entries.Select(e => (e.Message, e.Severity))
                 .ShouldBe([("Guiding lost", NotificationSeverity.Warning), ("Session started", NotificationSeverity.Info)], "newest first");
-            remote.Header.ShouldBe("Notifications from Observatory Pi (2)");
 
             rig.NodeNotes.Equals(remote.Entries).ShouldBeTrue("the same entries, mapped once while the notes are unchanged");
         }
