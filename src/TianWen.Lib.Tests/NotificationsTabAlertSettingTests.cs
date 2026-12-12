@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Console.Lib;
 using DIR.Lib;
 using SharpAstro.Png;
 using Shouldly;
@@ -75,38 +76,46 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         painted.Chosen.ShouldBe([expected]);
     }
 
-    // The header's geometry from the painted regions: everything inside the header, the three segments equal and abutting,
-    // Clear and the choice on one middle, and, where the width cannot hold it all on one row, the choice on a second row.
+    private static ClickableRegion? ClearRegion(NotificationsTab<RgbaImage> tab)
+        => tab.GetRegisteredRegions().FirstOrDefault(r => r.Result is not HitResult.ButtonHit { Action: var a } || !a.StartsWith("DesktopAlert")
+            ? r.Result.ToString()?.Contains("Clear", StringComparison.Ordinal) == true
+            : false);
+
+    // The strip's geometry from the painted regions: the three segments inside the content rect, equal and abutting, and, where
+    // the width cannot hold the rig's name and the choice on one row, the choice on a second row. The list below shares the
+    // content rect and starts where the strip ends: its Clear lies under the strip, inside the rect.
     [Theory]
     [InlineData(1000, 1f, false)]
     [InlineData(1000, 1.5f, false)]
     [InlineData(560, 1f, null)]
-    [InlineData(560, 1.5f, true)]
-    public void TheHeaderLaysOutBesideOrBelowClearInsideItsRect(int width, float dpiScale, bool? mustWrap)
+    [InlineData(560, 1.5f, null)]
+    [InlineData(420, 1.5f, null)]
+    public void TheStripAndTheListShareTheContentRectWithoutOverlap(int width, float dpiScale, bool? mustWrap)
     {
         using var renderer = new RgbaImageRenderer((uint)width, 260u);
         var app = new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) };
         app.RecordNotification(new DateTimeOffset(2026, 11, 27, 22, 0, 0, TimeSpan.Zero), NotificationSeverity.Error, "A failure");
-        var tab = Paint(renderer, app, new ViewContexts().Local, dpiScale).Tab;
+        var views = new ViewContexts();
+        var rig = views.GetOrAddRemote("node-a", "Observatory Pi on the east pier");
+        var tab = Paint(renderer, app, rig, dpiScale).Tab;
 
         var segments = ChoiceRegions(tab).OrderBy(r => r.X).ToArray();
-        var clear = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit { Action: "NotificationsClear" });
-        // A header row is a button tall plus its 3 unit padding top and bottom, never less than the header height.
+        // A strip row is a button tall plus its 3 unit padding top and bottom, never less than the header height.
         var oneRow = MathF.Max(GuiTheme.Metrics.HeaderHeight, GuiTheme.Metrics.ButtonHeight + 6f) * dpiScale;
-        var wraps = segments[0].Y + segments[0].Height / 2f > clear.Y + clear.Height / 2f + oneRow / 2f;
+        var wraps = segments[0].Y > oneRow - 0.5f;
         if (mustWrap is { } expected)
         {
             wraps.ShouldBe(expected);
         }
-        var inHeader = (float bottom) => bottom <= oneRow * (wraps ? 2f : 1f) + 0.5f;
+        var stripH = oneRow * (wraps ? 2f : 1f);
 
         segments.Length.ShouldBe(3);
-        foreach (var r in segments.Append(clear))
+        foreach (var r in segments)
         {
             r.X.ShouldBeGreaterThanOrEqualTo(0f);
             (r.X + r.Width).ShouldBeLessThanOrEqualTo(width + 0.5f);
             r.Y.ShouldBeGreaterThanOrEqualTo(0f);
-            inHeader(r.Y + r.Height).ShouldBeTrue();
+            (r.Y + r.Height).ShouldBeLessThanOrEqualTo(stripH + 0.5f);
         }
         segments[1].Width.ShouldBe(segments[0].Width, 1f);
         segments[2].Width.ShouldBe(segments[0].Width, 1f);
@@ -114,19 +123,53 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         (segments[1].X - (segments[0].X + segments[0].Width)).ShouldBe(1f * dpiScale, 1f);
         (segments[2].X - (segments[1].X + segments[1].Width)).ShouldBe(1f * dpiScale, 1f);
 
-        var choiceMiddle = segments[0].Y + segments[0].Height / 2f;
-        var clearMiddle = clear.Y + clear.Height / 2f;
-        if (wraps)
-        {
-            choiceMiddle.ShouldBeGreaterThan(clearMiddle + oneRow / 2f);
-        }
-        else
-        {
-            choiceMiddle.ShouldBe(clearMiddle, 1f);
-            // The choice's box is Clear's height; its segments sit inside its ring.
-            (segments[0].Height + 2f * GuiTheme.Metrics.ControlEdgeWidth * dpiScale).ShouldBe(clear.Height, 1f);
-            clear.X.ShouldBeGreaterThan(segments[2].X + segments[2].Width - 1f);
-        }
+        // The list's own regions start under the strip.
+        var listRegions = tab.GetRegisteredRegions().Where(r => !(r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("DesktopAlert"))
+            && r.Width < width && r.Y >= 0f).ToArray();
+        var clear = ClearRegion(tab).ShouldNotBeNull();
+        clear.Y.ShouldBeGreaterThanOrEqualTo(stripH - 0.5f);
+        (clear.X + clear.Width).ShouldBeLessThanOrEqualTo(width + 0.5f);
+        (clear.Y + clear.Height).ShouldBeLessThanOrEqualTo(260f + 0.5f);
+        listRegions.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public void ARigsViewNamesTheRigInTheStripAndThisComputersDoesNot()
+    {
+        var app = new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) };
+        var rig = new ViewContexts().GetOrAddRemote("node-a", "Observatory Pi");
+
+        static bool Names(Layout.Node? strip, string text) => strip is not null
+            && Layout.Engine.Arrange(strip, new Rect<int>(0, 0, 1200, 80), CellMeasureContext.PixelAuthored)
+                .Any(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v.Contains(text, StringComparison.Ordinal));
+
+        var local = NotificationFeed.Of(new ViewContexts().Local, app);
+        var remote = NotificationFeed.Of(rig, app);
+        Names(NotificationsTab<RgbaImage>.BuildStrip(remote, app, _ => { }, 80f), "Observatory Pi").ShouldBeTrue();
+        Names(NotificationsTab<RgbaImage>.BuildStrip(local, app, _ => { }, 80f), "Notes from").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void WithNothingOfTianWensToHoldThereIsNoStrip()
+    {
+        var local = NotificationFeed.Of(new ViewContexts().Local, new GuiAppState());
+
+        NotificationsTab<RgbaImage>.BuildStrip(local, new GuiAppState(), _ => { }, 80f).ShouldBeNull();
+    }
+
+    [Fact]
+    public void APressOnTheListsClearFoundThroughTheTabsRegionsEmptiesThisComputersNotes()
+    {
+        using var renderer = new RgbaImageRenderer(1000, 400);
+        var app = new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) };
+        app.RecordNotification(new DateTimeOffset(2026, 11, 27, 22, 0, 0, TimeSpan.Zero), NotificationSeverity.Error, "A failure");
+        app.RecordNotification(new DateTimeOffset(2026, 11, 27, 22, 1, 0, TimeSpan.Zero), NotificationSeverity.Info, "Another");
+        var views = new ViewContexts();
+        var painted = Paint(renderer, app, views.Local);
+
+        Click(painted, ClearRegion(painted.Tab).ShouldNotBeNull());
+
+        app.Notifications.ShouldBeEmpty();
     }
 
     // The shrink branch, pinned without a font: where the words want more than the surface leaves, the three segments, the
@@ -156,7 +199,7 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheChoiceIsDrawnBesideClearOnThisComputersFeed()
+    public void TheChoiceIsDrawnAboveTheListOnThisComputersFeed()
     {
         using var renderer = new RgbaImageRenderer(1200, 600);
         var app = new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) };
@@ -165,7 +208,7 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         var tab = Paint(renderer, app, new ViewContexts().Local).Tab;
 
         ChoiceRegions(tab).Length.ShouldBe(3);
-        tab.GetRegisteredRegions().Any(r => r.Result is HitResult.ButtonHit { Action: "NotificationsClear" }).ShouldBeTrue();
+        ClearRegion(tab).ShouldNotBeNull();
     }
 
     [Fact]
@@ -222,7 +265,7 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
     }
 
     // ui-changes.md: a control's edge is 3:1 against what it is drawn on, and its words 4.5:1 on their fill (3.4:1 at night,
-    // GuiThemeTests' floor for that palette), in every palette; at night nothing spends blue. Clear is drawn with the body text on
+    // GuiThemeTests' floor for that palette), in every palette; at night nothing spends blue. The list's Clear is DIR.Lib's; the strip's controls are drawn with the body text on
     // the same rest fill, hover and ring as the choice's unchosen segments, so these pairs are its pairs too.
     [Theory]
     [InlineData(UiThemeState.Light)]

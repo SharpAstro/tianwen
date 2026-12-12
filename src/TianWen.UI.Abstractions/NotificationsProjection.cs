@@ -172,6 +172,6 @@ public sealed class NotificationsProjection
                 Layout.Builder.Text(entry.Message, BaseFontSize, colors.BodyOn(colors.Card), TextAlign.Near, TextAlign.Center, TextTrim.End)
                     .WithTooltip(entry.Message).WStar().HStar(),
                 Layout.Builder.Spacer().WFixed(6f).HStar())
-            .Pad(0f, 4f).CrossCenter().Bg(colors.Card);
+            .Pad(0f, 4f).CrossCenter().Bg(colors.Card).WStar();
     }
 }
