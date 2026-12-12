@@ -428,6 +428,13 @@ class Trainer(unittest.TestCase):
         self.assertEqual(len([line for line in done.stdout.splitlines() if "held-out as mono" in line]), 2,
                          "the held-out cells are scored with their planes, as colour and as mono")
         self.assertIn("held-out with blank planes", done.stdout, "the blank read is logged beside the planes-present one")
+        # The stem has trained (nonzero after 4 steps), so the same held-out cells read differently with their planes than
+        # with blank ones: a blank_cat that did nothing would log the planes-present value twice.
+        number = r"([0-9.]+e[-+][0-9]+)"
+        with_planes = re.findall(r"val +4 +held-out " + number + r" +window", done.stdout)
+        blank = re.findall(r"val +4 +held-out with blank planes " + number, done.stdout)
+        self.assertEqual((len(with_planes), len(blank)), (1, 1), ok(done))
+        self.assertNotEqual(with_planes[0], blank[0], "blank planes change the held-out read once the stem has trained")
         saved = self.saved(self.caches["cat"], "cat.pt")
         self.assertEqual((saved["catalogue"], saved["catalogue_version"], saved["catalogue_blank"]), (True, 1, 0.2))
         self.assertGreater(int(torch.count_nonzero(saved["model"]["cat.weight"])), 0, "the stem has trained")
@@ -514,9 +521,50 @@ class Trainer(unittest.TestCase):
         self.assertTrue(same(self.saved(cache, "r_a.pt")["model"], self.saved(cache, "r_b.pt")["model"]),
                         "a resumed run is the uninterrupted one")
 
+    def capture_planes(self, cache, out, *extra):
+        """train() for one step with Module.__call__ wrapped that saves the `catalogue` argument the net is called with
+        on its first call (the first training step's batch) to <cache>/<out>.planes.npy."""
+        script = os.path.join(HERE, "n2n_smoke.py")
+        dump = os.path.join(cache, out + ".planes.npy")
+        code = ("import sys, runpy, numpy as np, torch\n"
+                "seen = []\n"
+                "real = torch.nn.Module._call_impl\n"
+                "def call(self, *a, **k):\n"
+                "    c = a[2] if len(a) > 2 and torch.is_tensor(a[2]) and a[2].dim() == 4 and a[2].shape[1] == 4 else None\n"
+                "    if c is not None and hasattr(self, 'has_catalogue') and not seen:\n"
+                "        seen.append(1)\n"
+                "        np.save(dump, c.detach().cpu().numpy())\n"
+                "    return real(self, *a, **k)\n"
+                "torch.nn.Module._call_impl = call\n"
+                "dump = sys.argv[-1]\n"
+                "sys.argv = sys.argv[1:-1]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        base = [script, "--train", "--cache", cache, "--synthetic", "--loss", "l2", "--upsample", "--cond-map", *NET,
+                "--batch", "8", "--schedule", "plateau", "--val-every", "2", "--patience", "100000", "--max-decays", "1",
+                "--gate-every", "0", "--seed", "0", "--steps", "1", "--log-every", "1", "--out", out, *extra, dump]
+        done = subprocess.run([sys.executable, "-c", code, *base], capture_output=True, text=True, cwd=HERE, env=ENV)
+        self.assertEqual(done.returncode, 0, ok(done))
+        return np.load(dump)
+
+    def test_a_dihedral_run_feeds_the_net_the_planes_in_their_tiles_views(self):
+        # The same first batch (same seed) with and without --dihedral: every row the net saw in the dihedral run is one of
+        # the eight turns and mirrors of the plain run's row, and some row is not the plain one (so the views are applied at
+        # the call site, not only inside the helper).
+        cache = self.caches["cat"]
+        plain = self.capture_planes(cache, "v_plain.pt", "--catalogue", "--catalogue-blank", "0")
+        turned = self.capture_planes(cache, "v_dih.pt", "--catalogue", "--catalogue-blank", "0", "--dihedral")
+        self.assertEqual(plain.shape, turned.shape)
+        self.assertGreater(float(np.abs(plain).max()), 0.0, "the batch carries planes")
+        moved = 0
+        for p, t in zip(plain, turned):
+            variants = [np.rot90(q, r, axes=(-2, -1)) for q in (p, p[..., ::-1]) for r in range(4)]
+            self.assertTrue(any(np.array_equal(v, t) for v in variants), "a row is one of its own eight views")
+            moved += not np.array_equal(p, t)
+        self.assertGreater(moved, 0, "some row has been turned or mirrored")
+
     def test_the_views_take_the_planes_with_their_tile(self):
-        # A plane that is not symmetric: each row comes out as apply_views of its own planes, in the view the tile has, and
-        # blanking (a share of 0 here) is applied after the views.
+        # A plane that is not symmetric: each row comes out as apply_views of its own planes, in the view the tile has (the
+        # helper alone; test_a_dihedral_run... reads the call site).
         gen = np.random.default_rng(4)
         views = S.dihedral_views(gen, 16)
         rows = torch.from_numpy(gen.random((16, K, 8, 8), dtype=np.float32))
