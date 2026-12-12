@@ -28,6 +28,13 @@ namespace TianWen.Cli.Tui
     {
         /// <summary>Builds this row. Called once per visible row per frame.</summary>
         public abstract Layout.Node BuildRow(in RowContext context);
+
+        /// <summary>
+        /// Paints a Fill leaf of this row (Console.Lib's ScrollableList calls it once per Fill leaf of each
+        /// visible row). Only the rows that host a meter or gauge override it; the base record has to declare
+        /// it virtual because a derived record's public method does not implement the interface default member.
+        /// </summary>
+        public virtual void PaintFill(ITerminalViewport viewport, Layout.Content.Fill fill, Rect<int> rect, in RowContext context) { }
     }
 
     /// <summary>Pure whitespace separator. Useful for vertical gaps between OTA blocks.</summary>
@@ -121,20 +128,75 @@ namespace TianWen.Cli.Tui
     }
 
     /// <summary>
-    /// One-line progress row shown during a preview capture. No clickable controls --
-    /// a filled bar and elapsed/total seconds so the user sees forward motion.
+    /// One-line progress row shown during a preview capture. No clickable controls: the label, a 16-cell
+    /// Console.Lib <see cref="CellMeter"/> and elapsed/total seconds so the user sees forward motion.
     /// </summary>
     internal sealed record ProgressRow(string Label, double ElapsedSec, double TotalSec) : InfoRowItem
     {
         private const int BarWidth = 16;
+        private const string BarKey = "progress";
 
         public override Layout.Node BuildRow(in RowContext context)
         {
+            var body = TuiRowPalette.Good;
+            return Layout.Builder.HStack(
+                body.Cell($"{Label}: ", Label.Length + 2),
+                Layout.Builder.Fill(key: BarKey).ColW(BarWidth),
+                body.Text($" {ElapsedSec:F0}/{TotalSec:F0}s")).RowH(1).Bg(body.Background);
+        }
+
+        public override void PaintFill(ITerminalViewport viewport, Layout.Content.Fill fill, Rect<int> rect, in RowContext context)
+        {
+            if (fill.Key != BarKey)
+            {
+                return;
+            }
+
+            // No pace marker: the fill already is elapsed over the planned exposure, and the session knows no
+            // other pace for this bar, so there is nothing honest to mark (tianwen#2710: do not invent one).
             var frac = TotalSec > 0 ? Math.Clamp(ElapsedSec / TotalSec, 0.0, 1.0) : 0.0;
-            var filled = (int)(frac * BarWidth);
-            var bar = new string('█', filled) + new string('░', BarWidth - filled);
-            return TuiRowPalette.Good
-                .Text($"{Label}: {bar} {ElapsedSec:F0}/{TotalSec:F0}s");
+            CellMeter.Paint(viewport, rect, frac, marker: null,
+                TuiRowPalette.BarFill.Style, TuiRowPalette.BarTrack.Style, TuiRowPalette.BarFill.Style);
+        }
+    }
+
+    /// <summary>
+    /// A polar-alignment error gauge: label, '[', a 21-cell Console.Lib <see cref="CellGauge"/> centred on zero,
+    /// ']' and the signed value. Full scale is 30 arcmin (as on the GPU side panel); the brackets, the number and
+    /// the needle take the severity colour (good under 1', warn under 5', else error).
+    /// </summary>
+    internal sealed record ErrorGaugeRow(string Label, double Arcmin) : InfoRowItem
+    {
+        private const int GaugeWidth = 21;
+        private const double FullScaleArcmin = 30.0;
+        private const string GaugeKey = "gauge";
+
+        public static RowPen SeverityPen(double arcmin)
+        {
+            var abs = Math.Abs(arcmin);
+            return abs < 1.0 ? TuiRowPalette.Good
+                : abs < 5.0 ? TuiRowPalette.Warn
+                : TuiRowPalette.Error;
+        }
+
+        public override Layout.Node BuildRow(in RowContext context)
+        {
+            var pen = SeverityPen(Arcmin);
+            return Layout.Builder.HStack(
+                pen.Cell($"  {Label,-3} [", 7),
+                Layout.Builder.Fill(key: GaugeKey).ColW(GaugeWidth),
+                pen.Text($"] {Arcmin:+0.0;-0.0}\u2032")).RowH(1).Bg(pen.Background);
+        }
+
+        public override void PaintFill(ITerminalViewport viewport, Layout.Content.Fill fill, Rect<int> rect, in RowContext context)
+        {
+            if (fill.Key != GaugeKey)
+            {
+                return;
+            }
+
+            CellGauge.Paint(viewport, rect, Arcmin / FullScaleArcmin,
+                TuiRowPalette.GaugeTrack.Style, TuiRowPalette.GaugeCentre.Style, SeverityPen(Arcmin).Style);
         }
     }
 
