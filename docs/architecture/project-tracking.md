@@ -96,7 +96,7 @@ src/
 └── TianWen.AI/ (ORT facade)   TianWen.AI.Imaging/ (image ↔ tensor bridge + enhancer wrappers)   TianWen.AI.MCP/ (MCP stdio server, AOT → `tianwen-mcp`)
 ```
 
-Eight projects set `PublishAot` (most with an `<AssemblyName>` short lower-case name): `tianwen`,
+Eight projects set `PublishAot` (each with an `<AssemblyName>` short lower-case name): `tianwen`,
 `tianwen-server`, `tianwen-fits`, `tianwen-gui`, `tianwen-edit`, `tianwen-mcp`, `tianwen-ascomhost` and
 `TianWen.Shell.Thumbnails`. **Only the
 first four are packaged as release assets** by `.github/workflows/dotnet.yml`; adding a binary to

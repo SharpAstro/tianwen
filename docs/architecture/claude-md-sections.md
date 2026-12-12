@@ -13,7 +13,7 @@ the two rules of "Clock and logging" on unhandled exceptions and on the file log
 `docs/architecture/image-pipeline.md`. Of the last three, the unhandled-exception rule was held by no document, and the
 file-log rule and the embedded-data rule only in part (`coding-rules.md` and `docs/plans/web-showcase.md`).
 
-**Cut again on 2026-12-12**, from 40,142 characters to 38,210. No heading changed, so the table below stands. Three
+**Cut again on 2026-12-12**, from 40,142 characters to 38,239. No heading changed, so the table below stands. Three
 texts moved, each word for word under "Moved from CLAUDE.md, 2026-12-12" in its document, because a fact in it was held
 by `CLAUDE.md` alone: the paragraph on skills and the `chrome-review` workflow (six UI projects, where the document's
 copy said five) and the tree of `src/` (the document's tree lacked `TianWen.UI.Workbench`), both to
