@@ -1,11 +1,31 @@
 # Workbench design (#2553)
 
 The owner's mockup of the redesigned processing app (`tianwen-edit`), kept with the code. Each file is HTML with the
-screen's data in the script at its end. **These files are the source of truth; they do not render on their own.** Each loads
-`./support.js`, the runtime the claude.ai design canvas they were drawn on supplies itself, which is that canvas's and is not in
-this repo. To see them, they are published to the owner's canvas ([TianWen Edit workbench](https://claude.ai/artifact/97sgMjwz6yjZfhjp86WJca),
-private to the owner): a change here is published there too (its `project/` folder, one file per screen, and `project/canvas.json`
-for a new screen), and the repo's copy wins where the two differ.
+screen's data in the script at its end. **These files are the source of truth.** They were drawn on the claude.ai design
+canvas, which is where the owner changes them: a change here is published there too ([TianWen Edit workbench](https://claude.ai/artifact/97sgMjwz6yjZfhjp86WJca),
+private to the owner; its `project/` folder, one file per screen, and `project/canvas.json` for a new screen), and the repo's
+copy wins where the two differ.
+
+## Opening a mockup from the repo
+
+Each file loads `./support.js`. On the canvas that is the canvas's own runtime. In the repo it is ours (`support.js` here), a
+small stand-in that draws what these mockups use, so a file opens from a checkout in any browser: double-click it, or render a
+picture of it without a window:
+
+```
+msedge --headless=new --user-data-dir=<a scratch folder> --virtual-time-budget=6000 --window-size=1480,960 --screenshot=<out.png> file:///<path>/Main.dc.html
+```
+
+- **Never upload `support.js` to the canvas.** The canvas supplies its own under that name, and the mockups are drawn on it.
+- **What it draws:** `<x-dc>` with its `<helmet>`; `<sc-for list as>` and `<sc-if value>`; `{{path}}` in text and attributes
+  (a dotted path, or a literal); `onClick="{{fn}}"`; the component's `state`, `setState` and `renderVals()`. A mockup that reads
+  `location.hash` shows that state: `Main.dc.html#running`, `#opening`, `#grading`.
+- **A construct it does not know** is named once in the browser's console. Something new drawn on the canvas that the repo copy
+  then draws wrongly or not at all means `support.js` needs that construct added; the canvas's drawing is the one meant.
+- Clicks work: a tree row, a frame group, a switch, a view tab. Each click draws the screen again, so a scrolled panel goes
+  back to its top.
+
+## The screens
 
 - `Import.dc.html`: New project, what is in the folder. The groups detected on the left, the chosen group's files on the
   right with kind, why, exposure, filter, temperature and grade; a per-file kind dropdown; a "Needs a look" group.
