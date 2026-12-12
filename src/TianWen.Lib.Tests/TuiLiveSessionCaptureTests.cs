@@ -214,6 +214,12 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
             list.Add(new Measure("bar fill ink against track", fill.Ink, last.Style.Background, 3.0));
         }
 
+        // The empty part of the bar must show against the row it sits in (a control edge: 3:1).
+        if (last.Glyph != '█')
+        {
+            list.Add(new Measure("bar track against row", last.Style.Background, At(buffer, labelX, y).Style.Background, 3.0));
+        }
+
         list.Add(Worst(buffer, "label \"Capturing:\"", labelX, y, "Capturing:".Length, 4.5));
         var numberX = rows[y].IndexOf(' ', barX + 16) + 1;
         list.Add(Worst(buffer, "number (elapsed/total s)", numberX, y, TokenLength(rows[y], numberX), 4.5));
@@ -250,7 +256,7 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
         var sb = new StringBuilder();
         sb.Append("# TUI live session capture (the AFTER of tianwen#2710; the BEFORE, the hand-rolled block bar and gauge, is in this file's history)\n\n");
         sb.Append("The tab painted into a CellBuffer at a fixed instant. Text is the same in Sgr16 and TrueColor, so it is written once per state and size; ");
-        sb.Append("each colour mode then lists the colour pairs the buffer recorded, with the WCAG contrast ratio and the threshold the cell meter work will hold. ");
+        sb.Append("each colour mode then lists the colour pairs the buffer recorded, with the WCAG contrast ratio and the threshold the cell meter holds. ");
         sb.Append("Every ratio is asserted against its threshold.\n");
 
         foreach (var c in Cases)

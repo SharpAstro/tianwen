@@ -21,10 +21,10 @@ public class TuiLiveSessionMeterTests
     private const int GaugeX = 7;
     private const int GaugeWidth = 21;
 
-    private sealed class ListViewport(CellBuffer buffer, int height, ColorMode mode) : ITerminalViewport
+    private sealed class ListViewport(CellBuffer buffer, int width, int height, ColorMode mode) : ITerminalViewport
     {
         public (int Column, int Row) Offset => (0, 0);
-        public (int Width, int Height) Size => (Width, height);
+        public (int Width, int Height) Size => (width, height);
         public TermCell CellSize => new(10, 20);
         public ColorMode ColorMode => mode;
         public void SetCursorPosition(int left, int top) => buffer.MoveTo(left, top);
@@ -35,11 +35,11 @@ public class TuiLiveSessionMeterTests
         public void SetCaret(int column, int row, CaretStyle style) { }
     }
 
-    private static CellBuffer Paint(IReadOnlyList<InfoRowItem> rows, int height, ColorMode mode)
+    private static CellBuffer Paint(IReadOnlyList<InfoRowItem> rows, int height, ColorMode mode, int width = Width)
     {
         var buffer = new CellBuffer { ColorMode = mode };
-        buffer.Resize(Width, height);
-        new ScrollableList<InfoRowItem>(new ListViewport(buffer, height, mode)).Items(rows).Render();
+        buffer.Resize(width, height);
+        new ScrollableList<InfoRowItem>(new ListViewport(buffer, width, height, mode)).Items(rows).Render();
         return buffer;
     }
 
@@ -72,7 +72,7 @@ public class TuiLiveSessionMeterTests
     {
         var buffer = Paint([new ProgressRow("Capturing", 5, 10), new ProgressRow("Capturing", 3, 10)], 3, mode);
 
-        Text(buffer, 0, BarX, 16).ShouldBe(new string('█', 8) + Text(buffer, 0, BarX + 8, 8));
+        Text(buffer, 0, BarX, 8).ShouldBe(new string('█', 8));
         Text(buffer, 0, BarX + 8, 8).ShouldNotContain('█');
 
         // 3 of 10 s is 4.8 of 16 cells: four full cells, then a partial block, then the track.
@@ -150,11 +150,15 @@ public class TuiLiveSessionMeterTests
         InfoRowItem[] plain = [.. Array.ConvertAll(meters, _ => (InfoRowItem)new BlankRow())];
 
         // Three visible rows of five: the list shows a scrollbar, which a row of blanks leaves exactly as the meters do.
-        var withMeters = Paint(meters, 3, mode);
-        var withBlanks = Paint(plain, 3, mode);
+        // The list is as narrow as the widest meter row (the gauge's 28 cells), so a meter that painted past its own
+        // rect would land in the scrollbar column; at the wide Width it never reaches it and the test could not fail.
+        const int narrow = GaugeX + GaugeWidth;
+        var withMeters = Paint(meters, 3, mode, narrow);
+        var withBlanks = Paint(plain, 3, mode, narrow);
         for (var y = 0; y < 3; y++)
         {
-            withMeters.BackAt(Width - 1, y).ShouldBe(withBlanks.BackAt(Width - 1, y), $"row {y}");
+            withBlanks.BackAt(narrow - 1, y).Glyph.ShouldNotBe(' ', $"row {y}: the scrollbar is drawn in its column");
+            withMeters.BackAt(narrow - 1, y).ShouldBe(withBlanks.BackAt(narrow - 1, y), $"row {y}");
         }
     }
 }

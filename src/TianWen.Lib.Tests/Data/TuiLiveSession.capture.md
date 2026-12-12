@@ -1,6 +1,6 @@
 # TUI live session capture (the AFTER of tianwen#2710; the BEFORE, the hand-rolled block bar and gauge, is in this file's history)
 
-The tab painted into a CellBuffer at a fixed instant. Text is the same in Sgr16 and TrueColor, so it is written once per state and size; each colour mode then lists the colour pairs the buffer recorded, with the WCAG contrast ratio and the threshold the cell meter work will hold. Every ratio is asserted against its threshold.
+The tab painted into a CellBuffer at a fixed instant. Text is the same in Sgr16 and TrueColor, so it is written once per state and size; each colour mode then lists the colour pairs the buffer recorded, with the WCAG contrast ratio and the threshold the cell meter holds. Every ratio is asserted against its threshold.
 
 ## Preview capture 0 of 10 s, 80x24
 
@@ -34,6 +34,7 @@ Sgr16
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -41,6 +42,7 @@ TrueColor
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -100,6 +102,7 @@ Sgr16
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -107,6 +110,7 @@ TrueColor
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -142,7 +146,8 @@ Sgr16
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
-| bar fill ink against track | #55ff55 | #0000aa | 10.01 | 3.0 |
+| bar fill ink against track | #55ff55 | #5555ff | 3.83 | 3.0 |
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -150,7 +155,8 @@ TrueColor
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
-| bar fill ink against track | #55ff55 | #0000aa | 10.01 | 3.0 |
+| bar fill ink against track | #55ff55 | #5555ff | 3.83 | 3.0 |
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -210,7 +216,8 @@ Sgr16
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
-| bar fill ink against track | #55ff55 | #0000aa | 10.01 | 3.0 |
+| bar fill ink against track | #55ff55 | #5555ff | 3.83 | 3.0 |
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -218,7 +225,8 @@ TrueColor
 
 | cell | ink | background | ratio | threshold |
 |---|---|---|---|---|
-| bar fill ink against track | #55ff55 | #0000aa | 10.01 | 3.0 |
+| bar fill ink against track | #55ff55 | #5555ff | 3.83 | 3.0 |
+| bar track against row | #5555ff | #000000 | 4.13 | 3.0 |
 | label "Capturing:" | #55ff55 | #000000 | 15.82 | 4.5 |
 | number (elapsed/total s) | #55ff55 | #000000 | 15.82 | 4.5 |
 
@@ -339,8 +347,8 @@ TrueColor
 ▸ Polar Alignment (Main)                (0.2, 3) T:stretch B:boost +/-:params F…
   Phase: REFINING                       Preview
 
-  Az  [──────────█──────────] +0.0′     Waiting for first frame...
-  Alt [──────────█──────────] -+0.0′
+  Az  [──────────█──────────] 0.0′      Waiting for first frame...
+  Alt [──────────█──────────] 0.0′
   Push: Az -> East 0.0′   Alt ^ Up 0.0′
 
   800ms  42 ★
@@ -393,8 +401,8 @@ TrueColor
 ▸ Polar Alignment (Main)                 [Fit] [?] [B:Off]                                                    (0.2, 3) T:stretch B:boost +/-:params F:fit R:1:1
   Phase: REFINING                       Preview
 
-  Az  [──────────█──────────] +0.0′     Waiting for first frame...
-  Alt [──────────█──────────] -+0.0′
+  Az  [──────────█──────────] 0.0′      Waiting for first frame...
+  Alt [──────────█──────────] 0.0′
   Push: Az -> East 0.0′   Alt ^ Up 0.0′
 
   800ms  42 ★

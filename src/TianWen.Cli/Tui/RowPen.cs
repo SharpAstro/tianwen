@@ -149,8 +149,8 @@ namespace TianWen.Cli.Tui
         /// <summary>The progress meter's fill: its foreground is the colour of the filled cells (progress made, as <see cref="Good"/>).</summary>
         public static RowPen BarFill { get; } = new RowPen(SgrColor.BrightGreen, SgrColor.Black);
 
-        /// <summary>The progress meter's track: an opaque background that is not the row's black, so the empty part shows.</summary>
-        public static RowPen BarTrack { get; } = new RowPen(SgrColor.White, SgrColor.Blue);
+        /// <summary>The progress meter's track: an opaque background that is not the row's black, so the empty part shows (3:1 or better against it, asserted by the capture test).</summary>
+        public static RowPen BarTrack { get; } = new RowPen(SgrColor.White, SgrColor.BrightBlue);
 
         /// <summary>The polar gauge's track glyphs, on the ground.</summary>
         public static RowPen GaugeTrack { get; } = new RowPen(SgrColor.Cyan, SgrColor.Black);

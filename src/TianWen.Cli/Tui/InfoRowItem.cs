@@ -171,6 +171,9 @@ namespace TianWen.Cli.Tui
         private const double FullScaleArcmin = 30.0;
         private const string GaugeKey = "gauge";
 
+        /// <summary>The value as printed: rounded to the shown tenth, with a negative zero (and anything that rounds to zero) made a plain 0.0.</summary>
+        private static double Shown(double arcmin) => Math.Round(arcmin, 1) + 0.0;
+
         public static RowPen SeverityPen(double arcmin)
         {
             var abs = Math.Abs(arcmin);
@@ -185,7 +188,7 @@ namespace TianWen.Cli.Tui
             return Layout.Builder.HStack(
                 pen.Cell($"  {Label,-3} [", 7),
                 Layout.Builder.Fill(key: GaugeKey).ColW(GaugeWidth),
-                pen.Text($"] {Arcmin:+0.0;-0.0}\u2032")).RowH(1).Bg(pen.Background);
+                pen.Text($"] {Shown(Arcmin):+0.0;-0.0;0.0}\u2032")).RowH(1).Bg(pen.Background);
         }
 
         public override void PaintFill(ITerminalViewport viewport, Layout.Content.Fill fill, Rect<int> rect, in RowContext context)
