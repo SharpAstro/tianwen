@@ -193,16 +193,4 @@ public static class GuiTimeCadence
 
     /// <summary>Whether ANY frame may be narrowed on this tab: the same question as <see cref="ClockMayRepaintAlone"/>.</summary>
     public static bool MayNarrow(GuiTab tab) => ClockMayRepaintAlone(tab);
-
-    /// <summary>
-    /// How long until a focused field's caret next flips (DIR.Lib's <see cref="CaretBlink"/>, on the same clock and the
-    /// same arithmetic as <see cref="CaretBlink.PhaseAt(long, long)"/>): a need the clock brings, like its tick. A host
-    /// whose redraw check is not asked while nothing is owed has to be asked again by then, or the caret blinks late by
-    /// however long the check was left: a quarter of a second of jitter on a half-second blink.
-    /// </summary>
-    public static TimeSpan UntilCaretFlips(long timestamp, long ticksPerSecond)
-    {
-        var milliseconds = (long)(timestamp * (1000.0 / ticksPerSecond));
-        return TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds - (milliseconds % CaretBlink.PhaseMilliseconds));
-    }
 }

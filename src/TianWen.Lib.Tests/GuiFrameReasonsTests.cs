@@ -93,28 +93,6 @@ public class GuiFrameReasonsTests
     public void TheAtlasIsDrawnWhenItsSkyHasMovedAPixel(double fieldOfViewDeg, float heightPx, double seconds)
         => GuiTimeCadence.SkyDrift(fieldOfViewDeg, heightPx).TotalSeconds.ShouldBe(seconds, 0.01);
 
-    // A focused field's caret flips every 530 ms on the app clock. A host that leaves its redraw check unasked while
-    // nothing is owed must be asked again by the flip, on the arithmetic the blink itself uses.
-    [Theory]
-    [InlineData(0L, 530)]
-    [InlineData(100L, 430)]
-    [InlineData(529L, 1)]
-    [InlineData(530L, 530)]
-    [InlineData(1_000L, 60)]
-    public void TheCaretsNextFlipIsATimedNeed(long nowMs, int untilMs)
-    {
-        const long ticksPerSecond = 10_000_000;
-        var now = nowMs * ticksPerSecond / 1000;
-
-        var until = GuiTimeCadence.UntilCaretFlips(now, ticksPerSecond);
-
-        until.ShouldBe(TimeSpan.FromMilliseconds(untilMs));
-        // The phase really is another one then, and not a millisecond sooner.
-        var then = now + (long)(until.TotalSeconds * ticksPerSecond);
-        DIR.Lib.CaretBlink.PhaseAt(then, ticksPerSecond).ShouldBe(DIR.Lib.CaretBlink.PhaseAt(now, ticksPerSecond) + 1);
-        DIR.Lib.CaretBlink.PhaseAt(then - (ticksPerSecond / 1000), ticksPerSecond).ShouldBe(DIR.Lib.CaretBlink.PhaseAt(now, ticksPerSecond));
-    }
-
     [Fact]
     public void TheAtlassIntervalIsTheOneItsViewAsksFor()
         => GuiTimeCadence.Interval(GuiTab.SkyMap, runGoingOn: false, previewCapturing: false, slewInFlight: false, TimeSpan.FromSeconds(9))
