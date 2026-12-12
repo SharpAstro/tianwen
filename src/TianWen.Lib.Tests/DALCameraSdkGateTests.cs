@@ -314,12 +314,19 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
     /// closes anything, so the gate is still open when the segment checks: the <c>!Connected</c> half of the setup check
     /// must end the segment before any window is set or the body's stream starts (#2574, review note R5.1).
     /// </summary>
+    /// <remarks>
+    /// Nothing here waits on the fake clock: the disconnect waits for the stream's task, never for the SDK gate to drain,
+    /// so nothing pumps it, and both tasks are awaited on the test's token (#2620). It was pumped with no progress probe,
+    /// and a pump with nothing parked on the clock steps its coarsest 5 s after each 50 ms of wall-clock time, so its 10 s
+    /// cap failed the test whenever the stream's thread start and pool hops took longer than about 100 ms on a busy runner.
+    /// The clock is left auto-advancing: a drain that ever had to wait here would run out its bound at once and fail the
+    /// disconnect, rather than park until the fact's timeout.
+    /// </remarks>
     [Fact(Timeout = 60_000)]
     public async Task ADisconnectDuringSetupEndsTheSegmentBeforeAnyWindowIsSet()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (camera, state, time) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
-        time.ExternalTimePump = true;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
 
         Task? disconnect = null;
         state.OnSetControl = control =>
@@ -332,15 +339,49 @@ public class DALCameraSdkGateTests(ITestOutputHelper output)
         };
 
         await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
-        var first = frames.MoveNextAsync().AsTask();
-        // No probe: nothing in FakeCmosState.Progress moves while the segment is still in setup, so it would be a no-op here.
-        await time.PumpUntilCompletedAsync(first, TimeSpan.FromSeconds(10), cancellationToken: ct);
-        disconnect.ShouldNotBeNull("the hook ran during the segment's setup");
-        await time.PumpUntilCompletedAsync(disconnect, TimeSpan.FromSeconds(10), cancellationToken: ct);
+        (await frames.MoveNextAsync().AsTask().WaitAsync(ct)).ShouldBeFalse("the disconnect stopped the stream, which ended with no frame and no failure");
+        await disconnect.ShouldNotBeNull("the hook ran during the segment's setup").WaitAsync(ct);
 
         camera.Connected.ShouldBeFalse();
         state.Closes.ShouldBe(1);
         state.VideoStarts.ShouldBe(0, "no window was set and no body stream started once the driver stopped reading as connected");
+        state.ClosedOrResetUnderACall.ShouldBe(0);
+        state.CallsOnAStaleHandle.ShouldBe(0);
+        state.CallsInside.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A stream is published before it runs, so a disconnect from its first SDK call finds it even while the reader has not
+    /// gone on from starting it (#2620): the disconnect stops the stream and waits for it, the stream ends with no frame and
+    /// no failure, and the camera closes under no call. Started first and published after, that disconnect found no stream,
+    /// shut the SDK gate under the segment instead, and the stream failed as one closed by something other than itself.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ADisconnectFromTheStreamsFirstCallFindsTheStreamWhileTheReaderIsStillStartingIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output, canStream: true);
+
+        // The reader is held right after the stream's task started, until the stream's first SDK call has begun the disconnect.
+        var disconnectBegun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        camera.AfterVideoStreamStarted = () => disconnectBegun.Task;
+        Task? disconnect = null;
+        state.OnSetControl = control =>
+        {
+            if (control is CMOSControlType.Exposure && disconnect is null)
+            {
+                disconnect = camera.DisconnectAsync(ct).AsTask();
+                disconnectBegun.TrySetResult();
+            }
+        };
+
+        await using var frames = camera.CaptureVideoAsync(new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).GetAsyncEnumerator(ct);
+        (await frames.MoveNextAsync().AsTask().WaitAsync(ct)).ShouldBeFalse("the disconnect found the stream and stopped it: no frame and no failure");
+        await disconnect.ShouldNotBeNull("the hook ran during the segment's setup").WaitAsync(ct);
+
+        camera.Connected.ShouldBeFalse();
+        state.Closes.ShouldBe(1, "the disconnect closed the camera once the stream had left the SDK");
+        state.VideoStarts.ShouldBe(0);
         state.ClosedOrResetUnderACall.ShouldBe(0);
         state.CallsOnAStaleHandle.ShouldBe(0);
         state.CallsInside.ShouldBe(0);
