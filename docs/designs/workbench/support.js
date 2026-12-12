@@ -128,9 +128,9 @@
         return items.flatMap((item) => inside([{ [name]: item }, ...scopes]));
       }
       if (kind === 'if') {
-        let v = bound(node, 'value', scopes);
-        if (v === null && node.hasAttribute('hint-placeholder-val')) {
-          v = bound(node, 'hint-placeholder-val', scopes);
+        const v = bound(node, 'value', scopes);
+        if (v === null) {
+          tell('an <sc-if> whose value names nothing, drawn as false (a misspelt key?): ' + node.getAttribute('value'));
         }
         return v ? inside(scopes) : [];
       }

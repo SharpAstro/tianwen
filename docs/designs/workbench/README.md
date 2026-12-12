@@ -19,7 +19,7 @@ msedge --headless=new --user-data-dir=<a scratch folder> --virtual-time-budget=6
 - **Never upload `support.js` to the canvas.** The canvas supplies its own under that name, and the mockups are drawn on it.
 - **What it draws:** `<x-dc>` with its `<helmet>`; `<sc-for list as>` and `<sc-if value>`; `{{path}}` in text and attributes
   (a dotted path, or a literal); `onClick="{{fn}}"`; the component's `state`, `setState` and `renderVals()`. A mockup that reads
-  `location.hash` shows that state: `Main.dc.html#running`, `#opening`, `#grading`.
+  `location.hash` shows that state: `Main.dc.html#running`, `#opening`, `#grading` (the grading state is drawn in the Lights group's panel, so open it, then click Lights).
 - **A construct it does not know** is named once in the browser's console. Something new drawn on the canvas that the repo copy
   then draws wrongly or not at all means `support.js` needs that construct added; the canvas's drawing is the one meant.
 - Clicks work: a tree row, a frame group, a switch, a view tab. Each click draws the screen again, so a scrolled panel goes
