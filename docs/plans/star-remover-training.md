@@ -16227,7 +16227,7 @@ and `--no-fill-digs`, so a row is the model's own output as past rows were and t
   - The masters' holes are 22 to 33 sigma deep, so 5 sigma, the star finder's threshold, keeps them and leaves the noise
     alone.
 - **Read on Centaurus A and M83 of 2023** (`image fill-digs` of the old store plates, the repair's own step;
-  `review-2026-12-12/R17-hold/head_check.py`, re-read on the PR's last code), SNR 1,000+ stars dug / left: 0.9 / 9.0 % and
+  `review-2026-12-12/R17-hold/head_check.py`, re-read on the last code of #2718), SNR 1,000+ stars dug / left: 0.9 / 9.0 % and
   0.5 / 2.2 %, the same as the rule before the small-hole condition, where the repair as merged read 55.2 / 1.9 and 46.1 / 1.3 and the hold
   off 0.5 / 11.0 and 0.2 / 2.4. The 4x crops (pixel-replicated) of three holed bright stars per master (`head_check.py`, beside the earlier
   `crops-*.png`) show no hole at any core.
