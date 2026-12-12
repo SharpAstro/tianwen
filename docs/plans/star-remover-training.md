@@ -15796,12 +15796,34 @@ What the sample says:
   2022; M83 2025's brightest stars 25.8 to 0.7 %); they RISE on M83 2023 (3.5 to 5.4 %) and Centaurus A (6.5 to 27.6 %),
   and omega Centauri has nothing dug. Over all eight the brightest stars' pits rise (11.3 to 15.0 %), all of it those two
   sessions below.
-- **On Centaurus A and M83 of 2023 the brightest stars read DUG after the repair, and that is the master's own fault.**
-  Both masters are the ASI533MC behind the 135 mm lens with the IDAS filter. They hold pixels of -40 to -196 sigma at
-  their clipped cores (red worst), and the store plate kept most of them already (red -185). The hold at or under the
-  input (#2433) now copies them exactly, as the teacher's plate already did (it reads 58 to 66 % dug there). The fill dug
-  nothing there. The glow round M83's four bright clipped stars, read by `starless-check glow`, is the same before and
-  after (green median 114 to 125, blue 152 to 117).
+- **On Centaurus A and M83 of 2023 the brightest stars read DUG after the repair, and the repair's hold put the holes
+  there** (#2701's review point R1.7, measured 2026-12-12 in `D:/temp/tianwen-scratch/review-2026-12-12/R17-hold/`). An
+  earlier reading of this paragraph said the store plate already kept the masters' holes; it held none of them.
+  - **The masters hold holes at their bright stars' centres.** Both are the ASI533MC behind the 135 mm lens with the IDAS
+    filter. Each hole is 1 to 2 px, 22 to 33 sky sigma under the sky, mostly in blue and green: Centaurus A's red, green
+    and blue planes hold one at 17, 102 and 275 of its 415 bright stars, M83's at 3, 98 and 173 of 442.
+  - **The old store plate held none of them.** Its residue stood over the cores: 38.2 % of Centaurus A's SNR 1,000+
+    stars read left, 35.3 % of M83's.
+  - **The hold at or under the input (#2433) pulled that residue down into each hole.** Repaired with the hold off
+    (`image fill-digs --keep-overshoot`), the minimum of that plate and the master is the repaired plate on every finite
+    pixel. The fill itself dug nothing.
+  - **Read dug / left at SNR 1,000+** (old store; repaired; hold off; the FIRST CUT of the floor, a hold at or under
+    max(input, local sky), which was DROPPED for the rule in "Floored at the sky where the input is itself a hole" below):
+    Centaurus A (774 stars) 8.9 / 38.2; 55.2 / 1.9; 0.5 / 11.0; 0.5 / 8.4. M83 (462) 7.6 / 35.3; 45.7 / 1.5; 0.2 / 2.8;
+    0.2 / 2.6. This is the earlier reading, on its own star lists (Centaurus A 774 stars, the same 774 in the section
+    below; M83's 462 are the dark-sky stars only, where the section below reads 594 over both backgrounds, which is why
+    its 45.7 / 1.5 and 46.1 / 1.3 differ); the section below re-read the same two sessions
+    (repaired 55.2 / 1.9 and 46.1 / 1.3, hold off 0.5 / 11.0 and 0.2 / 2.4) and its numbers, with the final rule's, are the
+    ones to quote. At 1:1 the repaired plates show a dark pixel at each star's centre.
+  - **The teacher's plates read 65.5 and 54.1 % dug on these two,** likely the same holes; not checked pixel by pixel.
+  - **11 of the 109 training masters hold such holes at more than 5 % of their bright stars:** the ASI533MC with the IDAS
+    LPS-D3 or no filter in 2023 and 2024 (Centaurus A 66 %, M83 39 %, Vela SNR panels 1 to 5 and 9 at 5 to 13 %), the
+    ASI294MM luminance of 2022 (Centaurus A 25 %, Vela 9.6 %) and Orion Wide 2022 (6 %).
+  - **The owner's decision (2026-12-12): the hold is floored at the sky, in the repair and in `image remove-stars`.** See
+    "The starless held at or under its input" below. No training store had used a repaired plate yet.
+
+  The glow round M83's four bright clipped stars, read by `starless-check glow`, is the same before and after the repair
+  (green median 114 to 125, blue 152 to 117).
 - **The teacher barely moves:** it was dig-filled when it was combined.
 - **No nebula is taken:** on the page's eight boxes the repaired plates take 0.1 to 1.4 points more of the box's light,
   and at 1:1 the light taken is stars alone; M83's core boxes give light back (R8's 27.2 to 16.4 %).
@@ -16177,6 +16199,60 @@ model not to overshoot (a one-sided term in the loss) would be an arm of its own
 measurement: the scorers (`score_whole.py`, `score-arm.ps1`) and the `--no-fill-digs` helpers pass it with `--no-protect-cores`
 and `--no-fill-digs`, so a row is the model's own output as past rows were and the `added` row (#2245) still sees an overshoot.
 `sky_noise` in `screen_back.py` is a strided sample of far pixel pairs with the zero canvas ring masked out. The pedestal and fog columns of the table above were measured with the earlier unit (first 200,000 far pixels, consecutive differences, ring not excluded) and were not re-run with this one, so a re-run differs slightly.
+
+**Floored at the sky where the input is itself a hole (2026-12-12, #2701 R1.7, the owner's decision).**
+- **Why.** A master can hold a hole of its own at a clipped core: 1 to 2 px, 22 to 33 sky sigma under the sky, on the
+  ASI533MC behind the 135 mm lens (Centaurus A and M83 of 2023, the Vela panels), the 2022 ASI294MM luminance and Orion
+  Wide 2022. Held at or under such an input, a plate took the hole in. The repair wrote a dark pixel at each bright
+  star's centre into training targets (Centaurus A's bright stars read dug 8.9 to 55.2 %, "Training plates repaired"
+  above), and `image remove-stars` did the same to a user's plate.
+- **The rule** (`NarrowbandCombination.AtOrUnderPlane`, `DigFill.InputPinholeSky`). The plate is held at or under the
+  input everywhere, except where the input lies more than `DigFill.InputPinholeSigma` (5) noise sigmas under its own sky
+  about a removed star. There the plate is held at or under that sky, so the hole is not copied and no light above the
+  sky is added. The sky is the dig fill's estimate (its step 3: the pixels outside the set of removed stars, spread in
+  under it), read off the input rather than the plate.
+- **Why the input's sky and 5 sigma.** The first version read the plate's sky and the fill's own 2.5 sigma pinhole test.
+  On Centaurus A 2023 its plate then stood over the master at 73,123 pixels; the rule with the small-hole condition, before the valid-pixels-only blur, was at 19,885 (M83 2023: 9,864; the
+  condition gave back 699 pixels on Centaurus A, 91 red, 284 green, 324 blue, and 178 on M83, of the 20,584 and 10,042 of
+  the rule before it). The blur then took absent and exact-zero ring pixels in, which un-floored holes near the ring and
+  the frame edge (227 of those 699 pixels lie within 4 px of a zero pixel of the master); it now takes valid pixels only,
+  so the standing-over counts here and the blue breakdown below were read before that fix and are not re-read.
+  - A remover that lifts its plate lifts the plate's sky with it, so a floor at that sky lets the lift through.
+  - At 2.5 sigma, one pixel in 160 of a set's sky is the input's own noise dip.
+  - The masters' holes are 22 to 33 sigma deep, so 5 sigma, the star finder's threshold, keeps them and leaves the noise
+    alone.
+- **Read on Centaurus A and M83 of 2023** (`image fill-digs` of the old store plates, the repair's own step;
+  `review-2026-12-12/R17-hold/floored_check.py`), SNR 1,000+ stars dug / left (read before the valid-pixels-only blur and the zero-aware sky, not re-read): 0.9 / 9.0 % and 0.5 / 2.2 %, where the
+  repair as merged read 55.2 / 1.9 and 46.1 / 1.3 and the hold off 0.5 / 11.0 and 0.2 / 2.4.
+- **Where the plate now stands over its master** (`over_check.py`, `over_sample.py`): 90 to 95 % of those pixels lie
+  more than 5 sigma under the master's own 64 px sky, so they are the master's holes. They are many more than the bright
+  stars': the camera digs them beside medium stars' cores too. On Centaurus A's blue, 7,238 of the 10,540 are away from
+  any bright core, and 6,378 of those have a star's peak over 20 sigma within 3 px. The 860 near no star are nearly all
+  (759) within 64 px of the canvas edge, where the stack's border runs darker than its interior and the plate now stands
+  over it by a few sigma.
+- **The round trip is exact.** The stars layer is written as float32 with its negative pixels, and `image add-stars` of
+  the floored plate and the master less it gives the master back: 0 at every floored pixel, at most 0.0078 ADU (float
+  rounding on values to 89,430) elsewhere. So the holes come back when stars are added to the plate, and only the
+  starless plate is clean of them.
+- **Everywhere else the hold is the input's, bit for bit as before.** The stars at a hole are the input less a plate at
+  the sky, so negative, and plate plus stars is still the input.
+- **A hole is small.** A pixel counts as a hole only when the input's departure from its sky, blurred by
+  `DigFill.SmoothBlurPx` over the valid pixels only (blur(departure * valid) / blur(valid); an absent pixel and the master's
+  exact-zero canvas ring are held out, `AbsentOrZeroPixelsNearAHoleDoNotUnfloorIt`), is not itself under the 5 sigma
+  threshold. On the old store plates the condition gives back 699 pixels on Centaurus A 2023 and 178 on M83 2023 that the
+  rule before it floored. A clipped core's hole sits in a star's light, while a
+  dark globule or dust lane is dark all over and keeps the plain hold (`ADarkGlobuleAcrossARemovedStarIsNotAHoleAndTheInputStillHoldsThePlate`).
+  The hold also skips the plate's own sky, which only the fill reads. Peak memory and time of the hold on a 24 MP colour
+  master were not measured.
+- **A store built before this rule is not rebuilt by a re-run.** `dataset repair-plates` skips a stem already in the
+  store and its record carries no rule version, so rebuild into a new output root or pass `--force`, before the plates
+  feed training.
+- **Not floored at the sky everywhere.** A floor of max(input, sky) at every pixel would let a plate stand over its input
+  wherever noise dips under the smooth sky, which is half the sky's pixels. That is the overshoot this section's clamp
+  removed.
+- **It reaches every path that held a plate:** `image remove-stars` and the enhance's star split, `image fill-digs`,
+  `dataset repair-plates`, and `image combine`'s star split. Their workbench operations' versions are bumped. The
+  enhance's screen split never held its plate and is unchanged.
 
 #### The synthetics review: what tells the training data from real, measured (2026-10-21)
 

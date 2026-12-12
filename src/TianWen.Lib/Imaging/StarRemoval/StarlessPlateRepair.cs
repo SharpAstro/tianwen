@@ -52,7 +52,8 @@ public enum PlateCoreDecision
 /// keeping them. The plate's own handling of those stands.</para>
 /// <para><b>Then the digs</b> (<see cref="NarrowbandCombination.FillDigsAlone"/>, <see cref="DigFill"/>, #2204): where a star
 /// was taken, a hole dug under it is filled to the sky around it and light left standing is lowered a little, each bounded
-/// by what was taken there; then the plate is held at or under the input (#2433).</para>
+/// by what was taken there; then the plate is held at or under the input (#2433), or at or under the sky where the master
+/// is itself a hole: a clipped core's own hole is not copied into the target (#2701 R1.7).</para>
 /// <para>A core comes back round: a galaxy's arms and knots the plate took stay taken, and the training's loss mask and
 /// synthetic galaxies are what teach those. <see cref="ExtendedCoreMask.Options.MinPeakSigma"/> (50 sky sigma) refuses a
 /// small faint nucleus (task 23, NGC 1365's), which this repair therefore leaves as the plate had it.</para>
