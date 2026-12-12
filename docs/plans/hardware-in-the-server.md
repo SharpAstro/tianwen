@@ -631,7 +631,8 @@ hardware server must survive its parent:
   and debuggers, fails that call; fall back to a plain spawn and warn that the server will die with that
   job. **Spike this under `tools/start-app.ps1`, Visual Studio and the MSIX-less release build** once a
   client starts its node (P6): the launcher is built and tested in P1 (`DetachedProcess`,
-  `LocalNodeLauncher`), and no client calls it before the cut.
+  `LocalNodeLauncher`), and no client calls it before the cut. `DetachedProcess` has lived in Node.Lib as
+  `Node.Lib.Processes.DetachedProcess` since Node.Lib 1.2, which `LocalNodeLauncher` uses (#2724).
 - **Linux / macOS**: the child calls `setsid()` ITSELF at startup (a LibraryImport; a child of
   `Process.Start` is never a process-group leader, so it succeeds), so a closed terminal or a killed GUI
   session does not take the server with it. Not `posix_spawn` with `POSIX_SPAWN_SETSID`, as first

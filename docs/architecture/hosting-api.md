@@ -129,7 +129,7 @@ does not take it down and it can never write over a TUI; a spawned node logs to 
 3. With nothing on the socket, a node under another account (a service) answering on `localhost:1888` is used as it
    is (`AnotherAccount`).
 4. Otherwise it starts `tianwen-server --keeper` from its OWN directory (`ServerMissing` names the path it looked in)
-   and waits for the node to answer. On Windows that is `CreateProcessW` (`DetachedProcess`): broken away from the
+   and waits for the node to answer. On Windows that is `CreateProcessW` (Node.Lib's `Node.Lib.Processes.DetachedProcess`): broken away from the
    client's job, no window, a process group of its own, no inherited handle. A job that forbids breaking away gets a
    plain start instead (`StartedWithTheClient`, which the client must say). A keeper that ends first is reported
    with its logs (`CouldNotStart`), unless another client's node won the socket, which is then the one.
@@ -282,7 +282,7 @@ are features; `tools/start-app.ps1` turns it on for every app it launches unless
   unit tests: a build run WITHOUT the mode would raise the very prompt the mode avoids.
 
 Pinned by `NodeSocketTests`, `NodeAddressTests`, `ExeBesideTests`, `NodeKeeperTests`, `NodeKeeperProcessTests`,
-`LocalNodeLauncherTests`, `DetachedProcessTests`, `NodeShareTests`, `NodeShareSettingTests`,
+`LocalNodeLauncherTests`, `NodeShareTests`, `NodeShareSettingTests`,
 `NodeActiveProfileTests`, `NodeJournalTests`, `DeviceHubCoolerIntentTests`, `NodeJournalServiceTests`,
 `NodeJournalProcessTests` (a real keeper and node, killed holding a cooled camera, and killed twice for the loop),
 `LocalOnlyModeTests` and `LocalOnlyModeSourceTests`.
