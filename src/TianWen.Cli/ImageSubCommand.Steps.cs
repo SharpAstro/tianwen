@@ -171,7 +171,9 @@ internal sealed partial class ImageSubCommand
         var keepOvershootOpt = new Option<bool>("--keep-overshoot")
         {
             Description = "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars layer is "
-                + "never negative and plate plus stars is the input (#2433). Give this, with --no-protect-cores and --no-fill-digs, "
+                + "never negative and plate plus stars is the input (#2433); where the input is itself a hole under the sky about a "
+                + "removed star (a clipped core's), at or under that sky instead, so the hole is not copied (#2701). Give this, with "
+                + "--no-protect-cores and --no-fill-digs, "
                 + "to read the remover's own overshoot: a score of the light a plate added over its input needs it.",
         };
         var blackPointSigmaOpt = new Option<double?>(BlackPointOption.Name)
@@ -345,8 +347,9 @@ internal sealed partial class ImageSubCommand
         var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <starless>_filled.fits." };
         var keepOvershootOpt = new Option<bool>("--keep-overshoot")
         {
-            Description = "Leave the filled plate where it stands over the input. By default it is then held at or under the input, as "
-                + "image remove-stars holds it (#2433), so this step on the plate remove-stars --no-protect-cores --no-fill-digs "
+            Description = "Leave the filled plate where it stands over the input. By default it is then held at or under the input (at "
+                + "or under the sky where the input is itself a hole, #2701), as image remove-stars holds it (#2433), so this step on "
+                + "the plate remove-stars --no-protect-cores --no-fill-digs "
                 + "--keep-overshoot wrote gives what remove-stars --no-protect-cores writes.",
         };
         var cmd = new Command("fill-digs", "The step image remove-stars runs after TianWen's own models, alone (DigFill, #2204): where a star was "

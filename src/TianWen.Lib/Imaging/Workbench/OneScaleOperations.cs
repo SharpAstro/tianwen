@@ -483,9 +483,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// every master still, and one that does not fit (a deblurred master, above 1) is still divided by its peak. The same
     /// settings give other pixels. Version 3 (2026-12-03): StarXTerminator runs at its largest tile overlap, 0.5
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
-    /// settings give other pixels again.</remarks>
+    /// settings give other pixels again. Version 4 (2026-12-12, #2701 R1.7): the hold is floored at the sky where the input is
+    /// itself a hole (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a master's own hole at a clipped core is no
+    /// longer copied into the plate; the same settings give other pixels on such a master.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 3, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 4, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "
@@ -494,7 +496,8 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
                 + "master only): auto, embedded or none."),
             new OperationSetting("fillDigs", "Fill the holes TianWen's own models dig under the stars they take (#2204). RC-Astro's plate is never touched.") { Label = "Fill digs", Everyday = true },
             new OperationSetting("keepOvershoot", "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars are "
-                + "never negative and plate plus stars is the input (#2433).") { Label = "Keep overshoot", Everyday = true },
+                + "never negative and plate plus stars is the input (#2433); where the input is itself a hole under the sky about a removed "
+                + "star (a clipped core's), at or under that sky instead, so the hole is not copied (#2701).") { Label = "Keep overshoot", Everyday = true },
         ])
     { Summary = "Splits the image into a starless plate and a star layer.",
         Joint = true,

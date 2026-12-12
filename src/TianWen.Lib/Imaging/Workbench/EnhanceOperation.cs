@@ -118,10 +118,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// removal runs StarXTerminator at its largest tile overlap, 0.5 (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's
     /// own remover at two views where it ran eight; the same settings give other pixels again. Version 4 (2026-12-07,
     /// #2652): the input's coverage plane (a file's sidecar, or a crop derived in memory cutting its source's) goes to the
-    /// denoise, whose bound then reads each pixel's noise from it, so a thin-covered border comes out otherwise.</remarks>
+    /// denoise, whose bound then reads each pixel's noise from it, so a thin-covered border comes out otherwise. Version 5
+    /// (2026-12-12, #2701 R1.7): the star removal's hold is floored at the sky where the input is itself a hole
+    /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer copied into the plate.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 4,
+        Version: 5,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,
