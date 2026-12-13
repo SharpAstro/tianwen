@@ -2318,7 +2318,14 @@ namespace TianWen.Lib.Tests
                 ExportFiles(o).ShouldBe(files);
                 foreach (var file in files)
                 {
-                    File.ReadAllBytes(Path.Combine(o.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, file)), file);
+                    // The rows' own TopPx (a saturated star's top, #2739) is the one thing an optics export adds, even where it draws no spikes.
+                    var actual = File.ReadAllBytes(Path.Combine(o.OutDir, file));
+                    if (file.EndsWith(DatasetDegradationExporter.InjectionManifestFileName, StringComparison.Ordinal))
+                    {
+                        actual = System.Text.Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(actual), "\"TopPx\":[^,}]*,?", ""));
+                        actual = System.Text.Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(actual), ",\\}", "}"));
+                    }
+                    actual.ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, file)), file);
                 }
             }
             ReadInjectionRows(byOptics.OutDir).SelectMany(static i => i.Stars).ShouldAllBe(static s => s.Spikes == null);

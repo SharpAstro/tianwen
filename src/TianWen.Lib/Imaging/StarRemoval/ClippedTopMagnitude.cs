@@ -99,59 +99,42 @@ public static class ClippedTopMagnitude
         {
             return null;
         }
-        // The channel whose core is highest above its sky.
-        double bestSpan = 0.0, bestSky = 0.0, bestMax = double.NegativeInfinity;
-        float[]? plane = null;
+        // Each channel's top is the plateau round its own brightest pixel, within PlateauFraction of its own core above its own sky;
+        // the star's is the widest of them, the channel that clips furthest out (a blue core with a higher clip than green's reaches
+        // it sooner, and green's top is the star's).
+        var best = 0;
         foreach (var candidate in planes)
         {
-            var max = double.NegativeInfinity;
-            for (var y = y0 - 4; y <= y0 + 4; y++)
-            {
-                for (var x = x0 - 4; x <= x0 + 4; x++)
-                {
-                    var v = candidate[(y * width) + x];
-                    if (float.IsFinite(v) && v > max && ((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) < 16.0)
-                    {
-                        max = v;
-                    }
-                }
-            }
-            if (!double.IsFinite(max))
-            {
-                continue;
-            }
-            var sky = SkyLevel(candidate, width, height, x0, y0);
-            if (sky is null)
-            {
-                continue;
-            }
-            if (max - sky.Value > bestSpan)
-            {
-                (bestSpan, bestSky, bestMax, plane) = (max - sky.Value, sky.Value, max, candidate);
-            }
+            best = Math.Max(best, PlateauArea(candidate, width, height, cx, cy, x0, y0));
         }
-        if (plane is null || !(bestSpan > 0.0))
-        {
-            return null;
-        }
-        var floor = (float)(bestMax - (PlateauFraction * bestSpan));
-        // The connected set of pixels at the top, grown from the brightest pixel near the centre.
-        var side = (2 * WindowPx) + 1;
-        var seen = new bool[side * side];
-        var queue = new Stack<(int X, int Y)>();
+        return best > 0 ? Math.Sqrt(best / Math.PI) : null;
+    }
+
+    // The area, in pixels, of the connected set round the brightest pixel near (cx, cy) that stands within PlateauFraction of the
+    // core above the sky; 0 where there is no sky to read or the core does not stand over it.
+    private static int PlateauArea(float[] plane, int width, int height, double cx, double cy, int x0, int y0)
+    {
+        var max = double.NegativeInfinity;
         var (sx, sy) = (x0, y0);
-        var seedValue = double.NegativeInfinity;
         for (var y = y0 - 4; y <= y0 + 4; y++)
         {
             for (var x = x0 - 4; x <= x0 + 4; x++)
             {
                 var v = plane[(y * width) + x];
-                if (float.IsFinite(v) && v > seedValue)
+                if (float.IsFinite(v) && v > max && ((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) < 16.0)
                 {
-                    (seedValue, sx, sy) = (v, x, y);
+                    (max, sx, sy) = (v, x, y);
                 }
             }
         }
+        if (!double.IsFinite(max) || SkyLevel(plane, width, height, x0, y0) is not { } sky || !(max - sky > 0.0))
+        {
+            return 0;
+        }
+        var floor = (float)(max - (PlateauFraction * (max - sky)));
+        var side = (2 * WindowPx) + 1;
+        var seen = new bool[side * side];
+        var queue = new Stack<(int X, int Y)>();
         queue.Push((sx, sy));
         seen[((sy - y0 + WindowPx) * side) + (sx - x0 + WindowPx)] = true;
         var area = 0;
@@ -180,7 +163,7 @@ public static class ClippedTopMagnitude
                 }
             }
         }
-        return Math.Sqrt(area / Math.PI);
+        return area;
     }
 
     // The median of the plane in the ring from SkyOuterPx - 12 to SkyOuterPx round (x0, y0); the ring may run off the frame
