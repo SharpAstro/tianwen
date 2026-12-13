@@ -31,6 +31,17 @@ stay, their dates stay verifiable, and `git log v3.6.493..v4.0.564` answers the 
 always did. Hashes quoted in the docs from before the migration were re-pointed the same way. Any
 other commit hash from before 2026-04-22 no longer resolves anywhere.
 
+## 11.0
+
+**The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now
+`SharpAstro.TianWen` and `TianWen.Devices.Native` is now `SharpAstro.TianWen.Devices.Native`. Only the package ids
+change; the code is 10.1's, and the assemblies and namespaces keep their names, so a consumer edits its package
+references and nothing else. It is a major release because a graph holding an old id beside a package that depends
+on the new one restores the same assembly twice (CS0433). The old ids are deprecated on nuget.org.
+
+SharpAstro.TianWen.Devices.Native now packs a README of its own, about the five vendors' drivers, instead of the
+repo README, which never mentioned it.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
