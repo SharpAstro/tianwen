@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,9 +44,17 @@ public static partial class DatasetDegradationExporter
     /// the caller hands in.</summary>
     public static string? CatalogueRefusal(Options options)
     {
+        if (options.MeasureZeroPoint && !options.Catalogue)
+        {
+            return "the zero point is read against the embedded catalogue; give --catalogue with --measure-zero-point";
+        }
         if (!options.Catalogue)
         {
             return null;
+        }
+        if (options.MeasureZeroPoint && options.RealPairs)
+        {
+            return "the zero point read-only mode reads a synthetic export's master; it has no real-pairs form";
         }
         if (options.Mode != DegradationMode.Stars)
         {
@@ -142,24 +151,88 @@ public static partial class DatasetDegradationExporter
         return scene;
     }
 
+    /// <summary>A session's catalogue read: what its draws are given, and the tally of what the zero point's tests removed
+    /// (null where the master has no plate solution, so no zero point was tried).</summary>
+    internal sealed record CatalogueRead(CatalogueDraw Draw, CatalogueZeroPoint.Tally? Tally);
+
     /// <summary>A Stars-mode session's catalogue: its master's scene and its zero point on the unit scale
     /// (<see cref="CatalogueZeroPoint.Measure"/>, against the master over <paramref name="divisor"/>), said in one line.</summary>
     private static async Task<CatalogueDraw> SessionCatalogueAsync(Options options, string sessionId, Image master, float divisor, double fwhmPx,
         BitMatrix? absent, ILogger? logger, CancellationToken cancellationToken)
+        => (await SessionCatalogueReadAsync(options, sessionId, master, divisor, fwhmPx, absent, logger, cancellationToken)).Draw;
+
+    /// <summary><see cref="SessionCatalogueAsync"/>, with the zero point's tally; the one read the export and the read-only
+    /// <see cref="Options.MeasureZeroPoint"/> mode share.</summary>
+    internal static async Task<CatalogueRead> SessionCatalogueReadAsync(Options options, string sessionId, Image master, float divisor, double fwhmPx,
+        BitMatrix? absent, ILogger? logger, CancellationToken cancellationToken)
     {
         var scene = await MasterSceneAsync(options, sessionId, master.Width, master.Height, logger, cancellationToken);
-        var zeroPoint = scene.Solved ? CatalogueZeroPoint.Measure(master, 1.0 / divisor, scene.Stars, fwhmPx, absent) : null;
+        CatalogueZeroPoint.Result? zeroPoint = null;
+        CatalogueZeroPoint.Tally? tally = null;
+        if (scene.Solved)
+        {
+            (zeroPoint, tally) = CatalogueZeroPoint.MeasureWithTally(master, 1.0 / divisor, scene.Stars, fwhmPx, absent);
+        }
         if (scene.Solved && zeroPoint is { } zp)
         {
-            logger?.LogInformation("[degrade] {Session}: catalogue zero point {ZeroPoint:F2} over {Stars} stars, scatter {Scatter:F2} mag",
-                sessionId, zp.ZeroPoint, zp.Stars, zp.Scatter);
+            logger?.LogInformation("[degrade] {Session}: catalogue zero point {ZeroPoint:F2} over {Stars} stars, scatter {Scatter:F2} mag; {Tally}",
+                sessionId, zp.ZeroPoint, zp.Stars, zp.Scatter, tally);
         }
         else if (scene.Solved)
         {
-            logger?.LogWarning("[degrade] {Session}: fewer than {Min} catalogued stars to read a zero point on, so its synthetic draws' catalogue planes are blank",
-                sessionId, CatalogueZeroPoint.MinStars);
+            logger?.LogWarning("[degrade] {Session}: fewer than {Min} catalogued stars to read a zero point on, so its synthetic draws' catalogue planes are blank; {Tally}",
+                sessionId, CatalogueZeroPoint.MinStars, tally);
         }
-        return new CatalogueDraw(scene, zeroPoint, CatalogueZeroPoint.ApertureFwhm * fwhmPx);
+        return new CatalogueRead(new CatalogueDraw(scene, zeroPoint, CatalogueZeroPoint.ApertureFwhm * fwhmPx), tally);
+    }
+
+    /// <summary>
+    /// The read-only zero point mode (<see cref="Options.MeasureZeroPoint"/>, #2740): the export's own reads of one session (its
+    /// master, the plate's absent ring, the field FWHM or the PSF store's mean, the unit divisor over the well-covered area, the
+    /// scene) and <see cref="SessionCatalogueReadAsync"/>, said as one line: the session, the zero point or none, the stars,
+    /// the scatter, the tally, the FWHM and each channel's frame maximum. Nothing is written.
+    /// </summary>
+    private static async Task MeasureZeroPointSessionAsync(Options options, StarsContext stars, string sessionId, IReadOnlyList<CellSpec> cells,
+        HashSet<(int X, int Y)>? extraCells, ILogger? logger, CancellationToken cancellationToken)
+    {
+        if (!RetainedMasterStore.TryRead(options.BakeRoot, sessionId, out var master, logger))
+        {
+            throw new IOException($"retained master for {sessionId} could not be read");
+        }
+        Image? plate = null;
+        Image? wellCoverage = null;
+        try
+        {
+            if (!Image.TryReadFitsFile(stars.PlatePath(sessionId), out plate))
+            {
+                throw new IOException($"the starless plate of {sessionId} could not be read");
+            }
+            if (plate.Shape != master.Shape)
+            {
+                throw new InvalidOperationException($"{sessionId}: plate {plate.Shape} is not its master's shape {master.Shape}");
+            }
+            var channels = master.ChannelCount;
+            var psf = stars.ChannelPsf(sessionId, channels, out _);
+            (wellCoverage, var wellArea, _, _) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
+            var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
+            var absent = plate.AbsentPixels();
+            var field = await StarlessFieldProfile.ReadAsync(stars.ProfilePath(sessionId), cancellationToken);
+            var fwhm = field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm);
+            var read = await SessionCatalogueReadAsync(options, sessionId, master, divisor, fwhm, absent, logger, cancellationToken);
+            var maxima = string.Join("/", CatalogueZeroPoint.ChannelMaxima(master).Select(static m => m.ToString("G6", CultureInfo.InvariantCulture)));
+            var point = read.Draw.ZeroPoint is { } zp
+                ? string.Create(CultureInfo.InvariantCulture, $"zero point {zp.ZeroPoint:F3} stars {zp.Stars} scatter {zp.Scatter:F3}")
+                : "zero point none";
+            var tally = read.Tally is { } t ? t.ToString() : "no plate solution, no stars listed";
+            options.Say?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"[zero-point] {sessionId}: {point}; {tally}; fwhm {fwhm:F3} px ({(field is null ? "psf store" : "field profile")}); divisor {divisor:G6}; frame max {maxima}"));
+        }
+        finally
+        {
+            plate?.Release();
+            wellCoverage?.Release();
+            master.Release();
+        }
     }
 
     /// <summary>The planes of <paramref name="scene"/> for the tile of <paramref name="size"/> at (<paramref name="x0"/>,

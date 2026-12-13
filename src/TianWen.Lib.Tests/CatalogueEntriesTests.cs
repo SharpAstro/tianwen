@@ -20,8 +20,11 @@ public sealed class CatalogueEntriesTests
     private const double TrueZeroPoint = 8.0;
     private static readonly StarProfile Moffat = StarProfile.Round(StarProfileFamily.Moffat, 3.0, 2.7);
 
-    private static InjectedStar Star(double x, double y, double amplitude, bool lobe = false)
-        => new(x, y, [amplitude, amplitude, amplitude], [Moffat, Moffat, Moffat], false, [1.0, 1.0, 1.0], Lobe: lobe);
+    private static InjectedStar Star(double x, double y, double amplitude, bool lobe = false, StarProfile? profile = null)
+    {
+        var p = profile ?? Moffat;
+        return new(x, y, [amplitude, amplitude, amplitude], [p, p, p], false, [1.0, 1.0, 1.0], Lobe: lobe);
+    }
 
     /// <summary>The amplitude whose aperture flux is that of a star of <paramref name="v"/> at <see cref="TrueZeroPoint"/>.</summary>
     private static double AmplitudeFor(double v, double aperture)
@@ -29,7 +32,7 @@ public sealed class CatalogueEntriesTests
 
     /// <summary>A sky of 0.05 with <paramref name="stars"/> drawn at their point values (a 3 px FWHM is sampled finely enough),
     /// and the clip's level (1) in its corner pixel, as a frame whose brightest stars saturate shows it.</summary>
-    private static Image Frame(int size, IEnumerable<InjectedStar> stars)
+    private static Image Frame(int size, IEnumerable<InjectedStar> stars, float sky = 0.05f, float? clip = null, double noise = 0.0)
     {
         var planes = new float[3][,];
         for (var c = 0; c < 3; c++)
@@ -39,7 +42,7 @@ public sealed class CatalogueEntriesTests
             {
                 for (var x = 0; x < size; x++)
                 {
-                    planes[c][y, x] = 0.05f;
+                    planes[c][y, x] = sky;
                 }
             }
             planes[c][0, 0] = 1f;
@@ -53,6 +56,35 @@ public sealed class CatalogueEntriesTests
                     for (var c = 0; c < 3; c++)
                     {
                         planes[c][y, x] += (float)(star.Amplitudes[c] * star.Profiles[c].At(x - star.X, y - star.Y));
+                    }
+                }
+            }
+        }
+        if (noise > 0)
+        {
+            // Uniform noise of the given standard deviation, from a fixed seed so the frame is the same every run.
+            var random = new Random(2740);
+            var half = noise * Math.Sqrt(3.0);
+            foreach (var plane in planes)
+            {
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        plane[y, x] += (float)(((2.0 * random.NextDouble()) - 1.0) * half);
+                    }
+                }
+            }
+        }
+        if (clip is { } level)
+        {
+            foreach (var plane in planes)
+            {
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        plane[y, x] = Math.Min(plane[y, x], level);
                     }
                 }
             }
@@ -92,6 +124,116 @@ public sealed class CatalogueEntriesTests
         CatalogueZeroPoint.Measure(frame, 10.0, catalogue, 3.0).ShouldNotBeNull().ZeroPoint.ShouldBe(TrueZeroPoint + 2.5, 0.05);
     }
 
+    /// <summary>
+    /// The ZS61 / ASI585 masters' case (#2740): every star of the window clips, over a sky near 0.3 of the clip (the Tarantula
+    /// master's), so the unclipped rule reads none. The clipped stars' wings carry their flux, and the zero point comes back.
+    /// </summary>
+    [Fact]
+    public void AFieldWhoseWholeWindowClipsReadsItsZeroPointFromTheWings()
+    {
+        const double zeroPoint = 12.5;
+        const double sky = 0.3;
+        var aperture = CatalogueZeroPoint.ApertureFwhm * 3.0;
+        var unit = CatalogueZeroPoint.ApertureFlux(Star(0, 0, 1.0), aperture);
+        var drawn = new List<InjectedStar>();
+        var catalogue = new List<FrameStar>();
+        for (var k = 0; k < 40; k++)
+        {
+            var v = 6.5 + (3.5 * k / 39);
+            var (x, y) = (60.3 + (80 * (k % 8)), 60.7 + (80 * (k / 8)));
+            drawn.Add(Star(x, y, Math.Pow(10.0, (zeroPoint - v) / 2.5) / unit));
+            catalogue.Add(new FrameStar((float)x, (float)y, (float)v));
+        }
+        var frame = Frame(700, drawn, (float)sky, clip: 1f);
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0);
+        tally.Read.ShouldBe(40);
+        tally.FromWings.ShouldBe(40, "every star of the window clips");
+        result.ShouldNotBeNull().ZeroPoint.ShouldBe(zeroPoint, 0.05);
+        result.Stars.ShouldBe(40);
+        result.Scatter.ShouldBeLessThan(0.05);
+    }
+
+    /// <summary>The ZS61 case's field: 40 stars of V 6.5 to 10 at <paramref name="zeroPoint"/>, drawn with
+    /// <paramref name="drawnProfile"/> over a sky of 0.3 and clipped at 1, plus <paramref name="extra"/> stars the catalogue
+    /// does not list. The catalogue lists the 40.</summary>
+    private static (Image Frame, List<FrameStar> Catalogue) ClippedField(double zeroPoint, StarProfile? drawnProfile = null,
+        IEnumerable<InjectedStar>? extra = null, double noise = 0.0, float clip = 1f)
+    {
+        var aperture = CatalogueZeroPoint.ApertureFwhm * 3.0;
+        var unit = CatalogueZeroPoint.ApertureFlux(Star(0, 0, 1.0, profile: drawnProfile), aperture);
+        var drawn = new List<InjectedStar>();
+        var catalogue = new List<FrameStar>();
+        for (var k = 0; k < 40; k++)
+        {
+            var v = 6.5 + (3.5 * k / 39);
+            var (x, y) = (60.3 + (80 * (k % 8)), 60.7 + (80 * (k / 8)));
+            drawn.Add(Star(x, y, Math.Pow(10.0, (zeroPoint - v) / 2.5) / unit, profile: drawnProfile));
+            catalogue.Add(new FrameStar((float)x, (float)y, (float)v));
+        }
+        return (Frame(700, extra is null ? drawn : drawn.Concat(extra), 0.3f, clip, noise), catalogue);
+    }
+
+    /// <summary>The misfit gate: a bright star the catalogue does not list, just over two FWHM from a clipped one, breaks the round
+    /// profile its wings are fitted with, so that one star is refused (counted as saturated) and the other 39 still read.</summary>
+    [Fact]
+    public void AWingFitBrokenByAnUnlistedNeighbourIsRefused()
+    {
+        var neighbour = Star(60.3 + 7, 60.7, 5000.0);
+        var (frame, catalogue) = ClippedField(12.5, extra: [neighbour]);
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0);
+        tally.FromWings.ShouldBe(39);
+        tally.Saturated.ShouldBe(1);
+        tally.Read.ShouldBe(39);
+        result.ShouldNotBeNull().ZeroPoint.ShouldBe(12.5, 0.05);
+    }
+
+    /// <summary>A star whose every wing pixel is at the clip has fewer than <see cref="CatalogueZeroPoint.MinWingPixels"/>
+    /// to fit: no star is read, and there is no zero point.</summary>
+    [Fact]
+    public void AWingWhollyAtTheClipHasNothingToFitAndReadsNoZeroPoint()
+    {
+        var (frame, catalogue) = ClippedField(12.5, clip: 0.3f);
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0);
+        result.ShouldBeNull();
+        tally.FromWings.ShouldBe(0);
+        tally.Saturated.ShouldBe(40);
+    }
+
+    /// <summary>Noise on the frame leaves the wing read where it was, inside a tenth of a magnitude, and most stars pass the gate.</summary>
+    [Fact]
+    public void ANoisyClippedFieldStillReadsItsZeroPointFromTheWings()
+    {
+        var (frame, catalogue) = ClippedField(12.5, noise: 0.01);
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0);
+        tally.FromWings.ShouldBeGreaterThanOrEqualTo(35);
+        result.ShouldNotBeNull().ZeroPoint.ShouldBe(12.5, 0.1);
+        result.Scatter.ShouldBeLessThan(0.15);
+    }
+
+    /// <summary>
+    /// What the scatter does not show (the review of #2740): the wing fit assumes a Moffat profile of beta
+    /// <see cref="CatalogueZeroPoint.WingBeta"/>. Stars drawn with heavier wings (beta 2.0) at the same FWHM and flux are all read
+    /// the same amount off, so the scatter stays small while the zero point is wrong. The test pins the size of that bias.
+    /// </summary>
+    [Fact]
+    public void AWingReadIsAsRightAsItsAssumedProfileAndItsScatterDoesNotShowIt()
+    {
+        var (frame, catalogue) = ClippedField(12.5, StarProfile.Round(StarProfileFamily.Moffat, 3.0, 2.0));
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0);
+        tally.FromWings.ShouldBeGreaterThan(0);
+        var zp = result.ShouldNotBeNull();
+        zp.Scatter.ShouldBeLessThan(0.05, "every star is off by the same amount");
+        Math.Abs(zp.ZeroPoint - 12.5).ShouldBeInRange(0.05, 0.5, "the bias is real, and bounded");
+    }
+
+    /// <summary>A field with stars that stay under the clip reads them as before: the wing fit is a fallback, never a second opinion.</summary>
+    [Fact]
+    public void AFieldWithEnoughUnclippedStarsNeverReadsTheWings()
+    {
+        var (frame, catalogue, _) = Field(30);
+        CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0).Tally.FromWings.ShouldBe(0);
+    }
+
     [Fact]
     public void UnderTwentyCalibrationStarsThereIsNoZeroPoint()
     {
@@ -116,6 +258,41 @@ public sealed class CatalogueEntriesTests
         // A neighbour 6 px from every star (within 4 FWHM = 12 px) leaves none isolated.
         var crowded = catalogue.Concat(catalogue.Select(s => s with { X = s.X + 6, Magnitude = 11f })).ToList();
         CatalogueZeroPoint.Measure(Frame(700, drawn), 1.0, crowded, 3.0).ShouldBeNull();
+    }
+
+    /// <summary>The tally counts each listed star once, where the first test removes it, and a field under 20 stars still reports it (#2740).</summary>
+    [Fact]
+    public void TheTallyCountsEachStarWhereItIsRemoved()
+    {
+        var (_, catalogue, drawn) = Field(24);
+        var saturated = Star(60.3, 60.7 + (80 * 3), 3.0);
+        var frame = Frame(700, drawn.Append(saturated));
+        var list = catalogue.Append(new FrameStar((float)saturated.X, (float)saturated.Y, 6.6f))
+            .Append(new FrameStar(300f, 300f, 12.0f))
+            .Append(new FrameStar(5f, 5f, 8.0f))
+            .ToList();
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, list, 3.0);
+        result.ShouldNotBeNull().Stars.ShouldBe(24);
+        tally.Listed.ShouldBe(27);
+        tally.OutsideMagnitude.ShouldBe(1);
+        tally.NearEdge.ShouldBe(1);
+        tally.Saturated.ShouldBe(1);
+        tally.Crowded.ShouldBe(0);
+        tally.Read.ShouldBe(24);
+        CatalogueZeroPoint.Measure(frame, 1.0, list, 3.0).ShouldBe(result);
+
+        var crowded = catalogue.Concat(catalogue.Select(s => s with { X = s.X + 6, Magnitude = 11f })).ToList();
+        var (none, crowdedTally) = CatalogueZeroPoint.MeasureWithTally(Frame(700, drawn), 1.0, crowded, 3.0);
+        none.ShouldBeNull();
+        crowdedTally.Crowded.ShouldBe(24);
+        crowdedTally.OutsideMagnitude.ShouldBe(24);
+        crowdedTally.Read.ShouldBe(0);
+
+        var (few, fewTally) = CatalogueZeroPoint.MeasureWithTally(Frame(700, drawn.Take(10)), 1.0, catalogue.Take(10).ToList(), 3.0);
+        few.ShouldBeNull();
+        fewTally.Read.ShouldBe(10);
+        fewTally.Listed.ShouldBe(10);
+        fewTally.ToString().ShouldContain("read 10");
     }
 
     [Fact]
