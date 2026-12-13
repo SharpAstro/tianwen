@@ -4256,8 +4256,9 @@ namespace TianWen.Lib.Tests
                         .ShouldBe((b.Requested, b.Placed, b.SaturatedFallback, b.FaintCapped, b.RelationFrom), where);
 
                     // The tile's own stars and faint stars, their spikes with them: the export without the option's, every field.
-                    string.Join('\n', a.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(RowJson))
-                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(RowJson)), where);
+                    // (A saturated star's measured top, #2739's TopPx, is read off the render, which the window changes: left out.)
+                    string.Join('\n', a.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(static s => RowJson(s with { TopPx = null })))
+                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(static s => RowJson(s with { TopPx = null }))), where);
 
                     // #2739: the star beside a burnt core is placed in the tile as alone, off the core, with the same shape, clips and
                     // spikes from the same numbers (the window's texture can move its ground over the half-clip rule, so a draw that

@@ -1468,6 +1468,16 @@ public static partial class DatasetDegradationExporter
             var faintRender = StarInjection.Render(render.Planes, size, size, cellAbsent, faintToRender, floors, new Random(seed ^ 0x510e527f), options.StarSubs);
             render = render with { Planes = faintRender.Planes };
         }
+        // #2739: the other saturated stars' tops are read off the draw without the star beside the core (its wing reaches the whole
+        // tile and would move them), so their rows are the rows the draw has without it. Rendered a second time only in a draw that holds it.
+        var topPlanes = render.Planes;
+        if (beside is not null)
+        {
+            var noBeside = StarInjection.Render(basePlanes, size, size, cellAbsent, listing, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
+            topPlanes = faintToRender.Length > 0
+                ? StarInjection.Render(noBeside.Planes, size, size, cellAbsent, faintToRender, floors, new Random(seed ^ 0x510e527f), options.StarSubs).Planes
+                : noBeside.Planes;
+        }
 
         var (drawShape, drawSigma) = DrawNoiseShape(options, seed);
 
@@ -1615,7 +1625,7 @@ public static partial class DatasetDegradationExporter
         double? topFor(InjectedStar s, int k)
             => !RecordsTops(options) || !s.Saturated ? null
                 : s.TopPx is { } designed ? designed
-                : ClippedTopMagnitude.TopRadiusPx(render.Planes, size, size, drawn[DrawnIndexOf(k)].X, drawn[DrawnIndexOf(k)].Y);
+                : ClippedTopMagnitude.TopRadiusPx(topPlanes, size, size, drawn[DrawnIndexOf(k)].X, drawn[DrawnIndexOf(k)].Y);
         double? listedFor(InjectedStar s, int k)
             => !RecordsTops(options) || !s.Saturated ? null
                 : ReferenceEquals(s, beside) ? besideListedV

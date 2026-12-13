@@ -363,7 +363,7 @@ public class GiantStarTests
             }
             held++;
             Math.Sqrt(((star.X - 128) * (star.X - 128)) + ((star.Y - 128) * (star.Y - 128))).ShouldBeGreaterThanOrEqualTo(70.0, $"seed {seed}");
-            star.X.ShouldBeGreaterThanOrEqualTo(40.0, $"seed {seed}: ground over half the clip (0.8 of 0.9) is no place");
+            star.X.ShouldBeGreaterThanOrEqualTo(39.5, $"seed {seed}: ground over half the clip (0.8 of 0.9) is no place (the pixel is the rounded one)");
             star.Saturated.ShouldBeTrue();
             star.TopPx.ShouldNotBeNull();
         }
