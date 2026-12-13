@@ -22,6 +22,9 @@ public static class StarRemovalMasks
     /// <summary>The mask's sidecar extension, beside the draw's tile.</summary>
     public const string KeepTileExtension = ".keep.f16";
 
+    /// <summary>The big-star target plane's extension, beside the draw's tile (<see cref="BigStarPathFor"/>).</summary>
+    public const string BigStarTileExtension = ".bigstar.f16";
+
     /// <summary>The file at an export's root that names the <see cref="Rule"/> its masks were written by.</summary>
     public const string RuleFileName = "plate-masks.rule";
 
@@ -65,6 +68,20 @@ public static class StarRemovalMasks
         => tilePath.EndsWith(DatasetTileExporter.TileExtension, StringComparison.Ordinal)
             ? tilePath[..^DatasetTileExporter.TileExtension.Length] + KeepTileExtension
             : throw new ArgumentException($"{tilePath} is not a {DatasetTileExporter.TileExtension} tile", nameof(tilePath));
+
+    /// <summary>A draw's big-star target plane path (#2738): its tile's <c>.f16</c> replaced by <see cref="BigStarTileExtension"/>.
+    /// The plane is 1 on the inner discs of the big clipped stars given a right target (less kept spikes), 0 elsewhere.</summary>
+    public static string BigStarPathFor(string tilePath)
+        => tilePath.EndsWith(DatasetTileExporter.TileExtension, StringComparison.Ordinal)
+            ? tilePath[..^DatasetTileExporter.TileExtension.Length] + BigStarTileExtension
+            : throw new ArgumentException($"{tilePath} is not a {DatasetTileExporter.TileExtension} tile", nameof(tilePath));
+
+    /// <summary>The big-star plane's full path in a real-pairs export folder, for the real pair's one draw of the cell at
+    /// (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="sessionId"/>: <c>tiles/&lt;slug&gt;/x{x}_y{y}_deg000.bigstar.f16</c>.
+    /// The exporter writes through this and the teacher-mask verb reads through it, so the two cannot drift.</summary>
+    public static string BigStarPlanePath(string exportFolder, string sessionId, int x, int y)
+        => Path.Combine(exportFolder, "tiles", DatasetTileExporter.Sanitize(sessionId),
+            BigStarPathFor($"x{x}_y{y}_{DatasetDegradationExporter.FrameForDraw(0)}{DatasetTileExporter.TileExtension}"));
 
     /// <summary>What a run wrote.</summary>
     /// <param name="Draws">Masks written.</param>

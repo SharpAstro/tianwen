@@ -1165,7 +1165,7 @@ public static class DatasetTileExporter
     /// <see cref="DatasetBuildRunner"/> names retained session masters with it: a master and its tile
     /// directory must carry the SAME slug, or tracing one to the other means re-deriving the mapping.
     /// </summary>
-    internal static string Sanitize(string id)
+    public static string Sanitize(string id)
     {
         var buf = id.ToCharArray();
         for (var i = 0; i < buf.Length; i++)

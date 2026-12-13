@@ -141,7 +141,7 @@ public static class GalaxyNuclei
     }
 
     /// <summary>How far off the frame, in pixels, a galaxy's centre may be and still be looked for by <see cref="EllipsesInFrame"/>
-    /// (the walk's reach). It caps nothing about the listed ellipse; the cut on size is teacher_masks.py's <c>--max-semi-px</c>,
+    /// (the walk's reach). It caps nothing about the listed ellipse; the cut on size is <c>tianwen dataset teacher-mask</c>'s <c>--max-semi-px</c>,
     /// whose default is the same figure.</summary>
     public const double MaxSemiMajorPx = 1000.0;
 

@@ -108,6 +108,57 @@ public static partial class DatasetDegradationExporter
         return null;
     }
 
+    /// <summary>The file in an export's folder with one row per big clipped top of each master (<see cref="Options.BigStarPlates"/>).</summary>
+    public const string BigStarTargetsFileName = "big-star-targets.jsonl";
+
+    /// <summary>
+    /// Why the big-star options (#2738) cannot be used with <paramref name="options"/>, or null: they act on real pairs only, the
+    /// two thresholds need the plate store, and a threshold is a share in (0, 1).
+    /// </summary>
+    public static string? BigStarRefusal(Options options)
+    {
+        var any = options.BigStarPlates is not null || options.BigStarCoreShare is not null || options.BigStarHaloShare is not null;
+        if (!any)
+        {
+            return null;
+        }
+        if (!options.RealPairs)
+        {
+            return "the big-star target is a real-pairs option (--background real): it chooses between the teacher's plate and the classical plate for a real star";
+        }
+        if (options.BigStarPlates is null)
+        {
+            return "--big-star-core-share and --big-star-halo-share need --big-star-plates, the classical plate store";
+        }
+        foreach (var (name, value) in new[] { ("--big-star-core-share", options.BigStarCoreShare), ("--big-star-halo-share", options.BigStarHaloShare) })
+        {
+            if (value is { } v && !(v > 0 && v < 1))
+            {
+                return $"{name} {v}: a share of the master's light lies in (0, 1)";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>One row of <see cref="BigStarTargetsFileName"/>: a big clipped top of a master, what each plate leaves of it and what was chosen.</summary>
+    /// <param name="X">The top's centroid, frame pixels.</param>
+    /// <param name="Y">See <paramref name="X"/>.</param>
+    /// <param name="Radius">Equivalent radius of the top in pixels.</param>
+    /// <param name="Reach">The zone's reach, <c>20 + 6 r</c>.</param>
+    /// <param name="EdgesPx">The rings' edges in pixels.</param>
+    /// <param name="TeacherShares">The export's plate's share of the master's light per ring.</param>
+    /// <param name="ClassicalShares">The classical plate's.</param>
+    /// <param name="Choice">none, teacher or classical.</param>
+    /// <param name="InnerRadiusPx">The disc's radius, 0 for none.</param>
+    /// <param name="KeptSpikePixels">The pixels inside the disc left out as kept spikes.</param>
+    /// <param name="ExportedCells">The exported cells (x, y) whose window holds part of the disc: the planes written.</param>
+    /// <param name="BakeCells">Every bake cell (x, y) whose window inside the rim holds the top's centre, the rows an <c>--extra-cells</c> list carries.</param>
+    public sealed record BigStarTargetRow(
+        string SessionId, double X, double Y, double Radius, double Reach,
+        double TeacherCoreShare, double ClassicalCoreShare,
+        double[] EdgesPx, double[] TeacherShares, double[] ClassicalShares,
+        string Choice, double InnerRadiusPx, int KeptSpikePixels, int[][] ExportedCells, int[][] BakeCells);
+
     /// <summary>
     /// Why an export of any mode cannot go into <paramref name="outDir"/>, or null when it can: a folder holds real pairs
     /// or another export's pairs (drawn stars, noise, blur: every mode writes the same tile names and manifests), never
@@ -158,6 +209,9 @@ public static partial class DatasetDegradationExporter
         Image? unitPlate = null;
         Image? keptPlate = null;
         Image? unitMaster = null;
+        Image? classical = null;
+        Image? unitClassical = null;
+        Image? bigStarTruth = null;
         Image? plateStretched = null;
         Image? masterStretched = null;
         Image? wellCoverage = null;
@@ -215,8 +269,48 @@ public static partial class DatasetDegradationExporter
                 RealPairMask.AddNucleusDiscs(counted, nucleusProfiles, catalogue, fwhm, absentPixels);
             }
             var truthPlate = keptPlate ?? unitPlate;
-            plateStretched = truthPlate.MtfStretchWith(origMin, balances);
             masterStretched = unitMaster.MtfStretchWith(origMin, balances);
+            // #2738: a right target for each big clipped top, from the plate that takes its core. The classical plate's pixels go into
+            // the truth before it is stretched, so the clean tile and its sigma tile follow; the stretch is the one above.
+            BigStarFinding[] bigStars = [];
+            BitMatrix? bigStarKeep = null;
+            if (options.BigStarPlates is { } bigStarRoot)
+            {
+                var classicalPath = Path.Combine(bigStarRoot, "plates", slug + "_plate.fits");
+                if (!Image.TryReadFitsFile(classicalPath, out classical))
+                {
+                    throw new IOException($"{sessionId}: the classical plate ({classicalPath}) is missing or unreadable; --big-star-plates gives no silent fallback");
+                }
+                if (classical.Shape != master.Shape)
+                {
+                    throw new InvalidOperationException($"{sessionId}: classical plate {classical.Shape} is not its master's shape {master.Shape}");
+                }
+                unitClassical = DatasetTileExporter.ToUnitRange(classical, divisor);
+                var rule = BigStarRule.Default with
+                {
+                    CoreShare = options.BigStarCoreShare ?? BigStarRule.Default.CoreShare,
+                    HaloShare = options.BigStarHaloShare ?? BigStarRule.Default.HaloShare,
+                };
+                var tops = BigStarTarget.FindTops(masterStretched, rule);
+                if (tops.Count > 0)
+                {
+                    var masterMean = BigStarTarget.MeanPlane(unitMaster);
+                    var teacherMean = BigStarTarget.MeanPlane(truthPlate);
+                    var classicalMean = BigStarTarget.MeanPlane(unitClassical);
+                    bigStars = [.. tops.Select(t => BigStarTarget.Evaluate(t, masterMean, teacherMean, classicalMean, true, master.Width, master.Height, rule))];
+                    bigStarKeep = BigStarDiscs(bigStars, master.Width, master.Height, absentPixels);
+                    if (bigStars.Any(static f => f.Choice == BigStarChoice.Classical))
+                    {
+                        bigStarTruth = WithClassicalInDiscs(truthPlate, unitClassical, bigStars, absentPixels);
+                        truthPlate = bigStarTruth;
+                    }
+                }
+                logger?.LogInformation(
+                    "[degrade] {Session}: {Tops} big clipped tops, {Teacher} take the teacher's plate, {Classical} the classical plate's, {None} neither",
+                    sessionId, bigStars.Length, bigStars.Count(static f => f.Choice == BigStarChoice.Teacher),
+                    bigStars.Count(static f => f.Choice == BigStarChoice.Classical), bigStars.Count(static f => f.Choice == BigStarChoice.None));
+            }
+            plateStretched = truthPlate.MtfStretchWith(origMin, balances);
             // R16: the master's own catalogue scene, from its plate solution, which every cell's planes are drawn from.
             var catalogueScene = options.Catalogue ? await MasterSceneAsync(options, sessionId, master.Width, master.Height, logger, cancellationToken) : null;
 
@@ -227,6 +321,7 @@ public static partial class DatasetDegradationExporter
             var rim = AiNafnetInputs.StitchBorderPx;
             var frame = FrameForDraw(0);
             var exportedCells = 0;
+            var exportedCellList = new List<(int X, int Y, int Size)>();
             var emptyCells = 0;
             long countedInside = 0, inside = 0;
             foreach (var cell in selected)
@@ -273,6 +368,28 @@ public static partial class DatasetDegradationExporter
                 DatasetTileExporter.WriteTile(masterStretched, origin, size, Path.Combine(tilesDir, file), sessionId);
                 WriteMasterSigmaTile(unitMaster, origin, size, origMin, balances, calibrations, masterDepth, Path.Combine(tilesDir, sigmaFile));
                 WritePlaneFile(keep, Path.Combine(tilesDir, StarRemovalMasks.KeepPathFor(file)));
+                if (bigStarKeep is { } bigKeep)
+                {
+                    var plane = new float[size * size];
+                    var any = false;
+                    for (var y = 0; y < size; y++)
+                    {
+                        for (var x = 0; x < size; x++)
+                        {
+                            int fx = cell.X + x, fy = cell.Y + y;
+                            if (fx >= 0 && fy >= 0 && fx < master.Width && fy < master.Height && bigKeep[fy, fx])
+                            {
+                                plane[(y * size) + x] = 1f;
+                                any = true;
+                            }
+                        }
+                    }
+                    if (any)
+                    {
+                        WritePlaneFile(plane, StarRemovalMasks.BigStarPlanePath(options.OutDir, sessionId, cell.X, cell.Y));
+                    }
+                    exportedCellList.Add((cell.X, cell.Y, size));
+                }
                 // R16: the input tile's catalogue planes, its master's scene as the runner reads it for the same window, each
                 // entry dropped and jittered by the draw's own stream unless the export draws them exactly (CatalogueAugment).
                 bool? catalogueSolved = null;
@@ -341,6 +458,15 @@ public static partial class DatasetDegradationExporter
                 inside += cellInside;
             }
 
+            if (options.BigStarPlates is not null)
+            {
+                var lines = new System.Text.StringBuilder();
+                foreach (var f in bigStars)
+                {
+                    lines.Append(System.Text.Json.JsonSerializer.Serialize(BigStarRow(sessionId, f, exportedCellList, cells, rim), DatasetDegradationJsonContext.Default.BigStarTargetRow)).Append('\n');
+                }
+                await File.AppendAllTextAsync(Path.Combine(options.OutDir, BigStarTargetsFileName), lines.ToString(), cancellationToken);
+            }
             var kept = catalogue.Count(static s => s.Outcome != StarFitOutcome.Subtracted);
             var saturated = catalogue.Count(static s => s.Outcome == StarFitOutcome.Subtracted && s.Saturated);
             logger?.LogInformation(
@@ -361,6 +487,12 @@ public static partial class DatasetDegradationExporter
             masterStretched?.Release();
             plateStretched?.Release();
             keptPlate?.Release();
+            bigStarTruth?.Release();
+            if (unitClassical is not null && !ReferenceEquals(unitClassical, classical))
+            {
+                unitClassical.Release();
+            }
+            classical?.Release();
             if (!ReferenceEquals(unitMaster, master))
             {
                 unitMaster?.Release();
@@ -373,6 +505,123 @@ public static partial class DatasetDegradationExporter
             master.Release();
             wellCoverage?.Release();
         }
+    }
+
+    // The inner discs of the findings that have a target, less their kept spikes and the absent pixels: where the big-star plane is 1.
+    internal static BitMatrix BigStarDiscs(BigStarFinding[] findings, int width, int height, BitMatrix? absent)
+    {
+        var keep = new BitMatrix(height, width);
+        foreach (var f in findings)
+        {
+            if (f.Choice == BigStarChoice.None)
+            {
+                continue;
+            }
+            ForDisc(f, width, height, (x, y) => keep[y, x] = absent?[y, x] != true);
+            foreach (var (x, y) in f.SpikePixels)
+            {
+                keep[y, x] = false;
+            }
+        }
+        return keep;
+    }
+
+    private static void ForDisc(BigStarFinding f, int width, int height, Action<int, int> visit)
+    {
+        var r = f.InnerRadiusPx;
+        var r2 = r * r;
+        for (var y = Math.Max(0, (int)Math.Floor(f.Top.Y - r)); y <= Math.Min(height - 1, (int)Math.Ceiling(f.Top.Y + r)); y++)
+        {
+            for (var x = Math.Max(0, (int)Math.Floor(f.Top.X - r)); x <= Math.Min(width - 1, (int)Math.Ceiling(f.Top.X + r)); x++)
+            {
+                double dx = x - f.Top.X, dy = y - f.Top.Y;
+                if ((dx * dx) + (dy * dy) < r2)
+                {
+                    visit(x, y);
+                }
+            }
+        }
+    }
+
+    // The truth with the classical plate's pixels inside each classical-chosen disc (a pixel absent from the master or NaN in the classical plate excepted).
+    internal static Image WithClassicalInDiscs(Image truth, Image classical, BigStarFinding[] findings, BitMatrix? absent)
+    {
+        var (channels, width, height) = truth.Shape;
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            var src = truth.GetChannelSpan(c);
+            var plane = new float[height, width];
+            src.CopyTo(System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref plane[0, 0], src.Length));
+            planes[c] = plane;
+        }
+        foreach (var f in findings)
+        {
+            if (f.Choice != BigStarChoice.Classical)
+            {
+                continue;
+            }
+            ForDisc(f, width, height, (x, y) =>
+            {
+                if (absent?[y, x] == true)
+                {
+                    return;
+                }
+                for (var c = 0; c < channels; c++)
+                {
+                    var v = classical.GetChannelSpan(c)[(y * width) + x];
+                    if (!float.IsNaN(v))
+                    {
+                        planes[c][y, x] = v;
+                    }
+                }
+            });
+        }
+        var built = ImmutableArray.CreateBuilder<Channel>(channels);
+        for (var c = 0; c < channels; c++)
+        {
+            float min = float.PositiveInfinity, max = float.NegativeInfinity;
+            foreach (var v in planes[c])
+            {
+                if (!float.IsNaN(v))
+                {
+                    min = Math.Min(min, v);
+                    max = Math.Max(max, v);
+                }
+            }
+            if (float.IsPositiveInfinity(min))
+            {
+                min = max = 0f;
+            }
+            var source = truth.GetChannel(c);
+            built.Add(new Channel(planes[c], source.Filter, min, max, source.Index));
+        }
+        return new Image(built.MoveToImmutable(), BitDepth.Float32, truth.Pedestal, truth.ImageMeta);
+    }
+
+    private static BigStarTargetRow BigStarRow(string sessionId, BigStarFinding f, List<(int X, int Y, int Size)> exported,
+        IReadOnlyList<CellSpec> bakeCells, int rim)
+    {
+        var inner = f.InnerRadiusPx;
+        int[][] holding = f.Choice == BigStarChoice.None
+            ? []
+            : [.. exported.Where(c => NearestDistance(f.Top, c.X, c.Y, c.Size) < inner).Select(static c => new[] { c.X, c.Y })];
+        int[][] bake =
+        [
+            .. bakeCells.Where(c => f.Top.X >= c.X + rim && f.Top.X < c.X + c.TileSize - rim && f.Top.Y >= c.Y + rim && f.Top.Y < c.Y + c.TileSize - rim)
+                .Select(static c => new[] { c.X, c.Y }),
+        ];
+        return new BigStarTargetRow(sessionId, f.Top.X, f.Top.Y, f.Top.Radius, f.Top.Reach, f.TeacherCoreShare,
+            f.ClassicalShares is null ? double.NaN : f.ClassicalShares[0], f.EdgesPx, f.TeacherShares, f.ClassicalShares ?? [],
+            f.Choice.ToString().ToLowerInvariant(), inner, f.SpikePixels.Count, holding, bake);
+    }
+
+    // The distance from a point to the nearest pixel of a size by size cell at (x, y).
+    private static double NearestDistance(BigTop top, int x, int y, int size)
+    {
+        var dx = Math.Max(Math.Max(x - top.X, top.X - (x + size - 1)), 0.0);
+        var dy = Math.Max(Math.Max(y - top.Y, top.Y - (y + size - 1)), 0.0);
+        return Math.Sqrt((dx * dx) + (dy * dy));
     }
 
     // The pixels absent from either frame, or null when neither has any.

@@ -107,6 +107,11 @@ public sealed class ViewerController(
     // sources it replaced into _handedOver, a ConcurrentQueue. ReleaseCompletedTasks, on the frame thread only, drains
     // that queue into _pendingDispose, a plain List only the frame thread touches, and walks it. A List both threads
     // touched exposed an unfilled slot to the walk (a NullReferenceException) and lost entries to a racing RemoveAt.
+    // The load hands over EVERY source it replaced and decides nothing about it (#2747): whether one is still the raw or live
+    // source on show is read by the walk, on the frame thread, which writes _rawSource / _liveSource too (an enhance revert, a
+    // dropped master layer; today it writes only a document, which is not disposable, or null). A check on the pool thread was
+    // a check-then-act across threads. The case that happens today: a SER load that fails or is cancelled hands over the source
+    // it did not replace, which is still on show, and the walk drops it undisposed.
     private readonly ConcurrentQueue<IDisposable> _handedOver = new();
     private readonly List<IDisposable> _pendingDispose = new();
 
@@ -2513,9 +2518,21 @@ public sealed class ViewerController(
         // release a memory-mapped SER reader while a background decode (SerPreviewSource) or window stack
         // (LiveStackPreviewSource) is still reading it (use-after-free); leave those for a later frame --
         // their in-flight work runs to completion (sub-ms) and clears almost at once.
+        // A source that is the raw or live source NOW is still on show (a SER load that failed or was cancelled handed over the
+        // source it did not replace; anything that re-installs a source later is covered the same way): it leaves the list
+        // undisposed, and whoever replaces it next hands it over afresh. This reads _rawSource / _liveSource
+        // on the frame thread, where the frame thread's own writes are ordered; the load wrote them on the pool thread
+        // before it handed anything over, and the queue's Enqueue (pool) and TryDequeue (frame) order those writes before
+        // this read (#2747).
         for (var i = _pendingDispose.Count - 1; i >= 0; i--)
         {
             var stale = _pendingDispose[i];
+            if (IsCurrent(stale))
+            {
+                _pendingDispose.RemoveAt(i);
+                continue;
+            }
+
             if (StillInUse(stale))
             {
                 continue;
@@ -2526,17 +2543,20 @@ public sealed class ViewerController(
         }
     }
 
+    private bool IsCurrent(IDisposable d) => ReferenceEquals(d, _rawSource) || ReferenceEquals(d, _liveSource);
+
     private static bool StillInUse(IDisposable d)
         => d is ISequencePlaybackSource { IsDecoding: true } or LiveStackPreviewSource { IsBusy: true };
 
     // Queues replaced sources for post-frame disposal (only disposable sources -- SerPreviewSource /
     // LiveStackPreviewSource hold a memory-mapped file; an AstroImageDocument has nothing unmanaged and is
-    // left to the GC). Skips anything still wired as the current raw / live source.
+    // left to the GC). Hands over every replaced one, from any thread; whether it is still the current raw / live source is
+    // decided by ReleaseCompletedTasks on the frame thread, never here (#2747).
     private void StashForDispose(params IPreviewSource?[] previous)
     {
         foreach (var p in previous)
         {
-            if (p is IDisposable d && !ReferenceEquals(p, _rawSource) && !ReferenceEquals(p, _liveSource))
+            if (p is IDisposable d)
             {
                 HandOverForDisposal(d);
             }
@@ -2547,6 +2567,13 @@ public sealed class ViewerController(
     // against ReleaseCompletedTasks without building a source (#2118).
     // Callable from any thread.
     internal void HandOverForDisposal(IDisposable d) => _handedOver.Enqueue(d);
+
+    // Makes sources current as a load does, without building them (#2747). For tests; frame thread only.
+    internal void InstallSourcesForTest(IPreviewSource? raw, LiveStackPreviewSource? live)
+    {
+        _rawSource = raw;
+        _liveSource = live;
+    }
 
     // Frame thread (and shutdown) only: moves what other threads handed over into the list that thread alone walks.
     private void DrainHandedOver()
@@ -2735,7 +2762,12 @@ public sealed class ViewerController(
         DrainHandedOver();
         foreach (var d in _pendingDispose)
         {
-            d.Dispose();
+            // The current raw and live sources are disposed below, by their async paths: a current source that was also
+            // handed over is disposed there once, not here as well (#2747).
+            if (!IsCurrent(d))
+            {
+                d.Dispose();
+            }
         }
         _pendingDispose.Clear();
         // Prefer the async drain (SerPreviewSource / LiveStackPreviewSource hold a memory-mapped reader and

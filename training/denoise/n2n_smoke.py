@@ -143,7 +143,7 @@ def keys_digest(meta):
 
 def open_keep_file(path, meta):
     """R14's --extra-keep: masks [cells, draws, TILE, TILE] uint8 packed in a cache's own cell order but kept apart from it
-    (training/star-removal/teacher_masks.py), so a cache another run reads is never written to. Its sidecar `<path>.json`
+    (`tianwen dataset teacher-mask`), so a cache another run reads is never written to. Its sidecar `<path>.json`
     states the cells, the draws and the cache's keys_digest, and a file that does not match `meta` is refused."""
     side = path + ".json"
     if not os.path.exists(path) or not os.path.exists(side):
@@ -4510,8 +4510,8 @@ if __name__ == "__main__":
                         "the sky near its plate's own sources out of the pixel and band terms, in training and in its held-out "
                         "objective, and a main row weighs every pixel")
     p.add_argument("--extra-keep", default=None,
-                   help="R14, with --extra-loss-mask: the extra cache's masks from this file (training/star-removal/"
-                        "teacher_masks.py: a keep.u8 packed in the cache's own cell order, with <file>.json stating its cells, draws "
+                   help="R14, with --extra-loss-mask: the extra cache's masks from this file (`tianwen dataset "
+                        "teacher-mask`: a keep.u8 packed in the cache's own cell order, with <file>.json stating its cells, draws "
                         "and the cache's keys digest) instead of the cache's own keep.u8, so a cache another run reads is never "
                         "written to")
     p.add_argument("--teacher", default=None,
