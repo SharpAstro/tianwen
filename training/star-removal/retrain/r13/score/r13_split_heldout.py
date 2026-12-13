@@ -97,6 +97,7 @@ def main():
                 sheet.paste(im, (c * 404, r * 404))
                 if k and not (r == 1 and k == "sxt"):
                     line.append(f"{name} {(ref.mean(0) - a.mean(0)).sum() / (ref.mean(0) - sky).clip(0).sum():.3f}")
+        os.makedirs(SHEETS, exist_ok=True)   # R13 (#2695): its own sheets folder, made here (R12's existed already)
         sheet.save(f"{SHEETS}/sheet-{tag}.png")
         print(f"{label} at ({cx},{cy}): light taken (share of the box above sky): " + ", ".join(line), flush=True)
     print(f"{time.strftime('%H:%M:%S')} done", flush=True)

@@ -16002,6 +16002,67 @@ catalogue on every install); `image remove-stars` does not plate-solve an unsolv
 digest belongs there before a catalogue model ships. The cheap test (R15's 12 sessions, control and catalogue arms from R14
 s0 and s1) is registered on #2713 before any export.
 
+#### R14 to R17 read, and what the 2026-12-13 review found (2026-12-13)
+
+The reads of R14, R15, the inference checks, R16's cheap test and R17, each in full on its issue; here the line each one
+drew. The bars throughout are R10's fault lines and R9c's guards (lambda Cen's 0-8 px ring at most 61.8 sigma, R9c's
+two-seed mean 51.8 + 10; planted scorecard at most 51.05; donor stamps at most 39.1; psf stamps at most 52.3; the colour
+question at most 22.8 at one view).
+
+- **R14 (#2698, [read 2026-12-11](https://github.com/SharpAstro/tianwen/issues/2698#issuecomment-7607918717)): all four
+  faults fixed, four guards broken.** Pleiads 2.2 % left; NGC 1365's nucleus 2.8 / 0.3 % and box 0.31; the comet's Orion
+  core G/R 0.48; the quantile black point (#2309). But planted 56.85 (R9c 49.05), donor 52.2 (37.1), lambda Cen 2,526 /
+  10,038 sigma, the colour question 24.05. One cause named for all four: a bright compact source with light round it is now
+  kept, which is what fixes a nucleus and a burnt core and what leaves lambda Cen whole.
+- **R15 (#2702, [second read 2026-12-12](https://github.com/SharpAstro/tianwen/issues/2702#issuecomment-7642509914)): the
+  wider view is not used.** The context branch took 0.3 / 0.0 % of the gradient, even at `--context-lr 1e-3`; every bar
+  failed; the control's seed 1 took 66 % of M31 (a 6,000-step fine-tune of R14 is unstable on M31 on one seed).
+- **The inference checks (#2698, [read 2026-12-12](https://github.com/SharpAstro/tianwen/issues/2698#issuecomment-7648735055)):
+  none of the five holds.** Every check moved one switch, whether a bright burnt core is kept: under R14's black point R9c's
+  own weights keep them all (the comet's core red, M31's nucleus whole, but lambda Cen whole and 9 to 10 of 14 clipped stars
+  kept), and the blends of R9c and R14 remove them all (lambda Cen gone, M31's nucleus taken 80 %). The black point explains
+  about 37 % of R9c's planted slip and 46 % of its donor slip.
+- **R16's cheap test (#2713, [read](https://github.com/SharpAstro/tianwen/issues/2713#issuecomment-7652583859) and
+  [the rest of the guards](https://github.com/SharpAstro/tianwen/issues/2713#issuecomment-7654731139)): the planes are used,
+  but lambda Cen stays.** The catalogue arms' mean ring is 5,243 sigma (seeds 553 / 9,934) against the control's 4,771 (110 /
+  9,432): lambda Cen follows the seed each arm starts from, not the catalogue. The faults stay fixed; planted 48.0 (control
+  51.5), psf 41.95 and the colour question 17.0 hold, and blank planes are never worse; the donor stamps miss by 1.5 (40.65;
+  s0 39.0, s1 42.3).
+- **R17 (#2731, [read](https://github.com/SharpAstro/tianwen/issues/2731#issuecomment-7662395744)): spikes drawn on the
+  Newtonian change little.** R16's catalogue recipe with the Running Chicken 2026-02-20 (the 8-inch Newtonian's one
+  training session) re-exported with its spikes at 0 degrees. Both seeds take lambda Cen's spike lines, as R16 did; the
+  clipped core stays (mean 2,860 sigma, s0 241, s1 5,478). The faults, planted (47.30), psf (43.90) and the colour question
+  (18.70 / 17.20) hold, never worse than R16; the donor stamps miss again (40.95).
+
+**The review of 2026-12-13** (the owner's ask; four read-only forks, reports on the owner's desktop under
+`C:/temp/tianwen-scratch/review-2026-12-13/`; [the census and residue model on #2731](https://github.com/SharpAstro/tianwen/issues/2731#issuecomment-7662460822)):
+- **What the data teaches.** Big clipped tops (radius 8 px or more) in training are drawn giants, which the truth removes,
+  against burnt and kept cores, which it keeps; only the stars plane tells them apart. A drawn giant is listed at V -1.3
+  (median), its magnitude read off its unclipped virtual flux, while real stars of that clipped size are V 1 to 5 (lambda
+  Cen 3.1). The one real star that big, lambda Cen, is out of the loss (`teacher_masks.py` drops 20 + 6r px round a clipped
+  top of r >= 8 px, the cheap test's own decision). So the net has hardly ever seen what lambda Cen is: a big clipped top
+  with a V 1 to 5 cone, spikes, inside an emission-nebula plane.
+- **What each remover leaves.** On faint and middling stars every trained remover sits on one curve: a star is left under
+  about 13 to 17 local sigma (the classical plate builder, whose plates feed the truth, only takes them past 35 to 45), so
+  the trained models did not inherit its misses, and the donor gap lies inside the seeds' spread. On bright clipped stars
+  neither truth keeps lambda Cen (the classical plate leaves 0.3 % of its core, the teacher 0.5 %); the R14 line keeps it
+  because the mask removed the one real lesson. The catalogue planes do not explain the failure (R14 without planes and
+  R16's blank-plane control fail the same way). Spikes are the one cue the data supports: the big stars that stay carry
+  them, and R17's 40 spiked cells moved both seeds the right way.
+- **Faults in the data.** No catalogue zero point on the three ZS61 / ASI585 masters (27 % of the synthetic draws blank
+  before the trainer's own 20 %); R16 and R17 export from the October store plates, not #2721's repaired ones; three
+  nights enter three times (49 % of the draws); spikes were drawn on three Samyang 135 lines (a lens).
+- **Logic still in scripts.** No round since R10 scores through the C# `starless-check` verbs; each round copies about 12
+  scripts by path swaps. The owner, 2026-12-13: the training data generation and every guard line go through TianWen's own
+  types and verbs (#2693).
+
+**Next (the owner chose both fixes, [on #2731](https://github.com/SharpAstro/tianwen/issues/2731#issuecomment-7662542964)).**
+In the C# exporter first: #2738 (the teacher pairs' loss mask in C#, a right target inside a big clipped star's zone, an
+exclusion list), #2739 (spikes by the optics at one angle per frame, giants listed at a real star's V for their size, a
+spiked big star beside every burnt core), #2740 (the ZS61 zero point); then R18 (#2743, pre-registered: R17-sized, two
+seeds, the Cen A and omega Cen Newtonian masters added, lambda Cen's own cells out of the loss so its guard measures
+transfer). The planted reads move to `tianwen dataset starless-check planted` (#2742).
+
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
 **Issues:** #2243 (floor3 leaves flat patches where it fills inside bright nebula: the subject here), #2252 (a square
