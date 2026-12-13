@@ -60,7 +60,7 @@ public sealed class SaturatedEdgeProbe(ITestOutputHelper output)
             var catalogue = await StarlessCatalogue.ReadAsync(context.CataloguePath(sessionId), ct);
             var (channels, width, height) = master.Shape;
             var psf = context.ChannelPsf(sessionId, channels, out _);
-            var divisor = DatasetTileExporter.UnitDivisor(master);
+            var divisor = master.ModelInputDivisor;
             var absent = plate.AbsentPixels();
             var population = InjectionPopulation.Build(catalogue, master, plate, 1.0 / divisor, psf, absent);
             var csv = new StringBuilder("kind,i,x,y,plateau_px,edge_px,overshoot\n");
@@ -222,7 +222,7 @@ public sealed class SaturatedEdgeProbe(ITestOutputHelper output)
             var catalogue = await StarlessCatalogue.ReadAsync(context.CataloguePath(sessionId), ct);
             var (channels, width, height) = master.Shape;
             var psf = context.ChannelPsf(sessionId, channels, out _);
-            var divisor = DatasetTileExporter.UnitDivisor(master);
+            var divisor = master.ModelInputDivisor;
             var absent = plate.AbsentPixels();
             var field = await StarlessFieldProfile.ReadAsync(context.ProfilePath(sessionId), ct);
             // The session's seeing from sub to sub, the stacker's own per-sub FWHM: a robust log scatter.

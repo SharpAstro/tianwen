@@ -116,7 +116,7 @@ namespace TianWen.AI.Imaging
             /// subs of what each sub's manifest row records (<see cref="StretchedNoise.TryEstimateCalibration"/> on the
             /// sub's own frame, its quiet blocks, never the cell), carried to the master by sqrt(N). <b>It misses the
             /// master's noise</b>, which E16b's D2 measured: every frame of a bake is unit-scaled by its OWN divisor
-            /// (<see cref="DatasetTileExporter.UnitDivisor"/>), so a sub's calibration is on the sub's scale, 1.08 to 8.3
+            /// (<see cref="Image.ModelInputDivisor"/>), so a sub's calibration is on the sub's scale, 1.08 to 8.3
             /// times off the master's; and a Bayer-drizzled master's red and blue integrate a quarter of the photosites
             /// and its green half, so sqrt(N) is not its depth. Kept for the record of that check.</summary>
             SubCalibrations = 2,
@@ -1082,10 +1082,9 @@ namespace TianWen.AI.Imaging
             {
                 // The clean side, once: the unit divisor and the MTF parameters measured here are the
                 // domain BOTH sides of every pair live in.
-                // Under the well-covered stretch the unit range's peak and the stretch's statistics are both the area's.
-                unitMaster = wellCovered is { } area
-                    ? DatasetTileExporter.ToUnitRange(master, DatasetTileExporter.UnitDivisor(master, area))
-                    : DatasetTileExporter.ToUnitRange(master);
+                // The unit range is the whole frame's (Image.ModelInputDivisor), as at inference; the well-covered stretch
+                // moves only the statistics of the stretch.
+                unitMaster = DatasetTileExporter.ToUnitRange(master);
                 var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unitMaster, unitMaster.AbsentPixels(),
                     blackPointSigma: null, options.StretchWellCovered, coverage);
                 cleanStretched = stretched;
@@ -1557,7 +1556,7 @@ namespace TianWen.AI.Imaging
                     var framesA = (stackedFrames + 1) / 2;
                     var framesB = stackedFrames / 2;
                     var pairFactor = framesB > 0 ? Math.Sqrt(stackedFrames * ((1.0 / framesA) + (1.0 / framesB)) / 2.0) : double.NaN;
-                    var measuredScale = pairFactor / DatasetTileExporter.UnitDivisor(master);
+                    var measuredScale = pairFactor / master.ModelInputDivisor;
                     var integration = channels == 1 ? "mono"
                         : DatasetGradientReport.ReadMasterCards(RetainedMasterStore.PathFor(bakeRoot, sessionId)).Strategy == DrizzleStrategy ? "drizzled"
                         : "demosaiced";

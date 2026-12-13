@@ -50,7 +50,7 @@ public sealed class PlateLinearityProbe(ITestOutputHelper output)
                 continue;
             }
             var absent = plate.AbsentPixels();
-            var divisor = DatasetTileExporter.UnitDivisor(master);
+            var divisor = master.ModelInputDivisor;
             var unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             var unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (plateMin, plateMedian) = unitPlate.MinAndShiftedMedian(0, absent);

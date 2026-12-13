@@ -8,7 +8,7 @@ using TianWen.Lib.Imaging.Workbench;
 namespace TianWen.AI.Imaging.Onnx;
 
 /// <summary>
-/// A model's stretch statistics (each channel's black point and median, and a training frame's unit range) measured over
+/// A model's stretch statistics (each channel's black point and median) measured over
 /// the frame's WELL-COVERED area only: one option for every model that takes the exporter's stretch, stated in its contract
 /// (<see cref="ModelContract.StretchWellCovered"/>), off for every model trained before it.
 /// </summary>
@@ -17,8 +17,9 @@ namespace TianWen.AI.Imaging.Onnx;
 /// Measured on the 18 masters of the 2026-09-28 eval bake, each channel's minimum, which sets the black point, came from a
 /// thinly covered border pixel (under 95 percent of full coverage) in 53 of 54 channels, a median 11 sky sigma (up to 59)
 /// under the well-covered area's; the thin border is a median 18 percent of the covered pixels; and on eta Car 2026-02-20 a
-/// border pixel is 8 times the well-covered peak, which a training frame's unit range divides by. So a few junk pixels decide
-/// where a whole frame lands in the stretch.</para>
+/// border pixel is 8 times the well-covered peak. So a few junk pixels decide where a whole frame lands in the stretch. The
+/// unit range is NOT measured over the area: it is <see cref="Image.ModelInputDivisor"/> over the whole frame, the one rule
+/// inference uses too (#2736), which never divides by an area's peak.</para>
 /// <para><b>The area</b> is the autocrop's: the coverage plane's crop (<see cref="Image.CoverageCropRectangle"/>: every frame
 /// on a count plane, 0.95 of full weight on a drizzle plane) where the frame comes with one, else the edge walk's estimate
 /// under the crop step's rule (<see cref="MasterAutoCrop.Scan"/>, <see cref="CropOperation.DefaultTrimDeclined"/>). A frame

@@ -421,6 +421,14 @@ Two "full scale" numbers exist:
 **A native ADC depth (10/12/14-bit) is never a valid `BitDepth` member**; routing it through
 `BitDepthEx.FromValue` silently falls back to the container width, which was the original bug.
 
+`Image.ModelInputDivisor` (public) is the ONE divisor a model's input gets, in training and at inference (#2736):
+`UnitScaleDivisor` where the image is not unit-referred (or says it is and its highlights stand above 1.0, #2504), else 1
+(the frame as it came; a peak in (1, 2] with no `UNITREF` is left as it is). `ScaleFloatValuesIntoModelRange` decides through
+it, and every training exporter's `ToUnitRange` takes its divisor from it, so a frame with a `SATURATE` card is divided by
+its sensor's full scale in training as at inference. No exporter keeps a private copy of the rule, and none reads the unit
+range over the well-covered area: inference never divides by an area's peak, so `WellCoveredStretch` moves only the
+stretch's statistics. `TrainingAndInferenceUnitRangeTests` compares the two paths bit for bit.
+
 `Image.UnitScaleDivisor` is the single source of truth for [0,1] normalisation: `SensorFullScaleAdu`
 when known (clamped to never go below the observed peak, so a hot pixel above nominal full-scale
 cannot map above 1.0), else `MaxValue`. Used by `ScaleFloatValuesToUnit(InPlace)` AND the TIFF export;

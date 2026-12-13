@@ -41,7 +41,7 @@ public sealed class MeasuredSaturatedRenderProbe(ITestOutputHelper output)
             var field = await StarlessFieldProfile.ReadAsync(context.ProfilePath(sessionId), ct);
             var channels = master.ChannelCount;
             var psf = context.ChannelPsf(sessionId, channels, out _);
-            var divisor = DatasetTileExporter.UnitDivisor(master);
+            var divisor = master.ModelInputDivisor;
             var absent = plate.AbsentPixels();
             var population = InjectionPopulation.Build(catalogue, master, plate, 1.0 / divisor, psf, absent, field, measuredSaturated: true);
 

@@ -638,7 +638,9 @@ namespace TianWen.AI.Imaging
 
             // Everything below is in A's linear units. One divisor and one pedestal for the three
             // frames, the pair's own equivalent of the P0 exporter's ToUnitRange on a single master.
-            var divisor = Math.Max(1f, Math.Max(warpedA.MaxValue, FiniteMax(planesA, planesB)));
+            // The divisor is night A's, by the one rule (Image.ModelInputDivisor); B, M and C are divided by it, as a
+            // degraded cell takes its target's divisor.
+            var divisor = warpedA.ModelInputDivisor;
             var inv = 1f / divisor;
             ScaleInPlace(planesA, inv);
             ScaleInPlace(planesB, inv);
@@ -1504,25 +1506,6 @@ namespace TianWen.AI.Imaging
                 }
             }
             return candidates;
-        }
-
-        private static float FiniteMax(params float[][][,] planeSets)
-        {
-            var max = float.NegativeInfinity;
-            foreach (var planes in planeSets)
-            {
-                foreach (var plane in planes)
-                {
-                    foreach (var v in plane)
-                    {
-                        if (float.IsFinite(v) && v > max)
-                        {
-                            max = v;
-                        }
-                    }
-                }
-            }
-            return float.IsFinite(max) ? max : 0f;
         }
 
         private static void ScaleInPlace(float[][,] planes, float factor)

@@ -1313,7 +1313,33 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     /// enhance pipeline, at <c>SharpenPipeline.ProcessAsync</c>, for every route) are as they were; the result is on
     /// <c>[0, 1]</c>, not on the input's scale.
     /// </summary>
-    internal Image ScaleFloatValuesIntoModelRange() => ModelRangeDivisor > 1f ? ScaledByUnitScaleDivisor() : ScaleFloatValuesToUnit();
+    internal Image ScaleFloatValuesIntoModelRange() => ModelInputDivisor == 1f ? this : ScaledByUnitScaleDivisor();
+
+    /// <summary>
+    /// The one divisor a model's input gets, in training and at inference (#2736): <see cref="UnitScaleDivisor"/> where this
+    /// image is not on a unit scale (<see cref="IsUnitReferred"/>) or says it is and its highlights stand above 1.0
+    /// (<see cref="ModelRangeDivisor"/>, a deblurred star, #2504); otherwise 1, the frame as it came (a master on
+    /// <c>[0, 1]</c>, or one whose peak sits in <c>(1, 2]</c> with no <c>UNITREF</c>, such as a flat-divided sub). A
+    /// frame with a <c>SATURATE</c> card is divided by its sensor's full scale, never by its own peak. 1 as well where the
+    /// frame has no finite positive peak to divide by.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ScaleFloatValuesIntoModelRange"/> divides by exactly this, and every training exporter
+    /// (<c>DatasetTileExporter.ToUnitRange</c>) takes its divisor from it: a private copy of the rule in any one of them drifts
+    /// out of agreement with inference, which is what #2736 found. Public because the training projects do not see Lib's internals.
+    /// </remarks>
+    public float ModelInputDivisor
+    {
+        get
+        {
+            if (!IsUnitReferred || ModelRangeDivisor > 1f)
+            {
+                var divisor = UnitScaleDivisor;
+                return float.IsFinite(divisor) && divisor > 0f ? divisor : 1f;
+            }
+            return 1f;
+        }
+    }
 
     /// <summary>
     /// <paramref name="model"/> (one that takes <c>[0, 1]</c>) run on this image on its own scale: divided by

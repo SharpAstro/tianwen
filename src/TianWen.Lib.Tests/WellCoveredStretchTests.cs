@@ -152,13 +152,14 @@ public class WellCoveredStretchTests
     }
 
     [Fact]
-    public void TheUnitRangeOverTheAreaIsTheInteriorPeakAndNotTheBorderPixel()
+    public void TheUnitRangeIsTheWholeFramesOneRuleEvenWithAWellCoveredArea()
     {
         var frame = PeakFrame();
 
-        DatasetTileExporter.UnitDivisor(frame).ShouldBe(16f, "the whole frame's divisor is the border pixel");
-        DatasetTileExporter.UnitDivisor(frame, new PixelRect(Border, Border, Size - (2 * Border), Size - (2 * Border))).ShouldBe(2f);
-        DatasetTileExporter.UnitDivisor(frame, new PixelRect(Border, Border, 20, 20)).ShouldBe(1f, "nothing inside reaches past 1");
+        // Inference never divides by an area's peak (#2736): the divisor is the one rule's, over the whole frame, and the
+        // well-covered stretch moves only the stretch's statistics.
+        frame.ModelInputDivisor.ShouldBe(16f, "the whole frame's divisor is the border pixel");
+        DatasetTileExporter.ToUnitRange(frame).MaxValue.ShouldBe(1f);
     }
 
     [Fact]
@@ -240,17 +241,15 @@ public class WellCoveredStretchTests
         var master = Pair(100f);
         var plate = Pair(97f);
         var area = WellCoveredStretch.Area(master, Coverage());
-        var divisor = DatasetTileExporter.UnitDivisor(master, area);
+        var divisor = master.ModelInputDivisor;
         var unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
 
         var byArea = DatasetDegradationExporter.StarsStretch("area", master, divisor, unitPlate, fromMaster: true, wellCovered: true, area: area);
         var byCoverage = DatasetDegradationExporter.StarsStretch("coverage", master, divisor, unitPlate, fromMaster: true, wellCovered: true, coverage: Coverage());
-        // Without the option the unit range is the whole frame's, as an export without it takes it.
-        var everyDivisor = DatasetTileExporter.UnitDivisor(master);
-        var everyPixel = DatasetDegradationExporter.StarsStretch("every", master, everyDivisor, DatasetTileExporter.ToUnitRange(plate, everyDivisor), fromMaster: true);
+        // Without the option the unit range is the same whole-frame one; only the stretch's statistics differ.
+        var everyPixel = DatasetDegradationExporter.StarsStretch("every", master, divisor, unitPlate, fromMaster: true);
 
         divisor.ShouldBeGreaterThan(1f);
-        divisor.ShouldBeLessThan(2f, "the area's peak (1.2), not the border pixel's 8");
         byArea.OrigMin.ShouldBe(byCoverage.OrigMin);
         byArea.Balances.ShouldBe(byCoverage.Balances);
         byArea.SkySlopeRatio.ShouldBe(byCoverage.SkySlopeRatio, "the plate's side is read over the same area");

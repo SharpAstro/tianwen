@@ -308,7 +308,7 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         var catalogue = TakesCatalogue
             ? StarRemoverRunner.SceneFor(scene, _models.Where(static m => m.Catalogue is not null).Select(static m => (m.Name, m.Catalogue?.BlankShare ?? 0.0)), _logger)
             : null;
-        // The trainer's tiles were normalised by Image.UnitScaleDivisor; far outside [0, 1] is raw ADU, not a frame
+        // The trainer's tiles were normalised by Image.ModelInputDivisor (the one rule, #2736); far outside [0, 1] is raw ADU, not a frame
         // these models can be expected to handle (the denoiser's own guard, and its 1.5 tolerance for an enhanced master).
         if (input.MaxValue > 1.5f)
         {

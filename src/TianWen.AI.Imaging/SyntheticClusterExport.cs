@@ -187,7 +187,7 @@ public static class SyntheticClusterExport
             throw new InvalidDataException($"not a readable FITS image: {run.PlatePath}");
         }
         // The plate on its master's scale, and both sides stretched with the parameters a Stars-mode export would take.
-        var divisor = DatasetTileExporter.UnitDivisor(master);
+        var divisor = master.ModelInputDivisor;
         var unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
         float[] origMin;
         double[] balances;

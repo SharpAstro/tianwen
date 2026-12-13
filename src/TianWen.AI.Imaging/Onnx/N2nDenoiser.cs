@@ -215,7 +215,7 @@ public sealed class N2nDenoiser(
                 $"{nameof(N2nDenoiser)} is a one-shot-colour model and requires 3 channels, got {input.ChannelCount}. " +
                 "It has no mono weight bundle; a mono frame is denoised by RC-Astro NoiseXTerminator or not at all.");
         }
-        // The trainer fed tiles normalised by Image.UnitScaleDivisor, so anything far outside
+        // The trainer fed tiles normalised by Image.ModelInputDivisor (the one rule, #2736), so anything far outside
         // [0, 1] is a miscalibrated input (raw camera ADU being the usual case) rather than a
         // frame this model can be expected to handle. A 1.5 tolerance, because enhanced masters can
         // overshoot slightly above 1.
