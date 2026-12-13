@@ -364,6 +364,38 @@ input's source maps are found again for every plate set) are in #2688; the score
 the owner's call. Since #2693 the star and glow checks are our own code ("The scorecard's measures in our own code",
 section 5).
 
+### The teacher pairs' mask in our own code (2026-12-13, #2738)
+
+The teacher pairs' loss mask was `training/star-removal/teacher_masks.py`, a script a round's prepare ran by hand. It is
+now `TeacherPairMask` (beside `RealPairMask`, in `TianWen.Lib.Imaging.StarRemoval`) behind the verb
+`tianwen dataset teacher-mask`, and the script is gone. The verb does what the script did, arithmetic step for step:
+it reads a teacher cache (`TeacherCache`: `meta.json` and the cell tiles by offset, never whole), leaves out of each
+cell's loss the catalogued galaxies' ellipses grown by `--galaxy-scale` (less a disc of `--nucleus-keep-px` about each
+listed nucleus inside) and the zones of 20 + 6 r px about each clipped top of equivalent radius r of 8 px or more,
+and writes `<out>` (`[cells, draws, 256, 256]` uint8, 1 counted) and `<out>.json` (cells, draws, the cache's keys
+digest, the rule, and the counts inside the 16 px border), which the trainer's `--extra-keep` checks. The `--look`
+sheets are `training/star-removal/teacher_mask_look.py`, which reads a cache and a keep file the verb wrote.
+
+A round's prepare runs this in place of `teacher_masks.py` (R16's inputs as the example; R14's rule is the defaults):
+
+```
+tianwen dataset teacher-mask --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
+```
+
+The parity read, on R16's teacher cache (`D:/temp/tianwen-scratch/r16/test/cache-teach`, 577 cells, 1 draw), the verb
+against the file the script wrote for R16:
+
+| | SHA-256 of the keep file |
+|---|---|
+| `teach.keep.u8` the script wrote | `CAF2C89B4555C90BAF52626CFF25B7F8C0FC8DF63B4A245A2A5F3B332A1B78DF` |
+| `teach.keep.u8` the verb wrote | `CAF2C89B4555C90BAF52626CFF25B7F8C0FC8DF63B4A245A2A5F3B332A1B78DF` |
+
+The sidecar's counts are the same too: keys_sha256 `34fa54db7a43b67bb4dd78824ccab6c359306983ceab741716e0d3405fff628a`,
+galaxy_cells 34, galaxy_px 145037, star_cells 2, star_px 35311, any_px 180348. Only the sidecar's formatting differs
+(the script's `json.dump` wrote the rule's whole numbers as `16.0`, the verb writes `16`); the trainer reads values, not
+text. `TeacherPairMaskTests` holds the rules (the radius cut, 4-connectivity, the zone reach, the scale, the floor, the
+cut on the unscaled axis, the nucleus discs and the keys digest, pinned from Python's `json.dumps`).
+
 ## 4. Model and recipe
 
 The same 0.81 M residual U-Net first, predicting the STARLESS plate (the residual formulation makes
