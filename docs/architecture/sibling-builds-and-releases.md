@@ -174,8 +174,8 @@ every sibling uses `src/<Lib>/<Lib>.csproj`.
 | `Console.Lib` | `../Console.Lib` | `src/Console.Lib/Console.Lib.csproj` | ✅ |
 | `SharpAstro.FITS` | `../FITS.Lib` | `CSharpFITS/CSharpFITS.csproj` (package was `FITS.Lib` up to 6.4) | ✅ |
 | `FC.SDK`, `FC.SDK.Raw` | `../FC.SDK` | `src/FC.SDK/FC.SDK.csproj`, `src/FC.SDK.Raw/FC.SDK.Raw.csproj` | ✅ |
-| `ZWOptical.SDK` | `../ZWOptical.SDK` | `ZWOptical.SDK.csproj` (repo root) | ✅ |
-| `QHYCCD.SDK` | `../QHYCCD.SDK` | `QHYCCD.SDK.csproj` (repo root) | ✅ |
+| `SharpAstro.ZWOptical.SDK` | `../ZWOptical.SDK` | `ZWOptical.SDK.csproj` (repo root; package was `ZWOptical.SDK` up to 6.4) | ✅ |
+| `SharpAstro.QHYCCD.SDK` | `../QHYCCD.SDK` | `QHYCCD.SDK.csproj` (repo root; package was `QHYCCD.SDK` up to 2.4) | ✅ |
 | `SharpAstro.Fonts` | `../Fonts.Lib` | `src/SharpAstro.Fonts/SharpAstro.Fonts.csproj` | transitive |
 | `SharpAstro.Ser` | `../SER.Lib` | `src/SER.Lib/SER.Lib.csproj` (package was `SER.Lib` up to 1.2) | ✅ |
 | `SharpAstro.Lzip` | `../Lzip.Lib` | `src/Lzip.Lib/Lzip.Lib.csproj` (package was `Lzip.Lib` up to 1.1) | ✅ |
@@ -184,7 +184,7 @@ every sibling uses `src/<Lib>/<Lib>.csproj`.
 | `SharpAstro.Node`, `SharpAstro.Node.Hosting` | `../Node.Lib` | `src/Node.Lib/Node.Lib.csproj`, `src/Node.Lib.Hosting/Node.Lib.Hosting.csproj` (packages were `Node.Lib`, `Node.Lib.Hosting` up to 1.6) | ✅ |
 | `WebGl.Renderer` | `../WebGl.Renderer` | `src/WebGl.Renderer/WebGl.Renderer.csproj` | ✅ |
 | `SharpAstro.AppShell` | `../AppShell` | `src/SharpAstro.AppShell/SharpAstro.AppShell.csproj` | ✅ |
-| `TianWen.DAL` | `../TianWen.DAL` | `TianWen.DAL.csproj` (repo root) | ✅ |
+| `SharpAstro.TianWen.DAL` | `../TianWen.DAL` | `TianWen.DAL.csproj` (repo root; package was `TianWen.DAL` up to 4.4) | ✅ |
 
 ## Sibling libraries and auto-detection, the CLAUDE.md text in full (moved 2026-09-29)
 
