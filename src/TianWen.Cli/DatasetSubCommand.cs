@@ -3132,7 +3132,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "R14: the extent of every catalogued galaxy that reaches each solved master, nucleus or not, centred on it or " +
                           "up to 1,000 px off it (session TAB name TAB x TAB y TAB semi-major px TAB semi-minor px TAB angle deg TAB shaped), " +
                           "the catalogue's 25 B-mag isophote carried through the master's WCS: what a trainer's teacher mask " +
-                          "(training/star-removal/teacher_masks.py) reads.",
+                          "(tianwen dataset teacher-mask) reads.",
         };
         var sessionFilterOpt = SessionSubstringOption("Case-insensitive substring of the session id (repeatable). None reads every session of the bake.");
         var minSigmaOpt = new Option<double>("--min-sigma")
