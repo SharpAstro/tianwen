@@ -58,7 +58,7 @@
     ItemGroups; Directory.Build.targets makes a ProjectReference (switch true) or a PackageReference
     (otherwise) from it:
 
-        <SiblingReference Include="DIR.Lib" />
+        <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
         <SiblingReference Include="SharpAstro.Tiff" Repo="Codecs" />
         <SiblingReference Include="SharpAstro.TianWen.DAL" Repo="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
 

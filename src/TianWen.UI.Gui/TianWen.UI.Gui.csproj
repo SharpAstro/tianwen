@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <SiblingDebugTwinIds>DIR.Lib;SdlVulkan.Renderer</SiblingDebugTwinIds>
+    <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.SdlVulkan</SiblingDebugTwinIds>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -32,8 +32,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
-    <SiblingReference Include="SdlVulkan.Renderer" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.SdlVulkan" Repo="SdlVulkan.Renderer" Project="SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj" />
   </ItemGroup>
 
   <ItemGroup>

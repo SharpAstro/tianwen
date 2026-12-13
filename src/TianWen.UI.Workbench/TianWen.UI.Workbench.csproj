@@ -3,7 +3,7 @@
   <!-- tianwen-edit, the processing application (docs/plans/stacking-workbench.md). Not a release asset yet: that is W8 (#1648). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <SiblingDebugTwinIds>DIR.Lib;SdlVulkan.Renderer</SiblingDebugTwinIds>
+    <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.SdlVulkan</SiblingDebugTwinIds>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
