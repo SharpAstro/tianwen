@@ -1,5 +1,6 @@
 using Shouldly;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using TianWen.Lib.Geometry;
 using System.Globalization;
@@ -2751,6 +2752,32 @@ namespace TianWen.Lib.Tests
             (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(
                 without with { OutDir = with.OutDir, Force = true }, logger: null, TestContext.Current.CancellationToken)))
                 .Message.ShouldContain("one folder holds one rule");
+        }
+
+        /// <summary>
+        /// #2740: the read-only zero point mode says the zero point the export reads, with its tally, through Say, and writes
+        /// no tile and no manifest.
+        /// </summary>
+        [Fact]
+        public async Task ACatalogueExportReadOnlyModeSaysItsZeroPointAndWritesNoTile()
+        {
+            var (bake, platesRoot, db) = await BuildCatalogueBakeAsync();
+            var said = new List<string>();
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "catalogue-zero-point"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 7,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                Catalogue: true, CatalogueDb: db, MeasureZeroPoint: true, Say: said.Add);
+            DatasetDegradationExporter.CatalogueRefusal(options).ShouldBeNull();
+            DatasetDegradationExporter.CatalogueRefusal(options with { Catalogue = false }).ShouldNotBeNull();
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var line = said.Where(static l => l.StartsWith("[zero-point] ", StringComparison.Ordinal)).ShouldHaveSingleItem();
+            line.ShouldContain(SessionId);
+            line.ShouldContain("zero point ");
+            line.ShouldContain("read ");
+            line.ShouldContain("saturated ");
+            line.ShouldContain("frame max ");
+            (Directory.Exists(options.OutDir) ? Directory.GetFiles(options.OutDir, "*", SearchOption.AllDirectories) : []).ShouldBeEmpty("a read writes no tile and no manifest");
         }
 
         /// <summary>

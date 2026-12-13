@@ -687,12 +687,15 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         }
         var absent = master.AbsentPixels();
         var fwhm = CatalogueZeroPoint.FieldFwhm(master, scene.Stars, absent);
-        var zeroPoint = fwhm is { } width ? CatalogueZeroPoint.Measure(master, 1.0, scene.Stars, width, absent) : null;
+        var (zeroPoint, tally) = fwhm is { } width
+            ? CatalogueZeroPoint.MeasureWithTally(master, 1.0, scene.Stars, width, absent)
+            : (null, CatalogueZeroPoint.Tally.Empty(scene.Stars.Length));
         var entered = CatalogueEntries.ForPlants(zeroPoint, read.Plants);
         say?.Invoke(zeroPoint is { } zp
             ? string.Create(CultureInfo.InvariantCulture,
                 $"{entered.Length} of {read.Plants.Length} planted stars entered the catalogue (zero point {zp.ZeroPoint:F2} over {zp.Stars} stars at a FWHM of {fwhm:F2} px)")
-            : $"too few catalogued stars on the frame to read a zero point (under {CatalogueZeroPoint.MinStars}), so none of its {read.Plants.Length} planted stars entered the catalogue");
+            : $"too few catalogued stars on the frame to read a zero point (under {CatalogueZeroPoint.MinStars}), so none of its {read.Plants.Length} planted stars entered the catalogue"
+                + (fwhm is null ? $"; no field FWHM could be read either ({tally})" : $" ({tally})"));
         return scene.WithExtraStars(entered);
     }
 }
