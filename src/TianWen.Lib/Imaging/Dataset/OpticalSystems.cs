@@ -26,18 +26,18 @@ namespace TianWen.Lib.Imaging.Dataset
         /// <summary>Any refracting telescope; petzvals count as refractors at this grain.</summary>
         Refractor,
 
-        /// <summary>A reflector whose coma grows with field radius. None in the archive yet.</summary>
+        /// <summary>A reflector whose coma grows with field radius, and whose spider draws four-vane spikes. The owner's SW Quattro 8 (TELESCOP SWQ8, 600 mm) is the archive's one.</summary>
         Newtonian,
     }
 
     /// <summary>
     /// Classifies the archive's telescopes into <see cref="OpticalSystem"/> kinds.
     ///
-    /// <para><b>The archive holds no Newtonian yet.</b> Checked 2026-08-17 across every
-    /// <c>psf-sessions.jsonl</c> store (six bake roots, 50-134 records each): the trains are the
-    /// Samyang 135 telephoto, the SH61 EDPH / WO ZS61 / WO RC51 refractors, and bare camera-lens
-    /// rigs; the SW8 never appears. When older archive years bake one in (task #11), add it here.
-    /// The per-(train, filter) field-radius sections exist largely for that case.</para>
+    /// <para><b>The archive holds one Newtonian.</b> The owner's SW Quattro 8 (TELESCOP <c>SWQ8</c>, 600 mm) wrote three of
+    /// the 201 masters under D:/Astro-Dataset/2026-10-12-full/session-masters (the 2026-02-20 QHY294C sessions; M83 2025-03-07
+    /// is the same scope), read off their headers 2026-12-13. Its field-radius sections are the case they were made for. The
+    /// other trains are the Samyang 135 telephoto, the SH61 EDPH / WO ZS61 / WO RC51 refractors, and bare camera-lens rigs
+    /// (masters with no TELESCOP). A name not listed stays <see cref="OpticalSystem.Unclassified"/>.</para>
     ///
     /// <para>Kept in the repo for the same reason as <see cref="TelescopeAliases"/>: a
     /// classification is a factual claim about hardware, worth reviewing in a diff, and the set is
@@ -72,6 +72,9 @@ namespace TianWen.Lib.Imaging.Dataset
                 ["WO ZS61"] = OpticalSystem.Refractor,
                 // The RedCat 51 is a petzval, which is still a refractor at this table's grain.
                 ["WO RC51"] = OpticalSystem.Refractor,
+                // The SW Quattro 8 (an 8 inch f/3 Newtonian astrograph, 600 mm). SW8 is the shorter spelling the old notes used.
+                ["SWQ8"] = OpticalSystem.Newtonian,
+                ["SW8"] = OpticalSystem.Newtonian,
             }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
