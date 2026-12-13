@@ -86,6 +86,10 @@ merge to check out.
 | `frozen/r16-score/plant_read.py` | `D:/temp/tianwen-scratch/r16/test/score/tools/plant_read.py` | The planted-star read as R16 to R17 ran it (byte for byte the R16 round's copy), the repo's own until #2742: its read is now `tianwen dataset starless-check planted --set <file>`, which printed every line of 43 reads on disk to the digit |
 | `frozen/r16-score/r16t_plant_bins.py` | `D:/temp/tianwen-scratch/r16/test/score/r16t_plant_bins.py` | The ground and texture bins printed after the planted read, the repo's own until #2742: the verb prints them after its read block |
 
+The R10 to R13 round copies under `retrain/r1{0,1,2,3}/score/` name the pre-#2742 path of `plant_read.py`,
+`training/star-removal/plant_read.py`, as each round ran it; that file is now `frozen/r16-score/plant_read.py`, so a
+restored round copy needs that path.
+
 **Not copied, and why.**
 - **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `m31_nucleus.py`,
   `profiles.py`, `gaia_remover_check.py`, and `remover_check2.py` and `glow_ring.py` until #2693, now under `frozen/`; the frozen `gaia_compact.py`, `bright_star_sheet.py` and
