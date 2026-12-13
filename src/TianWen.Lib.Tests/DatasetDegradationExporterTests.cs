@@ -2653,6 +2653,48 @@ namespace TianWen.Lib.Tests
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, RealPairs: true);
 
+        /// <summary>The digest of every file of a real-pairs export of the synthetic bake, taken at the code as it stood before
+        /// the big-star target (#2738): tiles, keep planes and the manifests. Paths in text files are made relative to the test
+        /// folder so the digest does not depend on where it ran.</summary>
+        private const string RealPairsExportDigestBeforeBigStarTarget = "3DD8C4FF03D8E1D2401D3A5B6780CCAAF9B081847A8ECF9C90AF7ACE4A890FC3";
+
+        private static string DigestOfFolder(string folder, string testRoot)
+        {
+            using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            var variants = new[] { testRoot, testRoot.Replace('\\', '/'), testRoot.Replace("\\", "\\\\") };
+            foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).Order(StringComparer.Ordinal))
+            {
+                sha.AppendData(System.Text.Encoding.UTF8.GetBytes(file + "\n"));
+                var bytes = File.ReadAllBytes(Path.Combine(folder, file));
+                if (file.EndsWith(".jsonl", StringComparison.Ordinal) || file.EndsWith(".json", StringComparison.Ordinal))
+                {
+                    var text = System.Text.Encoding.UTF8.GetString(bytes);
+                    foreach (var v in variants)
+                    {
+                        text = text.Replace(v, "<root>", StringComparison.Ordinal);
+                    }
+                    bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                }
+                sha.AppendData(bytes);
+                sha.AppendData([0]);
+            }
+            return Convert.ToHexString(sha.GetHashAndReset());
+        }
+
+        /// <summary>#2738: a real-pairs export without <c>--big-star-plates</c> writes every tile, keep plane and manifest
+        /// byte for byte as the code did before the option existed (the digest is pinned from that code).</summary>
+        [Fact]
+        [Trait("Category", "Invariant")]
+        public async Task ARealPairsExportWithoutTheBigStarOptionIsTheExportAsItWasBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = RealPairOptions(bake, Path.Combine(_root, "real-before"), platesRoot);
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            DigestOfFolder(options.OutDir, _root).ShouldBe(RealPairsExportDigestBeforeBigStarTarget);
+        }
+
         /// <summary>R16's fixture frame: lambda Cen's field at 15"/px, about 1.6 by 1.3 degrees of the Milky Way in Centaurus,
         /// so its embedded Tycho-2 holds enough stars to read a zero point on.</summary>
         private static TianWen.Lib.Astrometry.WCS CatalogueFrameWcs()
