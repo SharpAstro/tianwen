@@ -439,6 +439,45 @@ catalogue) or from the unclipped wings of the clipped ones (a profile fit with t
 be checked against the thirteen masters that read, which must keep their zero point to the digit. That is the
 `zero-point-fix` leg of this flight (#2740); the table above is its "before".
 
+**The fix (2026-12-13, #2740): a clipped star is read from its wings, only when the unclipped read is short.** One rule for
+every rig, in `CatalogueZeroPoint` itself, so the exporter (`SessionCatalogueReadAsync`) and the workbench
+(`OneScaleOperations.CatalogueSceneAsync`) both get it. Stage 1 is the old rule, untouched. Only when it reads fewer than 20
+stars (`MinStars`) does stage 2 run, which reads the clipped stars as well. Each clipped star's flux comes from a
+least-squares fit of a round Moffat profile (beta 2.7, FWHM the field's) to its sky-subtracted luminance on the pixels that
+stand under the clip, between 1.0 and 4.0 FWHM from the centre (at least 24 of them); the amplitude times the profile's
+integral to the 2.5 FWHM aperture is the flux, and the sky is the median of the 4 to 6 FWHM annulus. A fit is kept only when
+its residual, as a root mean square, is no larger than that of the profile it fitted (`WingMaxMisfit` 1.0): a neighbour, a
+nebula knot or a ragged halo breaks the round profile. `MinStars`, `UnsaturatedShare` and the unclipped star's aperture are
+unchanged, nothing is keyed on a camera or an optic, and a clipped star's own aperture sum is never used as its flux. The
+tally says how many readings came from wings (`FromWings`). Beta 2.7 is a model, not tested against the plate store's own
+fit of the same stars, and the Moffat shape of a real halo is the reason the misfit gate is needed.
+
+The gate came from a first version without it. Read per star (not committed), the wing fit gave Tarantula a scatter of
+0.408 (50 stars read, 51 listed) from a few stars off by 0.5 to 1.5 mag in both directions (the V 7.24 star read 15.66, a V
+9.98 one 13.07); the misfit of those was 1.0 to 2.5. The same read gave SMC 0.163 and Lagoon 0.184. Keeping fits with a
+misfit of at most 1.0 gave Tarantula 41 stars at 0.228; 0.8 gave 33 at 0.246 and 0.6 gave 23 at 0.259, so a stricter gate
+cost stars and bought no scatter. 1.0 is the one taken. Not tried: sigma-clipping the readings after the fact (it would
+also act on the thirteen that read), and the plate store's saturated-star fit (only the exporter has it).
+
+After, the same mode on the same 18 sessions (kept as `D:/temp/tianwen-scratch/tia2740/after.txt`); the thirteen that read are
+identical to the digit in zero point, stars and scatter (stage 2 does not run on them):
+
+| session | zero point | stars | scatter | before |
+|---|---|---|---|---|
+| Lagoon Nebula 2025-05-25 | 13.902 | 70 (of them 70 from wings) | 0.147 | none |
+| Lagoon Nebula 2025-05-25 flip=a | 13.961 | 70 (70) | 0.169 | none |
+| Lagoon Nebula 2025-05-25 flip=b | 13.838 | 69 (69) | 0.153 | none |
+| Small Magellanic Cloud 2024-10-02 | 14.163 | 31 (31) | 0.164 | none |
+| Tarantula Nebula 2024-10-02 | 14.672 | 41 (41) | 0.228 | none |
+| the other thirteen | as in the table above | as above | as above | unchanged |
+
+The five scatters sit inside the passing masters' range (0.069 to 0.248). One thing to know: the SMC and the Tarantula are
+one night on one rig and read 14.163 and 14.672, half a magnitude apart. The Tarantula's sky is nebular to the edge of the
+annulus, which biases a wing fit high, and the stricter the gate the higher it read (14.575 ungated, 14.800 at misfit 0.6), so
+its zero point is likely a few tenths too high; the draws' catalogue magnitudes for that master are shifted by that much.
+The two Lagoon flips differ from the whole by 0.06 to 0.07, as do the Rim's by under 0.01, so the wing read is noisier than
+the unclipped one. Not measured: the zero points against an independent photometric solution.
+
 ## 4. Model and recipe
 
 The same 0.81 M residual U-Net first, predicting the STARLESS plate (the residual formulation makes
@@ -15974,7 +16013,8 @@ mirror's too. `TheExportersPlanesForARealTileAreTheRunnersForTheSameWindow` pins
 **Training draws** (`CatalogueEntries`). A real pair's scene is its master's, each entry dropped with 0.05 and moved by 0.3
 px. A synthetic draw's holds the master's galaxies and nebulae and its own drawn stars, each at the magnitude a catalogue
 would carry it at: `V = ZP - 2.5 log10(F)`, F its aperture flux (2.5 FWHM) and ZP the master's zero point read on its
-catalogued stars of V 6 to 10.5 (`CatalogueZeroPoint`; under 20 such stars the draw's planes are blank), jittered by 0.15 mag,
+catalogued stars of V 6 to 10.5 (`CatalogueZeroPoint`: the unclipped stars of that window when there are 20 or more, otherwise the clipped ones too, each from
+a wing fit; under 20 either way the draw's planes are blank), jittered by 0.15 mag,
 kept with the catalogue's completeness (0.98 to V 10, falling to 0.5 at V 11, none past it). A synthetic galaxy enters with
 0.9 and a reflection nebula round a giant with 0.8, each jittered. Burnt and kept cores never enter: an emission core or a
 knot no catalogue lists as a star is the source the star channel must stay silent on. The trainer blanks a further share of
