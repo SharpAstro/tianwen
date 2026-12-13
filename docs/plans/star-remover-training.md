@@ -454,6 +454,48 @@ Centaurus A (2026-02-20) has no plate in the teacher store (`teacher-med` holds 
 so its census ran with the classical store as `--plates` too. That is the owner's call: either a teacher plate is made
 for it, or this master is kept out of the teacher pairs.
 
+#### The round's prepare, as command lines (2026-12-13, #2738)
+
+`tianwen dataset teacher-mask` takes two options, both off by default (without them its output is R16's, byte for byte:
+the parity read above is the same SHA-256 `CAF2C89B4555C90BAF52626CFF25B7F8C0FC8DF63B4A245A2A5F3B332A1B78DF` from the
+build that carries them):
+
+- `--big-star-export <export folder>` counts a big star's pixels back into the loss inside its star zone, where the
+  real-pairs export wrote a plane for that cell (`tiles/<session>/x<X>_y<Y>_deg000.bigstar.f16`). Only the zone's outer
+  annulus and the kept spikes stay out, and galaxy pixels and excluded cells stay out as before. A cell with no plane
+  keeps its zone whole. A plane of the wrong size, or an export with no tiles for a session of the cache, is refused
+  with what is wrong.
+- `--exclude <tsv>` takes rows of session, frame x, frame y, radius px and name (tab separated; blank and `#` lines are
+  skipped). Every cell of that session whose 256 px window comes within the radius of (x, y) is left out whole. A
+  session the cache lacks is refused, so a row that would exclude nothing cannot sit there unseen.
+
+The sidecar gains `big_star_export`, `exclude` and the counts `big_star_counted_px`, `big_star_cells`, `excluded_cells`
+and `excluded_px`, each only for an option that was given; the summary line says what each option did.
+
+The round's prepare, in order (`<W>` the round's work folder, `<S>` the session list that carries the census's
+`--extra-cells` rows):
+
+```
+tianwen dataset degrade --bake D:/Astro-Dataset/2026-10-12-full --plates E:/tianwen-scratch/h4/teacher-med --mode stars --background real <the round's other real-pairs options> --big-star-plates D:/Astro-Dataset/2026-10-12-full/starless --extra-cells <S> --out <W>/export
+python n2n_smoke.py --prepare --root <W>/export --cache <W>/cache-teach <the round's prepare options>
+tianwen dataset teacher-mask --cache <W>/cache-teach --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --big-star-export <W>/export --exclude <W>/exclude.tsv --out <W>/teach.keep.u8
+```
+
+`<S>` is the census's `--extra-cells` rows: lambda Cen's 3216,138; 3216,266; 3344,266 and 16,2314 (Omega Cen's two rows only
+if a later rule takes its core). The first two lines are the round's existing export and cache prepare (the trainer's `n2n_smoke.py`, run in
+`training/denoise`); only the flag `--big-star-plates`, the session list and the two options of the third line are new.
+
+The round's choice to make: whether lambda Cen's zone is left out of the teacher pairs altogether instead of counted back
+by its plane. A ready row for `<W>/exclude.tsv` (one line, tab separated; the radius is the first star's zone reach,
+20 + 6 x 17.4 = 124.4 px, rounded up):
+
+```
+QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3<TAB>3370<TAB>284<TAB>125<TAB>lambda Cen
+```
+
+Used with `--big-star-export` the exclusion wins for the cells it reaches: they are left out whole, plane or no plane.
+Leave the row out to count lambda Cen's disc back instead.
+
 ## 4. Model and recipe
 
 The same 0.81 M residual U-Net first, predicting the STARLESS plate (the residual formulation makes
