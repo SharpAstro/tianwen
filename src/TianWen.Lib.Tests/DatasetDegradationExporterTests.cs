@@ -56,7 +56,8 @@ namespace TianWen.Lib.Tests
 
         /// <summary>A linear master on an ADU-like scale: sky, a gradient, stars, and noise at the depth
         /// a 64-frame integration would have.</summary>
-        private static Image SyntheticMaster(int stackedFrames = 64, bool withNoise = true, (float X, float Y)[]? sharedStars = null)
+        private static Image SyntheticMaster(int stackedFrames = 64, bool withNoise = true, (float X, float Y)[]? sharedStars = null,
+            (float X, float Y, float R)? clippedTop = null)
         {
             var rng = new Random(4);
             var planes = new float[3][,];
@@ -83,6 +84,20 @@ namespace TianWen.Lib.Tests
                             var dx = x - cx;
                             var dy = y - cy;
                             p[y, x] += amp * MathF.Exp(-((dx * dx) + (dy * dy)) / (2f * 1.6f * 1.6f));
+                        }
+                    }
+                }
+                if (clippedTop is { } top)
+                {
+                    // #2738: a star the sensor clipped, a flat disc at the ceiling in every channel.
+                    for (var y = 0; y < H; y++)
+                    {
+                        for (var x = 0; x < W; x++)
+                        {
+                            if (((x - top.X) * (x - top.X)) + ((y - top.Y) * (y - top.Y)) <= top.R * top.R)
+                            {
+                                p[y, x] = 60000f;
+                            }
                         }
                     }
                 }
@@ -226,11 +241,12 @@ namespace TianWen.Lib.Tests
         /// still has its input. <paramref name="subScale"/> puts the subs on a unit scale that many times smaller than the
         /// master's, as a real bake does when each frame is divided by its own unit divisor (1.08 to 8.3, E16b's D2).
         /// </summary>
-        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null)
+        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null,
+            (float X, float Y, float R)? clippedTop = null)
         {
             var bake = Path.Combine(_root, "bake-halves");
             Directory.CreateDirectory(bake);
-            var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars);
+            var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars, clippedTop);
             var rng = new Random(11);
             var halfDepth = Math.Sqrt(2.0 / stackedFrames);
             var halves = new Image[2];
@@ -2654,6 +2670,183 @@ namespace TianWen.Lib.Tests
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, RealPairs: true);
 
+        /// <summary>The digest of every file of a real-pairs export of the synthetic bake, taken at the code as it stood before
+        /// the big-star target (#2738): tiles, keep planes and the manifests. Paths in text files are made relative to the test
+        /// folder so the digest does not depend on where it ran.</summary>
+        private static readonly (string File, string Sha256)[] RealPairsExportFilesBeforeBigStarTarget =
+        [
+            ("degradations.jsonl", "1481D8ED554A68D431516A0C202255040228D1EE1D617776957B96F01DF92C16"),
+            ("injections.jsonl", "CA619D1BD98FC22D61F731F96DADC685374C2CE9CEA3D7B1607C3E0917262937"),
+            ("plate-masks.rule", "F6C0B451EFC306DC93CC8BED4F594D82B4993330284AF3198E6D93A575336A9A"),
+            ("tiles-manifest.jsonl", "DB6B4601A558E6C86C1FADCF7C368E67EBD525F1F5B61F8F8DE81403E297B706"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x0_y0_deg000.f16", "2E0CF2FBD8CE57C73983F93A9CFD06C2E9AB17068D7ED974D96577CC77358773"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x0_y0_deg000.keep.f16", "DE1505FC53E5E632D2E0B1DDC07821C1B593F1DA3EF51FFE81D455FD39EF3F6B"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x0_y0_deg000.sigma.f16", "5840F6162A34AA7A76C111563C31A310F8E7097F588BCC63D014CA5F0708C01E"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x0_y0_master.f16", "1C2550B127D985CDF9C6FAC73AFF47B4E1C56374FF1AC1F09EEF3FC386B6AF44"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x0_y0_master.sigma.f16", "BAFD695864BBCA4DDC7629411D1937B86663AD4A7DD8D4C5F5843502DF054EB6"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x128_y64_deg000.f16", "8834B57B278390CD68CE7921D9D7DF920A46B28EF5F8656D369D5E36F0D506BE"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x128_y64_deg000.keep.f16", "56635766F253B51C6213064E08311B0C776E5042425DEF224608665C3D9D5785"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x128_y64_deg000.sigma.f16", "ADA23CDBE5CE341BB871236E064A13A3C6455006E3B9FBB33822D296CAD3FA3E"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x128_y64_master.f16", "570CC250B70A54B4DC36BB532F235A48102CF4AB6F58D0805D585E5367530DD1"),
+            ("tiles/TestCam_None_Target_2026-01-01_TestCam_Target_None/x128_y64_master.sigma.f16", "2A247FACC025551FD71CE8087A995101B8336DC8A8180CC1278D370B9267EEB7"),
+        ];
+
+        /// <summary>Each file of a folder by its relative path and SHA-256, paths inside text files made relative to the test folder.</summary>
+        private static SortedDictionary<string, string> FileDigests(string folder, string testRoot)
+        {
+            var digests = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var variants = new[] { testRoot, testRoot.Replace('\\', '/'), testRoot.Replace("\\", "\\\\") };
+            foreach (var path in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                var file = Path.GetRelativePath(folder, path).Replace('\\', '/');
+                var bytes = File.ReadAllBytes(path);
+                if (file.EndsWith(".jsonl", StringComparison.Ordinal) || file.EndsWith(".json", StringComparison.Ordinal))
+                {
+                    var text = System.Text.Encoding.UTF8.GetString(bytes);
+                    foreach (var v in variants)
+                    {
+                        text = text.Replace(v, "<root>", StringComparison.Ordinal);
+                    }
+                    bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                }
+                digests[file] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+            }
+            return digests;
+        }
+
+        /// <summary>
+        /// #2738: a real-pairs export without <c>--big-star-plates</c> is the export as it was before the option existed, file for file.
+        /// The tiles and manifests come out of floating-point stretch and resample work, which is not bit-identical between
+        /// Windows x64 and the other runners, so what is pinned is split by what carries no such math: the file list (every
+        /// platform) and, where the pins were taken (Windows x64, from the code before the option), every file's SHA-256. On any
+        /// platform a second export of the same bake with the option given and no clipped top in it must equal the export without
+        /// it in every tile and every keep plane, so the option cannot move a byte where it has nothing to act on.
+        /// </summary>
+        [Fact]
+        [Trait("Category", "Invariant")]
+        public async Task ARealPairsExportWithoutTheBigStarOptionIsTheExportAsItWasBefore()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = RealPairOptions(bake, Path.Combine(_root, "real-before"), platesRoot);
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var digests = FileDigests(options.OutDir, _root);
+            var listing = string.Join('\n', digests.Select(static d => $"(\"{d.Key}\", \"{d.Value}\"),"));
+
+            string.Join('\n', digests.Keys).ShouldBe(
+                string.Join('\n', RealPairsExportFilesBeforeBigStarTarget.Select(static p => p.File).Order(StringComparer.Ordinal)),
+                listing);
+            if (OperatingSystem.IsWindows() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
+            {
+                var differing = RealPairsExportFilesBeforeBigStarTarget.Where(p => digests[p.File] != p.Sha256).Select(static p => p.File).ToArray();
+                differing.ShouldBeEmpty(listing);
+            }
+
+            // Platform-independent: the option with nothing to act on changes no tile and no keep plane.
+            var classicalRoot = Path.Combine(_root, "classical-no-top");
+            Directory.CreateDirectory(Path.Combine(classicalRoot, "plates"));
+            WriteSkyPlate(Path.Combine(classicalRoot, "plates", DatasetTileExporter.Sanitize(SessionId) + "_plate.fits"), top: null);
+            var with = RealPairOptions(bake, Path.Combine(_root, "real-option-no-top"), platesRoot) with { BigStarPlates = classicalRoot };
+            (await DatasetDegradationExporter.RunAsync(with, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var withDigests = FileDigests(with.OutDir, _root);
+            withDigests.Remove(DatasetDegradationExporter.BigStarTargetsFileName).ShouldBeTrue();
+            File.ReadAllText(Path.Combine(with.OutDir, DatasetDegradationExporter.BigStarTargetsFileName)).ShouldBeEmpty();
+            foreach (var (file, sha) in digests.Where(static d => d.Key.EndsWith(".f16", StringComparison.Ordinal)))
+            {
+                withDigests.ShouldContainKey(file);
+                withDigests[file].ShouldBe(sha, file);
+            }
+            withDigests.Keys.Where(static f => f.EndsWith(".f16", StringComparison.Ordinal)).ShouldBe(digests.Keys.Where(static f => f.EndsWith(".f16", StringComparison.Ordinal)));
+        }
+
+        // A clipped round top of radius 10 near the first cell's corner, out of the second cell's window (x from 128).
+        private static readonly (float X, float Y, float R) ClippedTop = (40f, 40f, 10f);
+
+        private static (int X, int Y)[] ExportedCellsOf(string outDir)
+            => [.. ReadDegradationRows(outDir).Select(static r => (r.CellX, r.CellY)).Distinct().Order()];
+
+        /// <summary>
+        /// #2738 point 2, end to end through the exporter: a clipped round top that the teacher's plate kept and the classical plate
+        /// took gets the classical plate's pixels in its disc (the clean tile elsewhere is the export without the option, byte for
+        /// byte), a big-star plane for the cell holding the disc and none for the other, and one row in
+        /// <c>big-star-targets.jsonl</c> that says so; a plane is found by the one function the teacher-mask verb reads through.
+        /// </summary>
+        [Fact]
+        public async Task ABigStarPlatesExportPutsTheClassicalPlateInTheDiscAndWritesItsPlaneAndRow()
+        {
+            var bake = BuildBakeWithHalves(clippedTop: ClippedTop);
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, plateKeepsTop: ClippedTop);
+            var classicalRoot = Path.Combine(_root, "classical-store");
+            Directory.CreateDirectory(Path.Combine(classicalRoot, "plates"));
+            var slug = DatasetTileExporter.Sanitize(SessionId);
+            WriteSkyPlate(Path.Combine(classicalRoot, "plates", slug + "_plate.fits"), top: null);
+
+            var without = RealPairOptions(bake, Path.Combine(_root, "real-no-big"), platesRoot);
+            (await DatasetDegradationExporter.RunAsync(without, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var with = RealPairOptions(bake, Path.Combine(_root, "real-big"), platesRoot) with { BigStarPlates = classicalRoot };
+            (await DatasetDegradationExporter.RunAsync(with, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            // (b) the row.
+            var rows = File.ReadAllLines(Path.Combine(with.OutDir, DatasetDegradationExporter.BigStarTargetsFileName))
+                .Where(static l => l.Length > 0)
+                .Select(static l => JsonSerializer.Deserialize<DatasetDegradationExporter.BigStarTargetRow>(l, ManifestJson)!).ToArray();
+            var row = rows.ShouldHaveSingleItem();
+            row.SessionId.ShouldBe(SessionId);
+            row.Choice.ShouldBe(nameof(BigStarChoice.Classical), StringCompareShould.IgnoreCase);
+            row.InnerRadiusPx.ShouldBeGreaterThan(ClippedTop.R - 1);
+            row.X.ShouldBe(ClippedTop.X, 0.6);
+            row.Y.ShouldBe(ClippedTop.Y, 0.6);
+
+            // (a) the plane: the first cell's, and no other cell's; the verb's own lookup finds the same file.
+            var cells = ExportedCellsOf(with.OutDir);
+            cells.ShouldContain((0, 0));
+            var withPlane = cells.Where(c => File.Exists(StarRemovalMasks.BigStarPlanePath(with.OutDir, SessionId, c.X, c.Y))).ToArray();
+            withPlane.ShouldBe([(0, 0)]);
+            row.ExportedCells.ShouldBe([[0, 0]]);
+            ExportedCellsOf(without.OutDir).ShouldBe(cells);
+            Directory.GetFiles(without.OutDir, "*" + StarRemovalMasks.BigStarTileExtension, SearchOption.AllDirectories).ShouldBeEmpty();
+            var plane = ReadTile(with.OutDir, $"tiles/{slug}/x0_y0_{DatasetDegradationExporter.FrameForDraw(0)}.bigstar.f16");
+            plane[(40 * TileSize) + 40].ShouldBe(1f);
+            plane[(200 * TileSize) + 200].ShouldBe(0f);
+
+            // (c) the clean tile: the classical plate (the sky, no disc) inside the disc, the export as it was outside it.
+            var clean = $"tiles/{slug}/x0_y0_{DatasetDegradationExporter.FrameClean}.f16";
+            var before = ReadTileChannels(without.OutDir, clean);
+            var after = ReadTileChannels(with.OutDir, clean);
+            var changed = 0;
+            for (var c = 0; c < 3; c++)
+            {
+                for (var i = 0; i < before[c].Length; i++)
+                {
+                    int x = i % TileSize, y = i / TileSize;
+                    var distance = Math.Sqrt(((x - ClippedTop.X) * (x - ClippedTop.X)) + ((y - ClippedTop.Y) * (y - ClippedTop.Y)));
+                    if (distance > row.InnerRadiusPx + 1.5)
+                    {
+                        after[c][i].ShouldBe(before[c][i]);
+                    }
+                    else if (after[c][i] != before[c][i])
+                    {
+                        changed++;
+                    }
+                }
+            }
+            changed.ShouldBeGreaterThan(0, "the disc takes the classical plate's pixels, which are not the teacher's");
+            after[0][(40 * TileSize) + 40].ShouldBeLessThan(before[0][(40 * TileSize) + 40], "the teacher's kept core is gone from the target");
+        }
+
+        /// <summary>#2738: a classical plate missing from the store is an error that names it, never a silent fallback.</summary>
+        [Fact]
+        public async Task ABigStarPlatesStoreWithAMissingPlateIsRefused()
+        {
+            var bake = BuildBakeWithHalves(clippedTop: ClippedTop);
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, plateKeepsTop: ClippedTop);
+            var empty = Path.Combine(_root, "empty-classical-store");
+            Directory.CreateDirectory(Path.Combine(empty, "plates"));
+            var options = RealPairOptions(bake, Path.Combine(_root, "real-missing"), platesRoot) with { BigStarPlates = empty };
+            var result = await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken);
+            result.Failed.ShouldBe(1, "the session whose classical plate is missing fails and says why");
+        }
+
         /// <summary>R16's fixture frame: lambda Cen's field at 15"/px, about 1.6 by 1.3 degrees of the Milky Way in Centaurus,
         /// so its embedded Tycho-2 holds enough stars to read a zero point on.</summary>
         private static TianWen.Lib.Astrometry.WCS CatalogueFrameWcs()
@@ -3649,22 +3842,10 @@ namespace TianWen.Lib.Tests
             DatasetDegradationExporter.RealPairsFolderRefusal(neverStarted.OutDir, realPairs: false, holdsRows: false).ShouldBeNull();
         }
 
-        /// <summary>
-        /// A starless-plates store for the halves bake, as <c>tianwen dataset starless-plates</c> lays one out, and the
-        /// master's per-channel PSF in the bake's store. The plate is the fixture's sky without its stars; the catalogue
-        /// holds thirteen subtracted Moffat stars spread over the frame, one of them saturated on the master's brightest
-        /// pixel, each below the significance an elongation is measured at. Beside the plate, unless
-        /// <paramref name="fieldProfile"/> is false, the builder's field profile: a Moffat of <see cref="FieldFwhm"/> at
-        /// <see cref="FieldBeta"/>, deliberately not the PSF store's, and a short halo table.
-        /// </summary>
-        private async Task<(string Root, (double X, double Y)[] Sites)> BuildPlatesStoreAsync(
-            string bake, PsfProfileFit.Result?[]? profiles = null, bool fieldProfile = true, (float X, float Y)[]? sharedStars = null)
+        /// <summary>The fixture's sky as a plate FITS file, with a flat disc left in it where <paramref name="top"/> is given (a plate
+        /// that kept a clipped star's core).</summary>
+        private static void WriteSkyPlate(string path, (float X, float Y, float R)? top)
         {
-            var root = Path.Combine(_root, "plates-store");
-            var platesDir = Path.Combine(root, "plates");
-            Directory.CreateDirectory(platesDir);
-            var slug = DatasetTileExporter.Sanitize(SessionId);
-
             var planes = new float[3][,];
             for (var c = 0; c < 3; c++)
             {
@@ -3674,13 +3855,36 @@ namespace TianWen.Lib.Tests
                     for (var x = 0; x < W; x++)
                     {
                         p[y, x] = 900f + (c * 120f) + (140f * x / (W - 1)) + (60f * y / (H - 1));
+                        if (top is { } t && ((x - t.X) * (x - t.X)) + ((y - t.Y) * (y - t.Y)) <= t.R * t.R)
+                        {
+                            p[y, x] = 60000f;
+                        }
                     }
                 }
                 planes[c] = p;
             }
             var plate = new Image(planes, BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
-            plate.WriteToFitsFile(Path.Combine(platesDir, slug + "_plate.fits"));
+            plate.WriteToFitsFile(path);
             plate.Release();
+        }
+
+        /// <summary>
+        /// A starless-plates store for the halves bake, as <c>tianwen dataset starless-plates</c> lays one out, and the
+        /// master's per-channel PSF in the bake's store. The plate is the fixture's sky without its stars; the catalogue
+        /// holds thirteen subtracted Moffat stars spread over the frame, one of them saturated on the master's brightest
+        /// pixel, each below the significance an elongation is measured at. Beside the plate, unless
+        /// <paramref name="fieldProfile"/> is false, the builder's field profile: a Moffat of <see cref="FieldFwhm"/> at
+        /// <see cref="FieldBeta"/>, deliberately not the PSF store's, and a short halo table.
+        /// </summary>
+        private async Task<(string Root, (double X, double Y)[] Sites)> BuildPlatesStoreAsync(
+            string bake, PsfProfileFit.Result?[]? profiles = null, bool fieldProfile = true, (float X, float Y)[]? sharedStars = null,
+            (float X, float Y, float R)? plateKeepsTop = null)
+        {
+            var root = Path.Combine(_root, "plates-store");
+            var platesDir = Path.Combine(root, "plates");
+            Directory.CreateDirectory(platesDir);
+            var slug = DatasetTileExporter.Sanitize(SessionId);
+            WriteSkyPlate(Path.Combine(platesDir, slug + "_plate.fits"), plateKeepsTop);
 
             RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
             var red = master.GetChannelSpan(0);

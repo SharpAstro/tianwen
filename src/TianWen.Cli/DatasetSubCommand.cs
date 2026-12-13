@@ -512,6 +512,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildDegradeCommand(),
                 BuildStarlessEvalCommand(),
                 BuildStarlessCheckCommand(),
+                BuildTeacherMaskCommand(),
                 BuildSkyTextureCommand(),
                 BuildSyntheticBackgroundCommand(),
                 BuildSyntheticClusterCommand(),
@@ -2009,6 +2010,21 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "--mode stars: a tianwen dataset starless-plates output, whose plates/ holds each session's starless " +
                           "plate and catalogue. A session without one is skipped.",
         };
+        var bigStarPlatesOpt = new Option<string>("--big-star-plates")
+        {
+            Description = "--background real: a classical plate store (laid out as --plates is). Each big clipped top of a master gets a right " +
+                          "target where a plate takes its core: this export's plate where it does, this store's where only it does, out to " +
+                          "where the chosen plate starts keeping halo. Writes <tile>.bigstar.f16 planes and big-star-targets.jsonl; off by default, " +
+                          "and without it every output byte is as before (#2738).",
+        };
+        var bigStarCoreShareOpt = new Option<double?>("--big-star-core-share")
+        {
+            Description = "With --big-star-plates: a plate takes a star's core when it leaves under this share of the master's light in the 0 to 8 px ring (default 0.05).",
+        };
+        var bigStarHaloShareOpt = new Option<double?>("--big-star-halo-share")
+        {
+            Description = "With --big-star-plates: the disc stops at the first 4 px ring past the core where the chosen plate leaves more than this share (default 0.1).",
+        };
         var placementOpt = new Option<string>("--placement")
         {
             Description = "--mode stars: random (default; uniform, at least 3 FWHM from every subtracted site) or at-site " +
@@ -2383,7 +2399,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2980,7 +2996,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 ContextDown: parseResult.GetValue(contextDownOpt),
                 Catalogue: parseResult.GetValue(catalogueOpt),
                 CatalogueDb: objectDb,
+                BigStarPlates: parseResult.GetValue(bigStarPlatesOpt),
+                BigStarCoreShare: parseResult.GetValue(bigStarCoreShareOpt),
+                BigStarHaloShare: parseResult.GetValue(bigStarHaloShareOpt),
                 MeasureZeroPoint: parseResult.GetValue(measureZeroPointOpt));
+            if (DatasetDegradationExporter.BigStarRefusal(options) is { } bigStarRefusal)
+            {
+                consoleHost.WriteError($"--big-star-plates: {bigStarRefusal}");
+                return 1;
+            }
             if (DatasetDegradationExporter.CatalogueRefusal(options) is { } catalogueRefusal)
             {
                 consoleHost.WriteError($"--catalogue: {catalogueRefusal}");
@@ -3140,7 +3164,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "R14: the extent of every catalogued galaxy that reaches each solved master, nucleus or not, centred on it or " +
                           "up to 1,000 px off it (session TAB name TAB x TAB y TAB semi-major px TAB semi-minor px TAB angle deg TAB shaped), " +
                           "the catalogue's 25 B-mag isophote carried through the master's WCS: what a trainer's teacher mask " +
-                          "(training/star-removal/teacher_masks.py) reads.",
+                          "(tianwen dataset teacher-mask) reads.",
         };
         var sessionFilterOpt = SessionSubstringOption("Case-insensitive substring of the session id (repeatable). None reads every session of the bake.");
         var minSigmaOpt = new Option<double>("--min-sigma")

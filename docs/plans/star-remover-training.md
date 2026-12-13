@@ -364,6 +364,147 @@ input's source maps are found again for every plate set) are in #2688; the score
 the owner's call. Since #2693 the star and glow checks are our own code ("The scorecard's measures in our own code",
 section 5).
 
+### The teacher pairs' mask in our own code (2026-12-13, #2738)
+
+The teacher pairs' loss mask was `training/star-removal/teacher_masks.py`, a script a round's prepare ran by hand. It is
+now `TeacherPairMask` (beside `RealPairMask`, in `TianWen.Lib.Imaging.StarRemoval`) behind the verb
+`tianwen dataset teacher-mask`, and the script is gone. The verb does what the script did, arithmetic step for step:
+it reads a teacher cache (`TeacherCache`: `meta.json` and the cell tiles by offset, never whole), leaves out of each
+cell's loss the catalogued galaxies' ellipses grown by `--galaxy-scale` (less a disc of `--nucleus-keep-px` about each
+listed nucleus inside) and the zones of 20 + 6 r px about each clipped top of equivalent radius r of 8 px or more,
+and writes `<out>` (`[cells, draws, 256, 256]` uint8, 1 counted) and `<out>.json` (cells, draws, the cache's keys
+digest, the rule, and the counts inside the 16 px border), which the trainer's `--extra-keep` checks. The `--look`
+sheets are `training/star-removal/teacher_mask_look.py`, which reads a cache and a keep file the verb wrote. It was run
+once, read-only, on R16's teacher cache and its `teach.keep.u8` with `--look Running-Chicken` (2026-12-13) and wrote 2
+sheets, the cells x3344 y266 and x3216 y266 (the sidecar's two star cells); the first shows lambda Cen's clipped top
+(3370, 284) under a red disc of about 124 px, its zone's reach, covering the core and halo, while the long spike runs on
+past the disc into counted pixels and the teacher's target keeps a faint glow where the core was.
+
+A round's prepare runs this in place of `teacher_masks.py` (R16's inputs as the example; R14's rule is the defaults):
+
+```
+tianwen dataset teacher-mask --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
+```
+
+The parity read, on R16's teacher cache (`D:/temp/tianwen-scratch/r16/test/cache-teach`, 577 cells, 1 draw), the verb
+against the file the script wrote for R16:
+
+| | SHA-256 of the keep file |
+|---|---|
+| `teach.keep.u8` the script wrote | `CAF2C89B4555C90BAF52626CFF25B7F8C0FC8DF63B4A245A2A5F3B332A1B78DF` |
+| `teach.keep.u8` the verb wrote | `CAF2C89B4555C90BAF52626CFF25B7F8C0FC8DF63B4A245A2A5F3B332A1B78DF` |
+
+The sidecar's counts are the same too: keys_sha256 `34fa54db7a43b67bb4dd78824ccab6c359306983ceab741716e0d3405fff628a`,
+galaxy_cells 34, galaxy_px 145037, star_cells 2, star_px 35311, any_px 180348. Only the sidecar's formatting differs
+(the script's `json.dump` wrote the rule's whole numbers as `16.0`, the verb writes `16`); the trainer reads values, not
+text. `TeacherPairMaskTests` holds the rules (the radius cut, 4-connectivity, the zone reach, the scale, the floor, the
+cut on the unscaled axis, the nucleus discs and the keys digest, pinned from Python's `json.dumps`).
+
+#### A right target inside a big clipped star (2026-12-13, #2738 point 2)
+
+The real-pairs export leaves a big clipped star out of the loss (`RealPairMask` keeps the zone out), so the model never
+sees what the sky under a burnt core looks like. `dataset degrade` now takes `--big-star-plates <classical plate store>`,
+off by default; without it every tile, keep plane and manifest is byte for byte what the export wrote before (a test pins
+each file's SHA-256 of the old export on Windows x64, the file list on every platform, and that the option with no clipped
+top in the master moves no tile and no keep plane anywhere). It is a real-pairs option and is refused without real pairs. With it, each big clipped top
+of a master (the teacher mask's own rule: brightest channel at 0.95 or more of the stretched frame, 4-connected, r of 8 px
+or more, found over the whole master) gets a measured choice:
+
+- The core is the 0 to 8 px ring. A plate "takes" the core when its ring median, less its own sky, is under 5 % of the
+  master's (`--big-star-core-share`, default 0.05). The sky is the median 300 to 400 px out in each frame. The teacher's
+  plate is tried first, because the review (B, sections 1b and 3) found it the better target wherever it takes the core
+  (lambda Cen: both plates take it, teacher 0.5 %, classical 0.3 %). Where it keeps the core (Antares: teacher 33 %) and
+  the classical plate takes it, the classical plate's pixels are spliced into the truth plate inside the disc. Where
+  neither takes it, there is no plane and the row says `none`.
+- The disc runs out to the inner edge of the first 4 px ring past the core where the chosen plate keeps more than 10 % of
+  the master's light (`--big-star-halo-share`, default 0.1), never past the zone's reach (20 + 6 r). Past that radius the
+  plate keeps halo, so it is no truth for a star removed, and the zone stays out of the loss.
+- Spikes the chosen plate keeps are not a target to learn from: pixels in the disc more than 4 sigma (1.4826 x MAD) over
+  their 1 px ring's median are counted per star as `KeptSpikePixels` and stay out of the disc's plane.
+- The thresholds are the review's readings rounded to a round number each, set before the census; the census did not move
+  them.
+
+Each exported cell that holds a disc gets `<tile>.bigstar.f16` beside its keep plane (the cell's pixels the disc makes a
+right target), and the run writes `big-star-targets.jsonl`, one row per top: session, position, r, reach, both core
+shares, every ring's two shares, the choice (`teacher`, `classical`, `none`), the inner radius, the kept-spike pixels,
+the exported cells it touches and `BakeCells`, the bake's cells that hold its centre, which are the `--extra-cells` rows
+(x, y, session, tab separated) to export it with.
+
+The census, on the 2026-02-20 QHY294C masters (the command: `dataset degrade --bake D:/Astro-Dataset/2026-10-12-full
+--plates E:/tianwen-scratch/h4/teacher-med --big-star-plates D:/Astro-Dataset/2026-10-12-full/starless --mode stars
+--background real --cells 1 --draws 1 --seed 1 --stretch-well-covered --black-point-quantile 1e-5 --session <id>`, one
+folder per master under `D:/temp/tianwen-scratch/tia2738`):
+
+| Master | Top (x, y) | r px | Teacher core | Classical core | Choice | Inner px | Kept spike px | `--extra-cells` rows (x, y) |
+|---|---|---|---|---|---|---|---|---|
+| Running Chicken Nebula (lambda Cen) | 3370, 284 | 17.4 | 0.6 % | 0.3 % | teacher | 20 | 0 | 3216,138; 3216,266; 3344,266 |
+| Running Chicken Nebula (a second top, star not identified) | 34, 2404 | 12.6 | 0.2 % | 0.1 % | teacher | 20 | 13 | 16,2314 |
+| Omega Cen Cluster | 2343, 1302 | 11.6 | 94 % | 67 % | none | 0 | 0 | 2191,1161; 2319,1161 (only if a later rule takes it) |
+| Centaurus A | no big top | | | | | | | |
+
+The session of every row is the master's own id from the bake: `QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running
+Chicken Nebula|IDAS LPS D3` (lambda Cen), `.../Omega-Cen-Cluster/2026-02-20|QHY294PROC|ome Cen Cluster|IDAS LPS D3` and
+`.../Centaurus-A/2026-02-20|QHY294PROC|Centaurus A|IDAS LPS D3`. Only the first top of the Running Chicken master is lambda Cen;
+the second is another clipped star, 34 px from the frame's edge, which nothing here has named.
+
+Reading lambda Cen against the review: it agrees. The 0 to 8 px ring reads teacher 0.6 % and 0.2 %, classical 0.3 % and
+0.1 % (the review: 0.5 % and 0.3 %), so the teacher is chosen. In the first star's 4 px rings out to 40 px the teacher
+keeps 11 to 40 % and the classical plate 7 to 23 % (the review's 22 to 40 px band: 24 % and 18 %); the teacher keeps
+more halo than the classical plate there too, and a disc of 20 px is where the teacher's ring first passes 10 %. The
+second star sits 34 px from the frame's left edge, so its rings are cut by the border and the outer shares (up to 160 %)
+are noise from a short ring; its 13 kept-spike pixels are counted and left out. Omega Cen's one top is a cluster core, not
+a star: both plates keep most of it (94 % and 67 %), so it gets no plane and its zone stays out of the loss. Centaurus A's
+master has no clipped top of 8 px or more, so the census has nothing for it.
+
+Centaurus A (2026-02-20) has no plate in the teacher store (`teacher-med` holds only a ZWO 2023-04-02 Centaurus A plate),
+so its census ran with the classical store as `--plates` too. That is the owner's call: either a teacher plate is made
+for it, or this master is kept out of the teacher pairs.
+
+#### The round's prepare, as command lines (2026-12-13, #2738)
+
+`tianwen dataset teacher-mask` takes two options, both off by default (without them its output is R16's, byte for byte:
+the parity read above is the same SHA-256 `CAF2C89B4555C90BAF52626CFF25B7F8C0FC8DF63B4A245A2A5F3B332A1B78DF` from the
+build that carries them):
+
+- `--big-star-export <export folder>` counts a big star's pixels back into the loss inside its star zone, where the
+  real-pairs export wrote a plane for that cell (`tiles/<session>/x<X>_y<Y>_deg000.bigstar.f16`). Only the zone's outer
+  annulus and the kept spikes stay out, and galaxy pixels and excluded cells stay out as before. A cell with no plane
+  keeps its zone whole. A plane of the wrong size, or an export with no tiles for a session of the cache, is refused
+  with what is wrong.
+- `--exclude <tsv>` takes rows of session, frame x, frame y, radius px and name (tab separated; blank and `#` lines are
+  skipped). Every cell of that session whose 256 px window comes within the radius of (x, y) is left out whole. A
+  session the cache lacks is refused, so a row that would exclude nothing cannot sit there unseen.
+
+The sidecar gains `big_star_export`, `exclude` and the counts `big_star_counted_px`, `big_star_cells`, `excluded_cells`
+and `excluded_px`, each only for an option that was given; the summary line says what each option did.
+
+The round's prepare, in order (`<W>` the round's work folder, `<S>` the session list that carries the census's
+`--extra-cells` rows):
+
+```
+tianwen dataset degrade --bake D:/Astro-Dataset/2026-10-12-full --plates E:/tianwen-scratch/h4/teacher-med --mode stars --background real <the round's other real-pairs options> --big-star-plates D:/Astro-Dataset/2026-10-12-full/starless --extra-cells <S> --out <W>/export
+python n2n_smoke.py --prepare --root <W>/export --cache <W>/cache-teach <the round's prepare options>
+tianwen dataset teacher-mask --cache <W>/cache-teach --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --big-star-export <W>/export --exclude <W>/exclude.tsv --out <W>/teach.keep.u8
+```
+
+`<S>` is the census's `--extra-cells` rows: lambda Cen's 3216,138; 3216,266; 3344,266 and 16,2314 (Omega Cen's two rows only
+if a later rule takes its core). The first two lines are the round's existing export and cache prepare (the trainer's `n2n_smoke.py`, run in
+`training/denoise`); only the flag `--big-star-plates`, the session list and the two options of the third line are new.
+
+The round's choice to make: whether lambda Cen's zone is left out of the teacher pairs altogether instead of counted back
+by its plane. Ready rows for `<W>/exclude.tsv` (tab separated; each radius is that top's zone reach, 20 + 6 r, rounded
+up: 20 + 6 x 17.4 = 124.4 gives 125, and 20 + 6 x 12.6 = 95.6 gives 96). The first row is lambda Cen; the second is the
+master's other top, which is not lambda Cen and has 13 kept-spike pixels, so a round that wants the guard to measure
+transfer on lambda Cen alone leaves that row out and lets its disc count:
+
+```
+QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3<TAB>3370<TAB>284<TAB>125<TAB>lambda Cen
+QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3<TAB>34<TAB>2404<TAB>96<TAB>second top, not identified
+```
+
+Used with `--big-star-export` the exclusion wins for the cells it reaches: they are left out whole, plane or no plane.
+Leave the rows out to count the discs back instead.
+
 ### Why the catalogue zero point refuses the ZS61 / ASI585 masters (2026-12-13)
 
 Measured in #2740. `CatalogueZeroPoint.Measure` reads V = zero point - 2.5 log10(F) off the catalogued stars of V 6 to 10.5
@@ -15979,12 +16120,14 @@ run's work folder:
   tianwen dataset degrade --bake D:/Astro-Dataset/2026-10-12-full --plates <R>/teacher --mode stars --background real --cells 40 --draws 1 --seed 1 --keep-nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv --extra-cells C:/temp/e2/r10/nuclei/store-cells.tsv --stretch-well-covered --black-point-quantile 1e-5 --out <W>/teach --session <each of C:/temp/e2/h4/sessions.txt>
   ```
 
-- **The teacher's loss mask, built again for the new cache** (`teacher_masks.py`, #2700): it is packed in the cache's
+- **The teacher's loss mask, built again for the new cache** (`teacher_masks.py`, #2700; since 2026-12-13 the verb
+  `tianwen dataset teacher-mask` replaced that script, see "The teacher pairs' mask in our own code (2026-12-13, #2738)"
+  in section 3): it is packed in the cache's
   cell order and checked against the cache's keys digest, so R14's mask does not fit a new cache. R14's rule is the
-  script's defaults:
+  verb's defaults:
 
   ```
-  python -I training/star-removal/teacher_masks.py --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
+  tianwen dataset teacher-mask --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
   ```
 
 #### R16: the catalogue as input planes (2026-12-12)
