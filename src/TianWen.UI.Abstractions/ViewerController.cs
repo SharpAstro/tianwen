@@ -1,5 +1,6 @@
 using System;
 using TianWen.Lib.Geometry;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -102,6 +103,11 @@ public sealed class ViewerController(
     // Previous sources (e.g. a SerPreviewSource / LiveStackPreviewSource holding a memory-mapped file)
     // replaced by a new load. Disposed in ReleaseCompletedTasks (post-frame, UI thread) once no longer
     // busy, so no in-flight render/decode/stack still reads them.
+    // Two halves, because the hand-over crosses threads (#2118): a file load runs on the thread pool and stashes the
+    // sources it replaced into _handedOver, a ConcurrentQueue. ReleaseCompletedTasks, on the frame thread only, drains
+    // that queue into _pendingDispose, a plain List only the frame thread touches, and walks it. A List both threads
+    // touched exposed an unfilled slot to the walk (a NullReferenceException) and lost entries to a racing RemoveAt.
+    private readonly ConcurrentQueue<IDisposable> _handedOver = new();
     private readonly List<IDisposable> _pendingDispose = new();
 
     // Sequence playback (SER). The player is touched ONLY on the render thread (TickPlayback /
@@ -2501,6 +2507,8 @@ public sealed class ViewerController(
         if (_loadTask is { IsCompleted: true }) _loadTask = null;
         if (_starDetectionTask is { IsCompleted: true }) _starDetectionTask = null;
 
+        DrainHandedOver();
+
         // Dispose sources replaced by a newer load, post-frame, so no render still references them. Never
         // release a memory-mapped SER reader while a background decode (SerPreviewSource) or window stack
         // (LiveStackPreviewSource) is still reading it (use-after-free); leave those for a later frame --
@@ -2530,8 +2538,22 @@ public sealed class ViewerController(
         {
             if (p is IDisposable d && !ReferenceEquals(p, _rawSource) && !ReferenceEquals(p, _liveSource))
             {
-                _pendingDispose.Add(d);
+                HandOverForDisposal(d);
             }
+        }
+    }
+
+    // The hand-over itself, the one place a replaced source enters the disposal list. Internal so a test can race it
+    // against ReleaseCompletedTasks without building a source (#2118).
+    // Callable from any thread.
+    internal void HandOverForDisposal(IDisposable d) => _handedOver.Enqueue(d);
+
+    // Frame thread (and shutdown) only: moves what other threads handed over into the list that thread alone walks.
+    private void DrainHandedOver()
+    {
+        while (_handedOver.TryDequeue(out var handedOver))
+        {
+            _pendingDispose.Add(handedOver);
         }
     }
 
@@ -2710,6 +2732,7 @@ public sealed class ViewerController(
         _derivation.Dispose();
 
         _loadCts?.Dispose();
+        DrainHandedOver();
         foreach (var d in _pendingDispose)
         {
             d.Dispose();
