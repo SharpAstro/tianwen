@@ -2939,7 +2939,7 @@ namespace TianWen.Lib.Tests
             var onRows = ReadInjectionRows(on.OutDir);
             onRows.Length.ShouldBe(offRows.Length);
             onRows.ShouldContain(static r => r.Burnt != null);
-            var angles = new HashSet<double>();
+            var angles = new System.Collections.Generic.HashSet<double>();
             var held = 0;
             foreach (var row in onRows)
             {
