@@ -884,7 +884,8 @@ time, and each Python measure is retired in the PR that proves its port.
 | `glow_ring.py` (and `--derive-threshold`) | the glow round bright clipped stars | `starless-check glow` (`GlowRing`) | ported |
 | `gaia_remover_check.py`, `gaia_compact.py` | Gaia BP bins removed, purity, the level set aside | | next |
 | `nebula_rows.py`, `nebula_stars_row.py` | light added, broad light, peaks standing, faint stars on nebula | | next |
-| `judge_band_rows.py`, `profiles.py`, `m31_nucleus.py`, `plant_read.py` | the 9-41 px band, core residuals, M31's nucleus, planted stars | | next |
+| `plant_read.py`, `r16t_plant_bins.py` | the planted, psf, donor and question rows; the ground and texture bins | `starless-check planted` (`PlantedStarRead`) | ported |
+| `judge_band_rows.py`, `profiles.py`, `m31_nucleus.py` | the 9-41 px band, core residuals, M31's nucleus | | next |
 
 **Parity, not a new measure.** The bars were set against the Python's numbers, so a ported measure prints the Python's
 lines in its wording (the scorecard's parsers are unchanged) and must give them to the printed digit on plates that are
@@ -894,6 +895,8 @@ whose tests hold values numpy printed, as bit patterns):
   contiguous plane and a 128 px cell all reduce as one flat array; other 2-D slices do not, and none is summed.
 - **A median and a percentile:** the median halves the two middle values; the percentile is numpy's linear one, taken
   from the upper value where the fraction is a half or more.
+- **A quantile** (the planted read's median and its taken-share cuts) is the percentile above, taken at any fraction.
+- **The Gaussian filter** (the bins' 4 px low-pass) is scipy's: a truncated, normalised kernel, mirrored at the edge.
 - **The filters:** `uniform_filter` is a running sum divided at each output (scipy 1.18's, not a running mean);
   `median_filter` is a selection over the mirrored window.
 - **Python's float formatting:** rounding half to even on the exact value, and a minus sign on a negative zero.
@@ -923,6 +926,8 @@ value and byte for byte, to the ones `image sources` wrote (all three planes of 
 | stars, verb (`--workers 8`) | 38.0 s | 28.4 s | 32.8 s | 99.2 s |
 | glow, Python (`glow_ring.py`) | 6.1 s | 5.2 s | 4.6 s | 15.9 s |
 | glow, verb | 2.8 s | 2.9 s | 4.1 s | 9.8 s |
+
+**The planted parity run (2026-12-13, #2742, `starless_check_parity.py planted`).** The planted-star read is a verb too: `tianwen dataset starless-check planted --set <file>`, its inputs named by explicit path (a master, its plate, and each seed's planted frame, plant table and plate; `PlantSet`), and it prints the read block and then the ground and texture bins. `training/star-removal/planted-parity-reads.json` lists every read on disk: 43 reads in six groups, R16's layer reads 8 (with bins), R16's rest psf 4 and donor 4, R17's layer 2 (with bins) and its rest psf 2 and donor 2, plant-neb2's 5, and the question's one-view 8 and two-view 8 (colour and mono, R17 spk seeds 0 and 1). All 43 print the frozen scripts' lines, read and bins, to the digit (23 lines a read, 11 lines the bins where a bins file was kept), so no port bug turned up and none was fixed. Time, one read (R16 ctl s0, three seeds): the frozen `plant_read.py` took 1.5 s, the verb 3.3 to 5.5 s a read across the table, so the port is not faster here; what it gains is a read that needs no Python environment and prints the bins in the same run. `plant_read.py` and `r16t_plant_bins.py` are frozen under `retrain/frozen/r16-score/`.
 
 `score_whole.py` runs both checks once per plate set, and a model's step runs it three times (as trained, with core
 protection, and through the floor5 chain), so a step's checks go from about 15 min to about 5.5 min against the frozen
