@@ -1584,7 +1584,9 @@ doc" for the Canon path is `planetary-stacking.md`, "Live-capture drivers and th
   controls only as they CHANGE (`NodePlanetaryCapture`: the panel pushes its recenter every frame) and shows the
   masters the node streams through the same `LiveStackPreviewSource` a SER playback uses (`NodeMasters`); the node
   stacks it on its run's own task (`NodePlanetary`) and serves the live frame, copied at display rate by
-  `FrameSampler`, and the linear master as frames (`planetary/live`, `planetary/master`). **A live view STREAMS them
+  `FrameSampler`, and the linear master as frames (`planetary/live`, `planetary/master`). **The node counts only what a
+  client can fetch** (a master is published before it is counted, a frame is shown to the host before the ring holds it),
+  so a state with a master means both frames are there (#2531). **A live view STREAMS them
   and the client ASKS for each frame** (`FrameStreamWire`, drop-to-latest): a send is done once the kernel has the
   bytes, and a loopback socket buffers dozens of planetary frames, so a node that sent on its own fed a reader that
   paused every stale frame of the pause (measured). **Over this machine's socket every frame goes through shared

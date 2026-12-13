@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -99,6 +100,29 @@ public class PlanetaryCaptureStreamingTests(ITestOutputHelper output)
     {
         var stream = capture.Stream.ShouldNotBeNull("the loop streams once a frame has arrived");
         return new RollingWindowStacker(stream, SmallWindow).StackToAsync(stream.LatestIndex, ct);
+    }
+
+    // A host is shown each frame BEFORE the ring holds it (#2531): a node that counts a master, which is stacked from ring
+    // frames, has already been shown every frame in it, the live frame included.
+    [Fact(Timeout = 60_000)]
+    public async Task AHostIsShownEachFrameBeforeTheRingHoldsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await CameraAsync(8, 128, ct);
+        camera.PlanetRadiusPixels = 40;
+        PlanetaryCapture? capture = null;
+        var inRingWhenShown = new System.Collections.Generic.List<int>();
+        capture = new PlanetaryCapture(new FakeTimeProviderWrapper(), NullLogger.Instance, SmallWindow,
+            onFrame: _ => inRingWhenShown.Add(capture?.Stream?.FrameCount ?? 0));
+        await using var _ = capture;
+
+        var pump = new LockStepPump(capture);
+        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(2)), ct).ShouldBeTrue();
+        (await pump.PumpAsync(() => capture.FramesReceived >= 5, ct)).ShouldBeTrue();
+
+        inRingWhenShown.Take(5).ShouldBe([0, 1, 2, 3, 4], "frame k is shown when the ring holds k - 1 frames");
+
+        await capture.StopAsync(ct);
     }
 
     [Fact(Timeout = 60_000)]

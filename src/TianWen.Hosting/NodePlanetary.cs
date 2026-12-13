@@ -861,18 +861,22 @@ internal sealed class NodePlanetaryRun : INodeStreamingRun
         }
     }
 
+    // The master is published BEFORE it is counted: a state read between the two must never answer Masters = 1 with
+    // nothing to fetch (#2531). NodeLiveView.Show follows the same rule (#2000).
+    internal void ShowMaster(Image master, int windowStart, int windowEnd, int windowFrames)
+    {
+        Interlocked.Exchange(ref _lastWindow, ((long)windowStart << 32) | (uint)windowEnd);
+        Volatile.Write(ref _stackedFrames, windowFrames);
+        _frames.Publish(FrameSources.PlanetaryMaster, master);
+        Interlocked.Increment(ref _masters);
+    }
+
     // Stacks the window ending at the newest frame, again and again, until the run is stopped or the capture ends by
     // itself; each master becomes the planetary master. The loop is Lib's, one with the probe that measures it.
     private Task StackAsync(CancellationToken cancellationToken)
     {
         return LiveStackLoop.RunAsync(() => Capture.IsCapturing, () => Capture.Stream, _stackOptions, _timeProvider,
-            (master, stacker, _) =>
-            {
-                Interlocked.Exchange(ref _lastWindow, ((long)stacker.WindowStart << 32) | (uint)stacker.WindowEnd);
-                Volatile.Write(ref _stackedFrames, stacker.WindowFrameCount);
-                Interlocked.Increment(ref _masters);
-                _frames.Publish(FrameSources.PlanetaryMaster, master);
-            },
+            (master, stacker, _) => ShowMaster(master, stacker.WindowStart, stacker.WindowEnd, stacker.WindowFrameCount),
             // Dropped, and the next stack starts clean, as the GUI's does: the capture goes on.
             ex => _logger.LogWarning(ex, "A planetary stack failed; the next one starts again"),
             cancellationToken);

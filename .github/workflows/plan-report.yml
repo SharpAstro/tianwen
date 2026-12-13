@@ -15,6 +15,7 @@ on:
     paths:
       - 'docs/plans/**'
       - 'tools/plan-issue-report.py'
+      - 'tools/test_plan_issue_report.py'
       - '.github/workflows/plan-report.yml'
   schedule:
     - cron: '17 6 * * 1'
@@ -31,6 +32,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # The report's own reads of GitHub (a server error is tried again; a 4xx is not), on a fake gh: no network,
+      # no wait. Run first, so a broken helper fails as itself and not as a report on the plans.
+      - name: Test the report's GitHub reads
+        run: python3 -m unittest tools/test_plan_issue_report.py
 
       - name: Check plans against issues and milestones
         env:
