@@ -1621,16 +1621,33 @@ public static partial class DatasetDegradationExporter
             InjectionShortfall: plan.Requested - plan.Placed);
 
         // #2739: a saturated star's or giant's clipped top, read off what was rendered (a giant's is its designed one), and the V its
-        // catalogue lists it at, for the rows' own stars: the plan's stars by their place in the drawn list, the faint stars after it.
-        int DrawnIndexOf(int k) => k < local.Length ? k : k < local.Length + faintLocal.Length ? listing.Length + (k - local.Length) : local.Length;
-        double? topFor(InjectedStar s, int k)
+        // catalogue lists it at, for the rows' own stars. The rows run local, faint, giant, beside. The top is read at the star's own
+        // place in the draw (the tile's coordinates moved into the square's, as IntoDraw moves them), so no index is needed for it.
+        // The V is looked up by the star's index in the list the catalogue was given ([.. listing, .. faintToRender]): a local star
+        // at its own index, a faint star after the listing, the giant after the local stars (listing is local, then the giant);
+        // the star beside a burnt core is listed apart (besideListedV) and has no index there, so it gets none.
+        int? CatalogueIndexOf(int k)
+        {
+            if (k < local.Length)
+            {
+                return k;
+            }
+            var j = k - local.Length;
+            if (j < faintLocal.Length)
+            {
+                return listing.Length + j;
+            }
+            return giant is not null && j == faintLocal.Length ? local.Length : null;
+        }
+        double? topFor(InjectedStar s)
             => !RecordsTops(options) || !s.Saturated ? null
                 : s.TopPx is { } designed ? designed
-                : ClippedTopMagnitude.TopRadiusPx(topPlanes, size, size, drawn[DrawnIndexOf(k)].X, drawn[DrawnIndexOf(k)].Y);
+                : ClippedTopMagnitude.TopRadiusPx(topPlanes, size, size,
+                    context is null ? s.X : s.X + context.OffsetX, context is null ? s.Y : s.Y + context.OffsetY);
         double? listedFor(InjectedStar s, int k)
             => !RecordsTops(options) || !s.Saturated ? null
                 : ReferenceEquals(s, beside) ? besideListedV
-                : listedV is not null && listedV.TryGetValue(DrawnIndexOf(k), out var v) ? v : null;
+                : listedV is not null && CatalogueIndexOf(k) is { } index && listedV.TryGetValue(index, out var v) ? v : null;
         var injection = new InjectionRow(
             Tile: row.Tile, SessionId: sessionId, CellX: tileX, CellY: tileY, Draw: draw,
             Placement: options.Placement.ToString(), Profile: options.Profile.ToString(), Requested: plan.Requested, Placed: plan.Placed,
@@ -1656,7 +1673,7 @@ public static partial class DatasetDegradationExporter
                         s.Profiles[0].Spikes.TaperPx > 0.0 ? s.Profiles[0].Spikes.TaperPx : null)
                     : null,
                 (ReferenceEquals(s, giant) || ReferenceEquals(s, beside)) && options.GiantStars is { Pedestal: true } && s.Profiles.Length > 0 ? PedestalOf(s.Profiles[0].Outer.Table) : null,
-                TopPx: topFor(s, k),
+                TopPx: topFor(s),
                 ListedV: listedFor(s, k),
                 BesideBurnt: beside is not null && ReferenceEquals(s, beside)))],
             Knots: background is null ? null

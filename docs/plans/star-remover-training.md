@@ -662,15 +662,18 @@ export (`--star-spikes` and none of the three options).
 |---|---|---|
 | saturated stars | 1004 | 1012 |
 | of them with a recorded top, under 4 / 4 to 12 / 12 and over px | not recorded | 318 / 25 / 25 (the other 644 lie within 48 px of the tile edge, where `ClippedTopMagnitude.TopRadiusPx` gives none) |
-| of them listed, V under 5 / 5 to 8 / 8 and over | not recorded | 36 / 22 / 185 |
-| of them spiked | not recorded (`--star-spikes` drew them, its rows do not say) | 14 (four-vane) |
+| of them listed, V under 5 / 5 to 8 / 8 and over | not recorded (the census prints all 1004 as unlisted) | 36 / 22 / 185 |
+| of them spiked | none drawn (0 rows carry `Spikes`; `--star-spikes` drew none on this session) | 14 (four-vane) |
 | in an emission-nebula plane | 1 | 1 |
-| giants, listed | not recorded; listed at the unclipped light's V (the review's median -1.3) | 28 of 32 (V under 1: 3, 1 to 3: 14, 3 to 5: 11) |
-| giants spiked | not recorded | 6 (four-vane) |
+| giants, listed | not recorded (the census prints all 32 as unlisted); listed at the unclipped light's V (the review's median -1.3) | 28 of 32 (V under 1: 3, 1 to 3: 14, 3 to 5: 11) |
+| giants spiked | none drawn | 6 (four-vane) |
 | burnt-core stars beside a core | none drawn (8 cores) | 8, all spiked four-vane, all listed (V 1 to 5) |
 
-The before's rows carry no `TopPx`, `ListedV` or spike lines (they are written only under the three options), so the census
-reads those cells as "not recorded", never as zero; a 0 there would say the draw listed nothing, which is false.
+The before's rows carry no `TopPx` or `ListedV` (both are written only under the three options), while `Spikes` is written on
+any spiked star, under `--star-spikes` too. The census prints a row with no `TopPx` as "not recorded" and one with no `ListedV`
+as "unlisted", so for the before it says unlisted 1004; that is "not recorded" here, since the before's catalogue does list its
+stars (a giant at its unclipped light's V), only its rows do not say at what. Its spike count is a true zero: `--star-spikes`
+draws only where it reads spikes off the master's bright stars, and on this session it drew none.
 
 | after, other sessions | Ophiuchus lens (Antares) | SH61 EDPH refractor (Great Orion Nebula 2025-10-15) | SMC ZS61 / ASI585 (no `TELESCOP`, so classed a lens) |
 |---|---|---|---|
