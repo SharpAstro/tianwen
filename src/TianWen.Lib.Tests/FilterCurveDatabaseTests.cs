@@ -350,8 +350,8 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     /// hand back a different die's curve.
     /// </summary>
     [Theory]
-    [InlineData("Player One Sedna-M 533")] // DAL: IMX178 (no curve); the heuristic would find IMX533
-    [InlineData("Player One Neptune-C 571")] // DAL: IMX464 (no curve); the heuristic would find IMX571
+    [InlineData("ZWO ASI178MM 533")] // DAL key asi178: IMX178 (no curve); the heuristic would find IMX533
+    [InlineData("ZWO ASI178MC 455")] // likewise; the heuristic would find IMX455
     public async Task ADieDalNamesWithoutACurveIsFinal(string product)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
