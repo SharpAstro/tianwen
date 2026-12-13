@@ -374,7 +374,11 @@ cell's loss the catalogued galaxies' ellipses grown by `--galaxy-scale` (less a 
 listed nucleus inside) and the zones of 20 + 6 r px about each clipped top of equivalent radius r of 8 px or more,
 and writes `<out>` (`[cells, draws, 256, 256]` uint8, 1 counted) and `<out>.json` (cells, draws, the cache's keys
 digest, the rule, and the counts inside the 16 px border), which the trainer's `--extra-keep` checks. The `--look`
-sheets are `training/star-removal/teacher_mask_look.py`, which reads a cache and a keep file the verb wrote.
+sheets are `training/star-removal/teacher_mask_look.py`, which reads a cache and a keep file the verb wrote. It was run
+once, read-only, on R16's teacher cache and its `teach.keep.u8` with `--look Running-Chicken` (2026-12-13) and wrote 2
+sheets, the cells x3344 y266 and x3216 y266 (the sidecar's two star cells); the first shows lambda Cen's clipped top
+(3370, 284) under a red disc of about 124 px, its zone's reach, covering the core and halo, while the long spike runs on
+past the disc into counted pixels and the teacher's target keeps a faint glow where the core was.
 
 A round's prepare runs this in place of `teacher_masks.py` (R16's inputs as the example; R14's rule is the defaults):
 
