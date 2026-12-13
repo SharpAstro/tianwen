@@ -49,8 +49,12 @@ It ships as a NuGet library (`TianWen.Lib`), a cross-platform CLI with interacti
 You can install the TianWen library via NuGet:
 
 ```bash
-dotnet add package TianWen.Lib
+dotnet add package SharpAstro.TianWen
 ```
+
+To drive cameras, focusers and filter wheels through their vendors' own SDKs (ZWO, QHYCCD, Player One, ToupTek,
+SVBONY), add [SharpAstro.TianWen.Devices.Native](src/TianWen.Devices.Native/README.md) as well. Up to 10.1 the two
+packages were `TianWen.Lib` and `TianWen.Devices.Native`.
 
 ### Runtime prerequisites
 
