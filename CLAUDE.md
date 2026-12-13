@@ -432,7 +432,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   toolbar popovers.** A popover is a `Layout.Builder.Popover` node plus a `PopoverState`.
 - **A light's grade is judged in one place, `LightGrading.Verdict`** (Lib); a reject is the `BAD_<CAUSE>_` rename;
   `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`.
-- **Stretch: wire a new stage into BOTH `image.frag` and the CPU helpers** (`StretchTests_NewPipeline`).
+- **Stretch: wire a new stage into BOTH `image.frag` and the CPU kernel `StretchedPixel`** (`StretchTests_NewPipeline`).
   `Image.StretchValue()` is the one scalar stretch. `StretchMode.Auto` and `.Planetary` are UI intents resolved before
   any `StretchUniforms`, by every renderer. Background neutralisation is solved post-WB. Luma weights come from
   `StretchUniforms.LumaWeights`.

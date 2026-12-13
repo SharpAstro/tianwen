@@ -1817,7 +1817,7 @@ public partial class Image
             var bRaw = TopBinCenter(histograms[2]);
             var (rL, gL, bL) = StretchLumaPixelCpu(rRaw, gRaw, bRaw, u);
 
-            // Apply LumaBlend mix with the per-channel linked output (mirrors RenderStretchedRgba)
+            // Apply LumaBlend mix with the per-channel linked output (as the kernel does for both renders)
             if (u.LumaBlend < 1f)
             {
                 var rLnk = StretchChannelCpu(rRaw, 0, u);
@@ -2199,8 +2199,8 @@ public partial class Image
     }
 
     /// <summary>
-    /// 16-bit-per-channel mirror of <see cref="RenderStretchedRgba"/>. Same
-    /// stretch math, same per-pixel pipeline -- only the final quantisation
+    /// 16-bit-per-channel writer beside <see cref="RenderStretchedRgba"/>. Both call the one
+    /// stretched-pixel kernel (<c>StretchedPixel</c>) -- only the final quantisation
     /// differs: <c>* 65535</c> into <see cref="ushort"/> instead of <c>* 255</c>
     /// into <see cref="byte"/>. Used by <see cref="MasterPreviewRenderer"/>
     /// and the dual-stretch companion writer to emit 16-bit PNG via

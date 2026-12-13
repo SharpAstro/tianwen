@@ -45,7 +45,7 @@ internal sealed record StretchRenderCase(
 /// <summary>
 /// The case matrix of the CPU stretched renders (#2734): small in-memory frames, so that every stage of the render fires in
 /// at least one case. Used by <c>StretchRenderAgreementTests</c> and, until the next leg deletes it, by
-/// <c>StretchRenderPreKernelParityTests</c>.
+/// the agreement tests.
 /// </summary>
 internal static class StretchRenderCases
 {
