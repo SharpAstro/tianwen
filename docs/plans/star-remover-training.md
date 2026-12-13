@@ -396,6 +396,64 @@ galaxy_cells 34, galaxy_px 145037, star_cells 2, star_px 35311, any_px 180348. O
 text. `TeacherPairMaskTests` holds the rules (the radius cut, 4-connectivity, the zone reach, the scale, the floor, the
 cut on the unscaled axis, the nucleus discs and the keys digest, pinned from Python's `json.dumps`).
 
+#### A right target inside a big clipped star (2026-12-13, #2738 point 3)
+
+The real-pairs export leaves a big clipped star out of the loss (`RealPairMask` keeps the zone out), so the model never
+sees what the sky under a burnt core looks like. `dataset degrade` now takes `--big-star-plates <classical plate store>`,
+off by default; without it every tile, keep plane and manifest is byte for byte what the export wrote before (a test pins
+the digest of the old export). It is a real-pairs option and is refused without real pairs. With it, each big clipped top
+of a master (the teacher mask's own rule: brightest channel at 0.95 or more of the stretched frame, 4-connected, r of 8 px
+or more, found over the whole master) gets a measured choice:
+
+- The core is the 0 to 8 px ring. A plate "takes" the core when its ring median, less its own sky, is under 5 % of the
+  master's (`--big-star-core-share`, default 0.05). The sky is the median 300 to 400 px out in each frame. The teacher's
+  plate is tried first, because the review (B, sections 1b and 3) found it the better target wherever it takes the core
+  (lambda Cen: both plates take it, teacher 0.5 %, classical 0.3 %). Where it keeps the core (Antares: teacher 33 %) and
+  the classical plate takes it, the classical plate's pixels are spliced into the truth plate inside the disc. Where
+  neither takes it, there is no plane and the row says `none`.
+- The disc runs out to the inner edge of the first 4 px ring past the core where the chosen plate keeps more than 10 % of
+  the master's light (`--big-star-halo-share`, default 0.1), never past the zone's reach (20 + 6 r). Past that radius the
+  plate keeps halo, so it is no truth for a star removed, and the zone stays out of the loss.
+- Spikes the chosen plate keeps are not a target to learn from: pixels in the disc more than 4 sigma (1.4826 x MAD) over
+  their 1 px ring's median are counted per star as `KeptSpikePixels` and stay out of the disc's plane.
+- The thresholds are the review's readings rounded to a round number each, set before the census; the census did not move
+  them.
+
+Each exported cell that holds a disc gets `<tile>.bigstar.f16` beside its keep plane (the cell's pixels the disc makes a
+right target), and the run writes `big-star-targets.jsonl`, one row per top: session, position, r, reach, both core
+shares, every ring's two shares, the choice (`teacher`, `classical`, `none`), the inner radius, the kept-spike pixels,
+the exported cells it touches and `BakeCells`, the bake's cells that hold its centre, which are the `--extra-cells` rows
+(x, y, session, tab separated) to export it with.
+
+The census, on the 2026-02-20 QHY294C masters (the command: `dataset degrade --bake D:/Astro-Dataset/2026-10-12-full
+--plates E:/tianwen-scratch/h4/teacher-med --big-star-plates D:/Astro-Dataset/2026-10-12-full/starless --mode stars
+--background real --cells 1 --draws 1 --seed 1 --stretch-well-covered --black-point-quantile 1e-5 --session <id>`, one
+folder per master under `D:/temp/tianwen-scratch/tia2738`):
+
+| Master | Top (x, y) | r px | Teacher core | Classical core | Choice | Inner px | Kept spike px | `--extra-cells` rows (x, y) |
+|---|---|---|---|---|---|---|---|---|
+| Running Chicken Nebula (lambda Cen) | 3370, 284 | 17.4 | 0.6 % | 0.3 % | teacher | 20 | 0 | 3216,138; 3216,266; 3344,266 |
+| Running Chicken Nebula (lambda Cen) | 34, 2404 | 12.6 | 0.2 % | 0.1 % | teacher | 20 | 13 | 16,2314 |
+| Omega Cen Cluster | 2343, 1302 | 11.6 | 94 % | 67 % | none | 0 | 0 | 2191,1161; 2319,1161 (only if a later rule takes it) |
+| Centaurus A | no big top | | | | | | | |
+
+The session of every row is the master's own id from the bake: `QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running
+Chicken Nebula|IDAS LPS D3` (lambda Cen), `.../Omega-Cen-Cluster/2026-02-20|QHY294PROC|ome Cen Cluster|IDAS LPS D3` and
+`.../Centaurus-A/2026-02-20|QHY294PROC|Centaurus A|IDAS LPS D3`.
+
+Reading lambda Cen against the review: it agrees. The 0 to 8 px ring reads teacher 0.6 % and 0.2 %, classical 0.3 % and
+0.1 % (the review: 0.5 % and 0.3 %), so the teacher is chosen. In the first star's 4 px rings out to 40 px the teacher
+keeps 11 to 40 % and the classical plate 7 to 23 % (the review's 22 to 40 px band: 24 % and 18 %); the teacher keeps
+more halo than the classical plate there too, and a disc of 20 px is where the teacher's ring first passes 10 %. The
+second star sits 34 px from the frame's left edge, so its rings are cut by the border and the outer shares (up to 160 %)
+are noise from a short ring; its 13 kept-spike pixels are counted and left out. Omega Cen's one top is a cluster core, not
+a star: both plates keep most of it (94 % and 67 %), so it gets no plane and its zone stays out of the loss. Centaurus A's
+master has no clipped top of 8 px or more, so the census has nothing for it.
+
+Centaurus A (2026-02-20) has no plate in the teacher store (`teacher-med` holds only a ZWO 2023-04-02 Centaurus A plate),
+so its census ran with the classical store as `--plates` too. That is the owner's call: either a teacher plate is made
+for it, or this master is kept out of the teacher pairs.
+
 ## 4. Model and recipe
 
 The same 0.81 M residual U-Net first, predicting the STARLESS plate (the residual formulation makes
