@@ -20,7 +20,7 @@ live-capture path is a different doc (`image-pipeline.md`).
 | SPCC + sky-bg WB, bg-neut, MTF stretch, PNG/TIFF render | `MasterPreviewRenderer` | `TianWen.Lib/Imaging/Stacking/` |
 | Pure stretch-uniform math (CPU/GPU single source) | `StretchSolver` | `TianWen.Lib/Imaging/` |
 | AI enhance step program (`CanonicalProgram`: BlurX-first, split or whole-frame) | `SharpenPipeline` | `TianWen.Lib/Imaging/Enhancement/` |
-| Per-pixel CPU stretch | `Image.RenderStretchedRgba16` / `StretchChannelCpu` | `TianWen.Lib/Imaging/` |
+| Per-pixel CPU stretch | `Image.StretchedPixel` kernel (behind `RenderStretchedRgba` / `RenderStretchedRgba16`, which only quantise) / `StretchChannelCpu` | `TianWen.Lib/Imaging/` |
 | CLI verb | `StackSubCommand` | `TianWen.Cli/` |
 
 `MasterPreviewRenderer` + `StretchSolver` are **CPU-only** (no GPU, no UI), so they
