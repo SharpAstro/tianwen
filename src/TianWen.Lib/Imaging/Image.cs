@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging;
@@ -1316,12 +1317,11 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     internal Image ScaleFloatValuesIntoModelRange() => ModelInputDivisor == 1f ? this : ScaledByUnitScaleDivisor();
 
     /// <summary>
-    /// The one divisor a model's input gets, in training and at inference (#2736): <see cref="UnitScaleDivisor"/> where this
-    /// image is not on a unit scale (<see cref="IsUnitReferred"/>) or says it is and its highlights stand above 1.0
-    /// (<see cref="ModelRangeDivisor"/>, a deblurred star, #2504); otherwise 1, the frame as it came (a master on
-    /// <c>[0, 1]</c>, or one whose peak sits in <c>(1, 2]</c> with no <c>UNITREF</c>, such as a flat-divided sub). A
-    /// frame with a <c>SATURATE</c> card is divided by its sensor's full scale, never by its own peak. 1 as well where the
-    /// frame has no finite positive peak to divide by.
+    /// The one divisor a model's input gets, in training and at inference (#2736): 1, the frame as it came, where no sample
+    /// stands above 1.0 (a master on <c>[0, 1]</c>), else <see cref="UnitScaleDivisor"/>, the sensor's full scale where the
+    /// frame declares one (<c>SATURATE</c>), else its peak. A frame whose peak sits in <c>(1, 2]</c> with no <c>UNITREF</c>
+    /// (a flat-divided or drizzled master, a saturated star off axis at 1.05) is divided by that peak, as the exporter always
+    /// did: a model takes <c>[0, 1]</c> and refuses more. 1 as well where the frame has no finite peak to divide by.
     /// </summary>
     /// <remarks>
     /// <see cref="ScaleFloatValuesIntoModelRange"/> divides by exactly this, and every training exporter
@@ -1332,13 +1332,51 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     {
         get
         {
-            if (!IsUnitReferred || ModelRangeDivisor > 1f)
+            if (!float.IsFinite(MaxValue) || MaxValue <= 1f)
             {
-                var divisor = UnitScaleDivisor;
-                return float.IsFinite(divisor) && divisor > 0f ? divisor : 1f;
+                return 1f;
             }
+            var divisor = UnitScaleDivisor;
+            return float.IsFinite(divisor) && divisor > 0f ? divisor : 1f;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="ModelInputDivisor"/> where the unit range's peak is read over <paramref name="area"/> alone: the
+    /// well-covered stretch's unit range (<c>WellCoveredStretch</c>, the owner's rule of 2026-12-07), so a pixel of the thin
+    /// border, which on eta Car 2026-02-20 stands 8 times the well-covered peak, does not decide where 1.0 lands. Asked only
+    /// under <c>StretchWellCovered</c>; the whole frame's answer is <see cref="ModelInputDivisor"/>. 1 where the frame needs
+    /// no division (<see cref="ModelInputDivisor"/> is 1) or nothing inside the area reaches past 1; a declared sensor full
+    /// scale is the floor, as it is for the whole frame. The data's maximum inside the area, NaN-aware, the frame's label
+    /// left out since it is the whole frame's. A pixel outside the area may then exceed 1, which the stretch takes to its
+    /// ceiling, and no tile is cut there.
+    /// </summary>
+    public float ModelInputDivisorWithin(PixelRect area)
+    {
+        if (ModelInputDivisor == 1f)
+        {
             return 1f;
         }
+        var dataMax = float.NegativeInfinity;
+        var width = Width;
+        var x0 = Math.Max(0, area.X);
+        var x1 = Math.Min(width, area.Right);
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            var span = GetChannelSpan(c);
+            for (var y = Math.Max(0, area.Y); y < Math.Min(Height, area.Bottom); y++)
+            {
+                foreach (var v in span.Slice((y * width) + x0, Math.Max(0, x1 - x0)))
+                {
+                    if (!float.IsNaN(v) && v > dataMax)
+                    {
+                        dataMax = v;
+                    }
+                }
+            }
+        }
+        var peak = imageMeta.SensorFullScaleAdu is { } adu ? MathF.Max(adu, dataMax) : dataMax;
+        return float.IsFinite(peak) && peak > 1f ? peak : 1f;
     }
 
     /// <summary>

@@ -1038,7 +1038,7 @@ public static class DatasetTileExporter
     ///
     /// <para>The divisor is <see cref="Image.ModelInputDivisor"/>, the one rule for a model's input, in
     /// training and at inference (#2736): the sensor's full scale where the frame declares one
-    /// (<c>SATURATE</c>), else its peak, and 1 (the frame as it came) where it is already unit-referred.
+    /// (<c>SATURATE</c>), else its peak, and 1 (the frame as it came) where no sample stands above 1.
     /// The same samples come out as <c>ScaleFloatValuesToUnit().ScaleFloatValuesIntoModelRange()</c>
     /// gives, bit for bit. A divisor of 1 passes the frame through.</para>
     /// </summary>
@@ -1051,7 +1051,7 @@ public static class DatasetTileExporter
     /// <see cref="Image.ModelInputDivisor"/> is asked, which keeps the one rule and puts the brightest pixel at 1 rather
     /// than past it. A frame whose label already covers its data is returned as it is.
     /// </summary>
-    private static Image WithTrueLabel(Image img)
+    internal static Image WithTrueLabel(Image img)
     {
         var dataMax = float.NegativeInfinity;
         for (var c = 0; c < img.ChannelCount; c++)

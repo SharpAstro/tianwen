@@ -2760,7 +2760,7 @@ before D3; D1 had passed exactly (the control's clean tiles E16a's to 0, only th
 
 **The second amendment's reason was wrong in its conclusion.** Each manifest row records its own frame's calibration,
 and the subs, halves and master of one session put side by side (`e16b_depth_ladder.py`) show two causes, each measured. Every frame of the bake
-is unit-scaled by its OWN divisor (`DatasetTileExporter.UnitDivisor`), so a sub's calibration is on the sub's scale: the
+is unit-scaled by its OWN divisor (`Image.ModelInputDivisor`, #2736), so a sub's calibration is on the sub's scale: the
 master's background over the subs' median is 1.08 on the Pleiades and 8.33 on HD 77683. And 12 of the export's 22
 sessions are Bayer-drizzled (60 frames or more), whose red and blue integrate a quarter of the photosites and green half,
 so sqrt(N) is not their depth. Corrected for both, the sub anchor comes to 1.03 to 1.24 of the master's own estimate on

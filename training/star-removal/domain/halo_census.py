@@ -6,7 +6,7 @@ The export's input stretch is mirrored from ChunkedNafnetRunner.ApplyInputStretc
 that are zero or NaN in every channel) is left out of the measurement; the frame is left as it is when channel 0's median above
 its covered minimum is already >= 0.125; otherwise each channel gets its covered minimum subtracted and the MTF that takes its
 shifted median to 0.25 (a flat channel, median 0, is the identity). A master is first put on [0, 1] by DatasetTileExporter's
-UnitDivisor (its maximum, when above 1), so a whole master is seen as the model sees it at inference.
+Image.ModelInputDivisor (its maximum, when above 1), so a whole master is seen as the model sees it at inference.
 
 A clipped star is a connected plateau of the stretched luminance (the channel mean) that is its 15 px neighbourhood's maximum
 and >= 0.95, taken once at its centroid (star_census3 counted every pixel of a plateau). Its core is the radius out to which the

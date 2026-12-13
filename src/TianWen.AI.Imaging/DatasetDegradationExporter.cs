@@ -233,7 +233,7 @@ namespace TianWen.AI.Imaging
         /// black point was set for this pair's stretch (<see cref="Options.BlackPointSigma"/>); null where it is the
         /// channel's minimum, as every export before 2026-11-21 wrote. A model trained on such rows states the same
         /// number in its contract.</param>
-        /// <param name="StretchWellCovered">True where this pair's unit range and stretch statistics were read over
+        /// <param name="StretchWellCovered">True where this pair's unit range (<see cref="Image.ModelInputDivisorWithin"/>) and stretch statistics were read over
         /// the master's well-covered area alone and its cell lies inside it (<see cref="Options.StretchWellCovered"/>); null
         /// otherwise, and then not written, so a row without the option is the bytes it always was. A model trained on such rows
         /// says so in its contract.</param>
@@ -1082,9 +1082,11 @@ namespace TianWen.AI.Imaging
             {
                 // The clean side, once: the unit divisor and the MTF parameters measured here are the
                 // domain BOTH sides of every pair live in.
-                // The unit range is the whole frame's (Image.ModelInputDivisor), as at inference; the well-covered stretch
-                // moves only the statistics of the stretch.
-                unitMaster = DatasetTileExporter.ToUnitRange(master);
+                // Under the well-covered stretch the unit range's peak and the stretch's statistics are both the area's
+                // (Image.ModelInputDivisorWithin); otherwise the whole frame's, Image.ModelInputDivisor, as at inference.
+                unitMaster = wellCovered is { } area
+                    ? DatasetTileExporter.ToUnitRange(master, master.ModelInputDivisorWithin(area))
+                    : DatasetTileExporter.ToUnitRange(master);
                 var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unitMaster, unitMaster.AbsentPixels(),
                     blackPointSigma: null, options.StretchWellCovered, coverage);
                 cleanStretched = stretched;

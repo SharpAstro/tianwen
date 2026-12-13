@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Shouldly;
 using TianWen.AI.Imaging;
 using TianWen.Lib.Imaging;
@@ -69,7 +70,7 @@ public sealed class TrainingAndInferenceUnitRangeTests
     public void AUnitMasterIsPassedThrough() => ShouldAgree(Frame(1f), 1f);
 
     [Fact]
-    public void AnUndeclaredPeakOfOnePointOhFiveIsLeftAsItIs() => ShouldAgree(Frame(1.05f), 1f);
+    public void AnUndeclaredPeakOfOnePointOhFiveIsDividedByItsPeakInTrainingAndAtInference() => ShouldAgree(Frame(1.05f), 1.05f);
 
     [Fact]
     public void AFrameDeclaredUnitReferredAndPeakingAtTwoNineNineFiveIsDividedByItsPeak()
@@ -77,4 +78,77 @@ public sealed class TrainingAndInferenceUnitRangeTests
 
     [Fact]
     public void ALabelBelowItsDataDividesBothByTheLabel() => ShouldAgree(Frame(120f, labelMax: 100f), 100f);
+
+    [Fact]
+    public void ADrizzledMasterPeakingAtOnePointOhFiveKeepsTheBytesTheExporterAlwaysWrote()
+    {
+        var frame = Frame(1.05f);
+        var unit = DatasetTileExporter.ToUnitRange(frame);
+
+        // The pre-#2736 rule: max(1, label, data max) = 1.05, and the brightest sample lands exactly at 1.
+        unit.GetChannelSpan(0).ToArray().Max().ShouldBe(1f, 1e-6f);
+        frame.ModelInputDivisor.ShouldBe(1.05f);
+    }
+
+    [Fact]
+    public void ANanOrInfPeakIsPassedThroughAtInferenceAndByTheExporter()
+    {
+        foreach (var label in new[] { float.NaN, float.PositiveInfinity })
+        {
+            var frame = Frame(9000f, labelMax: label);
+            if (!float.IsFinite(frame.MaxValue))
+            {
+                frame.ModelInputDivisor.ShouldBe(1f);
+                frame.ScaleFloatValuesIntoModelRange().ShouldBeSameAs(frame);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheWellCoveredPeakIsTheAreasAndNotTheBordersAndIsOneWhereTheFrameNeedsNoDivision()
+    {
+        var plane = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                plane[y, x] = 1000f;
+            }
+        }
+        plane[0, 0] = 8000f; // the thin border's pixel
+        var frame = new Image([plane], BitDepth.Float32, 8000f, 0f, 0f, default);
+        var area = new TianWen.Lib.Geometry.PixelRect(2, 2, Size - 4, Size - 4);
+
+        frame.ModelInputDivisor.ShouldBe(8000f);
+        frame.ModelInputDivisorWithin(area).ShouldBe(1000f);
+        Frame(1f).ModelInputDivisorWithin(area).ShouldBe(1f);
+    }
+
+    [Fact]
+    public void AWarpedSubWhoseDataExceedsItsLabelGetsATrueLabelAndALabelThatCoversTheDataIsKept()
+    {
+        var over = Frame(120f, labelMax: 100f);
+        var trued = DatasetTileExporter.WithTrueLabel(over);
+        trued.MaxValue.ShouldBe(120f);
+        trued.ModelInputDivisor.ShouldBe(120f);
+
+        var fine = Frame(90f, labelMax: 100f);
+        DatasetTileExporter.WithTrueLabel(fine).ShouldBeSameAs(fine);
+    }
+
+    [Fact]
+    public void ACrossNightPairDivisorFollowsTheBrighterNight()
+    {
+        var a = Frame(1f);
+        float[][,] Planes(float peak)
+        {
+            var p = new float[Size, Size];
+            p[1, 1] = peak;
+            return [p];
+        }
+
+        DatasetCrossNightExporter.PairDivisor(a, Planes(0.9f), Planes(1.3f)).ShouldBe(1.3f);
+        DatasetCrossNightExporter.PairDivisor(a, Planes(0.9f), Planes(0.8f)).ShouldBe(1f);
+        DatasetCrossNightExporter.PairDivisor(Frame(9000f), Planes(8000f), Planes(9500f)).ShouldBe(9500f);
+    }
 }

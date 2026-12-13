@@ -638,9 +638,10 @@ namespace TianWen.AI.Imaging
 
             // Everything below is in A's linear units. One divisor and one pedestal for the three
             // frames, the pair's own equivalent of the P0 exporter's ToUnitRange on a single master.
-            // The divisor is night A's, by the one rule (Image.ModelInputDivisor); B, M and C are divided by it, as a
-            // degraded cell takes its target's divisor.
-            var divisor = warpedA.ModelInputDivisor;
+            // The divisor is night A's by the one rule (Image.ModelInputDivisor), and no lower than anything either night holds:
+            // B's gain-matched samples can stand above A's peak and a warp overshoots A's stale label, and a sample past 1 would
+            // clip in the stretch. A true label over the combined planes, as this exporter always had.
+            var divisor = PairDivisor(warpedA, planesA, planesB);
             var inv = 1f / divisor;
             ScaleInPlace(planesA, inv);
             ScaleInPlace(planesB, inv);
@@ -1506,6 +1507,30 @@ namespace TianWen.AI.Imaging
                 }
             }
             return candidates;
+        }
+
+        /// <summary>The one divisor of a pair's three frames: night A's <see cref="Image.ModelInputDivisor"/>, raised to the finite
+        /// maximum of both nights' planes where that is higher.</summary>
+        internal static float PairDivisor(Image warpedA, float[][,] planesA, float[][,] planesB)
+            => Math.Max(warpedA.ModelInputDivisor, FiniteMax(planesA, planesB));
+
+        private static float FiniteMax(params float[][][,] planeSets)
+        {
+            var max = float.NegativeInfinity;
+            foreach (var planes in planeSets)
+            {
+                foreach (var plane in planes)
+                {
+                    foreach (var v in plane)
+                    {
+                        if (float.IsFinite(v) && v > max)
+                        {
+                            max = v;
+                        }
+                    }
+                }
+            }
+            return float.IsFinite(max) ? max : 0f;
         }
 
         private static void ScaleInPlace(float[][,] planes, float factor)

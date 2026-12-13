@@ -254,7 +254,7 @@ public static partial class DatasetDegradationExporter
 
             // Both sides on the MASTER's scale and stretched with one set of parameters: the master's own by default, which
             // is what inference stretches this master with, so the input tile is the tile a runner cuts from it.
-            var divisor = master.ModelInputDivisor;
+            var divisor = wellArea is { } area ? master.ModelInputDivisorWithin(area) : master.ModelInputDivisor;
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,

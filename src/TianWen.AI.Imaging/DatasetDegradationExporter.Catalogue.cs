@@ -214,7 +214,7 @@ public static partial class DatasetDegradationExporter
             var channels = master.ChannelCount;
             var psf = stars.ChannelPsf(sessionId, channels, out _);
             (wellCoverage, var wellArea, _, _) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
-            var divisor = master.ModelInputDivisor;
+            var divisor = wellArea is { } area ? master.ModelInputDivisorWithin(area) : master.ModelInputDivisor;
             var absent = plate.AbsentPixels();
             var field = await StarlessFieldProfile.ReadAsync(stars.ProfilePath(sessionId), cancellationToken);
             var fwhm = field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm);
