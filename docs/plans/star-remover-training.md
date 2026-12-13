@@ -364,6 +364,81 @@ input's source maps are found again for every plate set) are in #2688; the score
 the owner's call. Since #2693 the star and glow checks are our own code ("The scorecard's measures in our own code",
 section 5).
 
+### Why the catalogue zero point refuses the ZS61 / ASI585 masters (2026-12-13)
+
+Measured in #2740. `CatalogueZeroPoint.Measure` reads V = zero point - 2.5 log10(F) off the catalogued stars of V 6 to 10.5
+that stand alone and are not clipped, and gives none under 20 of them. The five ZS61 / ASI585MC masters (Lagoon
+2025-05-25 whole and both flips, SMC 2024-10-02, Tarantula 2024-10-02) read none, so all 800 of their synthetic draws carry
+a blank catalogue plane. The zero point now carries a tally (`CatalogueZeroPoint.Tally`, from `MeasureWithTally`): each
+listed star is counted once, at the first test that removes it, in the order of the table's columns, plus the count read.
+`Measure` returns what it always did, so **no zero point changed in this step**. The tally is in the exporter's "fewer than
+20 catalogued stars" warning, its zero point info line and the remove-stars refusal, and
+`tianwen dataset degrade --measure-zero-point` (Stars mode with `--catalogue`) prints one line per session and writes no
+tile and no manifest. The table is that mode on the 18 R16 / R17 training sessions with R16's export options
+(`--stretch-well-covered --black-point-quantile 1e-5 --catalogue`); the lines are kept as
+`D:/temp/tianwen-scratch/tia2740/before.txt` for the fix to compare against.
+
+| session | rig, scale | FWHM px | listed | V out of 6 to 10.5 | near edge | crowded | absent or non-finite | saturated | no aperture | flux not positive | read | zero point | scatter |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Centaurus A 2023-04-02 | ASI533MC, Samyang 135, 5.98"/px | 1.668 | 1097 | 388 | 214 | 147 | 4 | 42 | 0 | 0 | 302 | 11.012 | 0.142 |
+| Southern Pinwheel Galaxy 2023-05-15 | ASI533MC, Samyang 135, 5.98"/px | 1.733 | 774 | 253 | 142 | 118 | 0 | 68 | 0 | 0 | 193 | 11.247 | 0.119 |
+| Large Magellanic Cloud 2023-09-15 | ASI533MC, Samyang 135, 5.98"/px | 1.681 | 892 | 311 | 138 | 141 | 0 | 118 | 0 | 1 | 183 | 11.575 | 0.110 |
+| Small Magellanic Cloud 2024-10-02 | ASI585MC, ZS61, 2.07"/px | 2.839 | 99 | 33 | 24 | 8 | 0 | **34** | 0 | 0 | 0 | none | - |
+| Running Chicken Nebula 2026-02-20 | QHY294C, Newt, 1.58"/px | 2.393 | 258 | 104 | 33 | 28 | 0 | 3 | 0 | 0 | 90 | 12.598 | 0.248 |
+| Ophiuchus Molecular Cloud 2024-05-28 | ASI533MC, Samyang 135, 5.97"/px | 1.856 | 598 | 184 | 124 | 148 | 8 | 17 | 0 | 0 | 117 | 11.078 | 0.089 |
+| eta Car Nebula 2025-01-14 | ASI585MC, 24 mm, 24.1"/px | 1.477 | 35415 | 13888 | 5045 | 7905 | 44 | 2 | 0 | 12 | 8519 | 7.224 | 0.240 |
+| HD 76358 2026-01-05 | ASI533MC, Samyang 135, 5.98"/px | 1.549 | 2320 | 810 | 416 | 235 | 6 | 0 | 0 | 0 | 853 | 7.419 | 0.078 |
+| HD 76358 2026-01-05 flip=a | ASI533MC, Samyang 135, 5.98"/px | 1.482 | 2319 | 810 | 415 | 230 | 79 | 1 | 0 | 0 | 784 | 7.462 | 0.074 |
+| HD 76358 2026-01-05 flip=b | ASI533MC, Samyang 135, 5.98"/px | 1.532 | 2318 | 809 | 415 | 234 | 104 | 0 | 0 | 0 | 756 | 7.372 | 0.074 |
+| Lagoon Nebula 2025-05-25 | ASI585MC, ZS61, 2.07"/px | 2.522 | 248 | 97 | 55 | 14 | 0 | **82** | 0 | 0 | 0 | none | - |
+| Lagoon Nebula 2025-05-25 flip=a | ASI585MC, ZS61, 2.07"/px | 2.466 | 248 | 97 | 55 | 14 | 0 | **82** | 0 | 0 | 0 | none | - |
+| Lagoon Nebula 2025-05-25 flip=b | ASI585MC, ZS61, 2.07"/px | 2.335 | 248 | 97 | 55 | 14 | 0 | **82** | 0 | 0 | 0 | none | - |
+| Tarantula Nebula 2024-10-02 | ASI585MC, ZS61, 2.07"/px | 2.118 | 124 | 39 | 18 | 16 | 0 | **51** | 0 | 0 | 0 | none | - |
+| Rim Nebula 2025-05-02 | ASI533MC, Samyang 135, 5.98"/px | 1.619 | 2249 | 884 | 349 | 239 | 1 | 8 | 0 | 0 | 768 | 9.366 | 0.092 |
+| Rim Nebula 2025-05-02 flip=a | ASI533MC, Samyang 135, 5.98"/px | 1.651 | 2246 | 884 | 346 | 240 | 45 | 10 | 0 | 0 | 721 | 9.365 | 0.093 |
+| Rim Nebula 2025-05-02 flip=b | ASI533MC, Samyang 135, 5.98"/px | 1.634 | 2246 | 884 | 346 | 240 | 53 | 8 | 0 | 0 | 715 | 9.375 | 0.097 |
+| Vela SNR 2025-12-17 | ASI533MC, Samyang 135, 5.98"/px | 1.757 | 2074 | 714 | 389 | 267 | 0 | 3 | 0 | 0 | 701 | 8.609 | 0.069 |
+
+**The test that removes them is the saturation test.** On every one of the five, the stars that survive the magnitude, edge
+and crowding tests (Lagoon 82, SMC 34, Tarantula 51) are all rejected as saturated, and nothing is rejected as absent,
+without an aperture or with a flux that is not positive. The absent-ring and non-finite test is not the cause (0 on the five).
+The thirteen masters that read lose between 0 and 118 stars to it and keep 90 to 8,519.
+
+**It is real clipping, not a miscalibrated test.** What was compared, on the five masters and the Rim as a healthy one:
+
+- *The clip is there.* The channels' top pixels are no single hot pixel: Lagoon R has 638 separate blobs at or above 0.9 of
+  its maximum (SMC 501, Tarantula 820), the Rim has 6. Under the maxima (Lagoon 70,898 / 77,094 / 71,489 in R, G, B; SMC
+  71,342 / 78,491 / 73,065) the top 3,000 pixels run from about 63,300 to the maximum with no flat plateau, which is what a
+  16-bit clip looks like after the stack has shifted and resampled each sub (the clipped cores are averaged and overshoot
+  to 8 to 20 % above 65,535 at the maximum). So 0.9 of a channel's maximum sits at or just under the clip level of the red
+  and blue channels (63,800 to 64,200), which is where a clipped star's pixels are; it is a test of "at the clip", and it
+  finds the clip. The green maximum is higher (77,094; 0.9 of it is 69,400), so green clips are found through red and
+  blue, and the any-channel rule covers them.
+- *The plate store sees the same stars as saturated.* Its own fit marks 459 of the 47,241 stars it fitted on the Lagoon
+  whole as saturated (SMC 217 of 50,732, Tarantula 577 of 67,576), and the stars the catalogue puts at V 6 to 10.5 are the
+  brightest class it fits, so the 82 / 34 / 51 the zero point drops should be among them (not matched star by star).
+- *The sky is high and the exposure long.* The sky median is 0.08, 0.30 and 0.29 of the red channel's maximum
+  (Lagoon, SMC, Tarantula), with 120 s subs at gain 252 on a 61 mm aperture. A V 10.5 star in that aperture puts
+  more than the sensor's full well into its core by an estimate from the aperture (about 29 cm2), the 120 s and a 12-bit
+  converter at gain 252, so it is expected that every star of V 6 to 10.5 is clipped here. The same camera behind a 24 mm
+  lens (eta Car) has 2 saturated in 8,500 read; the Samyang 135 (Cen A) loses 42 of the 348 stars that reach the saturation test.
+- *The sky and the plates are not the cause.* The listed counts (248, 99, 124 of V up to Tycho-2's limit on 2.25 x 1.3 deg,
+  about 85 a square degree on the Lagoon) are what Tycho-2 gives there; the Lagoon and the Tarantula masters carry
+  `RA---TAN` without SIP, and the SMC `RA---TAN-SIP`, and the same code reads 90 to 8,519 stars on masters of the same
+  kind, so the WCS places the stars where the cores are (a misplaced list would give crowding or "no aperture", not
+  saturation on every one). The near-edge count (55 of 151 on the Lagoon) is high for a 3,907 x 2,222 frame with a 16 px
+  margin, and is read here as the cone the catalogue was asked for reaching outside the frame, which the test counts as
+  near the edge; that is an inference, not measured.
+- Tarantula's master is in unit scale (maximum 1.01, divisor 1.00995), the others in ADU (divisor 77,000 to 98,000). The
+  test is scale free (it compares with the channel's own maximum), so the scale is not a cause either.
+
+**What this points to for the fix.** The window of V 6 to 10.5 lies wholly above this rig's clip, so a different saturation share cannot
+be expected to give 20 stars that are both in the window and unclipped. The zero point has to be read from stars
+that are not clipped (fainter than V 10.5, which Tycho-2 stops short of at about V 11, so the list holds few; or a deeper
+catalogue) or from the unclipped wings of the clipped ones (a profile fit with the core left out); whichever is taken must
+be checked against the thirteen masters that read, which must keep their zero point to the digit. That is the
+`zero-point-fix` leg of this flight (#2740); the table above is its "before".
+
 ## 4. Model and recipe
 
 The same 0.81 M residual U-Net first, predicting the STARLESS plate (the residual formulation makes
