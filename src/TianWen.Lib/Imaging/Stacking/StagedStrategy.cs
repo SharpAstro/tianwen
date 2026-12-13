@@ -132,12 +132,12 @@ public sealed class StagedStrategy : IIntegrationStrategy
     public static StagedStrategy Float16(IntegrationCostModel? costs = null) => new(costs, new Float16Stager());
 
     /// <summary>Test overload of <see cref="Float16(IntegrationCostModel?)"/> that fixes the strong cap (see <see cref="StrongCapOverride"/>).</summary>
-    internal static StagedStrategy Float16(IntegrationCostModel? costs, int? strongCapOverride)
-        => new(costs, new Float16Stager(), strongCapOverride);
+    internal static StagedStrategy Float16(IntegrationCostModel? costs, int? strongCapOverride, bool readSpilledFramesFromDisk = false)
+        => new(costs, new Float16Stager(), strongCapOverride) { ReadSpilledFramesFromDisk = readSpilledFramesFromDisk };
 
     /// <summary>Test overload of <see cref="Footprint(IntegrationCostModel?, double)"/> that fixes the strong cap (see <see cref="StrongCapOverride"/>).</summary>
-    internal static StagedStrategy Footprint(IntegrationCostModel? costs, double footprintFraction, int? strongCapOverride)
-        => new(costs, new FootprintStager(footprintFraction), strongCapOverride);
+    internal static StagedStrategy Footprint(IntegrationCostModel? costs, double footprintFraction, int? strongCapOverride, bool readSpilledFramesFromDisk = false)
+        => new(costs, new FootprintStager(footprintFraction), strongCapOverride) { ReadSpilledFramesFromDisk = readSpilledFramesFromDisk };
 
     /// <summary>Stage float32 over each frame's non-NaN footprint.</summary>
     /// <param name="costs">Cost-model coefficients (default ok).</param>
@@ -155,6 +155,10 @@ public sealed class StagedStrategy : IIntegrationStrategy
     /// <summary>Test seam: fixes the <see cref="FrameCache.StrongCap"/> RunAsync uses instead of deciding it from the host's RAM, so a small
     /// frame can be forced down the spilled (staged to disk) branch. Null, the default, decides as before.</summary>
     internal int? StrongCapOverride { get; }
+
+    /// <summary>Test seam: a spilled frame's reader is not given the live image, so every read of it goes through the staged file.
+    /// False, the default, keeps the live frame for the reader as before.</summary>
+    internal bool ReadSpilledFramesFromDisk { get; init; }
 
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
@@ -267,7 +271,10 @@ public sealed class StagedStrategy : IIntegrationStrategy
                     var stagingPath = Path.Combine(job.StagingDir, $"frame_{index:D4}.bin");
                     _stager.Write(warped, stagingPath, index, job.FrameFootprints);
                     reader = new StreamingFrameReader(stagingPath);
-                    reader.SetCachedImage(warped);
+                    if (!ReadSpilledFramesFromDisk)
+                    {
+                        reader.SetCachedImage(warped);
+                    }
                 }
 
                 staged.Add(new StagedAlignedFrame(

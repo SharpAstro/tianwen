@@ -87,7 +87,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         return frames;
     }
 
-    private static List<StagedAlignedFrame> Stage(IReadOnlyList<Image> images, bool normalise, float target)
+    private static List<StagedAlignedFrame> Stage(IReadOnlyList<Image> images, bool normalise, bool withDrift = true)
     {
         var staged = new List<StagedAlignedFrame>(images.Count);
         foreach (var image in images)
@@ -102,7 +102,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
             }
             staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(image), image.ImageMeta, image.MaxValue, image.Pedestal, floor, median)
             {
-                DriftBlocks = FrameDrift.MeasureBlocks(image),
+                DriftBlocks = withDrift ? FrameDrift.MeasureBlocks(image) : null,
             });
         }
         return staged;
@@ -169,7 +169,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         var options = new IntegrationOptions(Rejector: rejector, ApplyNormalization: true);
 
         var inMemory = Integrator.Integrate(images, options);
-        var staged = Stage(images, true, options.NormalizationTarget);
+        var staged = Stage(images, true);
         IntegrationResult streamed;
         try
         {
@@ -222,6 +222,62 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Frames that carry no drift blocks leave the kernel's drift null, so the standard error comes from the plain scatter
+    /// (<c>StandardErrorPlane.Of</c>): a hand-built column through the kernel with no drift gives, bit for bit, what the
+    /// streaming integrator wrote at that pixel.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AColumnWithNoDriftGivesWhatTheStreamingIntegratorWroteAtThatPixel(bool withRejector)
+    {
+        const int row = 5, col = 7;
+        float[] samples = [0.20f, 0.22f, 0.19f, float.NaN, 0.21f, 0.95f, 0.18f, 0.23f, 0.20f, 0.21f, float.NaN];
+        var images = BuildFrames(1);
+        for (var f = 0; f < FrameCount; f++)
+        {
+            images[f].GetChannelArray(0)[row, col] = samples[f];
+        }
+        var rejector = withRejector ? new SigmaClipRejector(LowSigma: 2f, HighSigma: 2f) : null;
+        var options = new IntegrationOptions(Rejector: rejector, ApplyNormalization: true);
+
+        var staged = Stage(images, true, withDrift: false);
+        IntegrationResult streamed;
+        try
+        {
+            streamed = StreamingIntegrator.Integrate(staged, options);
+        }
+        finally
+        {
+            foreach (var s in staged)
+            {
+                s.Dispose();
+            }
+        }
+
+        var min = new float[FrameCount];
+        var scale = new float[FrameCount];
+        for (var f = 0; f < FrameCount; f++)
+        {
+            var stats = Normalizer.ComputeStats(images[f]);
+            min[f] = stats.PerChannelFloor[0];
+            scale[f] = Normalizer.ComputeScale(stats.PerChannelMedian[0], min[f], options.NormalizationTarget);
+        }
+
+        var settings = new IntegrationColumnKernel.Settings(FrameCount, Width, rejector, new MeanCombiner(), null);
+        var value = IntegrationColumnKernel.Column(new HandColumn(samples), row, col, settings, min, scale,
+            new float[FrameCount], new float[FrameCount], [], new float[FrameCount],
+            out _, out var kept, out var standardError);
+
+        standardError.ShouldBeGreaterThan(0f);
+        BitConverter.SingleToInt32Bits(streamed.Master.GetChannelArray(0)[row, col]).ShouldBe(BitConverter.SingleToInt32Bits(value));
+        BitConverter.SingleToInt32Bits(streamed.StandardError.ShouldNotBeNull().GetChannelArray(0)[row, col])
+            .ShouldBe(BitConverter.SingleToInt32Bits(standardError));
+        BitConverter.SingleToInt32Bits(streamed.RejectionMap.ShouldNotBeNull().GetChannelArray(0)[row, col])
+            .ShouldBe(BitConverter.SingleToInt32Bits(rejector is null ? 0f : (FrameCount - kept) / (float)FrameCount));
+    }
+
     private readonly struct HandColumn(float[] samples) : IColumnSamples
     {
         public float Sample(int frame, int row, int col) => samples[frame];
@@ -238,7 +294,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         var inMemory = Integrator.Integrate(images, options);
         Report(label + " integrator", inMemory);
 
-        var staged = Stage(images, normalise, options.NormalizationTarget);
+        var staged = Stage(images, normalise);
         IntegrationResult streamed;
         try
         {
