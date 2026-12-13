@@ -644,6 +644,11 @@ namespace TianWen.AI.Imaging
         /// whose filter is a substring of the session id wins.</param>
         /// <param name="SpikeShare">With <paramref name="SpikesByOptics"/>: each session's share of stars that carry spikes, drawn once
         /// uniform in (min, max). Null, <see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.DefaultShare"/> (10 to 20 %).</param>
+        /// <param name="GiantsListedBySize">#2739, <c>--mode stars</c> with <paramref name="Catalogue"/> and <paramref name="GiantStars"/>: a
+        /// drawn giant is listed in its draw's catalogue at the V a real star of its clipped top size has on its session
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.ClippedTopMagnitude"/>, a per-session fit of top size against V on the master's
+        /// own catalogued saturated stars), not at the V of its unclipped light, which is far brighter than any real star with that
+        /// top. Rows then carry <c>TopPx</c> and <c>ListedV</c> for saturated stars and giants. False, every export is what it was.</param>
         /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
         /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
         /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
@@ -752,7 +757,8 @@ namespace TianWen.AI.Imaging
             bool CatalogueAugment = true,
             bool SpikesByOptics = false,
             ImmutableArray<TianWen.Lib.Imaging.StarRemoval.SpikeOpticsOverride> SpikeOpticsOverrides = default,
-            (double Min, double Max)? SpikeShare = null);
+            (double Min, double Max)? SpikeShare = null,
+            bool GiantsListedBySize = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

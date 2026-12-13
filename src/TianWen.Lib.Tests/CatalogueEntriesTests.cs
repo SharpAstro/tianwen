@@ -134,6 +134,58 @@ public sealed class CatalogueEntriesTests
 
     private static readonly CatalogueZeroPoint.Result Zp = new(TrueZeroPoint, 40, 0.05);
 
+    /// <summary>
+    /// #2739: a giant (a star with a designed top) is listed at the relation's V for its top, jittered, never at its unclipped
+    /// light's (here far brighter); every other entry is what it was without the relation, to the bit, since the giant takes the
+    /// same five numbers whether it enters or not.
+    /// </summary>
+    [Fact]
+    public void AGiantIsListedAtTheRelationsVForItsTopAndEveryOtherEntryIsUnchanged()
+    {
+        var aperture = CatalogueZeroPoint.ApertureFwhm * 3.0;
+        var relation = new ClippedTopMagnitude.Relation(10.0, -8.0, 30, 0.2, false, "");
+        var giant = Star(10, 20, AmplitudeFor(-2.0, aperture)) with { TopPx = 12.0 };
+        InjectedStar[] stars = [giant, Star(30, 40, AmplitudeFor(6.0, aperture)), Star(50, 60, AmplitudeFor(8.0, aperture)), Star(70, 80, AmplitudeFor(9.0, aperture))];
+        var expected = relation.VAt(12.0);
+        expected.ShouldBeInRange(0.5, 2.5, "a real star of a 12 px top is V 1 to 2, not the giant's own light's -2");
+        var listed = 0;
+        for (var seed = 0; seed < 300; seed++)
+        {
+            var plain = CatalogueEntries.ForSyntheticDraw(Master, Zp, aperture, stars, 0, 0, null, null, 0, 0, new Random(seed));
+            var sized = CatalogueEntries.ForSyntheticDraw(Master, Zp, aperture, stars, 0, 0, null, null, 0, 0, new Random(seed), relation);
+            sized.Stars.Where(static s => s.X > 20f).ShouldBe(plain.Stars.Where(static s => s.X > 20f), "every other entry is unchanged to the bit");
+            sized.Galaxies.ShouldBe(plain.Galaxies);
+            foreach (var entry in sized.Stars.Where(static s => s.X < 20f))
+            {
+                entry.Magnitude.ShouldBe((float)expected, (float)(5 * CatalogueEntries.MagnitudeJitter));
+                listed++;
+            }
+            plain.Stars.Where(static s => s.X < 20f).ShouldAllBe(static s => s.Magnitude < -1.0f, "without the relation it is listed at its unclipped light's V");
+        }
+        listed.ShouldBeGreaterThan(250);
+    }
+
+    [Fact]
+    public void AGiantsListedVIsReportedByItsIndexAndOtherStarsKeepTheirFluxV()
+    {
+        var aperture = CatalogueZeroPoint.ApertureFwhm * 3.0;
+        var relation = new ClippedTopMagnitude.Relation(10.0, -8.0, 30, 0.2, false, "");
+        InjectedStar[] stars = [Star(30, 40, AmplitudeFor(6.0, aperture)), Star(10, 20, AmplitudeFor(-2.0, aperture)) with { TopPx = 20.0 }];
+        var any = false;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var listedV = new Dictionary<int, double>();
+            var scene = CatalogueEntries.ForSyntheticDraw(Master, Zp, aperture, stars, 0, 0, null, null, 0, 0, new Random(seed), relation, listedV);
+            listedV.Count.ShouldBe(scene.Stars.Length);
+            foreach (var (index, v) in listedV)
+            {
+                any = true;
+                (index == 1 ? relation.VAt(20.0) : 6.0).ShouldBe(v, 5 * CatalogueEntries.MagnitudeJitter);
+            }
+        }
+        any.ShouldBeTrue();
+    }
+
     /// <summary>A giant (magnitude 3) nearly always enters, as lambda Cen, Alcyone and Antares are in Tycho-2; a star past the
     /// catalogue's depth never does; a lobe never does; the master's own stars are not the draw's.</summary>
     [Fact]

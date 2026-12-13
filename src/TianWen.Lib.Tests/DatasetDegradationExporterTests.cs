@@ -2844,6 +2844,52 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2739: with <c>GiantsListedBySize</c> (and the catalogue and giants it needs) the session's relation is fitted and logged,
+        /// every saturated star's and giant's row carries its <c>TopPx</c>, and every giant the catalogue lists has a <c>ListedV</c>
+        /// within the jitter of the relation at its top; without the option the rows carry neither and the files are the export
+        /// without it, byte for byte; it is refused without the catalogue or the giants.
+        /// </summary>
+        [Fact]
+        public async Task GiantsListedBySizeAreListedAtTheRelationsVAndTheRowsCarryTheirTops()
+        {
+            var (bake, platesRoot, db) = await BuildCatalogueBakeAsync();
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "listed-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 7,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                GiantStars: new GiantStarDraw(1.0), Catalogue: true, CatalogueDb: db, SaturatedFraction: 1.0);
+            var on = off with { OutDir = Path.Combine(_root, "listed-on"), GiantsListedBySize = true };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            ReadInjectionRows(off.OutDir).SelectMany(static i => i.Stars).ShouldAllBe(static s => s.TopPx == null && s.ListedV == null, "off, the rows are the rows they were");
+            var line = log.Messages.FirstOrDefault(static m => m.Contains("giants listed by size", StringComparison.Ordinal)).ShouldNotBeNull();
+            var match = System.Text.RegularExpressions.Regex.Match(line, @"V = (?<a>-?[0-9.]+) (?<sign>[-+]) (?<b>[0-9.]+) log10\(top\)");
+            match.Success.ShouldBeTrue(line);
+            var a = double.Parse(match.Groups["a"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var b = double.Parse(match.Groups["b"].Value, System.Globalization.CultureInfo.InvariantCulture) * (match.Groups["sign"].Value == "-" ? -1.0 : 1.0);
+            b.ShouldBeLessThan(0.0);
+
+            var stars = ReadInjectionRows(on.OutDir).SelectMany(static i => i.Stars).ToArray();
+            var giants = stars.Where(static s => s.Giant).ToArray();
+            giants.ShouldNotBeEmpty();
+            giants.ShouldAllBe(static g => g.TopPx != null && g.TopPx >= 6.0 && g.TopPx <= 24.0, "a giant's top is the drawn one");
+            var listed = giants.Where(static g => g.ListedV != null).ToArray();
+            listed.ShouldNotBeEmpty("the catalogue lists most of the giants");
+            foreach (var giant in listed)
+            {
+                giant.ListedV.ShouldNotBeNull().ShouldBe(a + (b * Math.Log10(giant.TopPx.ShouldNotBeNull())), (5 * CatalogueEntries.MagnitudeJitter) + 0.15);
+            }
+            stars.Where(static s => !s.Saturated).ShouldAllBe(static s => s.TopPx == null && s.ListedV == null, "only saturated stars and giants carry them");
+
+            // Refused without the catalogue, and without the giants.
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { OutDir = Path.Combine(_root, "listed-no-catalogue"), Catalogue = false, CatalogueDb = null }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { OutDir = Path.Combine(_root, "listed-no-giants"), GiantStars = null }, logger: null, TestContext.Current.CancellationToken));
+        }
+
+        /// <summary>
         /// R16's pinning test: a real pair's planes, exported as they are (<c>CatalogueAugment</c> off), are what the runner's
         /// catalogue feed draws for the same window of the same frame, as fp16, bit for bit. The exporter and the runner draw
         /// with one renderer from one scene read the one way, so a model meets at inference the planes it was trained on.
@@ -3624,6 +3670,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),
                 (nameof(DatasetDegradationExporter.Options.NoiseAsRecorded), options with { NoiseAsRecorded = true }),
                 (nameof(DatasetDegradationExporter.Options.SpikesByOptics), options with { SpikesByOptics = true }),
+                (nameof(DatasetDegradationExporter.Options.GiantsListedBySize), options with { GiantsListedBySize = true }),
                 (nameof(DatasetDegradationExporter.Options.Shape), options with { Shape = DatasetDegradationExporter.NoiseShape.Warped }),
             ];
             foreach (var (name, with) in drawn)

@@ -424,7 +424,7 @@ public sealed record GiantStarDraw
             : [.. Enumerable.Repeat(shape.Profile, channels)];
         return new InjectedStar(centre.X, centre.Y,
             [.. colour.Select(k => double.IsFinite(k) && k > 0.0 ? amplitude * k / brightest : 0.0)],
-            profiles, Saturated: true, clips, ReachPx: ReachFor(size));
+            profiles, Saturated: true, clips, ReachPx: ReachFor(size), TopPx: shape.TopPx);
     }
 
     /// <summary>

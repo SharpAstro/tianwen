@@ -89,6 +89,7 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.ReflectionWideColour), options.ReflectionWideColour),
             (nameof(Options.StarSpikes), options.StarSpikes),
             (nameof(Options.SpikesByOptics), options.SpikesByOptics),
+            (nameof(Options.GiantsListedBySize), options.GiantsListedBySize),
             (nameof(Options.SyntheticGalaxies), options.SyntheticGalaxies is not null),
             (nameof(Options.FaintStarFloor), options.FaintStarFloor is not null),
             (nameof(Options.ChannelNoiseCorrelation), options.ChannelNoiseCorrelation),

@@ -23,9 +23,11 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// star, or a measured bright one, #2192).</param>
 /// <param name="ReachPx">The farthest it is rendered from its centre, pixels, in place of <see cref="StarInjection.MaxRadiusPx"/>;
 /// null, that cap, as every star before #2292's giants (<see cref="GiantStarDraw"/>, whose wing must not end inside the tile).</param>
+/// <param name="TopPx">A giant's designed flat-top radius, pixels (<see cref="GiantShape.TopPx"/>); null for every other star. It marks a
+/// giant, and is what <see cref="ClippedTopMagnitude"/> lists it by (<see cref="CatalogueEntries.ForSyntheticDraw"/>).</param>
 public sealed record InjectedStar(
     double X, double Y, ImmutableArray<double> Amplitudes, ImmutableArray<StarProfile> Profiles, bool Saturated,
-    ImmutableArray<double> ClipLevels, bool Lobe = false, bool Faint = false, bool Measured = false, int? ReachPx = null);
+    ImmutableArray<double> ClipLevels, bool Lobe = false, bool Faint = false, bool Measured = false, int? ReachPx = null, double? TopPx = null);
 
 /// <summary>What <see cref="StarInjection.Render"/> returns.</summary>
 /// <param name="Planes">The plate plus the stars, noise-free, one row-major plane per channel.</param>

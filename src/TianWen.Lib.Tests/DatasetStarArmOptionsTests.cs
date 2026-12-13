@@ -45,4 +45,14 @@ public class DatasetStarArmOptionsTests
         // The stars arm's own spike flags are still allowed with each other, and with nothing of the optics' kind.
         DatasetSubCommand.SpikesByOpticsConflict(false, starSpikes: true, starSpikeAngle: true, true, false).ShouldBeNull();
     }
+
+    [Fact]
+    public void GiantsListedBySizeNeedsTheCatalogueTheGiantsAndStarsMode()
+    {
+        DatasetSubCommand.GiantsListedBySizeConflict(giantsListedBySize: false, catalogue: false, giantStars: false, starsMode: false).ShouldBeNull();
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: true, starsMode: true).ShouldBeNull();
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: false, giantStars: true, starsMode: true).ShouldNotBeNull().ShouldContain("--catalogue");
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: false, starsMode: true).ShouldNotBeNull().ShouldContain("--giant-stars");
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: true, starsMode: false).ShouldNotBeNull().ShouldContain("--mode stars");
+    }
 }

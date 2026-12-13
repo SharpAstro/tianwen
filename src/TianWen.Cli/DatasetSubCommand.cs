@@ -1324,6 +1324,28 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     }
 
     /// <summary>
+    /// #2739: why <c>--giants-listed-by-size</c> cannot go as given, or null: it lists the giants of <c>--giant-stars</c> in the
+    /// catalogue planes of a Stars-mode draw, so it needs <c>--catalogue</c>, <c>--giant-stars</c> and <c>--mode stars</c>. (On real
+    /// pairs the exporter's own <see cref="DatasetDegradationExporter.RealPairsRefusal"/> refuses it.)
+    /// </summary>
+    internal static string? GiantsListedBySizeConflict(bool giantsListedBySize, bool catalogue, bool giantStars, bool starsMode)
+    {
+        if (!giantsListedBySize)
+        {
+            return null;
+        }
+        if (!starsMode)
+        {
+            return "--giants-listed-by-size lists injected giants; it needs --mode stars";
+        }
+        if (!giantStars)
+        {
+            return "--giants-listed-by-size lists the giants of --giant-stars; give that too";
+        }
+        return catalogue ? null : "--giants-listed-by-size lists the giants in the catalogue planes; give --catalogue too";
+    }
+
+    /// <summary>
     /// #2739: why <c>--spikes-by-optics</c> and its companions cannot go as given, or null: it draws spikes by the optics, so it is
     /// not given with <c>--star-spikes</c> or <c>--star-spike-angle</c>; it draws on injected stars, so it needs <c>--mode stars</c>;
     /// and <c>--optics</c> and <c>--spike-share</c> shape it, so they need it. (On real pairs the exporter's own
@@ -2259,6 +2281,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "once), carried by a share of its saturated stars (top 4 px or more) and giants (--spike-share). Not with --star-spikes " +
                           "or --star-spike-angle. Off by default: an export without it is what it was.",
         };
+        var giantsListedBySizeOpt = new Option<bool>("--giants-listed-by-size")
+        {
+            Description = "--mode stars with --catalogue and --giant-stars (#2739): a giant is listed in its draw's catalogue at the V a real star of " +
+                          "its clipped top size has on its session (a per-session fit of top size against V on the master's own catalogued " +
+                          "saturated stars), not at the V of its unclipped light, which is far brighter than any real star with that top. Rows " +
+                          "then carry TopPx and ListedV. Off by default: an export without it is what it was.",
+        };
         var opticsOpt = new Option<string[]>("--optics")
         {
             Description = "With --spikes-by-optics (repeatable): session-filter=reflector|lens|none[@angleDeg], the session whose id holds " +
@@ -2414,7 +2443,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2759,6 +2788,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(spikesConflict);
                 return 1;
             }
+            var giantsListedBySize = parseResult.GetValue(giantsListedBySizeOpt);
+            if (GiantsListedBySizeConflict(giantsListedBySize, parseResult.GetValue(catalogueOpt), giantStars is not null,
+                mode == DatasetDegradationExporter.DegradationMode.Stars) is { } listedConflict)
+            {
+                consoleHost.WriteError(listedConflict);
+                return 1;
+            }
             var opticsOverrides = ImmutableArray.CreateBuilder<SpikeOpticsOverride>();
             foreach (var text in opticsTexts)
             {
@@ -3041,6 +3077,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 ReflectionWideColour: reflectionWideColour,
                 StarSpikeAngleDeg: starSpikeAngle,
                 SpikesByOptics: spikesByOptics,
+                GiantsListedBySize: giantsListedBySize,
                 SpikeOpticsOverrides: opticsOverrides.ToImmutable(),
                 SpikeShare: spikeShare,
                 ContextPx: parseResult.GetValue(contextPxOpt),
