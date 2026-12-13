@@ -261,16 +261,12 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     /// TianWen.DAL's SensorModelNames, which is the whole reason these resolve at all.
     /// </summary>
     /// <remarks>
-    /// <para><b>These are the cameras the market actually uses, not the ones this archive holds.</b>
-    /// Every die named here is already in <c>sensor_qe.gs.gz</c>; what was missing was the route
-    /// from a product name to it. The digit heuristic reaches a name that carries its own die
-    /// number (ASI533 to IMX533), and nothing else: "2600" appears in no key, and neither does
-    /// "Poseidon".</para>
-    /// <para>The Player One line was read off the vendor's own site, and QHY268 / QHY600 off
-    /// theirs, because the one entry guessed from memory was wrong -- Artemis is the IMX492, not
-    /// the IMX533 its stablemates Ares and Saturn use. A wrong alias is worse than a missing one:
-    /// it applies a confidently incorrect QE to a colour calibration, where a missing one merely
-    /// falls back.</para>
+    /// <para>Every die named here is already in <c>sensor_qe.gs.gz</c>; the route from a product
+    /// name to it is DAL's table. The digit heuristic reaches only a name that carries its own die
+    /// number (ASI533 to IMX533): "2600" appears in no key, and neither does "Poseidon".</para>
+    /// <para>A wrong die is worse than a missing one: it applies a confidently incorrect QE to a
+    /// colour calibration, where a missing one merely falls back. That is why a die DAL names is
+    /// final (see <c>ADieDalNamesWithoutACurveIsFinal</c>).</para>
     /// </remarks>
     [Theory]
     // ZWO, whose model number is the megapixel count rather than the die
@@ -294,10 +290,10 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData("Player One Uranus-C", "IMX585")]
     [InlineData("Player One Zeus-M", "IMX455")]
     [InlineData("Player One Ceres-C", "IMX462_SEESTAR")]
-    // SVBony, already aliased before this
+    // SVBony, whose product numbers do not encode the die
     [InlineData("SVBONY SV605CC", "IMX533")]
     [InlineData("SVBony SV705C", "IMX585")]
-    // DAL 4.4's merged table
+    // Further names keyed in DAL's table
     [InlineData("QHYminiCam8M", "IMX585")]
     [InlineData("ZWO ASI1600MC Cool", "PANASONIC_MN34230")]
     [InlineData("QHY163C", "PANASONIC_MN34230")]
@@ -348,6 +344,24 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
             $"{product} must not be given someone else's QE curve");
     }
 
+    /// <summary>
+    /// When DAL's table names a die for a product, that answer is final even if the die has no
+    /// curve: the name's own digits ("533") must not fall through to the digit heuristic and
+    /// hand back a different die's curve.
+    /// </summary>
+    [Theory]
+    [InlineData("Player One Sedna-M 533")] // DAL: IMX178 (no curve); the heuristic would find IMX533
+    [InlineData("Player One Neptune-C 571")] // DAL: IMX464 (no curve); the heuristic would find IMX571
+    public async Task ADieDalNamesWithoutACurveIsFinal(string product)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        TianWen.DAL.SensorModelNames.TryGetSensorModel(product, out var die).ShouldBeTrue();
+        FilterCurveDatabase.TryGetSensor(die, out _).ShouldBeFalse($"{die} is meant to have no curve");
+        FilterCurveDatabase.TryMatchSensor(product, out _).ShouldBeFalse(
+            $"{product}: DAL's die {die} is final, no heuristic guess");
+    }
+
     [Theory]
     [InlineData("IMX533")]
     [InlineData("imx533")]
@@ -369,7 +383,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData("ZWO ASI183MM Pro", "IMX183")]
     [InlineData("ZWO ASI462MC", "IMX462_SEESTAR")]
     // SVBony product numbers don't encode the sensor (SV605 != IMX605);
-    // covered by the explicit alias table. Regression-test the spelling
+    // covered by DAL's SensorModelNames. Regression-test the spelling
     // variants we expect to see in INSTRUME headers: with/without "SVBONY"
     // prefix, OSC vs mono suffix, and assorted whitespace.
     [InlineData("SVBONY SV605CC", "IMX533")]

@@ -545,7 +545,6 @@ public static class FilterCurveDatabase
         return false;
     }
 
-
     /// <summary>Extracts contiguous digit sequences from a normalised string.</summary>
     private static List<string> ExtractNumbers(string normalised)
     {
