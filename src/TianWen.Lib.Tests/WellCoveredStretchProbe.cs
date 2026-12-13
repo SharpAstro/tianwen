@@ -96,8 +96,8 @@ public class WellCoveredStretchProbe(ITestOutputHelper output)
 
         output.WriteLine(Row("minimum, whole frame", master, plate, null, false, null, master.ModelInputDivisor));
         output.WriteLine(Row("40 sky sigma, whole frame", master, plate, 40, false, null, master.ModelInputDivisor));
-        output.WriteLine(Row("minimum, well-covered", master, plate, null, true, coverage, master.ModelInputDivisor));
-        output.WriteLine(Row("40 sky sigma, well-covered", master, plate, 40, true, coverage, master.ModelInputDivisor));
+        output.WriteLine(Row("minimum, well-covered", master, plate, null, true, coverage, master.ModelInputDivisorWithin(area)));
+        output.WriteLine(Row("40 sky sigma, well-covered", master, plate, 40, true, coverage, master.ModelInputDivisorWithin(area)));
         // The cropped frame's divisor is its own, by the one rule.
         var croppedMaster = master.Crop(area);
         var croppedPlate = plate.Crop(area);
