@@ -69,8 +69,8 @@ public class IntegratedMasterLabelTests : IDisposable
         {
             IntegrationStrategyKind.InRamAllFrames => new InRamAllFramesStrategy(),
             IntegrationStrategyKind.ChunkedTwoPass => new ChunkedTwoPassStrategy(),
-            IntegrationStrategyKind.Float16Staged => new Float16StagedStrategy(),
-            IntegrationStrategyKind.FootprintStaged => new FootprintStagedStrategy(),
+            IntegrationStrategyKind.Float16Staged => StagedStrategy.Float16(),
+            IntegrationStrategyKind.FootprintStaged => StagedStrategy.Footprint(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
 

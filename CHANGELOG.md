@@ -42,6 +42,11 @@ on the new one restores the same assembly twice (CS0433). The old ids are deprec
 SharpAstro.TianWen.Devices.Native now packs a README of its own, about the five vendors' drivers, instead of the
 repo README, which never mentioned it.
 
+**One staged strategy** (#2735): `Float16StagedStrategy` and `FootprintStagedStrategy` repeated the same staging,
+cache and integration code; both are now `StagedStrategy.Float16` and `StagedStrategy.Footprint`. The two old public
+classes stay as `[Obsolete]` forwarders with their old constructors, so a consumer still compiles; they will go in
+the next major release.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the

@@ -87,7 +87,7 @@ public sealed class MemoryBudgetTests : IDisposable
         var probe = Probe(frameCount: 200);
         var budget = new ResourceBudget();
 
-        var fit = new Float16StagedStrategy().Evaluate(probe, budget);
+        var fit = StagedStrategy.Float16().Evaluate(probe, budget);
 
         fit.EstimatedRamBytes.ShouldBeLessThanOrEqualTo(budget.AllowedRam(probe));
     }
@@ -137,7 +137,7 @@ public sealed class MemoryBudgetTests : IDisposable
             var budgetProbe = ProbeOfTheStackTestSet();
             var allowed = new ResourceBudget().AllowedRam(budgetProbe);
             allowed.ShouldBeLessThan(unbudgetedAllowed, "the stated budget must change what the stacker may plan");
-            new Float16StagedStrategy().Evaluate(budgetProbe, new ResourceBudget()).EstimatedRamBytes.ShouldBeLessThanOrEqualTo(allowed);
+            StagedStrategy.Float16().Evaluate(budgetProbe, new ResourceBudget()).EstimatedRamBytes.ShouldBeLessThanOrEqualTo(allowed);
         }
 
         var without = await StackAsync(null);
