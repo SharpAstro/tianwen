@@ -13,6 +13,8 @@ the named plans (their file stems): the plan-report workflow passes the plans a 
 that PR renamed cannot leave an issue's link dead, while an error elsewhere in the repository (an issue
 another piece of work opened) reports without failing someone else's PR. The weekly run fails nothing; the
 issues and milestones are the shared view. --markdown is what that workflow writes to the job summary.
+A read GitHub answers with a server error (HTTP 5xx) is tried again, 3 attempts in all; if it still fails the job says
+that GitHub's API could not be read (not a plan error) and exits 1. A 4xx fails at once.
 
 --roadmap writes the PUBLIC face of the same graph, https://sharpastro.github.io/tianwen/roadmap.html: what is next
 (the Priority field: urgent and high, then the newest medium), the plans in progress and planned by area with their progress, the latest
@@ -25,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,11 +39,53 @@ INDEX_PLANS = {"summary", "nina-parity", "pixinsight-parity", "astropy-parity"}
 
 # ---------------------------------------------------------------- data
 
-def gh(*args):
-    out = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", cwd=REPO_DIR)
-    if out.returncode != 0:
-        sys.exit(f"gh {' '.join(args[:3])} failed: {out.stderr.strip()}")
-    return json.loads(out.stdout)
+# A read that GitHub answers with a server error is tried again: it is idempotent, and the server asks for it
+# ("Please try resubmitting your request"). 3 attempts in all, with a pause before each retry; a 4xx never is.
+GH_ATTEMPTS = 3
+GH_RETRY_PAUSES = (5, 15)
+GH_SERVER_ERROR = re.compile(r"\bHTTP 5\d\d\b|please try resubmitting", re.IGNORECASE)
+
+
+class GhReadError(Exception):
+    """`gh` failed. server_error says whether GitHub itself failed (5xx) or the request was refused (4xx, bad query)."""
+
+    def __init__(self, args, stderr, attempts):
+        self.command = " ".join(args[:3])
+        self.stderr = stderr.strip()
+        self.attempts = attempts
+        self.server_error = bool(GH_SERVER_ERROR.search(stderr))
+        super().__init__(f"gh {self.command} failed: {self.stderr}")
+
+
+def gh_text(args, run=subprocess.run, sleep=time.sleep):
+    """The one place the script runs `gh` (every read goes through it): stdout of a successful call. A server error is
+    retried after a short pause; run and sleep are injectable so a test needs no `gh` and no wait."""
+    attempt = 0
+    while True:
+        attempt += 1
+        out = run(["gh", *args], capture_output=True, text=True, encoding="utf-8", cwd=REPO_DIR)
+        if out.returncode == 0:
+            return out.stdout
+        error = GhReadError(args, out.stderr, attempt)
+        if not error.server_error or attempt >= GH_ATTEMPTS:
+            raise error
+        print(f"warning: GitHub answered a server error to gh {error.command} (attempt {attempt} of {GH_ATTEMPTS}); "
+              f"trying again in {GH_RETRY_PAUSES[attempt - 1]} s", file=sys.stderr)
+        sleep(GH_RETRY_PAUSES[attempt - 1])
+
+
+def gh(*args, run=subprocess.run, sleep=time.sleep):
+    try:
+        return json.loads(gh_text(args, run, sleep))
+    except GhReadError as error:
+        if not error.server_error:
+            sys.exit(str(error))
+        message = (f"GitHub's API could not be read: gh {error.command} got a server error on all {error.attempts} "
+                   f"attempts ({error.stderr[:200]}). This is a problem at GitHub, not a problem in the plans; "
+                   "run the check again later.")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::error title=GitHub's API could not be read::{message}")
+        sys.exit(message)
 
 
 def slug(heading):
@@ -89,7 +134,7 @@ def plan_links(body):
 
 # ---------------------------------------------------------------- checks
 
-def priorities():
+def priorities(run=subprocess.run, sleep=time.sleep):
     """Each open issue's value of the organisation's Priority issue field (urgent, high, medium, low), lower case. The field,
     not a label, holds an issue's priority since 2026-11-11. A token that cannot read it gives an empty answer and a
     warning: the report then lists no priorities, and nothing else changes."""
@@ -100,11 +145,11 @@ def priorities():
         query = ('{repository(owner:"%s",name:"%s"){issues(states:OPEN,first:100%s){pageInfo{hasNextPage endCursor} nodes{number '
                  'issueFieldValues(first:10){nodes{... on IssueFieldSingleSelectValue{value field{... on IssueFieldSingleSelect{name}}}}}}}}}'
                  % (owner, name, after))
-        out = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}"], capture_output=True, text=True, encoding="utf-8", cwd=REPO_DIR)
-        if out.returncode != 0:
-            print(f"warning: the Priority field could not be read ({out.stderr.strip()[:200]}); no priorities listed", file=sys.stderr)
+        try:
+            page = json.loads(gh_text(["api", "graphql", "-f", f"query={query}"], run, sleep))["data"]["repository"]["issues"]
+        except GhReadError as error:
+            print(f"warning: the Priority field could not be read ({error.stderr[:200]}); no priorities listed", file=sys.stderr)
             return {}
-        page = json.loads(out.stdout)["data"]["repository"]["issues"]
         for node in page["nodes"]:
             for value in node["issueFieldValues"]["nodes"]:
                 if value and (value.get("field") or {}).get("name") == "Priority":
