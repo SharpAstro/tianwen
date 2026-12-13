@@ -83,6 +83,8 @@ merge to check out.
 | `frozen/r7-run/` (`n2n_smoke.py`, `test_n2n_extra_cache.py`, `FROZEN-AT.txt`, `CHECK-*.txt`, `low-beta-sessions.txt`) | `C:/temp/e2/r7-run/` | R7's trainer: R6's frozen copy with #2612's hunks. No commit holds this file |
 | `frozen/r4hi-run/` (`n2n_smoke.py`, `FROZEN-AT.txt`, `CHECK-2026-11-21.txt`, `low-beta-sessions.txt`) | `C:/temp/e2/r4hi-run/` | The trainer the ONNX export imports (R4h's frozen copy). No commit holds this file |
 | `frozen/r9a-run/` (`n2n_smoke.py`, `FROZEN-AT.txt`, `check.ps1`, `CHECK-2026-12-05.txt`) | `C:/temp/e2/r9a-run/n2n_smoke.py`, `C:/temp/e2/r9a/check.ps1` | R9a to R9c's trainer: R7's frozen copy plus `--ground-weight` and `--init-from` (60 lines), checked against R7's to the bit with the switches off |
+| `frozen/r16-score/plant_read.py` | `D:/temp/tianwen-scratch/r16/test/score/tools/plant_read.py` | The planted-star read as R16 to R17 ran it (byte for byte the R16 round's copy), the repo's own until #2742: its read is now `tianwen dataset starless-check planted --set <file>`, which printed every line of 43 reads on disk to the digit |
+| `frozen/r16-score/r16t_plant_bins.py` | `D:/temp/tianwen-scratch/r16/test/score/tools/r16t_plant_bins.py` | The ground and texture bins printed after the planted read, the repo's own until #2742: the verb prints them after its read block |
 
 **Not copied, and why.**
 - **The scratch files that were already the repo's own** on 2026-12-03 (`r3g-src`'s `m31_nucleus.py`,

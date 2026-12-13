@@ -26,7 +26,7 @@ drawn evenly in log light. "Light" is nebula_stars_row.py's: a 2 px disc less th
 master's sky noise.
 
 Per seed: planted-<seed>.fits (the master plus the stamps, the master's header) and plants-<seed>.tsv (kind, x, y, the
-donor, the light planted in sky sigma, the spot's level and its local noise over the sky's). plant_read.py reads them.
+donor, the light planted in sky sigma, the spot's level and its local noise over the sky's). `tianwen dataset starless-check planted` reads them (a set file names each seed's pair).
 A one-plane master is expected (the Sagittarius scoring master is one).
 
 R16 (#2713, the catalogue planes): beside them plants-<seed>.catalogue.tsv, `x<TAB>y<TAB>flux`, each plant's whole
