@@ -2548,6 +2548,13 @@ public sealed class ViewerController(
     // Callable from any thread.
     internal void HandOverForDisposal(IDisposable d) => _handedOver.Enqueue(d);
 
+    // Makes sources current as a load or an enhance revert does, without building them (#2747). For tests; frame thread only.
+    internal void InstallSourcesForTest(IPreviewSource? raw, LiveStackPreviewSource? live)
+    {
+        _rawSource = raw;
+        _liveSource = live;
+    }
+
     // Frame thread (and shutdown) only: moves what other threads handed over into the list that thread alone walks.
     private void DrainHandedOver()
     {
