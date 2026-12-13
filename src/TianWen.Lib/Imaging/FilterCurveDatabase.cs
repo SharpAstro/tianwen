@@ -468,18 +468,43 @@ public static class FilterCurveDatabase
     }
 
     /// <summary>
-    /// Tries to find a sensor QE curve from a camera product name string (e.g.
-    /// "ZWO ASI533MC Pro") by extracting numeric model identifiers and matching
-    /// against known sensor names.
+    /// Sensor dies whose QE curve in <c>sensor_qe.gs.gz</c> is not named by the bare die.
+    /// </summary>
+    private static readonly FrozenDictionary<string, string> _dieToCurve =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["IMX462"] = "IMX462_SEESTAR",
+            ["MN34230"] = "PANASONIC_MN34230",
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static bool TryGetCurveForDie(string die, [NotNullWhen(true)] out FilterCurve curve)
+    {
+        if (TryGetSensor(die, out curve)) return true;
+        if (_dieToCurve.TryGetValue(die.ToUpperInvariant(), out var name)) return TryGetSensor(name, out curve);
+        curve = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Tries to find a sensor QE curve from a camera product name (e.g. "ZWO ASI533MC Pro").
+    /// Order: (1) the input itself as a curve name or a die, through the die-to-curve table;
+    /// (2) <see cref="TianWen.DAL.SensorModelNames"/>, and when it names a die that die's answer
+    /// is final, true or false, because a heuristic could only guess a different die; (3) for
+    /// names DAL does not know, a normalised substring match and then a digit heuristic.
     /// </summary>
     public static bool TryMatchSensor(string productName, [NotNullWhen(true)] out FilterCurve curve)
     {
         curve = default;
         if (!IsLoaded || string.IsNullOrWhiteSpace(productName)) return false;
 
-        // Try exact match first (case-insensitive)
-        if (_sensorsByNormalizedName.TryGetValue(productName.ToUpperInvariant(), out curve))
+        if (TryGetCurveForDie(productName.Trim(), out curve))
             return true;
+
+        // The product-name-to-die table, and the rules for a key (longest key wins, no bare word inside
+        // another product's name, the not-keyed lines such as Player One Apollo), are TianWen.DAL's
+        // SensorModelNames; a new camera is keyed there (a TianWen.DAL flight), never here.
+        if (TianWen.DAL.SensorModelNames.TryGetSensorModel(productName, out var die))
+            return TryGetCurveForDie(die, out curve);
 
         var needle = NormalizeName(productName);
 
@@ -490,24 +515,6 @@ public static class FilterCurveDatabase
             if (key.Length >= 4 && needle.Contains(key, StringComparison.Ordinal))
             {
                 curve = c;
-                return true;
-            }
-        }
-
-        // Known camera-name-token -> sensor aliases. Vendors whose product
-        // numbers don't encode the sensor part number need explicit mapping
-        // (otherwise the number-extraction heuristic below tries "605" /
-        // "705" / etc. against IMX*** sensor names and silently misses).
-        // Keys are normalised model tokens (e.g. "SV605", "SV705") matched
-        // as substrings of the normalised product name, so different vendor
-        // strings -- "SVBONY SV605CC" / "SV605MC Pro" / "Svbony Sv 605 CC"
-        // -- all resolve to the right sensor.
-        foreach (var (modelToken, sensorName) in _cameraToSensorAliases)
-        {
-            if (needle.Contains(modelToken, StringComparison.Ordinal)
-                && _sensorsByNormalizedName.TryGetValue(sensorName, out var aliased))
-            {
-                curve = aliased;
                 return true;
             }
         }
@@ -538,71 +545,6 @@ public static class FilterCurveDatabase
         return false;
     }
 
-    /// <summary>
-    /// Camera-model-token -> sensor-name aliases for vendors whose product
-    /// numbering doesn't include the underlying sensor part number. Keys are
-    /// normalised model tokens (the result of <see cref="NormalizeName"/> on
-    /// just the model identifier, e.g. "SV605") matched as substrings of the
-    /// normalised product name. Values are uppercased sensor names that must
-    /// exist in <c>sensor_qe.gs.gz</c>.
-    /// </summary>
-    private static readonly FrozenDictionary<string, string> _cameraToSensorAliases =
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            // NormalizeName lowercases, so keys must be lowercase to match `needle.Contains(modelToken, Ordinal)`.
-            ["sv605"] = "IMX533", // SVBony SV605CC / SV605MC (OSC and mono share the IMX533)
-            ["sv705"] = "IMX585", // SVBony SV705C
-
-            // --- Sony IMX492 (the 47MP 4/3 die; "IMX294" is the same silicon read 2x2-binned) ---
-            // QHY294C/M Pro. "11M MODE" is the binned readout and "47M MODE" the native one, same
-            // silicon and same QE either way. The number in the product name is 294, which no key
-            // in sensor_qe.gs.gz contains, so the digit heuristic below cannot reach it.
-            ["qhy294"] = "IMX492",
-            ["asi294"] = "IMX492",   // ZWO ASI294MC/MM (Pro), whose own 47MP unlocked mode is this die
-            ["artemis"] = "IMX492",  // Player One Artemis-C/M
-
-            // --- Sony IMX571 (APS-C 26MP) ---
-            ["asi2600"] = "IMX571",  // ZWO ASI2600MC/MM Pro / Air / DUO
-            ["qhy268"] = "IMX571",   // QHY268C/M, verified against qhyccd.com
-            ["poseidon"] = "IMX571", // Player One Poseidon-C/M
-
-            // --- Sony IMX455 (full frame 61MP) ---
-            ["asi6200"] = "IMX455",  // ZWO ASI6200MC/MM Pro
-            ["qhy600"] = "IMX455",   // QHY600 series, verified against qhyccd.com
-            ["zeus"] = "IMX455",     // Player One Zeus-M/C
-
-            // --- Sony IMX533 (1" square 9MP) ---
-            // Qualified with the model suffix rather than left bare: "ares" is a substring of
-            // "Antares", a brand and a star name, and an alias that fires on the wrong camera is
-            // worse than no alias at all -- it applies a confidently wrong QE curve.
-            ["aresc"] = "IMX533",    // Player One Ares-C / Ares-C Pro
-            ["aresm"] = "IMX533",    // Player One Ares-M
-            ["saturnc"] = "IMX533",  // Player One Saturn-C
-            ["saturnm"] = "IMX533",  // Player One Saturn-M
-
-            // --- Sony IMX585 (1/1.2" 8.3MP) ---
-            ["uranus"] = "IMX585",   // Player One Uranus-C/M (the archive's own strings carry the
-                                     // die in brackets, but the bare product name does not)
-            ["xena"] = "IMX585",     // Player One Xena
-
-            // --- Sony IMX462 ---
-            // The curve is named for the product it was derived for; the die is the same one every
-            // other IMX462 camera carries, so it serves them too.
-            ["seestar"] = "IMX462_SEESTAR", // ZWO Seestar S50
-            ["ceresc"] = "IMX462_SEESTAR",  // Player One Ceres-C
-
-            // --- Panasonic MN34230 (4/3 16MP) ---
-            ["asi1600"] = "PANASONIC_MN34230", // ZWO ASI1600MM/MC (Pro / Cool)
-            ["qhy163"] = "PANASONIC_MN34230",  // QHY163M/C
-
-            // Deliberately NOT aliased, and each for a reason worth keeping:
-            //  - Player One Apollo is IMX428 OR IMX432 depending on the model, and we hold curves
-            //    for both, so a single token cannot answer and a guess would pick one at random.
-            //  - Player One Sedna (IMX178), Neptune (IMX464) and Mars (IMX662) name dies that are
-            //    not in sensor_qe.gs.gz, so an alias would resolve to nothing anyway.
-            //  - "QHYCCD-Cameras-Capture" and "notAvailable" are capture-software strings rather
-            //    than cameras: the archive holds two different sensors under the first of them.
-        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Extracts contiguous digit sequences from a normalised string.</summary>
     private static List<string> ExtractNumbers(string normalised)
