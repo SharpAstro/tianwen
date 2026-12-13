@@ -89,7 +89,8 @@ public static class CatalogueEntries
     /// </summary>
     public static CatalogueScene ForSyntheticDraw(CatalogueScene master, CatalogueZeroPoint.Result? zeroPoint, double apertureRadiusPx,
         IReadOnlyList<InjectedStar> stars, double originX, double originY, SyntheticGalaxy? galaxy, ReflectionNebula? reflection,
-        double tileX, double tileY, Random rng, ClippedTopMagnitude.Relation? giantRelation = null, Dictionary<int, double>? listedV = null)
+        double tileX, double tileY, Random rng, ClippedTopMagnitude.Relation? giantRelation = null, Dictionary<int, double>? listedV = null,
+        InjectedStar? beside = null, Random? besideRng = null, Action<double>? besideV = null)
     {
         if (!master.Solved || zeroPoint is not { } zp)
         {
@@ -132,6 +133,20 @@ public static class CatalogueEntries
             if (entered is not null)
             {
                 nebulae = nebulae.Add(new NebulaEllipse(entered, ObjectType.RefNeb));
+            }
+        }
+        // #2739: the star beside a burnt core is always listed, at the relation's V for its top, jittered, from a stream of its own
+        // (a fixed count of numbers), so every other entry is as it was. It is not in `stars`. No relation, no entry.
+        if (beside is { TopPx: { } besideTop } && giantRelation is not null && besideRng is not null)
+        {
+            var jitter = MagnitudeJitter * Gaussian(besideRng);
+            var dx = PositionJitterPx * Gaussian(besideRng);
+            var dy = PositionJitterPx * Gaussian(besideRng);
+            var v = giantRelation.VAt(besideTop) + jitter;
+            if (double.IsFinite(v) && v <= CatalogueScene.MaxMagnitude)
+            {
+                listed.Add(new FrameStar((float)(originX + beside.X + dx), (float)(originY + beside.Y + dy), (float)v));
+                besideV?.Invoke(v);
             }
         }
         return master with { Stars = listed.ToImmutable(), Galaxies = galaxies, Nebulae = nebulae };

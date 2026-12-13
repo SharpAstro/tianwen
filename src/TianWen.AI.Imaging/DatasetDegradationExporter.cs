@@ -649,6 +649,12 @@ namespace TianWen.AI.Imaging
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.ClippedTopMagnitude"/>, a per-session fit of top size against V on the master's
         /// own catalogued saturated stars), not at the V of its unclipped light, which is far brighter than any real star with that
         /// top. Rows then carry <c>TopPx</c> and <c>ListedV</c> for saturated stars and giants. False, every export is what it was.</param>
+        /// <param name="BurntCoreStar">#2739, with <paramref name="BurntCores"/>, <paramref name="GiantStars"/>,
+        /// <paramref name="SpikesByOptics"/>, <paramref name="Catalogue"/> and <paramref name="GiantsListedBySize"/>: every draw of a
+        /// cell with a burnt core also holds one big clipped star drawn from the giants' shape ranges and streams of its own, placed
+        /// off the core (and every other thing the truth keeps) on ground under half its clip, spiked by the session's optics always
+        /// (unspiked where they give none), and always listed at the V a real star of its top has. Its row says <c>BesideBurnt</c>.
+        /// Cells without a core, every other star and every other catalogue entry are as without it. False, every export is what it was.</param>
         /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
         /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
         /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
@@ -758,7 +764,8 @@ namespace TianWen.AI.Imaging
             bool SpikesByOptics = false,
             ImmutableArray<TianWen.Lib.Imaging.StarRemoval.SpikeOpticsOverride> SpikeOpticsOverrides = default,
             (double Min, double Max)? SpikeShare = null,
-            bool GiantsListedBySize = false);
+            bool GiantsListedBySize = false,
+            bool BurntCoreStar = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

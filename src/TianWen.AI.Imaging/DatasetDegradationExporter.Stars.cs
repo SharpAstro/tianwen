@@ -134,7 +134,8 @@ public static partial class DatasetDegradationExporter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SpikesRow? Spikes = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PedestalRow? Pedestal = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? TopPx = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ListedV = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ListedV = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BesideBurnt = false);
 
     /// <summary>A star's diffraction spikes (<see cref="DiffractionSpikes"/>, R14), the same on every channel: the first line's
     /// angle in degrees, the lines through the centre, a line's centre value over the star's peak, its scale and fall-off along
@@ -391,6 +392,10 @@ public static partial class DatasetDegradationExporter
             if (options.GiantsListedBySize && (!options.Catalogue || options.GiantStars is null))
             {
                 throw new ArgumentException("GiantsListedBySize lists the giants of GiantStars in the catalogue planes; give Catalogue and GiantStars too", nameof(options));
+            }
+            if (options.BurntCoreStar && (options.BurntCores is null || options.GiantStars is null || !options.SpikesByOptics || !options.Catalogue || !options.GiantsListedBySize))
+            {
+                throw new ArgumentException("BurntCoreStar draws a giant-shaped star beside each burnt core, spiked by the optics and listed by its size; give BurntCores, GiantStars, SpikesByOptics, Catalogue and GiantsListedBySize too", nameof(options));
             }
             Dictionary<string, StarShapeRow>? shapes = null;
             ChannelWingEnvelope? wingEnvelope = null;
@@ -1142,6 +1147,16 @@ public static partial class DatasetDegradationExporter
                     sessionId, injectionRows.Sum(static r => r.WingClamped), injectionRows.Sum(static r => r.Stars.Length),
                     unreached == 0 ? "" : $"; {unreached} of them could not reach it within the gain's bounds and stay outside");
             }
+            if (options.BurntCoreStar)
+            {
+                // #2739: the star beside each burnt core, counted off the rows: the draws of burnt cells, those that hold it, those
+                // that found no place (so hold none), and how many of the held ones wear spikes (none where the optics give none).
+                var burntDraws = injectionRows.Count(static r => r.Burnt is not null);
+                var beside = injectionRows.SelectMany(static r => r.Stars).Where(static s => s.BesideBurnt).ToArray();
+                logger?.LogInformation("[degrade] {Session}: a star beside the burnt core in {Held} of {Draws} burnt-core draws ({None} found no place and hold none); {Spiked} spiked{Optics}",
+                    sessionId, beside.Length, burntDraws, burntDraws - beside.Length, beside.Count(static s => s.Spikes is not null),
+                    spikeDraw is null ? ", the session's optics give no spikes so it is drawn unspiked" : "");
+            }
             await AppendInjectionsAsync(Path.Combine(options.OutDir, InjectionManifestFileName), injectionRows.ToImmutable(), cancellationToken);
             if (measures is not null)
             {
@@ -1421,9 +1436,18 @@ public static partial class DatasetDegradationExporter
                 reflection is null ? null : (reflection.X, reflection.Y), spikes,
                 giants.HasLooks || spikes is not null ? new Random(seed ^ 0x2b3c4d5f) : null, context?.Tile)
             : null;
-        var drawn = context is null
-            ? giant is null ? local : [.. local, giant]
-            : [.. IntoDraw(giant is null ? local : [.. local, giant]), .. roundStars];
+        // #2739: the star beside a burnt core, in every draw of a cell with one: a giant's shape from streams of its own, placed in the
+        // tile off the core (the keep-out always) on ground under half its clip, spiked by the optics always, rendered after the giant.
+        var beside = options.BurntCoreStar && burnt is not null && options.GiantStars is { } besideGiants
+            ? GiantFor(besideGiants.ForBurntCore(), population, new Random(seed ^ BurntStarStream), size, basePlanes, cellAbsent, giantKeepOut,
+                null, spikes, new Random(seed ^ BurntStarLooksStream), context?.Tile)
+            : null;
+        var withGiant = giant is null ? local : [.. local, giant];
+        // What the catalogue lists and the rows index (the star beside a core is listed apart, from a stream of its own), then the
+        // star beside the core rendered last, so every other star's numbers are the ones the draw makes without it.
+        var listing = context is null ? withGiant : [.. IntoDraw(withGiant), .. roundStars];
+        var besideInDraw = beside is null ? null : IntoDraw([beside])[0];
+        var drawn = besideInDraw is null ? listing : [.. listing, besideInDraw];
         var render = StarInjection.Render(basePlanes, size, size, cellAbsent, drawn, floors, new Random(seed ^ 0x6d2b79f5), options.StarSubs);
         // The faint stars (S2) on top, in a pass of their own with a stream of their own, so the other stars render as they do
         // without them, virtual subs and all; cut in their drawn order where the tile's faint light reaches the cap.
@@ -1538,11 +1562,12 @@ public static partial class DatasetDegradationExporter
         // place), its galaxy and reflection nebula (in the tile's), from a stream of their own. Burnt and kept cores never enter.
         bool? catalogueSolved = null;
         var listedV = RecordsTops(options) ? new Dictionary<int, double>() : null;
+        double? besideListedV = null;
         if (catalogue is not null)
         {
             var scene = CatalogueEntries.ForSyntheticDraw(catalogue.Master, catalogue.ZeroPoint, catalogue.ApertureRadiusPx,
-                [.. drawn, .. faintToRender], cell.X, cell.Y, galaxy, reflection, tileX, tileY, new Random(seed ^ CatalogueStream),
-                catalogue.GiantRelation, listedV);
+                [.. listing, .. faintToRender], cell.X, cell.Y, galaxy, reflection, tileX, tileY, new Random(seed ^ CatalogueStream),
+                catalogue.GiantRelation, listedV, besideInDraw, new Random(seed ^ BurntStarCatalogueStream), v => besideListedV = v);
             WriteCatalogueTile(scene, tileX, tileY, context?.TileSize ?? size, Path.Combine(tilesDir, file));
             catalogueSolved = scene.Solved;
         }
@@ -1586,19 +1611,20 @@ public static partial class DatasetDegradationExporter
 
         // #2739: a saturated star's or giant's clipped top, read off what was rendered (a giant's is its designed one), and the V its
         // catalogue lists it at, for the rows' own stars: the plan's stars by their place in the drawn list, the faint stars after it.
-        var rowSource = local.Concat(faintLocal).Concat(giant is null ? [] : [giant]).ToArray();
-        int DrawnIndexOf(int k) => k < local.Length ? k : k < local.Length + faintLocal.Length ? drawn.Length + (k - local.Length) : local.Length;
+        int DrawnIndexOf(int k) => k < local.Length ? k : k < local.Length + faintLocal.Length ? listing.Length + (k - local.Length) : local.Length;
         double? topFor(InjectedStar s, int k)
             => !RecordsTops(options) || !s.Saturated ? null
                 : s.TopPx is { } designed ? designed
                 : ClippedTopMagnitude.TopRadiusPx(render.Planes, size, size, drawn[DrawnIndexOf(k)].X, drawn[DrawnIndexOf(k)].Y);
         double? listedFor(InjectedStar s, int k)
-            => RecordsTops(options) && s.Saturated && listedV is not null && listedV.TryGetValue(DrawnIndexOf(k), out var v) ? v : null;
+            => !RecordsTops(options) || !s.Saturated ? null
+                : ReferenceEquals(s, beside) ? besideListedV
+                : listedV is not null && listedV.TryGetValue(DrawnIndexOf(k), out var v) ? v : null;
         var injection = new InjectionRow(
             Tile: row.Tile, SessionId: sessionId, CellX: tileX, CellY: tileY, Draw: draw,
             Placement: options.Placement.ToString(), Profile: options.Profile.ToString(), Requested: plan.Requested, Placed: plan.Placed,
             SaturatedFallback: plan.SaturatedFallback,
-            Stars: [.. local.Concat(faintLocal).Concat(giant is null ? [] : [giant]).Select((s, k) => new InjectedStarRow(
+            Stars: [.. local.Concat(faintLocal).Concat(giant is null ? [] : [giant]).Concat(beside is null ? [] : [beside]).Select((s, k) => new InjectedStarRow(
                 s.X, s.Y,
                 [.. s.Amplitudes],
                 [.. s.Profiles.Select(static p => p.FwhmPx)],
@@ -1618,9 +1644,10 @@ public static partial class DatasetDegradationExporter
                         s.Profiles[0].Spikes.AlphaPx, s.Profiles[0].Spikes.Gamma, s.Profiles[0].Spikes.WidthPx,
                         s.Profiles[0].Spikes.TaperPx > 0.0 ? s.Profiles[0].Spikes.TaperPx : null)
                     : null,
-                ReferenceEquals(s, giant) && options.GiantStars is { Pedestal: true } && s.Profiles.Length > 0 ? PedestalOf(s.Profiles[0].Outer.Table) : null,
+                (ReferenceEquals(s, giant) || ReferenceEquals(s, beside)) && options.GiantStars is { Pedestal: true } && s.Profiles.Length > 0 ? PedestalOf(s.Profiles[0].Outer.Table) : null,
                 TopPx: topFor(s, k),
-                ListedV: listedFor(s, k)))],
+                ListedV: listedFor(s, k),
+                BesideBurnt: beside is not null && ReferenceEquals(s, beside)))],
             Knots: background is null ? null
                 : [.. knots.Where(k => context is null || context.NearTile(k.X, k.Y, InjectionMarginPx))
                     .Select(k => new InjectedKnotRow(k.X - offsetX, k.Y - offsetY, k.SigmaMajorPx, k.SigmaMinorPx, k.AngleRad * 180.0 / Math.PI, k.Peak))],
@@ -1687,7 +1714,11 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>Whether the rows carry a saturated star's top and listed V (#2739): when one of that flight's options is on, so an
     /// export without them writes the rows it did.</summary>
-    internal static bool RecordsTops(Options options) => options.SpikesByOptics || options.GiantsListedBySize;
+    internal static bool RecordsTops(Options options) => options.SpikesByOptics || options.GiantsListedBySize || options.BurntCoreStar;
+
+    /// <summary>#2739: the streams of the star beside a burnt core, each xor the draw's seed: its shape and place, its looks, and its
+    /// catalogue entry. New constants, so every other stream reads as it did.</summary>
+    private const int BurntStarStream = 0x1d8e4e27, BurntStarLooksStream = 0x5be0cd19, BurntStarCatalogueStream = 0x3b9a73c9;
 
     /// <summary>
     /// #2739: one session's spikes by its optics (<see cref="SpikesByOptics"/>), or null where its optics draw none. The kind is the

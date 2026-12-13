@@ -47,6 +47,19 @@ public class DatasetStarArmOptionsTests
     }
 
     [Fact]
+    public void BurntCoreStarNeedsTheBurntCoresTheGiantsTheOpticsTheCatalogueTheListingAndStarsMode()
+    {
+        DatasetSubCommand.BurntCoreStarConflict(false, false, false, false, false, false, false).ShouldBeNull();
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, true, true, true).ShouldBeNull();
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, true, true, false).ShouldNotBeNull().ShouldContain("--mode stars");
+        DatasetSubCommand.BurntCoreStarConflict(true, false, true, true, true, true, true).ShouldNotBeNull().ShouldContain("--burnt-cores");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, false, true, true, true, true).ShouldNotBeNull().ShouldContain("--giant-stars");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, false, true, true, true).ShouldNotBeNull().ShouldContain("--spikes-by-optics");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, false, true, true).ShouldNotBeNull().ShouldContain("--catalogue");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, true, false, true).ShouldNotBeNull().ShouldContain("--giants-listed-by-size");
+    }
+
+    [Fact]
     public void GiantsListedBySizeNeedsTheCatalogueTheGiantsAndStarsMode()
     {
         DatasetSubCommand.GiantsListedBySizeConflict(giantsListedBySize: false, catalogue: false, giantStars: false, starsMode: false).ShouldBeNull();

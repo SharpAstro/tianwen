@@ -2897,6 +2897,98 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2739: with <c>BurntCoreStar</c> every draw of a burnt-core cell holds one star beside the core (outside its disc, spiked at
+        /// the reflector session's one angle, listed at the relation's V with its top on its row); the truth is the export without it,
+        /// a cell without a core and every other star's row and tile are as before, and every option it needs is refused when missing.
+        /// </summary>
+        [Fact]
+        public async Task EveryDrawOfABurntCoreCellHoldsOneSpikedListedStarBesideTheCoreAndNothingElseMoves()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var db = await SharedCatalogDB.InitAsync(ct);
+            var wcs = CatalogueFrameWcs();
+            var scene = await CatalogueScene.FromSolutionAsync(wcs, W, H, db, ct);
+            var onFrame = scene.Stars.Where(static s => s.X >= 20 && s.Y >= 20 && s.X < W - 20 && s.Y < H - 20).Select(static s => (s.X, s.Y)).ToArray();
+            (float X, float Y)[] shared = [.. onFrame, onFrame[0]];
+            var bake = BuildBakeWithHalves(sharedStars: shared, wcs: wcs, telescope: "SWQ8");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, sharedStars: shared);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "beside-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 0.5, GiantStars: new GiantStarDraw(1.0),
+                SpikesByOptics: true, SpikeShare: (1.0, 1.0), Catalogue: true, CatalogueDb: db, GiantsListedBySize: true);
+            var explicitOff = off with { OutDir = Path.Combine(_root, "beside-explicit-off"), BurntCoreStar = false };
+            var on = off with { OutDir = Path.Combine(_root, "beside-on"), BurntCoreStar = true };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, ct)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(explicitOff, logger: null, ct)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, log, ct)).Failed.ShouldBe(0);
+
+            // Off is the export it was, in every file; the rows say nothing of it.
+            var files = ExportFiles(off);
+            ExportFiles(explicitOff).ShouldBe(files);
+            foreach (var file in files)
+            {
+                File.ReadAllBytes(Path.Combine(explicitOff.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, file)), file);
+            }
+            File.ReadAllText(Path.Combine(off.OutDir, DatasetDegradationExporter.InjectionManifestFileName)).ShouldNotContain("BesideBurnt", Case.Sensitive);
+            ExportFiles(on).ShouldBe(files);
+
+            var offRows = ReadInjectionRows(off.OutDir);
+            var onRows = ReadInjectionRows(on.OutDir);
+            onRows.Length.ShouldBe(offRows.Length);
+            onRows.ShouldContain(static r => r.Burnt != null);
+            var angles = new HashSet<double>();
+            var held = 0;
+            foreach (var row in onRows)
+            {
+                var before = offRows.Single(r => r.Tile == row.Tile);
+                var besides = row.Stars.Where(static s => s.BesideBurnt).ToArray();
+                // Every other star's row is the row it was.
+                JsonSerializer.Serialize(row.Stars.Where(static s => !s.BesideBurnt), ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Stars, ManifestJson), row.Tile);
+                if (row.Burnt is not { } core)
+                {
+                    besides.ShouldBeEmpty($"{row.Tile}: a cell without a core holds none");
+                    File.ReadAllBytes(Path.Combine(on.OutDir, row.Tile)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, row.Tile)), row.Tile);
+                    continue;
+                }
+                besides.Length.ShouldBeLessThanOrEqualTo(1, row.Tile);
+                foreach (var star in besides)
+                {
+                    held++;
+                    Math.Sqrt(((star.X - core.X) * (star.X - core.X)) + ((star.Y - core.Y) * (star.Y - core.Y))).ShouldBeGreaterThan(3.0 * core.SigmaMajorPx, row.Tile);
+                    star.Saturated.ShouldBeTrue();
+                    star.TopPx.ShouldNotBeNull();
+                    star.ListedV.ShouldNotBeNull($"{row.Tile}: always listed");
+                    var spikes = star.Spikes.ShouldNotBeNull($"{row.Tile}: a reflector's star is always spiked");
+                    spikes.Lines.ShouldBe(StarSpikeDraw.Lines);
+                    angles.Add(spikes.AngleDeg);
+                }
+            }
+            held.ShouldBeGreaterThan(0);
+            angles.Count.ShouldBe(1, "at the session's one angle");
+            // The truth is the cell's background as before.
+            foreach (var file in files.Where(static f => f.Contains("_clean", StringComparison.Ordinal)))
+            {
+                File.ReadAllBytes(Path.Combine(on.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, file)), file);
+            }
+            log.Messages.ShouldContain(static m => m.Contains("a star beside the burnt core", StringComparison.Ordinal));
+
+            // Refused without what it needs.
+            foreach (var missing in new[]
+            {
+                on with { OutDir = Path.Combine(_root, "beside-no-burnt"), BurntCores = null },
+                on with { OutDir = Path.Combine(_root, "beside-no-giants"), GiantStars = null, GiantsListedBySize = false },
+                on with { OutDir = Path.Combine(_root, "beside-no-optics"), SpikesByOptics = false, SpikeShare = null },
+                on with { OutDir = Path.Combine(_root, "beside-no-listing"), GiantsListedBySize = false },
+            })
+            {
+                await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(missing, logger: null, ct));
+            }
+        }
+
+        /// <summary>
         /// R16's pinning test: a real pair's planes, exported as they are (<c>CatalogueAugment</c> off), are what the runner's
         /// catalogue feed draws for the same window of the same frame, as fp16, bit for bit. The exporter and the runner draw
         /// with one renderer from one scene read the one way, so a model meets at inference the planes it was trained on.
@@ -3678,6 +3770,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.NoiseAsRecorded), options with { NoiseAsRecorded = true }),
                 (nameof(DatasetDegradationExporter.Options.SpikesByOptics), options with { SpikesByOptics = true }),
                 (nameof(DatasetDegradationExporter.Options.GiantsListedBySize), options with { GiantsListedBySize = true }),
+                (nameof(DatasetDegradationExporter.Options.BurntCoreStar), options with { BurntCoreStar = true }),
                 (nameof(DatasetDegradationExporter.Options.Shape), options with { Shape = DatasetDegradationExporter.NoiseShape.Warped }),
             ];
             foreach (var (name, with) in drawn)

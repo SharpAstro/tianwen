@@ -1346,6 +1346,34 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     }
 
     /// <summary>
+    /// #2739: why <c>--burnt-core-star</c> cannot go as given, or null: it puts a giant-shaped star beside each burnt core, spiked by
+    /// the optics and listed by its size, so it needs <c>--mode stars</c>, <c>--burnt-cores</c>, <c>--giant-stars</c>,
+    /// <c>--spikes-by-optics</c>, <c>--catalogue</c> and <c>--giants-listed-by-size</c>. (On real pairs the exporter's own
+    /// <see cref="DatasetDegradationExporter.RealPairsRefusal"/> refuses it.)
+    /// </summary>
+    internal static string? BurntCoreStarConflict(bool burntCoreStar, bool burntCores, bool giantStars, bool spikesByOptics, bool catalogue,
+        bool giantsListedBySize, bool starsMode)
+    {
+        if (!burntCoreStar)
+        {
+            return null;
+        }
+        if (!starsMode)
+        {
+            return "--burnt-core-star draws an injected star; it needs --mode stars";
+        }
+        foreach (var (given, name) in new[] { (burntCores, "--burnt-cores"), (giantStars, "--giant-stars"), (spikesByOptics, "--spikes-by-optics"),
+            (catalogue, "--catalogue"), (giantsListedBySize, "--giants-listed-by-size") })
+        {
+            if (!given)
+            {
+                return $"--burnt-core-star draws a star beside each burnt core in the shape of a giant, spiked by the optics and listed by its size; give {name} too";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// #2739: why <c>--spikes-by-optics</c> and its companions cannot go as given, or null: it draws spikes by the optics, so it is
     /// not given with <c>--star-spikes</c> or <c>--star-spike-angle</c>; it draws on injected stars, so it needs <c>--mode stars</c>;
     /// and <c>--optics</c> and <c>--spike-share</c> shape it, so they need it. (On real pairs the exporter's own
@@ -2288,6 +2316,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "saturated stars), not at the V of its unclipped light, which is far brighter than any real star with that top. Rows " +
                           "then carry TopPx and ListedV. Off by default: an export without it is what it was.",
         };
+        var burntCoreStarOpt = new Option<bool>("--burnt-core-star")
+        {
+            Description = "--mode stars with --burnt-cores, --giant-stars, --spikes-by-optics, --catalogue and --giants-listed-by-size (#2739): every " +
+                          "draw of a cell with a burnt core also holds one big clipped star (the giants' shape ranges, streams of its own) beside the " +
+                          "core, off it and off ground over half its clip, spiked by the session's optics always, listed in the catalogue at the V a " +
+                          "real star of its top has, so the net sees the core to keep and the star to take side by side. Rows say BesideBurnt. Off " +
+                          "by default: an export without it is what it was.",
+        };
         var opticsOpt = new Option<string[]>("--optics")
         {
             Description = "With --spikes-by-optics (repeatable): session-filter=reflector|lens|none[@angleDeg], the session whose id holds " +
@@ -2443,7 +2479,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2795,6 +2831,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(listedConflict);
                 return 1;
             }
+            var burntCoreStar = parseResult.GetValue(burntCoreStarOpt);
+            if (BurntCoreStarConflict(burntCoreStar, burntCores is not null, giantStars is not null, spikesByOptics, parseResult.GetValue(catalogueOpt),
+                giantsListedBySize, mode == DatasetDegradationExporter.DegradationMode.Stars) is { } burntStarConflict)
+            {
+                consoleHost.WriteError(burntStarConflict);
+                return 1;
+            }
             var opticsOverrides = ImmutableArray.CreateBuilder<SpikeOpticsOverride>();
             foreach (var text in opticsTexts)
             {
@@ -3078,6 +3121,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 StarSpikeAngleDeg: starSpikeAngle,
                 SpikesByOptics: spikesByOptics,
                 GiantsListedBySize: giantsListedBySize,
+                BurntCoreStar: burntCoreStar,
                 SpikeOpticsOverrides: opticsOverrides.ToImmutable(),
                 SpikeShare: spikeShare,
                 ContextPx: parseResult.GetValue(contextPxOpt),
