@@ -4194,6 +4194,24 @@ namespace TianWen.Lib.Tests
                 ["giant", "giant-on-plain", "giant-spikes", "offset", "pedestal", "reflection", "spikes"]);
 
         /// <summary>
+        /// #2739: the star beside a burnt core under R15's context is placed in the tile as a tile drawn alone places it: the same
+        /// shape, clips, spikes and place, off the core, from its own streams.
+        /// </summary>
+        [Fact]
+        [Trait("Category", "Heavy")] // context exports at R15's 1,088 px draw
+        public async Task AContextPlacesTheStarBesideABurntCoreWhereATileDrawnAloneDoes()
+        {
+            var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+            await PlacedAsInATileAloneAsync("placed-beside",
+                (bake, platesRoot, seed) => new DatasetDegradationExporter.Options(bake, "", Mode: DatasetDegradationExporter.DegradationMode.Stars,
+                    Draws: 2, CellsPerSession: 0, Seed: seed, NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration,
+                    PlatesRoot: platesRoot, SaturatedFraction: 1.0, SyntheticBackground: true, NoiseAsRecorded: true,
+                    BurntCores: 1.0, GiantStars: new GiantStarDraw(0.5), SpikesByOptics: true, Catalogue: true, CatalogueDb: db,
+                    GiantsListedBySize: true, BurntCoreStar: true),
+                ["burnt", "beside"]);
+        }
+
+        /// <summary>
         /// The export of <paramref name="optionsFor"/>'s options for each seed from 1, with and without R15's context, compared row by
         /// row until the seeds compared hold every source in <paramref name="all"/> (the two tests above say what must agree).
         /// </summary>
@@ -4217,7 +4235,8 @@ namespace TianWen.Lib.Tests
                     r.Reflection is null && r.Stars.Any(static s => s.Giant) ? "giant-on-plain" : null,
                     r.Stars.Any(static s => s.Giant && s.Spikes is not null) ? "giant-spikes" : null,
                     r.Stars.Any(static s => s.Giant && s.Pedestal is not null) ? "pedestal" : null,
-                    r.Stars.Any(static s => !s.Giant && s.Spikes is not null) ? "spikes" : null,
+                    r.Stars.Any(static s => !s.Giant && !s.BesideBurnt && s.Spikes is not null) ? "spikes" : null,
+                    r.Stars.Any(static s => s.BesideBurnt) ? "beside" : null,
                 }).OfType<string>().Where(all.Contains).ToHashSet(StringComparer.Ordinal);
                 if (holds.IsSubsetOf(covered))
                 {
@@ -4237,8 +4256,22 @@ namespace TianWen.Lib.Tests
                         .ShouldBe((b.Requested, b.Placed, b.SaturatedFallback, b.FaintCapped, b.RelationFrom), where);
 
                     // The tile's own stars and faint stars, their spikes with them: the export without the option's, every field.
-                    string.Join('\n', a.Stars.Where(static s => !s.Giant).Select(RowJson))
-                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant).Select(RowJson)), where);
+                    string.Join('\n', a.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(RowJson))
+                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(RowJson)), where);
+
+                    // #2739: the star beside a burnt core is placed in the tile as alone, off the core, with the same shape, clips and
+                    // spikes from the same numbers (the window's texture can move its ground over the half-clip rule, so a draw that
+                    // finds a place in one and not the other is not compared).
+                    var (bs, asd) = (b.Stars.SingleOrDefault(static s => s.BesideBurnt), a.Stars.SingleOrDefault(static s => s.BesideBurnt));
+                    if (bs is not null && asd is not null)
+                    {
+                        string.Join(',', asd.FwhmPx).ShouldBe(string.Join(',', bs.FwhmPx), where);
+                        string.Join(',', asd.Beta).ShouldBe(string.Join(',', bs.Beta), where);
+                        string.Join(',', asd.ClipLevel ?? []).ShouldBe(string.Join(',', bs.ClipLevel ?? []), where);
+                        RowJson(asd.Spikes).ShouldBe(RowJson(bs.Spikes), where);
+                        asd.TopPx.ShouldBe(bs.TopPx, where);
+                        (asd.X, asd.Y).ShouldBe((bs.X, bs.Y), where);
+                    }
 
                     // The giant: held in both or neither, with the same shape, clips and looks, at the same place unless it chose
                     // its ground (plain ground: the faintest of the same tries, which the window's texture can change).
