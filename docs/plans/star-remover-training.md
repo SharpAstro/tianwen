@@ -367,11 +367,12 @@ section 5).
 ### Why the catalogue zero point refuses the ZS61 / ASI585 masters (2026-12-13)
 
 Measured in #2740. `CatalogueZeroPoint.Measure` reads V = zero point - 2.5 log10(F) off the catalogued stars of V 6 to 10.5
-that stand alone and are not clipped, and gives none under 20 of them. The five ZS61 / ASI585MC masters (Lagoon
-2025-05-25 whole and both flips, SMC 2024-10-02, Tarantula 2024-10-02) read none, so all 800 of their synthetic draws carry
-a blank catalogue plane. The zero point now carries a tally (`CatalogueZeroPoint.Tally`, from `MeasureWithTally`): each
-listed star is counted once, at the first test that removes it, in the order of the table's columns, plus the count read.
-`Measure` returns what it always did, so **no zero point changed in this step**. The tally is in the exporter's "fewer than
+that stand alone and are not clipped, and (before the fix below) gave none under 20 of them. The five ZS61 / ASI585MC
+masters (Lagoon 2025-05-25 whole and both flips, SMC 2024-10-02, Tarantula 2024-10-02) read none, so all 800 of their
+synthetic draws carried a blank catalogue plane; the fix below gives each of them a zero point. The zero point carries a
+tally (`CatalogueZeroPoint.Tally`, from `MeasureWithTally`): each listed star is counted once, at the first test that
+removes it, in the order of the table's columns, plus the count read. The table was taken before the fix, where `Measure`
+returned what it always did, so no zero point changed in the step that took it. The tally is in the exporter's "fewer than
 20 catalogued stars" warning, its zero point info line and the remove-stars refusal, and
 `tianwen dataset degrade --measure-zero-point` (Stars mode with `--catalogue`) prints one line per session and writes no
 tile and no manifest. The table is that mode on the 18 R16 / R17 training sessions with R16's export options
@@ -450,7 +451,12 @@ its residual, as a root mean square, is no larger than that of the profile it fi
 nebula knot or a ragged halo breaks the round profile. `MinStars`, `UnsaturatedShare` and the unclipped star's aperture are
 unchanged, nothing is keyed on a camera or an optic, and a clipped star's own aperture sum is never used as its flux. The
 tally says how many readings came from wings (`FromWings`). Beta 2.7 is a model, not tested against the plate store's own
-fit of the same stars, and the Moffat shape of a real halo is the reason the misfit gate is needed.
+fit of the same stars, and the Moffat shape of a real halo is the reason the misfit gate is needed. The scatter does not
+show that bias: a field whose wings are heavier or lighter than beta 2.7 reads every star the same amount off and keeps a
+small scatter. `AWingReadIsAsRightAsItsAssumedProfileAndItsScatterDoesNotShowIt` draws the same stars with beta 2.0 and
+pins the size of the shift, so a change of the assumed profile shows there. The gate, the 24-pixel minimum, noise and an
+unlisted neighbour are tested too (`AWingFitBrokenByAnUnlistedNeighbourIsRefused`,
+`AWingWhollyAtTheClipHasNothingToFitAndReadsNoZeroPoint`, `ANoisyClippedFieldStillReadsItsZeroPointFromTheWings`).
 
 The gate came from a first version without it. Read per star (not committed), the wing fit gave Tarantula a scatter of
 0.408 (50 stars read, 51 listed) from a few stars off by 0.5 to 1.5 mag in both directions (the V 7.24 star read 15.66, a V

@@ -43,7 +43,11 @@ public static class CatalogueZeroPoint
     public const double WingMaxMisfit = 1.0;
 
     /// <summary>A master's zero point: the median over <paramref name="Stars"/> calibration stars, and their scatter (1.4826
-    /// times the median absolute deviation), in magnitudes.</summary>
+    /// times the median absolute deviation), in magnitudes. The scatter is the spread among the stars read; it does not show a
+    /// bias they share. A zero point read from clipped stars' wings (<see cref="Tally.FromWings"/>) is only as right as the
+    /// assumed profile (<see cref="WingBeta"/>): a field whose true wings are heavier or lighter reads every star the same
+    /// amount off, with an unchanged scatter (the test <c>AWingReadIsAsRightAsItsAssumedProfileAndItsScatterDoesNotShowIt</c>
+    /// measures the size of it).</summary>
     public sealed record Result(double ZeroPoint, int Stars, double Scatter);
 
     /// <summary>
@@ -58,9 +62,8 @@ public static class CatalogueZeroPoint
         public static Tally Empty(int listed) => new(listed, 0, 0, 0, 0, 0, 0, 0, 0);
 
         /// <summary>One line: the listed stars and what each test removed.</summary>
-        public override string ToString() =>
-            $"listed {Listed}: outside V {MinMagnitude:0.#} to {MaxMagnitude:0.#} {OutsideMagnitude}, near edge {NearEdge}, crowded {Crowded}, absent or non-finite {AbsentOrNonFinite}, saturated {Saturated}, no aperture {NoAperture}, flux not positive {FluxNotPositive}, read {Read}"
-            + (FromWings > 0 ? $" (of them {FromWings} clipped stars, from their wings)" : "");
+        public override string ToString() => FormattableString.Invariant(
+            $"listed {Listed}: outside V {MinMagnitude:0.#} to {MaxMagnitude:0.#} {OutsideMagnitude}, near edge {NearEdge}, crowded {Crowded}, absent or non-finite {AbsentOrNonFinite}, saturated {Saturated}, no aperture {NoAperture}, flux not positive {FluxNotPositive}, read {Read}{(FromWings > 0 ? $" (of them {FromWings} clipped stars, from their wings)" : "")}");
     }
 
     /// <summary>
@@ -194,17 +197,12 @@ public static class CatalogueZeroPoint
                 }
                 else if (saturated)
                 {
+                    // WingFlux answers null unless its amplitude is positive (a non-positive one has an infinite misfit), so a
+                    // flux it does give is always positive.
                     if (recoverClipped && WingFlux(image, lum, clips, star, fwhmPx, absent) is { } wing)
                     {
-                        if (wing > 0)
-                        {
-                            readings.Add(star.Magnitude + (2.5 * Math.Log10(wing * unitScale)));
-                            recovered++;
-                        }
-                        else
-                        {
-                            fluxNotPositive++;
-                        }
+                        readings.Add(star.Magnitude + (2.5 * Math.Log10(wing * unitScale)));
+                        recovered++;
                         continue;
                     }
                     saturatedCount++;
