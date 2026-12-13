@@ -310,6 +310,8 @@ tail with a clipped flat top plus a bloom model; place at uniform random positio
 from any subtracted site; add the injected stars' own shot noise; `ToUnitRange`, `ApplyInputStretch` with
 the target's parameters; cut cells. Record every injected star (position, flux, FWHM, beta, saturated
 flag) in the manifest row, because eval is against exactly that list.
+Since #2739 the draws' big stars follow the optics, are listed at a real star's V for their size and sit beside every
+burnt core ("Big stars as the optics and the catalogue make them", below).
 
 Four rules the denoiser and gradient programmes paid for since this was written (2026-10-02 review):
 
@@ -624,6 +626,85 @@ annulus, which biases a wing fit high, and the stricter the gate the higher it r
 its zero point is likely a few tenths too high; the draws' catalogue magnitudes for that master are shifted by that much.
 The two Lagoon flips differ from the whole by 0.06 to 0.07, as do the Rim's by under 0.01, so the wing read is noisier than
 the unclipped one. Not measured: the zero points against an independent photometric solution.
+
+### Big stars as the optics and the catalogue make them (#2739, 2026-12-13)
+
+Part of R18's data (issue #2739, milestone `star-remover-training`), after the 2026-12-13 review of R14 to R17 found the draws'
+big stars wrong in three ways: spikes drawn on every line by one flag (three Samyang 135 lines carried them in the real
+data, and no reflector's four vanes), giants listed in the catalogue at the V of their unclipped light (a median of -1.3,
+where real stars with a top that size are V 1 to 5, so a net saw a burnt core's size as a bright listed star's), and a burnt
+core with no spiked big star beside it to tell the two apart. Three options, each off by default; an export without them is
+byte for byte the old one.
+
+| option | what it does | needs |
+|---|---|---|
+| `--spikes-by-optics` (with `--optics`, `--spike-share`) | a session's spikes follow its master's `TELESCOP`: a reflector (the SW Quattro 8) four-vane, a camera lens (none stated, or the Samyang 135) iris rays, a refractor or an unlisted telescope none. One angle for the session (its bright stars' reading, else `--optics`'s, else one drawn once); a share of the saturated stars (top 4 px or more) and giants carry them, drawn once per session from `--spike-share` (default 0.10 to 0.20). `--optics session-filter=reflector\|lens\|none[@angle]` overrides a session | not `--star-spikes`, not `--star-spike-angle` |
+| `--giants-listed-by-size` | a giant is listed at the V a real star of its clipped top size has on its session; its row carries `TopPx` and `ListedV` | `--catalogue`, `--giant-stars` |
+| `--burnt-core-star` | every draw of a cell with a burnt core also holds one big clipped star beside the core (off it, off ground over half its clip), spiked by the optics always, listed at a real star's V for its top; its row says `BesideBurnt` | `--burnt-cores`, the three above |
+
+**The optics rule** (`SpikesByOptics`): the session's `TELESCOP` decides the kind, so a refractor draws no four-vane spike
+and a reflector draws no iris rays.
+
+**The fit and its fallback** (`ClippedTopMagnitude`). One top measure for a real star and a drawn one: the radius of the
+connected set of pixels round the brightest that stand within a fixed share of the core above the sky. Per session,
+`V = A + B log10(top)` over the master's catalogued saturated stars (Theil-Sen, so one mismatch does not move it), its star count and scatter
+logged. Where fewer than the minimum matched, their tops span too little, or the slope is not negative, the fallback
+holds: the pooled slope (about -6 V a decade of top, from three real masters), the intercept from the few matched stars, or with none the pooled V of a
+12 px top. A giant is never left unlisted for that, since an unlisted big top is what a burnt core looks like. On the three
+real masters read, 4 to 6 stars matched a session, so each took the fallback.
+
+**The census** (`tianwen dataset draw-census <export dir> [--session filter] [--json]`, `DatasetDrawCensus`) counts an export's
+saturated stars, giants and burnt-core stars by top size, listed V, spike kind and whether the star sits in an emission-nebula
+plane. Each session below is 160 draws of R16's recipe with the three options in place of `--star-spikes`; the before is the byte proof's
+export (`--star-spikes` and none of the three options).
+
+| Running Chicken 2026-02-20 | before | after |
+|---|---|---|
+| saturated stars | 1004 | 1012 |
+| of them with a recorded top, under 4 / 4 to 12 / 12 and over px | not recorded | 318 / 25 / 25 (the other 644 lie within 48 px of the tile edge, where `ClippedTopMagnitude.TopRadiusPx` gives none) |
+| of them listed, V under 5 / 5 to 8 / 8 and over | not recorded (the census prints all 1004 as unlisted) | 36 / 22 / 185 |
+| of them spiked | none drawn (0 rows carry `Spikes`; `--star-spikes` drew none on this session) | 14 (four-vane) |
+| in an emission-nebula plane | 1 | 1 |
+| giants, listed | not recorded (the census prints all 32 as unlisted); listed at the unclipped light's V (the review's median -1.3) | 28 of 32 (V under 1: 3, 1 to 3: 14, 3 to 5: 11) |
+| giants spiked | none drawn | 6 (four-vane) |
+| burnt-core stars beside a core | none drawn (8 cores) | 8, all spiked four-vane, all listed (V 1 to 5) |
+
+The before's rows carry no `TopPx` or `ListedV` (both are written only under the three options), while `Spikes` is written on
+any spiked star, under `--star-spikes` too. The census prints a row with no `TopPx` as "not recorded" and one with no `ListedV`
+as "unlisted", so for the before it says unlisted 1004; that is "not recorded" here, since the before's catalogue does list its
+stars (a giant at its unclipped light's V), only its rows do not say at what. Its spike count is a true zero: `--star-spikes`
+draws only where it reads spikes off the master's bright stars, and on this session it drew none.
+
+| after, other sessions | Ophiuchus lens (Antares) | SH61 EDPH refractor (Great Orion Nebula 2025-10-15) | SMC ZS61 / ASI585 (no `TELESCOP`, so classed a lens) |
+|---|---|---|---|
+| saturated stars | 235 | 186 | 403 |
+| giants, listed | 18 of 19 (V under 1: 15, 1 to 3: 3) | 15 of 16 (1 to 3: 12, 3 to 5: 3) | 12 of 14 (3 to 5: 4, 5 to 8: 8) |
+| spiked, saturated / giants | 6 iris / 6 iris | none / none (the refractor rule) | 9 iris / 1 iris |
+| burnt-core stars | 0 (no burnt core drawn) | 20, none spiked, all listed (1 to 3: 13, 3 to 5: 7) | 8, all iris, all listed (3 to 5: 4, 5 to 8: 4) |
+| in an emission-nebula plane (saturated / giants / burnt) | 15 / 0 / 0 | 66 / 3 / 16 | 0 / 0 / 0 |
+
+What it shows. On Running Chicken, a reflector, the giants are now listed at V 0 to 5 and no longer at the unclipped
+light's -1.3, and every burnt core has a spiked, listed star beside it. The lens session's giants are listed at V under 3 and take iris
+rays. The refractor draws no spike anywhere, its giants and burnt-core stars still listed by size. The SMC master carries no
+`TELESCOP` card, so `OpticalSystems.Classify` calls it a camera lens and it draws iris rays: that row is the lens rule, not the
+refractor's. An earlier run of the SMC session listed none of its stars, because its zero point read fewer than 20 catalogued stars
+and the synthetic draws' catalogue planes were blank; with #2740 (the zero point on the ZS61 / ASI585 masters) merged it lists as above.
+Where a session's planes are blank `--burnt-core-star` still draws the star but lists nothing; the export's log now says how
+many beside stars were listed. The 2026-12-13 review's own census (12,779 drawn saturated stars, 438 at a 6 px plateau, 1 in an
+emission-nebula plane) came from the whole of R16's export and is not rebuilt here, so no row compares to it; the one in a
+nebula plane is the same count, one on this session. Every real master read (4 to 6 matched stars where 8 are needed) took the
+fallback, so the per-session fit has only run on synthetic fields, and the fallback's pooled slope was read off the same three masters.
+`OpticalSystems` now classes the SW Quattro 8 (`SWQ8`, `SW8`) as a Newtonian, so the `OPTSYS` card of a FITS written for such a
+master now reads `Newtonian` and `DatasetPsfNoiseReport`'s label follows; that is outside the byte proof, which is of the exporter's tiles.
+
+**The byte proof.** Running Chicken 2026-02-20 exported alone with R16's recipe (`--star-spikes`, `--catalogue`, none of the three
+options) by the `tianwen` built at origin/main (the #2740 commit) and by this branch's Release build at its head: 563 files
+compared, 0 differing, and the three manifests' 520 rows (160 degradations, 160 injections, 200 tiles) identical.
+
+The pictures (a reflector, a lens, a refractor and the SMC master; the input, the truth and the catalogue's star plane, round a spiked
+star, a listed giant and a burnt-core star) show four vanes on Running Chicken's spiked and burnt-core stars, a listed glow in
+the star plane under each listed giant and burnt-core star, and a black star plane under Running Chicken's unlisted spiked star.
+The refractor's stars carry no spike; the SMC iris rays are too faint to see at this zoom.
 
 ## 4. Model and recipe
 

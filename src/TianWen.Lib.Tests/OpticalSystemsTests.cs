@@ -23,9 +23,13 @@ namespace TianWen.Lib.Tests
         // No TELESCOP = a camera behind a bare photographic lens; that IS the classification.
         [InlineData("", OpticalSystem.CameraLens)]
         [InlineData("   ", OpticalSystem.CameraLens)]
-        // Not in the archive (checked across every store 2026-08-17); stays unclassified until a
-        // bake actually surfaces it and someone adds the reviewed table entry.
-        [InlineData("SW8", OpticalSystem.Unclassified)]
+        // The owner's SW Quattro 8: three 2026-02-20 QHY294C masters say SWQ8 at 600 mm (read off their headers 2026-12-13).
+        [InlineData("SWQ8", OpticalSystem.Newtonian)]
+        [InlineData("swq8", OpticalSystem.Newtonian)]
+        [InlineData("SW8", OpticalSystem.Newtonian)]
+        // A name nobody entered stays unclassified rather than being guessed at.
+        [InlineData("SV 545 f4.5", OpticalSystem.Unclassified)]
+        [InlineData("Some Unlisted Scope", OpticalSystem.Unclassified)]
         public void Classify_KnowsTheArchiveAndRefusesToGuess(string telescope, OpticalSystem expected)
             => OpticalSystems.Classify(telescope).ShouldBe(expected);
 

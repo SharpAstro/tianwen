@@ -145,6 +145,22 @@ public sealed record GiantStarDraw
     /// before.</summary>
     public bool OnFaintestBackground { get; init; }
 
+    /// <summary>#2739, the star beside a burnt core: this draw's star is held whatever the placement option, keeps off every
+    /// <c>keepOut</c> disc and off ground over <see cref="MaxGroundShareOfClip"/> of its clip, and carries the session's spikes
+    /// always (never the share's chance). Its numbers are read as before.</summary>
+    public bool BesideBurnt { get; init; }
+
+    /// <summary>The draw of the star beside a burnt core (#2739): this shape's ranges and looks, held in every draw
+    /// (<see cref="BesideBurnt"/>), whatever <see cref="Share"/> and placement the giants have.</summary>
+    public GiantStarDraw ForBurntCore() => new(1.0, MinTopPx, MaxTopPx)
+    {
+        AureoleBetaRange = AureoleBetaRange,
+        AureoleAt3TopRange = AureoleAt3TopRange,
+        Chromatic = Chromatic,
+        Pedestal = Pedestal,
+        BesideBurnt = true,
+    };
+
     /// <summary>R14: each channel's aureole falls at its own exponent, the blue and green ones slower than the red, so the far
     /// wing grows bluer outward as a real star's does (<see cref="MaxGreenBetaShift"/>). From the looks' stream.</summary>
     public bool Chromatic { get; init; }
@@ -176,7 +192,7 @@ public sealed record GiantStarDraw
     public const double MinPedestalTops = 2.0, MaxPedestalTops = 5.0;
 
     /// <summary>The numbers of the looks' stream a giant takes, whatever it draws (<see cref="Draw"/>).</summary>
-    public const int LookNumbers = 3 + StarSpikeDraw.Numbers;
+    public const int LookNumbers = 3 + StarSpikeDraw.Numbers + 1;
 
     /// <summary>Whether a giant draws anything from the looks' stream.</summary>
     public bool HasLooks => Chromatic || Pedestal;
@@ -340,7 +356,12 @@ public sealed record GiantStarDraw
             {
                 continue;
             }
-            if ((OnBrightestBackground || OnFaintestBackground) && InAnyDisc(keepOut, x, y))
+            if ((OnBrightestBackground || OnFaintestBackground || BesideBurnt) && InAnyDisc(keepOut, x, y))
+            {
+                continue;
+            }
+            if (BesideBurnt && m >= 0
+                && !(below[m][on.Index((int)Math.Round(x), (int)Math.Round(y), size)] <= MaxGroundShareOfClip * clips[m]))
             {
                 continue;
             }
@@ -424,12 +445,12 @@ public sealed record GiantStarDraw
             : [.. Enumerable.Repeat(shape.Profile, channels)];
         return new InjectedStar(centre.X, centre.Y,
             [.. colour.Select(k => double.IsFinite(k) && k > 0.0 ? amplitude * k / brightest : 0.0)],
-            profiles, Saturated: true, clips, ReachPx: ReachFor(size));
+            profiles, Saturated: true, clips, ReachPx: ReachFor(size), TopPx: shape.TopPx);
     }
 
     /// <summary>
     /// R14: a giant's profile per channel with its looks, from the <see cref="LookNumbers"/> uniform numbers <paramref name="u"/>:
-    /// u[0] the chromatic shift's size, u[1] and u[2] the pedestal's level and radius, the rest the spikes'. The channel
+    /// u[0] the chromatic shift's size, u[1] and u[2] the pedestal's level and radius, u[3] to u[5] the spikes', u[6] the chance of carrying them (<see cref="StarSpikeDraw.Share"/>). The channel
     /// <paramref name="top"/> sets the top; its aureole is the shape's, the others' are shifted against it
     /// (<see cref="MaxGreenBetaShift"/>, red, green, blue in that order). <paramref name="lightAtTop"/> is the shape's light at its
     /// top over its peak: the clip over the star's peak, which the pedestal and the spikes are scaled by.
@@ -446,7 +467,8 @@ public sealed record GiantStarDraw
             ? PedestalTable(lightAtTop * Math.Exp(Math.Log(MinPedestalAtClip) + ((Math.Log(MaxPedestalAtClip) - Math.Log(MinPedestalAtClip)) * u[1])),
                 shape.TopPx * (MinPedestalTops + ((MaxPedestalTops - MinPedestalTops) * u[2])))
             : default;
-        var spikeSet = spikes is null ? default : spikes.For(shape.TopPx, lightAtTop, u[3], u[4], u[5]);
+        // u[6] is the giant's chance of carrying them where the session gives a share (#2739); the last number, so every other one is as it was.
+        var spikeSet = spikes is null || (!BesideBurnt && !spikes.Carries(u[3 + StarSpikeDraw.Numbers])) ? default : spikes.For(shape.TopPx, lightAtTop, u[3], u[4], u[5]);
         var profiles = new StarProfile[channels];
         for (var c = 0; c < channels; c++)
         {
