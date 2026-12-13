@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shouldly;
 using TianWen.Lib.Astrometry.PlateSolve;
-using TianWen.Lib.Devices;
 using TianWen.UI.Abstractions;
 using Xunit;
 
@@ -91,7 +90,7 @@ public class ViewerReplacedSourcesHandOverTests
     private static (LiveStackPreviewSource Live, ILiveMasterSource Masters) NewLive()
     {
         var masters = Substitute.For<ILiveMasterSource>();
-        return (new LiveStackPreviewSource(masters, "x.ser", SystemTimeProvider.Instance), masters);
+        return (new LiveStackPreviewSource(masters, "x.ser", new FakeTimeProviderWrapper()), masters);
     }
 
     /// <summary>
@@ -147,8 +146,8 @@ public class ViewerReplacedSourcesHandOverTests
     }
 
     /// <summary>
-    /// A source handed over and then made current again, as the frame thread does when it reverts an enhance, before the frame
-    /// releases: it is on show again, so it is not disposed. The check runs at walk time, not at hand-over time.
+    /// A source handed over while it is, or becomes, the one on show before the frame releases (a SER load that failed or was
+    /// cancelled hands over the source it did not replace): it is not disposed. The check runs at walk time, not at hand-over time.
     /// </summary>
     [Fact]
     public void ASourceHandedOverAndThenMadeCurrentAgainIsNotDisposed()
