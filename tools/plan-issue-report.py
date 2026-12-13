@@ -14,13 +14,15 @@ that PR renamed cannot leave an issue's link dead, while an error elsewhere in t
 another piece of work opened) reports without failing someone else's PR. The weekly run fails nothing; the
 issues and milestones are the shared view. --markdown is what that workflow writes to the job summary.
 A read GitHub answers with a server error (HTTP 5xx) is tried again, 3 attempts in all; if it still fails the job says
-that GitHub's API could not be read (not a plan error) and exits 1. A 4xx fails at once.
+that GitHub's API could not be read (not a plan error) and exits 1; the Priority read alone only warns and lists no
+priorities, so the run carries on. A 4xx fails at once.
 
 --roadmap writes the PUBLIC face of the same graph, https://sharpastro.github.io/tianwen/roadmap.html: what is next
 (the Priority field: urgent and high, then the newest medium), the plans in progress and planned by area with their progress, the latest
 releases and the shipped plans, and no findings. The pages workflow regenerates it on every deploy.
 """
 import argparse
+import itertools
 import html
 import json
 import os
@@ -50,7 +52,7 @@ class GhReadError(Exception):
     """`gh` failed. server_error says whether GitHub itself failed (5xx) or the request was refused (4xx, bad query)."""
 
     def __init__(self, args, stderr, attempts):
-        self.command = " ".join(args[:3])
+        self.command = " ".join(itertools.takewhile(lambda a: not a.startswith("-"), args[:2]))
         self.stderr = stderr.strip()
         self.attempts = attempts
         self.server_error = bool(GH_SERVER_ERROR.search(stderr))
@@ -84,7 +86,8 @@ def gh(*args, run=subprocess.run, sleep=time.sleep):
                    f"attempts ({error.stderr[:200]}). This is a problem at GitHub, not a problem in the plans; "
                    "run the check again later.")
         if os.environ.get("GITHUB_ACTIONS") == "true":
-            print(f"::error title=GitHub's API could not be read::{message}")
+            data = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=GitHub's API could not be read::{data}")
         sys.exit(message)
 
 

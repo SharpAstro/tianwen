@@ -43,6 +43,14 @@ class Sleeps:
 
 
 class GhReadTests(unittest.TestCase):
+    def setUp(self):
+        # On a runner GITHUB_ACTIONS is true and gh() would print a real ::error command to the job; only the one
+        # test about the annotation sets it.
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("GITHUB_ACTIONS", None)
+
     def test_a_503_then_success_returns_the_data_after_two_attempts(self):
         run, sleep = FakeGh((1, "", HTTP_503), (0, json.dumps([{"number": 7}]), "")), Sleeps()
         self.assertEqual(report.gh("issue", "list", run=run, sleep=sleep), [{"number": 7}])
@@ -63,9 +71,29 @@ class GhReadTests(unittest.TestCase):
     def test_the_failure_is_annotated_as_the_api_in_actions(self):
         run, sleep = FakeGh(*[(1, "", HTTP_503)] * 3), Sleeps()
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), redirect_stdout(out), self.assertRaises(SystemExit):
+        os.environ["GITHUB_ACTIONS"] = "true"
+        with redirect_stdout(out), self.assertRaises(SystemExit):
             report.gh("issue", "list", run=run, sleep=sleep)
         self.assertRegex(out.getvalue(), r"^::error title=GitHub's API could not be read::")
+
+    def test_the_annotation_escapes_newlines_and_names_the_subcommand_only(self):
+        body = "HTTP 503: first line\nsecond line 100%\nthird line"
+        run, sleep = FakeGh(*[(1, "", body)] * 3), Sleeps()
+        out = io.StringIO()
+        os.environ["GITHUB_ACTIONS"] = "true"
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            report.gh("issue", "list", "--repo", "SharpAstro/tianwen", run=run, sleep=sleep)
+        line = out.getvalue()
+        self.assertEqual(line.count("\n"), 1)                      # one workflow command, one line
+        self.assertIn("%0Asecond line 100%25%0Athird line", line)
+        self.assertIn("gh issue list got a server error", line)
+
+    def test_nothing_is_printed_to_stdout_outside_actions(self):
+        run, sleep = FakeGh(*[(1, "", HTTP_503)] * 3), Sleeps()
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            report.gh("issue", "list", run=run, sleep=sleep)
+        self.assertEqual(out.getvalue(), "")
 
     def test_please_try_resubmitting_without_a_status_is_a_server_error_too(self):
         run, sleep = FakeGh((1, "", "Please try resubmitting your request"), (0, "[]", "")), Sleeps()
