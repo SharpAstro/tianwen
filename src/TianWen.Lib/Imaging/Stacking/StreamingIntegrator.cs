@@ -1,8 +1,5 @@
 ﻿using System;
-using System.Buffers;
 using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -148,8 +145,8 @@ public static class StreamingIntegrator
         // Phase 10's MemoryMappedFitsSink can substitute without touching the
         // stripe / row inner loops. Caller-supplied sinks (e.g. MMF via the
         // strategy's job.MasterSinkFactory) override the ArraySink default.
-        ValidateSinkShape(masterSink, channelCount, width, height, nameof(masterSink));
-        ValidateSinkShape(rejectSink, 1, width, height, nameof(rejectSink));
+        IntegrationColumnKernel.ValidateSinkShape(masterSink, channelCount, width, height, nameof(masterSink));
+        IntegrationColumnKernel.ValidateSinkShape(rejectSink, 1, width, height, nameof(rejectSink));
         using IIntegrationSink masterSinkInUse = masterSink ?? new ArraySink(channelCount, width, height);
         using IIntegrationSink rejectSinkInUse = rejectSink ?? new ArraySink(1, width, height);
         // Coverage: how many frames put a finite sample on each pixel. Counted here, in the one loop
@@ -184,13 +181,11 @@ public static class StreamingIntegrator
         var stripeBuffer = new float[stripeBufferSize];
         var stripes = channelCount * ((height + stripeHeight - 1) / stripeHeight);
         var stripesDone = 0;
+        var sinks = new IntegrationColumnKernel.Sinks(masterSinkInUse, rejectSinkInUse, coverageSink, standardErrorSink);
+        var settings = new IntegrationColumnKernel.Settings(n, width, rejector, combiner, drift);
 
-        for (var ch = 0; ch < channelCount; ch++)
+        for (var channelIdx = 0; channelIdx < channelCount; channelIdx++)
         {
-            var channelIdx = ch;
-            var minForCh = frameMin?[channelIdx];
-            var scaleForCh = frameScale?[channelIdx];
-
             for (var stripeStart = 0; stripeStart < height; stripeStart += stripeHeight)
             {
                 var stripeRows = Math.Min(stripeHeight, height - stripeStart);
@@ -206,149 +201,23 @@ public static class StreamingIntegrator
                     alignedFrames[f].Reader.ReadStripe(channelIdx, stripeStart, stripeRows, stripeBuffer.AsSpan(offset, rowFloats));
                 }
 
-                // Capture for closure.
-                var sStart = stripeStart;
-                var sRows = stripeRows;
-
-                Parallel.For(0, sRows,
-                    localInit: () => new RowState
-                    {
-                        Column = ArrayPool<float>.Shared.Rent(n),
-                        KeepMask = ArrayPool<float>.Shared.Rent(n),
-                        Adjusted = drift is null ? [] : ArrayPool<float>.Shared.Rent(n),
-                        DriftRow = drift is null ? [] : ArrayPool<float>.Shared.Rent(n * drift.GridWidth),
-                        Rejections = 0,
-                    },
-                    body: (stripeRow, _, state) =>
-                    {
-                        var column = state.Column;
-                        var keepMask = state.KeepMask;
-                        var columnSpan = column.AsSpan(0, n);
-                        var maskSpan = keepMask.AsSpan(0, n);
-                        var globalRow = sStart + stripeRow;
-                        var rowBase = stripeRow * width;
-                        var masterRow = masterSinkInUse.GetRow(channelIdx, globalRow);
-                        var rejectRow = rejectSinkInUse.GetRow(0, globalRow);
-                        var coverageRow = coverageSink.GetRow(0, globalRow);
-                        var standardErrorRow = standardErrorSink.GetRow(channelIdx, globalRow);
-                        var driftRow = state.DriftRow.AsSpan(0, drift is null ? 0 : n * drift.GridWidth);
-                        drift?.Row(channelIdx, globalRow, driftRow);
-                        var adjusted = state.Adjusted.AsSpan(0, drift is null ? 0 : n);
-
-                        for (var col = 0; col < width; col++)
-                        {
-                            var finite = 0;
-                            for (var f = 0; f < n; f++)
-                            {
-                                var v = stripeBuffer[f * rowFloats + rowBase + col];
-                                if (!float.IsNaN(v))
-                                {
-                                    finite++;
-                                    if (minForCh is not null)
-                                    {
-                                        v = (v - minForCh[f]) * scaleForCh![f];
-                                    }
-                                }
-                                column[f] = v;
-                            }
-                            coverageRow[col] += finite;
-
-                            int kept;
-                            if (rejector is not null)
-                            {
-                                kept = rejector.Reject(columnSpan, maskSpan);
-                                state.Rejections += n - kept;
-                            }
-                            else
-                            {
-                                maskSpan.Fill(1f);
-                                kept = n;
-                            }
-
-                            masterRow[col] = combiner.Combine(columnSpan, maskSpan);
-                            if (drift is null)
-                            {
-                                standardErrorRow[col] = StandardErrorPlane.Of(columnSpan, maskSpan);
-                            }
-                            else
-                            {
-                                drift.Remove(columnSpan, driftRow, col, adjusted);
-                                standardErrorRow[col] = StandardErrorPlane.OfDrifting(columnSpan, adjusted, maskSpan);
-                            }
-
-                            if (rejector is not null)
-                            {
-                                rejectRow[col] += (n - kept) / (float)n;
-                            }
-                        }
-                        return state;
-                    },
-                    localFinally: state =>
-                    {
-                        ArrayPool<float>.Shared.Return(state.Column);
-                        ArrayPool<float>.Shared.Return(state.KeepMask);
-                        if (drift is not null)
-                        {
-                            ArrayPool<float>.Shared.Return(state.Adjusted);
-                            ArrayPool<float>.Shared.Return(state.DriftRow);
-                        }
-                        Interlocked.Add(ref totalRejections, state.Rejections);
-                    });
+                totalRejections += IntegrationColumnKernel.Strip(
+                    new StripeBuffer(stripeBuffer, stripeStart, rowFloats, width), channelIdx, stripeStart, stripeStart + stripeRows, settings,
+                    frameMin?[channelIdx], frameScale?[channelIdx], sinks);
                 tick?.Invoke(IntegrationPhase.Integrating, ++stripesDone, stripes);
             }
         }
 
-        if (channelCount > 1)
-        {
-            var inv = 1f / channelCount;
-            for (var y = 0; y < height; y++)
-            {
-                var rejectRow = rejectSinkInUse.GetRow(0, y);
-                var coverageRow = coverageSink.GetRow(0, y);
-                for (var x = 0; x < width; x++)
-                {
-                    if (rejector is not null)
-                    {
-                        rejectRow[x] *= inv;
-                    }
-                    coverageRow[x] *= inv;
-                }
-            }
-        }
-
-        var meanRate = n > 0
-            ? (double)totalRejections / ((double)n * width * height * channelCount)
-            : 0.0;
-
         var firstFrame = alignedFrames[0];
-        var masterImage = IntegratedMaster.Labelled(masterSinkInUse.FinaliseAsImage(
-            BitDepth.Float32,
-            maxValue: firstFrame.MaxValue,
-            minValue: 0f,
-            pedestal: firstFrame.Pedestal,
-            meta: firstFrame.Meta), normalised: frameMin is not null);
-        var rejectMapImage = rejectSinkInUse.FinaliseAsImage(
-            BitDepth.Float32,
-            maxValue: 1f,
-            minValue: 0f,
-            pedestal: 0f,
-            meta: firstFrame.Meta);
-        var coverageImage = CoveragePlane.Finalise(coverageSink, n, firstFrame.Meta);
-
-        return new IntegrationResult(masterImage, rejectMapImage, n, totalRejections, meanRate)
-        {
-            Coverage = coverageImage,
-            StandardError = StandardErrorPlane.Finalise(standardErrorSink, firstFrame.Meta),
-        };
+        return IntegrationColumnKernel.Finish(sinks, n, channelCount, width, height, rejector is not null, totalRejections,
+            firstFrame.Meta, firstFrame.MaxValue, firstFrame.Pedestal, normalised: frameMin is not null);
     }
 
-    private struct RowState
+    /// <summary>A column's samples from the stripe buffer: frame f's rows of the stripe, row-major, from global row
+    /// <c>stripeStart</c> on.</summary>
+    private readonly struct StripeBuffer(float[] buffer, int stripeStart, int rowFloats, int width) : IColumnSamples
     {
-        public float[] Column;
-        public float[] KeepMask;
-        public float[] Adjusted;
-        public float[] DriftRow;
-        public long Rejections;
+        public float Sample(int frame, int row, int col) => buffer[(frame * rowFloats) + ((row - stripeStart) * width) + col];
     }
 
     private static void ValidateInput(IReadOnlyList<StagedAlignedFrame> frames)
@@ -368,18 +237,6 @@ public static class StreamingIntegrator
                     $"got {r.Channels}x{r.Height}x{r.Width}.",
                     nameof(frames));
             }
-        }
-    }
-
-    private static void ValidateSinkShape(IIntegrationSink? sink, int channels, int width, int height, string paramName)
-    {
-        if (sink is null) return;
-        var s = sink.Shape;
-        if (s.ChannelCount != channels || s.Width != width || s.Height != height)
-        {
-            throw new ArgumentException(
-                $"Sink shape mismatch: expected {channels}x{height}x{width}, got {s.ChannelCount}x{s.Height}x{s.Width}.",
-                paramName);
         }
     }
 }

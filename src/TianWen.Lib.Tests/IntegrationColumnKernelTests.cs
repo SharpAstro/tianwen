@@ -149,6 +149,84 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         BytesOf(a).AsSpan().SequenceEqual(BytesOf(b)).ShouldBeTrue(what + " differs");
     }
 
+    /// <summary>
+    /// A hand-built column (finite samples, a NaN, an outlier, each frame with its own floor and scale) through the kernel
+    /// gives the value, the rejected count and the standard error both integrators wrote at that pixel.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHandBuiltColumnGivesWhatBothIntegratorsWroteAtThatPixel(bool withRejector)
+    {
+        const int row = 5, col = 7;
+        float[] samples = [0.20f, 0.22f, 0.19f, float.NaN, 0.21f, 0.95f, 0.18f, 0.23f, 0.20f, 0.21f, float.NaN];
+        var images = BuildFrames(1);
+        for (var f = 0; f < FrameCount; f++)
+        {
+            images[f].GetChannelArray(0)[row, col] = samples[f];
+        }
+        var rejector = withRejector ? new SigmaClipRejector(LowSigma: 2f, HighSigma: 2f) : null;
+        var options = new IntegrationOptions(Rejector: rejector, ApplyNormalization: true);
+
+        var inMemory = Integrator.Integrate(images, options);
+        var staged = Stage(images, true, options.NormalizationTarget);
+        IntegrationResult streamed;
+        try
+        {
+            streamed = StreamingIntegrator.Integrate(staged, options);
+        }
+        finally
+        {
+            foreach (var s in staged)
+            {
+                s.Dispose();
+            }
+        }
+
+        // The column's floor, scale and drift, measured as both integrators measure them.
+        var min = new float[FrameCount];
+        var scale = new float[FrameCount];
+        var blocks = new List<float[][]?>();
+        for (var f = 0; f < FrameCount; f++)
+        {
+            var stats = Normalizer.ComputeStats(images[f]);
+            min[f] = stats.PerChannelFloor[0];
+            scale[f] = Normalizer.ComputeScale(stats.PerChannelMedian[0], min[f], options.NormalizationTarget);
+            blocks.Add(FrameDrift.MeasureBlocks(images[f]));
+        }
+        var drift = FrameDrift.From(blocks, Width, Height, (f, c, v) => (v - min[f]) * scale[f]).ShouldNotBeNull();
+        var driftRow = new float[FrameCount * drift.GridWidth];
+        drift.Row(0, row, driftRow);
+
+        var settings = new IntegrationColumnKernel.Settings(FrameCount, Width, rejector, new MeanCombiner(), drift);
+        var value = IntegrationColumnKernel.Column(new HandColumn(samples), row, col, settings, min, scale,
+            new float[FrameCount], new float[FrameCount], driftRow, new float[FrameCount],
+            out var finite, out var kept, out var standardError);
+
+        finite.ShouldBe(FrameCount - 2);
+        if (withRejector)
+        {
+            kept.ShouldBeLessThan(finite, "the outlier is rejected");
+        }
+        else
+        {
+            kept.ShouldBe(FrameCount);
+        }
+        foreach (var result in new[] { inMemory, streamed })
+        {
+            BitConverter.SingleToInt32Bits(result.Master.GetChannelArray(0)[row, col]).ShouldBe(BitConverter.SingleToInt32Bits(value));
+            BitConverter.SingleToInt32Bits(result.StandardError.ShouldNotBeNull().GetChannelArray(0)[row, col])
+                .ShouldBe(BitConverter.SingleToInt32Bits(standardError));
+            BitConverter.SingleToInt32Bits(result.RejectionMap.ShouldNotBeNull().GetChannelArray(0)[row, col])
+                .ShouldBe(BitConverter.SingleToInt32Bits(rejector is null ? 0f : (FrameCount - kept) / (float)FrameCount));
+        }
+    }
+
+    private readonly struct HandColumn(float[] samples) : IColumnSamples
+    {
+        public float Sample(int frame, int row, int col) => samples[frame];
+    }
+
     [Theory]
     [MemberData(nameof(Cases))]
     public void TheTwoIntegratorsGiveBitIdenticalPlanes(int channels, bool normalise, string rejectorName)
