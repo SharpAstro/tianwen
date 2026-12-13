@@ -43,6 +43,10 @@ public sealed class FootprintStagedStrategy : IIntegrationStrategy
 
     public bool SupportsLiveStacking => false;
 
+    /// <summary>Test seam: fixes the <see cref="FrameCache.StrongCap"/> RunAsync uses instead of deciding it from the host's RAM, so a small
+    /// frame can be forced down the spilled (staged to disk) branch. Null, the default, decides as before.</summary>
+    internal int? StrongCapOverride { get; init; }
+
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
         var ramCap = budget.AllowedRam(probe) - probe.OutputRamBytes;
@@ -151,7 +155,7 @@ public sealed class FootprintStagedStrategy : IIntegrationStrategy
                 {
                     var (c, w, h) = warped.Shape;
                     var frameBytes = (long)w * h * c * sizeof(float);
-                    cache = new FrameCache(job.ExpectedFrameCount, FrameCache.DecideCacheCap(job.ExpectedFrameCount, frameBytes));
+                    cache = new FrameCache(job.ExpectedFrameCount, StrongCapOverride ?? FrameCache.DecideCacheCap(job.ExpectedFrameCount, frameBytes));
                 }
 
                 var stats = job.StatsRect.Width > 0 && job.StatsRect.Height > 0
