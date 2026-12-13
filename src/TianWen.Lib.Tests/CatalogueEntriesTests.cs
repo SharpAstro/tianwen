@@ -29,7 +29,7 @@ public sealed class CatalogueEntriesTests
 
     /// <summary>A sky of 0.05 with <paramref name="stars"/> drawn at their point values (a 3 px FWHM is sampled finely enough),
     /// and the clip's level (1) in its corner pixel, as a frame whose brightest stars saturate shows it.</summary>
-    private static Image Frame(int size, IEnumerable<InjectedStar> stars)
+    private static Image Frame(int size, IEnumerable<InjectedStar> stars, float sky = 0.05f, float? clip = null)
     {
         var planes = new float[3][,];
         for (var c = 0; c < 3; c++)
@@ -39,7 +39,7 @@ public sealed class CatalogueEntriesTests
             {
                 for (var x = 0; x < size; x++)
                 {
-                    planes[c][y, x] = 0.05f;
+                    planes[c][y, x] = sky;
                 }
             }
             planes[c][0, 0] = 1f;
@@ -53,6 +53,19 @@ public sealed class CatalogueEntriesTests
                     for (var c = 0; c < 3; c++)
                     {
                         planes[c][y, x] += (float)(star.Amplitudes[c] * star.Profiles[c].At(x - star.X, y - star.Y));
+                    }
+                }
+            }
+        }
+        if (clip is { } level)
+        {
+            foreach (var plane in planes)
+            {
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        plane[y, x] = Math.Min(plane[y, x], level);
                     }
                 }
             }
@@ -90,6 +103,43 @@ public sealed class CatalogueEntriesTests
         }
         // On a scale ten times the frame's, every star's flux is ten times larger for the same V: the zero point rises by 2.5.
         CatalogueZeroPoint.Measure(frame, 10.0, catalogue, 3.0).ShouldNotBeNull().ZeroPoint.ShouldBe(TrueZeroPoint + 2.5, 0.05);
+    }
+
+    /// <summary>
+    /// The ZS61 / ASI585 masters' case (#2740): every star of the window clips, over a sky near 0.3 of the clip (the Tarantula
+    /// master's), so the unclipped rule reads none. The clipped stars' wings carry their flux, and the zero point comes back.
+    /// </summary>
+    [Fact]
+    public void AFieldWhoseWholeWindowClipsReadsItsZeroPointFromTheWings()
+    {
+        const double zeroPoint = 12.5;
+        const double sky = 0.3;
+        var aperture = CatalogueZeroPoint.ApertureFwhm * 3.0;
+        var unit = CatalogueZeroPoint.ApertureFlux(Star(0, 0, 1.0), aperture);
+        var drawn = new List<InjectedStar>();
+        var catalogue = new List<FrameStar>();
+        for (var k = 0; k < 40; k++)
+        {
+            var v = 6.5 + (3.5 * k / 39);
+            var (x, y) = (60.3 + (80 * (k % 8)), 60.7 + (80 * (k / 8)));
+            drawn.Add(Star(x, y, Math.Pow(10.0, (zeroPoint - v) / 2.5) / unit));
+            catalogue.Add(new FrameStar((float)x, (float)y, (float)v));
+        }
+        var frame = Frame(700, drawn, (float)sky, clip: 1f);
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0);
+        tally.Read.ShouldBe(40);
+        tally.FromWings.ShouldBe(40, "every star of the window clips");
+        result.ShouldNotBeNull().ZeroPoint.ShouldBe(zeroPoint, 0.05);
+        result.Stars.ShouldBe(40);
+        result.Scatter.ShouldBeLessThan(0.05);
+    }
+
+    /// <summary>A field with stars that stay under the clip reads them as before: the wing fit is a fallback, never a second opinion.</summary>
+    [Fact]
+    public void AFieldWithEnoughUnclippedStarsNeverReadsTheWings()
+    {
+        var (frame, catalogue, _) = Field(30);
+        CatalogueZeroPoint.MeasureWithTally(frame, 1.0, catalogue, 3.0).Tally.FromWings.ShouldBe(0);
     }
 
     [Fact]
