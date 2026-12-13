@@ -49,6 +49,10 @@ and read the run's summary.
 
 Do not publish the HTML as an Artifact unless the user asks for one.
 
+If the run fails with "GitHub's API could not be read", GitHub answered a server error (HTTP 5xx) on all 3 attempts:
+it is not a finding about any plan, so rerun the workflow later; nothing in the plans needs fixing. (The Priority
+read alone only warns and lists no priorities.)
+
 ## What the findings mean, and what to do
 
 | Kind | Level | Meaning | Fix |
