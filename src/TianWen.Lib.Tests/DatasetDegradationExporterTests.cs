@@ -2948,6 +2948,32 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #2740: the read-only zero point mode says the zero point the export reads, with its tally, through Say, and writes
+        /// no tile and no manifest.
+        /// </summary>
+        [Fact]
+        public async Task ACatalogueExportReadOnlyModeSaysItsZeroPointAndWritesNoTile()
+        {
+            var (bake, platesRoot, db) = await BuildCatalogueBakeAsync();
+            var said = new List<string>();
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "catalogue-zero-point"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 7,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                Catalogue: true, CatalogueDb: db, MeasureZeroPoint: true, Say: said.Add);
+            DatasetDegradationExporter.CatalogueRefusal(options).ShouldBeNull();
+            DatasetDegradationExporter.CatalogueRefusal(options with { Catalogue = false }).ShouldNotBeNull();
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var line = said.Where(static l => l.StartsWith("[zero-point] ", StringComparison.Ordinal)).ShouldHaveSingleItem();
+            line.ShouldContain(SessionId);
+            line.ShouldContain("zero point ");
+            line.ShouldContain("read ");
+            line.ShouldContain("saturated ");
+            line.ShouldContain("frame max ");
+            (Directory.Exists(options.OutDir) ? Directory.GetFiles(options.OutDir, "*", SearchOption.AllDirectories) : []).ShouldBeEmpty("a read writes no tile and no manifest");
+        }
+
+        /// <summary>
         /// R16's pinning test: a real pair's planes, exported as they are (<c>CatalogueAugment</c> off), are what the runner's
         /// catalogue feed draws for the same window of the same frame, as fp16, bit for bit. The exporter and the runner draw
         /// with one renderer from one scene read the one way, so a model meets at inference the planes it was trained on.
