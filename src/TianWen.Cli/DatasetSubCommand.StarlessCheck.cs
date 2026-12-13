@@ -22,8 +22,47 @@ internal sealed partial class DatasetSubCommand
             "The star remover scorecard's measures of a starless plate against its input master (#2693), printed in the wording " +
             "training/star-removal/score_whole.py parses.")
         {
-            Subcommands = { BuildStarlessCheckStarsCommand(), BuildStarlessCheckGlowCommand() },
+            Subcommands = { BuildStarlessCheckStarsCommand(), BuildStarlessCheckGlowCommand(), BuildStarlessCheckPlantedCommand() },
         };
+
+    private Command BuildStarlessCheckPlantedCommand()
+    {
+        var setOpt = new Option<string>("--set")
+        {
+            Description = "The plant set (JSON): label, master, masterPlate and seeds, a list of {seed, planted, plants, plate}. " +
+                          "Every input is named by a path (a relative one resolves against the set file's folder).",
+            Required = true,
+        };
+        var command = new Command("planted",
+            "How much of each planted star a remover took, by where it was planted: the taken share per plant, bright nebula " +
+            "beside dark sky, and the guard line (was plant_read.py).")
+        {
+            Options = { setOpt },
+        };
+        command.SetAction((parseResult, _) => System.Threading.Tasks.Task.FromResult(RunPlanted(parseResult.Required(setOpt))));
+        return command;
+    }
+
+    private int RunPlanted(string setPath)
+    {
+        var clock = Stopwatch.StartNew();
+        string[] lines;
+        try
+        {
+            lines = PlantedStarRead.Run(PlantSet.Load(setPath));
+        }
+        catch (InvalidDataException e)
+        {
+            consoleHost.WriteError(e.Message);
+            return 1;
+        }
+        foreach (var line in lines)
+        {
+            consoleHost.WriteScrollable(line);
+        }
+        consoleHost.WriteError(string.Create(CultureInfo.InvariantCulture, $"[starless-check] planted in {clock.Elapsed.TotalSeconds:F1} s"));
+        return 0;
+    }
 
     private Command BuildStarlessCheckStarsCommand()
     {

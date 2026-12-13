@@ -1,5 +1,7 @@
 using Shouldly;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.StarRemoval.Scoring;
 using Xunit;
@@ -331,5 +333,156 @@ public class StarlessCheckTests
         // may carry a minus sign (-0.000), as the Python's did; the share is what the row reads.
         GlowRing.Lines(clean, thresholds)[1].ShouldStartWith("glow G n 3 median ");
         GlowRing.Lines(clean, thresholds)[1].ShouldContain(" above 0.0 % (threshold ");
+    }
+
+    // The planted-star read (#2742). A master whose columns alternate by 2 has a sky noise of 1.4826 * 2 / sqrt(2); a plant is
+    // a star of 8 inside the 2 px disc (nothing in the ring), the plate keeps a share of it, so the taken share is known exactly.
+    private const int PlantWidth = 140;
+    private const int PlantHeight = 60;
+
+    private static PlantFrame PlantMaster()
+    {
+        var data = new double[PlantWidth * PlantHeight];
+        for (var y = 0; y < PlantHeight; y++)
+        {
+            for (var x = 0; x < PlantWidth; x++)
+            {
+                data[(y * PlantWidth) + x] = 100 + ((x % 2) * 2);
+            }
+        }
+        return new PlantFrame(data, PlantWidth, PlantHeight);
+    }
+
+    // One plant per (kind, share the plate keeps of it), on a grid 20 px apart, 6 to a row.
+    private static string[] PlantedBlock(params (string Kind, double Taken)[] plants)
+    {
+        var master = PlantMaster();
+        var planted = new double[master.Data.Length];
+        var plate = new double[master.Data.Length];
+        master.Data.CopyTo(planted, 0);
+        master.Data.CopyTo(plate, 0);
+        var list = new List<Plant>();
+        for (var i = 0; i < plants.Length; i++)
+        {
+            var (cx, cy) = (15 + (20 * (i % 6)), 15 + (25 * (i / 6)));
+            for (var dy = -2; dy <= 2; dy++)
+            {
+                for (var dx = -2; dx <= 2; dx++)
+                {
+                    if ((dx * dx) + (dy * dy) <= 4)
+                    {
+                        var at = ((cy + dy) * PlantWidth) + cx + dx;
+                        planted[at] += 8;
+                        plate[at] += 8 * (1 - plants[i].Taken);
+                    }
+                }
+            }
+            list.Add(new Plant(plants[i].Kind, 30, 30, 25, cx, cy));
+        }
+        var seed = new PlantSeedInput(1, new PlantFrame(planted, PlantWidth, PlantHeight), new PlantFrame(plate, PlantWidth, PlantHeight), list);
+        return PlantedStarRead.Lines("lab", master, master, [seed]);
+    }
+
+    [Fact]
+    public void ATakenAStayedAndAHalfPlantAreCountedAndOnlyUnderHalfIsLeft()
+    {
+        // bright: taken 1, 1, left 0 (taken 0), 0, and two at exactly a half (not left): 2 of 6 left. dark: all taken.
+        var lines = PlantedBlock(
+            ("bright", 1), ("bright", 1), ("bright", 0), ("bright", 0), ("bright", 0.5), ("bright", 0.5),
+            ("dark", 1), ("dark", 1), ("dark", 1), ("dark", 1), ("dark", 1));
+        lines[0].ShouldBe("lab: 11 plants over seeds [1]");
+        lines[1].ShouldBe("  all                         bright n   6 taken  0.50 left  33.3 % | dark n   5 taken  1.00 left   0.0 %");
+        lines[2].ShouldBe("  seed 1                      bright n   6 taken  0.50 left  33.3 % | dark n   5 taken  1.00 left   0.0 %");
+        lines[^1].ShouldBe("planted lab bright n 6 left 33.3 % | dark n 5 left 0.0 %");
+    }
+
+    [Fact]
+    public void FewerThanFivePlantsPrintADashAndBinsKeepThePythonsWording()
+    {
+        var lines = PlantedBlock(("bright", 1), ("bright", 0), ("bright", 1), ("bright", 1));
+        lines[1].ShouldBe("  all                         bright n   4 taken    - left     -   | dark n   0 taken    - left     -  ");
+        lines[^1].ShouldBe("planted lab bright n 4 left - | dark n 0 left -");
+        lines.ShouldContain("  by the light planted, sky sigma:");
+        lines.ShouldContain(l => l.StartsWith("     20 to  50 ") && l.EndsWith("bright n   4 taken    - left     -   | dark n   0 taken    - left     -  "));
+    }
+
+    [Fact]
+    public void APlantsBinsFollowItsLightLevelAndAppearance()
+    {
+        var lines = PlantedBlock(("bright", 1), ("bright", 1), ("bright", 1), ("bright", 1), ("bright", 0), ("bright", 0));
+        // level 25 is in 20 to 40 and light 30 is at least 20 (no upper bound on it in that table): all six, taken 1 for four of six.
+        lines.ShouldContain(l => l.StartsWith("     20 to   40 ") && l.EndsWith("n   6 taken  1.00 left  33.3 %"));
+        lines.ShouldContain(l => l.StartsWith("     80 to more ") && l.EndsWith("n   0 taken    - left     -  "));
+    }
+
+    [Fact]
+    public void AFrameOfThreePlanesIsTheAxisZeroMeanAndOneOfOnePlaneIsItself()
+    {
+        var planes = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            planes[c] = new float[2, 2];
+        }
+        planes[0][0, 0] = 0.1f;
+        planes[1][0, 0] = 0.2f;
+        planes[2][0, 0] = 0.4f;
+        planes[0][0, 1] = float.NaN;
+        planes[1][0, 1] = float.PositiveInfinity;
+        planes[2][1, 0] = float.NegativeInfinity;
+        var three = PlantFrame.From(new Image(planes, BitDepth.Float32, 1f, 0f, 0f, default));
+        three.Data[0].ShouldBe((((double)0.1f + 0.2f) + 0.4f) / 3);
+        var one = PlantFrame.From(new Image([planes[0]], BitDepth.Float32, 1f, 0f, 0f, default));
+        one.Data[0].ShouldBe(0.1f);
+        one.Data[1].ShouldBe(0.0);
+        PlantFrame.From(new Image([planes[2]], BitDepth.Float32, 1f, 0f, 0f, default)).Data[2].ShouldBe(-double.MaxValue);
+    }
+
+    [Fact]
+    public void ASetNamingMissingFilesIsRefusedNamingEveryOneBeforeAnythingIsRead()
+    {
+        using var temp = new TempFolders();
+        var folder = temp.Create("plantset").FullName;
+        File.WriteAllText(Path.Combine(folder, "here.fits"), "x");
+        var set = Path.Combine(folder, "set.json");
+        File.WriteAllText(set, """
+            {"label":"l","master":"here.fits","masterPlate":"gone-plate.fits",
+             "seeds":[{"seed":1,"planted":"here.fits","plants":"gone-plants.tsv","plate":"here.fits"}]}
+            """);
+        var e = Should.Throw<InvalidDataException>(() => PlantSet.Load(set));
+        e.Message.ShouldContain("gone-plate.fits");
+        e.Message.ShouldContain("gone-plants.tsv");
+        e.Message.ShouldNotContain("here.fits;");
+    }
+
+    [Fact]
+    public void ASetWithNoSeedsOrARepeatedSeedIsRefused()
+    {
+        using var temp = new TempFolders();
+        var folder = temp.Create("plantset").FullName;
+        var set = Path.Combine(folder, "set.json");
+        File.WriteAllText(set, """{"label":"l","master":"a","masterPlate":"b","seeds":[]}""");
+        Should.Throw<InvalidDataException>(() => PlantSet.Load(set)).Message.ShouldContain("no seeds");
+        File.WriteAllText(set, """
+            {"label":"l","master":"a","masterPlate":"b","seeds":[
+             {"seed":1,"planted":"a","plants":"a","plate":"a"},{"seed":1,"planted":"a","plants":"a","plate":"a"}]}
+            """);
+        Should.Throw<InvalidDataException>(() => PlantSet.Load(set)).Message.ShouldContain("seed listed twice: 1");
+    }
+
+    [Fact]
+    public void APlantListIsReadByItsHeaderAndABoxPastTheEdgeIsRefusedNamingThePlant()
+    {
+        using var temp = new TempFolders();
+        var folder = temp.Create("plantset").FullName;
+        var tsv = Path.Combine(folder, "plants.tsv");
+        File.WriteAllText(tsv, "extra\tkind\tx\ty\tlevel\tlocal_noise\tlight\nz\tbright\t3\t15\t25\t30\t30\n");
+        var plants = Plant.ReadList(tsv);
+        plants.ShouldBe([new Plant("bright", 30, 30, 25, 3, 15)]);
+        var master = PlantMaster();
+        var seed = new PlantSeedInput(4, master, master, plants);
+        var e = Should.Throw<InvalidDataException>(() => PlantedStarRead.Lines("lab", master, master, [seed]));
+        e.Message.ShouldContain("seed 4, plant 1 (x 3, y 15)");
+        File.WriteAllText(tsv, "kind\tx\ty\tlight\tlevel\nbright\t3\t15\t30\t25\n");
+        Should.Throw<InvalidDataException>(() => Plant.ReadList(tsv)).Message.ShouldContain("local_noise");
     }
 }
