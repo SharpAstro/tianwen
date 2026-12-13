@@ -314,8 +314,8 @@ public static class ClippedTopMagnitude
 
     private static double Median(double[] values)
     {
-        var sorted = values.ToArray();
-        Array.Sort(sorted);
-        return sorted.Length % 2 == 1 ? sorted[sorted.Length / 2] : 0.5 * (sorted[(sorted.Length / 2) - 1] + sorted[sorted.Length / 2]);
+        var mid = values.Length / 2;
+        var upper = StatisticsHelper.NthSmallest(values.ToArray(), mid);
+        return values.Length % 2 == 1 ? upper : 0.5 * (StatisticsHelper.NthSmallest(values.ToArray(), mid - 1) + upper);
     }
 }
