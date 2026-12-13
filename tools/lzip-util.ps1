@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Shared managed-lzip helpers (SharpAstro.Lzip / Lzip.Lib) for the catalog scripts.
+Shared managed-lzip helpers (the SharpAstro.Lzip package, whose assembly is Lzip.Lib.dll) for the catalog scripts.
 
 .DESCRIPTION
 Dot-source this from any script that reads or writes .lz files:
@@ -92,7 +92,9 @@ function Initialize-Lzip {
         $dll = $LzipAssembly
     }
     else {
-        # Fallbacks for standalone invocation (MSBuild supplies -LzipAssembly to preprocess-catalog).
+        # Fallbacks for standalone invocation, and for a package build: there TianWen.Lib is a library, which copies no
+        # package assembly locally, so the -LzipAssembly MSBuild hands over is empty and the NuGet probe below is what
+        # finds it (in CI too).
         $candidates = @()
         # 1. Local sibling build output (UseLocalSiblings dev boxes): ../../Lzip.Lib/src/Lzip.Lib/bin.
         $siblingBin = Join-Path $PSScriptRoot '..\..\Lzip.Lib\src\Lzip.Lib\bin'
@@ -100,18 +102,20 @@ function Initialize-Lzip {
             $candidates += Get-ChildItem -LiteralPath $siblingBin -Recurse -Filter 'Lzip.Lib.dll' -ErrorAction SilentlyContinue |
                 Sort-Object LastWriteTime -Descending
         }
-        # 2. NuGet global-packages cache (CI + package consumers): lzip.lib/<ver>/lib/netX/Lzip.Lib.dll,
-        #    from the newest version.
-        $newest = Get-NewestPackageVersionFolder (Join-Path $nugetRoot 'lzip.lib')
+        # 2. NuGet global-packages cache (CI + package consumers): sharpastro.lzip/<ver>/lib/netX/Lzip.Lib.dll,
+        #    from the newest version. The package is SharpAstro.Lzip from 2.0 (SharpAstro/.github#20); up to 1.1 it was
+        #    Lzip.Lib, whose lzip.lib folder is not read, so a box that still caches it cannot hand back the old one.
+        $newest = Get-NewestPackageVersionFolder (Join-Path $nugetRoot 'sharpastro.lzip')
         if ($newest) {
             $candidates += Get-ChildItem -LiteralPath $newest.FullName -Recurse -Filter 'Lzip.Lib.dll' -ErrorAction SilentlyContinue |
                 Where-Object { $_.FullName -match '[\\/]lib[\\/]net' } | Sort-Object FullName -Descending
         }
-        $dll = ($candidates | Select-Object -First 1).FullName
+        $first = $candidates | Select-Object -First 1
+        if ($first) { $dll = $first.FullName }
     }
 
     if (-not $dll -or -not (Test-Path -LiteralPath $dll)) {
-        throw "Could not locate Lzip.Lib.dll. Pass -LzipAssembly <path>, build the Lzip.Lib sibling, or restore the Lzip.Lib package."
+        throw "Could not locate Lzip.Lib.dll. Pass -LzipAssembly <path>, build the Lzip.Lib sibling, or restore the SharpAstro.Lzip package."
     }
 
     Import-AssemblyReferences -Dll $dll -NugetRoot $nugetRoot

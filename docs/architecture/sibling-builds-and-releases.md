@@ -172,16 +172,16 @@ every sibling uses `src/<Lib>/<Lib>.csproj`.
 | `DIR.Lib` | `../DIR.Lib` | `src/DIR.Lib/DIR.Lib.csproj` | ✅ |
 | `SdlVulkan.Renderer` | `../SdlVulkan.Renderer` | `src/SdlVulkan.Renderer/SdlVulkan.Renderer.csproj` | ✅ |
 | `Console.Lib` | `../Console.Lib` | `src/Console.Lib/Console.Lib.csproj` | ✅ |
-| `FITS.Lib` | `../FITS.Lib` | `CSharpFITS/CSharpFITS.csproj` (package name is `FITS.Lib`) | ✅ |
+| `SharpAstro.FITS` | `../FITS.Lib` | `CSharpFITS/CSharpFITS.csproj` (package was `FITS.Lib` up to 6.4) | ✅ |
 | `FC.SDK`, `FC.SDK.Raw` | `../FC.SDK` | `src/FC.SDK/FC.SDK.csproj`, `src/FC.SDK.Raw/FC.SDK.Raw.csproj` | ✅ |
 | `ZWOptical.SDK` | `../ZWOptical.SDK` | `ZWOptical.SDK.csproj` (repo root) | ✅ |
 | `QHYCCD.SDK` | `../QHYCCD.SDK` | `QHYCCD.SDK.csproj` (repo root) | ✅ |
 | `SharpAstro.Fonts` | `../Fonts.Lib` | `src/SharpAstro.Fonts/SharpAstro.Fonts.csproj` | transitive |
-| `SER.Lib` | `../SER.Lib` | `src/SER.Lib/SER.Lib.csproj` | ✅ |
-| `Lzip.Lib` | `../Lzip.Lib` | `src/Lzip.Lib/Lzip.Lib.csproj` | ✅ |
-| `Serial.Lib` | `../Serial.Lib` | `src/Serial.Lib/Serial.Lib.csproj` | ✅ |
-| `LAN.Lib` | `../LAN.Lib` | `src/LAN.Lib/LAN.Lib.csproj` | ✅ |
-| `Node.Lib`, `Node.Lib.Hosting` | `../Node.Lib` | `src/Node.Lib/Node.Lib.csproj`, `src/Node.Lib.Hosting/Node.Lib.Hosting.csproj` | ✅ |
+| `SharpAstro.Ser` | `../SER.Lib` | `src/SER.Lib/SER.Lib.csproj` (package was `SER.Lib` up to 1.2) | ✅ |
+| `SharpAstro.Lzip` | `../Lzip.Lib` | `src/Lzip.Lib/Lzip.Lib.csproj` (package was `Lzip.Lib` up to 1.1) | ✅ |
+| `SharpAstro.Serial` | `../Serial.Lib` | `src/Serial.Lib/Serial.Lib.csproj` (package was `Serial.Lib` up to 1.2) | ✅ |
+| `SharpAstro.LAN` | `../LAN.Lib` | `src/LAN.Lib/LAN.Lib.csproj` (package was `LAN.Lib` up to 2.5) | ✅ |
+| `SharpAstro.Node`, `SharpAstro.Node.Hosting` | `../Node.Lib` | `src/Node.Lib/Node.Lib.csproj`, `src/Node.Lib.Hosting/Node.Lib.Hosting.csproj` (packages were `Node.Lib`, `Node.Lib.Hosting` up to 1.6) | ✅ |
 | `WebGl.Renderer` | `../WebGl.Renderer` | `src/WebGl.Renderer/WebGl.Renderer.csproj` | ✅ |
 | `SharpAstro.AppShell` | `../AppShell` | `src/SharpAstro.AppShell/SharpAstro.AppShell.csproj` | ✅ |
 | `TianWen.DAL` | `../TianWen.DAL` | `TianWen.DAL.csproj` (repo root) | ✅ |
