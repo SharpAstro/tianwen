@@ -392,7 +392,7 @@
   <!-- FITS.Lib: FITS read/write under Image.Fits.cs. Sibling repo's csproj
        lives at ../FITS.Lib/CSharpFITS/CSharpFITS.csproj (no src/Lib/Lib pattern). -->
   <ItemGroup>
-    <SiblingReference Include="FITS.Lib" Project="FITS.Lib\CSharpFITS\CSharpFITS.csproj" />
+    <SiblingReference Include="SharpAstro.FITS" Repo="FITS.Lib" Project="FITS.Lib\CSharpFITS\CSharpFITS.csproj" />
   </ItemGroup>
 
   <!-- FC.SDK + FC.SDK.Raw: Canon PTP camera control (Devices/Canon) and the CR2/CR3 decoder (Image.TryReadCanonRaw).
@@ -408,15 +408,16 @@
        frames -> Image; the viewer's SerPreviewSource (TianWen.UI.Abstractions) gets it transitively.
        Sibling repo's csproj lives at ../SER.Lib/src/SER.Lib/SER.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="SER.Lib" />
+    <SiblingReference Include="SharpAstro.Ser" Repo="SER.Lib" Project="SER.Lib\src\SER.Lib\SER.Lib.csproj" />
   </ItemGroup>
 
-  <!-- Lzip.Lib: pure-managed lzip (LZMA1) decoder (SharpAstro.Lzip). CelestialObjectDB decompresses
+  <!-- SharpAstro.Lzip: pure-managed lzip (LZMA1) decoder (SharpAstro.Lzip). CelestialObjectDB decompresses
        the .gs.gz catalog snapshots and SkyMapTab (TianWen.UI.Abstractions, gets it transitively) the
        baked Milky Way blob. Replaces the in-tree Astrometry/Catalogs/LzipDecoder.
-       Sibling repo's csproj lives at ../Lzip.Lib/src/Lzip.Lib/Lzip.Lib.csproj. -->
+       The package was Lzip.Lib up to 1.1 (SharpAstro/.github#20); the repo and its csproj keep that name,
+       at ../Lzip.Lib/src/Lzip.Lib/Lzip.Lib.csproj, hence Repo and Project. -->
   <ItemGroup>
-    <SiblingReference Include="Lzip.Lib" />
+    <SiblingReference Include="SharpAstro.Lzip" Repo="Lzip.Lib" Project="Lzip.Lib\src\Lzip.Lib\Lzip.Lib.csproj" />
   </ItemGroup>
 
   <!-- Serial.Lib: serial port I/O (SharpAstro.Serial) under Connections/SerialConnection, which adapts it to
@@ -424,7 +425,7 @@
        and port enumeration with a stable hardware identity (docs/plans/serial-lib.md).
        Sibling repo's csproj lives at ../Serial.Lib/src/Serial.Lib/Serial.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="Serial.Lib" />
+    <SiblingReference Include="SharpAstro.Serial" Repo="Serial.Lib" Project="Serial.Lib\src\Serial.Lib\Serial.Lib.csproj" />
   </ItemGroup>
 
   <!-- Node.Lib: LocalOnlyMode and CircularBuffer, lifted from here (the one copy now), and ContainedProcess, which holds a
@@ -433,7 +434,7 @@
        none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="Node.Lib" />
+    <SiblingReference Include="SharpAstro.Node" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib\Node.Lib.csproj" />
   </ItemGroup>
 
   <!-- SharpAstro.AppShell: the credential store (ICredentialStore, WindowsCredentialStore, FileCredentialStore) moved out of
