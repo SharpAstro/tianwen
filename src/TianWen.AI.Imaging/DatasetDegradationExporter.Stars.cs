@@ -1153,8 +1153,9 @@ public static partial class DatasetDegradationExporter
                 // that found no place (so hold none), and how many of the held ones wear spikes (none where the optics give none).
                 var burntDraws = injectionRows.Count(static r => r.Burnt is not null);
                 var beside = injectionRows.SelectMany(static r => r.Stars).Where(static s => s.BesideBurnt).ToArray();
-                logger?.LogInformation("[degrade] {Session}: a star beside the burnt core in {Held} of {Draws} burnt-core draws ({None} found no place and hold none); {Spiked} spiked{Optics}",
+                logger?.LogInformation("[degrade] {Session}: a star beside the burnt core in {Held} of {Draws} burnt-core draws ({None} found no place and hold none); {Spiked} spiked, {Listed} listed in the catalogue{Optics}",
                     sessionId, beside.Length, burntDraws, burntDraws - beside.Length, beside.Count(static s => s.Spikes is not null),
+                    beside.Count(static s => s.ListedV is not null),
                     spikeDraw is null ? ", the session's optics give no spikes so it is drawn unspiked" : "");
             }
             await AppendInjectionsAsync(Path.Combine(options.OutDir, InjectionManifestFileName), injectionRows.ToImmutable(), cancellationToken);
