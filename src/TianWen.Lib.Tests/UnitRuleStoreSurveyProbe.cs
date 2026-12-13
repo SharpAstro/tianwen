@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using TianWen.AI.Imaging;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Dataset;
 using Xunit;
