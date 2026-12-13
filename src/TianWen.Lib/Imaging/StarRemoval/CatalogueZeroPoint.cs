@@ -37,6 +37,11 @@ public static class CatalogueZeroPoint
     /// <summary>The fewest unclipped wing pixels a clipped star's flux is fitted on.</summary>
     public const int MinWingPixels = 24;
 
+    /// <summary>The most a wing fit may leave unexplained: the root mean square of its residual over the root mean square of the
+    /// fitted profile on the same pixels. A neighbour, a nebula knot or a ragged halo breaks the round profile and is refused;
+    /// measured on the five ZS61 / ASI585 masters, 1.0 keeps 41 of 50 Tarantula stars and brings its scatter from 0.377 to 0.228.</summary>
+    public const double WingMaxMisfit = 1.0;
+
     /// <summary>A master's zero point: the median over <paramref name="Stars"/> calibration stars, and their scatter (1.4826
     /// times the median absolute deviation), in magnitudes.</summary>
     public sealed record Result(double ZeroPoint, int Stars, double Scatter);
@@ -291,7 +296,19 @@ public static class CatalogueZeroPoint
             pv += p * (v - level);
             pp += p * p;
         }
-        return pp > 0 ? pv / pp * ProfileIntegral(profile, ApertureFwhm * fwhmPx) : null;
+        if (pp <= 0)
+        {
+            return null;
+        }
+        var a = pv / pp;
+        double res = 0;
+        foreach (var (p, v) in wing)
+        {
+            var d = v - level - (a * p);
+            res += d * d;
+        }
+        var misfit = a > 0 ? Math.Sqrt(res / (a * a * pp)) : double.PositiveInfinity;
+        return misfit <= WingMaxMisfit ? a * ProfileIntegral(profile, ApertureFwhm * fwhmPx) : null;
     }
 
     /// <summary>Each of the first three channels' brightest finite pixel on the frame, the clip the saturation test compares
