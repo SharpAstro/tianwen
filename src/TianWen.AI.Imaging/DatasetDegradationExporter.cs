@@ -652,6 +652,10 @@ namespace TianWen.AI.Imaging
         /// its master's plate solution and a synthetic draw's as a catalogue would list what it holds
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.CatalogueEntries"/>); its tile manifest row says the planes' version and
         /// whether they come from a solution. The clean tile gets none. False, every export is what it was, byte for byte.</param>
+        /// <param name="MeasureZeroPoint">With <paramref name="Catalogue"/> in Stars mode: read-only (#2740). For each selected
+        /// session, read what the export reads (the master, the plate's absent ring, the field FWHM, the unit divisor, the scene)
+        /// and say its zero point and the tally of what each of its tests removed in one line through
+        /// <see cref="Say"/>; no tile and no manifest is written.</param>
         /// <param name="CatalogueDb">With <paramref name="Catalogue"/>: the embedded catalogue the scenes are read from.</param>
         /// <param name="CatalogueAugment">With <paramref name="Catalogue"/>: a real pair's entries are dropped and jittered as a
         /// synthetic draw's are (<see cref="TianWen.Lib.Imaging.StarRemoval.CatalogueEntries.ForRealPair"/>). False draws a real
@@ -737,7 +741,8 @@ namespace TianWen.AI.Imaging
             int ContextMarginPx = DefaultContextMarginPx,
             bool Catalogue = false,
             TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? CatalogueDb = null,
-            bool CatalogueAugment = true);
+            bool CatalogueAugment = true,
+            bool MeasureZeroPoint = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -855,7 +860,10 @@ namespace TianWen.AI.Imaging
                 throw new ContextWindowRefusedException($"the bake's largest tile is {largestTile} px: {tileRefusal}", nameof(options));
             }
 
-            Directory.CreateDirectory(options.OutDir);
+            if (!options.MeasureZeroPoint)
+            {
+                Directory.CreateDirectory(options.OutDir);
+            }
             var outTileManifest = Path.Combine(options.OutDir, DatasetTileExporter.ManifestFileName);
             var outDegManifest = Path.Combine(options.OutDir, DegradationManifestFileName);
 
@@ -951,6 +959,11 @@ namespace TianWen.AI.Imaging
 
                 try
                 {
+                    if (options.MeasureZeroPoint && stars is not null)
+                    {
+                        await MeasureZeroPointSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), logger, cancellationToken);
+                        continue;
+                    }
                     var result = stars is not null && options.RealPairs
                         ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
                             keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)

@@ -118,6 +118,41 @@ public sealed class CatalogueEntriesTests
         CatalogueZeroPoint.Measure(Frame(700, drawn), 1.0, crowded, 3.0).ShouldBeNull();
     }
 
+    /// <summary>The tally counts each listed star once, where the first test removes it, and a field under 20 stars still reports it (#2740).</summary>
+    [Fact]
+    public void TheTallyCountsEachStarWhereItIsRemoved()
+    {
+        var (_, catalogue, drawn) = Field(24);
+        var saturated = Star(60.3, 60.7 + (80 * 3), 3.0);
+        var frame = Frame(700, drawn.Append(saturated));
+        var list = catalogue.Append(new FrameStar((float)saturated.X, (float)saturated.Y, 6.6f))
+            .Append(new FrameStar(300f, 300f, 12.0f))
+            .Append(new FrameStar(5f, 5f, 8.0f))
+            .ToList();
+        var (result, tally) = CatalogueZeroPoint.MeasureWithTally(frame, 1.0, list, 3.0);
+        result.ShouldNotBeNull().Stars.ShouldBe(24);
+        tally.Listed.ShouldBe(27);
+        tally.OutsideMagnitude.ShouldBe(1);
+        tally.NearEdge.ShouldBe(1);
+        tally.Saturated.ShouldBe(1);
+        tally.Crowded.ShouldBe(0);
+        tally.Read.ShouldBe(24);
+        CatalogueZeroPoint.Measure(frame, 1.0, list, 3.0).ShouldBe(result);
+
+        var crowded = catalogue.Concat(catalogue.Select(s => s with { X = s.X + 6, Magnitude = 11f })).ToList();
+        var (none, crowdedTally) = CatalogueZeroPoint.MeasureWithTally(Frame(700, drawn), 1.0, crowded, 3.0);
+        none.ShouldBeNull();
+        crowdedTally.Crowded.ShouldBe(24);
+        crowdedTally.OutsideMagnitude.ShouldBe(24);
+        crowdedTally.Read.ShouldBe(0);
+
+        var (few, fewTally) = CatalogueZeroPoint.MeasureWithTally(Frame(700, drawn.Take(10)), 1.0, catalogue.Take(10).ToList(), 3.0);
+        few.ShouldBeNull();
+        fewTally.Read.ShouldBe(10);
+        fewTally.Listed.ShouldBe(10);
+        fewTally.ToString().ShouldContain("read 10");
+    }
+
     [Fact]
     public void CompletenessIsNinetyEightPercentToTenThenFallsToHalfAtEleven()
     {

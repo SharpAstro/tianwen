@@ -35,6 +35,22 @@ public static class CatalogueZeroPoint
     public sealed record Result(double ZeroPoint, int Stars, double Scatter);
 
     /// <summary>
+    /// What each of <see cref="Measure"/>'s tests removed, each listed star counted once by the first test that removes it,
+    /// in the order <see cref="MeasureWithTally"/> tests them. <paramref name="Listed"/> is every star handed in; the rest
+    /// are the stars removed by that test, and <paramref name="Read"/> the stars read (the median's sample).
+    /// <paramref name="NoAperture"/> is the empty aperture or annulus, which a frame wholly on the image never has.
+    /// </summary>
+    public sealed record Tally(int Listed, int OutsideMagnitude, int NearEdge, int Crowded, int AbsentOrNonFinite, int Saturated, int NoAperture, int FluxNotPositive, int Read)
+    {
+        /// <summary>The tally of a read that never got to the stars (no FWHM, no unit scale, no stars listed).</summary>
+        public static Tally Empty(int listed) => new(listed, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        /// <summary>One line: the listed stars and what each test removed.</summary>
+        public override string ToString() =>
+            $"listed {Listed}: outside V {MinMagnitude:0.#} to {MaxMagnitude:0.#} {OutsideMagnitude}, near edge {NearEdge}, crowded {Crowded}, absent or non-finite {AbsentOrNonFinite}, saturated {Saturated}, no aperture {NoAperture}, flux not positive {FluxNotPositive}, read {Read}";
+    }
+
+    /// <summary>
     /// The zero point of <paramref name="image"/> (its pixels times <paramref name="unitScale"/> are the unit scale its drawn
     /// stars' amplitudes are on) against the catalogued <paramref name="stars"/> placed on it: the median of
     /// <c>V + 2.5 log10(F)</c> over the stars of <see cref="MinMagnitude"/> to <see cref="MaxMagnitude"/> that are isolated,
@@ -43,26 +59,20 @@ public static class CatalogueZeroPoint
     /// FWHM annulus. Null under <see cref="MinStars"/> such stars.
     /// </summary>
     public static Result? Measure(Image image, double unitScale, IReadOnlyList<FrameStar> stars, double fwhmPx, BitMatrix? absent = null)
+        => MeasureWithTally(image, unitScale, stars, fwhmPx, absent).Result;
+
+    /// <summary><see cref="Measure"/>, with the <see cref="Tally"/> of what each of its tests removed. The same stars are read
+    /// and the same value returned; the tally only counts.</summary>
+    public static (Result? Result, Tally Tally) MeasureWithTally(Image image, double unitScale, IReadOnlyList<FrameStar> stars, double fwhmPx, BitMatrix? absent = null)
     {
         var (channels, width, height) = image.Shape;
         if (!(fwhmPx > 0) || !(unitScale > 0) || stars.Count == 0)
         {
-            return null;
+            return (null, Tally.Empty(stars.Count));
         }
+        int outsideMagnitude = 0, nearEdge = 0, crowdedCount = 0, absentCount = 0, saturatedCount = 0, noAperture = 0, fluxNotPositive = 0;
         var lum = GalaxyNuclei.Luminance(image);
-        var clips = new float[Math.Min(3, channels)];
-        for (var c = 0; c < clips.Length; c++)
-        {
-            var max = float.MinValue;
-            foreach (var v in image.GetChannelSpan(c))
-            {
-                if (float.IsFinite(v) && v > max)
-                {
-                    max = v;
-                }
-            }
-            clips[c] = max;
-        }
+        var clips = ChannelMaxima(image);
         var aperture = ApertureFwhm * fwhmPx;
         var inner = AnnulusInnerFwhm * fwhmPx;
         var outer = AnnulusOuterFwhm * fwhmPx;
@@ -75,12 +85,14 @@ public static class CatalogueZeroPoint
             var star = stars[k];
             if (!(star.Magnitude >= MinMagnitude && star.Magnitude <= MaxMagnitude))
             {
+                outsideMagnitude++;
                 continue;
             }
             var cx = (int)Math.Round(star.X);
             var cy = (int)Math.Round(star.Y);
             if (cx - reach < 0 || cy - reach < 0 || cx + reach >= width || cy + reach >= height)
             {
+                nearEdge++;
                 continue;
             }
             var isolated = true;
@@ -94,12 +106,15 @@ public static class CatalogueZeroPoint
             }
             if (!isolated)
             {
+                crowdedCount++;
                 continue;
             }
             sky.Clear();
             double sum = 0;
             var count = 0;
             var usable = true;
+            var saturated = false;
+            var onAbsent = false;
             for (var y = cy - reach; y <= cy + reach && usable; y++)
             {
                 for (var x = cx - reach; x <= cx + reach; x++)
@@ -112,6 +127,7 @@ public static class CatalogueZeroPoint
                     var i = (y * width) + x;
                     if ((absent is { } ring && ring[y, x]) || !float.IsFinite(lum[i]))
                     {
+                        onAbsent = !saturated;
                         usable = false;
                         break;
                     }
@@ -123,6 +139,7 @@ public static class CatalogueZeroPoint
                         {
                             if (image.GetChannelSpan(c)[i] >= UnsaturatedShare * clips[c])
                             {
+                                saturated = !onAbsent;
                                 usable = false;
                             }
                         }
@@ -135,6 +152,18 @@ public static class CatalogueZeroPoint
             }
             if (!usable || count == 0 || sky.Count == 0)
             {
+                if (onAbsent)
+                {
+                    absentCount++;
+                }
+                else if (saturated)
+                {
+                    saturatedCount++;
+                }
+                else
+                {
+                    noAperture++;
+                }
                 continue;
             }
             sky.Sort();
@@ -143,15 +172,40 @@ public static class CatalogueZeroPoint
             {
                 readings.Add(star.Magnitude + (2.5 * Math.Log10(flux)));
             }
+            else
+            {
+                fluxNotPositive++;
+            }
         }
+        var tally = new Tally(stars.Count, outsideMagnitude, nearEdge, crowdedCount, absentCount, saturatedCount, noAperture, fluxNotPositive, readings.Count);
         if (readings.Count < MinStars)
         {
-            return null;
+            return (null, tally);
         }
         readings.Sort();
         var median = readings[readings.Count / 2];
         var deviations = readings.Select(r => Math.Abs(r - median)).Order().ToList();
-        return new Result(median, readings.Count, 1.4826 * deviations[deviations.Count / 2]);
+        return (new Result(median, readings.Count, 1.4826 * deviations[deviations.Count / 2]), tally);
+    }
+
+    /// <summary>Each of the first three channels' brightest finite pixel on the frame, the clip the saturation test compares
+    /// a star's pixels with (<see cref="UnsaturatedShare"/>).</summary>
+    public static float[] ChannelMaxima(Image image)
+    {
+        var clips = new float[Math.Min(3, image.Shape.ChannelCount)];
+        for (var c = 0; c < clips.Length; c++)
+        {
+            var max = float.MinValue;
+            foreach (var v in image.GetChannelSpan(c))
+            {
+                if (float.IsFinite(v) && v > max)
+                {
+                    max = v;
+                }
+            }
+            clips[c] = max;
+        }
+        return clips;
     }
 
     /// <summary>
