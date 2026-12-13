@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Threading;
@@ -1983,6 +1984,177 @@ public partial class Image
     }
 
     /// <summary>
+    /// The one stretched pixel of the CPU renders: built once per render from the image's channels, the uniforms and the
+    /// render arguments, it takes a pixel index through every stage (stretch, background reduce, curves, HDR, finish,
+    /// normalise, star screen, gamut-preserving max-channel scale) and hands back the three linear values in [0, ..].
+    /// <see cref="RenderStretchedRgba"/> and <see cref="RenderStretchedRgba16"/> only quantise them, so the two cannot drift
+    /// apart (#2734).
+    /// </summary>
+    private readonly ref struct StretchedPixel
+    {
+        private readonly StretchUniforms u;
+        private readonly bool isColor;
+        private readonly ReadOnlySpan<float> ch0;
+        private readonly ReadOnlySpan<float> ch1;
+        private readonly ReadOnlySpan<float> ch2;
+        private readonly float curvesBoost;
+        private readonly ReadOnlySpan<float> curveLut;
+        private readonly float curvesMidpoint;
+        private readonly float hdrAmount;
+        private readonly float hdrKnee;
+        private readonly bool hasLut;
+        private readonly bool hasFinish;
+        private readonly float reduceCompression;
+        private readonly bool reduce;
+        private readonly float pivot;
+        private readonly StarScreen stars;
+
+        public StretchedPixel(Image image, in StretchUniforms u, float curvesBoost, int curvesMode, ReadOnlySpan<float> curveLut,
+            float curvesMidpoint, float hdrAmount, float hdrKnee, ScreenedStars? starScreen)
+        {
+            var (channelCount, width, height) = image.Shape;
+            this.u = u;
+            isColor = channelCount >= 3;
+            ch0 = image.GetChannelSpan(0);
+            ch1 = isColor ? image.GetChannelSpan(1) : default;
+            ch2 = isColor ? image.GetChannelSpan(2) : default;
+            this.curvesBoost = curvesBoost;
+            this.curveLut = curveLut;
+            this.curvesMidpoint = curvesMidpoint;
+            this.hdrAmount = hdrAmount;
+            this.hdrKnee = hdrKnee;
+            hasLut = curvesMode == 1 && !curveLut.IsEmpty && curvesBoost > 0f;
+            hasFinish = u.HasFinish;
+            reduceCompression = u.BackgroundReduceCompression(curvesMidpoint);
+            reduce = reduceCompression < 1f;
+            pivot = u.ReducedBackground(curvesMidpoint);
+            stars = StarScreenSpans(starScreen, width, height);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Compute(int i, out float rOut, out float gOut, out float bOut)
+        {
+        if (isColor)
+        {
+            var rRaw = ch0[i];
+            var gRaw = ch1[i];
+            var bRaw = ch2[i];
+
+            if (u.Mode is StretchMode.Luma)
+            {
+                var (rL, gL, bL) = StretchLumaPixelCpu(rRaw, gRaw, bRaw, u);
+                // LumaBlend == 1: pure luma (status quo). < 1: blend with the per-channel
+                // linked path computed here on the fly, matching the GLSL Luma branch.
+                if (u.LumaBlend < 1f)
+                {
+                    var rLnk = StretchChannelCpu(rRaw, 0, u);
+                    var gLnk = StretchChannelCpu(gRaw, 1, u);
+                    var bLnk = StretchChannelCpu(bRaw, 2, u);
+                    var b = Math.Clamp(u.LumaBlend, 0f, 1f);
+                    var omb = 1f - b;
+                    rOut = omb * rLnk + b * rL;
+                    gOut = omb * gLnk + b * gL;
+                    bOut = omb * bLnk + b * bL;
+                }
+                else
+                {
+                    rOut = rL; gOut = gL; bOut = bL;
+                }
+            }
+            else if (u.Mode is StretchMode.None)
+            {
+                // Linear display: no stretch curve to carry the WB multiply, so apply WhiteBalance
+                // directly here (mirrors the GLSL None path). Neutral WB == passthrough.
+                rOut = MathF.Max(rRaw * u.WhiteBalance.R, 0f);
+                gOut = MathF.Max(gRaw * u.WhiteBalance.G, 0f);
+                bOut = MathF.Max(bRaw * u.WhiteBalance.B, 0f);
+            }
+            else
+            {
+                rOut = StretchChannelCpu(rRaw, 0, u);
+                gOut = StretchChannelCpu(gRaw, 1, u);
+                bOut = StretchChannelCpu(bRaw, 2, u);
+            }
+        }
+        else
+        {
+            // Mono: WB is meaningless for a single channel, so None stays a straight passthrough
+            // (mirrors the GLSL mono path, which does not apply WhiteBalance in None mode).
+            var raw = ch0[i];
+            rOut = u.Mode is StretchMode.None ? raw : StretchChannelCpu(raw, 0, u);
+            gOut = bOut = rOut;
+        }
+
+        // The background reduce, straight after the stretch: the curve through the sky the stretch left
+        // (curvesMidpoint) to the level asked for, on the whole pixel by its brightest channel so the hue stays the
+        // stretch's, as the shader's reduceBackgroundRgb. Every later stage pivots on the reduced sky (pivot), which is
+        // where the background now is.
+        if (reduce)
+        {
+            ReduceBackgroundRgb(ref rOut, ref gOut, ref bOut, curvesMidpoint, reduceCompression);
+        }
+
+        if (hasLut)
+        {
+            rOut = ApplyCurveLut(rOut, curveLut, curvesBoost);
+            gOut = ApplyCurveLut(gOut, curveLut, curvesBoost);
+            bOut = ApplyCurveLut(bOut, curveLut, curvesBoost);
+        }
+        else if (curvesBoost > 0f)
+        {
+            rOut = ApplyBoost(rOut, curvesBoost, pivot);
+            gOut = ApplyBoost(gOut, curvesBoost, pivot);
+            bOut = ApplyBoost(bOut, curvesBoost, pivot);
+        }
+
+        if (hdrAmount > 0f)
+        {
+            rOut = ApplyHdr(rOut, hdrAmount, hdrKnee);
+            gOut = ApplyHdr(gOut, hdrAmount, hdrKnee);
+            bOut = ApplyHdr(bOut, hdrAmount, hdrKnee);
+        }
+
+        // The finish (masked contrast and saturation), after the soft clip as in the shader.
+        if (hasFinish)
+        {
+            ApplyFinish(ref rOut, ref gOut, ref bOut, u.FinishContrast, isColor ? u.FinishSaturation : 1f, pivot, u.LumaWeights);
+        }
+
+        // Optional post-stretch normalize: rescale so the predicted brightest pixel
+        // (computed by PredictPostStretchMaxScale) lands at 1.0. Default scale=1 = no-op.
+        if (u.NormalizeScale != 1f)
+        {
+            rOut *= u.NormalizeScale;
+            gOut *= u.NormalizeScale;
+            bOut *= u.NormalizeScale;
+        }
+
+        // The star split: the stars plate, stretched by its own colour asinh, screened over the starless picture after
+        // everything the picture took (ScreenedStars.Display, ScreenStars, the shader's starScreen).
+        if (stars.Curve is { } starCurve)
+        {
+            var (sr, sg, sb) = starCurve.Display(stars.R[i], stars.G[i], stars.B[i]);
+            rOut = ScreenStars(rOut, sr);
+            gOut = ScreenStars(gOut, sg);
+            bOut = ScreenStars(bOut, sb);
+        }
+
+        // Gamut-preserving max-channel scale before per-channel clamp:
+        // a saturated overshoot would otherwise hit one channel's ceiling
+        // first and skew the hue. Scaling all three by 1/max keeps the
+        // colour ratio (the pixel desaturates toward white instead of
+        // shifting hue). Negative values from float wobble get clamped
+        // to 0; max-scale only fires when at least one channel >1.
+        var maxOut = MathF.Max(rOut, MathF.Max(gOut, bOut));
+        if (maxOut > 1f)
+        {
+            var s = 1f / maxOut;
+            rOut *= s; gOut *= s; bOut *= s;
+        }
+        }
+    }
+
+    /// <summary>
     /// CPU mirror of the full GLSL fragment shader (image path); renders this image into an RGBA
     /// buffer at native resolution. Used by tests and headless renderers that cannot use the GPU.
     /// The pipeline order matches GLSL exactly: stretch (per-channel or luma) -> curves
@@ -2009,139 +2181,15 @@ public partial class Image
         float hdrKnee = 0.8f,
         ScreenedStars? starScreen = null)
     {
-        var (channelCount, width, height) = Shape;
+        var (_, width, height) = Shape;
         var pixelCount = width * height;
         if (rgba32.Length < pixelCount * 4)
             throw new ArgumentException($"rgba32 length ({rgba32.Length}) too small for {width}x{height} ({pixelCount * 4} bytes needed)", nameof(rgba32));
 
-        var isColor = channelCount >= 3;
-        var ch0 = GetChannelSpan(0);
-        var ch1 = isColor ? GetChannelSpan(1) : default;
-        var ch2 = isColor ? GetChannelSpan(2) : default;
-        var hasLut = curvesMode == 1 && !curveLut.IsEmpty && curvesBoost > 0f;
-        var hasFinish = u.HasFinish;
-        var reduceCompression = u.BackgroundReduceCompression(curvesMidpoint);
-        var reduce = reduceCompression < 1f;
-        var pivot = u.ReducedBackground(curvesMidpoint);
-        var stars = StarScreenSpans(starScreen, width, height);
-
+        var pixel = new StretchedPixel(this, u, curvesBoost, curvesMode, curveLut, curvesMidpoint, hdrAmount, hdrKnee, starScreen);
         for (var i = 0; i < pixelCount; i++)
         {
-            float rOut, gOut, bOut;
-
-            if (isColor)
-            {
-                var rRaw = ch0[i];
-                var gRaw = ch1[i];
-                var bRaw = ch2[i];
-
-                if (u.Mode is StretchMode.Luma)
-                {
-                    var (rL, gL, bL) = StretchLumaPixelCpu(rRaw, gRaw, bRaw, u);
-                    // LumaBlend == 1: pure luma (status quo). < 1: blend with the per-channel
-                    // linked path computed here on the fly, matching the GLSL Luma branch.
-                    if (u.LumaBlend < 1f)
-                    {
-                        var rLnk = StretchChannelCpu(rRaw, 0, u);
-                        var gLnk = StretchChannelCpu(gRaw, 1, u);
-                        var bLnk = StretchChannelCpu(bRaw, 2, u);
-                        var b = Math.Clamp(u.LumaBlend, 0f, 1f);
-                        var omb = 1f - b;
-                        rOut = omb * rLnk + b * rL;
-                        gOut = omb * gLnk + b * gL;
-                        bOut = omb * bLnk + b * bL;
-                    }
-                    else
-                    {
-                        rOut = rL; gOut = gL; bOut = bL;
-                    }
-                }
-                else if (u.Mode is StretchMode.None)
-                {
-                    // Linear display: no stretch curve to carry the WB multiply, so apply WhiteBalance
-                    // directly here (mirrors the GLSL None path). Neutral WB == passthrough.
-                    rOut = MathF.Max(rRaw * u.WhiteBalance.R, 0f);
-                    gOut = MathF.Max(gRaw * u.WhiteBalance.G, 0f);
-                    bOut = MathF.Max(bRaw * u.WhiteBalance.B, 0f);
-                }
-                else
-                {
-                    rOut = StretchChannelCpu(rRaw, 0, u);
-                    gOut = StretchChannelCpu(gRaw, 1, u);
-                    bOut = StretchChannelCpu(bRaw, 2, u);
-                }
-            }
-            else
-            {
-                // Mono: WB is meaningless for a single channel, so None stays a straight passthrough
-                // (mirrors the GLSL mono path, which does not apply WhiteBalance in None mode).
-                var raw = ch0[i];
-                rOut = u.Mode is StretchMode.None ? raw : StretchChannelCpu(raw, 0, u);
-                gOut = bOut = rOut;
-            }
-
-            // The background reduce, straight after the stretch: the curve through the sky the stretch left
-            // (curvesMidpoint) to the level asked for, on the whole pixel by its brightest channel so the hue stays the
-            // stretch's, as the shader's reduceBackgroundRgb. Every later stage pivots on the reduced sky (pivot), which is
-            // where the background now is.
-            if (reduce)
-            {
-                ReduceBackgroundRgb(ref rOut, ref gOut, ref bOut, curvesMidpoint, reduceCompression);
-            }
-
-            if (hasLut)
-            {
-                rOut = ApplyCurveLut(rOut, curveLut, curvesBoost);
-                gOut = ApplyCurveLut(gOut, curveLut, curvesBoost);
-                bOut = ApplyCurveLut(bOut, curveLut, curvesBoost);
-            }
-            else if (curvesBoost > 0f)
-            {
-                rOut = ApplyBoost(rOut, curvesBoost, pivot);
-                gOut = ApplyBoost(gOut, curvesBoost, pivot);
-                bOut = ApplyBoost(bOut, curvesBoost, pivot);
-            }
-
-            if (hdrAmount > 0f)
-            {
-                rOut = ApplyHdr(rOut, hdrAmount, hdrKnee);
-                gOut = ApplyHdr(gOut, hdrAmount, hdrKnee);
-                bOut = ApplyHdr(bOut, hdrAmount, hdrKnee);
-            }
-
-            // The finish (masked contrast and saturation), after the soft clip as in the shader.
-            if (hasFinish)
-            {
-                ApplyFinish(ref rOut, ref gOut, ref bOut, u.FinishContrast, isColor ? u.FinishSaturation : 1f, pivot, u.LumaWeights);
-            }
-
-            // Optional post-stretch normalize: rescale so the predicted brightest pixel
-            // (computed by PredictPostStretchMaxScale) lands at 1.0. Default scale=1 = no-op.
-            if (u.NormalizeScale != 1f)
-            {
-                rOut *= u.NormalizeScale;
-                gOut *= u.NormalizeScale;
-                bOut *= u.NormalizeScale;
-            }
-
-            // The star split: the stars plate, stretched by its own colour asinh, screened over the starless picture after
-            // everything the picture took (ScreenedStars.Display, ScreenStars, the shader's starScreen).
-            if (stars.Curve is { } starCurve)
-            {
-                var (sr, sg, sb) = starCurve.Display(stars.R[i], stars.G[i], stars.B[i]);
-                rOut = ScreenStars(rOut, sr);
-                gOut = ScreenStars(gOut, sg);
-                bOut = ScreenStars(bOut, sb);
-            }
-
-            // Gamut-preserving max-channel scale -- see comment on the
-            // 16-bit mirror RenderStretchedRgba16 below for the rationale.
-            var maxOut = MathF.Max(rOut, MathF.Max(gOut, bOut));
-            if (maxOut > 1f)
-            {
-                var s = 1f / maxOut;
-                rOut *= s; gOut *= s; bOut *= s;
-            }
+            pixel.Compute(i, out var rOut, out var gOut, out var bOut);
             var o = i * 4;
             rgba32[o] = (byte)(MathF.Max(rOut, 0f) * 255f);
             rgba32[o + 1] = (byte)(MathF.Max(gOut, 0f) * 255f);
@@ -2174,138 +2222,15 @@ public partial class Image
         float hdrKnee = 0.8f,
         ScreenedStars? starScreen = null)
     {
-        var (channelCount, width, height) = Shape;
+        var (_, width, height) = Shape;
         var pixelCount = width * height;
         if (rgba64.Length < pixelCount * 4)
             throw new ArgumentException($"rgba64 length ({rgba64.Length}) too small for {width}x{height} ({pixelCount * 4} ushorts needed)", nameof(rgba64));
 
-        var isColor = channelCount >= 3;
-        var ch0 = GetChannelSpan(0);
-        var ch1 = isColor ? GetChannelSpan(1) : default;
-        var ch2 = isColor ? GetChannelSpan(2) : default;
-        var hasLut = curvesMode == 1 && !curveLut.IsEmpty && curvesBoost > 0f;
-        var hasFinish = u.HasFinish;
-        var reduceCompression = u.BackgroundReduceCompression(curvesMidpoint);
-        var reduce = reduceCompression < 1f;
-        var pivot = u.ReducedBackground(curvesMidpoint);
-        var stars = StarScreenSpans(starScreen, width, height);
-
+        var pixel = new StretchedPixel(this, u, curvesBoost, curvesMode, curveLut, curvesMidpoint, hdrAmount, hdrKnee, starScreen);
         for (var i = 0; i < pixelCount; i++)
         {
-            float rOut, gOut, bOut;
-
-            if (isColor)
-            {
-                var rRaw = ch0[i];
-                var gRaw = ch1[i];
-                var bRaw = ch2[i];
-
-                if (u.Mode is StretchMode.Luma)
-                {
-                    var (rL, gL, bL) = StretchLumaPixelCpu(rRaw, gRaw, bRaw, u);
-                    if (u.LumaBlend < 1f)
-                    {
-                        var rLnk = StretchChannelCpu(rRaw, 0, u);
-                        var gLnk = StretchChannelCpu(gRaw, 1, u);
-                        var bLnk = StretchChannelCpu(bRaw, 2, u);
-                        var b = Math.Clamp(u.LumaBlend, 0f, 1f);
-                        var omb = 1f - b;
-                        rOut = omb * rLnk + b * rL;
-                        gOut = omb * gLnk + b * gL;
-                        bOut = omb * bLnk + b * bL;
-                    }
-                    else
-                    {
-                        rOut = rL; gOut = gL; bOut = bL;
-                    }
-                }
-                else if (u.Mode is StretchMode.None)
-                {
-                    // Linear display: apply WhiteBalance directly (mirrors the GLSL None path and the
-                    // 8-bit RenderStretchedRgba above). Neutral WB == passthrough.
-                    rOut = MathF.Max(rRaw * u.WhiteBalance.R, 0f);
-                    gOut = MathF.Max(gRaw * u.WhiteBalance.G, 0f);
-                    bOut = MathF.Max(bRaw * u.WhiteBalance.B, 0f);
-                }
-                else
-                {
-                    rOut = StretchChannelCpu(rRaw, 0, u);
-                    gOut = StretchChannelCpu(gRaw, 1, u);
-                    bOut = StretchChannelCpu(bRaw, 2, u);
-                }
-            }
-            else
-            {
-                // Mono: WB is meaningless for a single channel; None stays a straight passthrough.
-                var raw = ch0[i];
-                rOut = u.Mode is StretchMode.None ? raw : StretchChannelCpu(raw, 0, u);
-                gOut = bOut = rOut;
-            }
-
-            // The background reduce, straight after the stretch: the curve through the sky the stretch left
-            // (curvesMidpoint) to the level asked for, on the whole pixel by its brightest channel so the hue stays the
-            // stretch's, as the shader's reduceBackgroundRgb. Every later stage pivots on the reduced sky (pivot), which is
-            // where the background now is.
-            if (reduce)
-            {
-                ReduceBackgroundRgb(ref rOut, ref gOut, ref bOut, curvesMidpoint, reduceCompression);
-            }
-
-            if (hasLut)
-            {
-                rOut = ApplyCurveLut(rOut, curveLut, curvesBoost);
-                gOut = ApplyCurveLut(gOut, curveLut, curvesBoost);
-                bOut = ApplyCurveLut(bOut, curveLut, curvesBoost);
-            }
-            else if (curvesBoost > 0f)
-            {
-                rOut = ApplyBoost(rOut, curvesBoost, pivot);
-                gOut = ApplyBoost(gOut, curvesBoost, pivot);
-                bOut = ApplyBoost(bOut, curvesBoost, pivot);
-            }
-
-            if (hdrAmount > 0f)
-            {
-                rOut = ApplyHdr(rOut, hdrAmount, hdrKnee);
-                gOut = ApplyHdr(gOut, hdrAmount, hdrKnee);
-                bOut = ApplyHdr(bOut, hdrAmount, hdrKnee);
-            }
-
-            // The finish (masked contrast and saturation), after the soft clip as in the shader.
-            if (hasFinish)
-            {
-                ApplyFinish(ref rOut, ref gOut, ref bOut, u.FinishContrast, isColor ? u.FinishSaturation : 1f, pivot, u.LumaWeights);
-            }
-
-            if (u.NormalizeScale != 1f)
-            {
-                rOut *= u.NormalizeScale;
-                gOut *= u.NormalizeScale;
-                bOut *= u.NormalizeScale;
-            }
-
-            // The star split: the stars plate, stretched by its own colour asinh, screened over the starless picture after
-            // everything the picture took (ScreenedStars.Display, ScreenStars, the shader's starScreen).
-            if (stars.Curve is { } starCurve)
-            {
-                var (sr, sg, sb) = starCurve.Display(stars.R[i], stars.G[i], stars.B[i]);
-                rOut = ScreenStars(rOut, sr);
-                gOut = ScreenStars(gOut, sg);
-                bOut = ScreenStars(bOut, sb);
-            }
-
-            // Gamut-preserving max-channel scale before per-channel clamp:
-            // a saturated overshoot would otherwise hit one channel's ceiling
-            // first and skew the hue. Scaling all three by 1/max keeps the
-            // colour ratio (the pixel desaturates toward white instead of
-            // shifting hue). Negative values from float wobble get clamped
-            // to 0; max-scale only fires when at least one channel >1.
-            var maxOut = MathF.Max(rOut, MathF.Max(gOut, bOut));
-            if (maxOut > 1f)
-            {
-                var s = 1f / maxOut;
-                rOut *= s; gOut *= s; bOut *= s;
-            }
+            pixel.Compute(i, out var rOut, out var gOut, out var bOut);
             var o = i * 4;
             rgba64[o] = (ushort)(MathF.Max(rOut, 0f) * 65535f);
             rgba64[o + 1] = (ushort)(MathF.Max(gOut, 0f) * 65535f);
