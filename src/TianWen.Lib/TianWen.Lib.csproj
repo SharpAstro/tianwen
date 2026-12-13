@@ -317,7 +317,7 @@
        all. The DAL stays, being the abstraction the drivers are written against and which this
        assembly still owns. -->
   <ItemGroup>
-    <SiblingReference Include="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
+    <SiblingReference Include="SharpAstro.TianWen.DAL" Repo="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
   </ItemGroup>
 
   <!-- Image.Import / Image.Export import SharpAstro.Tiff + .Exif directly. DIR.Lib

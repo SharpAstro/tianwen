@@ -60,7 +60,7 @@
 
         <SiblingReference Include="DIR.Lib" />
         <SiblingReference Include="SharpAstro.Tiff" Repo="Codecs" />
-        <SiblingReference Include="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
+        <SiblingReference Include="SharpAstro.TianWen.DAL" Repo="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
 
     Include is the package id. Repo is the sibling clone's folder and defaults to the package id.
     Project is the csproj relative to the org root and defaults to
