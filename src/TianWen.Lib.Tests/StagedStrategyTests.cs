@@ -175,6 +175,67 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task AFootprintStagedFrameReadsBackFromItsFileLosslesslyInsideItsFootprint(int channels)
+    {
+        // fromDisk: the spilled reader is not given the live frame, so every read goes through frame_NNNN.bin.
+        var images = IntegrationColumnKernelTests.BuildFrames(channels);
+        var options = new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: true);
+        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
+        var job = new IntegrationJob(ct => Produce(images, ct), images.Count, options, staging, PixelRect.Empty,
+            FrameFootprints: images.Select(FootprintOf).ToList());
+
+        var actual = await Make(Kind.Footprint, strongCap: 0, fromDisk: true).RunAsync(job, TestContext.Current.CancellationToken);
+        var expected = Reference(images, options, PixelRect.Empty);
+
+        ShouldBeBitEqual(actual.Master, expected.Master, "master");
+        ShouldBeBitEqual(actual.RejectionMap, expected.RejectionMap, "rejection map");
+        ShouldBeBitEqual(actual.Coverage, expected.Coverage, "coverage");
+        ShouldBeBitEqual(actual.StandardError, expected.StandardError, "standard error");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task AFloat16StagedFrameReadsBackFromItsFileAsItsHalfPrecisionRoundTrip(int channels)
+    {
+        var images = IntegrationColumnKernelTests.BuildFrames(channels);
+        var options = new IntegrationOptions(Rejector: null, ApplyNormalization: false);
+        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
+        var job = new IntegrationJob(ct => Produce(images, ct), images.Count, options, staging, PixelRect.Empty);
+
+        var actual = await Make(Kind.Float16, strongCap: 0, fromDisk: true).RunAsync(job, TestContext.Current.CancellationToken);
+
+        // The reference holds the same frames quantised to half precision, so a broken Write or Read of the file fails.
+        var quantised = new List<Image>(images.Count);
+        foreach (var image in images)
+        {
+            var (c, w, h) = image.Shape;
+            var planes = new float[c][,];
+            for (var ch = 0; ch < c; ch++)
+            {
+                var src = image.GetChannelArray(ch);
+                var dst = new float[h, w];
+                for (var y = 0; y < h; y++)
+                {
+                    for (var x = 0; x < w; x++)
+                    {
+                        dst[y, x] = (float)(Half)src[y, x];
+                    }
+                }
+                planes[ch] = dst;
+            }
+            quantised.Add(new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta));
+        }
+        var expected = Reference(quantised, options, PixelRect.Empty);
+
+        ShouldBeBitEqual(actual.Master, expected.Master, "master");
+        ShouldBeBitEqual(actual.Coverage, expected.Coverage, "coverage");
+    }
+
+
+    [Theory]
     [InlineData(Kind.Footprint, 1, true, "sigma", true)]
     [InlineData(Kind.Footprint, 3, true, "sigma", false)]
     [InlineData(Kind.Footprint, 3, false, "none", true)]
@@ -185,8 +246,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
     {
         // A strong cap of 0 sends every frame down the spilled branch: the stager's write runs for each. The spilled reader still
         // slices the LIVE frame from RAM while this test holds it (SetCachedImage keeps a weak reference the test's list keeps alive),
-        // so this proves the write runs and the parity holds, not that the file reads back to the same bits (StreamingFrameStagingHalfTests
-        // and the reader's own tests pin that).
+        // so this proves the write runs and the parity holds; the read-back through the file is the fromDisk tests below.
         var (digest, staged) = await RunAndCompareAsync(kind, channels, normalise, rejector, footprints, statsRect: true, strongCap: 0);
         output.WriteLine($"PLANES spilled {kind} ch={channels} norm={normalise} rej={rejector} fp={footprints} {digest}");
         staged.ShouldBe(0, "RunAsync deletes its staging folder");
