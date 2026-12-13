@@ -258,19 +258,15 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
 
     /// <summary>
     /// A camera whose product number does not contain its die reaches its QE curve only through
-    /// the alias table, and the table is the whole reason these resolve at all.
+    /// TianWen.DAL's SensorModelNames, which is the whole reason these resolve at all.
     /// </summary>
     /// <remarks>
-    /// <para><b>These are the cameras the market actually uses, not the ones this archive holds.</b>
-    /// Every die named here is already in <c>sensor_qe.gs.gz</c>; what was missing was the route
-    /// from a product name to it. The digit heuristic reaches a name that carries its own die
-    /// number (ASI533 to IMX533), and nothing else: "2600" appears in no key, and neither does
-    /// "Poseidon".</para>
-    /// <para>The Player One line was read off the vendor's own site, and QHY268 / QHY600 off
-    /// theirs, because the one entry guessed from memory was wrong -- Artemis is the IMX492, not
-    /// the IMX533 its stablemates Ares and Saturn use. A wrong alias is worse than a missing one:
-    /// it applies a confidently incorrect QE to a colour calibration, where a missing one merely
-    /// falls back.</para>
+    /// <para>Every die named here is already in <c>sensor_qe.gs.gz</c>; the route from a product
+    /// name to it is DAL's table. The digit heuristic reaches only a name that carries its own die
+    /// number (ASI533 to IMX533): "2600" appears in no key, and neither does "Poseidon".</para>
+    /// <para>A wrong die is worse than a missing one: it applies a confidently incorrect QE to a
+    /// colour calibration, where a missing one merely falls back. That is why a die DAL names is
+    /// final (see <c>ADieDalNamesWithoutACurveIsFinal</c>).</para>
     /// </remarks>
     [Theory]
     // ZWO, whose model number is the megapixel count rather than the die
@@ -294,9 +290,14 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData("Player One Uranus-C", "IMX585")]
     [InlineData("Player One Zeus-M", "IMX455")]
     [InlineData("Player One Ceres-C", "IMX462_SEESTAR")]
-    // SVBony, already aliased before this
+    // SVBony, whose product numbers do not encode the die
     [InlineData("SVBONY SV605CC", "IMX533")]
     [InlineData("SVBony SV705C", "IMX585")]
+    // Further names keyed in DAL's table
+    [InlineData("QHYminiCam8M", "IMX585")]
+    [InlineData("ZWO ASI1600MC Cool", "PANASONIC_MN34230")]
+    [InlineData("QHY163C", "PANASONIC_MN34230")]
+    [InlineData("ZWO Seestar S50", "IMX462_SEESTAR")]
     public async Task ACameraWhoseNameHidesItsDieStillFindsItsQeCurve(string product, string expectedDie)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
@@ -307,21 +308,58 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The aliases are matched as SUBSTRINGS of the product name, so a token that is a substring of
-    /// an unrelated word would fire on the wrong camera. This is why the IMX533 entries are
-    /// qualified by their model suffix: "ares" lives inside "Antares".
+    /// A die name a frame's SENSOR card holds resolves through the die-to-curve table, for the
+    /// two dies whose curve is not named by the bare die.
+    /// </summary>
+    [Theory]
+    [InlineData("IMX462", "IMX462_SEESTAR")]
+    [InlineData("MN34230", "PANASONIC_MN34230")]
+    public async Task ADieNameResolvesThroughTheDieToCurveTable(string die, string expectedCurve)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        FilterCurveDatabase.TryMatchSensor(die, out var qe).ShouldBeTrue();
+        qe.Name.ShouldBe(expectedCurve);
+    }
+
+    /// <summary>
+    /// Product names are keyed in TianWen.DAL's SensorModelNames (longest key wins, no bare word
+    /// inside another product's name), so a name it does not key resolves nothing here rather
+    /// than someone else's curve: "ares" lives inside "Antares".
     /// </summary>
     [Theory]
     [InlineData("Antares focal reducer")]
     [InlineData("Player One Sedna-M")]   // IMX178, a die sensor_qe.gs.gz does not hold
     [InlineData("Player One Neptune-C")] // IMX464, likewise
     [InlineData("notAvailable")]
+    [InlineData("ZWO Seestar S30")]       // DAL keys only the S50; a bare seestar alias gave the S30 its curve
+    [InlineData("Atik Artemis HSC")]      // a bare artemis alias gave it the IMX492
+    [InlineData("ZWO ASI178MM")]          // DAL names IMX178, which has no curve: no guess
+    [InlineData("Player One Apollo-M MAX")] // IMX428 or IMX432
     public async Task ANameThatOnlyLooksLikeACameraResolvesNothing(string product)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
 
         FilterCurveDatabase.TryMatchSensor(product, out _).ShouldBeFalse(
             $"{product} must not be given someone else's QE curve");
+    }
+
+    /// <summary>
+    /// When DAL's table names a die for a product, that answer is final even if the die has no
+    /// curve: the name's own digits ("533") must not fall through to the digit heuristic and
+    /// hand back a different die's curve.
+    /// </summary>
+    [Theory]
+    [InlineData("ZWO ASI178MM 533")] // DAL key asi178: IMX178 (no curve); the heuristic would find IMX533
+    [InlineData("ZWO ASI178MC 455")] // likewise; the heuristic would find IMX455
+    public async Task ADieDalNamesWithoutACurveIsFinal(string product)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        TianWen.DAL.SensorModelNames.TryGetSensorModel(product, out var die).ShouldBeTrue();
+        FilterCurveDatabase.TryGetSensor(die, out _).ShouldBeFalse($"{die} is meant to have no curve");
+        FilterCurveDatabase.TryMatchSensor(product, out _).ShouldBeFalse(
+            $"{product}: DAL's die {die} is final, no heuristic guess");
     }
 
     [Theory]
@@ -345,7 +383,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData("ZWO ASI183MM Pro", "IMX183")]
     [InlineData("ZWO ASI462MC", "IMX462_SEESTAR")]
     // SVBony product numbers don't encode the sensor (SV605 != IMX605);
-    // covered by the explicit alias table. Regression-test the spelling
+    // covered by DAL's SensorModelNames. Regression-test the spelling
     // variants we expect to see in INSTRUME headers: with/without "SVBONY"
     // prefix, OSC vs mono suffix, and assorted whitespace.
     [InlineData("SVBONY SV605CC", "IMX533")]

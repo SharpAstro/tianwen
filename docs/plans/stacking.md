@@ -1066,8 +1066,8 @@ went from "must have crashed" (it didn't) to a visible `[mon]` line every 30 s.
 |---|---|---|---|
 | `InRamAllFramesStrategy` | RAM (N × warped canvas) | Roomy host, fidelity 1.00 | `InRamAllFramesStrategy.cs` |
 | `TilePipelinedStrategy` | Raw FITS on disk; re-decode + warp per strip | Memory-tight host where stage-to-disk is undesirable | `TilePipelinedStrategy.cs` |
-| `FootprintStagedStrategy` | Disk-staged warped float32, per-frame AABB-trimmed | Most production stacks; saves 5-50% disk vs full-canvas staging | `FootprintStagedStrategy.cs` |
-| `Float16StagedStrategy` | Disk-staged warped Half, full canvas | Tight disk; ~half the staging cost of float32 | `Float16StagedStrategy.cs` |
+| `StagedStrategy.Footprint` | Disk-staged warped float32, per-frame AABB-trimmed | Most production stacks; saves 5-50% disk vs full-canvas staging | `StagedStrategy.cs` |
+| `StagedStrategy.Float16` | Disk-staged warped Half, full canvas | Tight disk; ~half the staging cost of float32 | `StagedStrategy.cs` |
 | `ChunkedTwoPassStrategy` | RAM, chunk-flushed partial sums | Huge frame counts where RAM-for-all-frames busts the cap but a chunk does fit | `ChunkedTwoPassStrategy.cs` |
 | `LiveAccumulatorStrategy` | Welford online; one frame at a time | Live capture preview (Phase 14 lifecycle) | `LiveAccumulatorStrategy.cs` |
 
@@ -1103,7 +1103,7 @@ Wired into:
 - **`StreamingFrameReader`** holds an optional `WeakReference<Image>` registered
   via `SetCachedImage`. `ReadStripe` slices from the in-memory channel data when
   alive, falling through to the disk + byte-decode path when the GC reclaimed it.
-  **`FootprintStagedStrategy`** + **`Float16StagedStrategy`** wire a `FrameCache`
+  **`StagedStrategy`** (both its footprint and float16 stagers) wires a `FrameCache`
   + call `reader.SetCachedImage(warped)` per frame at staging time.
 - `ChunkedTwoPassStrategy` not wired: it doesn't use `StreamingFrameReader`,
   it's RAM-only with a per-chunk buffer drop, so there's no read-path surface
@@ -1252,8 +1252,7 @@ src/TianWen.Lib/Imaging/Calibration/
 ├── FrameCache.cs                # Two-tier strong+weak cache, DecideCacheCap heuristic
 ├── InRamAllFramesStrategy.cs
 ├── TilePipelinedStrategy.cs     # 2-pass strip-pipelined; uses FrameCache directly
-├── FootprintStagedStrategy.cs   # Staged warped float32, footprint-trimmed; wires FrameCache + reader cache
-├── Float16StagedStrategy.cs     # Half-precision staging; wires FrameCache + reader cache
+├── StagedStrategy.cs            # One staged strategy, two stagers: float32 footprint-trimmed and float16 full canvas; wires FrameCache + reader cache
 ├── ChunkedTwoPassStrategy.cs    # RAM-only chunked partial sums; no cache surface
 ├── LiveAccumulatorStrategy.cs   # Welford online (selector-level only today)
 ├── StreamingFrameStaging.cs     # StreamingFrameReader (cache-aware ReadStripe), staging writers

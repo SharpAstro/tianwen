@@ -1338,7 +1338,7 @@ Ranked by what actually mattered:
 
 **Two known limits on these numbers.** The 1-2 px structure correlations are scored against an
 AHD-demosaiced master, so part of what they reward is reproducing the interpolator; they are
-provisional until the drizzle re-bake (§2.3, the masters are `Float16StagedStrategy`, NOT drizzled).
+provisional until the drizzle re-bake (§2.3, the masters are the `Float16Staged` kind, NOT drizzled).
 And the deployment gap is not closed: the model can only be trained down to 4v4 (0.5x of a sub) while
 a master sits at 0.18x, because the tiles carry 8 subs per cell. Overstating sigma at inference is a
 free strength dial but saturates at 0.66x while costing a third of the faint signal, so **the root
