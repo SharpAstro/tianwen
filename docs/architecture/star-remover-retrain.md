@@ -199,9 +199,9 @@ numpy and scipy unpinned.
 - **Plate folders:** `r4h1-step.sh` links each new plate folder in `C:/temp/tianwen-scratch/f2-whole-master` to
   `D:/temp/tianwen-scratch/f2-whole-master-d` by a junction (about 8 GB a scored model). Copying the C: folder does not
   copy the plates.
-- **Live repo scripts the drivers call:** `whole_floor.py`, `plant_read.py`, `judge_band_rows.py`,
+- **Live repo scripts the drivers call:** `whole_floor.py`, `judge_band_rows.py`,
   `bright_star_list.tsv`, `gaia_bp_by_level.py`, `nebula_stars_row.py` (in the reported rows), `sxt_compact_clusters.py`,
-  `lmc-clusters.csv`, `cluster_models_band.py`, `heldout_cues.py`. A later edit to one of them changes the score.
+  `lmc-clusters.csv`, `cluster_models_band.py`, `heldout_cues.py`. A later edit to one of them changes the score. The planted-star read is no script: it is `tianwen dataset starless-check planted --set <file>` (#2742; the set file names a master, its plate and each seed's planted frame, plant table and plate; `PlantSet`), and `plant_read.py` is frozen under `retrain/frozen/r16-score/`.
 
 ## 10. The reported rows
 

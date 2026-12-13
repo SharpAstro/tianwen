@@ -17,7 +17,7 @@ This reads, for every session named in <sessions file> (one session id a line, a
 
 Printed per session with five or more such stars on bright nebula, and summed over all sessions read ("all") and over
 the sessions whose magnitude check could run ("checked"; with under 50 dark-sky stars it is off and every catalogued
-position counts, a bump of the nebula among them), each sum also split by the nebula's level as plant_read.py splits it:
+position counts, a bump of the nebula among them), each sum also split by the nebula's level as `tianwen dataset starless-check planted` (once plant_read.py) splits it:
 
     maskcover <stem, all or checked> bright n <n> covered <share> % taken <share> % | dark n <n> covered <share> % taken <share> %
     maskcover <all or checked> level <lo> to <hi> n <n> covered <share> % taken <share> %

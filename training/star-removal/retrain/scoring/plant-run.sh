@@ -7,7 +7,7 @@ CLI=D:/temp/tianwen-scratch/bh-bin12/tianwen.exe
 L=C:/temp/tianwen-scratch/f2-logs-master
 M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
 P=D:/temp/tianwen-scratch/plant-neb2
-READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/plant_read.py
+READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/retrain/frozen/r16-score/plant_read.py
 LOG=$P/run.log
 : > $LOG
 for _ in $(seq 1 1080); do   # at most three hours of 10 s passes, then give up

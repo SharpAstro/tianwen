@@ -123,7 +123,13 @@ internal static class NumpyParity
     /// below a half and <c>b - (b - a)(1 - g)</c> from a half up. <paramref name="values"/> is sorted in place; NaN for none,
     /// and NaN when any value is NaN (numpy's rule, as <see cref="MedianInPlace"/> follows it).
     /// </summary>
-    public static double PercentileInPlace(Span<double> values, double q)
+    public static double PercentileInPlace(Span<double> values, double q) => QuantileInPlace(values, q / 100.0);
+
+    /// <summary>
+    /// numpy's <c>quantile(values, q)</c>, linear, q in [0, 1]: the virtual index <c>(n - 1) * q</c> and the same lerp as
+    /// <see cref="PercentileInPlace"/> (which is this with <c>q / 100</c>, as <c>np.percentile</c> is). <paramref name="values"/> is sorted in place.
+    /// </summary>
+    public static double QuantileInPlace(Span<double> values, double q)
     {
         var n = values.Length;
         if (n == 0)
@@ -138,7 +144,7 @@ internal static class NumpyParity
             }
         }
         values.Sort();
-        var virtualIndex = (n - 1) * (q / 100.0);
+        var virtualIndex = (n - 1) * q;
         var previous = Math.Floor(virtualIndex);
         var lower = (int)previous;
         var upper = Math.Min(lower + 1, n - 1);
@@ -149,8 +155,66 @@ internal static class NumpyParity
         return gamma >= 0.5 ? b - (difference * (1 - gamma)) : a + (difference * gamma);
     }
 
+    /// <summary>numpy's <c>quantile</c> of a copy of <paramref name="values"/>.</summary>
+    public static double Quantile(ReadOnlySpan<double> values, double q) => QuantileInPlace(values.ToArray(), q);
+
     /// <summary>numpy's <c>percentile</c> of a copy of <paramref name="values"/>.</summary>
     public static double Percentile(ReadOnlySpan<double> values, double q) => PercentileInPlace(values.ToArray(), q);
+
+    /// <summary>
+    /// scipy 1.18's <c>gaussian_filter(plane, sigma)</c> (mode reflect, truncate 4): the kernel of radius <c>int(4 sigma + 0.5)</c>,
+    /// <c>exp(-0.5 / sigma^2 * x^2)</c> over its numpy pairwise sum, run along the columns (axis 0) and then along the rows of
+    /// that. Each output is the symmetric <c>correlate1d</c> order: the centre times its weight, then (left + right) times the
+    /// weight added from the farthest pair in to the nearest.
+    /// </summary>
+    public static double[] GaussianFilter(double[] plane, int width, int height, double sigma)
+    {
+        var radius = (int)((4.0 * sigma) + 0.5);
+        var weights = new double[(2 * radius) + 1];
+        var sigma2 = sigma * sigma;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            double x = i - radius;
+            weights[i] = Math.Exp(-0.5 / sigma2 * (x * x));
+        }
+        var total = Sum(weights);
+        for (var i = 0; i < weights.Length; i++)
+        {
+            weights[i] /= total;
+        }
+        var down = new double[plane.Length];
+        Parallel.For(0, width, x =>
+        {
+            var line = new double[height];
+            var result = new double[height];
+            for (var y = 0; y < height; y++)
+            {
+                line[y] = plane[(y * width) + x];
+            }
+            GaussianLine(line, result, weights, radius);
+            for (var y = 0; y < height; y++)
+            {
+                down[(y * width) + x] = result[y];
+            }
+        });
+        var output = new double[plane.Length];
+        Parallel.For(0, height, y => GaussianLine(down.AsSpan(y * width, width), output.AsSpan(y * width, width), weights, radius));
+        return output;
+    }
+
+    private static void GaussianLine(ReadOnlySpan<double> line, Span<double> result, double[] weights, int radius)
+    {
+        var n = line.Length;
+        for (var k = 0; k < n; k++)
+        {
+            var tmp = line[k] * weights[radius];
+            for (var j = -radius; j < 0; j++)
+            {
+                tmp += (line[DigFill.Mirror(k + j, n)] + line[DigFill.Mirror(k - j, n)]) * weights[radius + j];
+            }
+            result[k] = tmp;
+        }
+    }
 
     /// <summary>
     /// scipy's <c>uniform_filter(plane, size)</c> (scipy 1.18, mode reflect): <c>uniform_filter1d</c> along the columns, then

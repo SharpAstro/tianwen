@@ -8,7 +8,7 @@ CLI=D:/temp/tianwen-scratch/bh-bin14/tianwen.exe
 L=C:/temp/tianwen-scratch/f2-logs-master
 M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
 P=D:/temp/tianwen-scratch/plant-neb2
-READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/plant_read.py
+READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \
       --keep-overshoot --mono-as-rgb -o "$3" > "${3%.fits}.log" 2>&1 < /dev/null || echo "FAILED $1 $2"

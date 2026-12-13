@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mono_test2 as M
 
-READ = os.path.join(os.environ["TIANWEN_REPO"], "training/star-removal/plant_read.py")
+READ = os.path.join(os.environ["TIANWEN_REPO"], "training/star-removal/retrain/frozen/r16-score/plant_read.py")
 BRIGHT, DARK, B, R = 20.0, 5.0, 32, 10
 LO, HI = 7.0, 150.0
 NOWIN = 0x08000000

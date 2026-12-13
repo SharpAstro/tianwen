@@ -1,0 +1,864 @@
+{
+ "reads": [
+  {
+   "group": "R16 layer",
+   "label": "r16t_ctl_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_ctl_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_ctl_s0-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_ctl_s0-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_ctl_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_ctl_s0.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_ctl_s0.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_ctl_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_ctl_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_ctl_s1-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_ctl_s1-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_ctl_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_ctl_s1.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_ctl_s1.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_cat_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_cat_s0.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_cat_s0.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_cat_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_cat_s1.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_cat_s1.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_cat_s0_nc",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s0_nc-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0_nc-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0_nc-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0_nc-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_cat_s0_nc.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_cat_s0_nc.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_cat_s1_nc",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s1_nc-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1_nc-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1_nc-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1_nc-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_cat_s1_nc.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_cat_s1_nc.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_cat_s0_ent",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0_ent-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0_ent-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s0_ent-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_cat_s0_ent.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_cat_s0_ent.txt"
+  },
+  {
+   "group": "R16 layer",
+   "label": "r16t_cat_s1_ent",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1_ent-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1_ent-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/plant/layer/r16t_cat_s1_ent-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/read-r16t_cat_s1_ent.txt",
+   "readBlock": null,
+   "binsFile": "D:/temp/tianwen-scratch/r16/test/score/plant/layer/bins-r16t_cat_s1_ent.txt"
+  },
+  {
+   "group": "R16 rest psf",
+   "label": "r16t_ctl_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_ctl_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_ctl_s0-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_ctl_s0-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_ctl_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/read-r16t_ctl_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest psf",
+   "label": "r16t_ctl_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_ctl_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_ctl_s1-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_ctl_s1-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_ctl_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/read-r16t_ctl_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest psf",
+   "label": "r16t_cat_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_cat_s0-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_cat_s0-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_cat_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/read-r16t_cat_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest psf",
+   "label": "r16t_cat_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_cat_s1-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_cat_s1-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/r16t_cat_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/psf/read-r16t_cat_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest donor",
+   "label": "r16t_ctl_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_ctl_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_ctl_s0-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_ctl_s0-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_ctl_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/read-r16t_ctl_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest donor",
+   "label": "r16t_ctl_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_ctl_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_ctl_s1-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_ctl_s1-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_ctl_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/read-r16t_ctl_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest donor",
+   "label": "r16t_cat_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_cat_s0-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_cat_s0-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_cat_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/read-r16t_cat_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R16 rest donor",
+   "label": "r16t_cat_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/r16/test/score/plant/r16t_cat_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_cat_s1-1.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_cat_s1-2.fits",
+    "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/r16t_cat_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r16/test/score/rest/plant/donor/read-r16t_cat_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R17 layer",
+   "label": "r17t_spk_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-plant/r17t_spk_s0-0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-plant/layer/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-plant/layer/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-plant/layer/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "C:/temp/tianwen-scratch/r17-plant/layer/read-r17t_spk_s0.txt",
+   "readBlock": null,
+   "binsFile": "C:/temp/tianwen-scratch/r17-plant/layer/bins-r17t_spk_s0.txt"
+  },
+  {
+   "group": "R17 layer",
+   "label": "r17t_spk_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-plant/r17t_spk_s1-0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-plant/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-plant/layer/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-plant/layer/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-plant/layer/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "C:/temp/tianwen-scratch/r17-plant/layer/read-r17t_spk_s1.txt",
+   "readBlock": null,
+   "binsFile": "C:/temp/tianwen-scratch/r17-plant/layer/bins-r17t_spk_s1.txt"
+  },
+  {
+   "group": "R17 rest psf",
+   "label": "r17t_spk_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-plant/r17t_spk_s0-0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-rest/plant/psf",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-rest/plant/psf/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/psf/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/psf/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "C:/temp/tianwen-scratch/r17-rest/plant/psf/read-r17t_spk_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R17 rest psf",
+   "label": "r17t_spk_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-plant/r17t_spk_s1-0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-rest/plant/psf",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-rest/plant/psf/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/psf/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/psf/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "C:/temp/tianwen-scratch/r17-rest/plant/psf/read-r17t_spk_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R17 rest donor",
+   "label": "r17t_spk_s0",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-plant/r17t_spk_s0-0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-rest/plant/donor",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-rest/plant/donor/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/donor/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/donor/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "C:/temp/tianwen-scratch/r17-rest/plant/donor/read-r17t_spk_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "R17 rest donor",
+   "label": "r17t_spk_s1",
+   "master": "D:/temp/tianwen-scratch/r16/test/score/solved/sag-solved.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-plant/r17t_spk_s1-0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-rest/plant/donor",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-rest/plant/donor/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/donor/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-rest/plant/donor/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "C:/temp/tianwen-scratch/r17-rest/plant/donor/read-r17t_spk_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "plant-neb2",
+   "label": "r14_s0",
+   "master": "C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/plant-neb2/r14_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/plant-neb2/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r14_s0-1.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r14_s0-2.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r14_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/plant-neb2/layer/read-r14_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "plant-neb2",
+   "label": "r14_s1",
+   "master": "C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/plant-neb2/r14_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/plant-neb2/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r14_s1-1.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r14_s1-2.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r14_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/plant-neb2/layer/read-r14_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "plant-neb2",
+   "label": "r9c_w3f5_s0",
+   "master": "C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/plant-neb2/r9c_w3f5_s0-0.fits",
+   "folder": "D:/temp/tianwen-scratch/plant-neb2/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_w3f5_s0-1.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_w3f5_s0-2.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_w3f5_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/plant-neb2/layer/read-r9c_w3f5_s0.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "plant-neb2",
+   "label": "r9c_w3f5_s1",
+   "master": "C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/plant-neb2/r9c_w3f5_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/plant-neb2/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_w3f5_s1-1.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_w3f5_s1-2.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_w3f5_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/plant-neb2/layer/read-r9c_w3f5_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "plant-neb2",
+   "label": "r9c_ctl_s1",
+   "master": "C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits",
+   "masterPlate": "D:/temp/tianwen-scratch/plant-neb2/r9c_ctl_s1-0.fits",
+   "folder": "D:/temp/tianwen-scratch/plant-neb2/layer",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_ctl_s1-1.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_ctl_s1-2.fits",
+    "D:/temp/tianwen-scratch/plant-neb2/layer/r9c_ctl_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/plant-neb2/layer/read-r9c_ctl_s1.txt",
+   "readBlock": null,
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s0 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-lq-2026-07-06-colour-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s0 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s0 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review/lagoon-lq-2026-07-06-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-lq-2026-07-06-mono-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s0 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s1 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-lq-2026-07-06-colour-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s1 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s1 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review/lagoon-lq-2026-07-06-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-lq-2026-07-06-mono-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s1 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s0 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-trifid-lq-2026-07-17-colour-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s0 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s0 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review/lagoon-trifid-lq-2026-07-17-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-trifid-lq-2026-07-17-mono-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s0 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s1 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-trifid-lq-2026-07-17-colour-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s1 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, one view",
+   "label": "r17t_spk_s1 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review/lagoon-trifid-lq-2026-07-17-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review/lagoon-trifid-lq-2026-07-17-mono-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s1 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s0 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-lq-2026-07-06-colour-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s0 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s0 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-lq-2026-07-06-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-lq-2026-07-06-mono-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s0 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s1 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-lq-2026-07-06-colour-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/colour/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s1 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s1 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-lq-2026-07-06-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-lq-2026-07-06-mono-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-lq-2026-07-06/mono/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-lq-2026-07-06.txt",
+   "readBlock": "r17t_spk_s1 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s0 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-trifid-lq-2026-07-17-colour-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s0 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s0 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-trifid-lq-2026-07-17-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-trifid-lq-2026-07-17-mono-r17t_spk_s0.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s0-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s0-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s0-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s0 mono",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s1 colour",
+   "master": "D:/temp/tianwen-scratch/stack-all/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-trifid-lq-2026-07-17-colour-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/colour/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s1 colour",
+   "binsFile": null
+  },
+  {
+   "group": "question, two views",
+   "label": "r17t_spk_s1 mono",
+   "master": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-trifid-lq-2026-07-17-mono.fits",
+   "masterPlate": "C:/temp/tianwen-scratch/r17-review-v2/lagoon-trifid-lq-2026-07-17-mono-r17t_spk_s1.fits",
+   "folder": "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono",
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "plates": [
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s1-1.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s1-2.fits",
+    "C:/temp/tianwen-scratch/r17-review-v2/plant-lagoon-trifid-lq-2026-07-17/mono/r17t_spk_s1-3.fits"
+   ],
+   "readFile": "D:/temp/tianwen-scratch/r17/test/score/rest/question-v2/mono-plant-lagoon-trifid-lq-2026-07-17.txt",
+   "readBlock": "r17t_spk_s1 mono",
+   "binsFile": null
+  }
+ ]
+}
