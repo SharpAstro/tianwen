@@ -21,7 +21,7 @@
        plane restores the package as CI does. No .Debug twin: nuget.org carries none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="Node.Lib" />
+    <SiblingReference Include="SharpAstro.Node" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib\Node.Lib.csproj" />
   </ItemGroup>
 
 </Project>
