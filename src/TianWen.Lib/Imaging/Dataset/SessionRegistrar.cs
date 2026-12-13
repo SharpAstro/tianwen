@@ -34,7 +34,7 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// refinement, union-canvas geometry, rejector selection, and the streaming integrator are
 /// the same <c>StackingPipeline</c> code (<see cref="CanvasGeometry"/>,
 /// <see cref="RegistrationRefiner"/>, <see cref="StackingPipeline.BuildRejector"/>,
-/// <see cref="Float16StagedStrategy"/>), so a dataset master registers byte-for-byte like a
+/// <see cref="StagedStrategy"/>), so a dataset master registers byte-for-byte like a
 /// <c>tianwen stack</c> master. The only copied code is the two-line
 /// <see cref="TryMatchAsync"/> tolerance ladder (verbatim from <c>StackingPipeline</c>).</para>
 ///
@@ -1180,7 +1180,7 @@ public static class SessionRegistrar
                 BadPixelMask: badPixelMask);
             return useDrizzle
                 ? await new DrizzleStrategy().RunAsync(job, cancellationToken)
-                : await new Float16StagedStrategy().RunAsync(job, cancellationToken);
+                : await StagedStrategy.Float16().RunAsync(job, cancellationToken);
         }
 
         // Runs a drizzle plan as few fused integrations as memory allows (DrizzleStrategy.RunSubsetsAsync),
@@ -1242,7 +1242,7 @@ public static class SessionRegistrar
             foreach (var i in pick)
             {
                 token.ThrowIfCancellationRequested();
-                // Only Float16StagedStrategy consumes this producer, and only a staged session
+                // Only the float16 StagedStrategy consumes this producer, and only a staged session
                 // materialises its subs, so this reads the scratch FITS every time; it goes through
                 // the shared source anyway rather than opening the path itself, so there is one
                 // definition of what a warped sub is.

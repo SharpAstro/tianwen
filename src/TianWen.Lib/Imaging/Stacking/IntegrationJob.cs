@@ -52,7 +52,7 @@ public sealed record RawLightSource(
 /// Pass <see cref="PixelRect.Empty"/> to fall back to whole-frame stats.</param>
 /// <param name="FrameFootprints">Per-frame non-NaN bounding boxes on the
 /// canvas, indexed in the same order as <see cref="WarpedFrames"/> yields.
-/// Used by <see cref="FootprintStagedStrategy"/> to write only the footprint
+/// Used by the footprint <see cref="StagedStrategy"/> to write only the footprint
 /// sub-region of each frame to disk; ignored by strategies that stage the
 /// full canvas. <c>null</c> = fall back to full-canvas staging.</param>
 /// <param name="RawLightSources">Per-frame raw FITS path + transform-to-canvas.

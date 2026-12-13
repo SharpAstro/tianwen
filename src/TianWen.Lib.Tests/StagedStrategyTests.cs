@@ -34,8 +34,8 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
     /// <summary>The one place a test names how a strategy is built; the strong cap is the seam that forces frames down the spilled branch.</summary>
     private static IIntegrationStrategy Make(Kind kind, int? strongCap = null, double? footprintFraction = null) => kind switch
     {
-        Kind.Footprint => new FootprintStagedStrategy(footprintFraction: footprintFraction ?? 0.92) { StrongCapOverride = strongCap },
-        _ => new Float16StagedStrategy() { StrongCapOverride = strongCap },
+        Kind.Footprint => StagedStrategy.Footprint(null, footprintFraction ?? 0.92, strongCap),
+        _ => StagedStrategy.Float16(null, strongCap),
     };
 
     private static IPixelRejector? RejectorOf(string name) => name switch

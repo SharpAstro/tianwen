@@ -292,8 +292,8 @@ public static class IntegrationStrategySelector
     {
         new InRamAllFramesStrategy(),
         new TilePipelinedStrategy(),
-        new FootprintStagedStrategy(),
-        new Float16StagedStrategy(),
+        StagedStrategy.Footprint(),
+        StagedStrategy.Float16(),
         new ChunkedTwoPassStrategy(),
         new LiveAccumulatorStrategy(),
         new DrizzleStrategy(),
