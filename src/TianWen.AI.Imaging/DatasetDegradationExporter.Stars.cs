@@ -824,10 +824,11 @@ public static partial class DatasetDegradationExporter
             {
                 var topPlanes = Enumerable.Range(0, channels).Select(c => master.GetChannelSpan(c).ToArray()).ToArray();
                 var pairs = ClippedTopMagnitude.Match(topPlanes, master.Width, master.Height, catalogue, listedDraw.Master.Stars);
-                var beta = psf.Average(static p => p.Beta);
-                var relation = ClippedTopMagnitude.Fit(pairs, beta);
+                var relation = ClippedTopMagnitude.Fit(pairs);
                 catalogueDraw = listedDraw with { GiantRelation = relation };
-                logger?.LogInformation("[degrade] {Session}: giants listed by size, {Matched} saturated stars matched to the catalogue, {Relation}", sessionId, pairs.Length, relation.Describe());
+                logger?.LogInformation("[degrade] {Session}: giants listed by size, {Matched} of {Saturated} saturated stars matched to the catalogue, {Relation}; tops and V: {Pairs}",
+                    sessionId, pairs.Length, catalogue.Count(static s => s.Outcome == StarFitOutcome.Subtracted && s.Saturated), relation.Describe(),
+                    string.Join(", ", pairs.OrderByDescending(static p => p.TopPx).Take(12).Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.TopPx:F1}px V{p.V:F1}"))));
             }
             // #1658: bright galaxy-like cores the target keeps, in a share of the synthetic background's cells.
             var keptCores = synthetic is not null && options.KeptCores

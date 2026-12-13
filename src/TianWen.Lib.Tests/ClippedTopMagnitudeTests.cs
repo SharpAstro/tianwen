@@ -128,15 +128,15 @@ public class ClippedTopMagnitudeTests
     }
 
     [Fact]
-    public void WithTooFewStarsTheFallbackTakesThePhysicalSlopeAndTheFewStarsIntercept()
+    public void WithTooFewStarsTheFallbackTakesThePooledSlopeAndTheFewStarsIntercept()
     {
         var (planes, plate, scene) = Field();
         var few = ClippedTopMagnitude.Match(planes, Width, Height, plate[..3], scene);
         few.Length.ShouldBe(3);
-        var relation = ClippedTopMagnitude.Fit(few, beta: 2.4);
+        var relation = ClippedTopMagnitude.Fit(few);
         relation.FromFallback.ShouldBeTrue();
         relation.Why.ShouldNotBeNullOrEmpty();
-        relation.B.ShouldBe(-5.0 * 2.4, 1e-9);
+        relation.B.ShouldBe(ClippedTopMagnitude.PooledSlope, 1e-9);
         relation.Stars.ShouldBe(3);
         foreach (var pair in few)
         {
@@ -148,10 +148,10 @@ public class ClippedTopMagnitudeTests
     [Fact]
     public void WithNoStarAtAllTheFallbackIsTheTabulatedLineAndNeverNaNNorTheVirtualFlux()
     {
-        var relation = ClippedTopMagnitude.Fit([], beta: double.NaN);
+        var relation = ClippedTopMagnitude.Fit([]);
         relation.FromFallback.ShouldBeTrue();
         relation.Stars.ShouldBe(0);
-        relation.B.ShouldBe(-5.0 * ClippedTopMagnitude.DefaultBeta, 1e-9);
+        relation.B.ShouldBe(ClippedTopMagnitude.PooledSlope, 1e-9);
         relation.VAt(12.0).ShouldBe(ClippedTopMagnitude.DefaultVAt12Px, 1e-9);
         // A real star of these tops is V -1 to 5; a giant's unclipped light would put it far brighter.
         foreach (var top in new[] { 8.0, 12.0, 17.0, 24.0 })

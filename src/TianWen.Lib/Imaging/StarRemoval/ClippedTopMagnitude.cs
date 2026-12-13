@@ -25,13 +25,19 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// blended top does not move. Its star count and scatter (1.4826 times the median absolute deviation of the residuals) are
 /// logged per session.</para>
 /// <para><b>The fallback</b> (<see cref="Fallback"/>), where fewer than <see cref="MinStars"/> stars matched, their tops span
-/// less than <see cref="MinLogSpan"/> in log10, or the slope is not negative: the physical slope <c>-5 beta</c> (a Moffat's top
-/// radius grows as its light to the power 1 / (2 beta), so V falls by 5 beta a decade of top) from the session's own Moffat
-/// beta, with the intercept the median over the few matched stars, or with none the pooled <see cref="DefaultVAt12Px"/>. The
-/// fallback is logged as such per session; it is never the virtual flux and never a dropped listing, since an unlisted big top is
-/// what a burnt core looks like, the very confusion this fixes.</para>
-/// <para><b>On real masters</b> (read through short exports of the Running Chicken 2026-02-20, an Antares lens session and a
-/// refractor session; the constants below come from those): see <see cref="DefaultVAt12Px"/>.</para>
+/// less than <see cref="MinLogSpan"/> in log10, or the slope is not negative: the pooled slope <see cref="PooledSlope"/>, with the
+/// intercept the median over the few matched stars (or with none the pooled <see cref="DefaultVAt12Px"/>). It is logged as such per
+/// session; it is never the virtual flux and never a dropped listing, since an unlisted big top is what a burnt core looks like,
+/// the very confusion this fixes. A session has few such stars because a master's saturated stars mostly have plateaus of 1 to 4
+/// px (a top under <see cref="MinTopPx"/>) and only a handful reach 2 px or more.</para>
+/// <para><b>Read on real masters</b> (short exports, 4 cells of 1 draw, of the Running Chicken 2026-02-20, the Ophiuchus
+/// 2024-05-28 lens session that holds Antares and the Horsehead 2025-10-28 SV605CC session): 4 to 6 stars matched a session (of
+/// 159 to 993 saturated), with tops from 1.6 to 10.7 px, so each took the fallback. Pooled over the three, V falls by about 6 a
+/// decade of top (2 px: V 5 to 7; 7 px: V 1 to 4; 10 px: V 2 to 3), which is <see cref="PooledSlope"/>; the intercept differs by
+/// session with its depth (V of a 12 px top: Oph 0.5, Chicken 2.4, Horsehead 2.2). Antares (V 1.0) read a 7.1 px top and lambda
+/// Cen (V 3.1) a 9.3 px one on this measure, both on their session's line (the intercept is read from them); a stack's soft edge
+/// gives a smaller top than a single frame's, and the drawn giants are read back the same way. The exact per-session lines and the
+/// V at 8, 12, 17 and 24 px are in the export's log.</para>
 /// </remarks>
 public static class ClippedTopMagnitude
 {
@@ -55,12 +61,17 @@ public static class ClippedTopMagnitude
     /// grid's.</summary>
     public const double MinTopPx = 1.5;
 
-    /// <summary>The Moffat beta the physical slope is taken at where the session has none, and its allowed range.</summary>
-    public const double DefaultBeta = 2.5, MinBeta = 1.5, MaxBeta = 4.0;
+    /// <summary>The fallback's slope, V per decade of top: the three real masters' matched stars pooled (see the remarks). A Moffat's
+    /// physical -5 beta (about -12) is twice as steep, since a stack's top is not a single frame's.</summary>
+    public const double PooledSlope = -6.0;
 
-    /// <summary>The pooled V of a 12 px top, the fallback's intercept for a session with no matched star at all. Read as the median
-    /// of the sessions' fits at 12 px: see the doc comment of <see cref="Fit"/>'s result in the leg's report.</summary>
-    public const double DefaultVAt12Px = 2.5;
+    /// <summary>A scene star fainter than this is not matched to a saturated one: a star with a top of 1.5 px or more is brighter,
+    /// and a fainter entry beside it is a neighbour.</summary>
+    public const double MaxMatchV = 9.0;
+
+    /// <summary>The pooled V of a 12 px top, the fallback's intercept for a session with no matched star at all: the real
+    /// sessions' lines give 0.5 to 2.4 there.</summary>
+    public const double DefaultVAt12Px = 2.0;
 
     /// <summary>At most this many stars enter the line fit (Theil-Sen is quadratic); the brightest are kept.</summary>
     public const int MaxFitStars = 400;
@@ -215,7 +226,7 @@ public static class ClippedTopMagnitude
             {
                 var dx = entry.X - star.X;
                 var dy = entry.Y - star.Y;
-                if ((dx * dx) + (dy * dy) <= MatchRadiusPx * MatchRadiusPx && entry.Magnitude < v)
+                if ((dx * dx) + (dy * dy) <= MatchRadiusPx * MatchRadiusPx && entry.Magnitude < v && entry.Magnitude <= MaxMatchV)
                 {
                     v = entry.Magnitude;
                 }
@@ -232,13 +243,13 @@ public static class ClippedTopMagnitude
     /// <summary>
     /// A session's relation from its matched <paramref name="pairs"/>: its own Theil-Sen line where there are at least
     /// <see cref="MinStars"/> of them spanning <see cref="MinLogSpan"/> and the slope is negative, else
-    /// <see cref="Fallback"/> with <paramref name="beta"/>.
+    /// <see cref="Fallback"/>.
     /// </summary>
-    public static Relation Fit(ImmutableArray<Pair> pairs, double beta = DefaultBeta)
+    public static Relation Fit(ImmutableArray<Pair> pairs)
     {
         if (pairs.IsDefaultOrEmpty)
         {
-            return Fallback(pairs, beta, "no saturated star matched a catalogued one");
+            return Fallback(pairs, "no saturated star matched a catalogued one");
         }
         Pair[] use = pairs.Length > MaxFitStars ? [.. pairs.OrderBy(static p => p.V).Take(MaxFitStars)] : [.. pairs];
         var x = use.Select(static p => Math.Log10(p.TopPx)).ToArray();
@@ -246,11 +257,11 @@ public static class ClippedTopMagnitude
         var span = x.Max() - x.Min();
         if (use.Length < MinStars)
         {
-            return Fallback(pairs, beta, $"{use.Length} matched stars, under the {MinStars} a line is fitted on");
+            return Fallback(pairs, $"{use.Length} matched stars, under the {MinStars} a line is fitted on");
         }
         if (span < MinLogSpan)
         {
-            return Fallback(pairs, beta, $"their tops span only {span:F2} in log10, under {MinLogSpan:F2}");
+            return Fallback(pairs, $"their tops span only {span:F2} in log10, under {MinLogSpan:F2}");
         }
         var slopes = new List<double>(use.Length * (use.Length - 1) / 2);
         for (var i = 0; i < use.Length; i++)
@@ -268,20 +279,20 @@ public static class ClippedTopMagnitude
         var b = slopeArray.Length > 0 ? Median(slopeArray) : double.NaN;
         if (!(b < 0.0))
         {
-            return Fallback(pairs, beta, $"the fitted slope {b:F2} is not negative");
+            return Fallback(pairs, $"the fitted slope {b:F2} is not negative");
         }
         var a = Median([.. v.Select((value, k) => value - (b * x[k]))]);
         return new Relation(a, b, use.Length, ScatterAbout(x, v, a, b), false, "");
     }
 
     /// <summary>
-    /// The fallback relation: slope <c>-5 beta</c> (<paramref name="beta"/> clamped to [<see cref="MinBeta"/>,
-    /// <see cref="MaxBeta"/>]), intercept the median of <c>V + 5 beta log10(top)</c> over <paramref name="pairs"/>, or with none
-    /// the line through <see cref="DefaultVAt12Px"/> at 12 px. <paramref name="why"/> is logged with it.
+    /// The fallback relation: slope <see cref="PooledSlope"/>, intercept the median of <c>V - slope log10(top)</c> over
+    /// <paramref name="pairs"/>, or with none the line through <see cref="DefaultVAt12Px"/> at 12 px. <paramref name="why"/> is
+    /// logged with it.
     /// </summary>
-    public static Relation Fallback(ImmutableArray<Pair> pairs, double beta, string why)
+    public static Relation Fallback(ImmutableArray<Pair> pairs, string why)
     {
-        var b = -5.0 * Math.Clamp(double.IsFinite(beta) ? beta : DefaultBeta, MinBeta, MaxBeta);
+        const double b = PooledSlope;
         if (pairs.IsDefaultOrEmpty)
         {
             return new Relation(DefaultVAt12Px - (b * Math.Log10(12.0)), b, 0, double.NaN, true, why);
