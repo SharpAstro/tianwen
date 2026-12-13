@@ -328,6 +328,86 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
         all.ShouldContain("canRun=False");
     }
 
+#pragma warning disable CS0618 // the obsolete forwarders are what this test is about
+    /// <summary>The published classes kept for compatibility: each pair is (obsolete forwarder, the one StagedStrategy it forwards to).</summary>
+    private static (IIntegrationStrategy Forwarder, IIntegrationStrategy Strategy) ObsoletePair(Kind kind, double footprintFraction) => kind switch
+    {
+        Kind.Footprint => (new FootprintStagedStrategy(null, footprintFraction), StagedStrategy.Footprint(null, footprintFraction)),
+        _ => (new Float16StagedStrategy(), StagedStrategy.Float16()),
+    };
+#pragma warning restore CS0618
+
+    [Theory]
+    [InlineData(Kind.Footprint, 0.92)]
+    [InlineData(Kind.Footprint, 0.5)]
+    [InlineData(Kind.Float16, 0.92)]
+    public void TheObsoleteClassesAnswerWhatTheOneStagedStrategyAnswers(Kind kind, double footprintFraction)
+    {
+        var (forwarder, strategy) = ObsoletePair(kind, footprintFraction);
+        forwarder.Kind.ShouldBe(strategy.Kind);
+        forwarder.FidelityScore.ShouldBe(strategy.FidelityScore);
+        forwarder.SupportsLiveStacking.ShouldBe(strategy.SupportsLiveStacking);
+
+        var budget = new ResourceBudget();
+        var seen = new HashSet<bool>();
+        foreach (var frames in new[] { 1, 200, 5000 })
+        {
+            foreach (var (cw, ch) in new[] { (512, 512), (3024, 3015) })
+            {
+                foreach (var channels in new[] { 1, 3 })
+                {
+                    foreach (var ram in new[] { 8L << 20, 4L << 30, 64L << 30 })
+                    {
+                        foreach (var disk in new[] { 1L << 20, 1L << 40 })
+                        {
+                            foreach (var diskKind in Enum.GetValues<DiskKind>())
+                            {
+                                var probe = new IntegrationProbe(frames, cw, ch, channels, cw, ch, ram, disk, "staging", SensorType.Monochrome, diskKind, FreeRamBytes: ram);
+                                var expected = strategy.Evaluate(probe, budget);
+                                var actual = forwarder.Evaluate(probe, budget);
+                                var what = $"{kind} frames={frames} canvas={cw}x{ch}x{channels} ram={ram} disk={disk} kind={diskKind}";
+                                actual.CanRun.ShouldBe(expected.CanRun, what);
+                                actual.EstimatedRamBytes.ShouldBe(expected.EstimatedRamBytes, what);
+                                actual.EstimatedDiskBytes.ShouldBe(expected.EstimatedDiskBytes, what);
+                                actual.EstimatedDuration.ShouldBe(expected.EstimatedDuration, what);
+                                actual.FloorRamBytes.ShouldBe(expected.FloorRamBytes, what);
+                                actual.Rationale.ShouldBe(expected.Rationale, what);
+                                seen.Add(actual.CanRun);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        seen.Count.ShouldBe(2, "the sweep reaches both a fit that runs and one that does not");
+    }
+
+    [Theory]
+    [InlineData(Kind.Footprint, 1)]
+    [InlineData(Kind.Footprint, 3)]
+    [InlineData(Kind.Float16, 1)]
+    [InlineData(Kind.Float16, 3)]
+    public async Task TheObsoleteClassesRunToTheOneStagedStrategysPlanes(Kind kind, int channels)
+    {
+        var (forwarder, strategy) = ObsoletePair(kind, 0.92);
+        var images = IntegrationColumnKernelTests.BuildFrames(channels);
+        var options = new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: true);
+        var footprints = images.Select(FootprintOf).ToList();
+
+        IntegrationJob JobIn(string prefix) => new(ct => Produce(images, ct), images.Count, options,
+            Path.Combine(_folders.Create(prefix).FullName, "staging"), PixelRect.Empty, FrameFootprints: footprints);
+
+        var actual = await forwarder.RunAsync(JobIn("forwarder-"), TestContext.Current.CancellationToken);
+        var expected = await strategy.RunAsync(JobIn("staged-"), TestContext.Current.CancellationToken);
+
+        ShouldBeBitEqual(actual.Master, expected.Master, "master");
+        ShouldBeBitEqual(actual.RejectionMap, expected.RejectionMap, "rejection map");
+        ShouldBeBitEqual(actual.Coverage, expected.Coverage, "coverage");
+        ShouldBeBitEqual(actual.StandardError, expected.StandardError, "standard error");
+        actual.TotalRejections.ShouldBe(expected.TotalRejections);
+        actual.FrameCount.ShouldBe(expected.FrameCount);
+    }
+
     [Fact]
     public void TheKindsAndFidelityScoresAreTheirOwn()
     {
