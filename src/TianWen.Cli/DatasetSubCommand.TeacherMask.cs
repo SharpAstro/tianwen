@@ -84,9 +84,7 @@ internal sealed partial class DatasetSubCommand
                 var tiles = Path.Combine(Path.GetFullPath(exportFolder), "tiles");
                 bigStar = new BigStarExport(exportFolder,
                     session => Directory.Exists(Path.Combine(tiles, TianWen.AI.Imaging.DatasetTileExporter.Sanitize(session))),
-                    (session, x, y) => TianWen.AI.Imaging.StarRemovalMasks.BigStarPathFor(Path.Combine(tiles,
-                        TianWen.AI.Imaging.DatasetTileExporter.Sanitize(session),
-                        $"x{x}_y{y}_{TianWen.AI.Imaging.DatasetDegradationExporter.FrameForDraw(0)}{TianWen.AI.Imaging.DatasetTileExporter.TileExtension}")));
+                    (session, x, y) => TianWen.AI.Imaging.StarRemovalMasks.BigStarPlanePath(exportFolder, session, x, y));
             }
             TeacherMaskStats stats;
             try

@@ -383,7 +383,7 @@ public static partial class DatasetDegradationExporter
                     }
                     if (any)
                     {
-                        WritePlaneFile(plane, Path.Combine(tilesDir, StarRemovalMasks.BigStarPathFor(file)));
+                        WritePlaneFile(plane, StarRemovalMasks.BigStarPlanePath(options.OutDir, sessionId, cell.X, cell.Y));
                     }
                     exportedCellList.Add((cell.X, cell.Y, size));
                 }

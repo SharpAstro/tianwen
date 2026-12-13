@@ -76,6 +76,13 @@ public static class StarRemovalMasks
             ? tilePath[..^DatasetTileExporter.TileExtension.Length] + BigStarTileExtension
             : throw new ArgumentException($"{tilePath} is not a {DatasetTileExporter.TileExtension} tile", nameof(tilePath));
 
+    /// <summary>The big-star plane's full path in a real-pairs export folder, for the real pair's one draw of the cell at
+    /// (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="sessionId"/>: <c>tiles/&lt;slug&gt;/x{x}_y{y}_deg000.bigstar.f16</c>.
+    /// The exporter writes through this and the teacher-mask verb reads through it, so the two cannot drift.</summary>
+    public static string BigStarPlanePath(string exportFolder, string sessionId, int x, int y)
+        => Path.Combine(exportFolder, "tiles", DatasetTileExporter.Sanitize(sessionId),
+            BigStarPathFor($"x{x}_y{y}_{DatasetDegradationExporter.FrameForDraw(0)}{DatasetTileExporter.TileExtension}"));
+
     /// <summary>What a run wrote.</summary>
     /// <param name="Draws">Masks written.</param>
     /// <param name="Skipped">Draws whose mask was already there.</param>

@@ -396,12 +396,13 @@ galaxy_cells 34, galaxy_px 145037, star_cells 2, star_px 35311, any_px 180348. O
 text. `TeacherPairMaskTests` holds the rules (the radius cut, 4-connectivity, the zone reach, the scale, the floor, the
 cut on the unscaled axis, the nucleus discs and the keys digest, pinned from Python's `json.dumps`).
 
-#### A right target inside a big clipped star (2026-12-13, #2738 point 3)
+#### A right target inside a big clipped star (2026-12-13, #2738 point 2)
 
 The real-pairs export leaves a big clipped star out of the loss (`RealPairMask` keeps the zone out), so the model never
 sees what the sky under a burnt core looks like. `dataset degrade` now takes `--big-star-plates <classical plate store>`,
 off by default; without it every tile, keep plane and manifest is byte for byte what the export wrote before (a test pins
-the digest of the old export). It is a real-pairs option and is refused without real pairs. With it, each big clipped top
+each file's SHA-256 of the old export on Windows x64, the file list on every platform, and that the option with no clipped
+top in the master moves no tile and no keep plane anywhere). It is a real-pairs option and is refused without real pairs. With it, each big clipped top
 of a master (the teacher mask's own rule: brightest channel at 0.95 or more of the stretched frame, 4-connected, r of 8 px
 or more, found over the whole master) gets a measured choice:
 
@@ -433,13 +434,14 @@ folder per master under `D:/temp/tianwen-scratch/tia2738`):
 | Master | Top (x, y) | r px | Teacher core | Classical core | Choice | Inner px | Kept spike px | `--extra-cells` rows (x, y) |
 |---|---|---|---|---|---|---|---|---|
 | Running Chicken Nebula (lambda Cen) | 3370, 284 | 17.4 | 0.6 % | 0.3 % | teacher | 20 | 0 | 3216,138; 3216,266; 3344,266 |
-| Running Chicken Nebula (lambda Cen) | 34, 2404 | 12.6 | 0.2 % | 0.1 % | teacher | 20 | 13 | 16,2314 |
+| Running Chicken Nebula (a second top, star not identified) | 34, 2404 | 12.6 | 0.2 % | 0.1 % | teacher | 20 | 13 | 16,2314 |
 | Omega Cen Cluster | 2343, 1302 | 11.6 | 94 % | 67 % | none | 0 | 0 | 2191,1161; 2319,1161 (only if a later rule takes it) |
 | Centaurus A | no big top | | | | | | | |
 
 The session of every row is the master's own id from the bake: `QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running
 Chicken Nebula|IDAS LPS D3` (lambda Cen), `.../Omega-Cen-Cluster/2026-02-20|QHY294PROC|ome Cen Cluster|IDAS LPS D3` and
-`.../Centaurus-A/2026-02-20|QHY294PROC|Centaurus A|IDAS LPS D3`.
+`.../Centaurus-A/2026-02-20|QHY294PROC|Centaurus A|IDAS LPS D3`. Only the first top of the Running Chicken master is lambda Cen;
+the second is another clipped star, 34 px from the frame's edge, which nothing here has named.
 
 Reading lambda Cen against the review: it agrees. The 0 to 8 px ring reads teacher 0.6 % and 0.2 %, classical 0.3 % and
 0.1 % (the review: 0.5 % and 0.3 %), so the teacher is chosen. In the first star's 4 px rings out to 40 px the teacher
@@ -486,15 +488,18 @@ if a later rule takes its core). The first two lines are the round's existing ex
 `training/denoise`); only the flag `--big-star-plates`, the session list and the two options of the third line are new.
 
 The round's choice to make: whether lambda Cen's zone is left out of the teacher pairs altogether instead of counted back
-by its plane. A ready row for `<W>/exclude.tsv` (one line, tab separated; the radius is the first star's zone reach,
-20 + 6 x 17.4 = 124.4 px, rounded up):
+by its plane. Ready rows for `<W>/exclude.tsv` (tab separated; each radius is that top's zone reach, 20 + 6 r, rounded
+up: 20 + 6 x 17.4 = 124.4 gives 125, and 20 + 6 x 12.6 = 95.6 gives 96). The first row is lambda Cen; the second is the
+master's other top, which is not lambda Cen and has 13 kept-spike pixels, so a round that wants the guard to measure
+transfer on lambda Cen alone leaves that row out and lets its disc count:
 
 ```
 QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3<TAB>3370<TAB>284<TAB>125<TAB>lambda Cen
+QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3<TAB>34<TAB>2404<TAB>96<TAB>second top, not identified
 ```
 
 Used with `--big-star-export` the exclusion wins for the cells it reaches: they are left out whole, plane or no plane.
-Leave the row out to count lambda Cen's disc back instead.
+Leave the rows out to count the discs back instead.
 
 ## 4. Model and recipe
 
@@ -15991,12 +15996,14 @@ run's work folder:
   tianwen dataset degrade --bake D:/Astro-Dataset/2026-10-12-full --plates <R>/teacher --mode stars --background real --cells 40 --draws 1 --seed 1 --keep-nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv --extra-cells C:/temp/e2/r10/nuclei/store-cells.tsv --stretch-well-covered --black-point-quantile 1e-5 --out <W>/teach --session <each of C:/temp/e2/h4/sessions.txt>
   ```
 
-- **The teacher's loss mask, built again for the new cache** (`teacher_masks.py`, #2700): it is packed in the cache's
+- **The teacher's loss mask, built again for the new cache** (`teacher_masks.py`, #2700; since 2026-12-13 the verb
+  `tianwen dataset teacher-mask` replaced that script, see "The teacher pairs' mask in our own code (2026-12-13, #2738)"
+  in section 3): it is packed in the cache's
   cell order and checked against the cache's keys digest, so R14's mask does not fit a new cache. R14's rule is the
-  script's defaults:
+  verb's defaults:
 
   ```
-  python -I training/star-removal/teacher_masks.py --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
+  tianwen dataset teacher-mask --cache <the new teacher cache> --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out <W>/teach.keep.u8
   ```
 
 #### R16: the catalogue as input planes (2026-12-12)
