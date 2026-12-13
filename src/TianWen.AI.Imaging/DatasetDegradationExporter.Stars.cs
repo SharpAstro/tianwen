@@ -694,7 +694,7 @@ public static partial class DatasetDegradationExporter
 
             // The plate on its MASTER's scale, and both sides stretched with one set of parameters: the master's own by default
             // (StretchFromMaster), which is what inference stretches the master with (#1776), or the plate's (the target's, H6).
-            var divisor = wellArea is { } area ? DatasetTileExporter.UnitDivisor(master, area) : DatasetTileExporter.UnitDivisor(master);
+            var divisor = wellArea is { } area ? master.ModelInputDivisorWithin(area) : master.ModelInputDivisor;
             unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
             var (origMin, balances, skySlopeRatio) = StarsStretch(sessionId, master, divisor, unitPlate, options.StretchFromMaster, options.BlackPointSigma,
                 options.StretchWellCovered, wellCoverage, wellArea, options.BlackPointQuantile);

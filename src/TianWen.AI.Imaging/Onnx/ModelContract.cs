@@ -169,7 +169,7 @@ internal sealed record ModelContract
     public double? StretchBlackPointQuantile { get; init; }
 
     /// <summary>For <see cref="ModelDomain.MtfStretched"/>, whether every training frame's stretch statistics (black point,
-    /// median and unit range) were measured over its well-covered area alone (<see cref="WellCoveredStretch"/>, the owner's
+    /// median and unit range, <see cref="Image.ModelInputDivisorWithin"/>) were measured over its well-covered area alone (<see cref="WellCoveredStretch"/>, the owner's
     /// rule of 2026-12-07). Absent, which is false, for every model trained before it, whose statistics read every covered
     /// pixel; the runner must use the same rule.</summary>
     public bool? StretchWellCovered { get; init; }

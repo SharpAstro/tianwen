@@ -156,9 +156,9 @@ public class WellCoveredStretchTests
     {
         var frame = PeakFrame();
 
-        DatasetTileExporter.UnitDivisor(frame).ShouldBe(16f, "the whole frame's divisor is the border pixel");
-        DatasetTileExporter.UnitDivisor(frame, new PixelRect(Border, Border, Size - (2 * Border), Size - (2 * Border))).ShouldBe(2f);
-        DatasetTileExporter.UnitDivisor(frame, new PixelRect(Border, Border, 20, 20)).ShouldBe(1f, "nothing inside reaches past 1");
+        frame.ModelInputDivisor.ShouldBe(16f, "the whole frame's divisor is the border pixel");
+        frame.ModelInputDivisorWithin(new PixelRect(Border, Border, Size - (2 * Border), Size - (2 * Border))).ShouldBe(2f);
+        frame.ModelInputDivisorWithin(new PixelRect(Border, Border, 20, 20)).ShouldBe(1f, "nothing inside reaches past 1");
     }
 
     [Fact]
@@ -240,13 +240,13 @@ public class WellCoveredStretchTests
         var master = Pair(100f);
         var plate = Pair(97f);
         var area = WellCoveredStretch.Area(master, Coverage());
-        var divisor = DatasetTileExporter.UnitDivisor(master, area);
+        var divisor = master.ModelInputDivisorWithin(area);
         var unitPlate = DatasetTileExporter.ToUnitRange(plate, divisor);
 
         var byArea = DatasetDegradationExporter.StarsStretch("area", master, divisor, unitPlate, fromMaster: true, wellCovered: true, area: area);
         var byCoverage = DatasetDegradationExporter.StarsStretch("coverage", master, divisor, unitPlate, fromMaster: true, wellCovered: true, coverage: Coverage());
         // Without the option the unit range is the whole frame's, as an export without it takes it.
-        var everyDivisor = DatasetTileExporter.UnitDivisor(master);
+        var everyDivisor = master.ModelInputDivisor;
         var everyPixel = DatasetDegradationExporter.StarsStretch("every", master, everyDivisor, DatasetTileExporter.ToUnitRange(plate, everyDivisor), fromMaster: true);
 
         divisor.ShouldBeGreaterThan(1f);

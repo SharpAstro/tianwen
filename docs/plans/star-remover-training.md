@@ -366,6 +366,59 @@ input's source maps are found again for every plate set) are in #2688; the score
 the owner's call. Since #2693 the star and glow checks are our own code ("The scorecard's measures in our own code",
 section 5).
 
+### One [0, 1] rule for the training data and for inference (2026-12-14, #2736)
+
+**The rule.** `Image.ModelInputDivisor` (`src/TianWen.Lib/Imaging/Image.cs`) is the one divisor of a model's input. It is
+1 where no sample stands above 1; otherwise `Image.UnitScaleDivisor`, which is `max(SensorFullScaleAdu, MaxValue)` with a
+`SATURATE` card and `MaxValue` without one. A frame peaking in (1, 2] with no `UNITREF` card is divided by its peak, as
+the exporter always did. `Image.ModelInputDivisorWithin(PixelRect)` is the same rule with the peak taken inside the
+well-covered area, used only under `--stretch-well-covered`. The exporter (`DatasetTileExporter.ToUnitRange`, the three
+`DatasetDegradationExporter` partials, `DatasetCrossNightExporter.PairDivisor`, which keeps a divisor over both nights'
+planes) and inference (`ScaleFloatValuesIntoModelRange`) call these and nothing else. The old exporter rule was
+`max(1, label, NaN-aware data max)`.
+
+**What was compared.** The same sessions exported by the base CLI (main before the flight) and by the
+flight's CLI, then every output file compared by SHA-256 over identical file sets. Two flight commits were compared: the
+first one (commit "One [0, 1] rule") and the one that fixes the review of PR #2765 (commit "One [0, 1] rule, review
+fixes").
+
+| Config | What it exports | Files |
+|---|---|---|
+| A | Running Chicken 2026-02-20 (QHY294C, ADU), the R16 recipe, `--stretch-well-covered` | 563 |
+| B | the same, without `--stretch-well-covered` | 563 |
+| C | M83 2023-05-15 (ASI533MC, ADU), the R16 recipe | 675 |
+| D | Running Chicken, real background stars, `--stretch-well-covered` | 204 |
+| E | Running Chicken, `--mode noise`, warped, `--stretch-well-covered` | 722 |
+| F | 10P/Tempel 2026-08-16, a master peaking at 1.0255, `--mode noise` | 722 |
+| G | Great Orion L-Quad 2025-10-15, a master peaking at 1.068, `--mode noise` | 722 |
+| H | 10P/Tempel, the R16 recipe | 633 |
+| Q | `dataset pair`: Tarantula 2025-10-14 + 2025-11-01 and Vela SNR 2025-12-17 + 2026-01-23 (three variants), `--psf-match` | 251 |
+
+**Result, the first commit, configs A to E.** Byte for byte identical, with 563, 563, 675, 204 and 722 files a
+side. The review had predicted differences in A, C, D and E; there were none. The probable cause is that those two
+masters' whole-frame peak equals the peak inside the well-covered area (the survey shows `max_label`, `data_max` and the
+divisor equal, 98155.16 for Running Chicken and 85078.10 for M83), which was not checked further. What the review did
+predict was real, and the survey of every retained master shows it: of 201 masters, 66 changed their divisor under that
+commit. All 66 are 3-channel masters peaking in (1, 2] with no `UNITREF` card (10P/Tempel 1.0255, Lobster 1.036, SWAN
+1.064, Great Orion L-Quad 1.068 and their flip variants), where the commit divided by 1 and the exporter had divided by
+the peak. That is the case the fix restores.
+
+**Result, the fix, all nine configs and the survey.** A to E, F, G and H: identical, with no file only on one
+side. Q (the cross-night pairs; run without `--psf-match` they are all refused at the 3 % FWHM mismatch and export nothing, so P was empty on both sides):
+every tile and the manifest identical; `pairs.jsonl` differs in the `ElapsedMs` field only, which is the wall time of
+the pair. The survey now reports 0 of 201 masters whose divisor moves against the old exporter rule, 0 with a `SATURATE`
+card. So the rule moves no divisor of any retained master.
+
+**What is not proven.**
+
+- A P0 sub export. `WarpedSubSource` subs are ADU, so a sub carrying `SATURATE` is now divided by its full scale where it
+  was divided by its own peak. This is the issue's own choice, and it changes the training data of such subs. No retained
+  master carries `SATURATE`, and the `degrade` verb cannot reach a TianWen-captured sub, so it was not measured.
+- A cross-night pair where night B is brighter than night A, with real data. The pairs above are all within a few
+  percent. `ACrossNightPairDivisorFollowsTheBrighterNight` covers it as a unit test.
+- Inference on an undeclared frame peaking in (1, 2] is divided by its peak now, where it used to pass through. That
+  follows from one rule and is not a training-data change.
+
 ### The teacher pairs' mask in our own code (2026-12-13, #2738)
 
 The teacher pairs' loss mask was `training/star-removal/teacher_masks.py`, a script a round's prepare ran by hand. It is

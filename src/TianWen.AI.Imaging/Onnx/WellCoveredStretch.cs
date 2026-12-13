@@ -8,7 +8,7 @@ using TianWen.Lib.Imaging.Workbench;
 namespace TianWen.AI.Imaging.Onnx;
 
 /// <summary>
-/// A model's stretch statistics (each channel's black point and median, and a training frame's unit range) measured over
+/// A model's stretch statistics (each channel's black point and median, and a training frame's unit range, <see cref="Image.ModelInputDivisorWithin"/>) measured over
 /// the frame's WELL-COVERED area only: one option for every model that takes the exporter's stretch, stated in its contract
 /// (<see cref="ModelContract.StretchWellCovered"/>), off for every model trained before it.
 /// </summary>

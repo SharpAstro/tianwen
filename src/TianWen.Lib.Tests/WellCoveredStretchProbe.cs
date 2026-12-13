@@ -94,14 +94,14 @@ public class WellCoveredStretchProbe(ITestOutputHelper output)
                 $"balances {string.Join(" / ", balances.Select(v => v.ToString("G6", inv)))}";
         }
 
-        output.WriteLine(Row("minimum, whole frame", master, plate, null, false, null, DatasetTileExporter.UnitDivisor(master)));
-        output.WriteLine(Row("40 sky sigma, whole frame", master, plate, 40, false, null, DatasetTileExporter.UnitDivisor(master)));
-        output.WriteLine(Row("minimum, well-covered", master, plate, null, true, coverage, DatasetTileExporter.UnitDivisor(master, area)));
-        output.WriteLine(Row("40 sky sigma, well-covered", master, plate, 40, true, coverage, DatasetTileExporter.UnitDivisor(master, area)));
-        // The cropped frame's divisor is its data's peak alone (the area form over the whole crop), as the well-covered one is.
+        output.WriteLine(Row("minimum, whole frame", master, plate, null, false, null, master.ModelInputDivisor));
+        output.WriteLine(Row("40 sky sigma, whole frame", master, plate, 40, false, null, master.ModelInputDivisor));
+        output.WriteLine(Row("minimum, well-covered", master, plate, null, true, coverage, master.ModelInputDivisorWithin(area)));
+        output.WriteLine(Row("40 sky sigma, well-covered", master, plate, 40, true, coverage, master.ModelInputDivisorWithin(area)));
+        // The cropped frame's divisor is its own, by the one rule.
         var croppedMaster = master.Crop(area);
         var croppedPlate = plate.Crop(area);
-        var croppedDivisor = DatasetTileExporter.UnitDivisor(croppedMaster, new TianWen.Lib.Geometry.PixelRect(0, 0, croppedMaster.Width, croppedMaster.Height));
+        var croppedDivisor = croppedMaster.ModelInputDivisor;
         output.WriteLine(Row("40 sky sigma, cropped to the area", croppedMaster, croppedPlate, 40, false, null, croppedDivisor));
         output.WriteLine(Row("minimum, cropped to the area", croppedMaster, croppedPlate, null, false, null, croppedDivisor));
     }

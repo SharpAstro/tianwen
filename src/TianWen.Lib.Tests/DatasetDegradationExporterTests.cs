@@ -1574,7 +1574,7 @@ namespace TianWen.Lib.Tests
             }
             var masterImage = new Image(master, BitDepth.Float32, scale, 0f, 0f, new ImageMeta());
             var plateImage = new Image(plate, BitDepth.Float32, scale, 0f, 0f, new ImageMeta());
-            var divisor = DatasetTileExporter.UnitDivisor(masterImage);
+            var divisor = masterImage.ModelInputDivisor;
             var unitPlate = DatasetTileExporter.ToUnitRange(plateImage, divisor);
             var unitMaster = DatasetTileExporter.ToUnitRange(masterImage, divisor);
 
@@ -1874,7 +1874,7 @@ namespace TianWen.Lib.Tests
             var probed = ReadDegradationRows(recorded.OutDir)[0];
             var recordedSigma = probed.OneSubSigmaPerChannel.ShouldNotBeNull().Select(s => s * probed.MasterDepth).ToArray();
             RetainedMasterStore.TryRead(bake, SessionId, out var fixtureMaster, logger: null).ShouldBeTrue();
-            var divisor = DatasetTileExporter.UnitDivisor(fixtureMaster);
+            var divisor = fixtureMaster.ModelInputDivisor;
             fixtureMaster.Release();
 
             // The fixture's own plate is a noise-free ramp, which the bound does not believe (it reads under
@@ -2181,7 +2181,7 @@ namespace TianWen.Lib.Tests
             var probed = ReadDegradationRows(probe.OutDir)[0];
             var recordedSigma = probed.OneSubSigmaPerChannel.ShouldNotBeNull().Select(s => s * probed.MasterDepth).ToArray();
             RetainedMasterStore.TryRead(bake, SessionId, out var fixtureMaster, logger: null).ShouldBeTrue();
-            var divisor = DatasetTileExporter.UnitDivisor(fixtureMaster);
+            var divisor = fixtureMaster.ModelInputDivisor;
             fixtureMaster.Release();
             var noiseRng = new Random(7);
             var noisyPlanes = new float[3][,];

@@ -276,7 +276,8 @@ public static class DatasetTileExporter
     /// </summary>
     private static PreparedFrame Prepare(Image frame, Image? standardError = null)
     {
-        var divisor = UnitDivisor(frame);
+        frame = WithTrueLabel(frame);
+        var divisor = frame.ModelInputDivisor;
         var unit = ToUnitRange(frame, divisor);
         var absent = unit.AbsentPixels();
         var (stretched, applied, origMin, balances) = ChunkedNafnetRunner.ApplyInputStretch(unit, absent);
@@ -613,7 +614,7 @@ public static class DatasetTileExporter
                 }
                 frame = await warpedSubs.LoadAsync(match, cancellationToken);
             }
-            var (stretched, _, _, _) = ChunkedNafnetRunner.ApplyInputStretch(ToUnitRange(frame));
+            var (stretched, _, _, _) = ChunkedNafnetRunner.ApplyInputStretch(ToUnitRange(WithTrueLabel(frame)));
             stretchedCache[key] = stretched;
             return stretched;
         }
@@ -1028,83 +1029,75 @@ public static class DatasetTileExporter
 
     /// <summary>
     /// Normalises a native-ADU frame into the <c>[0, 1]</c> linear convention the NAFNet input path
-    /// assumes (the same convention <c>Image.ScaleFloatValuesToUnit</c> produces), through Image's
-    /// public API: the exporter must NOT reach into Lib internals, and must NOT mutate the caller's
-    /// shared master, so it builds a fresh copy via the channel-typed primary ctor (which then
-    /// DERIVES an accurate image-wide <see cref="Image.MaxValue"/> from the per-channel maxima). This
-    /// is what puts the frame's median below the SAS auto-detect threshold so
-    /// <see cref="ChunkedNafnetRunner.ApplyInputStretch"/> actually applies the MTF stretch; a
-    /// raw-ADU frame would read as "already stretched" and pass through unstretched.
+    /// assumes, through Image's public API: the exporter must NOT reach into Lib internals, and must
+    /// NOT mutate the caller's shared master, so it builds a fresh copy via the channel-typed primary
+    /// ctor (which then DERIVES an accurate image-wide <see cref="Image.MaxValue"/> from the per-channel
+    /// maxima). This is what puts the frame's median below the SAS auto-detect threshold so
+    /// <see cref="ChunkedNafnetRunner.ApplyInputStretch"/> actually applies the MTF stretch; a raw-ADU
+    /// frame would read as "already stretched" and pass through unstretched.
     ///
-    /// <para>The divisor is <c>max(MaxValue label, actual data max)</c>, NaN-aware. The label alone
-    /// can understate the data: debayer/warp bilinear interpolation overshoots the source ceiling,
-    /// but the legacy <c>float[][,]</c> ctor those steps use keeps the OLD image-wide max, so a bare
-    /// ÷label would push bright pixels past 1 and out of the MTF's <c>[0, 1]</c> domain. Using the
-    /// larger of the two matches inference's ÷MaxValue exactly on a correctly-labelled frame while
-    /// still landing the brightest pixel of a stale-labelled frame at 1.</para>
+    /// <para>The divisor is <see cref="Image.ModelInputDivisor"/>, the one rule for a model's input, in
+    /// training and at inference (#2736): the sensor's full scale where the frame declares one
+    /// (<c>SATURATE</c>), else its peak, and 1 (the frame as it came) where no sample stands above 1.
+    /// The same samples come out as <c>ScaleFloatValuesToUnit().ScaleFloatValuesIntoModelRange()</c>
+    /// gives, bit for bit. A divisor of 1 passes the frame through.</para>
     /// </summary>
+    internal static Image ToUnitRange(Image img) => ToUnitRange(img, img.ModelInputDivisor);
+
     /// <summary>
-    /// The scalar <see cref="ToUnitRange"/> divides by, or 1 when it would pass the frame through
-    /// untouched. Exposed separately because the degradation exporter applies the TARGET frame's
-    /// divisor to a degraded CELL: sharing the scalar is what keeps a pair in one domain, and
-    /// re-deriving it from the degraded frame would rescale the input side by whatever the injected
-    /// noise did to the frame's maximum.
+    /// A warped or debayered frame in memory can state a <see cref="Image.MaxValue"/> below its own data: the legacy
+    /// <c>float[][,]</c> ctor those steps use keeps the SOURCE's peak while interpolation overshoots it. A frame read from a
+    /// file has its label resolved from the data, so inference never sees this; here the label is made true before
+    /// <see cref="Image.ModelInputDivisor"/> is asked, which keeps the one rule and puts the brightest pixel at 1 rather
+    /// than past it. A frame whose label already covers its data is returned as it is.
     /// </summary>
-    internal static float UnitDivisor(Image img)
+    internal static Image WithTrueLabel(Image img)
     {
         var dataMax = float.NegativeInfinity;
         for (var c = 0; c < img.ChannelCount; c++)
         {
-            var span = img.GetChannelSpan(c);
-            for (var i = 0; i < span.Length; i++)
+            foreach (var v in img.GetChannelSpan(c))
             {
-                var v = span[i];
-                if (!float.IsNaN(v) && v > dataMax)
+                if (v > dataMax) // NaN compares false
                 {
                     dataMax = v;
                 }
             }
         }
-        var divisor = MathF.Max(img.MaxValue, dataMax);
-        return divisor > 1f ? divisor : 1f;
-    }
-
-    /// <summary>
-    /// <see cref="UnitDivisor(Image)"/> over <paramref name="area"/> alone: the well-covered stretch's unit range
-    /// (<c>WellCoveredStretch</c>, the owner's rule of 2026-12-07), so a pixel of the thin border, which on eta Car 2026-02-20
-    /// stands 8 times the well-covered peak, does not decide where 1.0 lands. The data's maximum inside the area, NaN-aware;
-    /// the frame's label is left out, since it is the whole frame's. 1 where nothing inside reaches past 1. A pixel outside
-    /// the area may then exceed 1, which the stretch takes to its ceiling, and no tile is cut there.
-    /// </summary>
-    internal static float UnitDivisor(Image img, PixelRect area)
-    {
-        var dataMax = float.NegativeInfinity;
-        var width = img.Width;
-        var x0 = Math.Max(0, area.X);
-        var x1 = Math.Min(width, area.Right);
+        if (!float.IsFinite(dataMax) || dataMax <= img.MaxValue)
+        {
+            return img;
+        }
+        var built = ImmutableArray.CreateBuilder<Channel>(img.ChannelCount);
         for (var c = 0; c < img.ChannelCount; c++)
         {
-            var span = img.GetChannelSpan(c);
-            for (var y = Math.Max(0, area.Y); y < Math.Min(img.Height, area.Bottom); y++)
+            var src = img.GetChannelSpan(c);
+            var srcChannel = img.GetChannel(c);
+            var plane = new float[img.Height, img.Width];
+            src.CopyTo(MemoryMarshal.CreateSpan(ref plane[0, 0], src.Length));
+            var cMin = float.PositiveInfinity;
+            var cMax = float.NegativeInfinity;
+            foreach (var v in src)
             {
-                foreach (var v in span.Slice((y * width) + x0, Math.Max(0, x1 - x0)))
-                {
-                    if (!float.IsNaN(v) && v > dataMax)
-                    {
-                        dataMax = v;
-                    }
-                }
+                if (v < cMin) cMin = v;
+                if (v > cMax) cMax = v;
             }
+            if (!float.IsFinite(cMin) || !float.IsFinite(cMax))
+            {
+                cMin = srcChannel.MinValue;
+                cMax = srcChannel.MaxValue;
+            }
+            built.Add(new Channel(plane, srcChannel.Filter, cMin, cMax, srcChannel.Index));
         }
-        return dataMax > 1f ? dataMax : 1f;
+        return new Image(built.MoveToImmutable(), img.BitDepth, img.Pedestal, img.ImageMeta);
     }
 
-    internal static Image ToUnitRange(Image img) => ToUnitRange(img, UnitDivisor(img));
-
     /// <summary>
-    /// <paramref name="img"/> divided by ANOTHER frame's <paramref name="divisor"/>: how a starless plate is put on its
-    /// master's scale, so a star injected into it at the master's clip level stays inside [0, 1] (the plate's own maximum
-    /// lies far below the master's, its saturated stars taken out).
+    /// <paramref name="img"/> divided by ANOTHER frame's <paramref name="divisor"/> (its <see cref="Image.ModelInputDivisor"/>),
+    /// the way a degraded cell takes its target's divisor and a starless plate its master's: sharing the scalar keeps a pair
+    /// in one domain, and re-deriving it from the degraded frame would rescale the input side by whatever the injected noise
+    /// did to the frame's maximum. A star injected into a plate at the master's clip level stays inside [0, 1] (the plate's
+    /// own maximum lies far below the master's, its saturated stars taken out).
     /// </summary>
     internal static Image ToUnitRange(Image img, float divisor)
     {

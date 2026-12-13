@@ -5,7 +5,7 @@
 For each session of the store: its starless plate goes through `tianwen image remove-stars` as trained (dig-fill and
 core protection off where the build has them), and the output less the plate is read per channel over the middle three
 quarters of the frame. The unit is the master's recorded sigma (the manifest's NoiseSigma, on the unit scale) times the
-exporter's unit divisor, max(1, the master's DATAMAX) (`DatasetTileExporter.UnitDivisor`), which puts it on the plate's
+exporter's unit divisor, max(1, the master's DATAMAX) (`Image.ModelInputDivisor`), which puts it on the plate's
 scale. Printed: the ratio of the plate's median to the output's (the model's own level shift; it is NOT applied), the
 mean, the median and the rms of the change, the share of pixels moved by over 1 and over 3 sigma down and up, and the
 rms after a 2 px Gaussian (what is left of the change at the scale of a star).
