@@ -15,8 +15,11 @@ same `StretchUniforms`:
   `Shaders/spirv/image.frag.spv`): `stretchChannel` (per-channel) + the Luma branch that mirrors
   `StretchLumaPixelCpu`; used by the live FITS viewer.
 - **CPU**: `Image.StretchChannelCpu`, `Image.StretchLumaPixelCpu`, `Image.ApplyHdr`,
-  `Image.ApplyCurveLut`, `Image.ApplyBoost`, `Image.ApplyFinish`, `Image.RenderStretchedRgba`; used by
-  `ConsoleImageRenderer` (TUI Sixel) and tests (`StretchTests_NewPipeline`). Never uses the GPU.
+  `Image.ApplyCurveLut`, `Image.ApplyBoost`, `Image.ApplyFinish`, and the per-pixel kernel `Image.StretchedPixel`, which runs all of them in order.
+  `Image.RenderStretchedRgba` (8 bit) and `Image.RenderStretchedRgba16` (16 bit) are its two writers and only
+  quantise, so a new stage goes into `image.frag` and the kernel and nowhere else; `StretchRenderAgreementTests`
+  holds the two writers to agree exactly. Used by `ConsoleImageRenderer` (TUI Sixel) and tests
+  (`StretchTests_NewPipeline`). Never uses the GPU.
 
 Pipeline order in both: pedestal subtract -> bg neutralization -> WB -> shadow/rescale -> MTF ->
 luma blend -> background reduce -> curves (LUT or boost) -> HDR knee -> finish -> normalize -> clamp. Per-channel for
@@ -383,7 +386,7 @@ constant (`[0.25, 4]`), never `GrayWorldWhiteBalance`'s `[0.5, 2]` clamp -- that
 constant silently rounded to 0.50.
 
 **(2) WB is applied in the `StretchMode.None` (linear) path**, in the GLSL `else` branch + the CPU
-`RenderStretchedRgba` / `RenderStretchedRgba16` + `ConsoleImageRenderer` None branches. This is
+`StretchedPixel` kernel (behind both `RenderStretchedRgba` and `RenderStretchedRgba16`) + `ConsoleImageRenderer` None branches. This is
 load-bearing: a SER opens in linear mode (`ViewerController`), and the old None path was a pure
 passthrough that ignored `WhiteBalance`, so WB (manual OR auto Calibrate/SPCC) did nothing until a
 non-linear stretch was toggled on. The mono None path stays a straight passthrough (WB is meaningless

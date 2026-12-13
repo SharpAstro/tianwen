@@ -79,7 +79,7 @@ public enum DisplayRasterFormat
 /// </summary>
 /// <remarks>
 /// <para><b>This is not a screenshot, and the difference is resolution.</b> The raster comes from
-/// <see cref="Image.RenderStretchedRgba"/> / <see cref="Image.RenderStretchedRgba16"/>, the CPU mirror
+/// <see cref="Image.RenderStretchedRgba"/> / <see cref="Image.RenderStretchedRgba16"/>, the CPU render
 /// of the viewer's shader, so it is produced at the image's own size rather than the window's and
 /// needs no framebuffer readback. A 9576x6388 master saves at 9576x6388 from a 1280-pixel-wide window.
 /// </para>

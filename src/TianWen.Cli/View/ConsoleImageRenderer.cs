@@ -122,7 +122,7 @@ internal sealed class ConsoleImageRenderer
                     }
                     else if (stretch.Mode is StretchMode.None)
                     {
-                        // Linear display: apply WhiteBalance directly (mirrors the GLSL / RenderStretchedRgba
+                        // Linear display: apply WhiteBalance directly (as the GLSL and the CPU kernel do
                         // None path). Neutral WB == passthrough.
                         rv = MathF.Max(rRaw * stretch.WhiteBalance.R, 0f);
                         gv = MathF.Max(gRaw * stretch.WhiteBalance.G, 0f);
