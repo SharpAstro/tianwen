@@ -80,6 +80,134 @@ public class ViewerReplacedSourcesHandOverTests
         source.Disposals.ShouldBe(1);
     }
 
+    private static ViewerController NewController()
+        => new(new ViewerState(), Substitute.For<IDocumentCache>(), Substitute.For<IFileDialogs>(),
+            Substitute.For<IPlateSolverFactory>(), new FakeTimeProviderWrapper(), new BackgroundTaskTracker(),
+            NullLogger<ViewerController>.Instance);
+
+    private static IPreviewSource NewRaw() => Substitute.For<IPreviewSource, IDisposable>();
+
+    private static (LiveStackPreviewSource Live, ILiveMasterSource Masters) NewLive()
+    {
+        var masters = Substitute.For<ILiveMasterSource>();
+        return (new LiveStackPreviewSource(masters, "x.ser", new FakeTimeProviderWrapper()), masters);
+    }
+
+    /// <summary>
+    /// The pool thread no longer decides whether a source is current (#2747): the frame thread does, when it walks the list. A
+    /// source handed over that is the raw source on show at that moment is dropped from the list undisposed, and a later release
+    /// does not dispose it either.
+    /// </summary>
+    [Fact]
+    public void AHandedOverSourceThatIsTheCurrentRawSourceIsNotDisposed()
+    {
+        var controller = NewController();
+        var raw = NewRaw();
+        controller.InstallSourcesForTest(raw, null);
+
+        controller.HandOverForDisposal((IDisposable)raw);
+        controller.ReleaseCompletedTasks();
+        controller.ReleaseCompletedTasks();
+
+        ((IDisposable)raw).DidNotReceive().Dispose();
+    }
+
+    /// <summary>The same for the live source.</summary>
+    [Fact]
+    public void AHandedOverSourceThatIsTheCurrentLiveSourceIsNotDisposed()
+    {
+        var controller = NewController();
+        var (live, masters) = NewLive();
+        controller.InstallSourcesForTest(null, live);
+
+        controller.HandOverForDisposal(live);
+        controller.ReleaseCompletedTasks();
+        controller.ReleaseCompletedTasks();
+
+        masters.DidNotReceive().Dispose();
+    }
+
+    /// <summary>A handed-over source that is not current is disposed once, as before.</summary>
+    [Fact]
+    public void AHandedOverSourceThatIsNotCurrentIsDisposedOnce()
+    {
+        var controller = NewController();
+        var stale = NewRaw();
+        var (staleLive, staleMasters) = NewLive();
+        controller.InstallSourcesForTest(NewRaw(), NewLive().Live);
+
+        controller.HandOverForDisposal((IDisposable)stale);
+        controller.HandOverForDisposal(staleLive);
+        controller.ReleaseCompletedTasks();
+        controller.ReleaseCompletedTasks();
+
+        ((IDisposable)stale).Received(1).Dispose();
+        staleMasters.Received(1).Dispose();
+    }
+
+    /// <summary>
+    /// A source handed over while it is, or becomes, the one on show before the frame releases (a SER load that failed or was
+    /// cancelled hands over the source it did not replace): it is not disposed. The check runs at walk time, not at hand-over time.
+    /// </summary>
+    [Fact]
+    public void ASourceHandedOverAndThenMadeCurrentAgainIsNotDisposed()
+    {
+        var controller = NewController();
+        var raw = NewRaw();
+
+        controller.HandOverForDisposal((IDisposable)raw);
+        controller.InstallSourcesForTest(raw, null);
+        controller.ReleaseCompletedTasks();
+
+        ((IDisposable)raw).DidNotReceive().Dispose();
+    }
+
+    /// <summary>
+    /// A source kept waiting because a decode still reads it, then made current again before the next frame: it leaves the list
+    /// undisposed, though it was already drained when it became current.
+    /// </summary>
+    [Fact]
+    public void ABusySourceMadeCurrentWhileItWaitsIsNotDisposedOnceItIdles()
+    {
+        var controller = NewController();
+        var busy = Substitute.For<IPreviewSource, ISequencePlaybackSource, IDisposable>();
+        ((ISequencePlaybackSource)busy).IsDecoding.Returns(true);
+
+        controller.HandOverForDisposal((IDisposable)busy);
+        controller.ReleaseCompletedTasks();
+        ((IDisposable)busy).DidNotReceive().Dispose();
+
+        controller.InstallSourcesForTest(busy, null);
+        ((ISequencePlaybackSource)busy).IsDecoding.Returns(false);
+        controller.ReleaseCompletedTasks();
+        controller.ReleaseCompletedTasks();
+
+        ((IDisposable)busy).DidNotReceive().Dispose();
+    }
+
+    /// <summary>
+    /// At shutdown the current sources are disposed by their own (async) path, so a current source that is also in the list is
+    /// disposed exactly once, not once by the list and once as current.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AtShutdownACurrentSourceThatWasHandedOverIsDisposedOnce()
+    {
+        var controller = NewController();
+        var raw = NewRaw();
+        var (live, masters) = NewLive();
+        var stale = NewRaw();
+        controller.InstallSourcesForTest(raw, live);
+        controller.HandOverForDisposal((IDisposable)raw);
+        controller.HandOverForDisposal(live);
+        controller.HandOverForDisposal((IDisposable)stale);
+
+        await controller.ShutdownAsync();
+
+        ((IDisposable)raw).Received(1).Dispose();
+        masters.Received(1).Dispose();
+        ((IDisposable)stale).Received(1).Dispose();
+    }
+
     private sealed class CountingDisposable : IDisposable
     {
         private int _disposals;

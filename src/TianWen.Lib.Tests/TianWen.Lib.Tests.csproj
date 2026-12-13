@@ -104,7 +104,7 @@
 
   <!-- FC.SDK.Raw: the CR2/CR3 tests read the decoder directly. Same switch as TianWen.Lib's reference. -->
   <ItemGroup>
-    <SiblingReference Include="FC.SDK.Raw" Repo="FC.SDK" />
+    <SiblingReference Include="SharpAstro.Canon.SDK.Raw" Repo="FC.SDK" Project="FC.SDK\src\FC.SDK.Raw\FC.SDK.Raw.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -129,8 +129,8 @@
        Image.Import/Export). Local-sibling check picks up the in-tree 3.1.x
        sources during dev; CI / package builds fall through to PackageReference. -->
   <ItemGroup>
-    <SiblingReference Include="Console.Lib" />
-    <SiblingReference Include="DIR.Lib.Testing" Repo="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.Console" Repo="Console.Lib" Project="Console.Lib\src\Console.Lib\Console.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.DIR.Testing" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib.Testing\DIR.Lib.Testing.csproj" />
     <SiblingReference Include="SharpAstro.Png" Repo="Codecs" />
     <SiblingReference Include="SharpAstro.Color.Icc" Repo="Codecs" />
   </ItemGroup>

@@ -65,7 +65,7 @@ public static class GalaxyNucleusList
 /// R14: a list of catalogued galaxies' extents (<see cref="GalaxyNuclei.Ellipse"/>), one per line as
 /// <c>session id TAB name TAB x TAB y TAB semi-major px TAB semi-minor px TAB angle deg TAB shaped</c> with '#' comment lines:
 /// what <c>tianwen dataset galaxy-nuclei --ellipses-out</c> writes and a trainer's teacher mask reads
-/// (training/star-removal/teacher_masks.py), in each master's frame pixels.
+/// (<c>tianwen dataset teacher-mask</c>), in each master's frame pixels.
 /// </summary>
 public static class GalaxyEllipseList
 {

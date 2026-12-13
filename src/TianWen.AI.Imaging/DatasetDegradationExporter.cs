@@ -582,6 +582,15 @@ namespace TianWen.AI.Imaging
         /// its masks (<c>--extra-cache</c>, <c>--extra-loss-mask</c>). A cell with no counted pixel inside the rim is not
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
+        /// <param name="BigStarPlates">Real pairs (#2738): a classical plate store (laid out as <see cref="PlatesRoot"/> is). With it
+        /// each big clipped top of a master gets a right target where a plate takes its core: the export's own plate (the
+        /// teacher) where it does, the classical plate's pixels where only it does, out to where the chosen plate starts keeping
+        /// halo (<see cref="TianWen.Lib.Imaging.StarRemoval.BigStarTarget"/>). Per cell holding such a disc a
+        /// <see cref="StarRemovalMasks.BigStarPathFor"/> plane is written, and per top a row in
+        /// <see cref="BigStarTargetsFileName"/>. Null (the default) reads and writes nothing of the kind: every output byte is
+        /// as without the option.</param>
+        /// <param name="BigStarCoreShare">With <see cref="BigStarPlates"/>: <see cref="TianWen.Lib.Imaging.StarRemoval.BigStarRule.CoreShare"/>; null is its default.</param>
+        /// <param name="BigStarHaloShare">With <see cref="BigStarPlates"/>: <see cref="TianWen.Lib.Imaging.StarRemoval.BigStarRule.HaloShare"/>; null is its default.</param>
         /// <param name="KeepNucleiPath">Stars mode with a synthetic background or real pairs (#1658): a
         /// <see cref="GalaxyNucleusList"/> (<c>tianwen dataset galaxy-nuclei</c>). About each listed nucleus of a session the
         /// light its truth lacks against the master is put back (<see cref="GalaxyNuclei"/>), so the nucleus stands in the
@@ -652,6 +661,10 @@ namespace TianWen.AI.Imaging
         /// its master's plate solution and a synthetic draw's as a catalogue would list what it holds
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.CatalogueEntries"/>); its tile manifest row says the planes' version and
         /// whether they come from a solution. The clean tile gets none. False, every export is what it was, byte for byte.</param>
+        /// <param name="MeasureZeroPoint">With <paramref name="Catalogue"/> in Stars mode: read-only (#2740). For each selected
+        /// session, read what the export reads (the master, the plate's absent ring, the field FWHM, the unit divisor, the scene)
+        /// and say its zero point and the tally of what each of its tests removed in one line through
+        /// <see cref="Say"/>; no tile and no manifest is written.</param>
         /// <param name="CatalogueDb">With <paramref name="Catalogue"/>: the embedded catalogue the scenes are read from.</param>
         /// <param name="CatalogueAugment">With <paramref name="Catalogue"/>: a real pair's entries are dropped and jittered as a
         /// synthetic draw's are (<see cref="TianWen.Lib.Imaging.StarRemoval.CatalogueEntries.ForRealPair"/>). False draws a real
@@ -737,7 +750,11 @@ namespace TianWen.AI.Imaging
             int ContextMarginPx = DefaultContextMarginPx,
             bool Catalogue = false,
             TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? CatalogueDb = null,
-            bool CatalogueAugment = true);
+            bool CatalogueAugment = true,
+            string? BigStarPlates = null,
+            double? BigStarCoreShare = null,
+            double? BigStarHaloShare = null,
+            bool MeasureZeroPoint = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -815,6 +832,10 @@ namespace TianWen.AI.Imaging
         public static async Task<RunResult> RunAsync(Options options, ILogger? logger = null, CancellationToken cancellationToken = default)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Draws);
+            if (BigStarRefusal(options) is { } bigStarRefusal)
+            {
+                throw new ArgumentException(bigStarRefusal, nameof(options));
+            }
             if (RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 throw new ArgumentException(realPairsRefusal, nameof(options));
@@ -855,7 +876,10 @@ namespace TianWen.AI.Imaging
                 throw new ContextWindowRefusedException($"the bake's largest tile is {largestTile} px: {tileRefusal}", nameof(options));
             }
 
-            Directory.CreateDirectory(options.OutDir);
+            if (!options.MeasureZeroPoint)
+            {
+                Directory.CreateDirectory(options.OutDir);
+            }
             var outTileManifest = Path.Combine(options.OutDir, DatasetTileExporter.ManifestFileName);
             var outDegManifest = Path.Combine(options.OutDir, DegradationManifestFileName);
 
@@ -951,6 +975,11 @@ namespace TianWen.AI.Imaging
 
                 try
                 {
+                    if (options.MeasureZeroPoint && stars is not null)
+                    {
+                        await MeasureZeroPointSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), logger, cancellationToken);
+                        continue;
+                    }
                     var result = stars is not null && options.RealPairs
                         ? await ExportRealPairsSessionAsync(options, stars, sessionId, cellsBySession[sessionId], extraCells.GetValueOrDefault(sessionId), outTileManifest, outDegManifest,
                             keptNuclei.GetValueOrDefault(sessionId), logger, cancellationToken)
@@ -2906,6 +2935,7 @@ namespace TianWen.AI.Imaging
     [JsonSerializable(typeof(DatasetDegradationExporter.DegradationRow))]
     [JsonSerializable(typeof(DatasetDegradationExporter.InjectionRow))]
     [JsonSerializable(typeof(DatasetDegradationExporter.InjectionMeasureRow))]
+    [JsonSerializable(typeof(DatasetDegradationExporter.BigStarTargetRow))]
     [JsonSerializable(typeof(DatasetTileExporter.TileManifestRow))]
     internal sealed partial class DatasetDegradationJsonContext : JsonSerializerContext
     {

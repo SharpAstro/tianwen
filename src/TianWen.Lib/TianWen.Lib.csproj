@@ -6,7 +6,10 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <!-- Derived; the version itself lives in src/Directory.Build.props (VersionMajorMinor). -->
     <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
-    <PackageID>TianWen.Lib</PackageID>
+    <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 10.1 it was published as TianWen.Lib,
+         deprecated on nuget.org in favour of this id; the move is why 11.0 is a major release. The assembly, the
+         csproj and the namespaces keep their names. -->
+    <PackageID>SharpAstro.TianWen</PackageID>
     <Description>Astronomical imaging and device-control library for .NET: cameras, mounts, focusers, filter wheels, cover/calibrators and guiders over ASCOM, Alpaca, ZWO, QHYCCD, Meade LX200, Skywatcher, OnStep and PHD2, plus plate solving, deep-sky and planetary stacking, auto-focus and unattended session automation. First-class multi-OTA (dual rig) support. AOT compatible.</Description>
     <PackageTags>astronomy astrophotography ascom alpaca fits telescope camera guiding plate-solving stacking</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -317,7 +320,7 @@
        all. The DAL stays, being the abstraction the drivers are written against and which this
        assembly still owns. -->
   <ItemGroup>
-    <SiblingReference Include="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
+    <SiblingReference Include="SharpAstro.TianWen.DAL" Repo="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
   </ItemGroup>
 
   <!-- Image.Import / Image.Export import SharpAstro.Tiff + .Exif directly. DIR.Lib
@@ -386,13 +389,13 @@
 
   <!-- DIR.Lib: TiffWriter + PngWriter on the production path (Image.Export.cs). -->
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
 
   <!-- FITS.Lib: FITS read/write under Image.Fits.cs. Sibling repo's csproj
        lives at ../FITS.Lib/CSharpFITS/CSharpFITS.csproj (no src/Lib/Lib pattern). -->
   <ItemGroup>
-    <SiblingReference Include="FITS.Lib" Project="FITS.Lib\CSharpFITS\CSharpFITS.csproj" />
+    <SiblingReference Include="SharpAstro.FITS" Repo="FITS.Lib" Project="FITS.Lib\CSharpFITS\CSharpFITS.csproj" />
   </ItemGroup>
 
   <!-- FC.SDK + FC.SDK.Raw: Canon PTP camera control (Devices/Canon) and the CR2/CR3 decoder (Image.TryReadCanonRaw).
@@ -400,23 +403,24 @@
        detection in FC.SDK's src/Directory.Build.props, whose list this one includes, so the two always agree.
        Sibling repo's csprojs live at ../FC.SDK/src/FC.SDK/FC.SDK.csproj and ../FC.SDK/src/FC.SDK.Raw/FC.SDK.Raw.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="FC.SDK" />
-    <SiblingReference Include="FC.SDK.Raw" Repo="FC.SDK" />
+    <SiblingReference Include="SharpAstro.Canon.SDK" Repo="FC.SDK" Project="FC.SDK\src\FC.SDK\FC.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.Canon.SDK.Raw" Repo="FC.SDK" Project="FC.SDK\src\FC.SDK.Raw\FC.SDK.Raw.csproj" />
   </ItemGroup>
 
   <!-- SER.Lib: SER planetary-video reader (SharpAstro.Ser). Imaging/SerImageBridge.cs maps SER
        frames -> Image; the viewer's SerPreviewSource (TianWen.UI.Abstractions) gets it transitively.
        Sibling repo's csproj lives at ../SER.Lib/src/SER.Lib/SER.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="SER.Lib" />
+    <SiblingReference Include="SharpAstro.Ser" Repo="SER.Lib" Project="SER.Lib\src\SER.Lib\SER.Lib.csproj" />
   </ItemGroup>
 
-  <!-- Lzip.Lib: pure-managed lzip (LZMA1) decoder (SharpAstro.Lzip). CelestialObjectDB decompresses
+  <!-- SharpAstro.Lzip: pure-managed lzip (LZMA1) decoder (SharpAstro.Lzip). CelestialObjectDB decompresses
        the .gs.gz catalog snapshots and SkyMapTab (TianWen.UI.Abstractions, gets it transitively) the
        baked Milky Way blob. Replaces the in-tree Astrometry/Catalogs/LzipDecoder.
-       Sibling repo's csproj lives at ../Lzip.Lib/src/Lzip.Lib/Lzip.Lib.csproj. -->
+       The package was Lzip.Lib up to 1.1 (SharpAstro/.github#20); the repo and its csproj keep that name,
+       at ../Lzip.Lib/src/Lzip.Lib/Lzip.Lib.csproj, hence Repo and Project. -->
   <ItemGroup>
-    <SiblingReference Include="Lzip.Lib" />
+    <SiblingReference Include="SharpAstro.Lzip" Repo="Lzip.Lib" Project="Lzip.Lib\src\Lzip.Lib\Lzip.Lib.csproj" />
   </ItemGroup>
 
   <!-- Serial.Lib: serial port I/O (SharpAstro.Serial) under Connections/SerialConnection, which adapts it to
@@ -424,7 +428,7 @@
        and port enumeration with a stable hardware identity (docs/plans/serial-lib.md).
        Sibling repo's csproj lives at ../Serial.Lib/src/Serial.Lib/Serial.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="Serial.Lib" />
+    <SiblingReference Include="SharpAstro.Serial" Repo="Serial.Lib" Project="Serial.Lib\src\Serial.Lib\Serial.Lib.csproj" />
   </ItemGroup>
 
   <!-- Node.Lib: LocalOnlyMode and CircularBuffer, lifted from here (the one copy now), and ContainedProcess, which holds a
@@ -433,7 +437,7 @@
        none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="Node.Lib" />
+    <SiblingReference Include="SharpAstro.Node" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib\Node.Lib.csproj" />
   </ItemGroup>
 
   <!-- SharpAstro.AppShell: the credential store (ICredentialStore, WindowsCredentialStore, FileCredentialStore) moved out of

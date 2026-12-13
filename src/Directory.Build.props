@@ -20,7 +20,7 @@
       A release bump is 1.0 -> 1.1 additive, 1.x -> 2.x breaking. The patch segment is CI's
       (github.run_number) and is never written by hand.
     -->
-    <VersionMajorMinor>10.1</VersionMajorMinor>
+    <VersionMajorMinor>11.0</VersionMajorMinor>
     <!--
       Local builds get Major.Minor.0; CI passes -p:Version=Major.Minor.<run><attempt>+<sha> and the
       condition lets it win. This applies to EVERY project, which also closes a latent bug:
@@ -58,16 +58,19 @@
     ItemGroups; Directory.Build.targets makes a ProjectReference (switch true) or a PackageReference
     (otherwise) from it:
 
-        <SiblingReference Include="DIR.Lib" />
+        <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
         <SiblingReference Include="SharpAstro.Tiff" Repo="Codecs" />
-        <SiblingReference Include="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
+        <SiblingReference Include="SharpAstro.TianWen.DAL" Repo="TianWen.DAL" Project="TianWen.DAL\TianWen.DAL.csproj" />
 
     Include is the package id. Repo is the sibling clone's folder and defaults to the package id.
     Project is the csproj relative to the org root and defaults to
     %(Repo)\src\%(Identity)\%(Identity).csproj. It is given explicitly where the csproj is not there:
     TianWen.DAL, ZWOptical.SDK, QHYCCD.SDK, PlayerOne.SDK, SVBony.SDK and ToupTek.SDK sit at their
     repo roots (Project="ZWOptical.SDK\ZWOptical.SDK.csproj" and so on), and FITS.Lib is at
-    FITS.Lib\CSharpFITS\CSharpFITS.csproj. Other metadata (PrivateAssets, NoWarn, Aliases) passes
+    FITS.Lib\CSharpFITS\CSharpFITS.csproj. A package moved under the SharpAstro. prefix keeps its repo and
+    csproj names (SharpAstro/.github#20), so its reference states both, as
+    <SiblingReference Include="SharpAstro.Ser" Repo="SER.Lib" Project="SER.Lib\src\SER.Lib\SER.Lib.csproj" /> does.
+    Other metadata (PrivateAssets, NoWarn, Aliases) passes
     through to the reference made. A reference that has no package twin (an analyzer or a sibling the
     package carries) is not a SiblingReference and stays a hand-written ProjectReference.
 

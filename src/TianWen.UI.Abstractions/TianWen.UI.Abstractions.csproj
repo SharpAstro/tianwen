@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
   <!-- DIR.Lib's SignalDirectory source generator (emits the DEBUG-only inspector signal directory over
        this assembly's *Signal types). Analyzers do NOT flow transitively through a ProjectReference, so
@@ -41,7 +41,7 @@
   <!-- LAN.Lib: GuiAppState.PeerTable + EquipmentTab's "rigs nearby" list read IPeerTable/LanPeer
        (docs/plans/remote-profile.md). Sibling repo's csproj lives at ../LAN.Lib/src/LAN.Lib/LAN.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="LAN.Lib" />
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 
   <!-- The sky atlas's offline planet textures (PlanetTextureAtlas, tools/bake-planet-textures): copied beside every app that

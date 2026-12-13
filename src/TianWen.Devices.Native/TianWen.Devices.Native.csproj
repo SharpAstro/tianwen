@@ -34,9 +34,11 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <!-- Derived; the version itself lives in src/Directory.Build.props (VersionMajorMinor). -->
     <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
-    <PackageID>TianWen.Devices.Native</PackageID>
-    <Description>Native vendor device drivers for TianWen: ZWO (ASI cameras, EAF focusers, EFW filter wheels) and QHYCCD (cameras, filter wheels, QFOC focusers), over the vendors' own SDKs. Reference this alongside TianWen.Lib to drive that hardware; TianWen.Lib alone covers ASCOM, Alpaca and the serial-native drivers and carries no vendor binaries.</Description>
-    <PackageTags>astronomy astrophotography zwo qhyccd camera focuser filter-wheel drivers</PackageTags>
+    <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 10.1 it was published as
+         TianWen.Devices.Native, deprecated on nuget.org in favour of this id. -->
+    <PackageID>SharpAstro.TianWen.Devices.Native</PackageID>
+    <Description>Native vendor device drivers for TianWen: ZWO (ASI cameras, EAF focusers, EFW filter wheels), QHYCCD (cameras, filter wheels, QFOC focusers), Player One, ToupTek (and the brands on its SDK) and SVBONY cameras, over the vendors' own SDKs. Reference this alongside SharpAstro.TianWen to drive that hardware; SharpAstro.TianWen alone covers ASCOM, Alpaca and the serial-native drivers and carries no vendor binaries.</Description>
+    <PackageTags>astronomy astrophotography zwo qhyccd playerone touptek svbony camera focuser filter-wheel drivers</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- The same file pair as TianWen.Lib, and it matters MORE here: the section-7 additional
          permission in LICENSE.EXCEPTION is what lets this code link the proprietary vendor SDKs,
@@ -72,31 +74,31 @@
        package while building the DAL from source puts two assemblies of the same simple name in
        front of the compiler (CS1704). -->
   <ItemGroup>
-    <SiblingReference Include="ZWOptical.SDK" Project="ZWOptical.SDK\ZWOptical.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.ZWOptical.SDK" Repo="ZWOptical.SDK" Project="ZWOptical.SDK\ZWOptical.SDK.csproj" />
   </ItemGroup>
 
   <!-- QHYCCD.SDK: native QHY camera / filter-wheel / focuser drivers, same reasoning. -->
   <ItemGroup>
-    <SiblingReference Include="QHYCCD.SDK" Project="QHYCCD.SDK\QHYCCD.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.QHYCCD.SDK" Repo="QHYCCD.SDK" Project="QHYCCD.SDK\QHYCCD.SDK.csproj" />
   </ItemGroup>
 
   <!-- PlayerOne.SDK: native Player One camera drivers, same reasoning again. This one covers more
        of the RID space than either sibling (Windows x86/x64, Linux x86/x64/arm/arm64, and macOS
        universal), so it is the only vendor here a Mac consumer can drive hardware with. -->
   <ItemGroup>
-    <SiblingReference Include="PlayerOne.SDK" Project="PlayerOne.SDK\PlayerOne.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.PlayerOne.SDK" Repo="PlayerOne.SDK" Project="PlayerOne.SDK\PlayerOne.SDK.csproj" />
   </ItemGroup>
 
   <!-- ToupTek.SDK: ToupTek cameras and the ten rebadged families on the same SDK (Altair, Omegon,
        OGMA, ...), one binding resolving each brand's library at run time. -->
   <ItemGroup>
-    <SiblingReference Include="ToupTek.SDK" Project="ToupTek.SDK\ToupTek.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.ToupTek.SDK" Repo="ToupTek.SDK" Project="ToupTek.SDK\ToupTek.SDK.csproj" />
   </ItemGroup>
 
   <!-- SVBony.SDK: SVBONY's SVBCameraSDK cameras (SV305 to SV905C, SV605CC, SC432M). Its newer ToupTek-based
        line is a ToupTek brand, through ToupTek.SDK above. -->
   <ItemGroup>
-    <SiblingReference Include="SVBony.SDK" Project="SVBony.SDK\SVBony.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.SVBony.SDK" Repo="SVBony.SDK" Project="SVBony.SDK\SVBony.SDK.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -105,7 +107,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <!-- Its own README (beside this file), about the drivers; the repo README is about the library and the apps. -->
+    <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="../../LICENSE" Pack="True" PackagePath="/" />
     <None Include="../../LICENSE.EXCEPTION" Pack="True" PackagePath="/" />
   </ItemGroup>

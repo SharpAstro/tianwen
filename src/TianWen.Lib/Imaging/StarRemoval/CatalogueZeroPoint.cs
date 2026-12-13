@@ -30,9 +30,41 @@ public static class CatalogueZeroPoint
     /// pixel on the frame (the frame's clip, where its stars saturate).</summary>
     public const double UnsaturatedShare = 0.9;
 
+    /// <summary>A clipped star's wing fit (<see cref="WingFlux"/>): the Moffat beta of the profile fitted, the inner radius of
+    /// the pixels fitted in FWHM, and the fewest unclipped pixels a fit is made on.</summary>
+    public const double WingBeta = 2.7, WingInnerFwhm = 1.0;
+
+    /// <summary>The fewest unclipped wing pixels a clipped star's flux is fitted on.</summary>
+    public const int MinWingPixels = 24;
+
+    /// <summary>The most a wing fit may leave unexplained: the root mean square of its residual over the root mean square of the
+    /// fitted profile on the same pixels. A neighbour, a nebula knot or a ragged halo breaks the round profile and is refused;
+    /// measured on the five ZS61 / ASI585 masters, 1.0 keeps 41 of 50 Tarantula stars and brings its scatter from 0.377 to 0.228.</summary>
+    public const double WingMaxMisfit = 1.0;
+
     /// <summary>A master's zero point: the median over <paramref name="Stars"/> calibration stars, and their scatter (1.4826
-    /// times the median absolute deviation), in magnitudes.</summary>
+    /// times the median absolute deviation), in magnitudes. The scatter is the spread among the stars read; it does not show a
+    /// bias they share. A zero point read from clipped stars' wings (<see cref="Tally.FromWings"/>) is only as right as the
+    /// assumed profile (<see cref="WingBeta"/>): a field whose true wings are heavier or lighter reads every star the same
+    /// amount off, with an unchanged scatter (the test <c>AWingReadIsAsRightAsItsAssumedProfileAndItsScatterDoesNotShowIt</c>
+    /// measures the size of it).</summary>
     public sealed record Result(double ZeroPoint, int Stars, double Scatter);
+
+    /// <summary>
+    /// What each of <see cref="Measure"/>'s tests removed, each listed star counted once by the first test that removes it,
+    /// in the order <see cref="MeasureWithTally"/> tests them. <paramref name="Listed"/> is every star handed in; the rest
+    /// are the stars removed by that test, and <paramref name="Read"/> the stars read (the median's sample).
+    /// <paramref name="NoAperture"/> is the empty aperture or annulus, which a frame wholly on the image never has.
+    /// </summary>
+    public sealed record Tally(int Listed, int OutsideMagnitude, int NearEdge, int Crowded, int AbsentOrNonFinite, int Saturated, int NoAperture, int FluxNotPositive, int Read, int FromWings = 0)
+    {
+        /// <summary>The tally of a read that never got to the stars (no FWHM, no unit scale, no stars listed).</summary>
+        public static Tally Empty(int listed) => new(listed, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        /// <summary>One line: the listed stars and what each test removed.</summary>
+        public override string ToString() => FormattableString.Invariant(
+            $"listed {Listed}: outside V {MinMagnitude:0.#} to {MaxMagnitude:0.#} {OutsideMagnitude}, near edge {NearEdge}, crowded {Crowded}, absent or non-finite {AbsentOrNonFinite}, saturated {Saturated}, no aperture {NoAperture}, flux not positive {FluxNotPositive}, read {Read}{(FromWings > 0 ? $" (of them {FromWings} clipped stars, from their wings)" : "")}");
+    }
 
     /// <summary>
     /// The zero point of <paramref name="image"/> (its pixels times <paramref name="unitScale"/> are the unit scale its drawn
@@ -43,26 +75,43 @@ public static class CatalogueZeroPoint
     /// FWHM annulus. Null under <see cref="MinStars"/> such stars.
     /// </summary>
     public static Result? Measure(Image image, double unitScale, IReadOnlyList<FrameStar> stars, double fwhmPx, BitMatrix? absent = null)
+        => MeasureWithTally(image, unitScale, stars, fwhmPx, absent).Result;
+
+    /// <summary><see cref="Measure"/>, with the <see cref="Tally"/> of what each of its tests removed. The same stars are read
+    /// and the same value returned; the tally only counts.</summary>
+    public static (Result? Result, Tally Tally) MeasureWithTally(Image image, double unitScale, IReadOnlyList<FrameStar> stars, double fwhmPx, BitMatrix? absent = null)
     {
-        var (channels, width, height) = image.Shape;
         if (!(fwhmPx > 0) || !(unitScale > 0) || stars.Count == 0)
         {
-            return null;
+            return (null, Tally.Empty(stars.Count));
         }
         var lum = GalaxyNuclei.Luminance(image);
-        var clips = new float[Math.Min(3, channels)];
-        for (var c = 0; c < clips.Length; c++)
+        var clips = ChannelMaxima(image);
+        // The calibration stars that stay under the clip are the rule; only a frame whose whole window clips (a long exposure
+        // through a large aperture, #2740) reads the clipped ones as well, each from its unclipped wings.
+        var first = Pass(image, lum, clips, unitScale, stars, fwhmPx, absent, recoverClipped: false);
+        if (first.Readings.Count >= MinStars)
         {
-            var max = float.MinValue;
-            foreach (var v in image.GetChannelSpan(c))
-            {
-                if (float.IsFinite(v) && v > max)
-                {
-                    max = v;
-                }
-            }
-            clips[c] = max;
+            return (Summarise(first.Readings), first.Tally);
         }
+        var second = Pass(image, lum, clips, unitScale, stars, fwhmPx, absent, recoverClipped: true);
+        return second.Readings.Count >= MinStars ? (Summarise(second.Readings), second.Tally) : (null, first.Tally);
+    }
+
+    private static Result Summarise(List<double> readings)
+    {
+        readings.Sort();
+        var median = readings[readings.Count / 2];
+        var deviations = readings.Select(r => Math.Abs(r - median)).Order().ToList();
+        return new Result(median, readings.Count, 1.4826 * deviations[deviations.Count / 2]);
+    }
+
+    private static (List<double> Readings, Tally Tally) Pass(Image image, float[] lum, float[] clips, double unitScale, IReadOnlyList<FrameStar> stars,
+        double fwhmPx, BitMatrix? absent, bool recoverClipped)
+    {
+        var (channels, width, height) = image.Shape;
+        int recovered = 0;
+        int outsideMagnitude = 0, nearEdge = 0, crowdedCount = 0, absentCount = 0, saturatedCount = 0, noAperture = 0, fluxNotPositive = 0;
         var aperture = ApertureFwhm * fwhmPx;
         var inner = AnnulusInnerFwhm * fwhmPx;
         var outer = AnnulusOuterFwhm * fwhmPx;
@@ -75,12 +124,14 @@ public static class CatalogueZeroPoint
             var star = stars[k];
             if (!(star.Magnitude >= MinMagnitude && star.Magnitude <= MaxMagnitude))
             {
+                outsideMagnitude++;
                 continue;
             }
             var cx = (int)Math.Round(star.X);
             var cy = (int)Math.Round(star.Y);
             if (cx - reach < 0 || cy - reach < 0 || cx + reach >= width || cy + reach >= height)
             {
+                nearEdge++;
                 continue;
             }
             var isolated = true;
@@ -94,12 +145,15 @@ public static class CatalogueZeroPoint
             }
             if (!isolated)
             {
+                crowdedCount++;
                 continue;
             }
             sky.Clear();
             double sum = 0;
             var count = 0;
             var usable = true;
+            var saturated = false;
+            var onAbsent = false;
             for (var y = cy - reach; y <= cy + reach && usable; y++)
             {
                 for (var x = cx - reach; x <= cx + reach; x++)
@@ -112,6 +166,7 @@ public static class CatalogueZeroPoint
                     var i = (y * width) + x;
                     if ((absent is { } ring && ring[y, x]) || !float.IsFinite(lum[i]))
                     {
+                        onAbsent = !saturated;
                         usable = false;
                         break;
                     }
@@ -123,6 +178,7 @@ public static class CatalogueZeroPoint
                         {
                             if (image.GetChannelSpan(c)[i] >= UnsaturatedShare * clips[c])
                             {
+                                saturated = !onAbsent;
                                 usable = false;
                             }
                         }
@@ -135,6 +191,26 @@ public static class CatalogueZeroPoint
             }
             if (!usable || count == 0 || sky.Count == 0)
             {
+                if (onAbsent)
+                {
+                    absentCount++;
+                }
+                else if (saturated)
+                {
+                    // WingFlux answers null unless its amplitude is positive (a non-positive one has an infinite misfit), so a
+                    // flux it does give is always positive.
+                    if (recoverClipped && WingFlux(image, lum, clips, star, fwhmPx, absent) is { } wing)
+                    {
+                        readings.Add(star.Magnitude + (2.5 * Math.Log10(wing * unitScale)));
+                        recovered++;
+                        continue;
+                    }
+                    saturatedCount++;
+                }
+                else
+                {
+                    noAperture++;
+                }
                 continue;
             }
             sky.Sort();
@@ -143,15 +219,114 @@ public static class CatalogueZeroPoint
             {
                 readings.Add(star.Magnitude + (2.5 * Math.Log10(flux)));
             }
+            else
+            {
+                fluxNotPositive++;
+            }
         }
-        if (readings.Count < MinStars)
+        return (readings, new Tally(stars.Count, outsideMagnitude, nearEdge, crowdedCount, absentCount, saturatedCount, noAperture, fluxNotPositive, readings.Count, recovered));
+    }
+
+    /// <summary>
+    /// A clipped star's flux inside <see cref="ApertureFwhm"/> FWHM from its wings: the amplitude of a round Moffat profile of
+    /// the field's FWHM (<see cref="WingBeta"/>) fitted by least squares to the star's sky-subtracted luminance between
+    /// <see cref="WingInnerFwhm"/> and <see cref="AnnulusInnerFwhm"/> FWHM, over the pixels that stand under the clip in every
+    /// channel, times the profile's integral to the aperture (what <see cref="ApertureFlux"/> gives a drawn star). Null for a
+    /// star with too few such pixels, or one on the absent ring or a non-finite pixel.
+    /// </summary>
+    private static double? WingFlux(Image image, float[] lum, float[] clips, FrameStar star, double fwhmPx, BitMatrix? absent)
+    {
+        var (_, width, height) = image.Shape;
+        var inner = WingInnerFwhm * fwhmPx;
+        var wingOuter = AnnulusInnerFwhm * fwhmPx;
+        var outer = AnnulusOuterFwhm * fwhmPx;
+        var reach = (int)Math.Ceiling(outer) + 1;
+        var cx = (int)Math.Round(star.X);
+        var cy = (int)Math.Round(star.Y);
+        if (cx - reach < 0 || cy - reach < 0 || cx + reach >= width || cy + reach >= height)
         {
             return null;
         }
-        readings.Sort();
-        var median = readings[readings.Count / 2];
-        var deviations = readings.Select(r => Math.Abs(r - median)).Order().ToList();
-        return new Result(median, readings.Count, 1.4826 * deviations[deviations.Count / 2]);
+        var profile = StarProfile.Round(StarProfileFamily.Moffat, fwhmPx, WingBeta);
+        var sky = new List<float>();
+        var wing = new List<(double P, float V)>();
+        for (var y = cy - reach; y <= cy + reach; y++)
+        {
+            for (var x = cx - reach; x <= cx + reach; x++)
+            {
+                var r = Math.Sqrt(Math.Pow(x - star.X, 2) + Math.Pow(y - star.Y, 2));
+                if (r >= outer)
+                {
+                    continue;
+                }
+                var i = (y * width) + x;
+                if ((absent is { } ring && ring[y, x]) || !float.IsFinite(lum[i]))
+                {
+                    return null;
+                }
+                if (r >= wingOuter)
+                {
+                    sky.Add(lum[i]);
+                }
+                else if (r >= inner)
+                {
+                    var clipped = false;
+                    for (var c = 0; c < clips.Length && !clipped; c++)
+                    {
+                        clipped = image.GetChannelSpan(c)[i] >= UnsaturatedShare * clips[c];
+                    }
+                    if (!clipped)
+                    {
+                        wing.Add((profile.At(x - star.X, y - star.Y), lum[i]));
+                    }
+                }
+            }
+        }
+        if (wing.Count < MinWingPixels || sky.Count == 0)
+        {
+            return null;
+        }
+        sky.Sort();
+        var level = sky[sky.Count / 2];
+        double pv = 0, pp = 0;
+        foreach (var (p, v) in wing)
+        {
+            pv += p * (v - level);
+            pp += p * p;
+        }
+        if (pp <= 0)
+        {
+            return null;
+        }
+        var a = pv / pp;
+        double res = 0;
+        foreach (var (p, v) in wing)
+        {
+            var d = v - level - (a * p);
+            res += d * d;
+        }
+        var misfit = a > 0 ? Math.Sqrt(res / (a * a * pp)) : double.PositiveInfinity;
+        return misfit <= WingMaxMisfit ? a * ProfileIntegral(profile, ApertureFwhm * fwhmPx) : null;
+    }
+
+    /// <summary>Each of the first three channels' brightest finite pixel on the frame, the clip the saturation test compares
+    /// a star's pixels with (<see cref="UnsaturatedShare"/>).</summary>
+    public static float[] ChannelMaxima(Image image)
+    {
+        var clips = new float[Math.Min(3, image.Shape.ChannelCount)];
+        for (var c = 0; c < clips.Length; c++)
+        {
+            var max = float.MinValue;
+            foreach (var v in image.GetChannelSpan(c))
+            {
+                if (float.IsFinite(v) && v > max)
+                {
+                    max = v;
+                }
+            }
+            clips[c] = max;
+        }
+        return clips;
     }
 
     /// <summary>
@@ -284,18 +459,24 @@ public static class CatalogueZeroPoint
         double sum = 0;
         for (var c = 0; c < channels; c++)
         {
-            var profile = star.Profiles[c] with { AxisRatio = 1.0 };
-            const int steps = 256;
-            var h = apertureRadiusPx / steps;
-            double integral = 0;
-            for (var s = 0; s <= steps; s++)
-            {
-                var r = s * h;
-                var weight = s == 0 || s == steps ? 1 : (s % 2 == 1 ? 4 : 2);
-                integral += weight * 2.0 * Math.PI * r * profile.At(r, 0);
-            }
-            sum += star.Amplitudes[c] * integral * h / 3.0;
+            sum += star.Amplitudes[c] * ProfileIntegral(star.Profiles[c], apertureRadiusPx);
         }
         return sum / channels;
+    }
+
+    /// <summary>A round profile's integral to <paramref name="apertureRadiusPx"/> (a radial Simpson's rule over 256 steps).</summary>
+    private static double ProfileIntegral(StarProfile source, double apertureRadiusPx)
+    {
+        var profile = source with { AxisRatio = 1.0 };
+        const int steps = 256;
+        var h = apertureRadiusPx / steps;
+        double integral = 0;
+        for (var s = 0; s <= steps; s++)
+        {
+            var r = s * h;
+            var weight = s == 0 || s == steps ? 1 : (s % 2 == 1 ? 4 : 2);
+            integral += weight * 2.0 * Math.PI * r * profile.At(r, 0);
+        }
+        return integral * h / 3.0;
     }
 }
