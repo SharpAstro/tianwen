@@ -208,7 +208,7 @@ public static class TeacherMaskRun
                             }
                             fs.ReadExactly(planeBytes);
                         }
-                        System.Buffers.Binary.BinaryPrimitives.ReadHalfLittleEndian(planeBytes, halves);
+                        System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(planeBytes).CopyTo(halves);
                         for (var p = 0; p < plane; p++)
                         {
                             if (s[p] && !g[p] && (float)halves[p] > 0.5f)
