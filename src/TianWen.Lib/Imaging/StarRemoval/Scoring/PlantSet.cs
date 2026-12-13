@@ -66,13 +66,18 @@ public sealed class PlantSet
         }
         else
         {
-            var repeated = file.Seeds.GroupBy(static s => s.Seed).Where(static g => g.Count() > 1).Select(static g => g.Key).ToArray();
+            var repeated = file.Seeds.OfType<PlantSetSeedFile>().GroupBy(static s => s.Seed).Where(static g => g.Count() > 1).Select(static g => g.Key).ToArray();
             if (repeated.Length > 0)
             {
                 problems.Add("seed listed twice: " + string.Join(", ", repeated.Select(static s => s.ToString(CultureInfo.InvariantCulture))));
             }
             foreach (var seed in file.Seeds)
             {
+                if (seed is null)
+                {
+                    problems.Add("a seed entry is null");
+                    continue;
+                }
                 if (string.IsNullOrWhiteSpace(seed.Planted) || string.IsNullOrWhiteSpace(seed.Plants) || string.IsNullOrWhiteSpace(seed.Plate))
                 {
                     problems.Add($"seed {seed.Seed.ToString(CultureInfo.InvariantCulture)} needs planted, plants and plate");

@@ -110,8 +110,8 @@ public class StarlessCheckTests
                 master[(y * BinsWidth) + x] = (x < 100 ? 0.10 : x < 200 ? 0.12 : 0.5) + (0.02 * (x % 2));
             }
         }
-        var planted = (double[])master.Clone();
-        var plate = (double[])master.Clone();
+        double[] planted = [.. master];
+        double[] plate = [.. master];
         var list = new List<Plant>();
         for (var band = 0; band < 3; band++)
         {
