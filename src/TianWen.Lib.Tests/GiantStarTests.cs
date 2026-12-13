@@ -336,6 +336,52 @@ public class GiantStarTests
         landedInTheDiscWithoutIt.ShouldBeGreaterThan(10, "the keep-out is what moves the giants: without it many stand in the core");
     }
 
+    /// <summary>#2739: the star beside a burnt core keeps off the keep-out discs and off ground over half its clip with no placement
+    /// option, is held at any share, and reads the same numbers of the stream whether or not it finds a place.</summary>
+    [Fact]
+    public void TheStarBesideABurntCoreKeepsOffTheDiscsAndOverBrightGroundWhateverThePlacement()
+    {
+        var below = Flat(1);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                below[0][(y * Size) + x] = x < 40 ? 0.8f : 2 * Sky;
+            }
+        }
+        (double X, double Y, double RadiusPx)[] keepOut = [(128.0, 128.0, 70.0)];
+        var beside = new GiantStarDraw(0.0).ForBurntCore();
+        beside.BesideBurnt.ShouldBeTrue();
+        beside.Share.ShouldBe(1.0);
+        var held = 0;
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var star = beside.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut);
+            if (star is null)
+            {
+                continue;
+            }
+            held++;
+            Math.Sqrt(((star.X - 128) * (star.X - 128)) + ((star.Y - 128) * (star.Y - 128))).ShouldBeGreaterThanOrEqualTo(70.0, $"seed {seed}");
+            star.X.ShouldBeGreaterThanOrEqualTo(39.5, $"seed {seed}: ground over half the clip (0.8 of 0.9) is no place (the pixel is the rounded one)");
+            star.Saturated.ShouldBeTrue();
+            star.TopPx.ShouldNotBeNull();
+        }
+        held.ShouldBeGreaterThan(10);
+
+        // A plain giant of the same shape does not read the disc, so its places differ: the keep-out is the star's own rule.
+        var plain = new GiantStarDraw(1.0);
+        Enumerable.Range(0, 50).Count(seed => plain.Draw(new Random(seed), Size, below, null, [1.0], [0.9], keepOut) is { } g
+            && Math.Sqrt(((g.X - 128) * (g.X - 128)) + ((g.Y - 128) * (g.Y - 128))) < 70.0).ShouldBeGreaterThan(0);
+
+        // Held or not, the stream is read in full.
+        var a = new Random(5);
+        var b = new Random(5);
+        beside.Draw(a, Size, below, null, [1.0], [0.9], keepOut);
+        beside.Draw(b, Size, below, null, [1.0], [0.9], [(128.0, 128.0, 1000.0)]);
+        a.NextDouble().ShouldBe(b.NextDouble());
+    }
+
     /// <summary>A tile whose every ground is over half the clip has no place for a giant: the draw gives none, and reads the same
     /// numbers of the stream as a draw that places one.</summary>
     [Fact]

@@ -641,6 +641,29 @@ namespace TianWen.AI.Imaging
         /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
         /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
         /// read. Null, measured per session.</param>
+        /// <param name="SpikesByOptics">#2739, <c>--mode stars</c>: each session's spikes follow its optics
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics"/>). The kind is its master's TELESCOP through
+        /// <see cref="TianWen.Lib.Imaging.Dataset.OpticalSystems.Classify"/> (a Newtonian a reflector with four-vane spikes, a camera
+        /// lens iris rays, a refractor or an unclassified telescope none) or <paramref name="SpikeOpticsOverrides"/>; every draw of
+        /// a session has the one angle (its bright stars' reading where they show spikes, else the override's, else one drawn once
+        /// a session), and a share of its saturated stars with a top of <see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.MinTopPx"/>
+        /// or more and of its giants carries them (<paramref name="SpikeShare"/>, drawn once a session). Not with
+        /// <paramref name="StarSpikes"/> or <paramref name="StarSpikeAngleDeg"/>. False, every export is what it was.</param>
+        /// <param name="SpikeOpticsOverrides">With <paramref name="SpikesByOptics"/>: <c>--optics session=kind[@deg]</c>, the first
+        /// whose filter is a substring of the session id wins.</param>
+        /// <param name="SpikeShare">With <paramref name="SpikesByOptics"/>: each session's share of stars that carry spikes, drawn once
+        /// uniform in (min, max). Null, <see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.DefaultShare"/> (10 to 20 %).</param>
+        /// <param name="GiantsListedBySize">#2739, <c>--mode stars</c> with <paramref name="Catalogue"/> and <paramref name="GiantStars"/>: a
+        /// drawn giant is listed in its draw's catalogue at the V a real star of its clipped top size has on its session
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.ClippedTopMagnitude"/>, a per-session fit of top size against V on the master's
+        /// own catalogued saturated stars), not at the V of its unclipped light, which is far brighter than any real star with that
+        /// top. Rows then carry <c>TopPx</c> and <c>ListedV</c> for saturated stars and giants. False, every export is what it was.</param>
+        /// <param name="BurntCoreStar">#2739, with <paramref name="BurntCores"/>, <paramref name="GiantStars"/>,
+        /// <paramref name="SpikesByOptics"/>, <paramref name="Catalogue"/> and <paramref name="GiantsListedBySize"/>: every draw of a
+        /// cell with a burnt core also holds one big clipped star drawn from the giants' shape ranges and streams of its own, placed
+        /// off the core (and every other thing the truth keeps) on ground under half its clip, spiked by the session's optics always
+        /// (unspiked where they give none), and always listed at the V a real star of its top has. Its row says <c>BesideBurnt</c>.
+        /// Cells without a core, every other star and every other catalogue entry are as without it. False, every export is what it was.</param>
         /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
         /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
         /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
@@ -751,6 +774,11 @@ namespace TianWen.AI.Imaging
             bool Catalogue = false,
             TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? CatalogueDb = null,
             bool CatalogueAugment = true,
+            bool SpikesByOptics = false,
+            ImmutableArray<TianWen.Lib.Imaging.StarRemoval.SpikeOpticsOverride> SpikeOpticsOverrides = default,
+            (double Min, double Max)? SpikeShare = null,
+            bool GiantsListedBySize = false,
+            bool BurntCoreStar = false,
             string? BigStarPlates = null,
             double? BigStarCoreShare = null,
             double? BigStarHaloShare = null,

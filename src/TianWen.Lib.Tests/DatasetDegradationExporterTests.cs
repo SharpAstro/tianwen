@@ -56,7 +56,7 @@ namespace TianWen.Lib.Tests
 
         /// <summary>A linear master on an ADU-like scale: sky, a gradient, stars, and noise at the depth
         /// a 64-frame integration would have.</summary>
-        private static Image SyntheticMaster(int stackedFrames = 64, bool withNoise = true, (float X, float Y)[]? sharedStars = null,
+        private static Image SyntheticMaster(int stackedFrames = 64, bool withNoise = true, (float X, float Y)[]? sharedStars = null, string telescope = "",
             (float X, float Y, float R)? clippedTop = null)
         {
             var rng = new Random(4);
@@ -127,7 +127,7 @@ namespace TianWen.Lib.Tests
                 planes[c] = p;
             }
             return new Image(planes, BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f,
-                new ImageMeta { SensorType = SensorType.Color, Gain = 100, ExposureDuration = TimeSpan.FromSeconds(120) });
+                new ImageMeta { SensorType = SensorType.Color, Gain = 100, ExposureDuration = TimeSpan.FromSeconds(120), Telescope = telescope });
         }
 
         /// <summary>
@@ -241,12 +241,12 @@ namespace TianWen.Lib.Tests
         /// still has its input. <paramref name="subScale"/> puts the subs on a unit scale that many times smaller than the
         /// master's, as a real bake does when each frame is divided by its own unit divisor (1.08 to 8.3, E16b's D2).
         /// </summary>
-        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null,
+        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null, string telescope = "",
             (float X, float Y, float R)? clippedTop = null)
         {
             var bake = Path.Combine(_root, "bake-halves");
             Directory.CreateDirectory(bake);
-            var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars, clippedTop);
+            var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars, telescope, clippedTop);
             var rng = new Random(11);
             var halfDepth = Math.Sqrt(2.0 / stackedFrames);
             var halves = new Image[2];
@@ -2302,6 +2302,103 @@ namespace TianWen.Lib.Tests
                 .ShouldBeTrue("the halo changes at least one tile");
         }
 
+        private DatasetDegradationExporter.Options SpikeOpticsOptions(string bake, string platesRoot, string name) => new(bake, Path.Combine(_root, name),
+            Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+            NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+            SyntheticBackground: true, NoiseAsRecorded: true, GiantStars: new GiantStarDraw(1.0));
+
+        private static string[] ExportFiles(DatasetDegradationExporter.Options o)
+            => [.. Directory.GetFiles(o.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(o.OutDir, f)).Order(StringComparer.Ordinal)];
+
+        /// <summary>
+        /// #2739: a refractor's session draws no spikes by its optics, so the option on a refractor (TELESCOP SH61 EDPH) is an
+        /// export byte for byte the one without it in every file (tiles, sigma tiles and the three manifests), and so is an
+        /// option-free export on any telescope (the option off is what it was).
+        /// </summary>
+        [Fact]
+        public async Task SpikesByOpticsOnARefractorIsTheExportWithoutIt()
+        {
+            var bake = BuildBakeWithHalves(telescope: "SH61 EDPH");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var plain = SpikeOpticsOptions(bake, platesRoot, "optics-plain");
+            var byOptics = plain with { OutDir = Path.Combine(_root, "optics-refractor"), SpikesByOptics = true };
+            var overridden = byOptics with { OutDir = Path.Combine(_root, "optics-none"), SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.None, null)] };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(byOptics, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(overridden, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var files = ExportFiles(plain);
+            files.Length.ShouldBeGreaterThan(4);
+            foreach (var o in new[] { byOptics, overridden })
+            {
+                ExportFiles(o).ShouldBe(files);
+                foreach (var file in files)
+                {
+                    // The rows' own TopPx (a saturated star's top, #2739) is the one thing an optics export adds, even where it draws no spikes.
+                    var actual = File.ReadAllBytes(Path.Combine(o.OutDir, file));
+                    if (file.EndsWith(DatasetDegradationExporter.InjectionManifestFileName, StringComparison.Ordinal))
+                    {
+                        actual = System.Text.Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(actual), "\"TopPx\":[^,}]*,?", ""));
+                        actual = System.Text.Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(actual), ",\\}", "}"));
+                    }
+                    actual.ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, file)), file);
+                }
+            }
+            ReadInjectionRows(byOptics.OutDir).SelectMany(static i => i.Stars).ShouldAllBe(static s => s.Spikes == null);
+            log.Messages.ShouldContain(static m => m.Contains("draw no spikes", StringComparison.Ordinal) && m.Contains("SH61 EDPH", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// #2739: a reflector's session (TELESCOP SWQ8, the owner's Newtonian) draws four-vane spikes at ONE angle in every draw of
+        /// every cell, in [0, 90) degrees where none is given, on giants and saturated stars alone; the option's angle is the
+        /// session's where its stars show none, and the log says the kind, where it came from and where the angle did.
+        /// </summary>
+        [Fact]
+        public async Task AReflectorsSpikesAreFourVaneAtOneAngleForTheWholeSession()
+        {
+            var bake = BuildBakeWithHalves(telescope: "SWQ8");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var drawnAngle = SpikeOpticsOptions(bake, platesRoot, "optics-reflector") with { SpikesByOptics = true, SpikeShare = (1.0, 1.0) };
+            var givenAngle = drawnAngle with { OutDir = Path.Combine(_root, "optics-reflector-given"), SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.Reflector, 30.0)] };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(drawnAngle, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var givenLog = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(givenAngle, givenLog, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var drawn = ReadInjectionRows(drawnAngle.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            drawn.ShouldNotBeEmpty("a share of 1 gives every giant spikes");
+            drawn.ShouldAllBe(static s => s.Lines == StarSpikeDraw.Lines);
+            drawn.Select(static s => s.AngleDeg).Distinct().Count().ShouldBe(1, "one angle for every draw of every cell");
+            drawn[0].AngleDeg.ShouldBeInRange(0.0, 90.0);
+            log.Messages.ShouldContain(static m => m.Contains("optics from TELESCOP 'SWQ8'", StringComparison.Ordinal) && m.Contains("drawn once for the session", StringComparison.Ordinal));
+
+            var given = ReadInjectionRows(givenAngle.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            given.ShouldNotBeEmpty();
+            given.ShouldAllBe(static s => s.Lines == StarSpikeDraw.Lines && Math.Abs(s.AngleDeg - 30.0) < 1e-9);
+            givenLog.Messages.ShouldContain(static m => m.Contains("given by the option", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// #2739: a camera lens (no TELESCOP) draws iris rays, never the four-vane spikes: the Samyang's nine blades, 18 rays (nine
+        /// lines) where its stars read no iris fold, at one angle.
+        /// </summary>
+        [Fact]
+        public async Task ALensDrawsIrisRaysAndNeverFourVaneSpikes()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = SpikeOpticsOptions(bake, platesRoot, "optics-lens") with { SpikesByOptics = true, SpikeShare = (1.0, 1.0) };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(options, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var spikes = ReadInjectionRows(options.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            spikes.ShouldNotBeEmpty();
+            spikes.ShouldAllBe(static s => s.Lines == SpikesByOptics.LinesForBlades(SpikesByOptics.DefaultBlades) && s.Lines != StarSpikeDraw.Lines);
+            spikes.Select(static s => s.AngleDeg).Distinct().Count().ShouldBe(1);
+            log.Messages.ShouldContain(static m => m.Contains("iris rays", StringComparison.Ordinal));
+        }
+
         /// <summary>
         /// #2192: <c>BrightMeasured</c> on a scene that carries it: thirty round, isolated, unsaturated stars in every channel.
         /// Off (explicit or default) the export is byte-identical in every file, injections.jsonl included, and no row says
@@ -2945,6 +3042,144 @@ namespace TianWen.Lib.Tests
             (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(
                 without with { OutDir = with.OutDir, Force = true }, logger: null, TestContext.Current.CancellationToken)))
                 .Message.ShouldContain("one folder holds one rule");
+        }
+
+        /// <summary>
+        /// #2739: with <c>GiantsListedBySize</c> (and the catalogue and giants it needs) the session's relation is fitted and logged,
+        /// every saturated star's and giant's row carries its <c>TopPx</c>, and every giant the catalogue lists has a <c>ListedV</c>
+        /// within the jitter of the relation at its top; without the option the rows carry neither and the files are the export
+        /// without it, byte for byte; it is refused without the catalogue or the giants.
+        /// </summary>
+        [Fact]
+        public async Task GiantsListedBySizeAreListedAtTheRelationsVAndTheRowsCarryTheirTops()
+        {
+            var (bake, platesRoot, db) = await BuildCatalogueBakeAsync();
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "listed-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 7,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SyntheticBackground: true,
+                GiantStars: new GiantStarDraw(1.0), Catalogue: true, CatalogueDb: db, SaturatedFraction: 1.0);
+            var on = off with { OutDir = Path.Combine(_root, "listed-on"), GiantsListedBySize = true };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            ReadInjectionRows(off.OutDir).SelectMany(static i => i.Stars).ShouldAllBe(static s => s.TopPx == null && s.ListedV == null, "off, the rows are the rows they were");
+            var line = log.Messages.FirstOrDefault(static m => m.Contains("giants listed by size", StringComparison.Ordinal)).ShouldNotBeNull();
+            var match = System.Text.RegularExpressions.Regex.Match(line, @"V = (?<a>-?[0-9.]+) (?<sign>[-+]) (?<b>[0-9.]+) log10\(top\)");
+            match.Success.ShouldBeTrue(line);
+            var a = double.Parse(match.Groups["a"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var b = double.Parse(match.Groups["b"].Value, System.Globalization.CultureInfo.InvariantCulture) * (match.Groups["sign"].Value == "-" ? -1.0 : 1.0);
+            b.ShouldBeLessThan(0.0);
+
+            var stars = ReadInjectionRows(on.OutDir).SelectMany(static i => i.Stars).ToArray();
+            var giants = stars.Where(static s => s.Giant).ToArray();
+            giants.ShouldNotBeEmpty();
+            giants.ShouldAllBe(static g => g.TopPx != null && g.TopPx >= 6.0 && g.TopPx <= 24.0, "a giant's top is the drawn one");
+            var listed = giants.Where(static g => g.ListedV != null).ToArray();
+            listed.ShouldNotBeEmpty("the catalogue lists most of the giants");
+            foreach (var giant in listed)
+            {
+                giant.ListedV.ShouldNotBeNull().ShouldBe(a + (b * Math.Log10(giant.TopPx.ShouldNotBeNull())), (5 * CatalogueEntries.MagnitudeJitter) + 0.15);
+            }
+            stars.Where(static s => !s.Saturated).ShouldAllBe(static s => s.TopPx == null && s.ListedV == null, "only saturated stars and giants carry them");
+
+            // Refused without the catalogue, and without the giants.
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { OutDir = Path.Combine(_root, "listed-no-catalogue"), Catalogue = false, CatalogueDb = null }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { OutDir = Path.Combine(_root, "listed-no-giants"), GiantStars = null }, logger: null, TestContext.Current.CancellationToken));
+        }
+
+        /// <summary>
+        /// #2739: with <c>BurntCoreStar</c> every draw of a burnt-core cell holds one star beside the core (outside its disc, spiked at
+        /// the reflector session's one angle, listed at the relation's V with its top on its row); the truth is the export without it,
+        /// a cell without a core and every other star's row and tile are as before, and every option it needs is refused when missing.
+        /// </summary>
+        [Fact]
+        public async Task EveryDrawOfABurntCoreCellHoldsOneSpikedListedStarBesideTheCoreAndNothingElseMoves()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var db = await SharedCatalogDB.InitAsync(ct);
+            var wcs = CatalogueFrameWcs();
+            var scene = await CatalogueScene.FromSolutionAsync(wcs, W, H, db, ct);
+            var onFrame = scene.Stars.Where(static s => s.X >= 20 && s.Y >= 20 && s.X < W - 20 && s.Y < H - 20).Select(static s => (s.X, s.Y)).ToArray();
+            (float X, float Y)[] shared = [.. onFrame, onFrame[0]];
+            var bake = BuildBakeWithHalves(sharedStars: shared, wcs: wcs, telescope: "SWQ8");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, sharedStars: shared);
+            WriteNebulaPlate(platesRoot, cx: 192, cy: 160, sigma: 30.0, [2000.0, 870.0, 760.0]);
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "beside-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, BurntCores: 0.5, GiantStars: new GiantStarDraw(1.0),
+                SpikesByOptics: true, SpikeShare: (1.0, 1.0), Catalogue: true, CatalogueDb: db, GiantsListedBySize: true);
+            var explicitOff = off with { OutDir = Path.Combine(_root, "beside-explicit-off"), BurntCoreStar = false };
+            var on = off with { OutDir = Path.Combine(_root, "beside-on"), BurntCoreStar = true };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, ct)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(explicitOff, logger: null, ct)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, log, ct)).Failed.ShouldBe(0);
+
+            // Off is the export it was, in every file; the rows say nothing of it.
+            var files = ExportFiles(off);
+            ExportFiles(explicitOff).ShouldBe(files);
+            foreach (var file in files)
+            {
+                File.ReadAllBytes(Path.Combine(explicitOff.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, file)), file);
+            }
+            File.ReadAllText(Path.Combine(off.OutDir, DatasetDegradationExporter.InjectionManifestFileName)).ShouldNotContain("BesideBurnt", Case.Sensitive);
+            ExportFiles(on).ShouldBe(files);
+
+            var offRows = ReadInjectionRows(off.OutDir);
+            var onRows = ReadInjectionRows(on.OutDir);
+            onRows.Length.ShouldBe(offRows.Length);
+            onRows.ShouldContain(static r => r.Burnt != null);
+            var angles = new System.Collections.Generic.HashSet<double>();
+            var held = 0;
+            foreach (var row in onRows)
+            {
+                var before = offRows.Single(r => r.Tile == row.Tile);
+                var besides = row.Stars.Where(static s => s.BesideBurnt).ToArray();
+                // Every other star's row is the row it was.
+                JsonSerializer.Serialize(row.Stars.Where(static s => !s.BesideBurnt), ManifestJson).ShouldBe(JsonSerializer.Serialize(before.Stars, ManifestJson), row.Tile);
+                if (row.Burnt is not { } core)
+                {
+                    besides.ShouldBeEmpty($"{row.Tile}: a cell without a core holds none");
+                    File.ReadAllBytes(Path.Combine(on.OutDir, row.Tile)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, row.Tile)), row.Tile);
+                    continue;
+                }
+                besides.Length.ShouldBeLessThanOrEqualTo(1, row.Tile);
+                foreach (var star in besides)
+                {
+                    held++;
+                    Math.Sqrt(((star.X - core.X) * (star.X - core.X)) + ((star.Y - core.Y) * (star.Y - core.Y))).ShouldBeGreaterThan(3.0 * core.SigmaMajorPx, row.Tile);
+                    star.Saturated.ShouldBeTrue();
+                    star.TopPx.ShouldNotBeNull();
+                    star.ListedV.ShouldNotBeNull($"{row.Tile}: always listed");
+                    var spikes = star.Spikes.ShouldNotBeNull($"{row.Tile}: a reflector's star is always spiked");
+                    spikes.Lines.ShouldBe(StarSpikeDraw.Lines);
+                    angles.Add(spikes.AngleDeg);
+                }
+            }
+            held.ShouldBeGreaterThan(0);
+            angles.Count.ShouldBe(1, "at the session's one angle");
+            // The truth is the cell's background as before.
+            foreach (var file in files.Where(static f => f.Contains("_clean", StringComparison.Ordinal)))
+            {
+                File.ReadAllBytes(Path.Combine(on.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, file)), file);
+            }
+            log.Messages.ShouldContain(static m => m.Contains("a star beside the burnt core", StringComparison.Ordinal));
+
+            // Refused without what it needs.
+            foreach (var missing in new[]
+            {
+                on with { OutDir = Path.Combine(_root, "beside-no-burnt"), BurntCores = null },
+                on with { OutDir = Path.Combine(_root, "beside-no-giants"), GiantStars = null, GiantsListedBySize = false },
+                on with { OutDir = Path.Combine(_root, "beside-no-optics"), SpikesByOptics = false, SpikeShare = null },
+                on with { OutDir = Path.Combine(_root, "beside-no-listing"), GiantsListedBySize = false },
+            })
+            {
+                await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(missing, logger: null, ct));
+            }
         }
 
         /// <summary>
@@ -3753,6 +3988,9 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),
                 (nameof(DatasetDegradationExporter.Options.NoiseAsRecorded), options with { NoiseAsRecorded = true }),
+                (nameof(DatasetDegradationExporter.Options.SpikesByOptics), options with { SpikesByOptics = true }),
+                (nameof(DatasetDegradationExporter.Options.GiantsListedBySize), options with { GiantsListedBySize = true }),
+                (nameof(DatasetDegradationExporter.Options.BurntCoreStar), options with { BurntCoreStar = true }),
                 (nameof(DatasetDegradationExporter.Options.Shape), options with { Shape = DatasetDegradationExporter.NoiseShape.Warped }),
             ];
             foreach (var (name, with) in drawn)
@@ -4187,6 +4425,24 @@ namespace TianWen.Lib.Tests
                 ["giant", "giant-on-plain", "giant-spikes", "offset", "pedestal", "reflection", "spikes"]);
 
         /// <summary>
+        /// #2739: the star beside a burnt core under R15's context is placed in the tile as a tile drawn alone places it: the same
+        /// shape, clips, spikes and place, off the core, from its own streams.
+        /// </summary>
+        [Fact]
+        [Trait("Category", "Heavy")] // context exports at R15's 1,088 px draw
+        public async Task AContextPlacesTheStarBesideABurntCoreWhereATileDrawnAloneDoes()
+        {
+            var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+            await PlacedAsInATileAloneAsync("placed-beside",
+                (bake, platesRoot, seed) => new DatasetDegradationExporter.Options(bake, "", Mode: DatasetDegradationExporter.DegradationMode.Stars,
+                    Draws: 2, CellsPerSession: 0, Seed: seed, NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration,
+                    PlatesRoot: platesRoot, SaturatedFraction: 1.0, SyntheticBackground: true, NoiseAsRecorded: true,
+                    BurntCores: 1.0, GiantStars: new GiantStarDraw(0.5), SpikesByOptics: true, Catalogue: true, CatalogueDb: db,
+                    GiantsListedBySize: true, BurntCoreStar: true),
+                ["burnt", "beside"]);
+        }
+
+        /// <summary>
         /// The export of <paramref name="optionsFor"/>'s options for each seed from 1, with and without R15's context, compared row by
         /// row until the seeds compared hold every source in <paramref name="all"/> (the two tests above say what must agree).
         /// </summary>
@@ -4210,7 +4466,8 @@ namespace TianWen.Lib.Tests
                     r.Reflection is null && r.Stars.Any(static s => s.Giant) ? "giant-on-plain" : null,
                     r.Stars.Any(static s => s.Giant && s.Spikes is not null) ? "giant-spikes" : null,
                     r.Stars.Any(static s => s.Giant && s.Pedestal is not null) ? "pedestal" : null,
-                    r.Stars.Any(static s => !s.Giant && s.Spikes is not null) ? "spikes" : null,
+                    r.Stars.Any(static s => !s.Giant && !s.BesideBurnt && s.Spikes is not null) ? "spikes" : null,
+                    r.Stars.Any(static s => s.BesideBurnt) ? "beside" : null,
                 }).OfType<string>().Where(all.Contains).ToHashSet(StringComparer.Ordinal);
                 if (holds.IsSubsetOf(covered))
                 {
@@ -4230,8 +4487,23 @@ namespace TianWen.Lib.Tests
                         .ShouldBe((b.Requested, b.Placed, b.SaturatedFallback, b.FaintCapped, b.RelationFrom), where);
 
                     // The tile's own stars and faint stars, their spikes with them: the export without the option's, every field.
-                    string.Join('\n', a.Stars.Where(static s => !s.Giant).Select(RowJson))
-                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant).Select(RowJson)), where);
+                    // (A saturated star's measured top, #2739's TopPx, is read off the render, which the window changes: left out.)
+                    string.Join('\n', a.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(static s => RowJson(s with { TopPx = null })))
+                        .ShouldBe(string.Join('\n', b.Stars.Where(static s => !s.Giant && !s.BesideBurnt).Select(static s => RowJson(s with { TopPx = null }))), where);
+
+                    // #2739: the star beside a burnt core is placed in the tile as alone, off the core, with the same shape, clips and
+                    // spikes from the same numbers (the window's texture can move its ground over the half-clip rule, so a draw that
+                    // finds a place in one and not the other is not compared).
+                    var (bs, asd) = (b.Stars.SingleOrDefault(static s => s.BesideBurnt), a.Stars.SingleOrDefault(static s => s.BesideBurnt));
+                    if (bs is not null && asd is not null)
+                    {
+                        string.Join(',', asd.FwhmPx).ShouldBe(string.Join(',', bs.FwhmPx), where);
+                        string.Join(',', asd.Beta).ShouldBe(string.Join(',', bs.Beta), where);
+                        string.Join(',', asd.ClipLevel ?? []).ShouldBe(string.Join(',', bs.ClipLevel ?? []), where);
+                        RowJson(asd.Spikes).ShouldBe(RowJson(bs.Spikes), where);
+                        asd.TopPx.ShouldBe(bs.TopPx, where);
+                        (asd.X, asd.Y).ShouldBe((bs.X, bs.Y), where);
+                    }
 
                     // The giant: held in both or neither, with the same shape, clips and looks, at the same place unless it chose
                     // its ground (plain ground: the faintest of the same tries, which the window's texture can change).

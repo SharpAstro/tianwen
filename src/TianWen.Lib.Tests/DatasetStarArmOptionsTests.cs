@@ -32,4 +32,40 @@ public class DatasetStarArmOptionsTests
     [InlineData(false, true, true, false, "--chromatic-width and --channel-relations or --channel-wing-cut are two arms; give one")]
     public void TheOlderPairsKeepTheirMessages(bool clamp, bool wingCut, bool chromatic, bool relations, string expected) =>
         DatasetSubCommand.StarArmConflict(clamp, wingCut, chromatic, relations).ShouldBe(expected);
+
+    [Fact]
+    public void SpikesByOpticsIsRefusedWithTheOtherSpikeFlagsOutsideStarsModeAndItsCompanionsWithoutIt()
+    {
+        DatasetSubCommand.SpikesByOpticsConflict(spikesByOptics: false, starSpikes: false, starSpikeAngle: false, starsMode: true, companions: false).ShouldBeNull();
+        DatasetSubCommand.SpikesByOpticsConflict(true, false, false, starsMode: true, companions: true).ShouldBeNull();
+        DatasetSubCommand.SpikesByOpticsConflict(true, starSpikes: true, false, true, false).ShouldNotBeNull().ShouldContain("--star-spikes");
+        DatasetSubCommand.SpikesByOpticsConflict(true, false, starSpikeAngle: true, true, false).ShouldNotBeNull().ShouldContain("--star-spike-angle");
+        DatasetSubCommand.SpikesByOpticsConflict(true, false, false, starsMode: false, false).ShouldNotBeNull().ShouldContain("--mode stars");
+        DatasetSubCommand.SpikesByOpticsConflict(false, false, false, true, companions: true).ShouldNotBeNull().ShouldContain("--optics and --spike-share");
+        // The stars arm's own spike flags are still allowed with each other, and with nothing of the optics' kind.
+        DatasetSubCommand.SpikesByOpticsConflict(false, starSpikes: true, starSpikeAngle: true, true, false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void BurntCoreStarNeedsTheBurntCoresTheGiantsTheOpticsTheCatalogueTheListingAndStarsMode()
+    {
+        DatasetSubCommand.BurntCoreStarConflict(false, false, false, false, false, false, false).ShouldBeNull();
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, true, true, true).ShouldBeNull();
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, true, true, false).ShouldNotBeNull().ShouldContain("--mode stars");
+        DatasetSubCommand.BurntCoreStarConflict(true, false, true, true, true, true, true).ShouldNotBeNull().ShouldContain("--burnt-cores");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, false, true, true, true, true).ShouldNotBeNull().ShouldContain("--giant-stars");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, false, true, true, true).ShouldNotBeNull().ShouldContain("--spikes-by-optics");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, false, true, true).ShouldNotBeNull().ShouldContain("--catalogue");
+        DatasetSubCommand.BurntCoreStarConflict(true, true, true, true, true, false, true).ShouldNotBeNull().ShouldContain("--giants-listed-by-size");
+    }
+
+    [Fact]
+    public void GiantsListedBySizeNeedsTheCatalogueTheGiantsAndStarsMode()
+    {
+        DatasetSubCommand.GiantsListedBySizeConflict(giantsListedBySize: false, catalogue: false, giantStars: false, starsMode: false).ShouldBeNull();
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: true, starsMode: true).ShouldBeNull();
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: false, giantStars: true, starsMode: true).ShouldNotBeNull().ShouldContain("--catalogue");
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: false, starsMode: true).ShouldNotBeNull().ShouldContain("--giant-stars");
+        DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: true, starsMode: false).ShouldNotBeNull().ShouldContain("--mode stars");
+    }
 }

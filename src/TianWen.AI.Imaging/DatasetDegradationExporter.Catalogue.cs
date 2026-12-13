@@ -36,7 +36,8 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>What a Stars-mode session's draws are given their scenes from: its master's scene, its zero point (null with
     /// too few calibration stars, and its synthetic draws are then blank) and the aperture a drawn star's flux is read in.</summary>
-    internal sealed record CatalogueDraw(CatalogueScene Master, CatalogueZeroPoint.Result? ZeroPoint, double ApertureRadiusPx);
+    internal sealed record CatalogueDraw(CatalogueScene Master, CatalogueZeroPoint.Result? ZeroPoint, double ApertureRadiusPx,
+        ClippedTopMagnitude.Relation? GiantRelation = null);
 
     /// <summary>Why <paramref name="options"/> cannot draw catalogue planes, or null when it can or does not ask to. The
     /// planes go beside a Stars-mode draw, the star remover's own training, and are read from the embedded catalogue, which

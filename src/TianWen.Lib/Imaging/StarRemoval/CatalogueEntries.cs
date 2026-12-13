@@ -83,22 +83,36 @@ public static class CatalogueEntries
     /// <paramref name="originY"/>); lobes are left out, since their star is listed) entered by magnitude, and its synthetic
     /// galaxy and reflection nebula (in the tile's coordinates, its (0, 0) at (<paramref name="tileX"/>,
     /// <paramref name="tileY"/>)) each with its share. The blank scene where the master is unsolved or has no
-    /// <paramref name="zeroPoint"/>.
+    /// <paramref name="zeroPoint"/>. With <paramref name="giantRelation"/> (#2739) a giant (a star with a
+    /// <see cref="InjectedStar.TopPx"/>) is listed at the relation's V for its top; <paramref name="listedV"/>, where given,
+    /// receives each listed star's V by its index in <paramref name="stars"/>.
     /// </summary>
     public static CatalogueScene ForSyntheticDraw(CatalogueScene master, CatalogueZeroPoint.Result? zeroPoint, double apertureRadiusPx,
         IReadOnlyList<InjectedStar> stars, double originX, double originY, SyntheticGalaxy? galaxy, ReflectionNebula? reflection,
-        double tileX, double tileY, Random rng)
+        double tileX, double tileY, Random rng, ClippedTopMagnitude.Relation? giantRelation = null, Dictionary<int, double>? listedV = null,
+        InjectedStar? beside = null, Random? besideRng = null, Action<double>? besideV = null)
     {
         if (!master.Solved || zeroPoint is not { } zp)
         {
             return CatalogueScene.Unsolved;
         }
         var listed = ImmutableArray.CreateBuilder<FrameStar>();
-        foreach (var star in stars)
+        for (var index = 0; index < stars.Count; index++)
         {
-            if (!star.Lobe && Entered(originX + star.X, originY + star.Y, CatalogueZeroPoint.ApertureFlux(star, apertureRadiusPx), zp.ZeroPoint, rng) is { } entry)
+            var star = stars[index];
+            if (star.Lobe)
+            {
+                continue;
+            }
+            // #2739: a giant (it carries its designed top) is listed at the V a real star of that clipped top has on the session, never at
+            // its unclipped light's. It takes the same five numbers as every entry, so the stars after it are listed as before.
+            var entered = giantRelation is not null && star.TopPx is { } top
+                ? EnteredAtV(originX + star.X, originY + star.Y, giantRelation.VAt(top), rng)
+                : Entered(originX + star.X, originY + star.Y, CatalogueZeroPoint.ApertureFlux(star, apertureRadiusPx), zp.ZeroPoint, rng);
+            if (entered is { } entry)
             {
                 listed.Add(entry);
+                listedV?[index] = entry.Magnitude;
             }
         }
         var (galaxies, nebulae) = MasterShapes(master, rng);
@@ -119,6 +133,20 @@ public static class CatalogueEntries
             if (entered is not null)
             {
                 nebulae = nebulae.Add(new NebulaEllipse(entered, ObjectType.RefNeb));
+            }
+        }
+        // #2739: the star beside a burnt core is always listed, at the relation's V for its top, jittered, from a stream of its own
+        // (a fixed count of numbers), so every other entry is as it was. It is not in `stars`. No relation, no entry.
+        if (beside is { TopPx: { } besideTop } && giantRelation is not null && besideRng is not null)
+        {
+            var jitter = MagnitudeJitter * Gaussian(besideRng);
+            var dx = PositionJitterPx * Gaussian(besideRng);
+            var dy = PositionJitterPx * Gaussian(besideRng);
+            var v = giantRelation.VAt(besideTop) + jitter;
+            if (double.IsFinite(v) && v <= CatalogueScene.MaxMagnitude)
+            {
+                listed.Add(new FrameStar((float)(originX + beside.X + dx), (float)(originY + beside.Y + dy), (float)v));
+                besideV?.Invoke(v);
             }
         }
         return master with { Stars = listed.ToImmutable(), Galaxies = galaxies, Nebulae = nebulae };
@@ -154,17 +182,24 @@ public static class CatalogueEntries
     // completeness and the drop, moved a fraction of a pixel. Every star takes its five numbers whether it enters or not, so
     // the stars after it are listed the same either way.
     private static FrameStar? Entered(double x, double y, double flux, double zeroPoint, Random rng)
+        => EnteredWith(x, y, rng, jitter => flux > 0 ? zeroPoint - (2.5 * Math.Log10(flux)) + jitter : double.NaN);
+
+    // The same, for a star whose catalogue magnitude is already known (before the jitter).
+    private static FrameStar? EnteredAtV(double x, double y, double v, Random rng)
+        => EnteredWith(x, y, rng, jitter => double.IsFinite(v) ? v + jitter : double.NaN);
+
+    private static FrameStar? EnteredWith(double x, double y, Random rng, Func<double, double> magnitude)
     {
         var jitter = MagnitudeJitter * Gaussian(rng);
         var dx = PositionJitterPx * Gaussian(rng);
         var dy = PositionJitterPx * Gaussian(rng);
         var keep = rng.NextDouble();
         var drop = rng.NextDouble();
-        if (!(flux > 0))
+        var v = magnitude(jitter);
+        if (double.IsNaN(v))
         {
             return null;
         }
-        var v = zeroPoint - (2.5 * Math.Log10(flux)) + jitter;
         return v > CatalogueScene.MaxMagnitude || keep >= CompletenessAt(v) || drop < DropShare
             ? null
             : new FrameStar((float)(x + dx), (float)(y + dy), (float)v);
