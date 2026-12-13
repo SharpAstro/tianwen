@@ -519,6 +519,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildPlateMasksCommand(),
                 BuildStarShapesCommand(),
                 BuildBrightCellsCommand(),
+                BuildDrawCensusCommand(),
                 BuildGalaxyNucleiCommand(),
                 BuildNoiseCheckCommand(),
                 BuildNoisePlanesCommand(),
@@ -3261,6 +3262,34 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                      .. filters.Select(static f => $"session filter: {f}")],
                     listed);
                 consoleHost.WriteScrollable($"[bright-cells] list: {outPath}");
+            }
+            return 0;
+        });
+        return command;
+    }
+
+    /// <summary>
+    /// <c>tianwen dataset draw-census</c> (#2739): counts an export's drawn saturated stars, giants and burnt-core stars by top
+    /// size, listed V, spikes and emission-nebula plane (<see cref="DatasetDrawCensus"/>).
+    /// </summary>
+    private Command BuildDrawCensusCommand()
+    {
+        var exportArg = new Argument<string>("export-dir") { Description = "The degrade export (it holds injections.jsonl and the draws' .cat.f16 planes)." };
+        var sessionFilterOpt = SessionSubstringOption("Case-insensitive substring of the session id (repeatable). None counts every session.");
+        var jsonOpt = new Option<bool>("--json") { Description = "Print the census as JSON." };
+        var command = new Command("draw-census",
+            "Count an export's drawn saturated stars, giants and burnt-core stars by top size, listed V, spikes and emission-nebula plane.")
+        {
+            Arguments = { exportArg },
+            Options = { sessionFilterOpt, jsonOpt },
+        };
+        command.SetAction(async (parseResult, ct) =>
+        {
+            var report = await DatasetDrawCensus.RunAsync(parseResult.GetRequiredValue(exportArg), parseResult.GetValue(sessionFilterOpt) ?? [], ct);
+            var text = parseResult.GetValue(jsonOpt) ? DatasetDrawCensus.ToJson(report) : DatasetDrawCensus.Format(report);
+            foreach (var line in text.TrimEnd().Split('\n'))
+            {
+                consoleHost.WriteScrollable(line.TrimEnd('\r'));
             }
             return 0;
         });
