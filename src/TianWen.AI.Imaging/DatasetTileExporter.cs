@@ -276,6 +276,7 @@ public static class DatasetTileExporter
     /// </summary>
     private static PreparedFrame Prepare(Image frame, Image? standardError = null)
     {
+        frame = WithTrueLabel(frame);
         var divisor = frame.ModelInputDivisor;
         var unit = ToUnitRange(frame, divisor);
         var absent = unit.AbsentPixels();
@@ -613,7 +614,7 @@ public static class DatasetTileExporter
                 }
                 frame = await warpedSubs.LoadAsync(match, cancellationToken);
             }
-            var (stretched, _, _, _) = ChunkedNafnetRunner.ApplyInputStretch(ToUnitRange(frame));
+            var (stretched, _, _, _) = ChunkedNafnetRunner.ApplyInputStretch(ToUnitRange(WithTrueLabel(frame)));
             stretchedCache[key] = stretched;
             return stretched;
         }
@@ -1042,6 +1043,54 @@ public static class DatasetTileExporter
     /// gives, bit for bit. A divisor of 1 passes the frame through.</para>
     /// </summary>
     internal static Image ToUnitRange(Image img) => ToUnitRange(img, img.ModelInputDivisor);
+
+    /// <summary>
+    /// A warped or debayered frame in memory can state a <see cref="Image.MaxValue"/> below its own data: the legacy
+    /// <c>float[][,]</c> ctor those steps use keeps the SOURCE's peak while interpolation overshoots it. A frame read from a
+    /// file has its label resolved from the data, so inference never sees this; here the label is made true before
+    /// <see cref="Image.ModelInputDivisor"/> is asked, which keeps the one rule and puts the brightest pixel at 1 rather
+    /// than past it. A frame whose label already covers its data is returned as it is.
+    /// </summary>
+    private static Image WithTrueLabel(Image img)
+    {
+        var dataMax = float.NegativeInfinity;
+        for (var c = 0; c < img.ChannelCount; c++)
+        {
+            foreach (var v in img.GetChannelSpan(c))
+            {
+                if (v > dataMax) // NaN compares false
+                {
+                    dataMax = v;
+                }
+            }
+        }
+        if (!float.IsFinite(dataMax) || dataMax <= img.MaxValue)
+        {
+            return img;
+        }
+        var built = ImmutableArray.CreateBuilder<Channel>(img.ChannelCount);
+        for (var c = 0; c < img.ChannelCount; c++)
+        {
+            var src = img.GetChannelSpan(c);
+            var srcChannel = img.GetChannel(c);
+            var plane = new float[img.Height, img.Width];
+            src.CopyTo(MemoryMarshal.CreateSpan(ref plane[0, 0], src.Length));
+            var cMin = float.PositiveInfinity;
+            var cMax = float.NegativeInfinity;
+            foreach (var v in src)
+            {
+                if (v < cMin) cMin = v;
+                if (v > cMax) cMax = v;
+            }
+            if (!float.IsFinite(cMin) || !float.IsFinite(cMax))
+            {
+                cMin = srcChannel.MinValue;
+                cMax = srcChannel.MaxValue;
+            }
+            built.Add(new Channel(plane, srcChannel.Filter, cMin, cMax, srcChannel.Index));
+        }
+        return new Image(built.MoveToImmutable(), img.BitDepth, img.Pedestal, img.ImageMeta);
+    }
 
     /// <summary>
     /// <paramref name="img"/> divided by ANOTHER frame's <paramref name="divisor"/> (its <see cref="Image.ModelInputDivisor"/>),
