@@ -111,8 +111,9 @@ public enum LiveCaptureKind
 /// </summary>
 /// <param name="stackOptions">The rolling window the host stacks over, which sizes the ring: twice its frames, at least
 /// 1024.</param>
-/// <param name="onFrame">Called on the capture loop with each frame once it is pushed, BORROWED: it is released as the
-/// call returns, so a host that keeps one copies it (a GUI only asks for a redraw here).</param>
+/// <param name="onFrame">Called on the capture loop with each frame BEFORE it is pushed into the ring, BORROWED: it is
+/// released once the iteration is done, so a host that keeps one copies it (a GUI only asks for a redraw here). A host is
+/// shown a frame before the ring holds it, so nothing a stack makes is of a frame the host has not seen (#2531).</param>
 /// <param name="kind">A planetary capture keeps its frames for a stack; a live view keeps none
 /// (<see cref="LiveCaptureKind.LiveView"/>), and names itself so in its refusals and its claim on the camera.</param>
 public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger, RollingWindowOptions? stackOptions = null, Action<Image>? onFrame = null,
@@ -676,6 +677,9 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
                 // shows in them as the gap it was. A camera that does not stream stamps a frame with when its exposure
                 // STARTED, not when it arrived, so its frames, and a stream's that carry no time, are stamped here.
                 var arrived = streams && frame.ImageMeta.ExposureStartTime is var stamped && stamped != default ? stamped : timeProvider.GetUtcNow();
+                // A host is shown each frame BEFORE the ring holds it, so nothing a stack makes is of a frame its host has not
+                // seen: a node that counts a master has the live frame to serve too (#2531). The host copies what it keeps.
+                onFrame?.Invoke(frame);
                 stream?.Push(frame, arrived);
                 var received = Interlocked.Increment(ref _framesReceived);
                 if (camera is IVideoCameraDriver { CanJogRoi: true } windowed && windowed.VideoRoi is var roi && roi != _window)
@@ -713,9 +717,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
                         Name, received, stream?.FrameCount ?? 0, MeasuredFps, DroppedFrames);
                 }
 
-                // A host sees the frame before it goes back (and copies it, to keep it). The ring deep-copied it (and
-                // split it, for a Bayer source), so the camera's buffer goes back now.
-                onFrame?.Invoke(frame);
+                // The ring deep-copied the frame (and split it, for a Bayer source), so the camera's buffer goes back now.
                 frame.Release();
 
                 // Apply any live-control changes (exposure / gain / ROI size / pan) staged by a host.
