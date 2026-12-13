@@ -58,6 +58,114 @@ public class StarlessCheckTests
         BitConverter.DoubleToInt64Bits(NumpyParity.Percentile(Values(n), q)).ShouldBe(numpyBits);
     }
 
+    [Theory]
+    [InlineData(113, 1e-5, -4552109637534009762L)]
+    [InlineData(113, 0.37, -4599714418542922510L)]
+    [InlineData(1000, 1e-5, -4551797348963833009L)]
+    [InlineData(1000, 0.37, -4598987626696807545L)]
+    [InlineData(100000, 1e-5, -4551772896822121813L)]
+    [InlineData(100000, 0.37, -4599066556971526827L)]
+    public void AQuantileIsNumpysLinearOneToTheBitAndAPercentileIsItsHundredth(int n, double q, long numpyBits)
+    {
+        BitConverter.DoubleToInt64Bits(NumpyParity.Quantile(Values(n), q)).ShouldBe(numpyBits);
+        BitConverter.DoubleToInt64Bits(NumpyParity.Percentile(Values(n), q * 100)).ShouldBe(numpyBits);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 4617058100271396763L)]
+    [InlineData(22, 0, 4617583548448666402L)]
+    [InlineData(0, 18, 4617636639536527004L)]
+    [InlineData(22, 18, 4617612063419387386L)]
+    [InlineData(11, 9, 4617713368759785399L)]
+    [InlineData(5, 2, 4617484996365866446L)]
+    [InlineData(20, 16, 4617666324204588682L)]
+    [InlineData(0, 9, 4617478101277388110L)]
+    public void GaussianFilterIsScipysAtTheBorderAndInTheInterior(int x, int y, long scipyBits)
+    {
+        const int width = 23, height = 19;
+        var plane = new double[width * height];
+        for (var yy = 0; yy < height; yy++)
+        {
+            for (var xx = 0; xx < width; xx++)
+            {
+                plane[(yy * width) + xx] = (((xx * 37) + (yy * 91)) % 53 / 7.0) + (((xx * yy) % 11) * 0.37);
+            }
+        }
+        BitConverter.DoubleToInt64Bits(NumpyParity.GaussianFilter(plane, width, height, 4.0)[(y * width) + x]).ShouldBe(scipyBits);
+    }
+
+    private const int BinsWidth = 300;
+    private const int BinsHeight = 60;
+
+    // Three bands, dark (x < 100), middle, bright (x >= 200); the ground reads 0.09, 0.245 and 0.88 in the net's units
+    // (black point 0.1, MTF 0.0849 to a 0.25 median). Nine bright plants a band, the dark band's with 5 of 9 taken and
+    // the bright band's with none taken; the local noise 1, 2 and 5 puts each band in its own texture bin.
+    private static string[] BinsBlock()
+    {
+        var master = new double[BinsWidth * BinsHeight];
+        for (var y = 0; y < BinsHeight; y++)
+        {
+            for (var x = 0; x < BinsWidth; x++)
+            {
+                master[(y * BinsWidth) + x] = (x < 100 ? 0.10 : x < 200 ? 0.12 : 0.5) + (0.02 * (x % 2));
+            }
+        }
+        var planted = (double[])master.Clone();
+        var plate = (double[])master.Clone();
+        var list = new List<Plant>();
+        for (var band = 0; band < 3; band++)
+        {
+            var n = 0;
+            foreach (var cy in new[] { 10, 30, 50 })
+            {
+                foreach (var cx in new[] { 12, 32, 52 })
+                {
+                    var taken = band == 0 ? (n < 5 ? 1.0 : 0.0) : band == 1 ? 1.0 : 0.0;
+                    n++;
+                    var centre = cx + (100 * band);
+                    for (var dy = -2; dy <= 2; dy++)
+                    {
+                        for (var dx = -2; dx <= 2; dx++)
+                        {
+                            if ((dx * dx) + (dy * dy) <= 4)
+                            {
+                                var at = ((cy + dy) * BinsWidth) + centre + dx;
+                                planted[at] += 8;
+                                plate[at] += 8 * (1 - taken);
+                            }
+                        }
+                    }
+                    list.Add(new Plant("bright", 30, band == 0 ? 1.0 : band == 1 ? 2.0 : 5.0, 25, centre, cy));
+                }
+            }
+        }
+        PlantFrame Frame(double[] d) => new(d, BinsWidth, BinsHeight);
+        return PlantedStarRead.Block("lab", Frame(master), Frame(master), [new PlantSeedInput(1, Frame(planted), Frame(plate), list)]);
+    }
+
+    [Fact]
+    public void PlantsLandInTheirGroundBinAndTheirTextureBinInTheScriptsWording()
+    {
+        var lines = BinsBlock();
+        var at = Array.FindIndex(lines, static l => l.StartsWith("lab: 27 plants;", StringComparison.Ordinal));
+        at.ShouldBeGreaterThan(0);
+        lines[at - 1].ShouldStartWith("planted lab bright n 27");
+        lines[at..].ShouldBe(
+        [
+            "lab: 27 plants; ground in the net's units (black point 0.1, MTF 0.0849 to a 0.25 median, 4 px low-pass)",
+            "  plants of 20 to 150 sky sigma by the ground under them:",
+            "    0.00 to 0.15        bright n   9 left  44.4 % | dark n   0 left     -  ",
+            "    0.15 to 0.30        bright n   9 left   0.0 % | dark n   0 left     -  ",
+            "    0.30 to 0.45        bright n   0 left     -   | dark n   0 left     -  ",
+            "    0.45 to more        bright n   9 left 100.0 % | dark n   0 left     -  ",
+            "  plants of 20 to 150 sky sigma by the spot's texture (local noise over the sky's):",
+            "     0.0 to  1.5         bright n   9 left  44.4 % | dark n   0 left     -  ",
+            "     1.5 to  3.0         bright n   9 left   0.0 % | dark n   0 left     -  ",
+            "     3.0 to more         bright n   9 left 100.0 % | dark n   0 left     -  ",
+            "ground-binned lab bright n 27: 0.00-0.15 n   9 left  44.4 %; 0.15-0.3 n   9 left   0.0 %; 0.30-0.45 n   0 left     -  ; 0.45-more n   9 left 100.0 %",
+        ]);
+    }
+
     [Fact]
     public void APercentileWithANaNIsNaN()
     {

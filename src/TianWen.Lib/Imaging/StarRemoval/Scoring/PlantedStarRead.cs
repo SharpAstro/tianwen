@@ -95,7 +95,14 @@ public static class PlantedStarRead
             var s = set.Seeds[i];
             seeds.Add(new PlantSeedInput(s.Seed, LoadFrame(s.Planted), LoadFrame(s.Plate), lists[i]));
         }
-        return Lines(set.Label, master, masterPlate, seeds);
+        return Block(set.Label, master, masterPlate, seeds);
+    }
+
+    /// <summary>The read block, then the bins block, as the verb prints them.</summary>
+    internal static string[] Block(string label, PlantFrame master, PlantFrame masterPlate, IReadOnlyList<PlantSeedInput> seeds)
+    {
+        var rows = ReadRows(master, masterPlate, seeds);
+        return [.. Format(label, rows), .. BinsLines(label, master, rows)];
     }
 
     private static PlantFrame LoadFrame(string path)
@@ -103,6 +110,9 @@ public static class PlantedStarRead
 
     /// <summary>The block <c>plant_read.py</c> printed, line for line.</summary>
     internal static string[] Lines(string label, PlantFrame master, PlantFrame masterPlate, IReadOnlyList<PlantSeedInput> seeds)
+        => Format(label, ReadRows(master, masterPlate, seeds));
+
+    private static List<Row> ReadRows(PlantFrame master, PlantFrame masterPlate, IReadOnlyList<PlantSeedInput> seeds)
     {
         var noise = SkyNoise(master);
         if (noise == 0)
@@ -152,10 +162,10 @@ public static class PlantedStarRead
                     throw new InvalidDataException($"The {name} has no planted light (planted less master is zero in its disc).");
                 }
                 rows.Add(new Row(plant.Kind == "bright", plant.Kind == "dark", plant.Light, plant.Light / plant.LocalNoise, plant.Level,
-                    RowLight(took) / tLight, seed.Seed, RowLight(planted) / noise));
+                    RowLight(took) / tLight, seed.Seed, RowLight(planted) / noise, plant.LocalNoise, plant.X, plant.Y));
             }
         }
-        return Format(label, rows);
+        return rows;
     }
 
     /// <summary><c>1.4826 * median(|diff(m[::3], axis=1)|) / sqrt(2)</c>.</summary>
@@ -190,7 +200,10 @@ public static class PlantedStarRead
         return NumpyParity.Sum(disc);
     }
 
-    private readonly record struct Row(bool Bright, bool Dark, double Light, double Local, double Level, double Taken, int Seed, double Appears);
+    internal readonly record struct Row(bool Bright, bool Dark, double Light, double Local, double Level, double Taken, int Seed, double Appears, double Texture, int X, int Y)
+    {
+        public double Ground { get; init; }
+    }
 
     private static string I3(int v) => v.ToString(CultureInfo.InvariantCulture).PadLeft(3);
 
@@ -246,6 +259,84 @@ public static class PlantedStarRead
         }
         bool InRange(Row r) => r.Light >= 20 && r.Light < 150;
         lines.Add($"planted {label} bright n {rows.Count(r => InRange(r) && r.Bright)} left {Left(rows, r => InRange(r) && r.Bright)} | dark n {rows.Count(r => InRange(r) && r.Dark)} left {Left(rows, r => InRange(r) && r.Dark)}");
+        return [.. lines];
+    }
+
+    private static readonly (double Lo, double Hi, string Edge)[] GroundBins = [(0, 0.15, "0.15"), (0.15, 0.30, "0.3"), (0.30, 0.45, "0.45"), (0.45, 9, "more")];
+    private static readonly (double Lo, double Hi)[] TextureBins = [(0, 1.5), (1.5, 3.0), (3.0, 1e9)];
+
+    /// <summary>
+    /// The ground in the net's units (was <c>r16t_plant_bins.py</c>): every finite non-zero pixel of the master sets the 1e-5
+    /// quantile black point and the MTF to a 0.25 median (an exact zero anywhere is dropped, not only the canvas ring), the
+    /// stretched master is low-passed at 4 px and read at each plant. Returns the plants' rows with <c>Ground</c> filled.
+    /// </summary>
+    private static (double BlackPoint, double Beta, List<Row> Rows) WithGround(PlantFrame master, List<Row> rows)
+    {
+        var kept = new List<double>(master.Data.Length);
+        foreach (var d in master.Data)
+        {
+            if (double.IsFinite(d) && d != 0)
+            {
+                kept.Add(d);
+            }
+        }
+        if (kept.Count == 0)
+        {
+            throw new InvalidDataException("The master has no finite non-zero pixel, so it has no ground.");
+        }
+        var v = kept.ToArray();
+        var bp = NumpyParity.Quantile(v, 1e-5);
+        for (var i = 0; i < v.Length; i++)
+        {
+            v[i] -= bp;
+        }
+        var md = NumpyParity.MedianInPlace(v);
+        var beta = md * (0.25 - 1) / ((0.25 * ((2 * md) - 1)) - md);
+        var stretched = new double[master.Data.Length];
+        for (var i = 0; i < stretched.Length; i++)
+        {
+            var x = Math.Clamp(master.Data[i] - bp, 0, 1);
+            stretched[i] = (beta - 1) * x / ((((2 * beta) - 1) * x) - beta);
+        }
+        var ground = NumpyParity.GaussianFilter(stretched, master.Width, master.Height, 4.0);
+        return (bp, beta, [.. rows.Select(r => r with { Ground = ground[(r.Y * master.Width) + r.X] })]);
+    }
+
+    private static string BinPart(IEnumerable<Row> all, Func<Row, bool> sel)
+    {
+        var rows = all.Where(sel).ToArray();
+        if (rows.Length < 5)
+        {
+            return $"n {I3(rows.Length)} left     -  ";
+        }
+        return $"n {I3(rows.Length)} left {PythonFormat.Fixed(((double)rows.Count(static r => r.Taken < 0.5) / rows.Length) * 100, 1, 5)} %";
+    }
+
+    /// <summary>The block <c>r16t_plant_bins.py</c> printed: the plants of 20 to 150 sky sigma by the ground under them and by the spot's texture.</summary>
+    internal static string[] BinsLines(string label, PlantFrame master, List<Row> rows)
+    {
+        var (bp, beta, grounded) = WithGround(master, rows);
+        var lines = new List<string>
+        {
+            $"{label}: {grounded.Count} plants; ground in the net's units (black point {PythonFormat.General(bp, 4)}, MTF {PythonFormat.Fixed(beta, 4)} to a 0.25 median, 4 px low-pass)",
+            "  plants of 20 to 150 sky sigma by the ground under them:",
+        };
+        var inRange = grounded.Where(static r => r.Light >= 20 && r.Light < 150).ToArray();
+        string Both(IEnumerable<Row> g) => $"bright {BinPart(g, static r => r.Bright)} | dark {BinPart(g, static r => r.Dark)}";
+        foreach (var (lo, hi, _) in GroundBins)
+        {
+            var g = inRange.Where(r => r.Ground >= lo && r.Ground < hi).ToArray();
+            lines.Add($"    {PythonFormat.Fixed(lo, 2, 4)} to {(hi > 1 ? "more" : PythonFormat.Fixed(hi, 2, 4))}        {Both(g)}");
+        }
+        lines.Add("  plants of 20 to 150 sky sigma by the spot's texture (local noise over the sky's):");
+        foreach (var (lo, hi) in TextureBins)
+        {
+            var g = inRange.Where(r => r.Texture >= lo && r.Texture < hi).ToArray();
+            lines.Add($"    {PythonFormat.Fixed(lo, 1, 4)} to {(hi > 1e8 ? "more" : PythonFormat.Fixed(hi, 1, 4))}         {Both(g)}");
+        }
+        var bright = inRange.Where(static r => r.Bright).ToArray();
+        lines.Add($"ground-binned {label} bright n {bright.Length}: " + string.Join("; ",
+            GroundBins.Select(b => $"{PythonFormat.Fixed(b.Lo, 2)}-{b.Edge} {BinPart(bright, r => r.Ground >= b.Lo && r.Ground < b.Hi)}")));
         return [.. lines];
     }
 }
