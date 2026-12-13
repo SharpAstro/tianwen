@@ -582,6 +582,15 @@ namespace TianWen.AI.Imaging
         /// its masks (<c>--extra-cache</c>, <c>--extra-loss-mask</c>). A cell with no counted pixel inside the rim is not
         /// exported. <see cref="Draws"/> is 1 and every option that shapes a drawn star, a background or the noise is refused
         /// (<see cref="RealPairsRefusal"/>).</param>
+        /// <param name="BigStarPlates">Real pairs (#2738): a classical plate store (laid out as <see cref="PlatesRoot"/> is). With it
+        /// each big clipped top of a master gets a right target where a plate takes its core: the export's own plate (the
+        /// teacher) where it does, the classical plate's pixels where only it does, out to where the chosen plate starts keeping
+        /// halo (<see cref="TianWen.Lib.Imaging.StarRemoval.BigStarTarget"/>). Per cell holding such a disc a
+        /// <see cref="StarRemovalMasks.BigStarPathFor"/> plane is written, and per top a row in
+        /// <see cref="BigStarTargetsFileName"/>. Null (the default) reads and writes nothing of the kind: every output byte is
+        /// as without the option.</param>
+        /// <param name="BigStarCoreShare">With <see cref="BigStarPlates"/>: <see cref="TianWen.Lib.Imaging.StarRemoval.BigStarRule.CoreShare"/>; null is its default.</param>
+        /// <param name="BigStarHaloShare">With <see cref="BigStarPlates"/>: <see cref="TianWen.Lib.Imaging.StarRemoval.BigStarRule.HaloShare"/>; null is its default.</param>
         /// <param name="KeepNucleiPath">Stars mode with a synthetic background or real pairs (#1658): a
         /// <see cref="GalaxyNucleusList"/> (<c>tianwen dataset galaxy-nuclei</c>). About each listed nucleus of a session the
         /// light its truth lacks against the master is put back (<see cref="GalaxyNuclei"/>), so the nucleus stands in the
@@ -737,7 +746,10 @@ namespace TianWen.AI.Imaging
             int ContextMarginPx = DefaultContextMarginPx,
             bool Catalogue = false,
             TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? CatalogueDb = null,
-            bool CatalogueAugment = true);
+            bool CatalogueAugment = true,
+            string? BigStarPlates = null,
+            double? BigStarCoreShare = null,
+            double? BigStarHaloShare = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
@@ -815,6 +827,10 @@ namespace TianWen.AI.Imaging
         public static async Task<RunResult> RunAsync(Options options, ILogger? logger = null, CancellationToken cancellationToken = default)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Draws);
+            if (BigStarRefusal(options) is { } bigStarRefusal)
+            {
+                throw new ArgumentException(bigStarRefusal, nameof(options));
+            }
             if (RealPairsRefusal(options) is { } realPairsRefusal)
             {
                 throw new ArgumentException(realPairsRefusal, nameof(options));
@@ -2906,6 +2922,7 @@ namespace TianWen.AI.Imaging
     [JsonSerializable(typeof(DatasetDegradationExporter.DegradationRow))]
     [JsonSerializable(typeof(DatasetDegradationExporter.InjectionRow))]
     [JsonSerializable(typeof(DatasetDegradationExporter.InjectionMeasureRow))]
+    [JsonSerializable(typeof(DatasetDegradationExporter.BigStarTargetRow))]
     [JsonSerializable(typeof(DatasetTileExporter.TileManifestRow))]
     internal sealed partial class DatasetDegradationJsonContext : JsonSerializerContext
     {

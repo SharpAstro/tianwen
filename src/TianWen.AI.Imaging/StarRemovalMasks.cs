@@ -22,6 +22,9 @@ public static class StarRemovalMasks
     /// <summary>The mask's sidecar extension, beside the draw's tile.</summary>
     public const string KeepTileExtension = ".keep.f16";
 
+    /// <summary>The big-star target plane's extension, beside the draw's tile (<see cref="BigStarPathFor"/>).</summary>
+    public const string BigStarTileExtension = ".bigstar.f16";
+
     /// <summary>The file at an export's root that names the <see cref="Rule"/> its masks were written by.</summary>
     public const string RuleFileName = "plate-masks.rule";
 
@@ -64,6 +67,13 @@ public static class StarRemovalMasks
     public static string KeepPathFor(string tilePath)
         => tilePath.EndsWith(DatasetTileExporter.TileExtension, StringComparison.Ordinal)
             ? tilePath[..^DatasetTileExporter.TileExtension.Length] + KeepTileExtension
+            : throw new ArgumentException($"{tilePath} is not a {DatasetTileExporter.TileExtension} tile", nameof(tilePath));
+
+    /// <summary>A draw's big-star target plane path (#2738): its tile's <c>.f16</c> replaced by <see cref="BigStarTileExtension"/>.
+    /// The plane is 1 on the inner discs of the big clipped stars given a right target (less kept spikes), 0 elsewhere.</summary>
+    public static string BigStarPathFor(string tilePath)
+        => tilePath.EndsWith(DatasetTileExporter.TileExtension, StringComparison.Ordinal)
+            ? tilePath[..^DatasetTileExporter.TileExtension.Length] + BigStarTileExtension
             : throw new ArgumentException($"{tilePath} is not a {DatasetTileExporter.TileExtension} tile", nameof(tilePath));
 
     /// <summary>What a run wrote.</summary>
