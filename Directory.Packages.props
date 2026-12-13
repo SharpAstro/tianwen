@@ -13,17 +13,17 @@
     <PackageVersion Include="CommunityToolkit.HighPerformance" Version="8.4.2" />
     <PackageVersion Include="DotNext.Threading" Version="6.8.0" />
 
-    <PackageVersion Include="FITS.Lib" Version="6.4.*" />
+    <PackageVersion Include="SharpAstro.FITS" Version="7.0.*" />
 
-    <PackageVersion Include="SER.Lib" Version="1.2.*" />
+    <PackageVersion Include="SharpAstro.Ser" Version="2.0.*" />
 
-    <PackageVersion Include="Lzip.Lib" Version="1.1.*" />
-    <PackageVersion Include="Serial.Lib" Version="1.2.*" />
+    <PackageVersion Include="SharpAstro.Lzip" Version="2.0.*" />
+    <PackageVersion Include="SharpAstro.Serial" Version="2.0.*" />
 
-    <PackageVersion Include="LAN.Lib" Version="2.5.*" />
+    <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->
-    <PackageVersion Include="Node.Lib" Version="1.4.*" />
-    <PackageVersion Include="Node.Lib.Hosting" Version="1.4.*" />
+    <PackageVersion Include="SharpAstro.Node" Version="2.0.*" />
+    <PackageVersion Include="SharpAstro.Node.Hosting" Version="2.0.*" />
     <PackageVersion Include="SharpAstro.AppShell" Version="1.9.471" />
     <PackageVersion Include="GeoTimeZone" Version="6.1.0" />
 
@@ -100,11 +100,11 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.12" />
 
-    <PackageVersion Include="PlayerOne.SDK" Version="3.15.*" />
-    <PackageVersion Include="ToupTek.SDK" Version="1.5.*" />
-    <PackageVersion Include="SVBony.SDK" Version="1.17.*" />
-    <PackageVersion Include="QHYCCD.SDK" Version="2.4.*" />
-    <PackageVersion Include="TianWen.DAL" Version="4.2.*" />
-    <PackageVersion Include="ZWOptical.SDK" Version="6.4.*" />
+    <PackageVersion Include="SharpAstro.PlayerOne.SDK" Version="3.15.*" />
+    <PackageVersion Include="SharpAstro.ToupTek.SDK" Version="2.0.*" />
+    <PackageVersion Include="SharpAstro.SVBony.SDK" Version="1.17.*" />
+    <PackageVersion Include="SharpAstro.QHYCCD.SDK" Version="3.0.*" />
+    <PackageVersion Include="SharpAstro.TianWen.DAL" Version="5.0.*" />
+    <PackageVersion Include="SharpAstro.ZWOptical.SDK" Version="7.0.*" />
   </ItemGroup>
 </Project>

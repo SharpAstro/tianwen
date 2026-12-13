@@ -39,7 +39,7 @@
   <!-- LAN.Lib: the node's stable id (LanIdentity, the same file its LAN announcement reads) and the announcement
        itself, "tianwen-server" (docs/plans/remote-profile.md Part 2 item 7). -->
   <ItemGroup>
-    <SiblingReference Include="LAN.Lib" />
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -54,7 +54,7 @@
        plane restores the package as CI does. No .Debug twin: nuget.org carries none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib.Hosting/Node.Lib.Hosting.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="Node.Lib.Hosting" Repo="Node.Lib" />
+    <SiblingReference Include="SharpAstro.Node.Hosting" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj" />
   </ItemGroup>
 
   <!-- Node.Lib's NodeLock and NodeSocketHosting, written global:: so nothing resolves Node as a namespace of ours. -->

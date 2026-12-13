@@ -41,7 +41,7 @@
   <!-- LAN.Lib: GuiAppState.PeerTable + EquipmentTab's "rigs nearby" list read IPeerTable/LanPeer
        (docs/plans/remote-profile.md). Sibling repo's csproj lives at ../LAN.Lib/src/LAN.Lib/LAN.Lib.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="LAN.Lib" />
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 
   <!-- The sky atlas's offline planet textures (PlanetTextureAtlas, tools/bake-planet-textures): copied beside every app that
