@@ -103,7 +103,7 @@
        switch's own Exists list, so the reference the SiblingReference below makes can never disagree
        about whether the sibling is on disk. -->
   <ItemGroup>
-    <SiblingReference Include="WebGl.Renderer" />
+    <SiblingReference Include="SharpAstro.WebGl" Repo="WebGl.Renderer" Project="WebGl.Renderer\src\WebGl.Renderer\WebGl.Renderer.csproj" />
   </ItemGroup>
 
 
