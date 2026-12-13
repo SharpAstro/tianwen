@@ -11,8 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
-    <SiblingReference Include="SdlVulkan.Renderer" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.SdlVulkan" Repo="SdlVulkan.Renderer" Project="SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj" />
   </ItemGroup>
 
   <ItemGroup>

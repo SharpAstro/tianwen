@@ -386,7 +386,7 @@
 
   <!-- DIR.Lib: TiffWriter + PngWriter on the production path (Image.Export.cs). -->
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
 
   <!-- FITS.Lib: FITS read/write under Image.Fits.cs. Sibling repo's csproj
@@ -400,8 +400,8 @@
        detection in FC.SDK's src/Directory.Build.props, whose list this one includes, so the two always agree.
        Sibling repo's csprojs live at ../FC.SDK/src/FC.SDK/FC.SDK.csproj and ../FC.SDK/src/FC.SDK.Raw/FC.SDK.Raw.csproj. -->
   <ItemGroup>
-    <SiblingReference Include="FC.SDK" />
-    <SiblingReference Include="FC.SDK.Raw" Repo="FC.SDK" />
+    <SiblingReference Include="SharpAstro.Canon.SDK" Repo="FC.SDK" Project="FC.SDK\src\FC.SDK\FC.SDK.csproj" />
+    <SiblingReference Include="SharpAstro.Canon.SDK.Raw" Repo="FC.SDK" Project="FC.SDK\src\FC.SDK.Raw\FC.SDK.Raw.csproj" />
   </ItemGroup>
 
   <!-- SER.Lib: SER planetary-video reader (SharpAstro.Ser). Imaging/SerImageBridge.cs maps SER

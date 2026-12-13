@@ -24,7 +24,9 @@
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->
     <PackageVersion Include="SharpAstro.Node" Version="2.0.*" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="2.0.*" />
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.471" />
+    <!-- 1.9.491, SharpAstro.Console 6.0's floor: below it, TianWen.Cli (which takes SharpAstro.Console) and TianWen.Server
+         restore two AppShell builds, and ExeBeside.targets refuses the pair. -->
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.491" />
     <PackageVersion Include="GeoTimeZone" Version="6.1.0" />
 
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
@@ -61,9 +63,14 @@
 
     <PackageVersion Include="System.CommandLine" Version="2.0.12" />
 
-    <PackageVersion Include="DIR.Lib" Version="11.138.*" />
-    <PackageVersion Include="DIR.Lib.Testing" Version="11.138.*" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.138.*" />
+    <!-- The DIR.Lib, Console.Lib, SdlVulkan.Renderer, WebGl.Renderer and FC.SDK families under the org prefix
+         (SharpAstro/.github#20), moved here in one change so no graph holds an old id beside a new one:
+         SharpAstro.DIR 12.0 is DIR.Lib 11.140, SharpAstro.Console 6.0 Console.Lib 5.54, SharpAstro.SdlVulkan 8.0
+         SdlVulkan.Renderer 7.129, SharpAstro.WebGl 2.1 WebGl.Renderer 1.41 with its JS at _content/SharpAstro.WebGl/,
+         and SharpAstro.Canon.SDK 5.0 FC.SDK 4.0. The assemblies and namespaces keep their names. -->
+    <PackageVersion Include="SharpAstro.DIR" Version="12.0.*" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="12.0.*" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="12.0.*" />
 
     <PackageVersion Include="SharpAstro.Tiff" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Exif" Version="$(SharpAstroCodecsVersion)" />
@@ -80,22 +87,22 @@
 
     <PackageVersion Include="SharpAstro.Codecs" Version="$(SharpAstroCodecsVersion)" />
 
-    <PackageVersion Include="Console.Lib" Version="5.53.*" />
-    <PackageVersion Include="Console.Lib.Debug" Version="5.53.*" />
+    <PackageVersion Include="SharpAstro.Console" Version="6.0.*" />
+    <PackageVersion Include="SharpAstro.Console.Debug" Version="6.0.*" />
 
-    <PackageVersion Include="SdlVulkan.Renderer" Version="7.126.*" />
-    <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.126.*" />
+    <PackageVersion Include="SharpAstro.SdlVulkan" Version="8.0.*" />
+    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="8.0.*" />
     <!-- tools/BakeShaders only. Here rather than inline because this file now covers tools/ as well as
          src/, which is the whole point: a version the sweep cannot see is a version that drifts. -->
     <PackageVersion Include="Vortice.ShaderCompiler" Version="1.9.0" />
 
-    <PackageVersion Include="WebGl.Renderer" Version="1.41.*" />
+    <PackageVersion Include="SharpAstro.WebGl" Version="2.1.*" />
     <PackageVersion Include="SDL3-CS" Version="3.5.0-preview.20260213-150035" />
     <PackageVersion Include="SDL3-CS.Native" Version="3.5.0-preview.20260205-174353" />
 
-    <PackageVersion Include="FC.SDK" Version="4.0.*" />
+    <PackageVersion Include="SharpAstro.Canon.SDK" Version="5.0.*" />
 
-    <PackageVersion Include="FC.SDK.Raw" Version="4.0.*" />
+    <PackageVersion Include="SharpAstro.Canon.SDK.Raw" Version="5.0.*" />
 
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.12" />
