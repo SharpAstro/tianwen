@@ -32,4 +32,17 @@ public class DatasetStarArmOptionsTests
     [InlineData(false, true, true, false, "--chromatic-width and --channel-relations or --channel-wing-cut are two arms; give one")]
     public void TheOlderPairsKeepTheirMessages(bool clamp, bool wingCut, bool chromatic, bool relations, string expected) =>
         DatasetSubCommand.StarArmConflict(clamp, wingCut, chromatic, relations).ShouldBe(expected);
+
+    [Fact]
+    public void SpikesByOpticsIsRefusedWithTheOtherSpikeFlagsOutsideStarsModeAndItsCompanionsWithoutIt()
+    {
+        DatasetSubCommand.SpikesByOpticsConflict(spikesByOptics: false, starSpikes: false, starSpikeAngle: false, starsMode: true, companions: false).ShouldBeNull();
+        DatasetSubCommand.SpikesByOpticsConflict(true, false, false, starsMode: true, companions: true).ShouldBeNull();
+        DatasetSubCommand.SpikesByOpticsConflict(true, starSpikes: true, false, true, false).ShouldNotBeNull().ShouldContain("--star-spikes");
+        DatasetSubCommand.SpikesByOpticsConflict(true, false, starSpikeAngle: true, true, false).ShouldNotBeNull().ShouldContain("--star-spike-angle");
+        DatasetSubCommand.SpikesByOpticsConflict(true, false, false, starsMode: false, false).ShouldNotBeNull().ShouldContain("--mode stars");
+        DatasetSubCommand.SpikesByOpticsConflict(false, false, false, true, companions: true).ShouldNotBeNull().ShouldContain("--optics and --spike-share");
+        // The stars arm's own spike flags are still allowed with each other, and with nothing of the optics' kind.
+        DatasetSubCommand.SpikesByOpticsConflict(false, starSpikes: true, starSpikeAngle: true, true, false).ShouldBeNull();
+    }
 }

@@ -632,6 +632,18 @@ namespace TianWen.AI.Imaging
         /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
         /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
         /// read. Null, measured per session.</param>
+        /// <param name="SpikesByOptics">#2739, <c>--mode stars</c>: each session's spikes follow its optics
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics"/>). The kind is its master's TELESCOP through
+        /// <see cref="TianWen.Lib.Imaging.Dataset.OpticalSystems.Classify"/> (a Newtonian a reflector with four-vane spikes, a camera
+        /// lens iris rays, a refractor or an unclassified telescope none) or <paramref name="SpikeOpticsOverrides"/>; every draw of
+        /// a session has the one angle (its bright stars' reading where they show spikes, else the override's, else one drawn once
+        /// a session), and a share of its saturated stars with a top of <see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.MinTopPx"/>
+        /// or more and of its giants carries them (<paramref name="SpikeShare"/>, drawn once a session). Not with
+        /// <paramref name="StarSpikes"/> or <paramref name="StarSpikeAngleDeg"/>. False, every export is what it was.</param>
+        /// <param name="SpikeOpticsOverrides">With <paramref name="SpikesByOptics"/>: <c>--optics session=kind[@deg]</c>, the first
+        /// whose filter is a substring of the session id wins.</param>
+        /// <param name="SpikeShare">With <paramref name="SpikesByOptics"/>: each session's share of stars that carry spikes, drawn once
+        /// uniform in (min, max). Null, <see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.DefaultShare"/> (10 to 20 %).</param>
         /// <param name="ContextPx">With <paramref name="SyntheticBackground"/> and <paramref name="ContextDown"/> (R15, #2702): every
         /// cell is drawn over the window of this many pixels round its tile (and <paramref name="ContextMarginPx"/> more on every
         /// side) at full resolution, and the tile cut from the window's middle, so tile and context share one draw. What a cell draws
@@ -737,7 +749,10 @@ namespace TianWen.AI.Imaging
             int ContextMarginPx = DefaultContextMarginPx,
             bool Catalogue = false,
             TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? CatalogueDb = null,
-            bool CatalogueAugment = true);
+            bool CatalogueAugment = true,
+            bool SpikesByOptics = false,
+            ImmutableArray<TianWen.Lib.Imaging.StarRemoval.SpikeOpticsOverride> SpikeOpticsOverrides = default,
+            (double Min, double Max)? SpikeShare = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

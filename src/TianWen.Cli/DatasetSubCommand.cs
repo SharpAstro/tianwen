@@ -1324,6 +1324,25 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     }
 
     /// <summary>
+    /// #2739: why <c>--spikes-by-optics</c> and its companions cannot go as given, or null: it draws spikes by the optics, so it is
+    /// not given with <c>--star-spikes</c> or <c>--star-spike-angle</c>; it draws on injected stars, so it needs <c>--mode stars</c>;
+    /// and <c>--optics</c> and <c>--spike-share</c> shape it, so they need it. (On real pairs the exporter's own
+    /// <see cref="DatasetDegradationExporter.RealPairsRefusal"/> refuses it.)
+    /// </summary>
+    internal static string? SpikesByOpticsConflict(bool spikesByOptics, bool starSpikes, bool starSpikeAngle, bool starsMode, bool companions)
+    {
+        if (!spikesByOptics)
+        {
+            return companions ? "--optics and --spike-share shape --spikes-by-optics; give that too" : null;
+        }
+        if (starSpikes || starSpikeAngle)
+        {
+            return "--spikes-by-optics draws spikes by the optics; it is not given with --star-spikes or --star-spike-angle";
+        }
+        return starsMode ? null : "--spikes-by-optics draws on injected stars; it needs --mode stars";
+    }
+
+    /// <summary>
     /// The stars arm's flags that cannot be given together (wing cut, channel relations, chromatic width and the wing relation
     /// clamp), as the message to print, or null when the given set is allowed.
     /// </summary>
@@ -2232,6 +2251,26 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "With --star-spikes (R14): every session's spikes at this angle, degrees from +x, in place of the one its own " +
                           "bright stars show; for a rig whose spider is known.",
         };
+        var spikesByOpticsOpt = new Option<bool>("--spikes-by-optics")
+        {
+            Description = "--mode stars (#2739): each session's spikes follow its optics: its master's TELESCOP says a reflector (the SW " +
+                          "Quattro 8, SWQ8: four-vane spikes), a camera lens (no TELESCOP, or the Samyang 135: iris rays) or neither (a refractor, " +
+                          "an unlisted telescope: none). One angle for the whole session (its bright stars' reading, else --optics's, else one drawn " +
+                          "once), carried by a share of its saturated stars (top 4 px or more) and giants (--spike-share). Not with --star-spikes " +
+                          "or --star-spike-angle. Off by default: an export without it is what it was.",
+        };
+        var opticsOpt = new Option<string[]>("--optics")
+        {
+            Description = "With --spikes-by-optics (repeatable): session-filter=reflector|lens|none[@angleDeg], the session whose id holds " +
+                          "the filter (as --session matches) takes that kind in place of its TELESCOP's, at that angle where given. " +
+                          "The first filter that names a session wins.",
+            AllowMultipleArgumentsPerToken = false,
+        };
+        var spikeShareOpt = new Option<string?>("--spike-share")
+        {
+            Description = "With --spikes-by-optics: min,max: each session draws its share of stars that carry spikes once, uniform in " +
+                          "[min, max], fractions in (0, 1]. Default 0.10,0.20.",
+        };
         var reflectionOffsetOpt = new Option<string?>("--reflection-offset")
         {
             Description = "With --reflection-nebulae (R14): min,max: the nebula lit from a place min to max of its scales from its star " +
@@ -2375,7 +2414,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2711,6 +2750,39 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError("--star-spike-angle sets the angle of --star-spikes; give that too, and a finite angle");
                 return 1;
             }
+            var spikesByOptics = parseResult.GetValue(spikesByOpticsOpt);
+            var opticsTexts = parseResult.GetValue(opticsOpt) ?? [];
+            var spikeShareText = parseResult.GetValue(spikeShareOpt);
+            if (SpikesByOpticsConflict(spikesByOptics, starSpikes, starSpikeAngle is not null, mode == DatasetDegradationExporter.DegradationMode.Stars,
+                opticsTexts.Length > 0 || spikeShareText is not null) is { } spikesConflict)
+            {
+                consoleHost.WriteError(spikesConflict);
+                return 1;
+            }
+            var opticsOverrides = ImmutableArray.CreateBuilder<SpikeOpticsOverride>();
+            foreach (var text in opticsTexts)
+            {
+                if (!SpikeOpticsOverride.TryParse(text, out var parsedOverride, out var opticsError) || parsedOverride is null)
+                {
+                    consoleHost.WriteError($"--optics {opticsError}");
+                    return 1;
+                }
+                opticsOverrides.Add(parsedOverride);
+            }
+            (double Min, double Max)? spikeShare = null;
+            if (spikeShareText is not null)
+            {
+                var shareParts = spikeShareText.Split(',', StringSplitOptions.TrimEntries);
+                if (shareParts.Length != 2
+                    || !double.TryParse(shareParts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var shareMin)
+                    || !double.TryParse(shareParts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var shareMax)
+                    || !SpikesByOptics.IsShareRange((shareMin, shareMax)))
+                {
+                    consoleHost.WriteError("--spike-share is min,max with 0 < min <= max <= 1");
+                    return 1;
+                }
+                spikeShare = (shareMin, shareMax);
+            }
             (double Min, double Max)? reflectionOffset = null;
             if (parseResult.GetValue(reflectionOffsetOpt) is { } offsetText)
             {
@@ -2968,6 +3040,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 ReflectionOffset: reflectionOffset,
                 ReflectionWideColour: reflectionWideColour,
                 StarSpikeAngleDeg: starSpikeAngle,
+                SpikesByOptics: spikesByOptics,
+                SpikeOpticsOverrides: opticsOverrides.ToImmutable(),
+                SpikeShare: spikeShare,
                 ContextPx: parseResult.GetValue(contextPxOpt),
                 ContextDown: parseResult.GetValue(contextDownOpt),
                 Catalogue: parseResult.GetValue(catalogueOpt),

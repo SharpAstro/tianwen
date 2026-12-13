@@ -55,7 +55,7 @@ namespace TianWen.Lib.Tests
 
         /// <summary>A linear master on an ADU-like scale: sky, a gradient, stars, and noise at the depth
         /// a 64-frame integration would have.</summary>
-        private static Image SyntheticMaster(int stackedFrames = 64, bool withNoise = true, (float X, float Y)[]? sharedStars = null)
+        private static Image SyntheticMaster(int stackedFrames = 64, bool withNoise = true, (float X, float Y)[]? sharedStars = null, string telescope = "")
         {
             var rng = new Random(4);
             var planes = new float[3][,];
@@ -111,7 +111,7 @@ namespace TianWen.Lib.Tests
                 planes[c] = p;
             }
             return new Image(planes, BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f,
-                new ImageMeta { SensorType = SensorType.Color, Gain = 100, ExposureDuration = TimeSpan.FromSeconds(120) });
+                new ImageMeta { SensorType = SensorType.Color, Gain = 100, ExposureDuration = TimeSpan.FromSeconds(120), Telescope = telescope });
         }
 
         /// <summary>
@@ -225,11 +225,11 @@ namespace TianWen.Lib.Tests
         /// still has its input. <paramref name="subScale"/> puts the subs on a unit scale that many times smaller than the
         /// master's, as a real bake does when each frame is divided by its own unit divisor (1.08 to 8.3, E16b's D2).
         /// </summary>
-        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null)
+        private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null, string telescope = "")
         {
             var bake = Path.Combine(_root, "bake-halves");
             Directory.CreateDirectory(bake);
-            var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars);
+            var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars, telescope);
             var rng = new Random(11);
             var halfDepth = Math.Sqrt(2.0 / stackedFrames);
             var halves = new Image[2];
@@ -2285,6 +2285,96 @@ namespace TianWen.Lib.Tests
                 .ShouldBeTrue("the halo changes at least one tile");
         }
 
+        private DatasetDegradationExporter.Options SpikeOpticsOptions(string bake, string platesRoot, string name) => new(bake, Path.Combine(_root, name),
+            Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 3,
+            NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+            SyntheticBackground: true, NoiseAsRecorded: true, GiantStars: new GiantStarDraw(1.0));
+
+        private static string[] ExportFiles(DatasetDegradationExporter.Options o)
+            => [.. Directory.GetFiles(o.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(o.OutDir, f)).Order(StringComparer.Ordinal)];
+
+        /// <summary>
+        /// #2739: a refractor's session draws no spikes by its optics, so the option on a refractor (TELESCOP SH61 EDPH) is an
+        /// export byte for byte the one without it in every file (tiles, sigma tiles and the three manifests), and so is an
+        /// option-free export on any telescope (the option off is what it was).
+        /// </summary>
+        [Fact]
+        public async Task SpikesByOpticsOnARefractorIsTheExportWithoutIt()
+        {
+            var bake = BuildBakeWithHalves(telescope: "SH61 EDPH");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var plain = SpikeOpticsOptions(bake, platesRoot, "optics-plain");
+            var byOptics = plain with { OutDir = Path.Combine(_root, "optics-refractor"), SpikesByOptics = true };
+            var overridden = byOptics with { OutDir = Path.Combine(_root, "optics-none"), SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.None, null)] };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(byOptics, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(overridden, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var files = ExportFiles(plain);
+            files.Length.ShouldBeGreaterThan(4);
+            foreach (var o in new[] { byOptics, overridden })
+            {
+                ExportFiles(o).ShouldBe(files);
+                foreach (var file in files)
+                {
+                    File.ReadAllBytes(Path.Combine(o.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(plain.OutDir, file)), file);
+                }
+            }
+            ReadInjectionRows(byOptics.OutDir).SelectMany(static i => i.Stars).ShouldAllBe(static s => s.Spikes == null);
+            log.Messages.ShouldContain(static m => m.Contains("draw no spikes", StringComparison.Ordinal) && m.Contains("SH61 EDPH", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// #2739: a reflector's session (TELESCOP SWQ8, the owner's Newtonian) draws four-vane spikes at ONE angle in every draw of
+        /// every cell, in [0, 90) degrees where none is given, on giants and saturated stars alone; the option's angle is the
+        /// session's where its stars show none, and the log says the kind, where it came from and where the angle did.
+        /// </summary>
+        [Fact]
+        public async Task AReflectorsSpikesAreFourVaneAtOneAngleForTheWholeSession()
+        {
+            var bake = BuildBakeWithHalves(telescope: "SWQ8");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var drawnAngle = SpikeOpticsOptions(bake, platesRoot, "optics-reflector") with { SpikesByOptics = true, SpikeShare = (1.0, 1.0) };
+            var givenAngle = drawnAngle with { OutDir = Path.Combine(_root, "optics-reflector-given"), SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.Reflector, 30.0)] };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(drawnAngle, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var givenLog = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(givenAngle, givenLog, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var drawn = ReadInjectionRows(drawnAngle.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            drawn.ShouldNotBeEmpty("a share of 1 gives every giant spikes");
+            drawn.ShouldAllBe(static s => s.Lines == StarSpikeDraw.Lines);
+            drawn.Select(static s => s.AngleDeg).Distinct().Count().ShouldBe(1, "one angle for every draw of every cell");
+            drawn[0].AngleDeg.ShouldBeInRange(0.0, 90.0);
+            log.Messages.ShouldContain(static m => m.Contains("optics from TELESCOP 'SWQ8'", StringComparison.Ordinal) && m.Contains("drawn once for the session", StringComparison.Ordinal));
+
+            var given = ReadInjectionRows(givenAngle.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            given.ShouldNotBeEmpty();
+            given.ShouldAllBe(static s => s.Lines == StarSpikeDraw.Lines && Math.Abs(s.AngleDeg - 30.0) < 1e-9);
+            givenLog.Messages.ShouldContain(static m => m.Contains("given by the option", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// #2739: a camera lens (no TELESCOP) draws iris rays, never the four-vane spikes: the Samyang's nine blades, 18 rays (nine
+        /// lines) where its stars read no iris fold, at one angle.
+        /// </summary>
+        [Fact]
+        public async Task ALensDrawsIrisRaysAndNeverFourVaneSpikes()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = SpikeOpticsOptions(bake, platesRoot, "optics-lens") with { SpikesByOptics = true, SpikeShare = (1.0, 1.0) };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(options, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var spikes = ReadInjectionRows(options.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            spikes.ShouldNotBeEmpty();
+            spikes.ShouldAllBe(static s => s.Lines == SpikesByOptics.LinesForBlades(SpikesByOptics.DefaultBlades) && s.Lines != StarSpikeDraw.Lines);
+            spikes.Select(static s => s.AngleDeg).Distinct().Count().ShouldBe(1);
+            log.Messages.ShouldContain(static m => m.Contains("iris rays", StringComparison.Ordinal));
+        }
+
         /// <summary>
         /// #2192: <c>BrightMeasured</c> on a scene that carries it: thirty round, isolated, unsaturated stars in every channel.
         /// Off (explicit or default) the export is byte-identical in every file, injections.jsonl included, and no row says
@@ -3533,6 +3623,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),
                 (nameof(DatasetDegradationExporter.Options.NoiseAsRecorded), options with { NoiseAsRecorded = true }),
+                (nameof(DatasetDegradationExporter.Options.SpikesByOptics), options with { SpikesByOptics = true }),
                 (nameof(DatasetDegradationExporter.Options.Shape), options with { Shape = DatasetDegradationExporter.NoiseShape.Warped }),
             ];
             foreach (var (name, with) in drawn)

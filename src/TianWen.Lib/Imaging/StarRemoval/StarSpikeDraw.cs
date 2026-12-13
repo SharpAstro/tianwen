@@ -9,6 +9,10 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// the same way), how many stars showed spikes, and the median of their significance.</summary>
 public sealed record SpikeAngleReading(double AngleRad, double Coherence, int Stars, double MedianSignificance)
 {
+    /// <summary>The fold the reading was made at: the number of rays (4 for a four-vane spider, 18 for a nine-blade iris), so the
+    /// angle is in [0, 2 pi / Fold).</summary>
+    public int Fold { get; init; } = StarSpikeDraw.DefaultFold;
+
     /// <summary>Enough stars (<see cref="StarSpikeDraw.MinStars"/>) agreeing well enough (<see cref="StarSpikeDraw.MinCoherence"/>)
     /// for the session to have spikes.</summary>
     public bool ShowsSpikes => Stars >= StarSpikeDraw.MinStars && Coherence >= StarSpikeDraw.MinCoherence;
@@ -32,6 +36,25 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
 {
     /// <summary>Lines through the centre: two, four spikes.</summary>
     public const int Lines = 2;
+
+    /// <summary>The fold <see cref="Read"/> measures at unless told otherwise: four spikes, a four-vane spider.</summary>
+    public const int DefaultFold = 4;
+
+    /// <summary>Lines through the centre this draw's stars carry: <see cref="Lines"/> (a four-vane spider) unless an iris's rays are
+    /// drawn (<see cref="SpikesByOptics.LinesForBlades"/>).</summary>
+    public int LineCount { get; init; } = Lines;
+
+    /// <summary>The chance a star that can carry spikes does (<see cref="SpikesByOptics"/>), each star deciding it from the
+    /// spikes' own stream and taking <see cref="NumbersWithShare"/> numbers whether or not it does. Null, every star does and takes
+    /// <see cref="Numbers"/>: R14's draw, to the bit.</summary>
+    public double? Share { get; init; }
+
+    /// <summary>The numbers one star takes from the spikes' stream when <see cref="Share"/> is given: its chance, then
+    /// <see cref="Numbers"/>.</summary>
+    public const int NumbersWithShare = 1 + Numbers;
+
+    /// <summary>Whether a star whose chance number is <paramref name="u"/> carries spikes.</summary>
+    public bool Carries(double u) => Share is not { } share || u < share;
 
     /// <summary>A spike's light at three top radii over the clip, drawn log-uniform.</summary>
     public const double MinAt3Top = 0.002, MaxAt3Top = 0.02;
@@ -59,7 +82,7 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
         var alpha = Math.Max(1.0, topPx);
         // AlongAt(3 alpha) = Fraction (1 + 9)^(-gamma / 2) = at3 * clipOverPeak.
         var fraction = at3 * clipOverPeak * Math.Pow(10.0, 0.5 * gamma);
-        var spikes = new DiffractionSpikes(AngleRad, Lines, fraction, alpha, gamma, width, taperPx);
+        var spikes = new DiffractionSpikes(AngleRad, LineCount, fraction, alpha, gamma, width, taperPx);
         // With a taper the light three top radii out is the untapered one times the taper there, so the fraction is raised to
         // meet the drawn share, where the taper has left at least MinTaperToSolve of it (a top of about 39 px at the 128 px
         // taper). Under that the divisor stays at MinTaperToSolve, so the raise is at most fourfold and the light there is the
@@ -118,13 +141,34 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
     /// is the star's significance; the stars that pass <see cref="MinSignificance"/> vote with their phasors, each weighed by
     /// its significance squared, and the weighted mean's length is the coherence.
     /// </summary>
-    public static SpikeAngleReading? Measure(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IEnumerable<(double X, double Y)> stars)
-        => Read(planes, width, height, absent, stars) is { ShowsSpikes: true } reading ? reading : null;
+    public static SpikeAngleReading? Measure(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IEnumerable<(double X, double Y)> stars, int fold = DefaultFold)
+        => Read(planes, width, height, absent, stars, fold) is { ShowsSpikes: true } reading ? reading : null;
+
+    /// <summary>The fold an iris can give, the number of rays its blades make: an odd blade count N gives 2N rays, an even one N
+    /// (<see cref="SpikesByOptics.IrisFolds"/>). Reads at each and returns the reading that shows spikes with the best coherence
+    /// (the first of equals), or null where none does.</summary>
+    public static SpikeAngleReading? MeasureBestFold(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IReadOnlyList<(double X, double Y)> stars,
+        IReadOnlyList<int> folds)
+    {
+        SpikeAngleReading? best = null;
+        foreach (var fold in folds)
+        {
+            if (Measure(planes, width, height, absent, stars, fold) is { } reading && (best is null || reading.Coherence > best.Coherence))
+            {
+                best = reading;
+            }
+        }
+        return best;
+    }
 
     /// <summary><see cref="Measure"/>'s reading whether or not it shows spikes (<see cref="SpikeAngleReading.ShowsSpikes"/>), so
     /// a session that draws none can say how near it came; null where no star passed <see cref="MinSignificance"/>.</summary>
-    public static SpikeAngleReading? Read(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IEnumerable<(double X, double Y)> stars)
+    public static SpikeAngleReading? Read(IReadOnlyList<float[]> planes, int width, int height, BitMatrix? absent, IEnumerable<(double X, double Y)> stars, int fold = DefaultFold)
     {
+        if (fold < 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fold), fold, "a fold is the number of rays, two or more");
+        }
         var lum = new float[width * height];
         foreach (var plane in planes)
         {
@@ -143,7 +187,7 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
             {
                 continue;
             }
-            if (StarPhasor(lum, width, height, absent, sx, sy) is { } p)
+            if (StarPhasor(lum, width, height, absent, sx, sy, fold) is { } p)
             {
                 phasors.Add(p);
                 read.Add((sx, sy));
@@ -163,14 +207,15 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
         // read once of its seven rows, the other bright stars from 0.7 to 7 or 75 to 88 degrees, a dozen faint ones scattered).
         var (re, im, weight) = (voting.Sum(static p => p.Z * p.Z * p.Re), voting.Sum(static p => p.Z * p.Z * p.Im), voting.Sum(static p => p.Z * p.Z));
         var coherence = Math.Sqrt((re * re) + (im * im)) / weight;
-        var angle = Math.Atan2(im, re) / 4.0;
-        angle = ((angle % (Math.PI / 2.0)) + (Math.PI / 2.0)) % (Math.PI / 2.0);
+        var angle = Math.Atan2(im, re) / fold;
+        var period = 2.0 * Math.PI / fold;
+        angle = ((angle % period) + period) % period;
         var z = voting.Select(static p => p.Z).Order().ToArray();
-        return new SpikeAngleReading(angle, coherence, voting.Count, z[z.Length / 2]);
+        return new SpikeAngleReading(angle, coherence, voting.Count, z[z.Length / 2]) { Fold = fold };
     }
 
     // One star's unit phasor at four times its spikes' angle and its significance, or null where it cannot be read.
-    private static (double Re, double Im, double Z)? StarPhasor(float[] lum, int width, int height, BitMatrix? absent, double cx, double cy)
+    private static (double Re, double Im, double Z)? StarPhasor(float[] lum, int width, int height, BitMatrix? absent, double cx, double cy, int fold)
     {
         var ix = (int)Math.Round(cx);
         var iy = (int)Math.Round(cy);
@@ -250,7 +295,7 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
                 continue;
             }
             var x = Math.Clamp((v - model) / mad, -10.0, 10.0);
-            var a = 4.0 * Math.Atan2(dy, dx);
+            var a = fold * Math.Atan2(dy, dx);
             re += x * Math.Cos(a);
             im += x * Math.Sin(a);
             sq += x * x;

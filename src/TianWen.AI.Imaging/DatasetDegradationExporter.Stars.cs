@@ -367,6 +367,21 @@ public static partial class DatasetDegradationExporter
             {
                 throw new ArgumentException("a spike angle is the angle StarSpikes draws at; give StarSpikes too, and a finite angle", nameof(options));
             }
+            if (options.SpikesByOptics)
+            {
+                if (options.StarSpikes || options.StarSpikeAngleDeg is not null)
+                {
+                    throw new ArgumentException("SpikesByOptics draws spikes by the optics; it is not given with StarSpikes or StarSpikeAngleDeg", nameof(options));
+                }
+                if (options.SpikeShare is { } spikeShare && !SpikesByOptics.IsShareRange(spikeShare))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(options), spikeShare, "a spike share is 0 < min <= max <= 1");
+                }
+            }
+            else if (options.SpikeShare is not null || !options.SpikeOpticsOverrides.IsDefaultOrEmpty)
+            {
+                throw new ArgumentException("the optics overrides and the spike share shape SpikesByOptics; give it too", nameof(options));
+            }
             Dictionary<string, StarShapeRow>? shapes = null;
             ChannelWingEnvelope? wingEnvelope = null;
             if (options.StarShapesPath is { } shapesPath)
@@ -856,6 +871,10 @@ public static partial class DatasetDegradationExporter
             {
                 spikeDraw = new StarSpikeDraw(givenAngle * Math.PI / 180.0, synthetic?.Fwhm ?? psf.Average(static p => p.Fwhm));
                 logger?.LogInformation("[degrade] {Session}: diffraction spikes at the given {Angle:F1} deg", sessionId, givenAngle);
+            }
+            else if (options.SpikesByOptics)
+            {
+                spikeDraw = ChooseSpikesByOptics(options, sessionId, master, channels, catalogue, absent, synthetic?.Fwhm ?? psf.Average(static p => p.Fwhm), logger);
             }
             else if (options.StarSpikes)
             {
@@ -1631,6 +1650,80 @@ public static partial class DatasetDegradationExporter
         return false;
     }
 
+    /// <summary>
+    /// #2739: one session's spikes by its optics (<see cref="SpikesByOptics"/>), or null where its optics draw none. The kind is the
+    /// first <see cref="Options.SpikeOpticsOverrides"/> that names the session, else the master's TELESCOP through
+    /// <see cref="OpticalSystems.Classify"/>; the angle is the session's bright stars' reading where they show spikes at the fold
+    /// the kind draws, else the override's, else one drawn once from the session's stream (<see cref="SpikesByOptics.SessionStream"/>,
+    /// seeded by the export seed and the session, so no cell's or draw's); the share is drawn once from the same stream. The log
+    /// line says the kind, where it came from, the angle and where that came from.
+    /// </summary>
+    private static StarSpikeDraw? ChooseSpikesByOptics(Options options, string sessionId, Image master, int channels, ImmutableArray<FittedStar> catalogue,
+        BitMatrix? absent, double psfFwhmPx, ILogger? logger)
+    {
+        var telescope = master.ImageMeta.Telescope ?? "";
+        SpikeOpticsOverride? given = null;
+        if (!options.SpikeOpticsOverrides.IsDefaultOrEmpty)
+        {
+            given = options.SpikeOpticsOverrides.FirstOrDefault(o => o.Matches(sessionId));
+        }
+        var system = OpticalSystems.Classify(telescope);
+        var kind = given?.Kind ?? SpikesByOptics.KindOf(system);
+        var kindFrom = given is not null
+            ? $"the option {given.Filter}={given.Kind}"
+            : $"TELESCOP '{telescope}' ({system.Label})";
+        // The share and the angle's number, both taken whatever the kind, from the session's own stream.
+        var stream = SpikesByOptics.SessionStream(DrawSeed(options.Seed, "spikes-by-optics:" + sessionId, 0, 0, 0));
+        var share = SpikesByOptics.DrawShare(stream, options.SpikeShare ?? SpikesByOptics.DefaultShare);
+        if (kind == SpikeOptics.None)
+        {
+            logger?.LogInformation("[degrade] {Session}: optics {From} draw no spikes", sessionId, kindFrom);
+            return null;
+        }
+        var planes = Enumerable.Range(0, channels).Select(c => master.GetChannelSpan(c).ToArray()).ToArray();
+        var brightest = catalogue
+            .Where(static s => s.Outcome == StarFitOutcome.Subtracted && s.Saturated && float.IsFinite(s.X) && float.IsFinite(s.Y)
+                && s.ChannelAmplitudes.Length > 0 && s.ChannelAmplitudes.All(float.IsFinite))
+            .OrderByDescending(static s => s.ChannelAmplitudes.Max())
+            .Select(static s => ((double)s.X, (double)s.Y))
+            .ToList();
+        int fold;
+        SpikeAngleReading? reading;
+        string what;
+        if (kind == SpikeOptics.Reflector)
+        {
+            fold = StarSpikeDraw.DefaultFold;
+            reading = StarSpikeDraw.Measure(planes, master.Width, master.Height, absent, brightest, fold);
+            what = "four-vane spikes";
+        }
+        else
+        {
+            reading = StarSpikeDraw.MeasureBestFold(planes, master.Width, master.Height, absent, brightest, SpikesByOptics.IrisFolds);
+            fold = reading?.Fold ?? SpikesByOptics.RaysForBlades(SpikesByOptics.DefaultBlades);
+            what = reading is null
+                ? $"iris rays, {fold} of them (the default {SpikesByOptics.DefaultBlades} blades: no iris fold read)"
+                : $"iris rays, {fold} of them (read from its stars)";
+        }
+        var drawn = SpikesByOptics.DrawAngleRad(stream, fold);
+        double angle;
+        string angleFrom;
+        if (reading is not null)
+        {
+            (angle, angleFrom) = (reading.AngleRad, $"read from {reading.Stars} stars agreeing ({reading.Coherence:F2})");
+        }
+        else if (given?.AngleDeg is { } deg)
+        {
+            (angle, angleFrom) = (deg * Math.PI / 180.0, "given by the option");
+        }
+        else
+        {
+            (angle, angleFrom) = (drawn, "drawn once for the session");
+        }
+        logger?.LogInformation("[degrade] {Session}: optics from {From}: {Kind}, {What}, one angle {Angle:F1} deg ({AngleFrom}), carried by {Share:P1} of its saturated stars with a top of {MinTop} px or more and of its giants",
+            sessionId, kindFrom, kind, what, angle * 180.0 / Math.PI, angleFrom, share, StarSpikeDraw.MinTopPx);
+        return new StarSpikeDraw(angle, psfFwhmPx) { LineCount = SpikesByOptics.LinesForFold(fold), Share = share };
+    }
+
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's
     /// own saturated stars (<see cref="InjectionPopulation.GiantSource"/>), or null where the draw gains none. Takes the same
     /// count of numbers from <paramref name="rng"/> whatever it draws.</summary>
@@ -1646,10 +1739,12 @@ public static partial class DatasetDegradationExporter
     /// clipped channel's clip over its peak, and where its profile falls to that. The spikes fade out by the star's reach
     /// (<see cref="InjectedStar.ReachPx"/>, else <see cref="StarInjection.MaxRadiusPx"/>), past which nothing of the star is
     /// drawn, so a long spike ends softly instead of at an edge. A star with no clipped channel is returned as it is. Takes
-    /// <see cref="StarSpikeDraw.Numbers"/> numbers of <paramref name="rng"/> whatever it draws.</summary>
+    /// <see cref="StarSpikeDraw.Numbers"/> numbers of <paramref name="rng"/> whatever it draws (<see cref="StarSpikeDraw.NumbersWithShare"/> where the session gives a share, which also leaves a star whose top is under <see cref="StarSpikeDraw.MinTopPx"/> bare).</summary>
     internal static InjectedStar WithSpikes(InjectedStar star, StarSpikeDraw spikes, Random rng)
     {
         var (u0, u1, u2) = (rng.NextDouble(), rng.NextDouble(), rng.NextDouble());
+        // #2739: with a share the star's chance is a fourth number, taken whatever it draws, so no other star's numbers move.
+        var chance = spikes.Share is null ? 0.0 : rng.NextDouble();
         var m = -1;
         var best = 0.0;
         for (var c = 0; c < star.Amplitudes.Length; c++)
@@ -1665,6 +1760,10 @@ public static partial class DatasetDegradationExporter
         }
         var clipOverPeak = Math.Min(1.0, star.ClipLevels[m] / star.Amplitudes[m]);
         var top = star.Profiles[m].RadiusAtFraction(clipOverPeak);
+        if (spikes.Share is not null && (!spikes.Carries(chance) || !(top >= StarSpikeDraw.MinTopPx)))
+        {
+            return star;
+        }
         var set = spikes.For(double.IsFinite(top) ? top : 1.0, clipOverPeak, u0, u1, u2, star.ReachPx ?? StarInjection.MaxRadiusPx);
         return star with { Profiles = [.. star.Profiles.Select(p => p with { Spikes = set })] };
     }
