@@ -41,11 +41,21 @@ internal sealed partial class DatasetSubCommand
             Description = "reach0,reach_per: the disc about a top of radius r is reach0 + reach_per * r.",
             DefaultValueFactory = _ => "20,6",
         };
+        var bigStarOpt = new Option<string?>("--big-star-export")
+        {
+            Description = "A real-pairs export folder made with --big-star-plates: where a cell has a big-star plane, those pixels count again " +
+                          "inside the star zones (galaxy pixels stay out). Off by default.",
+        };
+        var excludeOpt = new Option<string?>("--exclude")
+        {
+            Description = "TSV of session, frame x, frame y, radius px, name: every cell of that session whose window comes within the radius " +
+                          "of the position is left out whole. A session the cache lacks is refused. Off by default.",
+        };
         var command = new Command("teacher-mask",
             "The teacher pairs' loss mask (R14, #2738): the catalogued galaxies' grown ellipses and the zones round big clipped stars, " +
             "packed apart from the cache for the trainer's --extra-keep (was teacher_masks.py).")
         {
-            Options = { cacheOpt, ellipsesOpt, nucleiOpt, outOpt, scaleOpt, minSemiOpt, keepOpt, maxSemiOpt, levelOpt, radiusOpt, reachOpt },
+            Options = { cacheOpt, ellipsesOpt, nucleiOpt, outOpt, scaleOpt, minSemiOpt, keepOpt, maxSemiOpt, levelOpt, radiusOpt, reachOpt, bigStarOpt, excludeOpt },
         };
         command.SetAction((parseResult, ct) =>
         {
@@ -68,8 +78,27 @@ internal sealed partial class DatasetSubCommand
             }
             var rule = new TeacherMaskRule(parseResult.GetValue(scaleOpt), parseResult.GetValue(minSemiOpt), parseResult.GetValue(keepOpt),
                 parseResult.GetValue(maxSemiOpt), parseResult.GetValue(levelOpt), parseResult.GetValue(radiusOpt), reach0, reachPer);
-            var stats = TeacherMaskRun.Run(cache, parseResult.Required(ellipsesOpt), parseResult.GetValue(nucleiOpt) ?? [], outPath, rule, reach,
-                line => consoleHost.WriteScrollable(line), ct);
+            BigStarExport? bigStar = null;
+            if (parseResult.GetValue(bigStarOpt) is { Length: > 0 } exportFolder)
+            {
+                var tiles = Path.Combine(Path.GetFullPath(exportFolder), "tiles");
+                bigStar = new BigStarExport(exportFolder,
+                    session => Directory.Exists(Path.Combine(tiles, TianWen.AI.Imaging.DatasetTileExporter.Sanitize(session))),
+                    (session, x, y) => TianWen.AI.Imaging.StarRemovalMasks.BigStarPathFor(Path.Combine(tiles,
+                        TianWen.AI.Imaging.DatasetTileExporter.Sanitize(session),
+                        $"x{x}_y{y}_{TianWen.AI.Imaging.DatasetDegradationExporter.FrameForDraw(0)}{TianWen.AI.Imaging.DatasetTileExporter.TileExtension}")));
+            }
+            TeacherMaskStats stats;
+            try
+            {
+                stats = TeacherMaskRun.Run(cache, parseResult.Required(ellipsesOpt), parseResult.GetValue(nucleiOpt) ?? [], outPath, rule, reach,
+                    line => consoleHost.WriteScrollable(line), ct, bigStar, parseResult.GetValue(excludeOpt));
+            }
+            catch (InvalidDataException ex)
+            {
+                consoleHost.WriteError(ex.Message);
+                return System.Threading.Tasks.Task.FromResult(1);
+            }
             consoleHost.WriteScrollable(stats.Summary());
             consoleHost.WriteScrollable($"written {outPath} and {outPath}.json");
             return System.Threading.Tasks.Task.FromResult(0);
