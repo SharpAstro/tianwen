@@ -67,8 +67,9 @@ internal sealed partial class DatasetSubCommand
             {
                 // Prove the path is writable before the long read, without truncating a file an earlier run left:
                 // it is truncated only when the rows are written, and a file this run created is removed on failure.
-                createdRows = !File.Exists(rowsPath);
+                var existed = File.Exists(rowsPath);
                 rows = new FileStream(rowsPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+                createdRows = !existed;
             }
             read = BrightStarDig.Run(set, progress: line => consoleHost.WriteError($"[starless-check] {line}"));
         }

@@ -1004,7 +1004,7 @@ and each watched star per arm (NGC 253's flagged star, at x 1496, y 1347 of the 
   its colours, the digs within 2.6e-11. The two added blocks give the registration's figures: 112 stars from 3,596.5 sky
   noise; past -0.5 sigma R9c s0 0.9 %, R9c s1 2.7 %, R22 half s0 8.0 %, s1 25.0 %, StarXTerminator 0 %; NGC 253's star
   R9c s0 -0.29, StarXTerminator +0.01.
-- **Time,** the same 21 arms (88 plates and 4 masters read): the verb 90 s reading them from disk and 20 s with them in the
+- **Time,** the same 21 arms (21 arms of 4 plates, 84 plates, and 4 masters read: 88 files): the verb 90 s reading them from disk and 20 s with them in the
   file cache; the script 158 s, run after the verb's first run had cached them. The script is frozen under
   `retrain/frozen/dig/`.
 - **Recipe for the expected files:** the script writes `dig-rows.json` beside itself, so run a copy of it in a scratch folder
@@ -1013,7 +1013,8 @@ and each watched star per arm (NGC 253's flagged star, at x 1496, y 1347 of the 
   The parity compares every arm of `dig-heldout-set.json` and the printed lines in its order. The script's built-in 13 arms
   are StarXTerminator, R9c, R14, R17 spikes, R21 half and R22 half s0 to s3; the set keeps the first 11 (R22 half s0 and s1 are
   the last two), so the **R22 half s2 and s3 plates must be absent from disk** (an arm whose plate is missing is skipped, as
-  in the recorded run). Then pass the set's remaining ten arms as extras, in the set's order: R10 s0, R10 s1, R11A s0, R11A s1,
+  in the recorded run). Where they exist (on the desktop, `E:/tianwen-scratch/r22-heldout/*/r22h_s2.fits` and `r22h_s3.fits`),
+  move them aside before the script run and move them back afterwards. Then pass the set's remaining ten arms as extras, in the set's order: R10 s0, R10 s1, R11A s0, R11A s1,
   R11B s0, R11B s1, R12 s0, R12 s1, R13 s0, R13 s1. An extra arm is `"label=sculptor:p,ngc1365:p,helix:p,lmc:p"` (quoted, a
   master named by its short name), its four plate paths read from that arm's `plates` in the set JSON. Then give the parity
   `--expected-read dig-read.txt --expected-rows dig-rows.json`.
