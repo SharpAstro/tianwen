@@ -6,7 +6,7 @@
 #   --coarse-loss 3: the error's mean over 32 / 64 / 128 px blocks charged (a glow or a bulge taken).
 # R9c's run line word for word otherwise (training/star-removal/retrain/r9c/run.ps1): r14_s0 from R9c's seed 0 and r14_s1
 # from R9c's seed 1, on R14's synthetic cache and R11's teacher cache. Waits for the cache (chain.ps1's done file, a deadline
-# of 72 hours) and trains through the shared GPU lock (C:/temp/e2/gpu-run.ps1). Status in status.txt; stop with
+# of 48 hours) and trains through the shared GPU lock (C:/temp/e2/gpu-run.ps1). Status in status.txt; stop with
 # C:/temp/e2/r14/stop.
 $ErrorActionPreference = 'Stop'
 $D = 'C:/temp/e2/r14'
@@ -31,9 +31,9 @@ $done = 'D:/temp/tianwen-scratch/r14-data/cache-synth.done'
 try {
     foreach ($r in $runs) {
         if (Test-Path "$D/$($r.Name).pt") { continue }
-        $deadline = (Get-Date).AddHours(72)
+        $deadline = (Get-Date).AddHours(48)
         while (-not (Test-Path $done)) {
-            if ((Get-Date) -gt $deadline) { throw 'the cache was not prepared within 72 hours' }
+            if ((Get-Date) -gt $deadline) { throw 'the cache was not prepared within 48 hours' }
             if (Test-Path "$D/stop") { Set-Status 'stopped waiting for the cache'; return }
             Set-Status 'waiting for the cache'
             Start-Sleep -Seconds 120
