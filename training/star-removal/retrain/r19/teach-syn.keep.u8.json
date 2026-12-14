@@ -1,0 +1,31 @@
+{
+  "cells": 617,
+  "draws": 1,
+  "keys_sha256": "c021a93b69589a45b4d30f77767c59d938b301ca868d97209f2f5d427284e1ba",
+  "cache": "cache-teach-syn",
+  "rule": {
+    "galaxy_scale": 1.25,
+    "min_semi_px": 16,
+    "nucleus_keep_px": 8,
+    "max_semi_px": 1000,
+    "top_level": 0.95,
+    "top_radius": 8,
+    "star_reach": "20,6"
+  },
+  "exclude": "D:/temp/tianwen-scratch/r19/exclude.tsv",
+  "ellipses": "C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv",
+  "nuclei": [
+    "C:/temp/e2/r10/nuclei/store-nuclei.tsv",
+    "C:/temp/e2/r10/nuclei/r8-nuclei.tsv"
+  ],
+  "galaxy_cells": 34,
+  "galaxy_train_cells": 34,
+  "galaxy_px": 145037,
+  "star_cells": 3,
+  "star_train_cells": 3,
+  "star_px": 42095,
+  "any_px": 252173,
+  "any_train_px": 252173,
+  "excluded_cells": 2,
+  "excluded_px": 100352
+}

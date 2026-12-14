@@ -1,0 +1,1 @@
+D:/temp/tianwen-scratch/r18/bin/tianwen.exe dataset teacher-mask --cache D:/temp/tianwen-scratch/r16/test/cache-teach --ellipses C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv --nuclei C:/temp/e2/r10/nuclei/store-nuclei.tsv C:/temp/e2/r10/nuclei/r8-nuclei.tsv --out D:/temp/tianwen-scratch/r18/proof-mask.keep.u8

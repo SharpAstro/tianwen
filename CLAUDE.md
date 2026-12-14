@@ -315,8 +315,9 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
   of its fit.
 - **A TianWen model loads only against its contract** (`<stem>.contract.json`, `ModelContract`); a retrain gets a new
   file name. A new LFS file type the apps ship goes into `APP_LFS_INCLUDE` in `dotnet.yml`.
-- **Our star remover is R9c's seed 0** (`TianWenStarRemover`): `tianwen`, and Auto where StarXTerminator does not
-  serve; the split protects cores, then fills our plate's digs (one choice, `ChooseFor`).
+- **Our star remover is R22 half's seed 0** (`TianWenStarRemover`): `tianwen`, and Auto where StarXTerminator does not
+  serve; the split protects cores, then fills our plate's digs (one choice, `ChooseFor`). It reads catalogue planes, so a
+  shipped catalogue model needs a blank share above 0 (callers with no plate solution run it on blank planes).
 - RC-Astro is driven through its CLI's NDJSON protocol, never ORT. A vendor's weights are read where the vendor put them.
   **Never make a shipped capability depend on a script only a checkout can run.**
 - **Mono colour composition:** each step is one verb on one routine; `image combine` is `ColourComposition.RunAsync`

@@ -1,0 +1,38 @@
+{
+  "contractVersion": 1,
+  "model": "tianwen_starremover_r22h_s0.onnx",
+  "onnxSha256": "2e1aafa23b4968818cea07efebefeec5caaeb2e883dd23de65e1bc5cb7a3cf8b",
+  "domain": "mtfStretched",
+  "stretchMedianTarget": 0.25,
+  "inputs": [
+    {
+      "name": "image",
+      "role": "image",
+      "channels": 3,
+      "height": 256,
+      "width": 256
+    },
+    {
+      "name": "plane",
+      "role": "plane",
+      "channels": 1,
+      "height": 256,
+      "width": 256,
+      "scale": 67.45
+    },
+    {
+      "name": "catalogue",
+      "role": "catalogue",
+      "channels": 4,
+      "height": 256,
+      "width": 256
+    }
+  ],
+  "output": "output",
+  "catalogueVersion": 1,
+  "catalogueMaxMagnitude": 11.0,
+  "catalogueSource": "embedded",
+  "catalogueBlankShare": 0.2,
+  "stretchWellCovered": true,
+  "stretchBlackPointQuantile": 1e-05
+}

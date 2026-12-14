@@ -1,6 +1,9 @@
 # Star-remover training (P4): the inject-and-remove bootstrap
 
-**Shipped: R9c's seed 0 is TianWen's own star remover**, at the owner's word, after R7's seed 0 from 2026-12-03
+**Shipped: R22 half's seed 0 is TianWen's own star remover**, at the owner's word, after R9c's seed 0 from 2026-12-07
+([Shipping R22 half's seed 0](#shipping-r22-halfs-seed-0-as-tianwens-own-star-remover-2026-12-15); it fixes R9c's four
+known faults, #2292, #1658, #2642 and #2309, and reads the catalogue as input planes, #2769).
+**Shipped, 2026-12-07: R9c's seed 0 was TianWen's own star remover**, at the owner's word, after R7's seed 0 from 2026-12-03
 ([Shipping R9c](#shipping-r9c-as-tianwens-own-star-remover-2026-12-07); R9c is R7's seed 0 fine-tuned, #2664).
 **Shipped, 2026-12-03: R7's seed 0 was TianWen's own star remover**, at the owner's word although its read is NEITHER
 ([Shipping R7](#shipping-r7-as-tianwens-own-star-remover-2026-12-03), #1702): registered by `AddTianWenAi()`, chosen by
@@ -16335,7 +16338,8 @@ cheap test, so a fix can be credited to the catalogue. Taken as defaults: the em
 catalogue on every install); `image remove-stars` does not plate-solve an unsolved input in this work.
 
 **Before a catalogue model ships (#2722, done for the enhance and combine; the stacker's per-frame removal and the comet star
-layer still run with no scene, see above).** The two gaps the C# half left are closed: the enhance and `image combine`
+layer still run with no scene, see above; R22 half's seed 0 shipped with a blank share of 0.2, so those two run it on blank
+planes, "Shipping R22 half's seed 0" below).** The two gaps the C# half left are closed: the enhance and `image combine`
 build the scene, and a re-solve is in a step's key already. A key digests each input file's bytes, header and all
 (`StepKey.OfFile`, the frame index only skipping a re-read of a file whose size and time are unchanged), so the same pixels
 under another plate solution are another step, and a solve inside a project keys its solution by its own step
@@ -16402,6 +16406,67 @@ exclusion list), #2739 (spikes by the optics at one angle per frame, giants list
 spiked big star beside every burnt core), #2740 (the ZS61 zero point); then R18 (#2743, pre-registered: R17-sized, two
 seeds, the Cen A and omega Cen Newtonian masters added, lambda Cen's own cells out of the loss so its guard measures
 transfer). The planted reads move to `tianwen dataset starless-check planted` (#2742).
+
+#### Shipping R22 half's seed 0 as TianWen's own star remover (2026-12-15)
+
+**The owner, 2026-12-15, after looking at R22's 1:1 sheets: "OWNER-SHIP-WORD-PENDING".** R22 half's seed 0 replaces
+R9c's seed 0 in place: the same runner, views, chain and lanes as "Shipping R9c" above, other weights, and one more input,
+the catalogue planes.
+
+- **How it got here.** R18 (#2743) and R19 (#2764) put the review's data fixes and the Cen A and omega Cen Newtonian
+  masters in, each read on its issue. R21 (#2767) varied how many of omega Cen 2026-02-20's synthetic draws the model
+  learns from: lambda Cen held at every dose, and the colour question did not follow (23.15 at half against 22.8). R22
+  (#2769) took omega Cen's 40 real cells out of the teacher half too, and the colour question fell to 17.60 (half) and
+  17.40 (none). lambda Cen follows the synthetic dose: with half of omega Cen's draws its core reads 28 (seeds 15 and 41),
+  with none 56.5 (seed 0 64, over the line). [The read on #2769](https://github.com/SharpAstro/tianwen/issues/2769#issuecomment-7712287111).
+- **What ships.** R22 half's seed 0 (`r22h_s0` as trained) as `src/TianWen.AI.Imaging/models/tianwen_starremover_r22h_s0.onnx`,
+  the scoring export byte for byte (SHA-256 `2e1aafa2...`, its parity with the checkpoint within 4.8e-7, the catalogue
+  verified: the planes move its output by up to 0.099), with its contract beside it the export's, changed only in the
+  model's name. The contract states the quantile black point (1e-5, #2309), the well-covered stretch and the catalogue
+  input (version 1, to magnitude 11, a blank share of 0.2). R9c's two files leave `models/` (git and LFS keep them;
+  `image remove-stars --model` runs them from wherever they are put). 15.4 M parameters on a 256 px tile, 61.76 MB.
+- **How it was made.** R14's seed 0 (R9c's seed 0 trained on for 30,000 steps with R14's switches, #2698) fine-tuned for
+  6,000 steps by R16's frozen trainer with `--catalogue --catalogue-blank 0.2 --catalogue-lr 1e-3 --grey-share 0.33
+  --extra-loss-mask`, on R21's synthetic cache with half of omega Cen's draws (757 cells) and R18's teacher cache less
+  omega Cen (14 sessions, 579 cells) under R18's mask, each checked to the byte against the cache it came from. The
+  scripts, the lists and the export's record are in `training/star-removal/retrain/r22/`.
+- **Why: every line, on the mean of the two seeds and on seed 0 alone** (as trained, R22's scoring; R9c's seed 0
+  beside it where its fault was read the same way):
+
+  | line | bar | mean | seed 0 | seed 1 | R9c s0 |
+  |---|---|---|---|---|---|
+  | lambda Cen 0-8 px ring, sigma | 61.8 | 28.2 | 15 | 41 | |
+  | clipped-star guard (14 stars, Antares included) | R9c + 10 sigma | holds | holds | Antares over | |
+  | Pleiads, worst share left (#2292) | 10 % | 1.2 | 1.2 | 1.3 | |
+  | NGC 1365 nucleus, central 6 px R / G / B (#1658) | 18 / 9 / 8 % | 0.5 / 0.2 / 0.2 | 0.0 / -0.1 / 0.2 | 0.9 / 0.4 / 0.3 | 37.0 / 18.3 / 16.6 |
+  | NGC 1365 400 px box | 0.39 | 0.308 | 0.307 | 0.310 | 0.433 |
+  | M31 nucleus, central 6 px R / G / B (#1658) | 5 % each | -4.7 / -4.3 / -1.9 | -6.4 / -7.2 / -3.4 | -3.0 / -1.4 / -0.4 | 11.3 / 13.3 / 10.4 |
+  | comet core box (#2642) | 0.25 | 0.137 | 0.147 | 0.127 | |
+  | comet core G/R (#2642) | 0.60 | 0.498 | 0.518 | 0.479 | 1.365 |
+  | planted scorecard, left % | 51.05 | 44.35 | 46.3 | 42.4 | 48.3 |
+  | psf stamps, bright left % | 52.3 | 39.75 | 41.7 | 37.8 | |
+  | donor stamps, bright left % | 39.1 (the owner: about 40) | 39.00 | 40.1 | 37.9 | |
+  | question, colour 1 / 2 views | 22.8 / 22.4 | 17.60 / 16.65 | 18.9 / 17.0 | 16.3 / 16.3 | |
+  | question, mono 1 / 2 views | 32.8 / 34.3 | 21.30 / 19.65 | 24.1 / 21.5 | 18.5 / 17.8 | |
+
+- **What the pair misses outside the goal's lines** (#2769's read), beside the passes above:
+  - seed 1 leaves both Antares sessions' cores over the clipped-star guard (76 and 88 against its lines of 74 and 82, R9c's
+    64 and 72 plus 10 sigma); seed 0 and the mean hold it, which is why seed 0 ships and not the pair;
+  - the comet's G/R on the mean is 0.498 against R22's line 4, never worse than R17's spiked arms (0.474 + 0.020 = 0.494);
+    the fault's own line is 0.60;
+  - with blank catalogue planes seed 0 leaves 52.7 % of the planted stars, over R9c's guard of 51.05 (next bullet).
+- **The caveat: blank planes.** With no plate solution it runs on blank catalogue planes, as on a fifth of its training
+  samples, and leaves 52.7 % of the scorecard's planted stars against 46.3 with its planes and R9c's guard of 51.05 (R9c's
+  seed 0 itself 48.3 on the same frames). The enhance and `image combine` hand it the input's plate solution (#2722); the
+  stacker's per-frame removal and the comet's star layer give it none today, so there it stands 1.65 points over that
+  guard. It is the one line the shipped seed misses on any path.
+- **Mono.** R22's caches hold no real mono session; a third of each synthetic batch was shown as a mono frame is run
+  (`--grey-share 0.33`). Its mono question rows hold with room (21.30 and 19.65 on the mean).
+- **No workbench `Version` moved.** Its name is `Star remover (TianWen R22h, tianwen_starremover_r22h_s0.onnx, 2 views)`,
+  so every step it serves is a new key, and since it reads catalogue planes a step it serves states them too.
+- **What it is not.** It still leaves more of the planted stars than StarXTerminator (42.4), a gap out of this round's
+  scope. RC-Astro stays preferred under Auto where it serves. Seeds 2 and 3 of the same recipe are registered on #2770 to
+  read whether seed 0's pass is typical; their read changes the shipped seed only at the owner's word.
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 

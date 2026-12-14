@@ -764,7 +764,7 @@ public class SharpenPipelineTests(ITestOutputHelper output)
 
     /// <summary>
     /// What TianWen ships WITHOUT RC-Astro, end to end: <c>AddTianWenAi()</c> registers TianWen's own
-    /// star remover (R9c's seed 0, after R7's of 2026-12-03), so the canonical program for a colour frame is the
+    /// star remover (R22 half's seed 0, after R9c's and R7's of 2026-12-03), so the canonical program for a colour frame is the
     /// split one: gradient correction (GraXpert, else the classical fit), the stars split off by our remover with
     /// its cores protected and its digs filled, the in-house N2N denoise on the starless plate, and the
     /// stars put back. Before R7 shipped it was the whole-frame program. Gated on both models' weights,

@@ -386,15 +386,15 @@ public class ModelContractTests : IDisposable
     }
 
     [Fact]
-    public void TheShippedContractsSayNothingOfTheStretchArea()
+    public void EachShippedContractStatesTheStretchAreaItWasTrainedOn()
     {
-        // Every shipped model keeps its behaviour exactly: its contract has no stretchWellCovered, which reads as false.
-        foreach (var model in new[] { N2nDenoiser.ModelFileName, "tianwen_starremover_r9c_s0.onnx" })
+        // The shipped denoiser keeps its behaviour exactly: its contract has no stretchWellCovered, which reads as false.
+        // The shipped star remover since R22 half's seed 0 was trained on the well-covered stretch (R14's line) and says so.
+        foreach (var (model, wellCovered) in new[] { (N2nDenoiser.ModelFileName, (bool?)null), (TianWenStarRemover.ModelFileName, true) })
         {
             Assert.SkipUnless(CreateResolver().TryResolve(model, out var path) && path is not null, $"{model} not resolvable");
             var contractPath = ModelContract.PathBeside(path);
-            File.ReadAllText(contractPath).ShouldNotContain("stretchWellCovered");
-            ModelContract.Parse(File.ReadAllBytes(contractPath), model, contractPath).StretchWellCovered.ShouldBeNull();
+            ModelContract.Parse(File.ReadAllBytes(contractPath), model, contractPath).StretchWellCovered.ShouldBe(wellCovered, model);
         }
     }
 

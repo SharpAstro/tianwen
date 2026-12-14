@@ -1,0 +1,5 @@
+# R18 (#2743): lambda Cen's own cells out of the teacher loss, so its guard measures transfer, not memory. The plan's ready row
+# ("The round's prepare, as command lines", #2738): the census's top at (3370, 284), radius its zone's reach 20 + 6 x 17.4 rounded
+# up. It takes every cell of the session whose window comes within 125 px (x3216_y138, x3216_y266, x3344_y266 where exported) and
+# no other (x3472_y394 is 150 px away). The master's second top (34, 2404) is left to count, as the plan says for a transfer read.
+QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3	3370	284	125	lambda Cen

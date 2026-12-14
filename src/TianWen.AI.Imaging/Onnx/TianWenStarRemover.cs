@@ -9,23 +9,31 @@ using TianWen.Lib.Imaging.Enhancement;
 namespace TianWen.AI.Imaging.Onnx;
 
 /// <summary>
-/// TianWen's own star remover as it ships: R9c's seed 0 (<see cref="ModelFileName"/>), run by
+/// TianWen's own star remover as it ships: R22 half's seed 0 (<see cref="ModelFileName"/>), run by
 /// <see cref="OnnxTianWenStarRemover"/> at its <see cref="OnnxTianWenStarRemover.DefaultViews"/> views and opened on first
 /// use. <c>AddTianWenAi()</c> registers it, <c>AddRcAstroAi()</c> falls back to it where StarXTerminator does not serve,
 /// and <see cref="EnhanceBackend.TianWen"/> chooses it outright.
 /// </summary>
 /// <remarks>
-/// <para><b>Why R9c's seed 0.</b> R9c is R7's seed 0, which shipped before it, fine-tuned for 30,000 steps with the
-/// faint stars drawn on bright nebula weighed three times (<c>docs/plans/star-remover-training.md</c>, "R9c's read" and
-/// "R9c's second seed"). On the mean of its two seeds it left 49.05 % of the scorecard's planted Lagoon stars against
-/// R7's 55.85 and its control's 55.6, with every guard held, R7's included; on the held-out L-Quad Lagoon it is level
-/// with R7 to a little better. Adopted at the owner's word (the plan's "Shipping R9c as TianWen's own star remover"). Seed 0 is the better of the
-/// two on all three planted sets, and it is the shipped seed fine-tuned, so one model ships, not a pair.</para>
+/// <para><b>Why R22 half's seed 0.</b> It is R14's seed 0 fine-tuned for 6,000 steps with the catalogue as input planes
+/// (#2769, after R14 to R21 in <c>docs/plans/star-remover-training.md</c>), and it fixes the four faults R9c, which
+/// shipped before it, had: a bright spiked star left standing (#2292), a galaxy nucleus taken as a star (#1658), a burnt
+/// emission core turned green (#2642) and a black point taken from one pixel (#2309, the quantile black point its
+/// contract states). On the mean of its two seeds and on seed 0 alone it holds R10's fault lines and every guard of R9c's
+/// that R10's registration set, the donor stamps at the owner's "about 40". Adopted at the owner's word (the plan's
+/// "Shipping R22 half's seed 0 as TianWen's own star remover"). Seed 0, not the pair: seed 1 leaves both Antares
+/// sessions' cores over the clipped-star guard, seed 0 does not.</para>
 ///
-/// <para><b>Mono.</b> R9c's training cache holds eleven real mono sessions (R7's twelve without the Rosette's
-/// H-alpha), each put in all three channels with a plane a root of three lower (#2612), which is how
-/// <see cref="OnnxTianWenStarRemover"/> feeds a mono frame (<c>monoAsRgb</c>), so a mono frame is served as well as a
-/// colour one.</para>
+/// <para><b>Mono.</b> A mono frame is put in all three channels with a plane a root of three lower (#2612,
+/// <c>monoAsRgb</c>). R22's caches hold no real mono session: a third of each synthetic batch was shown that way
+/// (<c>--grey-share 0.33</c>, the tile, its target and its plane as a mono frame is run), R14's and R9c's real mono
+/// sessions before it. Its mono question rows hold, 21.3 and 19.7 against R9c's lines of 32.8 and 34.3.</para>
+///
+/// <para><b>The catalogue.</b> The model reads the frame's catalogue planes (<see cref="TakesCatalogue"/>): the enhance and
+/// <c>image combine</c> hand it the input's plate solution (#2722). With no solution it runs on blank planes, as on a fifth
+/// of its training samples (the contract's <c>catalogueBlankShare</c>), and leaves more of the scorecard's planted stars
+/// there: 52.7 % against 46.3 with its planes, over R9c's guard of 51.05. The stacker's per-frame removal and the comet's
+/// star layer run it so today.</para>
 ///
 /// <para><b>What the split adds.</b> The model's own output is all <see cref="EnhanceAsync(Image, CancellationToken)"/>
 /// hands back. Core protection (#1658) and, since this remover <see cref="TakesDigFill"/>, the dig fill (#2204) are the
@@ -40,10 +48,10 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
     : IStarRemover, IEnhancerAvailability, IDisposable
 {
     /// <summary>
-    /// The shipped weights: R9c's seed 0 (<c>r9c_w3f5_s0</c> as trained), 15.4 M parameters on a 256 px tile. A
+    /// The shipped weights: R22 half's seed 0 (<c>r22h_s0</c> as trained), 15.4 M parameters on a 256 px tile. A
     /// retrain gets a new file name and contract, never these bytes under this one.
     /// </summary>
-    public const string ModelFileName = "tianwen_starremover_r9c_s0.onnx";
+    public const string ModelFileName = "tianwen_starremover_r22h_s0.onnx";
 
     private readonly Lock _gate = new(); // serializes the one-time open and Dispose; a cold path run on the pool (EnhanceAsync), never on a render thread
     private OnnxTianWenStarRemover? _remover;
@@ -51,7 +59,7 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
 
     /// <summary>The name carries the model's file and its views: a retrain or another count of views is other pixels, so
     /// it is another name, and a step's key, which holds what served it, is then another key.</summary>
-    public string Name => $"Star remover (TianWen R9c, {ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)";
+    public string Name => $"Star remover (TianWen R22h, {ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)";
 
     /// <summary>The model digs under the stars it takes, so the split fills the digs after it (#2204).</summary>
     public bool TakesDigFill => true;

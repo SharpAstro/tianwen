@@ -22,7 +22,7 @@ namespace TianWen.AI.Imaging.Onnx;
 /// TianWen's own star remover over a whole frame: one or more of the R2 line's ONNX models
 /// (<c>docs/plans/star-remover-training.md</c>), each shown every tile in up to eight flips and quarter turns, their outputs
 /// turned back and averaged, in overlapping windows blended by a triangle. A caller names the files (the shipped one is
-/// R9c's seed 0, opened by <see cref="TianWenStarRemover"/>), and each loads only against the contract beside it
+/// R22 half's seed 0, opened by <see cref="TianWenStarRemover"/>), and each loads only against the contract beside it
 /// (<see cref="ModelContract"/>), fed exactly as the shipped denoiser is (<see cref="N2nDenoiser.Feed"/>: the same graph
 /// shape, an image and its per-pixel noise plane).
 /// </summary>
@@ -54,8 +54,9 @@ namespace TianWen.AI.Imaging.Onnx;
 ///
 /// <para><b>Mono.</b> A mono frame is refused unless the caller asks for it to be put in all three channels
 /// (<c>monoAsRgb</c>), the mean of the three outputs coming back. Until R7 every training session was one-shot colour;
-/// R7's cache holds twelve real mono sessions put in all three channels this way (#2612), and R9c's, which ships, eleven
-/// of them, so the shipped remover asks for it, and a model of the R2 line run so is outside its training.</para>
+/// R7's cache holds twelve real mono sessions put in all three channels this way (#2612) and R9c's eleven of them; R22
+/// half's seed 0, which ships, was shown a third of each synthetic batch so (<c>--grey-share 0.33</c>). The shipped remover
+/// asks for it, and a model of the R2 line run so is outside its training.</para>
 /// </remarks>
 public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
 {
