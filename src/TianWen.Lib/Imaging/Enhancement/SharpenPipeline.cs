@@ -7,6 +7,8 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.StarRemoval;
 
 namespace TianWen.Lib.Imaging.Enhancement;
@@ -55,7 +57,8 @@ public sealed class SharpenPipeline(
     IDenoiseEnhancer? denoiser = null,
     IGradientCorrector? gradientCorrector = null,
     IImageDeblurrer? deblurrer = null,
-    ILogger<SharpenPipeline>? logger = null)
+    ILogger<SharpenPipeline>? logger = null,
+    ICelestialObjectDB? objectDb = null)
 {
     /// <summary>
     /// Value stamped into the FITS <c>SWMODIFY</c> header (MaxIm DL's "software that modified the
@@ -126,6 +129,26 @@ public sealed class SharpenPipeline(
     }
 
     /// <summary>
+    /// <paramref name="options"/> with the frame's catalogue scene, for a remover that reads catalogue planes: read from
+    /// <paramref name="wcs"/> by <see cref="CatalogueScene.ForRemoverAsync"/>, the routine <c>image remove-stars</c> and
+    /// <c>image combine</c> read it by (#2722). A caller that set <see cref="EnhanceOptions.Catalogue"/> itself is kept to its
+    /// scene, and a remover that reads none is run as it was.
+    /// </summary>
+    /// <param name="chosen">The remover the step runs, already chosen (<see cref="IStarRemover.ChooseFor"/>).</param>
+    private async ValueTask<EnhanceOptions> WithCatalogueAsync(IStarRemover chosen, EnhanceOptions options, WCS? wcs, int width, int height,
+        CancellationToken cancellationToken)
+    {
+        if (options.Catalogue is not null || !chosen.TakesCatalogue)
+        {
+            return options;
+        }
+
+        var scene = await CatalogueScene.ForRemoverAsync(wcs, width, height, objectDb,
+            line => logger?.LogInformation("SharpenPipeline: {Line}", line), cancellationToken);
+        return options with { Catalogue = scene };
+    }
+
+    /// <summary>
     /// The canonical linear program for <paramref name="input"/>, shaped by what can serve it: the ONE
     /// program the viewer, the CLI, the stacking <c>--enhance</c> and the enhance endpoint run. With a
     /// star remover it is the split program (BlurX-first when a deblurrer serves); without one it is
@@ -150,9 +173,13 @@ public sealed class SharpenPipeline(
     public string DescribeRoles(EnhanceOptions options, LinearEnhanceProgram program)
         => Describe(Roles(options, program));
 
-    /// <summary>The words of <paramref name="roles"/> as <see cref="DescribeRoles"/> gives them, from roles already resolved.</summary>
+    /// <summary>The words of <paramref name="roles"/> as <see cref="DescribeRoles"/> gives them, from roles already resolved. A
+    /// star remover that reads catalogue planes is served by the catalogue too, worded as <c>image remove-stars</c> words it
+    /// (<see cref="CatalogueScene.StepKeyWords"/>, #2722); a result's header cards keep the remover's name alone.</summary>
     public static string Describe(ImmutableArray<EnhanceRole> roles)
-        => string.Join("; ", roles.Select(static role => $"{role.Role} {role.Served}"));
+        => string.Join("; ", roles.Select(static role => role.ReadsCatalogue
+            ? $"{role.Role} {role.Served}, {CatalogueScene.StepKeyWords}"
+            : $"{role.Role} {role.Served}"));
 
     /// <summary>
     /// The roles <see cref="DescribeRoles"/> words, one by one and in its order: each with the name of what would
@@ -185,16 +212,18 @@ public sealed class SharpenPipeline(
         {
             return new EnhanceRole(word, "none", null);
         }
+        // A remover that is one model says itself whether it reads catalogue planes; a dispatcher says it in its answer.
+        var readsCatalogue = role is IStarRemover { TakesCatalogue: true };
         if (role is not IEnhancerAvailability availability)
         {
-            return new EnhanceRole(word, role.Name, null);
+            return new EnhanceRole(word, role.Name, null, readsCatalogue);
         }
 
-        // One resolution for the name and the origin: a deferred role asks a licence probe to resolve, and the two
-        // must describe the same backend.
+        // One resolution for the name, the origin and the catalogue: a deferred role asks a licence probe to resolve, and
+        // the three must describe the same backend.
         return availability.AnswerUnder(options) is { } answer
-            ? new EnhanceRole(word, answer.Name, answer.Origin)
-            : new EnhanceRole(word, availability.NameUnder(options) ?? role.Name, availability.OriginUnder(options));
+            ? new EnhanceRole(word, answer.Name, answer.Origin, answer.ReadsCatalogue)
+            : new EnhanceRole(word, availability.NameUnder(options) ?? role.Name, availability.OriginUnder(options), readsCatalogue);
     }
 
     /// <summary>
@@ -562,6 +591,12 @@ public sealed class SharpenPipeline(
                         // Read from the corrected plate when GradientCorrectionStep
                         // ran upstream; falls back to the original source otherwise.
                         var starsInput = gradientCorrected ?? deblurred ?? source;
+                        // One choice of backend for the step (IStarRemover.ChooseFor), as image remove-stars makes it: the scene
+                        // goes to the remover that runs. One that reads catalogue planes (R16) is given the frame's scene from the
+                        // request's plate solution (#2722); every step so far kept the source's grid.
+                        var chosenRemover = Require(starRemover).ChooseFor(options);
+                        var removeOptions = await WithCatalogueAsync(chosenRemover, options, request.Wcs, starsInput.Width, starsInput.Height,
+                            cancellationToken);
                         // Pixel split:
                         //   Additive (default): the one star removal, image remove-stars' (the owner's choice,
                         //     2026-11-26): on one scale, each galaxy's and nebula's core kept out of the stars
@@ -577,15 +612,15 @@ public sealed class SharpenPipeline(
                         if (removeStars.SplitMode == RecombineMode.Screen)
                         {
                             starless = HoldRing(await starsInput.ThroughModelRangeAsync(
-                                input => Require(starRemover).EnhanceAsync(input, options, stepProgress, cancellationToken)), starsInput);
+                                input => chosenRemover.EnhanceAsync(input, removeOptions, stepProgress, cancellationToken)), starsInput);
                             starsOnly = starsInput.Unscreen(starless);
                         }
                         else
                         {
                             var split = new Workbench.RemoveStarsSettings();
-                            var (plates, stars, _, _) = await NarrowbandCombination.SplitStarsAsync([starsInput], Require(starRemover),
+                            var (plates, stars, _, _) = await NarrowbandCombination.SplitStarsAsync([starsInput], chosenRemover,
                                 split.ProtectCores ? ExtendedCoreMask.Options.Default : null, split.FillDigs, catalogStars: null,
-                                holdAtOrUnderPlane: !split.KeepOvershoot, options, stepProgress, cancellationToken);
+                                holdAtOrUnderPlane: !split.KeepOvershoot, removeOptions, stepProgress, cancellationToken);
                             starless = HoldRing(plates[0], starsInput);
                             starsOnly = HoldRing(stars[0], starsInput);
                         }
@@ -2128,8 +2163,12 @@ public sealed record LinearEnhanceProgram
 /// null: the denoise steps hand it to the denoiser (<see cref="IDenoiseEnhancer.EnhanceWithCoverageAsync"/>), so TianWen's
 /// own holds its moves to each pixel's noise where the stack is thin (#2652). No other step reads it, and the pipeline
 /// never releases it.</param>
+/// <param name="Wcs">The plate solution of <paramref name="Source"/> on its own grid (a cropped source's, cropped with it), or
+/// null: the remove-stars step reads the frame's catalogue scene from it for a star remover that reads catalogue planes
+/// (R16, <see cref="IStarRemover.TakesCatalogue"/>, #2722), as <c>image remove-stars</c> does. Without it such a remover is fed
+/// blank planes, as for an unsolved frame. No other step reads it.</param>
 public sealed record SharpenRequest(Image Source, ImmutableArray<SharpenStep> Steps, SharpenIntermediates KeepIntermediates = SharpenIntermediates.All,
-    Image? Coverage = null)
+    Image? Coverage = null, WCS? Wcs = null)
 {
     /// <summary>The split program with EVERY role, per Frank Sackenheim: gradient correction, remove
     /// stars, sharpen stars, deconvolve starless, denoise starless, recombine, all at default blend. A

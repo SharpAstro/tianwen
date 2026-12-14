@@ -515,9 +515,7 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     {
         var (name, tag) = IEnhancerAvailability.ServedOf(starRemover, EnhanceOptions.Default);
         // A remover that reads catalogue planes (R16) is served by the catalogue too, and its rule's version.
-        var catalogue = starRemover is { TakesCatalogue: true }
-            ? string.Create(CultureInfo.InvariantCulture, $"; catalogue planes v{CataloguePlanes.Version} from {CatalogueScene.Source}")
-            : string.Empty;
+        var catalogue = starRemover is { TakesCatalogue: true } ? "; " + CatalogueScene.StepKeyWords : string.Empty;
         return (name + catalogue + (settings.ProtectCores ? "; cores by " + CoreCatalogue.Source(settings.Catalogue) : string.Empty), tag);
     }
 
@@ -669,19 +667,8 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             say?.Invoke("catalogue planes left out (--no-catalogue): blank planes, as for a frame with no plate solution");
             return CatalogueScene.Unsolved;
         }
-        if (objectDb is null)
-        {
-            say?.Invoke("the embedded catalogue is not at hand here, so the star remover runs without its catalogue planes");
-            return CatalogueScene.Unsolved;
-        }
-        var scene = await CatalogueScene.FromSolutionAsync(wcs, master.Width, master.Height, objectDb, cancellationToken);
-        if (!scene.Solved)
-        {
-            say?.Invoke("the master carries no plate solution, so the star remover runs without its catalogue planes; tianwen solve writes one");
-            return scene;
-        }
-        say?.Invoke($"catalogue planes from its plate solution: {scene.Stars.Length} stars to V {CatalogueScene.MaxMagnitude}, {scene.Galaxies.Length} galaxies, {scene.Nebulae.Length} nebulae");
-        if (read.Plants.Length == 0)
+        var scene = await CatalogueScene.ForRemoverAsync(wcs, master.Width, master.Height, objectDb, say, cancellationToken);
+        if (!scene.Solved || read.Plants.Length == 0)
         {
             return scene;
         }

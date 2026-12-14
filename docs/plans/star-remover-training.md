@@ -16315,9 +16315,12 @@ holds one rule.
 
 **The app.** A contract with a `catalogue` input states `catalogueVersion` (refused by a runner of another),
 `catalogueMaxMagnitude`, `catalogueSource` (`embedded`) and `catalogueBlankShare`. `OnnxTianWenStarRemover` reads the frame's
-scene from `EnhanceOptions.Catalogue`, which `image remove-stars` builds from the master's solution; with no solution it
-feeds blank planes to a model trained with blanks and refuses one trained with none. A remover that reads the catalogue is
-served by it in a step's key (`catalogue planes v1 from embedded`). `image remove-stars --catalogue-extra <tsv>` (rows of x,
+scene from `EnhanceOptions.Catalogue`, which every caller that runs it builds from the frame's solution through one routine,
+`CatalogueScene.ForRemoverAsync`: `image remove-stars`, `image combine` (`ColourCompositionOptions.Catalogue`) and the enhance
+program's star split (`SharpenRequest.Wcs`, which the CLI, the workbench step, the viewer, the node and the stack's
+`--enhance` pass). With no solution it feeds blank planes to a model trained with blanks and refuses one trained with none.
+Every step that runs such a remover is served by the catalogue in its key (`catalogue planes v1 from embedded`), for the
+backend the step resolves: an enhance that states the in-house backend names it where StarXTerminator is licensed. `image remove-stars --catalogue-extra <tsv>` (rows of x,
 y and flux in the master's stored units) enters a scoring read's planted stars by the same rule, the zero point read on the
 master itself at its own FWHM; `--no-catalogue` feeds blank planes on any frame.
 
@@ -16326,8 +16329,11 @@ the guard; whether R16 stacks on R15's context waits for R15's read; lambda Cen'
 cheap test, so a fix can be credited to the catalogue. Taken as defaults: the embedded Tycho-2 alone, never Gaia (the same
 catalogue on every install); `image remove-stars` does not plate-solve an unsolved input in this work.
 
-**Not yet.** A re-solve that moves a frame's WCS is not in a step's key (the store keys a frame by its pixels); the WCS cards'
-digest belongs there before a catalogue model ships. The cheap test (R15's 12 sessions, control and catalogue arms from R14
+**Before a catalogue model ships (#2722, done).** The two gaps the C# half left are closed: the enhance and `image combine`
+build the scene, and a re-solve is in a step's key already. A key digests each input file's bytes, header and all
+(`StepKey.OfFile`, the frame index only skipping a re-read of a file whose size and time are unchanged), so the same pixels
+under another plate solution are another step, and a solve inside a project keys its solution by its own step
+(`TheSamePixelsUnderAnotherPlateSolutionAreAnotherStep`). No second digest was added. The cheap test (R15's 12 sessions, control and catalogue arms from R14
 s0 and s1) is registered on #2713 before any export.
 
 #### R14 to R17 read, and what the 2026-12-13 review found (2026-12-13)

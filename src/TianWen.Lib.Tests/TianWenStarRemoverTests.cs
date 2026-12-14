@@ -12,6 +12,7 @@ using TianWen.AI.Imaging.RcAstro;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.StarRemoval;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
@@ -203,6 +204,28 @@ public class TianWenStarRemoverTests
 
         withCatalogue.ServedBy(new RemoveStarsSettings()).ShouldContain("catalogue planes v");
         without.ServedBy(new RemoveStarsSettings()).ShouldNotContain("catalogue planes");
+    }
+
+    /// <summary>
+    /// An enhance that states the in-house backend runs our remover even where StarXTerminator is licensed, so its key names
+    /// the catalogue planes and its split is given the frame's scene; under Auto StarXTerminator runs, which reads none
+    /// (#2722). Both answers come from the backend the step resolves, never from what Auto would pick.
+    /// </summary>
+    [Fact]
+    public async Task AnEnhanceUnderOurBackendNamesAndFeedsTheCataloguePlanesWhereStarXTerminatorIsLicensed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reads = new CatalogueRecorder(takesCatalogue: true);
+        var pipeline = new SharpenPipeline(starRemover: new DeferredStarRemover(Licensed(), static () => new StarXTerminator(), () => reads),
+            objectDb: await SharedCatalogDB.InitAsync(ct));
+        var enhance = new EnhanceOperation(pipeline);
+
+        enhance.ServedBy(new EnhanceSettings()).ShouldNotContain("catalogue planes");
+        enhance.ServedBy(new EnhanceSettings { Backend = EnhanceBackend.TianWen }).ShouldContain(CatalogueScene.StepKeyWords);
+
+        await pipeline.ProcessAsync(new SharpenRequest(CatalogueSceneEverywhereTests.Plane(3, 0.3f), [new RemoveStarsStep()],
+            Wcs: CatalogueSceneEverywhereTests.FrameAt(11.5964, -63.0198, 2.0, 64)), UnderTianWen, null, ct);
+        reads.Seen.ShouldHaveSingleItem().ShouldNotBeNull().Solved.ShouldBeTrue("the run is ours, so the scene goes to it");
     }
 
     [Fact]

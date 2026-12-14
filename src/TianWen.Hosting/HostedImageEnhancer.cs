@@ -108,7 +108,8 @@ internal sealed class HostedImageEnhancer(
                 var program = pipe.CanonicalProgram(normalised, options) with { WhiteBalance = whiteBalance };
                 // The master's coverage beside the input, on its grid, for the denoise's bound (#2652, SharpenCoverage).
                 var coverage = SharpenCoverage.For(inputPath, normalised.Width, normalised.Height);
-                var request = new SharpenRequest(normalised, program.ToSteps(), Coverage: coverage);
+                // The file's plate solution: a remover that reads catalogue planes is given the frame's scene from it (#2722).
+                var request = new SharpenRequest(normalised, program.ToSteps(), Coverage: coverage, Wcs: wcs);
 
                 // Synchronous relay (NOT Progress<T>): runs inline on this task thread so the status
                 // snapshot updates in order and never overwrites the terminal status set in finally.
