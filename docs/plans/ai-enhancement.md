@@ -9,7 +9,7 @@
 > plan's ARCHITECTURE: the role interfaces, the step program, chunked inference, the stretch
 > round-trip. The program is now shaped by what serves (`SharpenPipeline.CanonicalProgram`): without
 > RC-Astro it was whole-frame (gradient + the in-house N2N denoiser) until 2026-12-03, when TianWen's
-> own star remover shipped (R7's seed 0, R9c's seed 0 after it) and made it the split program again. Everything below is the
+> own star remover shipped (R7's seed 0, then R9c's seed 0, then R22 half's seed 0) and made it the split program again. Everything below is the
 > history of the SAS integration and its measurements, kept as written; how SAS Pro FEEDS its models
 > (read from its GPL-3.0 source, never from a model file) is `model-training-roadmap.md` section 8.
 
@@ -513,15 +513,17 @@ per rule and points here.
     star remover feeds it each window's context by `ContextWindow`, the rule the exporter cut its training contexts by
     (`dataset degrade --context-px --context-down`); a runner that feeds no context refuses such a model, and a contract
     without one loads and is fed as before.
-- **TianWen's own star remover is R9c's seed 0** (`TianWenStarRemover`, `models/tianwen_starremover_r9c_s0.onnx` and
-  its contract, adopted at the owner's word: `docs/plans/star-remover-training.md`, "Shipping R9c as TianWen's own
-  star remover"). It is R7's seed
-  0, which shipped on 2026-12-03 at the owner's word although its registered read was NEITHER ("Shipping R7 as
-  TianWen's own star remover"), fine-tuned with the faint stars on bright nebula weighed three times. `AddTianWenAi()`
+- **TianWen's own star remover is R22 half's seed 0** (`TianWenStarRemover`, `models/tianwen_starremover_r22h_s0.onnx`
+  and its contract, adopted at the owner's word: `docs/plans/star-remover-training.md`, "Shipping R22 half's seed 0 as
+  TianWen's own star remover"). It descends from R9c's seed 0 (shipped 2026-12-07), itself from R7's seed 0 (shipped
+  2026-12-03, "Shipping R7 as TianWen's own star remover"), through R14's seed 0, and fixes R9c's four known faults
+  (#2292, #1658, #2642, #2309). It reads the frame's catalogue planes, from the input's plate solution where the enhance
+  and `image combine` have one (#2722), and runs on blank planes where there is none. `AddTianWenAi()`
   registers it; `AddRcAstroAi()` makes it the in-house lane of the dispatcher (`DeferredStarRemover`): `--ai-backend
   tianwen` chooses it, and Auto keeps StarXTerminator where it is installed and licensed and falls to ours where it is
   not. So the canonical program splits the stars under TianWen and under Auto without RC-Astro. It serves mono and
-  colour (R7 and R9c were trained on real mono put in all three channels), answers `CanServe` by file probes, and opens its session on
+  colour (R7 and R9c were trained on real mono put in all three channels, R22 on a third of its synthetic rows shown
+  so), answers `CanServe` by file probes, and opens its session on
   the first enhance. **Its name carries the file and the views**, and a step that removes stars keys on the name of
   what serves it, so a retrain or another count of views is a new key with no workbench `Version` moved; a retrain is
   a new file and contract, never these bytes renamed. `image remove-stars --model a.onnx b.onnx` still runs weights a

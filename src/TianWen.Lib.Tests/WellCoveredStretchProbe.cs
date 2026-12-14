@@ -14,7 +14,9 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// What the well-covered stretch (<see cref="WellCoveredStretch"/>) does to the SHIPPED models, forced on against off, before
-/// any model is trained with it: the star remover (R9c) on a master and the denoiser on its starless plate. Opt-in:
+/// any model is trained with it: the star remover (R9c) on a master and the denoiser on its starless plate. R9c left
+/// <c>models/</c> when R22 half's seed 0, trained on that stretch, shipped; git and LFS keep it, and the probe runs where
+/// both R9c files (the ONNX and its contract) are put back where <see cref="ModelResolver"/> looks. Opt-in:
 /// <c>TIANWEN_WELLCOVERED_MASTER</c> names the master (its coverage sidecar beside it is read when there is one),
 /// <c>TIANWEN_WELLCOVERED_PLATE</c> the starless plate on the master's grid and scale (optional). Prints the area, both
 /// stretches and how far each output moves, in each pixel's own noise, inside the area and outside it.
@@ -28,7 +30,8 @@ public class WellCoveredStretchProbe(ITestOutputHelper output)
         var masterPath = Environment.GetEnvironmentVariable("TIANWEN_WELLCOVERED_MASTER");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(masterPath), "TIANWEN_WELLCOVERED_MASTER not set");
         var resolver = new ModelResolver();
-        Assert.SkipUnless(resolver.TryResolve("tianwen_starremover_r9c_s0.onnx", out var removerPath) && removerPath is not null, "R9c not resolvable");
+        Assert.SkipUnless(resolver.TryResolve("tianwen_starremover_r9c_s0.onnx", out var removerPath) && removerPath is not null,
+            "R9c not resolvable (its ONNX and contract both left models/ when R22 half's seed 0 shipped; put both back to run this probe)");
         Assert.SkipUnless(resolver.TryResolve(N2nDenoiser.ModelFileName, out var denoiserPath) && denoiserPath is not null, "denoiser not resolvable");
         var ct = TestContext.Current.CancellationToken;
         Image.TryReadFitsFile(masterPath!, out var raw).ShouldBeTrueForProbe(output, "could not read the master");

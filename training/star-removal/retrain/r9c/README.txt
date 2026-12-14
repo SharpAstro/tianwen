@@ -1,4 +1,4 @@
-R9c, the star remover that ships as src/TianWen.AI.Imaging/models/tianwen_starremover_r9c_s0.onnx (its seed 0), and
+R9c, the star remover that shipped from 2026-12-07 to 2026-12-15 as src/TianWen.AI.Imaging/models/tianwen_starremover_r9c_s0.onnx (its seed 0, then R22 half's seed 0 in its place, ../r22/), and
 how it was made. The plan: docs/plans/star-remover-training.md, "R9c's read", "R9c's second seed" and "Shipping R9c as
 TianWen's own star remover"; issues #2658 and #2664.
 

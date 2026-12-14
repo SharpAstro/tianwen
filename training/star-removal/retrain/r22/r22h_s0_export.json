@@ -1,0 +1,33 @@
+{
+ "checkpoint": "r22h_s0.pt",
+ "cache": "D:/temp/tianwen-scratch/r21/cache-half",
+ "eval": "D:/temp/tianwen-scratch/r21/cache-half",
+ "cond_map": true,
+ "model_file": "r22h_s0.onnx",
+ "params": 15436371,
+ "opset": 17,
+ "tile": 256,
+ "border_px": 16,
+ "plane_scale": 67.45,
+ "parity_max_abs": 4.76837158203125e-07,
+ "tile_signal_sigma": 0.07237353175878525,
+ "parity_cells": [
+  0,
+  108,
+  216,
+  324,
+  432,
+  540,
+  648,
+  756
+ ],
+ "catalogue": true,
+ "catalogue_version": 1,
+ "catalogue_blank": 0.2,
+ "catalogue_solved_tiles": 6,
+ "catalogue_effect_max_abs": 0.09936606884002686,
+ "catalogue_zero_gap_max_abs": 0.09936589002609253,
+ "catalogue_effect_min": 0.001,
+ "parity_bar": 0.0001,
+ "catalogue_verified": true
+}

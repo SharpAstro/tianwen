@@ -59,7 +59,7 @@ public sealed record AiCapabilities(
     [
         ("Gradient correction (GraXpert)", "", GraXpertBackgroundExtractor.ModelName),
         ("Denoise (in-house N2N, OSC)", "", N2nDenoiser.ModelFileName),
-        ("Star removal (in-house R9c)", "", TianWenStarRemover.ModelFileName),
+        ("Star removal (in-house R22h)", "", TianWenStarRemover.ModelFileName),
     ];
 
     /// <summary>

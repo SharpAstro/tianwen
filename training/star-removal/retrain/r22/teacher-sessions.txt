@@ -1,0 +1,14 @@
+ZWO-ASI533MC-Pro/IDAS-LPS-D3/Centaurus-A/2023-04-02|ZWO ASI533MC Pro|Cen A 120s 135mm ASI533mc|IDAS LPS D3
+ZWO-ASI533MC-Pro/IDAS-LPS-D3/Southern-Pinwheel-Galaxy/2023-05-15|ZWO ASI533MC Pro|M83 OSC 135mm ASI533mc|IDAS LPS D3
+ZWO-ASI533MC-Pro/IDAS-LPS-D3/Large-Magellanic-Cloud/2023-09-15|ZWO ASI533MC Pro|LMCSamyang RGB ASI533mc|IDAS LPS D3
+ZWO-ASI585MC-Pro/Unidentified-Broadband/Small-Magellanic-Cloud/2024-10-02|ZWO ASI585MC Pro|SMC ZS61 ASI585 0x8 120s 7o 252g -10deg 66rb|Unidentified-Broadband
+QHYCCD-QHY294C/IDAS-LPS-D3/Running-Chicken-Nebula/2026-02-20|QHY294PROC|Running Chicken Nebula|IDAS LPS D3
+ZWO-ASI533MC-Pro/IDAS-LPS-D3/Ophiuchus-Molecular-Cloud/2024-05-28|ZWO ASI533MC Pro|Oph Mol Cloud 120s F2.8 RGB|IDAS LPS D3
+ZWO-ASI585MC-Pro/Optolong-L-eNhance/eta-Car-Nebula/2025-01-14|ZWO ASI585MC Pro|Eta Car 24mm LeHance 60s -10d|Optolong L-eNhance
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/HD-76358/2026-01-05|ZWO ASI533MC Pro|HD 76358|Optolong L-Ultimate 3nm
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/HD-76358/2026-01-05|ZWO ASI533MC Pro|HD 76358|Optolong L-Ultimate 3nm|flip=a
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/HD-76358/2026-01-05|ZWO ASI533MC Pro|HD 76358|Optolong L-Ultimate 3nm|flip=b
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/Rim-Nebula/2025-05-02|ZWO ASI533MC Pro|Rim Nebula|Optolong L-Ultimate 3nm
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/Rim-Nebula/2025-05-02|ZWO ASI533MC Pro|Rim Nebula|Optolong L-Ultimate 3nm|flip=a
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/Rim-Nebula/2025-05-02|ZWO ASI533MC Pro|Rim Nebula|Optolong L-Ultimate 3nm|flip=b
+ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/Vela-SNR/2025-12-17|ZWO ASI533MC Pro|Vela SNR|Optolong L-Ultimate 3nm

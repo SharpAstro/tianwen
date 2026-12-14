@@ -19,7 +19,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// TianWen's own star remover as it ships (R9c's seed 0, after R7's of 2026-12-03, #1702): its contract against the shipped file, the
+/// TianWen's own star remover as it ships (R22 half's seed 0, after R9c's and R7's of 2026-12-03, #1702): its contract against the shipped file, the
 /// backends it serves under, and the enhance program it shapes. The split's two steps on its plate (core protection and
 /// the dig fill) are <see cref="DigFillTests"/>'.
 /// <para>The tests that read the weights are gated like the denoiser's: an LFS pointer stub skips them. Nothing here
@@ -102,13 +102,20 @@ public class TianWenStarRemoverTests
         var contract = ModelContract.Parse(File.ReadAllBytes(path), TianWenStarRemover.ModelFileName, path);
 
         contract.ContractVersion.ShouldBe(ModelContract.SupportedVersion);
-        contract.Model.ShouldBe(TianWenStarRemover.ModelFileName, "a contract names its own file, so R9c's export name was changed with the file's");
-        contract.OnnxSha256.ShouldBe("c95a6bf66613dcfdb47bce55fdacea223627705587a4ee17b807c0aa621bb076", "R9c seed 0's weights as exported");
+        contract.Model.ShouldBe(TianWenStarRemover.ModelFileName, "a contract names its own file, so R22 half's export name was changed with the file's");
+        contract.OnnxSha256.ShouldBe("2e1aafa23b4968818cea07efebefeec5caaeb2e883dd23de65e1bc5cb7a3cf8b", "R22 half seed 0's weights as exported");
         contract.Domain.ShouldBe(ModelDomain.MtfStretched);
         contract.StretchMedianTarget.ShouldBe(AiNafnetInputs.TargetMedian);
-        contract.StretchBlackPointSigma.ShouldBeNull("R9c's tiles, like R7's, were stretched from each channel's minimum, and the contract is silent");
+        contract.StretchBlackPointSigma.ShouldBeNull("R22's tiles take their black point from a quantile, not a depth in sigma");
+        contract.StretchBlackPointQuantile.ShouldBe(1e-5, "the quantile black point (#2309): no one pixel decides a channel's black point");
+        contract.StretchWellCovered.ShouldBe(true, "stretched from the well-covered area, as R14's line was trained");
         contract.InputFor(ModelRoles.Image).ShouldNotBeNull().Channels.ShouldBe(3);
         contract.InputFor(ModelRoles.Plane).ShouldNotBeNull().Scale.ShouldBe(StretchedNoise.PlaneScale);
+        contract.InputFor(ModelRoles.Catalogue).ShouldNotBeNull().Channels.ShouldBe(CataloguePlanes.Channels);
+        contract.CatalogueVersion.ShouldBe(CataloguePlanes.Version);
+        // The stacker's per-frame removal and the comet's star layer run the shipped remover with no scene (#2722), and
+        // a catalogue model trained with no blank planes refuses a frame with no scene (StarRemoverRunner.SceneFor).
+        contract.CatalogueBlankShare.ShouldNotBeNull().ShouldBeGreaterThan(0.0, "a shipped catalogue model must run on a frame with no plate solution");
     }
 
     [Fact]
@@ -120,17 +127,22 @@ public class TianWenStarRemoverTests
             return;
         }
 
-        // What OnnxTianWenStarRemover.Open checks, on a plain CPU session: the weights' hash, the graph's two inputs and the
-        // feed the runner gives them, with the black point the contract states.
+        // What OnnxTianWenStarRemover.Open checks, on a plain CPU session: the weights' hash, the graph's three inputs
+        // (image, plane and catalogue planes, each found by the role its contract gives it) and the feed the runner gives
+        // them, with the black point and the stretch area the contract states.
         using var session = new InferenceSession(modelPath);
-        OnnxIoNames.IsImagePlusPlane(session).ShouldBeTrue();
-        var (imageInput, _, _) = OnnxIoNames.ImagePlusPlane(session);
+        var contract = ModelContract.LoadBeside(modelPath);
+        var imageInput = contract.InputFor(ModelRoles.Image).ShouldNotBeNull().Name;
         var (height, width) = OnnxIoNames.ImageInputTileSize(session, imageInput);
         height.ShouldBe(256);
         width.ShouldBe(256);
 
-        var contract = ModelContract.LoadBeside(modelPath);
-        contract.Check(modelPath, OnnxTianWenStarRemover.Feed(contract.StretchBlackPointSigma), ModelGraph.From(session)).ShouldBeEmpty();
+        var feed = OnnxTianWenStarRemover.Feed(contract.StretchBlackPointSigma, contract.ContextPx, contract.ContextDown, catalogue: true) with
+        {
+            StretchWellCovered = contract.StretchWellCovered == true,
+            StretchBlackPointQuantile = contract.StretchBlackPointQuantile,
+        };
+        contract.Check(modelPath, feed, ModelGraph.From(session)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -151,10 +163,11 @@ public class TianWenStarRemoverTests
 
         using var shipped = new TianWenStarRemover(new ModelResolver());
         shipped.CanServe(3, EnhanceOptions.Default).ShouldBeTrue();
-        shipped.CanServe(1, EnhanceOptions.Default).ShouldBeTrue("R9c, as R7, was trained on real mono sessions put in all three channels");
+        shipped.CanServe(1, EnhanceOptions.Default).ShouldBeTrue("R22 was shown a third of its synthetic rows as a mono frame put in all three channels");
         shipped.CanServe(2, UnderTianWen).ShouldBeFalse();
         shipped.CanServe(4, UnderTianWen).ShouldBeFalse();
-        shipped.Name.ShouldBe($"Star remover (TianWen R9c, {TianWenStarRemover.ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)");
+        shipped.TakesCatalogue.ShouldBeTrue("R22 reads the frame's catalogue planes, so a step it serves is keyed by them");
+        shipped.Name.ShouldBe($"Star remover (TianWen R22h, {TianWenStarRemover.ModelFileName}, {OnnxTianWenStarRemover.DefaultViews} views)");
     }
 
     [Fact]
@@ -283,7 +296,7 @@ public class TianWenStarRemoverTests
             // Under TianWen the dispatcher takes ours without asking RC-Astro anything, installed or not.
             var deferred = provider.GetRequiredService<IStarRemover>().ShouldBeOfType<DeferredStarRemover>();
             deferred.CanServe(3, UnderTianWen).ShouldBe(weights);
-            deferred.NameUnder(UnderTianWen).ShouldStartWith("Star remover (TianWen R9c, ");
+            deferred.NameUnder(UnderTianWen).ShouldStartWith("Star remover (TianWen R22h, ");
             deferred.ChooseFor(UnderTianWen).ShouldBeOfType<TianWenStarRemover>().TakesDigFill.ShouldBeTrue();
         }
     }
