@@ -116,6 +116,31 @@ public sealed class CatalogueSceneEverywhereTests
     }
 
     [Fact]
+    public async Task TheHostedEnhanceGivesACatalogueRemoverTheFilesSolution()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var db = await SharedCatalogDB.InitAsync(ct);
+        var reads = new CatalogueRecorder(takesCatalogue: true);
+        var enhancer = new TianWen.Hosting.HostedImageEnhancer(
+            new SharpenPipeline(starRemover: reads, objectDb: db),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TianWen.Hosting.HostedImageEnhancer>.Instance);
+        using var folders = new TempFolders();
+        var dir = folders.Create("hosted-scene").FullName;
+        var input = System.IO.Path.Combine(dir, "master.fits");
+        Plane(3, 0.3f).WriteToFitsFile(input, FrameAt(RaHours, DecDeg, 2.0, Size));
+        var done = new TaskCompletionSource<TianWen.Hosting.EnhanceJobCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        enhancer.Completed += (_, e) => done.TrySetResult(e);
+
+        enhancer.TryStart(new TianWen.Hosting.Dto.EnhanceRequestDto { InputPath = input, OutputPath = System.IO.Path.Combine(dir, "out.fits") },
+            EnhanceOptions.Default, ct).ShouldBeTrue();
+        var completed = await done.Task.WaitAsync(ct);
+
+        completed.Succeeded.ShouldBeTrue(completed.Error);
+        var scene = reads.Seen.ShouldHaveSingleItem().ShouldNotBeNull("the hosted run split with a catalogue remover");
+        scene.Solved.ShouldBeTrue("the input file's plate solution reached the remover");
+    }
+
+    [Fact]
     public async Task TheCombineGivesEverySplitTheMastersScene()
     {
         var ct = TestContext.Current.CancellationToken;
