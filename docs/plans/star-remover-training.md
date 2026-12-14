@@ -16409,7 +16409,7 @@ transfer). The planted reads move to `tianwen dataset starless-check planted` (#
 
 #### Shipping R22 half's seed 0 as TianWen's own star remover (2026-12-15)
 
-**The owner, 2026-12-15, after looking at R22's 1:1 sheets: "OWNER-SHIP-WORD-PENDING".** R22 half's seed 0 replaces
+**The owner, 2026-12-15, after looking at R22's 1:1 sheets: "we defo can promote R22".** R22 half's seed 0 replaces
 R9c's seed 0 in place: the same runner, views, chain and lanes as "Shipping R9c" above, other weights, and one more input,
 the catalogue planes.
 
@@ -16464,6 +16464,16 @@ the catalogue planes.
   (`--grey-share 0.33`). Its mono question rows hold with room (21.30 and 19.65 on the mean).
 - **No workbench `Version` moved.** Its name is `Star remover (TianWen R22h, tianwen_starremover_r22h_s0.onnx, 2 views)`,
   so every step it serves is a new key, and since it reads catalogue planes a step it serves states them too.
+- **What the owner's look found.** On NGC 253 both R22 seeds leave a dark dot as trained where the brighter blue star
+  above the galaxy was, darker and bluer than the sky, where StarXTerminator's patch "fits more into the surrounding". An
+  r <= 10 px disc against its 22-40 px ring, in standard errors of the disc's mean: StarXTerminator +0.7, R9c s0 -2.0,
+  R22 half s0 -4.1, s1 -8.8. The dig fill (#2204), which follows every model of ours in the product, lifts it: R22 half s0
+  +0.2, s1 -0.0, R9c s0 -1.3. Over 1,117 stars on smooth ground in the four held-out masters R22 half s0 digs less than
+  R9c s0 as trained (median -0.03 against -0.20 ring sigma; 9 against 40 % dug past -0.25) and more than StarXTerminator
+  (+0.08, 3 %); the dig came with R14's start. The owner: StarXTerminator has no such step, so its model avoids the dig
+  itself, which is where a next round goes. Also seen: faint bluish discs where the comet's bright blue stars sat on its
+  Orion core, which StarXTerminator removes cleanly; and NGC 1399, the elliptical, kept with its halo where
+  StarXTerminator and R9c take it as a star.
 - **What it is not.** It still leaves more of the planted stars than StarXTerminator (42.4), a gap out of this round's
   scope. RC-Astro stays preferred under Auto where it serves. Seeds 2 and 3 of the same recipe are registered on #2770 to
   read whether seed 0's pass is typical; their read changes the shipped seed only at the owner's word.
