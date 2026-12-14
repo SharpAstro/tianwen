@@ -213,17 +213,18 @@ public sealed class SharpenPipeline(
             return new EnhanceRole(word, "none", null);
         }
         // A remover that is one model says itself whether it reads catalogue planes; a dispatcher says it in its answer.
-        var readsCatalogue = role is IStarRemover { TakesCatalogue: true };
+        // TakesCatalogue of a deferred remover resolves a backend (a licence probe under Auto), so it is read only where
+        // it is used, never before AnswerUnder has had its say.
         if (role is not IEnhancerAvailability availability)
         {
-            return new EnhanceRole(word, role.Name, null, readsCatalogue);
+            return new EnhanceRole(word, role.Name, null, role is IStarRemover { TakesCatalogue: true });
         }
 
-        // One resolution for the name, the origin and the catalogue: a deferred role asks a licence probe to resolve, and
-        // the three must describe the same backend.
+        // One resolution for the name, the origin and the catalogue of a deferred role: AnswerUnder resolves it once.
         return availability.AnswerUnder(options) is { } answer
             ? new EnhanceRole(word, answer.Name, answer.Origin, answer.ReadsCatalogue)
-            : new EnhanceRole(word, availability.NameUnder(options) ?? role.Name, availability.OriginUnder(options), readsCatalogue);
+            : new EnhanceRole(word, availability.NameUnder(options) ?? role.Name, availability.OriginUnder(options),
+                role is IStarRemover { TakesCatalogue: true });
     }
 
     /// <summary>

@@ -90,6 +90,32 @@ public sealed class CatalogueSceneEverywhereTests
     }
 
     [Fact]
+    public async Task TheWorkbenchEnhanceStepHandsTheInputsSolutionToACatalogueRemover()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var db = await SharedCatalogDB.InitAsync(ct);
+        var reads = new CatalogueRecorder(takesCatalogue: true);
+        var enhance = new EnhanceOperation(new SharpenPipeline(starRemover: reads, objectDb: db));
+        using var folders = new TempFolders();
+        var output = System.IO.Path.Combine(folders.Create("enhance-scene").FullName, "out.fits");
+        var wcs = FrameAt(RaHours, DecDeg, 2.0, Size);
+        var input = OperationInput.FromDerivation("master",
+            ([NotNullWhen(true)] out Image? image, out WCS? solution, [NotNullWhen(false)] out string? refusal) =>
+        {
+            image = Plane(3, 0.3f);
+            solution = wcs;
+            refusal = null;
+            return true;
+        });
+
+        var outcome = await enhance.RunAsync(new EnhanceSettings(), [input], output, null, ct);
+
+        outcome.ShouldBe(OperationOutcome.Done);
+        var scene = reads.Seen.ShouldHaveSingleItem().ShouldNotBeNull("the step ran the split on a catalogue remover");
+        scene.Solved.ShouldBeTrue("the input's solution reached the remover through the step");
+    }
+
+    [Fact]
     public async Task TheCombineGivesEverySplitTheMastersScene()
     {
         var ct = TestContext.Current.CancellationToken;

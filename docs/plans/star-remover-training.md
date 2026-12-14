@@ -16315,10 +16315,15 @@ holds one rule.
 
 **The app.** A contract with a `catalogue` input states `catalogueVersion` (refused by a runner of another),
 `catalogueMaxMagnitude`, `catalogueSource` (`embedded`) and `catalogueBlankShare`. `OnnxTianWenStarRemover` reads the frame's
-scene from `EnhanceOptions.Catalogue`, which every caller that runs it builds from the frame's solution through one routine,
+scene from `EnhanceOptions.Catalogue`, which every caller that has a solution builds from it through one routine,
 `CatalogueScene.ForRemoverAsync`: `image remove-stars`, `image combine` (`ColourCompositionOptions.Catalogue`) and the enhance
 program's star split (`SharpenRequest.Wcs`, which the CLI, the workbench step, the viewer, the node and the stack's
 `--enhance` pass). With no solution it feeds blank planes to a model trained with blanks and refuses one trained with none.
+Two callers still run the remover with no scene, through `EnhanceAsync(frame, ct)`: the stacker's per-frame star removal
+(`StackingPipeline`, `options.RemoveStarsPerFrame`) and the comet star layer (`CometModel`). A model whose contract has
+`catalogueBlankShare` above 0 gets blank planes there, as it was trained to take; a model shipped with a blank share of 0 would
+refuse in those two (`StarRemoverRunner.SceneFor` throws `NotSupportedException`), so a ship decision for a catalogue model
+must either keep a blank share or give those two a scene first.
 Every step that runs such a remover is served by the catalogue in its key (`catalogue planes v1 from embedded`), for the
 backend the step resolves: an enhance that states the in-house backend names it where StarXTerminator is licensed. `image remove-stars --catalogue-extra <tsv>` (rows of x,
 y and flux in the master's stored units) enters a scoring read's planted stars by the same rule, the zero point read on the
@@ -16329,7 +16334,8 @@ the guard; whether R16 stacks on R15's context waits for R15's read; lambda Cen'
 cheap test, so a fix can be credited to the catalogue. Taken as defaults: the embedded Tycho-2 alone, never Gaia (the same
 catalogue on every install); `image remove-stars` does not plate-solve an unsolved input in this work.
 
-**Before a catalogue model ships (#2722, done).** The two gaps the C# half left are closed: the enhance and `image combine`
+**Before a catalogue model ships (#2722, done for the enhance and combine; the stacker's per-frame removal and the comet star
+layer still run with no scene, see above).** The two gaps the C# half left are closed: the enhance and `image combine`
 build the scene, and a re-solve is in a step's key already. A key digests each input file's bytes, header and all
 (`StepKey.OfFile`, the frame index only skipping a re-read of a file whose size and time are unchanged), so the same pixels
 under another plate solution are another step, and a solve inside a project keys its solution by its own step
