@@ -41,5 +41,6 @@ input planes, on R21's synthetic cache with half of omega Cen 2026-02-20's draws
 
 The copies are the scratch files as they ran, with one change: every waiting loop of the chains (WaitFor in r18, r19,
 r21 and r22's chain.ps1, and r18's wait for an export chunk to end) now also gives up at 48 hours. None named the
-checkout, and all were LF already. The scoring scripts (r22/score/) are not copied: they read the weights, they did not
+checkout. The scripts were LF already; some command lines, lists and records were CRLF on scratch and are LF here, as
+the repo stores every text file. The scoring scripts (r22/score/) are not copied: they read the weights, they did not
 make them. Paths are this machine's scratch, as in ../r7/ and ../r9c/; restore-scratch.ps1 does not map these folders.
