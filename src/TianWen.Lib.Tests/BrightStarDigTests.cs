@@ -219,12 +219,13 @@ public class BrightStarDigTests
         File.WriteAllText(setPath, """
             {"masters":[{"name":"a","path":"here.fits"},{"name":"a","path":"here.fits"}],
              "arms":[{"label":"x","plates":{"b":"here.fits"}}],
-             "watch":[{"name":"s","master":"c","x":1,"y":1}]}
+             "watch":[{"name":"s","master":"c","x":1,"y":1},{"name":"s","master":"a","x":2,"y":2}]}
             """);
         var wrong = Should.Throw<InvalidDataException>(() => DigSet.Load(setPath)).Message;
         wrong.ShouldContain("master 'a' listed twice");
         wrong.ShouldContain("a plate of 'b', which is not a listed master");
         wrong.ShouldContain("watched star 's' needs a name and a listed master");
+        wrong.ShouldContain("watched star 's' listed twice");
     }
 
     private static Image AsImage(float[][] planes)

@@ -53,12 +53,19 @@ internal sealed partial class DatasetSubCommand
     {
         var clock = Stopwatch.StartNew();
         DigRead read;
+        FileStream? rows = null;
         try
         {
-            read = BrightStarDig.Run(DigSet.Load(setPath), progress: line => consoleHost.WriteError($"[starless-check] {line}"));
+            var set = DigSet.Load(setPath);
+            if (rowsPath is not null)
+            {
+                rows = File.Create(rowsPath);
+            }
+            read = BrightStarDig.Run(set, progress: line => consoleHost.WriteError($"[starless-check] {line}"));
         }
-        catch (InvalidDataException e)
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
+            rows?.Dispose();
             consoleHost.WriteError(e.Message);
             return 1;
         }
@@ -66,10 +73,12 @@ internal sealed partial class DatasetSubCommand
         {
             consoleHost.WriteScrollable(line);
         }
-        if (rowsPath is not null)
+        if (rows is not null)
         {
-            using var stream = File.Create(rowsPath);
-            BrightStarDig.WriteRows(read, stream);
+            using (rows)
+            {
+                BrightStarDig.WriteRows(read, rows);
+            }
         }
         consoleHost.WriteError(string.Create(CultureInfo.InvariantCulture, $"[starless-check] dig in {clock.Elapsed.TotalSeconds:F1} s"));
         return 0;

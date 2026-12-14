@@ -206,6 +206,7 @@ def run_dig():
             if x[6] != y[6]:
                 problems.append(f'{arm} {x[:4]}: colour {x[6]!r} against {y[6]!r}')
             for p, q in zip(x[5], y[5]):
+                p, q = (None if v is None or v != v else v for v in (p, q))  # our null is the script's NaN
                 if (p is None) != (q is None) or (p is not None and abs(p - q) > 1e-9):
                     problems.append(f'{arm} {x[:4]}: dig {p!r} against {q!r}')
                 elif p is not None:

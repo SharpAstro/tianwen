@@ -1007,6 +1007,10 @@ and each watched star per arm (NGC 253's flagged star, at x 1496, y 1347 of the 
 - **Time,** the same 21 arms (88 plates and 4 masters read): the verb 90 s reading them from disk and 20 s with them in the
   file cache; the script 158 s, run after the verb's first run had cached them. The script is frozen under
   `retrain/frozen/dig/`.
+- **Recipe for the expected files:** `python -I retrain/frozen/dig/dig_read.py [label=master:path,... ...] > dig-read.txt`; an extra
+  arm is `label=sculptor:p,ngc1365:p,helix:p,lmc:p` (a master named by its short name). The script writes `dig-rows.json` beside
+  itself, so run a copy of it in a scratch folder (an in-place run leaves an untracked file in the repo); then give the parity
+  `--expected-read dig-read.txt --expected-rows dig-rows.json`.
 
 `score_whole.py` runs both checks once per plate set, and a model's step runs it three times (as trained, with core
 protection, and through the floor5 chain), so a step's checks go from about 15 min to about 5.5 min against the frozen

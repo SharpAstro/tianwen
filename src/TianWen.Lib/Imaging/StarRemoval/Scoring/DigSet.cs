@@ -76,6 +76,10 @@ public sealed class DigSet
         {
             problems.Add($"arm '{label}' listed twice");
         }
+        foreach (var name in Repeated(watch.Select(static w => w.Name)))
+        {
+            problems.Add($"watched star '{name}' listed twice");
+        }
         var names = masters.Select(static m => m.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var arm in arms)
         {
