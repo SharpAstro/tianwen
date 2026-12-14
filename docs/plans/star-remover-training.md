@@ -16468,10 +16468,13 @@ the catalogue planes.
   above the galaxy was, darker and bluer than the sky, where StarXTerminator's patch "fits more into the surrounding". An
   r <= 10 px disc against its 22-40 px ring, in standard errors of the disc's mean: StarXTerminator +0.7, R9c s0 -2.0,
   R22 half s0 -4.1, s1 -8.8. The dig fill (#2204), which follows every model of ours in the product, lifts it: R22 half s0
-  +0.2, s1 -0.0, R9c s0 -1.3. Over 1,117 stars on smooth ground in the four held-out masters R22 half s0 digs less than
-  R9c s0 as trained (median -0.03 against -0.20 ring sigma; 9 against 40 % dug past -0.25) and more than StarXTerminator
-  (+0.08, 3 %); the dig came with R14's start. The owner: StarXTerminator has no such step, so its model avoids the dig
-  itself, which is where a next round goes. Also seen: faint bluish discs where the comet's bright blue stars sat on its
+  +0.2, s1 -0.0, R9c s0 -1.3. Over 1,117 bright stars on smooth ground in the four held-out masters (as trained, an
+  r <= 8 px disc against a plane fitted to its 22-40 px ring, in the ring's sigma): on the 1,005 ordinary ones R22 half s0
+  digs the least of our models (median -0.02, 7 % past -0.25, against R9c s0's -0.20 and 41 %; StarXTerminator +0.09),
+  but on the 12 brightest (peak 11,700 sky sigma and up) it digs where R9c and StarXTerminator do not (-0.33, 58 % past
+  -0.25, against -0.03 and -0.03); NGC 253's star is one of them. R10 to R13 do not dig the brightest and R14 does, so it
+  came with R14's changes (the suspect is the giant's pedestal in the synthetic truth, #2699). The owner: StarXTerminator
+  has no fill after it, so its model avoids the dig itself, which is where a next round goes. Also seen: faint bluish discs where the comet's bright blue stars sat on its
   Orion core, which StarXTerminator removes cleanly; and NGC 1399, the elliptical, kept with its halo where
   StarXTerminator and R9c take it as a star.
 - **What it is not.** It still leaves more of the planted stars than StarXTerminator (42.4), a gap out of this round's
