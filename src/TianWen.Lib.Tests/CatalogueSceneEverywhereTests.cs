@@ -140,6 +140,30 @@ public sealed class CatalogueSceneEverywhereTests
         scene.Solved.ShouldBeTrue("the input file's plate solution reached the remover");
     }
 
+    /// <summary>The viewer's enhance hands the document's solution on, whole and cut by a crop (the crop's origin moves the scene).</summary>
+    [Fact]
+    public async Task TheViewersEnhanceGivesACatalogueRemoverTheDocumentsSolution()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var db = await SharedCatalogDB.InitAsync(ct);
+        var reads = new CatalogueRecorder(takesCatalogue: true);
+        var pipeline = new SharpenPipeline(starRemover: reads, objectDb: db);
+        var source = await TianWen.UI.Abstractions.AstroImageDocument.AdoptImageAsync(Plane(3, 0.3f), DebayerAlgorithm.None,
+            FrameAt(RaHours, DecDeg, 2.0, Size), filePath: "viewer-scene.fits", cancellationToken: ct);
+
+        var whole = await TianWen.UI.Abstractions.EnhanceActions.EnhanceAsync(
+            source, new TianWen.UI.Abstractions.ViewerState(), pipeline, EnhanceOptions.Default, DebayerAlgorithm.None, crop: null, ct);
+        var cut = await TianWen.UI.Abstractions.EnhanceActions.EnhanceAsync(
+            source, new TianWen.UI.Abstractions.ViewerState(), pipeline, EnhanceOptions.Default, DebayerAlgorithm.None,
+            new TianWen.Lib.Geometry.PixelRect(8, 8, 48, 48), ct);
+
+        whole.ShouldNotBeNull();
+        cut.ShouldNotBeNull();
+        var seen = reads.Seen.ToArray();
+        seen.Length.ShouldBe(2, "one split each");
+        seen.ShouldAllBe(scene => scene != null && scene.Solved, "the document's solution reached the remover, cropped or not");
+    }
+
     [Fact]
     public async Task TheCombineGivesEverySplitTheMastersScene()
     {
