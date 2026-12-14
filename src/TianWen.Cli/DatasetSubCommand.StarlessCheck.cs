@@ -53,19 +53,39 @@ internal sealed partial class DatasetSubCommand
     {
         var clock = Stopwatch.StartNew();
         DigRead read;
+        if (rowsPath is not null && string.IsNullOrWhiteSpace(rowsPath))
+        {
+            consoleHost.WriteError("--rows needs a file path");
+            return 1;
+        }
         FileStream? rows = null;
+        var createdRows = false;
         try
         {
             var set = DigSet.Load(setPath);
             if (rowsPath is not null)
             {
-                rows = File.Create(rowsPath);
+                // Prove the path is writable before the long read, without truncating a file an earlier run left:
+                // it is truncated only when the rows are written, and a file this run created is removed on failure.
+                createdRows = !File.Exists(rowsPath);
+                rows = new FileStream(rowsPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
             }
             read = BrightStarDig.Run(set, progress: line => consoleHost.WriteError($"[starless-check] {line}"));
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             rows?.Dispose();
+            if (createdRows && rowsPath is not null)
+            {
+                try
+                {
+                    File.Delete(rowsPath);
+                }
+                catch (Exception d) when (d is IOException or UnauthorizedAccessException)
+                {
+                    consoleHost.WriteError(d.Message);
+                }
+            }
             consoleHost.WriteError(e.Message);
             return 1;
         }
@@ -77,6 +97,7 @@ internal sealed partial class DatasetSubCommand
         {
             using (rows)
             {
+                rows.SetLength(0);
                 BrightStarDig.WriteRows(read, rows);
             }
         }

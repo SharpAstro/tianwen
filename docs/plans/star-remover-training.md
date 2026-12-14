@@ -1007,9 +1007,15 @@ and each watched star per arm (NGC 253's flagged star, at x 1496, y 1347 of the 
 - **Time,** the same 21 arms (88 plates and 4 masters read): the verb 90 s reading them from disk and 20 s with them in the
   file cache; the script 158 s, run after the verb's first run had cached them. The script is frozen under
   `retrain/frozen/dig/`.
-- **Recipe for the expected files:** `python -I retrain/frozen/dig/dig_read.py [label=master:path,... ...] > dig-read.txt`; an extra
-  arm is `label=sculptor:p,ngc1365:p,helix:p,lmc:p` (a master named by its short name). The script writes `dig-rows.json` beside
-  itself, so run a copy of it in a scratch folder (an in-place run leaves an untracked file in the repo); then give the parity
+- **Recipe for the expected files:** the script writes `dig-rows.json` beside itself, so run a copy of it in a scratch folder
+  (an in-place run leaves an untracked file in the repo):
+  `cp training/star-removal/retrain/frozen/dig/dig_read.py <scratch>/ && cd <scratch> && python -I dig_read.py <extra arms> > dig-read.txt`.
+  The parity compares every arm of `dig-heldout-set.json` and the printed lines in its order. The script's built-in 13 arms
+  are StarXTerminator, R9c, R14, R17 spikes, R21 half and R22 half s0 to s3; the set keeps the first 11 (R22 half s0 and s1 are
+  the last two), so the **R22 half s2 and s3 plates must be absent from disk** (an arm whose plate is missing is skipped, as
+  in the recorded run). Then pass the set's remaining ten arms as extras, in the set's order: R10 s0, R10 s1, R11A s0, R11A s1,
+  R11B s0, R11B s1, R12 s0, R12 s1, R13 s0, R13 s1. An extra arm is `"label=sculptor:p,ngc1365:p,helix:p,lmc:p"` (quoted, a
+  master named by its short name), its four plate paths read from that arm's `plates` in the set JSON. Then give the parity
   `--expected-read dig-read.txt --expected-rows dig-rows.json`.
 
 `score_whole.py` runs both checks once per plate set, and a model's step runs it three times (as trained, with core
