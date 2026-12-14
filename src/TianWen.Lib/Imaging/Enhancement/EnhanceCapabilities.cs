@@ -112,7 +112,10 @@ public interface IEnhancerAvailability
 /// would serve, and whose model it is.</summary>
 /// <param name="Name">The enhancer's name as a step's key holds it.</param>
 /// <param name="Origin">Whose model it is, or null where it does not say.</param>
-public sealed record EnhancerAnswer(string Name, EnhancerOrigin? Origin);
+/// <param name="ReadsCatalogue">Whether what would serve is a star remover that reads catalogue planes (R16,
+/// <see cref="IStarRemover.TakesCatalogue"/>), from the same resolution, so a step's key names the planes for the backend that
+/// runs (#2722).</param>
+public sealed record EnhancerAnswer(string Name, EnhancerOrigin? Origin, bool ReadsCatalogue = false);
 
 /// <summary>
 /// Whose model serves a role of an enhance, for a person reading a result: the short word a line and a file name can
@@ -153,8 +156,9 @@ public sealed record EnhancerOrigin(string Family, string? ToolVersion = null)
 }
 
 /// <summary>One role of an enhance as a program asks it: its word in a line ("deblur", "stars"), the name of what
-/// serves it ("left out" where no step asks it, "none" where nothing is registered), and whose model that is.</summary>
-public readonly record struct EnhanceRole(string Role, string Served, EnhancerOrigin? Origin)
+/// serves it ("left out" where no step asks it, "none" where nothing is registered), whose model that is, and whether it
+/// reads catalogue planes (a star remover of R16's, which a step's key then names, #2722).</summary>
+public readonly record struct EnhanceRole(string Role, string Served, EnhancerOrigin? Origin, bool ReadsCatalogue = false)
 {
     /// <summary>What <see cref="Served"/> says of a role no step of the program asks.</summary>
     public const string LeftOut = "left out";

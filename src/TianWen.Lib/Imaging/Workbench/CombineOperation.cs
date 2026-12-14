@@ -117,7 +117,9 @@ public sealed class CombineOperation(
 
         if (settings.Starless)
         {
-            served.Add("stars by " + (starRemover?.Name ?? "none") + ", cores by " + CoreCatalogue.Source(settings.Catalogue));
+            // A remover that reads catalogue planes (R16) is served by the catalogue too, worded as image remove-stars words it (#2722).
+            served.Add("stars by " + (starRemover?.Name ?? "none") + (starRemover is { TakesCatalogue: true } ? ", " + CatalogueScene.StepKeyWords : string.Empty)
+                + ", cores by " + CoreCatalogue.Source(settings.Catalogue));
         }
 
         if (settings.Denoise)
@@ -236,6 +238,10 @@ public sealed class CombineOperation(
             // As image remove-stars: on a plate-solved set the catalogued stars inside a protected core stay removed.
             CatalogStars = settings.Starless
                 ? await CoreCatalogue.ReadAsync(settings.Catalogue, wcs, masters[0].Width, masters[0].Height, objectDb, say, cancellationToken)
+                : null,
+            // As image remove-stars: a remover that reads catalogue planes is given the masters' scene from their plate solution (#2722).
+            Catalogue = settings.Starless && starRemover is { TakesCatalogue: true }
+                ? await CatalogueScene.ForRemoverAsync(wcs, masters[0].Width, masters[0].Height, objectDb, say, cancellationToken)
                 : null,
             LineScale = settings.LineScale,
             LineWeight = settings.LineWeight,

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -56,6 +57,42 @@ public sealed record CatalogueScene(
 
     /// <summary>The scene of a frame with no plate solution: it renders as all zeros.</summary>
     public static CatalogueScene Unsolved { get; } = new(false, double.NaN, [], [], []);
+
+    /// <summary>
+    /// What a step that hands a remover its scene names in its key beside the remover (<c>catalogue planes v1 from embedded</c>):
+    /// the planes' rule and the catalogue they are drawn from. <c>image remove-stars</c>, the enhance and <c>image combine</c> word
+    /// it alike, each only where its remover reads the planes (<see cref="Enhancement.IStarRemover.TakesCatalogue"/>).
+    /// </summary>
+    public static string StepKeyWords { get; } = string.Create(CultureInfo.InvariantCulture, $"catalogue planes v{CataloguePlanes.Version} from {Source}");
+
+    /// <summary>
+    /// The scene a star remover that reads catalogue planes is given for a <paramref name="width"/> by <paramref name="height"/>
+    /// frame: the frame's own, from its plate solution (<see cref="FromSolutionAsync"/>), or <see cref="Unsolved"/> (blank planes,
+    /// which such a model was trained to take) where the embedded catalogue is not at hand or the frame carries no solution. The
+    /// one routine behind every caller that runs such a remover: <c>image remove-stars</c>, the enhance program's star split and
+    /// <c>image combine</c> (#2722). Each case is said in one line.
+    /// </summary>
+    /// <param name="wcs">The frame's plate solution on the frame's own grid, or null.</param>
+    /// <param name="width">The frame's width.</param>
+    /// <param name="height">The frame's height.</param>
+    /// <param name="db">The embedded catalogue, or null where the caller was built without it.</param>
+    /// <param name="say">Takes the one line that says what the planes were drawn from, or why they are blank.</param>
+    /// <param name="cancellationToken">Ends the read.</param>
+    public static async ValueTask<CatalogueScene> ForRemoverAsync(WCS? wcs, int width, int height, ICelestialObjectDB? db, Action<string>? say,
+        CancellationToken cancellationToken = default)
+    {
+        if (db is null)
+        {
+            say?.Invoke("the embedded catalogue is not at hand here, so the star remover runs without its catalogue planes");
+            return Unsolved;
+        }
+
+        var scene = await FromSolutionAsync(wcs, width, height, db, cancellationToken).ConfigureAwait(false);
+        say?.Invoke(scene.Solved
+            ? $"catalogue planes from its plate solution: {scene.Stars.Length} stars to V {MaxMagnitude}, {scene.Galaxies.Length} galaxies, {scene.Nebulae.Length} nebulae"
+            : "the master carries no plate solution, so the star remover runs without its catalogue planes; tianwen solve writes one");
+        return scene;
+    }
 
     /// <summary>
     /// The scene of a <paramref name="width"/> by <paramref name="height"/> frame solved as <paramref name="wcs"/>, from the

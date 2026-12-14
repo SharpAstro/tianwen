@@ -380,7 +380,9 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             }
             try
             {
-                result = await pipeline.ProcessAsync(new SharpenRequest(start.Normalised, program.ToSteps(), SharpenIntermediates.None, coverage),
+                // The input's plate solution, on its grid as the coverage is: a remover that reads catalogue planes is given
+                // the frame's scene from it (#2722).
+                result = await pipeline.ProcessAsync(new SharpenRequest(start.Normalised, program.ToSteps(), SharpenIntermediates.None, coverage, wcs),
                     options, null, cancellationToken);
             }
             finally

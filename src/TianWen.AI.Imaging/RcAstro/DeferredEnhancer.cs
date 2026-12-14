@@ -119,7 +119,7 @@ namespace TianWen.AI.Imaging.RcAstro
             var origin = ReferenceEquals(chosen, _rc) ? new EnhancerOrigin(EnhancerOrigin.RcAstro, cli.CliVersion)
                 : ReferenceEquals(chosen, _inHouse) ? new EnhancerOrigin(EnhancerOrigin.TianWen)
                 : null;
-            return new EnhancerAnswer(chosen.Name, origin);
+            return new EnhancerAnswer(chosen.Name, origin, chosen is IStarRemover { TakesCatalogue: true });
         }
 
         private string NoBackend => $"{role} (no backend: RC-Astro '{productKey}' unavailable)";

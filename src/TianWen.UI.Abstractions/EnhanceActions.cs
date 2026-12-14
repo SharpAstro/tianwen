@@ -101,7 +101,9 @@ public static class EnhanceActions
         // The master's coverage beside the document's file, cut as the input was, on the input's grid: the denoise's bound
         // reads each pixel's noise from it (#2652, SharpenCoverage). Read here, on the run's own thread.
         var coverage = SharpenCoverage.For(source.FilePath, input.Width, input.Height, crop);
-        var request = new SharpenRequest(input, program.ToSteps(), Coverage: coverage);
+        // The document's plate solution, cut as the input was: a remover that reads catalogue planes is given the frame's scene
+        // from it (#2722).
+        var request = new SharpenRequest(input, program.ToSteps(), Coverage: coverage, Wcs: wcs);
         // The popover's rows are the run's own steps from here, each marked done or running as the progress below moves.
         state.EnhanceRunSteps = EnhanceChoices.Rows(request.Steps);
 

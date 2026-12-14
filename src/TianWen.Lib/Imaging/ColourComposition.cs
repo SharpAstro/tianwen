@@ -37,6 +37,15 @@ public sealed record ColourCompositionOptions
     /// of coming back with it (#2242). Null where the frame is not solved or no catalogue is at hand.</summary>
     public IReadOnlyList<StarRemoval.FrameStar>? CatalogStars { get; init; }
 
+    /// <summary>The masters' catalogue scene, for a star remover that reads catalogue planes (R16,
+    /// <see cref="IStarRemover.TakesCatalogue"/>), read as <c>image remove-stars</c> reads it
+    /// (<see cref="CatalogueScene.ForRemoverAsync"/>, #2722). The masters are on one grid, so one scene serves every split, the
+    /// luminance's too. Null feeds such a remover blank planes, as for an unsolved frame; every other remover ignores it.</summary>
+    public CatalogueScene? Catalogue { get; init; }
+
+    /// <summary>What every split of the composition runs its remover under: the defaults, with <see cref="Catalogue"/>.</summary>
+    internal EnhanceOptions SplitOptions => EnhanceOptions.Default with { Catalogue = Catalogue };
+
     /// <summary>The continuum scale against red as given (<c>image continuum</c>); null measures it.</summary>
     public double? LineScale { get; init; }
 
@@ -236,7 +245,8 @@ public static class ColourComposition
                 // Protected: the starless luminance carries the detail into every channel, so a nucleus a remover took as a star
                 // would be dug out of all three; the cores stay in it and out of the stars plate, which WithStars puts back whole.
                 var (starlessLuminances, luminanceStars, _, _) = await NarrowbandCombination.SplitStarsAsync([luminance], remover,
-                    ExtendedCoreMask.Options.Default, fillDigs: true, options.CatalogStars, cancellationToken);
+                    ExtendedCoreMask.Options.Default, fillDigs: true, options.CatalogStars, holdAtOrUnderPlane: true, options.SplitOptions,
+                    progress: null, cancellationToken);
                 starlessLuminance = starlessLuminances[0];
                 if (options.Denoise)
                 {
@@ -286,7 +296,8 @@ public static class ColourComposition
                 // Protected: the channels' starless plates feed the picture's look (emission, denoise, detail), and a core a remover
                 // dug out of one would show as a hole in the final colour; cores stay in the plate, out of the stars.
                 var (starless, stars, _, _) = await NarrowbandCombination.SplitStarsAsync(source, remover,
-                    ExtendedCoreMask.Options.Default, fillDigs: true, options.CatalogStars, cancellationToken);
+                    ExtendedCoreMask.Options.Default, fillDigs: true, options.CatalogStars, holdAtOrUnderPlane: true, options.SplitOptions,
+                    progress: null, cancellationToken);
                 layerStars = stars;
                 split = starless;
             }

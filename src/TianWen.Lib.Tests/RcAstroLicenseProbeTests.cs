@@ -102,6 +102,19 @@ public class RcAstroLicenseProbeTests
     }
 
     [Fact]
+    public void RolesUnderAForcedBackendAsksNoLicence()
+    {
+        var probe = new ScriptedProbe(Refused);
+        var cli = new RcAstroCli("/fake/rc-astro", probe.Ask);
+        var pipeline = new SharpenPipeline(starRemover: new DeferredStarRemover(
+            cli, () => new NamedEnhancer("sxt"), () => new NamedEnhancer("in-house")));
+
+        pipeline.Roles(new EnhanceOptions(EnhanceBackend.TianWen), new LinearEnhanceProgram());
+
+        probe.Calls.ShouldBe(0);
+    }
+
+    [Fact]
     public void ThePipelineReportsNothingWhenEveryProductIsGranted()
     {
         var cli = new RcAstroCli("/fake/rc-astro", new ScriptedProbe(Granted).Ask);

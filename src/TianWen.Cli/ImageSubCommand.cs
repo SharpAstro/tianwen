@@ -1450,7 +1450,9 @@ internal sealed partial class ImageSubCommand(
             {
                 consoleHost.WriteScrollable($"[sharpen] coverage plane beside the input: the denoise's bound reads each pixel's noise from it");
             }
-            var request = new SharpenRequest(normalised, ImmutableArray.CreateRange(steps), KeepIntermediates: keepIntermediates, Coverage: coverage);
+            // The input's plate solution, as the enhance step hands it: a remover that reads catalogue planes is given the frame's
+            // scene from it (#2722).
+            var request = new SharpenRequest(normalised, ImmutableArray.CreateRange(steps), KeepIntermediates: keepIntermediates, Coverage: coverage, Wcs: wcs);
 
             var spDesc = ghsSp is { } spv ? spv.ToString("F3") : "auto";
             var targetLabel = ghsAutoTarget == Image.GhsConvergeTarget.Mode ? "mode" : "med";
