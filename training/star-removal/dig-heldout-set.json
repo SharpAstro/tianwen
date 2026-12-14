@@ -1,0 +1,219 @@
+{
+ "masters": [
+  {
+   "name": "sculptor",
+   "path": "D:/temp/tianwen-scratch/sculptor-2026-10-17-dark/master_SculptorGalaxy_light_120s_-5C_OptolongL-QuadEnhance_g120_drizzle_autocrop.fits"
+  },
+  {
+   "name": "ngc1365",
+   "path": "D:/temp/tianwen-scratch/stack-ngc1365-1017/master_GreatBarredSpiralGalaxy_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits"
+  },
+  {
+   "name": "helix",
+   "path": "D:/temp/tianwen-scratch/stack-helix-lmc-0910-0912/master_HelixNebula_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits"
+  },
+  {
+   "name": "lmc",
+   "path": "D:/temp/tianwen-scratch/stack-helix-lmc-0910-0912/master_LMC_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits"
+  }
+ ],
+ "arms": [
+  {
+   "label": "StarXTerminator",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/sxt.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/sxt.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/sxt.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/sxt.fits"
+   }
+  },
+  {
+   "label": "R9c s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r9c_w3f5_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r9c_w3f5_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r9c_w3f5_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r9c_w3f5_s0.fits"
+   }
+  },
+  {
+   "label": "R9c s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r9c_w3f5_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r9c_w3f5_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r9c_w3f5_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r9c_w3f5_s1.fits"
+   }
+  },
+  {
+   "label": "R14 s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r14_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r14_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r14_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r14_s0.fits"
+   }
+  },
+  {
+   "label": "R14 s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r14_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r14_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r14_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r14_s1.fits"
+   }
+  },
+  {
+   "label": "R17 spikes s0",
+   "plates": {
+    "sculptor": "C:/temp/tianwen-scratch/r17-heldout/sculptor/r17t_spk_s0.fits",
+    "ngc1365": "C:/temp/tianwen-scratch/r17-heldout/ngc1365/r17t_spk_s0.fits",
+    "helix": "C:/temp/tianwen-scratch/r17-heldout/helix/r17t_spk_s0.fits",
+    "lmc": "C:/temp/tianwen-scratch/r17-heldout/lmc/r17t_spk_s0.fits"
+   }
+  },
+  {
+   "label": "R17 spikes s1",
+   "plates": {
+    "sculptor": "C:/temp/tianwen-scratch/r17-heldout/sculptor/r17t_spk_s1.fits",
+    "ngc1365": "C:/temp/tianwen-scratch/r17-heldout/ngc1365/r17t_spk_s1.fits",
+    "helix": "C:/temp/tianwen-scratch/r17-heldout/helix/r17t_spk_s1.fits",
+    "lmc": "C:/temp/tianwen-scratch/r17-heldout/lmc/r17t_spk_s1.fits"
+   }
+  },
+  {
+   "label": "R21 half s0",
+   "plates": {
+    "sculptor": "E:/tianwen-scratch/r21-heldout/sculptor/r21h_s0.fits",
+    "ngc1365": "E:/tianwen-scratch/r21-heldout/ngc1365/r21h_s0.fits",
+    "helix": "E:/tianwen-scratch/r21-heldout/helix/r21h_s0.fits",
+    "lmc": "E:/tianwen-scratch/r21-heldout/lmc/r21h_s0.fits"
+   }
+  },
+  {
+   "label": "R21 half s1",
+   "plates": {
+    "sculptor": "E:/tianwen-scratch/r21-heldout/sculptor/r21h_s1.fits",
+    "ngc1365": "E:/tianwen-scratch/r21-heldout/ngc1365/r21h_s1.fits",
+    "helix": "E:/tianwen-scratch/r21-heldout/helix/r21h_s1.fits",
+    "lmc": "E:/tianwen-scratch/r21-heldout/lmc/r21h_s1.fits"
+   }
+  },
+  {
+   "label": "R22 half s0",
+   "plates": {
+    "sculptor": "E:/tianwen-scratch/r22-heldout/sculptor/r22h_s0.fits",
+    "ngc1365": "E:/tianwen-scratch/r22-heldout/ngc1365/r22h_s0.fits",
+    "helix": "E:/tianwen-scratch/r22-heldout/helix/r22h_s0.fits",
+    "lmc": "E:/tianwen-scratch/r22-heldout/lmc/r22h_s0.fits"
+   }
+  },
+  {
+   "label": "R22 half s1",
+   "plates": {
+    "sculptor": "E:/tianwen-scratch/r22-heldout/sculptor/r22h_s1.fits",
+    "ngc1365": "E:/tianwen-scratch/r22-heldout/ngc1365/r22h_s1.fits",
+    "helix": "E:/tianwen-scratch/r22-heldout/helix/r22h_s1.fits",
+    "lmc": "E:/tianwen-scratch/r22-heldout/lmc/r22h_s1.fits"
+   }
+  },
+  {
+   "label": "R10 s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r10_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r10_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r10_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r10_s0.fits"
+   }
+  },
+  {
+   "label": "R10 s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r10_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r10_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r10_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r10_s1.fits"
+   }
+  },
+  {
+   "label": "R11A s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r11a_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r11a_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r11a_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r11a_s0.fits"
+   }
+  },
+  {
+   "label": "R11A s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r11a_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r11a_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r11a_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r11a_s1.fits"
+   }
+  },
+  {
+   "label": "R11B s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r11b_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r11b_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r11b_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r11b_s0.fits"
+   }
+  },
+  {
+   "label": "R11B s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r11b_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r11b_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r11b_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r11b_s1.fits"
+   }
+  },
+  {
+   "label": "R12 s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r12_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r12_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r12_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r12_s0.fits"
+   }
+  },
+  {
+   "label": "R12 s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r12_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r12_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r12_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r12_s1.fits"
+   }
+  },
+  {
+   "label": "R13 s0",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r13_s0.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r13_s0.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r13_s0.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r13_s0.fits"
+   }
+  },
+  {
+   "label": "R13 s1",
+   "plates": {
+    "sculptor": "D:/temp/tianwen-scratch/sculptor-plates/r13_s1.fits",
+    "ngc1365": "D:/temp/tianwen-scratch/newmasters-plates/ngc1365/r13_s1.fits",
+    "helix": "D:/temp/tianwen-scratch/newmasters-plates/helix/r13_s1.fits",
+    "lmc": "D:/temp/tianwen-scratch/newmasters-plates/lmc/r13_s1.fits"
+   }
+  }
+ ],
+ "watch": [
+  {
+   "name": "NGC 253's flagged star",
+   "master": "sculptor",
+   "x": 1496,
+   "y": 1347
+  }
+ ]
+}

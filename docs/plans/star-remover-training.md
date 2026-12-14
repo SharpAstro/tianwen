@@ -942,6 +942,7 @@ time, and each Python measure is retired in the PR that proves its port.
 | `nebula_rows.py`, `nebula_stars_row.py` | light added, broad light, peaks standing, faint stars on nebula | | next |
 | `plant_read.py`, `r16t_plant_bins.py` | the planted, psf, donor and question rows; the ground and texture bins | `starless-check planted` (`PlantedStarRead`) | ported |
 | `judge_band_rows.py`, `profiles.py`, `m31_nucleus.py` | the 9-41 px band, core residuals, M31's nucleus | | next |
+| `dig_read.py` (the campaign's, 2026-12-15, #2773) | the dig a removed bright star leaves: the smooth and gradient tables, the colour thirds, R23's brightest tenth and NGC 253's flagged star | `starless-check dig` (`BrightStarDig`) | ported |
 
 **Parity, not a new measure.** The bars were set against the Python's numbers, so a ported measure prints the Python's
 lines in its wording (the scorecard's parsers are unchanged) and must give them to the printed digit on plates that are
@@ -984,6 +985,28 @@ value and byte for byte, to the ones `image sources` wrote (all three planes of 
 | glow, verb | 2.8 s | 2.9 s | 4.1 s | 9.8 s |
 
 **The planted parity run (2026-12-13, #2742, `starless_check_parity.py planted`).** The planted-star read is a verb too: `tianwen dataset starless-check planted --set <file>`, its inputs named by explicit path (a master, its plate, and each seed's planted frame, plant table and plate; `PlantSet`), and it prints the read block and then the ground and texture bins. `training/star-removal/planted-parity-reads.json` lists every read on disk: 43 reads in six groups, R16's layer reads 8 (with bins), R16's rest psf 4 and donor 4, R17's layer 2 (with bins) and its rest psf 2 and donor 2, plant-neb2's 5, and the question's one-view 8 and two-view 8 (colour and mono, R17 spk seeds 0 and 1). All 43 print the frozen scripts' lines, read and bins, to the digit (23 lines a read, 11 lines the bins where a bins file was kept), so no port bug turned up and none was fixed. Time, one read (R16 ctl s0, three seeds): the frozen `plant_read.py` took 1.5 s, the verb 3.3 to 5.5 s a read across the table, so the port is not faster here; what it gains is a read that needs no Python environment and prints the bins in the same run. `plant_read.py` and `r16t_plant_bins.py` are frozen under `retrain/frozen/r16-score/`.
+
+**The dig read (2026-12-15, #2773, `starless_check_parity.py dig`).** The dig a removed bright star leaves is a verb too:
+`tianwen dataset starless-check dig --set <file> [--rows <json>]` (`BrightStarDig`, its inputs in a `DigSet`: the masters by
+name, each arm's plate of each master, and stars to report by name). It was the campaign's `dig_read.py`, written the morning
+the owner flagged NGC 253's dark dot, and R23's dig line is registered on it (#2771). Per bright, isolated star of the input
+(a 3 x 3 peak 300 sky noise over its 22-40 px ring, the largest within 40 px, 150 px from every edge, the ring free of other
+sources), the plate's disc (r <= 8 px) against the plane fitted to its own ring, in that ring's sigma; a dig is negative. It
+prints the script's lines (each master's count and sky noise, the smooth and gradient tables, the colour thirds) and then two
+blocks the script's runs read by hand: the brightest tenth of smooth-ground stars over every master of the set (R23's line)
+and each watched star per arm (NGC 253's flagged star, at x 1496, y 1347 of the Sculptor master).
+- **To the script's digits:** the script kept the luminance, the 3 x 3 filter's output, the medians, the noise and the
+  colour's sums in float32, so the verb does too (`NumpyParity`'s float32 sum, median, uniform and maximum filters, pinned
+  to numpy's and scipy's bits); the plane fit is double, as numpy's least squares are.
+- **The parity run:** `training/star-removal/dig-heldout-set.json` is the four held-out masters (Sculptor, NGC 1365's field,
+  the Helix, the LMC) and the 21 arms the script's last run read (StarXTerminator, R9c to R22 half, R10 to R13). All 123
+  printed lines are the script's, and all 23,646 rows (1,126 stars, 21 arms) have the script's stars and peaks to the bit and
+  its colours, the digs within 2.6e-11. The two added blocks give the registration's figures: 112 stars from 3,596.5 sky
+  noise; past -0.5 sigma R9c s0 0.9 %, R9c s1 2.7 %, R22 half s0 8.0 %, s1 25.0 %, StarXTerminator 0 %; NGC 253's star
+  R9c s0 -0.29, StarXTerminator +0.01.
+- **Time,** the same 21 arms (88 plates and 4 masters read): the verb 90 s reading them from disk and 20 s with them in the
+  file cache; the script 158 s, run after the verb's first run had cached them. The script is frozen under
+  `retrain/frozen/dig/`.
 
 `score_whole.py` runs both checks once per plate set, and a model's step runs it three times (as trained, with core
 protection, and through the floor5 chain), so a step's checks go from about 15 min to about 5.5 min against the frozen

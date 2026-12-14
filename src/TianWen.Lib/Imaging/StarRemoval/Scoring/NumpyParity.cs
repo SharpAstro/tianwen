@@ -66,6 +66,67 @@ internal static class NumpyParity
         return Sum(values[..half]) + Sum(values[half..]);
     }
 
+    /// <summary>numpy's <c>sum</c> of a contiguous float32 array: <see cref="Sum(ReadOnlySpan{double})"/>'s order, every running sum a float32.</summary>
+    public static float Sum(ReadOnlySpan<float> values)
+    {
+        var n = values.Length;
+        if (n < 8)
+        {
+            var res = 0f;
+            for (var i = 0; i < n; i++)
+            {
+                res += values[i];
+            }
+            return res;
+        }
+        if (n <= PairwiseBlock)
+        {
+            float r0 = values[0], r1 = values[1], r2 = values[2], r3 = values[3];
+            float r4 = values[4], r5 = values[5], r6 = values[6], r7 = values[7];
+            var i = 8;
+            for (; i < n - (n % 8); i += 8)
+            {
+                r0 += values[i];
+                r1 += values[i + 1];
+                r2 += values[i + 2];
+                r3 += values[i + 3];
+                r4 += values[i + 4];
+                r5 += values[i + 5];
+                r6 += values[i + 6];
+                r7 += values[i + 7];
+            }
+            var res = ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7));
+            for (; i < n; i++)
+            {
+                res += values[i];
+            }
+            return res;
+        }
+        var half = n / 2;
+        half -= half % 8;
+        return Sum(values[..half]) + Sum(values[half..]);
+    }
+
+    /// <summary>
+    /// numpy's <c>median</c> of a float32 array, reordered: NaN when there are none or any is NaN, the middle value of an odd
+    /// count, and of an even one the two middle values added and halved in float32 (numpy's mean of them keeps the dtype).
+    /// </summary>
+    public static float MedianInPlace(Span<float> values)
+    {
+        if (values.Length == 0)
+        {
+            return float.NaN;
+        }
+        foreach (var v in values)
+        {
+            if (float.IsNaN(v))
+            {
+                return float.NaN;
+            }
+        }
+        return StatisticsHelper.MedianFast(values);
+    }
+
     /// <summary>numpy's <c>mean</c>: the pairwise sum over the count; NaN for none.</summary>
     public static double Mean(ReadOnlySpan<double> values) => values.Length == 0 ? double.NaN : Sum(values) / values.Length;
 
@@ -245,6 +306,114 @@ internal static class NumpyParity
         return output;
     }
 
+    /// <summary>
+    /// scipy's <c>uniform_filter</c> of a float32 plane: each line is read into double, filtered as
+    /// <see cref="UniformFilter(double[], int, int, int)"/> filters it, and written back as float32, the columns first and then
+    /// the rows of that float32 result (scipy filters each axis into the output array, of the input's dtype).
+    /// </summary>
+    public static float[] UniformFilter(float[] plane, int width, int height, int size)
+    {
+        var down = new float[plane.Length];
+        Parallel.For(0, width, x =>
+        {
+            var line = new double[height];
+            var result = new double[height];
+            for (var y = 0; y < height; y++)
+            {
+                line[y] = plane[(y * width) + x];
+            }
+            UniformLine(line, result, size);
+            for (var y = 0; y < height; y++)
+            {
+                down[(y * width) + x] = (float)result[y];
+            }
+        });
+        var output = new float[plane.Length];
+        Parallel.For(0, height, () => (Line: new double[width], Result: new double[width]), (y, _, scratch) =>
+        {
+            for (var x = 0; x < width; x++)
+            {
+                scratch.Line[x] = down[(y * width) + x];
+            }
+            UniformLine(scratch.Line, scratch.Result, size);
+            for (var x = 0; x < width; x++)
+            {
+                output[(y * width) + x] = (float)scratch.Result[x];
+            }
+            return scratch;
+        }, static _ => { });
+        return output;
+    }
+
+    /// <summary>
+    /// scipy's <c>maximum_filter(plane, size)</c> (mode reflect, an odd size): the largest value of the mirrored size x size
+    /// window, along the columns and then the rows. A maximum is exact, so neither the order nor the method can change a value;
+    /// each line runs van Herk and Gil-Werman's block maxima, three comparisons a sample whatever the size.
+    /// </summary>
+    public static float[] MaximumFilter(float[] plane, int width, int height, int size)
+    {
+        if (size % 2 != 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), size, "an odd size, so the window is centred as scipy centres it");
+        }
+        var down = new float[plane.Length];
+        Parallel.For(0, width, () => MaxScratch(height, size), (x, _, scratch) =>
+        {
+            for (var y = 0; y < height; y++)
+            {
+                scratch.Line[y] = plane[(y * width) + x];
+            }
+            MaximumLine(scratch, height, size);
+            for (var y = 0; y < height; y++)
+            {
+                down[(y * width) + x] = scratch.Result[y];
+            }
+            return scratch;
+        }, static _ => { });
+        var output = new float[plane.Length];
+        Parallel.For(0, height, () => MaxScratch(width, size), (y, _, scratch) =>
+        {
+            down.AsSpan(y * width, width).CopyTo(scratch.Line);
+            MaximumLine(scratch, width, size);
+            scratch.Result.AsSpan(0, width).CopyTo(output.AsSpan(y * width, width));
+            return scratch;
+        }, static _ => { });
+        return output;
+    }
+
+    private sealed record MaxBuffers(float[] Line, float[] Extended, float[] Ahead, float[] Behind, float[] Result);
+
+    private static MaxBuffers MaxScratch(int n, int size)
+    {
+        var m = n + size - 1;
+        return new MaxBuffers(new float[n], new float[m], new float[m], new float[m], new float[n]);
+    }
+
+    // The line mirrored by size/2 samples at each end, cut into blocks of the size: Ahead holds each sample's maximum from
+    // its block's start, Behind from it to its block's end, so a window, which spans at most two blocks, is the larger of
+    // Behind at its first sample and Ahead at its last.
+    private static void MaximumLine(MaxBuffers b, int n, int size)
+    {
+        var half = size / 2;
+        var m = n + size - 1;
+        for (var j = 0; j < m; j++)
+        {
+            b.Extended[j] = b.Line[DigFill.Mirror(j - half, n)];
+        }
+        for (var j = 0; j < m; j++)
+        {
+            b.Ahead[j] = j % size == 0 ? b.Extended[j] : Math.Max(b.Ahead[j - 1], b.Extended[j]);
+        }
+        for (var j = m - 1; j >= 0; j--)
+        {
+            b.Behind[j] = j == m - 1 || (j + 1) % size == 0 ? b.Extended[j] : Math.Max(b.Behind[j + 1], b.Extended[j]);
+        }
+        for (var i = 0; i < n; i++)
+        {
+            b.Result[i] = Math.Max(b.Behind[i], b.Ahead[i + size - 1]);
+        }
+    }
+
     // NI_UniformFilter1D: the line extended by size/2 mirrored samples before and size - size/2 - 1 after, the first
     // window summed, then the sum moved one sample at a time (add the sample entering, less the one leaving).
     private static void UniformLine(ReadOnlySpan<double> line, Span<double> result, int size)
@@ -334,6 +503,23 @@ internal static class PythonFormat
         }
         var text = (negative ? "-" : plus ? "+" : string.Empty) + body;
         return text.PadLeft(width);
+    }
+
+    /// <summary><c>f'{value:.{decimals}e}'</c>: one digit, the decimals, then <c>e</c>, the exponent's sign and at least two digits.</summary>
+    public static string Scientific(double value, int decimals)
+    {
+        if (double.IsNaN(value))
+        {
+            return "nan";
+        }
+        if (double.IsInfinity(value))
+        {
+            return value < 0 ? "-inf" : "inf";
+        }
+        var text = value.ToString("E" + decimals.ToString(Invariant), Invariant);
+        var at = text.IndexOf('E');
+        var exponent = int.Parse(text[(at + 1)..], Invariant);
+        return $"{text[..at]}e{(exponent < 0 ? "-" : "+")}{Math.Abs(exponent).ToString("00", Invariant)}";
     }
 
     /// <summary><c>f'{value:.{precision}g}'</c>: fixed between exponents -4 and precision - 1, else scientific with a two-digit exponent, trailing zeros dropped.</summary>

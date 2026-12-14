@@ -17,6 +17,14 @@ The planted mode (#2742) reruns `starless-check planted` on every read the reads
 question reads of the R16, R17 and plant-neb2 rounds) from a PlantSet JSON it writes per read into --work, and compares the
 read block with the text plant_read.py printed, and the bins block with r16t_plant_bins.py's text where one exists, exact in
 text and in count. Writes only into --work; exits non-zero on any difference.
+
+    python -I starless_check_parity.py dig --cli <tianwen> --set dig-heldout-set.json --expected-read <dig_read.py's printout>
+        --expected-rows <its dig-rows.json> --work <a scratch folder> [--report dig-parity.md]
+
+The dig mode runs `starless-check dig` on a dig set (the held-out masters and the arms dig_read.py read; its frozen copy is
+retrain/frozen/dig/) and compares its printed lines with the script's printout, blank lines included (the script's lines are
+the verb's first; the verb goes on with the brightest tenth and the watched stars), and its rows with the script's
+dig-rows.json: every arm's stars (master, ground, x, y) and peaks the same, the digs within 1e-9 and the colours the same.
 """
 import argparse
 import json
@@ -28,9 +36,13 @@ import time
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
-ap.add_argument('mode', nargs='?', choices=['planted'], help='planted: the planted-star reads; none: the stars and glow checks')
+ap.add_argument('mode', nargs='?', choices=['planted', 'dig'],
+                help='planted: the planted-star reads; dig: the bright-star dig read; none: the stars and glow checks')
 ap.add_argument('--cli', required=True)
 ap.add_argument('--reads', help='planted mode: the reads file (training/star-removal/planted-parity-reads.json)')
+ap.add_argument('--set', help='dig mode: the dig set (training/star-removal/dig-heldout-set.json)')
+ap.add_argument('--expected-read', help="dig mode: dig_read.py's printout of that set")
+ap.add_argument('--expected-rows', help="dig mode: the dig-rows.json it wrote")
 ap.add_argument('--scored', nargs='*', default=[], help='scored folders (<out root>/w-<model>), each with its score.log')
 ap.add_argument('--config', help="the scorecard config the folders were scored with (masters, glow_threshold)")
 ap.add_argument('--work', required=True, help='scratch folder for the stars check\'s maps; emptied per master')
@@ -42,6 +54,9 @@ a = ap.parse_args()
 if a.mode == 'planted':
     if not a.reads:
         ap.error('planted needs --reads')
+elif a.mode == 'dig':
+    if not (a.set and a.expected_read and a.expected_rows):
+        ap.error('dig needs --set, --expected-read and --expected-rows')
 elif not a.scored or not a.config:
     ap.error('the stars and glow run needs --scored and --config')
 cfg = json.loads(Path(a.config).read_text(encoding='utf-8')) if a.config else {}
@@ -164,8 +179,52 @@ def run_planted():
     sys.exit(0 if all(s for _, s, _, _ in rows) else 1)
 
 
+def run_dig():
+    work = Path(a.work)
+    work.mkdir(parents=True, exist_ok=True)
+    rows_file = work / 'dig-rows.json'
+    got, secs = run([a.cli, 'dataset', 'starless-check', 'dig', '--set', a.set, '--rows', rows_file])
+    have = [l for l in got if not BANNER.match(l)]
+    want = [l for l in Path(a.expected_read).read_text(encoding='utf-8').splitlines() if l != 'dig_read.py done']
+    first = next((i for i, (w, h) in enumerate(zip(want, have)) if w != h), None)
+    if first is None and len(have) >= len(want):
+        lines = (True, f'{len(want)} of the script\'s lines the same, then {len(have) - len(want)} of the verb\'s own')
+    elif first is None:
+        lines = (False, f'the script printed {len(want)} lines, the verb {len(have)}')
+    else:
+        lines = (False, f'line {first + 1}: python `{want[first]}` / ours `{have[first]}`')
+    ours = json.loads(rows_file.read_text(encoding='utf-8'))
+    theirs = json.loads(Path(a.expected_rows).read_text(encoding='utf-8'))
+    problems, count, worst = [], 0, 0.0
+    for arm, rows in ours.items():
+        ref = theirs.get(arm, [])
+        if [r[:5] for r in rows] != [r[:5] for r in ref]:
+            problems.append(f'{arm}: stars or peaks differ ({len(rows)} rows against {len(ref)})')
+            continue
+        for x, y in zip(rows, ref):
+            count += 1
+            if x[6] != y[6]:
+                problems.append(f'{arm} {x[:4]}: colour {x[6]!r} against {y[6]!r}')
+            for p, q in zip(x[5], y[5]):
+                if (p is None) != (q is None) or (p is not None and abs(p - q) > 1e-9):
+                    problems.append(f'{arm} {x[:4]}: dig {p!r} against {q!r}')
+                elif p is not None:
+                    worst = max(worst, abs(p - q))
+    rows_same = (not problems, f'{count} rows in {len(ours)} arms, the largest dig difference {worst:.2g}' if not problems else '; '.join(problems[:5]))
+    text = '\n'.join(['| check | the same | detail |', '|---|---|---|',
+                      f'| printed lines | {"yes" if lines[0] else "**no**"} | {lines[1]} |',
+                      f'| rows | {"yes" if rows_same[0] else "**no**"} | {rows_same[1]} |',
+                      f'| time | | {secs:.1f} s |']) + '\n'
+    print(text)
+    if a.report:
+        Path(a.report).write_text(text, encoding='utf-8')
+    sys.exit(0 if lines[0] and rows_same[0] else 1)
+
+
 if a.mode == 'planted':
     run_planted()
+if a.mode == 'dig':
+    run_dig()
 
 rows, times = [], []
 work = Path(a.work)
