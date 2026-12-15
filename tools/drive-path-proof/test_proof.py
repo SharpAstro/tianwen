@@ -240,5 +240,25 @@ class Guard(unittest.TestCase):
         self.assertEqual(proof.drive_paths(r"re.match(r'\d:\d', s)"), 0)
 
 
+class ParseCheck(unittest.TestCase):
+    """parse_errors must fail on a script PowerShell rejects (a reader line inside param( was missed once)."""
+
+    def _parse(self, text):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.ps1")
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            return proof.parse_errors([path])
+
+    def test_a_reader_line_inside_param_is_reported(self):
+        bad = 'param(\n$MachinePaths = "$PSScriptRoot/m.ps1"\n  [string]$A = "1",\n  [string]$B)\n'
+        self.assertNotEqual(self._parse(bad), [])
+
+    def test_a_clean_script_is_not_reported(self):
+        good = 'param([string]$A = "1", [string]$B)\n$MachinePaths = "$PSScriptRoot/m.ps1"\n'
+        self.assertEqual(self._parse(good), [])
+
+
 if __name__ == "__main__":
     unittest.main()

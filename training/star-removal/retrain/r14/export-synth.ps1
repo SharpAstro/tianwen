@@ -22,7 +22,6 @@
 #   pwsh -NoProfile -File export-synth.ps1 -Root <rounds>/r3-train-synth21 -Name synth21 `
 #        -Bin <scratch>/bh-bin6/tianwen.exe -Extra '--saturated-own-share','--saturated-measured'
 param(
-$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
     [Parameter(Mandatory)][string]$Root,
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][string]$Bin,

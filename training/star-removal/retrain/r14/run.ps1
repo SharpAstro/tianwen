@@ -9,7 +9,6 @@
 # of 48 hours) and trains through the shared GPU lock (<experiments>/gpu-run.ps1). Status in status.txt; stop with
 # <experiments>/r14/stop.
 $MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
-$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
 $D = "$(& $MachinePaths experiments)/r14"
 $status = "$D/status.txt"

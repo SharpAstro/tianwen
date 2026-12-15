@@ -793,12 +793,19 @@ def parse_errors(files):
     if ps and not pwsh:
         errors.append("no pwsh on PATH to parse the changed .ps1 files")
     elif ps:
-        script = ("$bad = 0; foreach ($f in $args) { $t = $null; $e = $null; "
+        # `pwsh -Command <text> <files>` appends the files to the command text instead of passing $args, so the list
+        # goes through an environment variable, one path per line.
+        script = ("$bad = 0; foreach ($f in ($env:PROOF_PARSE_FILES -split \"`n\")) { if (-not $f) { continue }; $t = $null; $e = $null; "
                   "[System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$t, [ref]$e) | Out-Null; "
                   "foreach ($x in $e) { \"$f`:$($x.Extent.StartLineNumber): $($x.Message)\"; $bad = 1 } }; exit $bad")
-        p = _quiet([pwsh, "-NoProfile", "-NonInteractive", "-Command", script, *[os.path.join(REPO, f) for f in ps]])
+        env = dict(os.environ, PROOF_PARSE_FILES="\n".join(os.path.join(REPO, f) for f in ps))
+        p = _quiet([pwsh, "-NoProfile", "-NonInteractive", "-Command", script], env=env)
+        lines = [l.strip() for l in p.stdout.splitlines() if l.strip()]
         if p.returncode:
-            errors.extend("does not parse: " + l.strip() for l in p.stdout.splitlines() if l.strip())
+            if lines:
+                errors.extend("does not parse: " + l for l in lines)
+            else:
+                errors.append("the PowerShell parser failed with no per-file line: " + (p.stderr.strip() or f"exit {p.returncode}"))
     return errors
 
 

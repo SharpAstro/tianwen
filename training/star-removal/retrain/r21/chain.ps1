@@ -13,7 +13,6 @@
 #   3. waits for ./train.go (the owner's word), then r21n_s0, r21h_s0, r21n_s1, r21h_s1 through the GPU lock.
 #   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','<rounds>/r21/chain.ps1'
 $MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
-$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
 $T = "$(& $MachinePaths rounds)/r21"
 $R19 = "$(& $MachinePaths rounds)/r19"

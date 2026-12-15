@@ -1,5 +1,4 @@
 param([Parameter(Mandatory)][string]$Out, [string[]]$More = @(), [string]$GiantShare = '0', [string]$ReflectionShare = '0.1',
-$MachinePaths = "$PSScriptRoot/../../../../denoise/machine-paths.ps1"
   [Parameter(Mandatory)][string]$Bin)
 $MachinePaths = "$PSScriptRoot/../../../../denoise/machine-paths.ps1"
 # One session (Running Chicken 2026-02-20, a training session) with R13's recipe word for word, through the build $Bin names

@@ -18,7 +18,6 @@
 #      well-covered stretch and the quantile, after checking every export row says so.
 # Nothing trains or uploads here. Stop between steps with <experiments>/r14/chain.stop.
 $MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
-$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
 $bin = "$(& $MachinePaths rounds)/r14/bin/tianwen.exe"
 $n = "$(& $MachinePaths experiments)/r10/nuclei"
