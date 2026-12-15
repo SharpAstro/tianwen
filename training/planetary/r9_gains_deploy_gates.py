@@ -8,7 +8,9 @@ import os, re, subprocess, sys
 import numpy as np
 from astropy.io import fits
 
-sys.path.insert(0, "D:/temp/tianwen-scratch/i1056/deploy")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+sys.path.insert(0, machine_path("rounds") + "/i1056/deploy")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_steps as ds  # noqa: E402
 from r9_score import past_cutoff  # noqa: E402

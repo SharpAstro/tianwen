@@ -13,8 +13,9 @@ foreach ($key in 'subscription', 'resourceGroup', 'location', 'storageSubscripti
 }
 
 # Where a run's status, log, stop and done files and its fetched files go. Every run before the move into the repository
-# kept them in C:/temp/e2, which TIANWEN_RUNS overrides.
-$RunsDir = if ($env:TIANWEN_RUNS) { $env:TIANWEN_RUNS } else { 'C:/temp/e2' }
+# kept them in <experiments>, which TIANWEN_RUNS overrides.
+$MachinePaths = "$PSScriptRoot/../denoise/machine-paths.ps1"
+$RunsDir = if ($env:TIANWEN_RUNS) { $env:TIANWEN_RUNS } else { (& $MachinePaths experiments) }
 $AzCopy = (Get-Command azcopy -ErrorAction Stop).Source
 $AzCli = (Get-Command az -ErrorAction Stop).Source
 $env:AZCOPY_LOG_LOCATION = Join-Path $RunsDir 'azcopy/logs'

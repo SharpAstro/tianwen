@@ -13,9 +13,11 @@ from astropy.io import fits
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from r9_score import past_cutoff  # noqa: E402
 
-I = "D:/temp/tianwen-scratch/i1056"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+I = machine_path("rounds") + "/i1056"
 T = os.path.join(I, "bin", "tianwen.exe")
-S = "D:/temp/tianwen-scratch/planetary/synthetic"
+S = machine_path("rounds") + "/planetary/synthetic"
 OUT = os.path.join(I, "step1.csv")
 BAND = 0.45  # G3 past 0.9 of Nyquist (RULES.md, G3's amendment)
 SCORE = re.compile(r"\] (.*?) against the truth: transfer ([^;]+); error ([^(]+) \(bands 1 to 4 ([0-9.]+)\).*?limb profile error ([0-9.]+)")

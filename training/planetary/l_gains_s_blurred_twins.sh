@@ -3,10 +3,13 @@
 # family's air, each with a static blur (`planetary degrade --static-blur`, the bin-s build) drawn from 1.0 to 4.5 px; degrade, stack,
 # sharpen. l_gains_s_blurred_twins_plan.json holds them (f000 on). Progress in extend-f.done; a twin is claimed by the first maker to start it. Stop file:
 # extend-f.stop.
-T=D:/temp/tianwen-scratch/i1056/bin-s/tianwen.exe
-EDGE="D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
-O=D:/Astro-Dataset/planetary/opal
-D=D:/temp/tianwen-scratch/i1056/deploy
+source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path DATASETS datasets
+T=$ROUNDS/i1056/bin-s/tianwen.exe
+EDGE="$DATASETS/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
+O=$DATASETS/planetary/opal
+D=$ROUNDS/i1056/deploy
 PLAN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)/l_gains_s_blurred_twins_plan.json"  # the plan lives in the repo, next to this script
 one() {
   [ -f "$D/extend-f.stop" ] && return 0

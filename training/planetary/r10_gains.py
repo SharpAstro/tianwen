@@ -18,19 +18,21 @@ aperture target. Glue only: every score is the CLI's, as in l_gains_s.py and the
   python r10_gains.py limb-read [arm ...]  read those logs: band error (per band), limb profile error inside and outside, trough, rebound
                                       and undershoot per twin and arm, the means, and each arm's band error against the default's
 
-Scratch is SCR (D:/temp/tianwen-scratch/i2112), never the checkout and never E:/Astro. A finished log or a finished master is never run
+Scratch is SCR (<rounds>/i2112), never the checkout and never the capture archive. A finished log or a finished master is never run
 again. Stop: create SCR/r10.stop. Every child runs BELOW NORMAL with no window.
 """
 import json, os, re, shutil, statistics as st, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCR = "D:/temp/tianwen-scratch/i2112"
-BIN = f"{SCR}/bin/tianwen.exe"             # dotnet build src/TianWen.Cli/TianWen.Cli.csproj -c Release -o D:/temp/tianwen-scratch/i2112/bin
-OCT = "D:/temp/tianwen-scratch/i1056/deploy"   # the October twins: masters, truths, the statistics (read only here)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+SCR = machine_path("rounds") + "/i2112"
+BIN = f"{SCR}/bin/tianwen.exe"             # dotnet build src/TianWen.Cli/TianWen.Cli.csproj -c Release -o <rounds>/i2112/bin
+OCT = machine_path("rounds") + "/i1056/deploy"   # the October twins: masters, truths, the statistics (read only here)
 STATS = f"{SCR}/stats/edgehd-600.statistics.json"  # a copy of OCT's, so a run can never write into the October folder
-EDGE = "D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
-OPAL = "D:/Astro-Dataset/planetary/opal"
+EDGE = machine_path("datasets") + "/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
+OPAL = machine_path("datasets") + "/planetary/opal"
 STOP = f"{SCR}/r10.stop"
 HELD = ["d024", "d025", "d026", "d027", "d028", "d029", "e002", "e005", "f002", "f005", "f008", "f011", "f014", "f017"]
 # What the 2026-11-11 re-check scored with (recheck-1111/run.py BASE), the default arm against the aperture truth.
@@ -351,8 +353,8 @@ def all_twins():
 
 # B3. The real EdgeHD master, sharpened by this build with the default gains and with the learned ones, each judged against the capture's own
 # _post (planetary judge); the post is read for the score only, never fitted to.
-REAL = "D:/temp/tianwen-scratch/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits"
-POST = "D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO_post.png"
+REAL = machine_path("rounds") + "/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits"
+POST = machine_path("datasets") + "/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO_post.png"
 JUDGE_ROW = re.compile(r"band (\d):\s+([0-9.-]+)\s+([0-9.-]+)\s+([0-9.-]+)")
 
 

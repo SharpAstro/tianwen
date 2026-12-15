@@ -1,5 +1,5 @@
 # Brings home what a Batch run (launch-batch.ps1) left in the container, whenever a machine is next around:
-#   pwsh -File fetch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -FetchTo D:/temp/tianwen-scratch/r2-synth16
+#   pwsh -File fetch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -FetchTo <rounds>/r2-synth16
 # Says where the job stands (Batch's own word, and the heartbeat the task synced), fetches the log always and the
 # weights when they are there, and checks the weights load. It changes nothing in Azure: the job's pool was deleted by
 # Batch when the job ended, and the job record itself costs nothing.

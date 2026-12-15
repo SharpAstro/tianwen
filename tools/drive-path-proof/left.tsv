@@ -1,0 +1,6 @@
+# file	count	reason. Scripts that keep their drive paths: the guard test and proof.py --done both read this list.
+training/star-removal/retrain/frozen/dig/dig_read.py	14	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
+training/star-removal/retrain/frozen/r9a-run/check.ps1	9	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
+training/star-removal/retrain/frozen/r9a-run/n2n_smoke.py	1	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
+training/star-removal/retrain/frozen/r11-run/n2n_smoke.py	1	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
+training/star-removal/retrain/frozen/r7-run/test_n2n_extra_cache.py	1	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)

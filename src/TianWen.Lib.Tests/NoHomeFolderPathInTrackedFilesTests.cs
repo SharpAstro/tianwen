@@ -20,10 +20,11 @@ namespace TianWen.Lib.Tests;
 public class NoHomeFolderPathInTrackedFilesTests
 {
     /// <summary>
-    /// How many drive paths (a letter, a colon and a slash) the .ps1, .py and .sh scripts hold today. A PR that removes drive paths
+    /// How many drive paths (a letter, a colon and a slash) the .ps1, .py and .sh scripts hold today, not counting the scripts
+    /// <c>tools/drive-path-proof/left.tsv</c> lists (frozen copies, each with its count and its reason). A PR that removes drive paths
     /// may lower it but is not required to (two such PRs would otherwise conflict on this line); the test fails only when the count goes up.
     /// </summary>
-    private const int ScriptDrivePathCount = 1989;
+    private const int ScriptDrivePathCount = 1885;
 
     // Built from parts so this file does not match its own search.
     private static readonly string Users = "Us" + "ers";
@@ -37,7 +38,7 @@ public class NoHomeFolderPathInTrackedFilesTests
         @"(^|[^A-Za-z0-9_.~}$)-])(?<p>/(" + Users + "|" + Home + @")/(?<name>[A-Za-z0-9_.][A-Za-z0-9_.-]*))",
         RegexOptions.NonBacktracking | RegexOptions.Multiline);
 
-    private static readonly Regex DrivePath = new(@"(^|[^A-Za-z0-9_])[A-Za-z]:[\\/]", RegexOptions.NonBacktracking | RegexOptions.Multiline);
+    private static readonly Regex DrivePath = new(@"(^|[^A-Za-z0-9_\\])[A-Za-z]:[\\/]", RegexOptions.NonBacktracking | RegexOptions.Multiline);
 
     // A name that is a placeholder or a shared account, never a person.
     private static readonly HashSet<string> PlaceholderNames = new(StringComparer.OrdinalIgnoreCase)
@@ -56,7 +57,26 @@ public class NoHomeFolderPathInTrackedFilesTests
     ];
 
     /// <summary>What one pass over the tracked text files found: each real-name home path, and how many drive paths the scripts hold.</summary>
-    private sealed record Scan(IReadOnlyList<(string File, int Line, string Name, string Path)> HomePaths, int ScriptDrivePaths);
+    private sealed record Scan(
+        IReadOnlyList<(string File, int Line, string Name, string Path)> HomePaths,
+        int ScriptDrivePaths,
+        IReadOnlyDictionary<string, int> ListedScriptDrivePaths);
+
+    /// <summary>The scripts that keep their drive paths: (file, count, reason), from <c>tools/drive-path-proof/left.tsv</c>. The same list proof.py reads.</summary>
+    private static IReadOnlyList<(string File, int Count, string Reason)> LeftScripts(string root)
+    {
+        var path = Path.Combine(root, "tools", "drive-path-proof", "left.tsv");
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        return File.ReadAllLines(path)
+            .Where(l => l.Length > 0 && l[0] != '#')
+            .Select(l => l.Split('\t'))
+            .Select(c => (File: c[0].Trim(), Count: int.TryParse(c.ElementAtOrDefault(1), out var n) ? n : -1, Reason: c.ElementAtOrDefault(2)?.Trim() ?? ""))
+            .ToArray();
+    }
 
     // One pass for the three tests that search the repo.
     private static readonly Lazy<Scan?> TrackedScan = new(ScanTracked);
@@ -79,6 +99,8 @@ public class NoHomeFolderPathInTrackedFilesTests
 
         var homePaths = new List<(string File, int Line, string Name, string Path)>();
         var scriptDrivePaths = 0;
+        var left = LeftScripts(root).Select(l => l.File).ToHashSet(StringComparer.Ordinal);
+        var listed = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var file in files)
         {
             if (ReadText(Path.Combine(root, file)) is not { } text)
@@ -91,11 +113,18 @@ public class NoHomeFolderPathInTrackedFilesTests
                 || file.EndsWith(".py", StringComparison.OrdinalIgnoreCase)
                 || file.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))
             {
-                scriptDrivePaths += DrivePaths(text);
+                if (left.Contains(file))
+                {
+                    listed[file] = DrivePaths(text);
+                }
+                else
+                {
+                    scriptDrivePaths += DrivePaths(text);
+                }
             }
         }
 
-        return new Scan(homePaths, scriptDrivePaths);
+        return new Scan(homePaths, scriptDrivePaths, listed);
     }
 
     /// <summary>The text of a file, or null for a binary one (a NUL byte early on), one too large to be source, or a path that is no
@@ -171,6 +200,22 @@ public class NoHomeFolderPathInTrackedFilesTests
             "a script gained a drive path (#2778 removes them, never adds): find the repo from the script's own folder or read the settings file");
     }
 
+    [Fact]
+    public void EveryScriptLeftWithADrivePathHoldsExactlyTheNumberItsEntryStatesAndSaysWhy()
+    {
+        var scan = ScanOrSkip();
+        var root = Path.GetDirectoryName(ChromeMeasuresThroughTheEngineTests.FindSourceRoot()!)!;
+        var wrong = LeftScripts(root)
+            .Where(l => l.Reason.Length == 0
+                || !scan.ListedScriptDrivePaths.TryGetValue(l.File, out var actual)
+                || actual != l.Count)
+            .Select(l => $"{l.File}: lists {l.Count}, holds {(scan.ListedScriptDrivePaths.TryGetValue(l.File, out var a) ? a.ToString() : "no such tracked script")}"
+                + (l.Reason.Length == 0 ? ", and no reason" : ""))
+            .ToArray();
+
+        wrong.ShouldBeEmpty("an entry of tools/drive-path-proof/left.tsv that is not true any more; correct its count or remove it");
+    }
+
     [Theory]
     [InlineData("C:\\" + "Us" + "ers\\jane\\repo")]
     [InlineData("D:/" + "Us" + "ers/jane/repo")]
@@ -196,5 +241,9 @@ public class NoHomeFolderPathInTrackedFilesTests
     public void ADrivePathIsCounted()
     {
         DrivePaths("a C:\\x and D:/y and http://z and e:").ShouldBe(2);
+
+        // A regular expression such as \d:\d (training/azure/az-driver.ps1) is not a drive path: a letter after a backslash is a class.
+        DrivePaths(@"re.search(r'\d:\d\d', text)").ShouldBe(0);
+        DrivePaths(@"re.search(r'(\d{4}-\d\d) \d\d:\d\d', text)").ShouldBe(0);
     }
 }

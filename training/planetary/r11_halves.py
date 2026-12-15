@@ -14,7 +14,7 @@
                                      truth, and Spearman of sqrt(w) against r over the twins' bands 1 to 4 (the kill line, 0.8)
 
 Glue only: the stacking, the halves and every band correlation are the CLI's (planetary stack --halves, planetary judge). Scratch is
-SCR (D:/temp/tianwen-scratch/i2116); a finished log is never run again; a stop file SCR/r11.stop ends a run between children. The
+SCR (<rounds>/i2116); a finished log is never run again; a stop file SCR/r11.stop ends a run between children. The
 build is R10's (r10_gains.BIN, its BUILT_FROM.txt beside it).
 """
 import glob
@@ -25,10 +25,12 @@ import sys
 
 import r10_gains as r10
 
-SCR = "D:/temp/tianwen-scratch/i2116"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+SCR = machine_path("rounds") + "/i2116"
 r10.STOP = f"{SCR}/r11.stop"
 # The copy the 2026-10-11 chain stacked (final-1011/run.sh): the same bytes as r10.EDGE, in a folder of the same name.
-REAL = "D:/temp/tianwen-scratch/i1391/viewer/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
+REAL = machine_path("rounds") + "/i1391/viewer/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
 TWINS = ["d024", "e002", "f002"]
 UTC = "2023-11-11T02:44:17Z"
 BAND = re.compile(r"^\s+band (\d):\s+(-?[0-9.]+)\s+(-?[0-9.]+)\s+(-?[0-9.]+)", re.M)

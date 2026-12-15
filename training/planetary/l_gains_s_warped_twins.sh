@@ -2,10 +2,13 @@
 # L-GAINS-S step A's extension (RULES.md): colour twins of the EdgeHD 11 Jupiter of 2023-11-11 over the deploy family's air plus a local
 # warp, so the family brackets the real master's edge; degrade, stack, sharpen. l_gains_s_warped_twins_plan.json holds them (e000 on). Progress in
 # extend.done; a twin is claimed by the first maker to start it, so several makers may run. Stop file: extend.stop.
-T=D:/temp/tianwen-scratch/i1056/bin/tianwen.exe
-EDGE="D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
-O=D:/Astro-Dataset/planetary/opal
-D=D:/temp/tianwen-scratch/i1056/deploy
+source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path DATASETS datasets
+T=$ROUNDS/i1056/bin/tianwen.exe
+EDGE="$DATASETS/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
+O=$DATASETS/planetary/opal
+D=$ROUNDS/i1056/deploy
 PLAN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)/l_gains_s_warped_twins_plan.json"  # the plan lives in the repo, next to this script
 one() {
   [ -f "$D/extend.stop" ] && return 0

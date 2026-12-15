@@ -8,12 +8,15 @@ import os
 import re
 import subprocess
 
-HERE = "D:/temp/tianwen-scratch/i2116/restack"  # scratch: one folder a session, the logs beside them
-EXE = "D:/temp/tianwen-scratch/i2116/bin-batch/tianwen.exe"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+HERE = machine_path("rounds") + "/i2116/restack"  # scratch: one folder a session, the logs beside them
+EXE = machine_path("rounds") + "/i2116/bin-batch/tianwen.exe"
 EDGE = re.compile(r"the limb's edge at 0\.1 and 0\.3 cycles a pixel ([0-9.]+), ([0-9.]+)")
 LATTICE = re.compile(r"the master as stacked: the 2-pixel lattice per channel \(along x, along y, diagonal\) (.*)")
 
-sessions = sorted(json.load(open("D:/Astro-Dataset/planetary/manifest.json", encoding="utf-8"))["sessions"], key=lambda s: s["frames"])
+sessions = sorted(json.load(open(machine_path("datasets") + "/planetary/manifest.json", encoding="utf-8"))["sessions"], key=lambda s: s["frames"])
 print("| session | planet | size | edge at 0.1 | edge at 0.3 | lattice, largest |")
 print("|---|---|---|---|---|---|")
 for s in sessions:

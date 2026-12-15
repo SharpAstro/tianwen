@@ -1,5 +1,5 @@
 # One training arm as an Azure Batch job that removes itself (README.md, "A run that removes itself"):
-#   pwsh -File launch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -Seed 0 -Run C:/temp/e2/r3h-run `
+#   pwsh -File launch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -Seed 0 -Run <experiments>/r3h-run `
 #       -CacheBlob r2-synth16/cache -TrainFlags '--levels 4 --max-ch 256 --clip-grad 8'
 # launch-arm.ps1 makes a VM that this desktop's scheduled task has to babysit and delete. This makes a Batch JOB instead:
 # a pool of one low-priority T4 node that exists for the job alone (autoPoolSpecification, poolLifetimeOption job,
@@ -34,7 +34,7 @@ $quota = & $AzCli batch account show -n $AzConfig.batchAccount -g $AzConfig.reso
 if ([int]$quota -lt 4) { throw "the Batch account's low-priority quota is $quota cores, a T4 needs 4" }
 "Batch account low-priority quota: $quota cores"
 
-& C:\Windows\System32\tar.exe -czf (Join-Path $vmDir 'run.tgz') -C $Run --exclude '__pycache__' --exclude '*.log' --exclude '*.pt' .
+& "$env:SystemRoot\System32\tar.exe" -czf (Join-Path $vmDir 'run.tgz') -C $Run --exclude '__pycache__' --exclude '*.log' --exclude '*.pt' .
 if ($LASTEXITCODE -ne 0) { throw 'packing run.tgz failed' }
 
 $image = "$($AzConfig.image)" -split ':'

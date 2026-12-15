@@ -63,7 +63,7 @@ class Item:
     @property
     def key(self):
         if self.kind == "S":
-            return "S:" + self.text.replace("\\", "/").lower()
+            return "S:" + re.sub(r"[\\/]+", "/", self.text).lower()
         return self.kind + ":" + self.text
 
 
@@ -280,6 +280,7 @@ PS_READER = r'(?:\$MachinePaths|"\$PSScriptRoot/[^"\r\n]*?machine-paths\.ps1")'
 PS_LINE = re.compile(r'^[ \t]*\$MachinePaths[ \t]*=[ \t]*"\$PSScriptRoot/[^"\r\n]*machine-paths\.ps1"[ \t]*(?:\r?\n|$)', re.MULTILINE)
 PS_IN_STRING = re.compile(r"\$\(&\s+" + PS_READER + r"\s+(\w+)\s*\)")
 PS_EXPR = re.compile(r"\(&\s+" + PS_READER + r"\s+(\w+)\s*\)")
+PS_WINDOWS_VARIABLE = re.compile(r"\$env:(SystemRoot|ProgramFiles|windir)(?![\w(])", re.IGNORECASE)
 PS_ALIVE = re.compile(r"\$[\w({:?$^]|`")
 PS_PUNCT = "(){}[],;|&"
 
@@ -295,6 +296,9 @@ def _ps_prepare(text, values):
         return "\n" if m.group(0).endswith("\n") else ""
     text = PS_LINE.sub(blank, text)
     text = PS_IN_STRING.sub(lambda m: _fence(values, m.group(1)), text)
+    # Program Files and System32 come from the variables Windows sets; the value stands for what the old text spelled out.
+    text = PS_WINDOWS_VARIABLE.sub(lambda m: OPEN + os.environ.get(m.group(1), m.group(0)) + CLOSE
+                                   if m.group(1) in os.environ else m.group(0), text)
     return PS_EXPR.sub(lambda m: "'" + _fence(values, m.group(1)) + "'", text)
 
 
@@ -564,28 +568,39 @@ def lines_of(text):
     return text.splitlines()
 
 
+def _collapse(text, spans):
+    """The text with each run of slashes and backslashes as one `/`, and for each kept character whether a key stands for it."""
+    inside = set()
+    for a, b in spans:
+        inside.update(range(a, b))
+    chars, flags = [], []
+    for i, c in enumerate(text):
+        if c in "\\/":
+            if chars and chars[-1] == "/":
+                continue
+            c = "/"
+        chars.append(c)
+        flags.append(i in inside)
+    return chars, flags
+
+
 def classify(old, new):
-    """('exact' | 'slash' | 'case' | None, message): how the new text of a string compares with the old, case allowed only
-    inside what a key stands for, slashes anywhere."""
+    """'exact', 'slash' or 'case', or None: how the new text of a string compares with the old. Slashes may differ anywhere
+    (a run of them counts as one), letter case only inside what a key stands for."""
     if old.text == new.text:
         return "exact"
-    if len(old.text) != len(new.text):
+    oc, _ = _collapse(old.text, [])
+    nc, flags = _collapse(new.text, new.spans)
+    if len(oc) != len(nc):
         return None
-    case = slash = False
-    inside = set()
-    for a, b in new.spans:
-        inside.update(range(a, b))
-    for i, (x, y) in enumerate(zip(old.text, new.text)):
+    case = False
+    for x, y, inside in zip(oc, nc, flags):
         if x == y:
             continue
-        if x in "\\/" and y in "\\/":
-            slash = True
-        elif x.lower() == y.lower() and i in inside:
+        if x.lower() == y.lower() and inside:
             case = True
         else:
             return None
-    if case and slash:
-        return "case"
     return "case" if case else "slash"
 
 
@@ -603,6 +618,15 @@ def compare_items(result, old_items, new_items, old_lines, new_lines, explained)
             continue
         old_texts = _describe([i for i in olds if i.line], old_lines)
         new_texts = _describe([i for i in news if i.line], new_lines)
+        at_line = 0
+        if len(olds) == 1 and len(news) == 1 and olds[0].kind == news[0].kind == "S" and olds[0].text != news[0].text:
+            # One string against one string: the line inside it where they first differ (a docstring spans many lines).
+            at = len(os.path.commonprefix([olds[0].text, news[0].text]))
+            lo = olds[0].line + olds[0].text.count("\n", 0, at)
+            ln = news[0].line + news[0].text.count("\n", 0, at)
+            if 1 <= lo <= len(old_lines) and 1 <= ln <= len(new_lines):
+                old_texts, new_texts = [old_lines[lo - 1].strip()], [new_lines[ln - 1].strip()]
+                at_line = ln
         hit = None
         for idx, (path, old_line, new_line, reason) in enumerate(explained):
             if path != result.path:
@@ -614,7 +638,7 @@ def compare_items(result, old_items, new_items, old_lines, new_lines, explained)
                 result.byhand.append((old_line, new_line, reason))
         if hit is not None:
             continue
-        line = next((i.line for i in news if i.line), next((i.line for i in olds if i.line), 0))
+        line = at_line or next((i.line for i in news if i.line), next((i.line for i in olds if i.line), 0))
         was = " | ".join(_trim(t) for t in old_texts) or "(nothing)"
         now = " | ".join(_trim(t) for t in new_texts) or "(nothing)"
         result.errors.append((line, f"differs from the old file: was {was}; now {now}"))
