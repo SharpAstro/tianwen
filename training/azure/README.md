@@ -21,8 +21,8 @@ This repository is public, so no script names the subscription, the resource gro
 from a user-only JSON file outside the repository, `$HOME/.azure-upload/tw-training.json` (or the file
 `TIANWEN_AZURE_CONFIG` names): `subscription`, `resourceGroup`, `location`, `storageSubscription`,
 `storageResourceGroup`, `account`, `container`, `sasFile`, `sshKey`, `vmSize`, `maxPrice`, `image`, `tags`. `batchAccount` is asked for by `launch-batch.ps1` only. A run's status,
-log, stop and done files go to the runs folder, `TIANWEN_RUNS` (`C:/temp/e2` by default, where every run so far is
-recorded).
+log, stop and done files go to the runs folder, `TIANWEN_RUNS` (the `experiments` folder of the settings file by default, `common.ps1` reads it through
+`training/denoise/machine-paths.ps1`; every run so far is recorded there).
 
 ## The guards
 
@@ -35,9 +35,9 @@ group to prove it. The SAS lives only in the user-only file the settings name an
 ## Launching an arm
 
 ```
-pwsh -File training/azure/launch-arm.ps1 -Tag r2taz -Name r2t_synth4_s1 -Seed 1 -Vm tw-r2t-t4 -Run C:/temp/e2/r2t-run `
+pwsh -File training/azure/launch-arm.ps1 -Tag r2taz -Name r2t_synth4_s1 -Seed 1 -Vm tw-r2t-t4 -Run <experiments>/r2t-run `
     -CacheBlob r2-synth4/cache -TeacherBlob r2-synth4/teacher-e5 -ExtraBlob r2-clusters/cache `
-    -TrainFlags '--levels 4 --max-ch 256 --clip-grad 8 --schedule cosine --steps 224500' -FetchTo C:/temp/tianwen-scratch/r2-synth4 `
+    -TrainFlags '--levels 4 --max-ch 256 --clip-grad 8 --schedule cosine --steps 224500' -FetchTo <scratch>/r2-synth4 `
     -AfterScript training/star-removal/score-arm.ps1
 ```
 
@@ -64,9 +64,9 @@ The owner's rule (2026-11-16): whatever is started removes itself when it is don
 that from inside without a role assignment, which a Contributor cannot make. Azure Batch can, as the service:
 
 ```
-pwsh -File training/azure/launch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -Seed 0 -Run C:/temp/e2/r3h-run `
+pwsh -File training/azure/launch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -Seed 0 -Run <experiments>/r3h-run `
     -CacheBlob r2-synth16/cache -TrainFlags '--levels 4 --max-ch 256 --clip-grad 8'
-pwsh -File training/azure/fetch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -FetchTo D:/temp/tianwen-scratch/r2-synth16
+pwsh -File training/azure/fetch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -FetchTo <rounds>/r2-synth16
 ```
 
 - **The pool exists for the job alone** (`autoPoolSpecification`, `poolLifetimeOption: job`, `keepAlive: false`): one
@@ -120,4 +120,4 @@ pwsh -File training/azure/fetch-batch.ps1 -Tag r3xaz -Name r3x_synth16_s0 -Fetch
   out (the 300 s socket timeout at most).
 - **The spot quota is the subscription's, shared**: a colleague's training has held 324 of the region's 350 low-priority
   vCPUs, so the launcher checks for the 4 a T4 needs.
-- **pwsh's `tar` is bsdtar** (no `--force-local`); the launcher packs with `C:\Windows\System32\tar.exe`.
+- **pwsh's `tar` is bsdtar** (no `--force-local`); the launcher packs with `%SystemRoot%\System32\tar.exe`.

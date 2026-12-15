@@ -24,7 +24,7 @@ and the tiles these scripts train on come from the C# exporter (`DatasetTileExpo
 | `star-removal/` | the star remover's whole-master scorecard (`score_whole.py`, one row per arm) and the checks it parses: `tianwen dataset starless-check stars` and `glow` (our own code since #2693; they were `remover_check2.py` and `glow_ring.py`), `gaia_remover_check.py`, `profiles.py`, `m31_nucleus.py`, `nebula_stars_row.py` (faint catalogued stars on bright nebula); three reads the plan quotes and no score runs (`nebula_faint_stars.py`: the same stars, StarXTerminator against ours, by magnitude and by the light the model sees; `grain_gaia.py` and `grain_gaia_whole.py`: the grain ours keeps over the judge against the Gaia stars the finder misses, on chosen cells and over a whole master); one read on the trainer's own forward pass, with no plate and no stretch (`heldout_cues.py`: what a set of weights takes from bright ground and leaves of the drawn stars on a cache's stored tiles, with the colour and without; R6's registration reads it from a seed's weights before any plate is scored); five reads of a rebuilt starless-plate store against the stored one (`plate_pairs_compare.py`: how much a training export's pairs change between the two stores; `plate_store_compare.py`: the two stores' own report lines side by side; `plate_refill_cores.py`: one master's refilled cores, their level and the sources a plain finder gains and loses at them, with 1:1 crops; `plate_leftover_scale.py`: whether a moved leftover count is the sources or the noise they are counted in, every master; `plate_kept_now.py`: the sources a rebuilt plate keeps that the stored one had subtracted); an arm's own scorer `score-arm.ps1` (with `real_star_check.py`, `ring_annulus.py`) and the resumable driver of an arm trained here, `arm-driver.ps1` (a pass over `arm-step.ps1`'s five steps, each also a pilot job; `test-arm-steps.ps1` checks them) and `register-arm-task.ps1`; no machine path in it, they come from a config (`scorecard.example.json`); see "Scoring an arm" below |
 | `azure/` | training runs on an Azure spot T4 (`azure/README.md`): `launch-arm.ps1` launches an arm in one command and checks the trainer's own command line, `az-driver.ps1` babysits it and deletes everything it made once the weights are home, `upload-cache.ps1` and `blockupload.py` send a cache up resumably at a capped rate, and `vm/` holds the scripts that run on the VM. The subscription, group and storage account come from a user-only settings file outside this public repository |
 | `planetary/r9_refiner.py`, `r9_score.py`, `r9_twin_pairs.py` | R9's learned refiner on the shipped planetary sharpening (`docs/plans/planetary-restoration.md`, "R9 revisited", #1056): train, apply, and refine one master; score a set against its truths through `tianwen planetary fidelity`; gather stacker-made twins into the pair layout. The synthetic pairs come from `tianwen planetary training-pairs` |
-| `planetary/r9-rules.md`, `r9_*.sh`, `r9_gains_*.py`, `r9_*plan.json` | R9's run records, machine paths kept as constants: the rules and every dated amendment, set before each arm ran; the twin makers (2022-09-03 Red, the EdgeHD 11 Jupiter at its fitted air) and their drawn plans; the learned gains' steps (the truth's own gains through the sharpening, the ridge, the deploy point's comparators and the real master's G5 and G6) |
+| `planetary/r9-rules.md`, `r9_*.sh`, `r9_gains_*.py`, `r9_*plan.json` | R9's run records, their machine paths read from the settings file (`rounds`, `datasets`) and no longer written into them: the rules and every dated amendment, set before each arm ran; the twin makers (2022-09-03 Red, the EdgeHD 11 Jupiter at its fitted air) and their drawn plans; the learned gains' steps (the truth's own gains through the sharpening, the ridge, the deploy point's comparators and the real master's G5 and G6) |
 
 The roadmap's `common/`, `deconv/`, `gradient/` and `starless/` do not exist yet. The gate and the
 metrics import the trainer module for cache access, so splitting them out is a refactor with its own
@@ -72,7 +72,8 @@ macOS, or the folder `TIANWEN_DATA_ROOT` names; the same folder the apps keep th
 is the tracked example: every key explained, made-up values. The keys are named by what a folder is for:
 `scratch` (prepared caches and checkpoints), `datasets` (the bakes), `experiments` (the experiments' working
 folder), `rounds` (the rounds' bulk data), `fast_scratch` (the fast disk the plates and held-out reads use),
-`archive`, `captures`, `unsorted` and `reports` (the archive roots). An environment variable, `TIANWEN_` plus the
+`archive`, `captures`, `unsorted` and `reports` (the archive roots), `starnet` (StarNet's folder, where the Sagittarius and
+Andromeda masters the scorers read are) and `bake_scratch` (the stacker's working folder for a bake). An environment variable, `TIANWEN_` plus the
 key in upper snake case (`TIANWEN_SCRATCH`), wins over the file. **A script that needs a key nobody states stops at
 its start**, naming the key, the file and the variable; there is no default. The readers sit in `denoise/` so a
 frozen copy of that folder carries them. One line of use for each language:
@@ -84,6 +85,43 @@ bash:        source "$(dirname "${BASH_SOURCE[0]}")/machine-paths.sh"; machine_p
 ```
 
 `denoise/test_machine_paths.py` runs all three as processes against one made-up file.
+
+### Converting a script
+
+How a script that wrote a drive path as a literal (#2778) comes to read the settings file. Every later conversion follows
+these rules, and `tools/drive-path-proof/proof.py` checks them: for each script changed against `origin/main` it puts
+each key's value of today back where the new text uses the key, takes away only the added reader lines, and requires
+the old file (Python by its syntax tree, PowerShell by its tokens, bash by its words). A changed option, number, input,
+order or comment is an error with file and line; a path that differs only in slashes or letter case is listed, never hidden.
+
+- **The reader is found from the script's own folder**, never from the working directory. `TIANWEN_REPO` names the repo
+  where the script already honours it (a copy run from a scratch folder); it is not added to one that does not.
+- **Python** puts `training/denoise` on `sys.path` itself, since `python -I` leaves the script's folder off:
+  `sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))`, then
+  `from machine_paths import machine_path`, before the first line that uses it. A path is `machine_path("rounds") + "/i1056/bin"`.
+- **PowerShell**: `$MachinePaths = "$PSScriptRoot/../denoise/machine-paths.ps1"` (or the path to it from the script's
+  folder), then `(& $MachinePaths rounds)`, and inside a double-quoted string `"$(& $MachinePaths rounds)/i1056"`. A
+  parameter default calls the reader in place, `[string]$Run = (& "$PSScriptRoot/../denoise/machine-paths.ps1" experiments)`,
+  so a value given on the command line still wins and the reader runs only when none was given. `($env:TIANWEN_SCRATCH ?? 'literal')`
+  becomes `(& $MachinePaths scratch)`: the reader honours that variable itself.
+- **bash**: `source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"`, then `machine_path ROUNDS rounds`, then `$ROUNDS`
+  or `${ROUNDS}` (quoted where it is a word of its own).
+- **Every suffix is kept exactly as written**, slashes included. A literal that used backslashes (or doubled ones) in the part a
+  key now stands for comes out with the key's forward slashes; the proof lists that line as slashes only, and the PR says so. A
+  single-quoted string that becomes a double-quoted one must hold no `$` and no backtick, or they come alive (the proof reports it).
+- **In comments, docstrings and help text a path is written `<key>/rest`**, and the proof reads `<key>` as that key's value.
+- **A made-up or vanished example folder** (a usage line whose folder no key names) becomes a placeholder such as `<folder>`, and the
+  line goes in `tools/drive-path-proof/explained.tsv` (file, old line, new line, reason), which the proof prints as `by hand`;
+  an entry that matches nothing fails.
+- **Program Files and System32** come from the `ProgramFiles` and `SystemRoot` variables (`$env:SystemRoot\System32\tar.exe`).
+- **A bare drive letter in code** (`Get-PSDrive D`, `Free 'D'`) is taken from the root it stands for, and the line goes in `explained.tsv`.
+- **A folder that no longer exists and has no key keeps its literal**, and the script goes in `tools/drive-path-proof/left.tsv`
+  (file, count, reason), as do the frozen copies. The guard test (`NoHomeFolderPathInTrackedFilesTests`) takes the listed scripts out
+  of its count and fails when an entry's number is not what the file holds. `proof.py --done <folder>` fails on a script in the folder
+  that still holds a drive path `left.tsv` does not list.
+- **No option, number, input or order changes, no script moves or is deleted, and no training script is run** to prove it.
+  A frozen copy of a past round is not converted (it is what produced that round's numbers); `retrain/restore-scratch.ps1` still
+  restores from the 2026-12-03 checkout, because it compares the files it maps by hash.
 
 The prepared caches live under the `scratch` root (`TIANWEN_SCRATCH`), one directory
 per arm; `n2n-d8` is the shipped arm and `n2n-eval4` the four-observer eval cache, the full list is
