@@ -5,12 +5,13 @@
 # bilinear warp averaged in), the reference plus two. Same grouping flags as the pair; masters cache
 # copied so calibration is not rebuilt. Read with SeeingSplitDiagnosticProbe (exp-*/ masters).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210-blur-stages.status'
 $log = Join-Path $LogDir 'e210-blur-stages.log'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

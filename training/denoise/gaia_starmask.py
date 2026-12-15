@@ -59,7 +59,8 @@ BAKES = [b for b in os.environ.get('TIANWEN_BAKES', '').split(os.pathsep) if b] 
         [r'D:/Astro-Dataset/2025-2026-organized', r'D:/Astro-Dataset/2025-2026-darkscaled']
 SOLVED_DIR = os.environ.get('TIANWEN_SOLVED_MASTERS', r'C:/temp/e2/gaia/solved')
 CLI = os.environ.get('TIANWEN_CLI',
-                     r'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/src/TianWen.Cli/bin/Debug/net10.0/tianwen.exe')
+                     os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
+                                  'src', 'TianWen.Cli', 'bin', 'Debug', 'net10.0', 'tianwen.exe').replace('\\', '/'))
 
 
 def master_path(session_id):

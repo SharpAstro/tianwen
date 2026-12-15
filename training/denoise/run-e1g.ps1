@@ -7,11 +7,12 @@
 # from the working tree with E1g (the CLI's Release output is held by the store re-measure, so the test
 # project was built with -p:BuildProjectReferences=false against the freshly built Release Lib).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'oracle-e1g.status'
 $log = Join-Path $LogDir 'oracle-e1g.txt'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

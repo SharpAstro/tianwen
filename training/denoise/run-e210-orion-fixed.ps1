@@ -11,12 +11,13 @@
 # whole-night master not under 2.6 px.
 # Release CLI rebuilt from the working tree with the fix (RegistrationRefiner.UnmovedTolerancePx).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210-orion-fixed.status'
 $log = Join-Path $LogDir 'e210-orion-fixed.log'
 "running full $(Get-Date -Format o)" | Out-File $status -Encoding utf8

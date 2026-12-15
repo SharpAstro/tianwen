@@ -11,7 +11,7 @@
 # Kill: masters differ under 1.10 (the ranking was not what E2.10a lacked); or rec/A over 1.20
 # everywhere; or stars over A above 1.10 with rec/A under 1.00 (fabrication).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$Out = 'C:\temp\e2\e210c-orion',
@@ -19,6 +19,7 @@ param(
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210c-orion.status'
 $log = Join-Path $LogDir 'e210c-orion.log'
 "running full $(Get-Date -Format o)" | Out-File $status -Encoding utf8

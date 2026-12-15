@@ -3,12 +3,13 @@
 # registration scatter directly (InRamAllFrames: the one strategy that hands the frame writer to the integrator), which the width-versus-frame-count curve (2 to 3 frames at the subs'
 # width, 6 or more at 2.6 to 2.8 px) says is about 0.7 px RMS.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210-near6-norm.status'
 $log = Join-Path $LogDir 'e210-near6-norm.log'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

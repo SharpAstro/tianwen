@@ -2,11 +2,12 @@
 # docs/plans/deconvolver-training.md, "E1c, pre-registered 2026-09-07". One RL iteration: the recovery
 # columns are not read, the refusal tally at the end is.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'oracle-e1c.status'
 $log = Join-Path $LogDir 'oracle-e1c.txt'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

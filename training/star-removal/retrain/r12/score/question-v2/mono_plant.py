@@ -21,11 +21,14 @@ from scipy.ndimage import uniform_filter, maximum_filter
 from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.environ.get("TIANWEN_REPO") or os.path.abspath(os.path.join(HERE, "..", "..", "..", "..", "..", ".."))
 sys.path.insert(0, HERE)
 import mono_test2 as M
 import true_mono_plant as TM
 
-READ = "C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/training/star-removal/plant_read.py"
+READ = os.path.join(REPO, "training", "star-removal", "retrain", "frozen", "r16-score", "plant_read.py")
+if not os.path.isfile(READ):
+    sys.exit(f"plant_read.py not found: {READ} (set TIANWEN_REPO to the tianwen folder)")
 BRIGHT, DARK, B, R = 20.0, 5.0, 32, 10
 LO, HI = 7.0, 150.0
 NOWIN = 0x08000000

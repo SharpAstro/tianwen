@@ -59,7 +59,8 @@ SCR = os.path.dirname(os.path.abspath(__file__))
 # The verbs tag-frame-type and relabel-frame-type landed in tianwen commit "feat(dataset): a frame type
 # is stated in both cards at once, and a wrong one is relabelled by name"; a build older than that has
 # neither.
-TIANWEN = "C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/src/TianWen.Cli/bin/Release/net10.0/tianwen.exe"
+TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
+                      'src', 'TianWen.Cli', 'bin', 'Release', 'net10.0', 'tianwen.exe').replace('\\', '/')
 CAM = "ZWO-ASI294MC"
 FILT = "UV-IR-Cut"
 NIGHT = "2024-02-03"

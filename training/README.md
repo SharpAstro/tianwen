@@ -13,7 +13,7 @@ and the tiles these scripts train on come from the C# exporter (`DatasetTileExpo
 | `requirements.txt` | the pinned environment; the cu126 index line is load-bearing, see the file |
 | `EXPERIMENTS.md` | one line per run or measurement, with its verdict, negatives included |
 | `denoise/` | the OSC Noise2Noise denoiser: `n2n_smoke.py` (prepare / train / eval, and the module every scorer imports for cache access), `n2n_gate.py`, `n2n_metrics.py`, the scorers, the ship set (`n2n_export.py`, `n2n_dial.py`, `n2n_fixture.py`, `SHIP-NOTES.md`, the export record and dial results), the arm lists under `arms/`, and `repro-v19d.ps1` |
-| `denoise/n2n_paths.py` | the one place machine paths live; `TIANWEN_SCRATCH` and `TIANWEN_DATASETS` override them |
+| `denoise/n2n_paths.py`, `machine_paths.py`, `machine-paths.ps1`, `machine-paths.sh`, `machine-paths.example.json` | where this machine keeps things: one settings file, one reader per language; `n2n_paths.py` takes the scratch and datasets roots from it |
 | `denoise/run-e1*.ps1`, `run-d1-*.ps1`, `run-e210*.ps1` | the pre-registered launchers of the deconvolver plan's E1b to E1g-2, D1 and E2.10a to E2.10c (`docs/plans/deconvolver-training.md`): `dotnet test` over an opt-in probe (`DeconvolutionOracleCeilingProbe`, `SeeingSplitPairProbe`, the D1 conditioning probe) or a `tianwen stack` of a seeing split, prediction and kill line in each header |
 | `denoise/e1d_effective_width.py`, `moffat_discrete_kernel.py`, `moffat_quadrature.py`, `moffat_small_ratio.py`, `kernel_rows.py` | E1b and E1d's kernel arithmetic: what a point-sampled kernel is worth, how a quadrature of FWHMs reads a Moffat difference, and the estimator's kernel against the drawn one per cache row |
 | `denoise/e210_xcorr_raw.py`, `e210_xcorr_warped.py` | E2.10a's phase correlations of the raw and the warped subs, independent of star centroids: how the refiner's halved shifts were found |
@@ -65,7 +65,27 @@ wrong tiles; and the ship scripts import their siblings directly instead of thro
 Install once with `pip install -r requirements.txt`, then run the torch one-liner from that file.
 An arch list without `sm_61` means the cu130 wheel got in and training would fall to the CPU.
 
-The prepared caches live under `TIANWEN_SCRATCH` (default `C:\temp\tianwen-scratch`), one directory
+**Where this machine keeps things is one settings file**, `machine-paths.json` in TianWen's data folder
+(`%LOCALAPPDATA%/TianWen` on Windows, `~/.local/share/TianWen` on Linux, `~/Library/Application Support/TianWen` on
+macOS, or the folder `TIANWEN_DATA_ROOT` names; the same folder the apps keep their data in), or the file
+`TIANWEN_MACHINE_PATHS` names (no third place, so two worktrees read one file). `denoise/machine-paths.example.json`
+is the tracked example: every key explained, made-up values. The keys are named by what a folder is for:
+`scratch` (prepared caches and checkpoints), `datasets` (the bakes), `experiments` (the experiments' working
+folder), `rounds` (the rounds' bulk data), `fast_scratch` (the fast disk the plates and held-out reads use),
+`archive`, `captures`, `unsorted` and `reports` (the archive roots). An environment variable, `TIANWEN_` plus the
+key in upper snake case (`TIANWEN_SCRATCH`), wins over the file. **A script that needs a key nobody states stops at
+its start**, naming the key, the file and the variable; there is no default. The readers sit in `denoise/` so a
+frozen copy of that folder carries them. One line of use for each language:
+
+```
+python:      from machine_paths import machine_path; scratch = machine_path("scratch")
+PowerShell:  param([string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch))
+bash:        source "$(dirname "${BASH_SOURCE[0]}")/machine-paths.sh"; machine_path SCRATCH scratch
+```
+
+`denoise/test_machine_paths.py` runs all three as processes against one made-up file.
+
+The prepared caches live under the `scratch` root (`TIANWEN_SCRATCH`), one directory
 per arm; `n2n-d8` is the shipped arm and `n2n-eval4` the four-observer eval cache, the full list is
 in `docs/plans/denoiser-training.md`. A cache is `tiles.f16` (a memmap, 4.33 MiB per cell, resident
 in RAM while training), `meta.json` (the train and val sessions BY NAME), and the checkpoints the
@@ -164,7 +184,9 @@ once and kept), read by `judge_band_rows.py` for the two-sided crowded row. A co
 `scorecard.local.json` older than 2026-11-24 is one) stops with `not set (config or command line): judge.<name>`, and so does
 every unattended arm chain's whole step (`arm-step.ps1`); add the three plates before the next whole step.
 The Gaia stars for the Tarantula come from Vizier through `denoise/gaia_vizier.py`, cached under `TIANWEN_GAIA_CACHE`
-(default `~/.tianwen/gaia-cache`), so the first run needs the network and later ones do not.
+(default `gaia-cache` in TianWen's data folder), so the first run needs the network and later ones do not.
+The default was `~/.tianwen/gaia-cache` before #2777 and that folder is no longer read: move an existing cache to the new
+place or name it in `TIANWEN_GAIA_CACHE`, or the first run after the change fetches it again.
 
 What a row says, and the scripts that read it (each also runs alone, `--help` or its docstring first):
 

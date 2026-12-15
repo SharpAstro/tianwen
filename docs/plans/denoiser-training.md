@@ -909,7 +909,7 @@ at all.
 ### E0.5, 2026-09-02: H0 on the seam-report master
 
 `N2nSeamProbe.ReportInputRescaleResponseOnARealMaster` on
-`C:\Users\SebastianGodelet\Desktop\163x150s Bubble Nebula SV220.fit.fz` (3840 x 2160 x 3, input
+`163x150s Bubble Nebula SV220.fit.fz` (3840 x 2160 x 3, input
 medians 0.0019 / 0.0019 / 0.0020, MADs 1.9e-4 / 9.5e-5 / 9.7e-5, trainer sigma 8.09e-5, honest
 k = 123.6), one process, the verbatim runner, overlap 64. The stretch arm is the exporter's
 `ApplyInputStretch` around the runner (stretched medians 0.2500 on every channel) followed by

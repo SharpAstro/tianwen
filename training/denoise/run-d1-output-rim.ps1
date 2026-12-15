@@ -7,11 +7,12 @@
 # image); Release rebuilt 13:06 from 0bb2aa2f's tree with the fix and the tiles-differing column, queued
 # behind E2.8c by run-d1-after-e28c.ps1 so the card is not shared with a training run.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'd1-output-rim.status'
 $log = Join-Path $LogDir 'd1-perchunk-output-rim.txt'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

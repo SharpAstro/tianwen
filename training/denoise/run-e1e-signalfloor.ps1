@@ -7,11 +7,12 @@
 # arms exact and estimated-composed. Release build made 11:45 from 6a031fd9's clean tree, full project
 # graph (E2.9's tianwen.exe had exited, so nothing was locked).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'oracle-e1e.status'
 $log = Join-Path $LogDir 'oracle-e1e.txt'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

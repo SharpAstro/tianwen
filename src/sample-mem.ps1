@@ -1,4 +1,4 @@
-param([int]$MaxSeconds = 1800, [int]$IntervalSeconds = 5, [string]$CsvPath = "C:\temp\mem-samples.csv")
+param([int]$MaxSeconds = 1800, [int]$IntervalSeconds = 5, [string]$CsvPath = (Join-Path ([IO.Path]::GetTempPath()) 'mem-samples.csv'))
 
 # Streams samples to $CsvPath as they happen (one line per sample) so the
 # graph can be rendered at any time without waiting for the loop to finish.

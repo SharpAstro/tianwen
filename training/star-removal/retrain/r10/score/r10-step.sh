@@ -21,6 +21,8 @@
 # 4. the faint catalogued stars on bright nebula (nebula_stars_row.py, reported, no bar).
 # Nothing decides anything here: the looks are looked at first, then the rows are read by hand against the registration.
 set -u
+TW=${TIANWEN_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && { pwd -W 2>/dev/null || pwd; })}   # the repo: TIANWEN_REPO, else found from this script's folder
+[ -f "$TW/training/star-removal/bright_star_list.tsv" ] || { echo "not found under $TW: training/star-removal/bright_star_list.tsv (set TIANWEN_REPO to the tianwen folder)"; exit 1; }
 M=$1; CACHE=$2; DEPTH=$3; WTS=${4:-$2/$1.pt}
 B=r4d_synth29_s0
 CLI=D:/temp/tianwen-scratch/r10/bin-fix/tianwen.exe
@@ -77,7 +79,7 @@ for n in sag:Sag tarantula:Tar andromeda:And; do
 done
 # 3. the bright stars of the list, as trained
 S="D:/Astro-Dataset/2026-10-12-full/session-masters"; ROOT=D:/temp/tianwen-scratch/r4g
-LIST=C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/training/star-removal/bright_star_list.tsv
+LIST=$TW/training/star-removal/bright_star_list.tsv
 SHEET=C:/temp/e2/explore/frozen/star-removal/bright_star_sheet.py
 RINGS=$O/bright-stars.txt; : > "$RINGS"
 while IFS=$'\t' read -r star master x y split rest; do

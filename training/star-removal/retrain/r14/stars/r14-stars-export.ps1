@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Out, [string[]]$More = @(), [string]$GiantShare = '0', [string]$ReflectionShare = '0.1',
-  [string]$Bin = 'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/.claude/worktrees/agent-a27735576f7948937/src/TianWen.Cli/bin/Release/net10.0/tianwen.exe')
-# One session (Running Chicken 2026-02-20, a training session) with R13's recipe word for word, through this worktree's own
-# Release build (or $Bin, main's for the identity check), at below-normal priority; $More adds R14's options.
+  [Parameter(Mandatory)][string]$Bin)
+# One session (Running Chicken 2026-02-20, a training session) with R13's recipe word for word, through the build $Bin names
+# (mandatory: the build of the branch that made the record is not in this repo; main's serves the identity check), at below-normal priority; $More adds R14's options.
 $bin = $Bin
 $n = 'C:/temp/e2/r10/nuclei'
 $a = @('dataset', 'degrade', '--bake', 'D:/Astro-Dataset/2026-10-12-full', '--plates', 'D:/Astro-Dataset/2026-10-12-full/starless', '--mode', 'stars', '--shape', 'warped',

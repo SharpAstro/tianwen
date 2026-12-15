@@ -5,11 +5,12 @@
 # 0.85, ring excess under 40 percent, est-cb within 0.05 of est-c; killed at rec/A over 1.20 on every
 # channel with both fits present, or stars over A above 1.10 with rec/A under 1.00.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Pair = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210a-pair-cpu.status'
 $log = Join-Path $LogDir 'e210a-pair-cpu.txt'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

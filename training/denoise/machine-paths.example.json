@@ -1,0 +1,31 @@
+{
+  "_what": "Where this machine keeps things. Copy this file to machine-paths.json in TianWen's data folder (%LOCALAPPDATA%/TianWen on Windows, ~/.local/share/TianWen on Linux, ~/Library/Application Support/TianWen on macOS, or the folder TIANWEN_DATA_ROOT names), or anywhere and point TIANWEN_MACHINE_PATHS at it, and write this machine's folders. Keys starting with an underscore are comments. The values below are made up. A value is used exactly as written, so use the slashes the scripts expect. An environment variable named TIANWEN_ plus the key in upper snake case (scratch -> TIANWEN_SCRATCH) wins over the file. A script that needs a key nobody states stops at its start and names the key and the file; there is no default.",
+  "_why": "Several scratch roots are in use at once, on purpose: disks differ in speed and space. Keys are named by what a folder is for, never by its drive.",
+
+  "scratch": "/data/tianwen-scratch",
+  "_scratch": "TIANWEN_SCRATCH. The prepared caches (tiles.f16 + meta.json) and the .pt checkpoints the trainer saves beside them.",
+
+  "datasets": "/data/astro-dataset",
+  "_datasets": "TIANWEN_DATASETS. The bakes the caches were prepared from, each with its tiles-manifest.jsonl.",
+
+  "experiments": "/data/experiments",
+  "_experiments": "TIANWEN_EXPERIMENTS. The experiments' working folder: run logs, score files, small test masters and the frozen script copies a round runs from.",
+
+  "rounds": "/bulk/tianwen-scratch",
+  "_rounds": "TIANWEN_ROUNDS. The training rounds' bulk data on the big, slower disk: exports, caches of every round, built binaries.",
+
+  "fast_scratch": "/fast/tianwen-scratch",
+  "_fast_scratch": "TIANWEN_FAST_SCRATCH. The fast disk (an SSD): the teacher's plates and the held-out reads, where the bytes are read most.",
+
+  "archive": "/data/astro-organized",
+  "_archive": "TIANWEN_ARCHIVE. The organized capture archive: sessions filed by target, with their calibration library.",
+
+  "captures": "/data/astro-pics",
+  "_captures": "TIANWEN_CAPTURES. Captures as they came off the rigs, before they are filed.",
+
+  "unsorted": "/data/astro-unsorted",
+  "_unsorted": "TIANWEN_UNSORTED. Sessions waiting to be curated into the archive.",
+
+  "reports": "/data/astro-reports",
+  "_reports": "TIANWEN_REPORTS. Reports the archive tools write."
+}

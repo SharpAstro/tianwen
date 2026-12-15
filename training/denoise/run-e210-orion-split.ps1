@@ -5,7 +5,7 @@
 # group's and would otherwise overwrite the full master), seeding each with the full run's calibration
 # master cache so the bias/dark/flat masters are not rebuilt. Same strategy as the full run.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$Out = 'C:\temp\e2\e210-orion',
@@ -13,6 +13,7 @@ param(
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210-orion-split.status'
 $log = Join-Path $LogDir 'e210-orion-split.log'
 "waiting $(Get-Date -Format o) for e210-orion-full.status" | Out-File $status -Encoding utf8

@@ -23,12 +23,13 @@
 #   reference frame's own row, which would say the integration itself widens.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e210b-statue',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e25.status'
 $log = Join-Path $LogDir 'e25.log'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

@@ -8,11 +8,13 @@ wins, so the verdict pass picks it up; one that fails is appended too, marked hi
 retried blindly again.
 """
 import csv
+import os
 import re
 import subprocess
 import time
 
-TIANWEN = r'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/src/TianWen.Cli/bin/Release/net10.0/tianwen.exe'
+TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
+                      'src', 'TianWen.Cli', 'bin', 'Release', 'net10.0', 'tianwen.exe').replace('\\', '/')
 SOLVES = r'C:/temp/e2/cache-solves.csv'
 SOLVE_RE = re.compile(r'RA=([\d.]+)h Dec=([-\d.]+).*?scale=([\d.]+)')
 
