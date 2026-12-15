@@ -1,5 +1,5 @@
 """What the review fixes of #2677/#2678 change in R10's data (review-compare.ps1's exports).
-1. synthetic: D:/temp/tianwen-scratch/r10-review/synth-new against r10-proof5/export (R10's frozen binary): every file under
+1. synthetic: <rounds>/r10-review/synth-new against r10-proof5/export (R10's frozen binary): every file under
    tiles/ byte for byte, and the rows of degradations.jsonl field by field;
 2. real pairs: teach-new against teach-old, the four teacher sessions' nucleus cells: tiles byte for byte, and each keep
    mask's counted pixels (fp16 0/1, one channel).
@@ -9,7 +9,10 @@ import json
 import os
 import numpy as np
 
-R = "D:/temp/tianwen-scratch/r10-review"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+R = machine_path("rounds") + "/r10-review"
 
 
 def files(root):
@@ -68,6 +71,6 @@ def compare(old, new, label):
         print(f"   {name}: {len(r0)} rows before, {len(r1)} after; fields that differ: {fields or 'none'}")
 
 
-compare("D:/temp/tianwen-scratch/r10-proof5/export", f"{R}/synth-new", "synthetic, five switches")
+compare(machine_path("rounds") + "/r10-proof5/export", f"{R}/synth-new", "synthetic, five switches")
 if os.path.exists(f"{R}/teach-new/tiles-manifest.jsonl"):
     compare(f"{R}/teach-old", f"{R}/teach-new", "teacher real pairs, nucleus cells")

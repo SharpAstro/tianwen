@@ -1,12 +1,12 @@
-"""R10 (#2674, 2026-12-08): C:/temp/e2/n2n-r9c/r9c_split_heldout.py with CLI made bin-fix (see r10_heldout.py), MODELS
+"""R10 (#2674, 2026-12-08): <experiments>/n2n-r9c/r9c_split_heldout.py with CLI made bin-fix (see r10_heldout.py), MODELS
 R9c's seeds and R10's three, every chain plate made through bin-fix under "-chainbf" (R9c's too: the chain's own steps
 are the binary's), R9c's as-trained plates reused, the sheet as wide as its columns, sheets to
-C:/temp/e2/r11/score/split-heldout. Prediction 3 reads the comet box here, as trained and through the chain.
+<experiments>/r11/score/split-heldout. Prediction 3 reads the comet box here, as trained and through the chain.
     python -I r10_split_heldout.py
 R9c's header follows.
-R9c's copy of C:/temp/e2/r8/r8_split_heldout.py (2026-12-07, after R9c shipped: R7's weak spots re-read on R9c, the
+R9c's copy of <experiments>/r8/r8_split_heldout.py (2026-12-07, after R9c shipped: R7's weak spots re-read on R9c, the
 Orion core in C/2025 R3's frame turning green among them): MODELS are R7's and R9c's seeds; plates in R8's folder (R7's
-and the judge's reused), sheets to C:/temp/e2/n2n-r9c/split-heldout. R8's header follows.
+and the judge's reused), sheets to <experiments>/n2n-r9c/split-heldout. R8's header follows.
 R8's reported look at the newer split's held-out masters (registration "R8, pre-registered 2026-12-03": "the split's
 other held-out masters, read as trained and through the chain against the judge at 1:1: the comet's head and tail and
 Omega Centauri's core in HD 115190's field, NGC 1962's clusters, and the Helix"). The 2023-09-15 Helix was never
@@ -17,7 +17,7 @@ StarXTerminator through true_mono_plant.sxt (the judge). The spot: the brightest
 (the smoothing per field below). Sheets: a 400 px box at 1:1, row 1 as trained, row 2 through the chain; columns the
 input, the judge, R7 s0, R7 s1, R8 s0, R8 s1; each box through the input box's own percentiles (r7_heldout.py's stretch).
 Prints each plate's light taken from the box (r7_heldout.py's share above sky). Plates and sheets under
-C:/temp/tianwen-scratch/r8/split-heldout.
+<scratch>/r8/split-heldout.
     python -I r8_split_heldout.py      (log via the caller's redirect)
 """
 import os, subprocess, sys, time
@@ -26,13 +26,15 @@ from astropy.io import fits
 from PIL import Image, ImageDraw
 from scipy.ndimage import uniform_filter
 
-sys.path.insert(0, "C:/temp/e2/h4/review")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+sys.path.insert(0, machine_path("experiments") + "/h4/review")
 import true_mono_plant as TM
 
-CLI = "D:/temp/tianwen-scratch/r11/bin/tianwen.exe"
-LOGS = "C:/temp/tianwen-scratch/f2-logs-master"
-OUT = "C:/temp/tianwen-scratch/r8/split-heldout"
-SA = "D:/temp/tianwen-scratch/stack-all"
+CLI = machine_path("rounds") + "/r11/bin/tianwen.exe"
+LOGS = machine_path("scratch") + "/f2-logs-master"
+OUT = machine_path("scratch") + "/r8/split-heldout"
+SA = machine_path("rounds") + "/stack-all"
 FIELDS = {  # tag: (master, label, smoothing px)
     "comet": (f"{SA}/hd115190-asi533-0511_master_C2025_R3_light_30s_-5C_OptolongL-QuadEnhance_g121_autocrop.fits", "C/2025 R3", 61),
     "omegacen": (f"{SA}/hd115190-asi533-0511_master_HD115190_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits", "Omega Cen core", 61),
@@ -41,7 +43,7 @@ FIELDS = {  # tag: (master, label, smoothing px)
     "helix0717": (f"{SA}/rcw161-asi533-0717_master_HelixNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits", "Helix 07-17", 101),
 }
 MODELS = [("R9c s0", "r9c_w3f5_s0"), ("R9c s1", "r9c_w3f5_s1"), ("R11a s0", "r11a_s0"), ("R11a s1", "r11a_s1"), ("R11b s0", "r11b_s0"), ("R11b s1", "r11b_s1")]
-SHEETS = "C:/temp/e2/r11/score/split-heldout"
+SHEETS = machine_path("experiments") + "/r11/score/split-heldout"
 AS_TRAINED = ["--views", "1", "--no-stars", "--no-protect-cores", "--no-fill-digs", "--keep-overshoot"]
 CHAIN = ["--no-stars"]
 NOWIN = 0x08000000

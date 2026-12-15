@@ -21,13 +21,14 @@ code side of it: every script R7's training data, training, scoring and read ran
   `data-chain/r4haz-launch.ps1` calls `training/azure/launch-batch.ps1` from it likewise.
 - **Line endings are LF.** `teacher/train.txt` and `teacher/val.txt` were CRLF.
 - **Their folders come from the settings file** (#2778, `training/denoise/machine-paths.example.json`). Every drive path in the
-  copies of `r7/`, `r8/`, `r9c/`, `scoring/`, `review/`, `teacher/`, `data-chain/`, `heldout/`, `m45syn/` and `nuclei/` is now a key:
+  copies of `r7/`, `r8/`, `r9c/`, `r10/` to `r13/`, `scoring/`, `review/`, `teacher/`, `data-chain/`, `heldout/`, `m45syn/` and `nuclei/` is now a key:
   `C:/temp/e2` is `experiments`, `C:/temp/tianwen-scratch` is `scratch`, `D:/temp/tianwen-scratch` is `rounds`,
   `E:/tianwen-scratch` is `fast_scratch`, `D:/Astro-Dataset` is `datasets`, `D:/Astro-Organized` is `archive`, the StarNet masters are
   `starnet`. The suffix of every path is as it was, and a script that calls another at its scratch path still calls it there,
   under the key's folder. The reader is found from the script's own folder; a copy run from a scratch folder finds it through
   `TIANWEN_REPO` (bash and Python try the script's folder first and then `TIANWEN_REPO`; the PowerShell drivers use
-  `TIANWEN_REPO` when it is set; the scripts that already needed `TIANWEN_REPO` use it alone). A parameter default of
+  `TIANWEN_REPO` when it is set; the scripts that already needed `TIANWEN_REPO` use it alone; the PowerShell and Python scripts of `r10/` to `r13/` that did not honour it look
+  from their own folder alone, and their bash scripts go through `$TW` as they always did). A parameter default of
   `heldout/stack-night.ps1` (`-Dark`, `-Bias`) can only look from the script's folder: give both in a copy run elsewhere.
   The free-space guards name the drive of the root they guard (`(Get-PSDrive ((& $MachinePaths rounds).Substring(0, 1)))`, and
   `${FAST_SCRATCH%%/*}` in `teacher/teacher-plates8.sh`) and say it in their messages. `tools/drive-path-proof/proof.py` checks
@@ -137,12 +138,14 @@ with); `--workers` caps the stars check's 25 px median (8 at most beside a train
 old `-pc` plates only where they exist, so the check runs; the round's own copy of it (`C:/temp/e2/explore`) is the old one
 until it is copied again.
 
-## What the next leg must widen: the question drivers' text edits
+## The question drivers' text edits
 
 `review/mono_test2.py` is copied by the R10 to R13 question drivers (`r10/score/question/r10_question.py` and its siblings under
-`r11/`, `r12/`, `r13/`, including the `question-v2` ones), which replace its `OUT` and `CLI` lines with regular expressions:
-`^OUT = ".*"$` and `^CLI = ".*"$`. Those lines are no longer one quoted literal (`OUT = machine_path("rounds") + "/h4-review"`,
-`CLI = machine_path("rounds") + "/bh-bin14/tianwen.exe"`), so the two expressions match nothing and the drivers stop with
-"mono_test2.py edit failed". The MASTERS expression (`^MASTERS = \[.*?\]\n(?=MODELS)`) and the `sys.path.insert(0, HERE)` one still match.
-The leg that converts the drivers widens the two to `^OUT = .*$` and `^CLI = .*$` (checked in memory against the new text: each matches
-exactly once, the same as before). Until then do not run a question driver against these copies.
+`r11/`, `r12/`, `r13/`, including the `question-v2` ones), which replace its `OUT` and `CLI` lines with regular expressions.
+Those lines are no longer one quoted literal (`OUT = machine_path("rounds") + "/h4-review"`,
+`CLI = machine_path("rounds") + "/bh-bin14/tianwen.exe"`), so the drivers' expressions are `^OUT = .*$` and `^CLI = .*$` (they were
+`^OUT = ".*"$` and `^CLI = ".*"$`, which match only the old quoted line). Checked in memory, writing nothing, against both the old text in
+the experiments folder and this folder's converted `review/mono_test2.py`: every driver's expressions (these two, the MASTERS one
+`^MASTERS = \[.*?\]\n(?=MODELS)` and the `sys.path.insert(0, HERE)` one) match exactly once in each, as before. The line a driver writes
+is unchanged: a plain quoted literal with the folder of today. The copies of `mono_test2.py`, `mono_plant.py` and `true_mono_plant.py`
+tracked under `r12/score/` and `r13/score/` (`question`, `question-v2`) are converted like any other script.

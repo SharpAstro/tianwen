@@ -25,7 +25,7 @@ The scripts here are the ones that run, copied from C:/temp/e2/r11/:
 5. score/: the registered scoring, R10's chain (../r10/score/) through R11's binary, waiting for the four runs first.
 
 The binary: the star-remover-r11 branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r11/bin with its commit
-in HEAD.txt. Paths are this machine's scratch, as in ../r7/ to ../r10/. The first data start (11:31 on 2026-12-08) ran an
+in HEAD.txt. Paths come from the settings file (training/README.md, "Converting a script"), as in ../r7/ to ../r10/. The first data start (11:31 on 2026-12-08) ran an
 earlier binary whose giant fell back to its first valid try and kept off the burnt core only; it was stopped after its
 first sessions, they were deleted, and the data exported again with the branch's rule (the review of PR #2685).
 

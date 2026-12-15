@@ -28,9 +28,13 @@ ARMS = {'r13': ['r13_s0', 'r13_s1'], 'r12': ['r12_s0', 'r12_s1']}
 RINGS = ('0', '8', '22')
 
 
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 def parse(model):
     out, star, blk = {}, None, None
-    for line in open(f'C:/temp/e2/explore/{model}/bright-stars.txt', encoding='utf8'):
+    for line in open(f'{machine_path("experiments")}/explore/{model}/bright-stars.txt', encoding='utf8'):
         m = re.match(r'=== (\S+) ', line)
         if m:
             star = m.group(1); out[star] = {}; continue

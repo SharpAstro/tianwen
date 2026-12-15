@@ -3,8 +3,11 @@ import os
 import numpy as np
 from astropy.io import fits
 
-M31 = "C:/temp/startnet2/Andromeda_Galaxy-RGB-session_1.fits"
-WHOLE = "C:/temp/tianwen-scratch/f2-whole-master"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+M31 = machine_path("starnet") + "/Andromeda_Galaxy-RGB-session_1.fits"
+WHOLE = machine_path("scratch") + "/f2-whole-master"
 
 def load(p):
     d = np.asarray(fits.getdata(p), np.float64)
