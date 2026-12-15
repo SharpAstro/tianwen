@@ -19,8 +19,8 @@ namespace TianWen.Lib.Tests;
 public class NoHomeFolderPathInTrackedFilesTests
 {
     /// <summary>
-    /// How many drive paths (a letter, a colon and a slash) the .ps1, .py and .sh scripts hold today. Lower it when a script loses
-    /// one; the test fails when the count goes up, and also when it drops below this, so the bar is never left slack.
+    /// How many drive paths (a letter, a colon and a slash) the .ps1, .py and .sh scripts hold today. A PR that removes drive paths
+    /// may lower it but is not required to (two such PRs would otherwise conflict on this line); the test fails only when the count goes up.
     /// </summary>
     private const int ScriptDrivePathCount = 1989;
 
@@ -54,7 +54,10 @@ public class NoHomeFolderPathInTrackedFilesTests
         ("training/azure/vm/train.sh", "tw", "the account the training VM is created with, a service account"),
     ];
 
-    private static readonly string[] SkippedFolders = ["bin", "obj", ".git", ".claude", ".vs", "node_modules", "artifacts", "TestResults"];
+    private static readonly string[] SkippedFolders = ["bin", "obj", ".git", ".vs", "node_modules", "artifacts", "TestResults"];
+
+    // Other planes live here, and the *.local.json files are ignored by git.
+    private const string WorktreesFolder = ".claude/worktrees";
 
     private static string? FindRepoRoot()
     {
@@ -86,7 +89,11 @@ public class NoHomeFolderPathInTrackedFilesTests
     }
 
     /// <summary>Every file under the repo, walking one folder at a time so a skipped folder (.git, another plane, bin, obj) is never entered.</summary>
-    private static IEnumerable<string> RepoFiles(string root)
+    private static IReadOnlyList<string> RepoFiles(string root) => _files.Value;
+
+    private static readonly Lazy<IReadOnlyList<string>> _files = new(() => FindRepoRoot() is { } r ? WalkRepo(r).ToArray() : []);
+
+    private static IEnumerable<string> WalkRepo(string root)
     {
         var pending = new Stack<string>();
         pending.Push(root);
@@ -97,12 +104,13 @@ public class NoHomeFolderPathInTrackedFilesTests
             {
                 if (Directory.Exists(entry))
                 {
-                    if (!SkippedFolders.Contains(Path.GetFileName(entry), StringComparer.Ordinal))
+                    if (!SkippedFolders.Contains(Path.GetFileName(entry), StringComparer.Ordinal)
+                        && Path.GetRelativePath(root, entry).Replace('\\', '/') != WorktreesFolder)
                     {
                         pending.Push(entry);
                     }
                 }
-                else if (Path.GetFileName(entry) != ".git")
+                else if (Path.GetFileName(entry) != ".git" && !entry.EndsWith(".local.json", StringComparison.OrdinalIgnoreCase))
                 {
                     // A ".git" file is a worktree's pointer to its repository: a machine path git wrote, never tracked.
                     yield return entry;
@@ -194,7 +202,6 @@ public class NoHomeFolderPathInTrackedFilesTests
 
         count.ShouldBeLessThanOrEqualTo(ScriptDrivePathCount,
             "a script gained a drive path (#2778 removes them, never adds): find the repo from the script's own folder or read the settings file");
-        count.ShouldBe(ScriptDrivePathCount, "the scripts hold fewer drive paths than recorded: lower ScriptDrivePathCount to the new count");
     }
 
     [Theory]
