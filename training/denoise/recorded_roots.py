@@ -1,7 +1,7 @@
 """A record that names folders (a JSON list of inputs a script reads) stays as it was recorded; its `roots` entry says which
 settings key each recorded folder stands for, and a script that reads it moves those folders to today's (#2778).
 
-    {"roots": {"rounds": "D:/temp/tianwen-scratch", "scratch": "C:/temp/tianwen-scratch"}, "reads": [...]}
+    {"roots": {"rounds": "<the folder as recorded>", "scratch": "<another>"}, "reads": [...]}
 
 `load_record(path)` is the file read and every string that starts with a recorded folder (slashes and letter case aside)
 given the folder `machine_path(key)` names today, the rest of the path as recorded. `swapped_set(path, work)` writes that
