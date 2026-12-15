@@ -21,15 +21,15 @@
 #   within 1 MAD, skirt 0.90 or over; and at the pair's own kernel the E3.4d result is kept within 0.02
 #   on width (1.146) and skirt (0.98). Confidence MODERATE: the prior has the tile and the truth to learn
 #   the read from, and the pixel loss is a stronger teacher than E7.2's relative width loss was.
-# PRIMARY READOUT: C:/temp/e2/e7-3-s0-real-statue.txt (the sweep's three scales 0.8 / 1.0 / 1.25 at
-#   1.285 round trip) beside C:/temp/e2/e7-1/sens-*.txt.
+# PRIMARY READOUT: <experiments>/e7-3-s0-real-statue.txt (the sweep's three scales 0.8 / 1.0 / 1.25 at
+#   1.285 round trip) beside <experiments>/e7-1/sens-*.txt.
 # KILL LINE: at the pair's kernel the width reads over 1.17 (the tolerance was bought by doing less),
 #   or at 1.25x the skirt is still under 0.80 (the jitter did not teach the read). Then E7 goes to
 #   self-calibration on the output's own star profile.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

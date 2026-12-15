@@ -21,15 +21,15 @@
 #   input's (ring depth excess at or under +1). Nebula crop band residual under E3.4b's 0.784. Cache
 #   gate within 0.05 of E3.4b's 1.046. Confidence MODERATE: the two levers were each read from one
 #   arm and their sum is a prediction.
-# PRIMARY READOUT: C:/temp/e2/e3-4d-s0-real-statue.txt beside e3-4b-s0-real-statue.txt.
+# PRIMARY READOUT: <experiments>/e3-4d-s0-real-statue.txt beside e3-4b-s0-real-statue.txt.
 # KILL LINE: skirt under E3.4b's 0.87 at a width within 0.02 of E3.4b's 1.119 at 1.28x (the
 #   augmentation costs what the pool bought), or a pass by fabrication (stars over 1.10). Then the
 #   shipping candidate is E3.4b's checkpoint at 1.28x, and the skirt's last 0.03 is asked of E7's
 #   blend dial.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

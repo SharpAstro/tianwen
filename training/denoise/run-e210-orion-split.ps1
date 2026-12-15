@@ -6,11 +6,11 @@
 # master cache so the bias/dark/flat masters are not rebuilt. Same strategy as the full run.
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Archive = 'D:\Astro-Organized',
-    [string]$Store = 'D:\Astro-Dataset\2026-09-full',
-    [string]$Out = 'C:\temp\e2\e210-orion',
+    [string]$Archive = (& "$PSScriptRoot/machine-paths.ps1" archive),
+    [string]$Store = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-full",
+    [string]$Out = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion",
     [string]$Session = 'Great-Orion-Nebula/2025-10-15',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

@@ -4,14 +4,14 @@
 # training and no prediction: this measures the models that exist, so the next arm has a baseline on the
 # failure it is meant to fix.
 #
-# Run DETACHED; read the status file, never the log. Job files: C:\temp\e2\detail.{pid,status}; one output per
-# field, C:\temp\e2\detail-score-<cache>-<field>.txt.
+# Run DETACHED; read the status file, never the log. Job files: <experiments>\detail.{pid,status}; one output per
+# field, <experiments>\detail-score-<cache>-<field>.txt.
 #   $s = (Resolve-Path .\run-detail-score.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Cli = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe"
 )
 $ErrorActionPreference = 'Stop'

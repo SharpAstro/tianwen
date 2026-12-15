@@ -21,7 +21,7 @@
 #   observer stays under 2x its null (14) and over 1.0 in width; the width minima hold at least 0.65
 #   of the stars. Confidence MODERATE: a fixed weight removes one random variable and leaves the
 #   seed's own, which E2.7 measured at 0.008 to 0.031 on width.
-# PRIMARY READOUT: n2n_gatelog.py C:/temp/e2/p2-star-c.log, the selected out/truth and the observer
+# PRIMARY READOUT: n2n_gatelog.py <experiments>/p2-star-c.log, the selected out/truth and the observer
 #   columns side by side.
 # KILL LINE: at most one of five seeds selects under 1.30 with the observer under 14. Then seed 1 was
 #   the seed and not the weight, and the counterpart goes into the unrolled operator as a REGULARISER
@@ -32,8 +32,8 @@
 #   $s = "$PWD\run-p2-starloss-c.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0, 1, 2, 3, 4),
     [string]$Weight = '1.84e-3'
 )

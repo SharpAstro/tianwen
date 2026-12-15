@@ -27,8 +27,8 @@
 #   $s = "$PWD\run-x2r.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0, 1, 2)
 )
 $ErrorActionPreference = 'Stop'
@@ -51,7 +51,7 @@ Copy-Item arms\x2r-*.txt $snap -Force
 try {
     $cache = Join-Path $Scratch 'n2n-x2r'
     if (-not (Test-Path (Join-Path $cache 'meta.json'))) {
-        throw "no prepared cache at $cache; prepare it from D:\Astro-Dataset\pairs-x2r first"
+        throw "no prepared cache at $cache; prepare it from $(& "$PSScriptRoot/machine-paths.ps1" datasets)\pairs-x2r first"
     }
     foreach ($arm in @('x2r', 'x2rctl')) {
         $target = if ($arm -eq 'x2r') { 'half-b' } else { 'half-a' }

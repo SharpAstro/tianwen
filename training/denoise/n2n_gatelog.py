@@ -16,8 +16,8 @@ a row. This parses the `gate` / `obs<n>` lines `n2n_smoke.py --train` prints, sp
 `stars@6` (the report-only low-bar count) prints only where the log carries the column, which the
 E2.7 logs do not; a dash there is "not recorded", not zero.
 
-    python n2n_gatelog.py C:/temp/e2/p2-band.log --arm b
-    python n2n_gatelog.py C:/temp/e2/p2-star.log
+    python n2n_gatelog.py <experiments>/p2-band.log --arm b
+    python n2n_gatelog.py <experiments>/p2-star.log
 """
 import argparse
 import math

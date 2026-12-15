@@ -2,12 +2,12 @@
 # waits for run-e16b.ps1 to finish its registered scoring, so the two never share the GPU, then scores every model on
 # n2n-e16b-crowded in both plane conditions with e16b_crowded.py.
 #
-# Run DETACHED; read the status file, never the log. To stop it before it starts scoring, create C:\temp\e2\e16b-crowded.stop.
+# Run DETACHED; read the status file, never the log. To stop it before it starts scoring, create <experiments>\e16b-crowded.stop.
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',(Resolve-Path .\run-e16b-crowded.ps1).Path -WindowStyle Hidden
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-29-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-29-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tag = 'e16b-crowded'
 )
 $ErrorActionPreference = 'Stop'

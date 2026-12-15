@@ -1,6 +1,6 @@
 """Read E17 against its registration (#2647 and its amendment; docs/plans/denoiser-training.md, "E17"). READ-ONLY.
 
-  python e17_read.py            (the e17-score-{orc,est}-* files in C:/temp/e2, beside E16b's e16b-score-* files)
+  python e17_read.py            (the e17-score-{orc,est}-* files in <experiments>, beside E16b's e16b-score-* files)
 
 D1 first: the shipped graph at one view (convmapb_s2_v1) against E16b's convmapb_s2 rows, field by field. Then the
 predictions, 2 views against 1, orc, full strength, means over the fields a bin is readable on for both.
@@ -10,7 +10,11 @@ import re
 import statistics as st
 
 LEVELS = ['<0.30', '0.30-0.45', '0.45-0.60', '>=0.60']
-DIR = 'C:/temp/e2'
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+DIR = machine_path("experiments")
 model_re = re.compile(r'^(\S+)\s+(\S+)\s*/\s*(\S+)\s*/\s*(\S+)\s+(\S+)\s*/\s*(\S+)\s*/\s*(\S+)\s+([-\d.]+)%:\s*(\S+)/\s*(\S+)/\s*(\S+)')
 detail_re = re.compile(r'detail kept\s+(\S+(?: ref)?):\s*(.+)$')
 error_re = re.compile(r'error left\s+(\S+(?: ref)?):\s*(.+)$')

@@ -7,7 +7,10 @@ import re, sys, numpy as np
 from collections import defaultdict
 from moffat_discrete_kernel import discrete_kernel, place_discrete, composed_cont, invert_cont, grid_profile, fwhm_of, convolve
 
-path = sys.argv[1] if len(sys.argv) > 1 else r"C:/temp/e2/oracle-e1d.txt"
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+path = sys.argv[1] if len(sys.argv) > 1 else machine_path("experiments") + r"/oracle-e1d.txt"
 cache = {}
 def k_eff(core, k):
     key = (round(core, 2), k)

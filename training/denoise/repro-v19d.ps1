@@ -1,6 +1,6 @@
 # E0 acceptance: the trainer in this directory reproduces the shipped checkpoint's weights bit for bit.
 #
-# n2n_v19d_s2_final.pt (2026-08-16, D:\Astro-Dataset\n2n-smoke\v19, GTX 1070) is the model that
+# n2n_v19d_s2_final.pt (2026-08-16, <datasets>\n2n-smoke\v19, GTX 1070) is the model that
 # ships as tianwen_denoise_osc_v19d.onnx. Re-running its recipe from the same prepared cache with
 # the same seed must give the same weights: --seed fixes the init and the tile draw, and cuDNN runs
 # deterministic. Anything else means the port, or the environment (torch build, driver), changed
@@ -20,10 +20,10 @@
 # gate-selected one (--out) and the last step's (_final).
 #
 # Run detached, and read the status file rather than the log while it runs:
-#   Start-Process pwsh -ArgumentList '-NoProfile','-File',"$PWD\repro-v19d.ps1",'-LogDir','C:\temp\e0'
+#   Start-Process pwsh -ArgumentList '-NoProfile','-File',"$PWD\repro-v19d.ps1",'-LogDir','<folder>'
 # -CompareOnly skips the 12-minute training and re-judges the checkpoints already in the cache.
 param(
-    [string]$Cache = (Join-Path ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch') 'n2n-d8'),
+    [string]$Cache = (Join-Path (& "$PSScriptRoot/machine-paths.ps1" scratch) 'n2n-d8'),
     [string]$Reference = 'n2n_v19d_s2_final.pt',
     [string]$Out = 'e0-repro_v19d_s2.pt',
     [string]$LogDir = $PSScriptRoot,

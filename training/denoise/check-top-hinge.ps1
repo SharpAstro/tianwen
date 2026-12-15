@@ -6,7 +6,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Cache,
     [Parameter(Mandatory = $true)][string]$InitFrom,
-    [string]$Work = 'C:/temp/e2/fix-denoise-top/check',
+    [string]$Work = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)/fix-denoise-top/check",
     [string]$ParentRef = 'main',
     [double]$TopHinge = 1000
 )

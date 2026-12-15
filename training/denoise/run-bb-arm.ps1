@@ -54,15 +54,15 @@
 #   of another sensor would have done it. Four eval fields on three rigs, as step 1 said.
 # ---------------------------------------------------------------------------------------------------
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\bb-arm.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\bb-arm.pid.
 #   $s = (Resolve-Path .\run-bb-arm.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s,'-SeedCount','8' -WindowStyle Hidden
 #   (-ExportOnly stops after the export and both prepares.)
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Export = 'D:\Astro-Dataset\degraded\bb-arm',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded\bb-arm",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     [int]$SeedCount = 0,
     [int]$FirstSeed = 0,

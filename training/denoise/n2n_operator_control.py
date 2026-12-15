@@ -16,7 +16,7 @@ the same kernel, so any residual width here is the iteration count's, and a run 
 kernel (--drawn) is the exact-kernel twin.
 
 Usage:
-    python n2n_operator_control.py --cache C:/temp/tianwen-scratch/n2n-p2-blur-clamped --rl-k 20
+    python n2n_operator_control.py --cache <scratch>/n2n-p2-blur-clamped --rl-k 20
 """
 import argparse
 import json

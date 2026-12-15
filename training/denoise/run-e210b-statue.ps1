@@ -14,11 +14,11 @@
 # under 1.00. Release CLI rebuilt from the working tree (R1, the guard, the refiner rule, E1g-2).
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Archive = 'D:\Astro-Organized',
-    [string]$Store = 'D:\Astro-Dataset\2026-09-full',
-    [string]$Out = 'C:\temp\e2\e210b-statue',
+    [string]$Archive = (& "$PSScriptRoot/machine-paths.ps1" archive),
+    [string]$Store = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-full",
+    [string]$Out = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210b-statue",
     [string]$Session = 'Statue-of-Liberty-Nebula/2026-02-14|SVBONY SV605CC|Statue of Liberty Nebula',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
@@ -30,7 +30,7 @@ $common = @('--group-filter', 'StatueOfLibertyNebula_light_60s', '--group-temp-t
             '--warp-interpolation', 'Lanczos3', '--no-plate-solve', '--output-format', 'none')
 try {
     New-Item -ItemType Directory -Force $Out | Out-Null
-    if (Test-Path 'C:\temp\e2\e210-orion\masters') { Copy-Item 'C:\temp\e2\e210-orion\masters' $Out -Recurse -Force }
+    if (Test-Path "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion\masters") { Copy-Item "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion\masters" $Out -Recurse -Force }
     "$(& $exe --version 2>&1 | Select-Object -First 1)" | Out-File $log -Encoding utf8
     Start-Sleep -Seconds 2
 

@@ -1,6 +1,6 @@
 """Read E18a against its registration (docs/plans/denoiser-training.md, "E18a"). READ-ONLY.
 
-  python e18a_read.py            (the e18a-score-{orc,est}-* files in C:/temp/e2, beside E17's e17-score-* files)
+  python e18a_read.py            (the e18a-score-{orc,est}-* files in <experiments>, beside E17's e17-score-* files)
 
 D1: `none` (the shipped graph at four views, no level restore) against E17's convmapb_s2_v4 rows, field by field. P1:
 `stretched` against `none`, every number. P2: `pedestal` against `stretched`, every error left and detail kept row at every
@@ -12,7 +12,11 @@ import statistics as st
 
 LEVELS = ['<0.30', '0.30-0.45', '0.45-0.60', '>=0.60']
 BANDS = ['0-1', '1-2', '2-4']
-DIR = 'C:/temp/e2'
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+DIR = machine_path("experiments")
 REKEYED = ('ZWO-ASI533MC-Pro_Optolong-L-Ultimate-3nm_eta-Car-Nebula_2025-01-31',
            'ZWO-ASI585MC-Pro_Unidentified-Broadband-BlueCut_Lagoon-Nebula_2025-05-25')
 model_re = re.compile(r'^(\S+)\s+(\S+)\s*/\s*(\S+)\s*/\s*(\S+)\s+(\S+)\s*/\s*(\S+)\s*/\s*(\S+)\s+([-\d.]+)%:\s*(\S+)/\s*(\S+)/\s*(\S+)')

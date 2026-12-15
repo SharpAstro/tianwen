@@ -5,7 +5,9 @@ import sys
 
 from PIL import Image
 
-ROOT = "C:/temp/e2/matrix"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+ROOT = machine_path("experiments") + "/matrix"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_HTML = sys.argv[1]
 FILES = os.path.join(HERE, "matrix-files")

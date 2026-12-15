@@ -1,13 +1,13 @@
 # P2 E2.10a, the CPU arm: SeeingSplitPairProbe.ReportWhatTheOracleRecoversOnARealSeeingSplit over the
-# Orion sharp/soft thirds (C:/temp/e2/e210-orion/{sharp,soft}), from the DEBUG test build because D1's
+# Orion sharp/soft thirds (<experiments>/e210-orion/{sharp,soft}), from the DEBUG test build because D1's
 # probe holds the Release binary and the GPU. Pre-registered in docs/plans/deconvolver-training.md,
 # "E2.10a": est-c rec/A 1.00 to 1.10 on two of three channels at 60 iterations, stars over A 0.55 to
 # 0.85, ring excess under 40 percent, est-cb within 0.05 of est-c; killed at rec/A over 1.20 on every
 # channel with both fits present, or stars over A above 1.10 with rec/A under 1.00.
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Pair = 'C:\temp\e2\e210-orion',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Pair = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

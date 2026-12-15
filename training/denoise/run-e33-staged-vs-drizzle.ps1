@@ -36,11 +36,11 @@
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Archive = 'D:\Astro-Organized',
-    [string]$Out = 'C:\temp\e2\e33',
-    [string]$LogDir = 'C:\temp\e2',
-    [string]$Manifest = 'C:\temp\e2\e210-orion\kept-manifests\exp-full-lanczos\master_GreatOrionNebula_light_120s_12C_g120.manifest.json',
-    [string]$CalibrationMasters = 'C:\temp\e2\e210-orion\masters'
+    [string]$Archive = (& "$PSScriptRoot/machine-paths.ps1" archive),
+    [string]$Out = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e33",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
+    [string]$Manifest = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion\kept-manifests\exp-full-lanczos\master_GreatOrionNebula_light_120s_12C_g120.manifest.json",
+    [string]$CalibrationMasters = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion\masters"
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

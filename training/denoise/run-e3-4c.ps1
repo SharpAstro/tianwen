@@ -23,14 +23,14 @@
 #   over 0.85 (E3.2 0.75). Nebula crop at 1.42x: band residual under E3.2's 0.90. Cache gate: within
 #   0.05 of E3.2's 1.033 (the median is back near the pool's). Confidence MODERATE: the two mechanisms
 #   are each read from one arm, and their combination is a prediction, not a measurement.
-# PRIMARY READOUT: C:/temp/e2/e3-4c-s0-real-statue.txt beside e3-4a-s0-real-statue.txt.
+# PRIMARY READOUT: <experiments>/e3-4c-s0-real-statue.txt beside e3-4a-s0-real-statue.txt.
 # KILL LINE: at 1.42x width over 1.15 AND skirt under 0.90 (neither clause met), or a pass by
 #   fabrication (stars over 1.10). Then the two mechanisms cannot be had from one prior at one scale
 #   and the runtime path is E3.0 with per-window kernels, or a blend.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

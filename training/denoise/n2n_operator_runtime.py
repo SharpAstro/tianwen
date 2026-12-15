@@ -12,7 +12,7 @@ master runner turned NaN into 0 first; on a frame with no canvas ring the two ag
 coordinate rounds a hair past the input's last sample and `'constant'` zeroes that whole row or column, a rounding
 artefact the runtime does not reproduce (`SplineZoom`'s remarks).
 
-    python n2n_operator_runtime.py --fixture --graph C:/temp/e2/e7-export/tianwen_deconv_operator_fixture.onnx \
+    python n2n_operator_runtime.py --fixture --graph <experiments>/e7-export/tianwen_deconv_operator_fixture.onnx \
         --out ../../src/TianWen.Lib.Tests/Data/Deconv/operator_runtime_fixture.json.gz --height 61 --width 71 --tile 224
     python n2n_operator_runtime.py --fixture --graph ../../src/TianWen.AI.Imaging/models/tianwen_deconv_operator_e34d_s0.onnx \
         --out ../../src/TianWen.Lib.Tests/Data/Deconv/operator_runtime_e34d.json.gz --height 53 --width 61 --tile 256

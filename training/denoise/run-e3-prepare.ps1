@@ -1,7 +1,7 @@
 # E3: prepare the trainer's cache from the CLAMPED degradation export (task 1 of the E3 chain).
 #
 # ---------------------------------------------------------------------------------------------------
-# WHAT IT IS. `--prepare` over D:/Astro-Dataset/degraded/p2-blur-clamped (E2.6's pool re-exported from
+# WHAT IT IS. `--prepare` over <datasets>/degraded/p2-blur-clamped (E2.6's pool re-exported from
 #   the 2026-09-12-clamped store with --estimate-kernels, 78 sessions, landed 2026-09-13 09:50) into a
 #   NEW scratch cache. The train and val sessions are pinned BY NAME to the same lists E2.6 to E2.10
 #   used (arms/e2-train-8.txt, arms/e2-val-2.txt), so nothing is redrawn; --bake names the store the
@@ -20,10 +20,10 @@
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$Export = 'D:\Astro-Dataset\degraded\p2-blur-clamped',
-    [string]$Bake = 'D:\Astro-Dataset\2026-09-12-clamped',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded\p2-blur-clamped",
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-12-clamped",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

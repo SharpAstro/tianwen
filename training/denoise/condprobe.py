@@ -1,5 +1,8 @@
 import numpy as np, n2n_smoke as S, sys, time
-S_ = 'C:/temp/tianwen-scratch/'
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+S_ = machine_path("scratch") + '/'
 def cond(t):
     lum = t.mean(axis=0).ravel().astype(np.float32)
     med = np.median(lum); q25 = np.percentile(lum, 25)

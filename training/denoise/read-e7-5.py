@@ -1,6 +1,6 @@
 """Read E7.5's sweep: one row per crop, the safe pick interpolated, the ring target read there.
 
-Parses the text blocks `run-e7-5.py` filed under `C:/temp/e2/e7-5/` and answers the two
+Parses the text blocks `run-e7-5.py` filed under `<experiments>/e7-5/` and answers the two
 pre-registered questions in that order.
 
 The SAFE PICK is the largest kernel scale at which all four star clauses hold (width 1.15 or under,
@@ -18,7 +18,9 @@ import os
 import re
 import sys
 
-OUT = "C:/temp/e2/e7-5"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+OUT = machine_path("experiments") + "/e7-5"
 CLAUSES = dict(width=1.15, stars_lo=0.85, stars_hi=1.10, ring=1.0, skirt=0.90)
 
 

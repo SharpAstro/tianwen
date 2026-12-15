@@ -11,22 +11,22 @@
 # background under the injected footprints, speckles per band against their null, 1:1 spot checks); its predictions are
 # registered in the plan with the eval, before any of these models is scored.
 #
-# DATA. C:/temp/tianwen-scratch/r1-train/<arm> (run-r1-train.ps1 in C:/temp/e2: 138 sessions asked, 136 written, 40 cells
+# DATA. <scratch>/r1-train/<arm> (run-r1-train.ps1 in <experiments>: 138 sessions asked, 136 written, 40 cells
 # and 4 draws each). The trainer is 3-channel, so the 15 mono sessions drop out (H7). Split by NIGHT: arms\r2-train.txt
 # (113) and arms\r2-val.txt (8 ids, 4 nights), the same names for every arm. --gate-every 0: the denoiser's selection gate
 # keeps only a checkpoint that cuts the noise, which a remover must not do.
 #
-# Run DETACHED; read the status file, never the log. To stop it between stages or runs, create C:\temp\e2\r2.stop; NEVER
+# Run DETACHED; read the status file, never the log. To stop it between stages or runs, create <experiments>\r2.stop; NEVER
 # stop the process itself. Every stage is skipped when its output exists, so a re-launch resumes. An arm waits until its
-# export's last chunk has exited 0 (C:/temp/e2/r1-train.log), so this may start while the export still runs.
+# export's last chunk has exited 0 (<experiments>/r1-train.log), so this may start while the export still runs.
 #   $s = (Resolve-Path .\run-r2.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
 param(
-    [string]$Export = 'C:/temp/tianwen-scratch/r1-train',
-    [string]$ExportLog = 'C:/temp/e2/r1-train.log',
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" scratch)/r1-train",
+    [string]$ExportLog = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)/r1-train.log",
     [string]$LastChunk = '130',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string[]]$Arms = @('random', 'gaussian', 'at-site'),
     [int]$SeedCount = 3,
     [string]$Tag = 'r2',

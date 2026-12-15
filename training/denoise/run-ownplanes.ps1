@@ -1,4 +1,4 @@
-# The eval fields on their OWN planes: the three eval caches of E14/E16a prepared again, from D:/Astro-Dataset/
+# The eval fields on their OWN planes: the three eval caches of E14/E16a prepared again, from <datasets>/
 # 2026-09-28-evalplanes, the eval sessions re-baked by a build whose tile export records each frame's own stretch and
 # writes each tile's plane from that frame's own noise estimate ("every tile carries its own frame's stretch and noise
 # plane"). Until then a half's plane borrowed the master's stretch and an assumed depth of sqrt 2.
@@ -11,18 +11,18 @@
 #   4. score convmap_s0..3 as the product would condition it (no anchor) and under the oracle anchor, with convrf_s0..3
 #      and the shipped model, into ownplanes-score-{est,orc}-*.txt.
 #
-# Run DETACHED; read the status file, never the log. To stop between steps, create C:\temp\e2\<Tag>.stop.
+# Run DETACHED; read the status file, never the log. To stop between steps, create <experiments>\<Tag>.stop.
 #   $s = (Resolve-Path .\run-ownplanes.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
 # The per-channel re-bake ("the noise estimator anchors each channel on its own noise") is the same run on another
 # bake, into other caches and files:
-#   ... -ArgumentList '-NoProfile','-File',$s,'-Bake','D:/Astro-Dataset/2026-09-28-evalplanes-pc','-CacheSuffix','-rfpc','-Tag','perch'
+#   ... -ArgumentList '-NoProfile','-File',$s,'-Bake','<datasets>/2026-09-28-evalplanes-pc','-CacheSuffix','-rfpc','-Tag','perch'
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-28-evalplanes',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-28-evalplanes",
     [string]$CacheSuffix = '-rfp',
     [string]$Tag = 'ownplanes',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe"
 )
 $ErrorActionPreference = 'Stop'

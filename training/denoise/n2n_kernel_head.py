@@ -162,6 +162,9 @@ def predict_frame(model, planes, dev, zoom, tile=TILE, stride=TILE // 2):
     return preds, eff
 
 
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cache", required=True)
@@ -173,8 +176,8 @@ def main():
     p.add_argument("--scale-aug", default="0.6,1.4", help="E3.4d's straddle; 'none' for native tiles only")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cuda")
-    p.add_argument("--sharp", default="C:/temp/e2/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
-    p.add_argument("--soft", default="C:/temp/e2/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
+    p.add_argument("--sharp", default=machine_path("experiments") + "/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
+    p.add_argument("--soft", default=machine_path("experiments") + "/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
     p.add_argument("--crop", default="0,1024,1024")
     p.add_argument("--kernels", default="0.77,0.91,0.98", help="est-c, the pair's kernel per channel at native scale")
     p.add_argument("--zooms", default="1.0,1.285")

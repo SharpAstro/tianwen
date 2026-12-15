@@ -5,15 +5,15 @@
 #                -Unchanged is scored as it stands because none of its masters' stretch moves with the fix
 #                (that list is decided by measurement and recorded in the plan, never assumed)
 #
-# Run DETACHED; read the status file, never the log. Job files: C:\temp\e2\e14score-<domain>.{pid,status}.
+# Run DETACHED; read the status file, never the log. Job files: <experiments>\e14score-<domain>.{pid,status}.
 #   $s = (Resolve-Path .\run-poolrf-score.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s,'-Domain','old' -WindowStyle Hidden
 param(
     [ValidateSet('old', 'rf')][string]$Domain = 'old',
     [string[]]$Unchanged = @(),
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Cli = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe"
 )
 $ErrorActionPreference = 'Stop'

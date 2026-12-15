@@ -47,15 +47,15 @@
 #   precondition for shipping any --cond-map model); fields other than these eleven.
 # ---------------------------------------------------------------------------------------------------
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\e16a.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\e16a.pid.
 #   $s = (Resolve-Path .\run-e16a.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it between stages or seeds, create C:\temp\e2\e16a.stop; NEVER stop the process itself.
+# To stop it between stages or seeds, create <experiments>\e16a.stop; NEVER stop the process itself.
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$Export = (Join-Path ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch') 'degraded\bb-ctl-sigma'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$Export = (Join-Path (& "$PSScriptRoot/machine-paths.ps1" scratch) 'degraded\bb-ctl-sigma'),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     [int]$SeedCount = 4,
     # Which plane conditions to score; -Conditions orc re-scores one without repeating the other.

@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = if ($env:TIANWEN_REPO) { $env:TIANWEN_REPO } else { (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path }
 $Tianwen = Join-Path $repoRoot 'src/TianWen.Cli/bin/Release/net10.0/tianwen.dll'
 if (-not (Test-Path -LiteralPath $Tianwen)) { throw "tianwen.dll not found: $Tianwen (build the repo in Release, or set TIANWEN_REPO to its folder)" }
-$Bake = 'D:/Astro-Dataset/2026-09-full'
-$Export = 'D:\Astro-Dataset\pairs-x2r'
+$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-full"
+$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\pairs-x2r"
 $camFilter = 'ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm'
 $cam = 'ZWO ASI533MC Pro'
 $filt = 'Optolong L-Ultimate 3nm'

@@ -37,7 +37,7 @@ class InitFrom(unittest.TestCase):
         self.assertNotIn("init_from", S.resume_fingerprint(args(), META))
 
     def test_on_puts_the_files_name_in_the_fingerprint(self):
-        fp = S.resume_fingerprint(args(init_from="D:/somewhere/r3v_synth22_s0.pt"), META)
+        fp = S.resume_fingerprint(args(init_from="somewhere/r3v_synth22_s0.pt"), META)
         self.assertEqual(fp["init_from"], "r3v_synth22_s0.pt")
         moved = S.resume_fingerprint(args(init_from="/mnt/cache/r3v_synth22_s0.pt"), META)
         self.assertEqual(fp, moved, "a run moved with its weights is the same run")

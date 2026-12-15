@@ -10,7 +10,7 @@
 #   1.81 to 1.93 px in the gate's statistic against training truths of 2.07 / 2.27 / 2.56 (p10 / p50
 #   / p90), and the same crop resampled to 2.33 and 2.58 px has the prior sharpening and, at 2.58,
 #   beating E3.0 (1.065, stars 1.04, ring -0.3). The archive offers no sharper pool: every retained
-#   master but two reads 2.05 px or more in that statistic (C:/temp/e2/store-master-gate-widths.txt).
+#   master but two reads 2.05 px or more in that statistic (<experiments>/store-master-gate-widths.txt).
 #
 # WHAT IT IS. E3.1's recipe (RL K = 20, zero-initialised residual prior after every iteration, E2.7 arm
 #   B's objective plus the star term with its empty counterpart at 1.84e-3, the E2.6 pool's cache)
@@ -25,14 +25,14 @@
 #   augmentation costs little inside the band). Confidence MODERATE: the augmentation reaches 1.45 px
 #   only at the range's end and the sharpened-noise class the empty-window term flattens is narrower
 #   still.
-# PRIMARY READOUT: C:/temp/e2/e32-s0-real-statue.txt (the three crops) beside e31-s0-real-statue.txt.
+# PRIMARY READOUT: <experiments>/e32-s0-real-statue.txt (the three crops) beside e31-s0-real-statue.txt.
 # KILL LINE: the real crop as shot returns the input (out/truth within 0.03 of its 1.253), or passes
 #   only by fabricating (stars over 1.10 at a width under the truth's). Then the floor is not the
 #   width alone and the next measurement is which coordinate remains.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

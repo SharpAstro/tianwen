@@ -26,7 +26,7 @@
 #   prior starts at the identity and the loss sees the fabrication only through the empty-window term
 #   and the pixel term on the observer-like cells of the train sessions; the observer session's noise
 #   (1.41x its master) is at the noisy end of the training pool.
-# PRIMARY READOUT: n2n_gatelog.py C:/temp/e2/e31.log, the selected out/truth, stars and the observer
+# PRIMARY READOUT: n2n_gatelog.py <experiments>/e31.log, the selected out/truth, stars and the observer
 #   columns side by side, read against E3.0's row (1.122 / 0.98 / 20.5).
 # KILL LINE (two, from the plan): no seed improves on the observer's 20.5 at a gate width at or under
 #   E3.0's 1.122 (the prior is not earning its place; the operator ships physics-only with the
@@ -38,8 +38,8 @@
 #   $s = "$PWD\run-e3-1.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0, 1, 2, 3, 4),
     [int]$K = 20,
     [string]$Weight = '1.84e-3'

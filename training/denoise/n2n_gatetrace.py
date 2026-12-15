@@ -4,8 +4,8 @@ at chosen probe steps, one row per run, so a "trained toward the identity" or "f
 minimum, final); this is the time axis it collapses.
 
 Usage:
-    python training/denoise/n2n_gatetrace.py C:/temp/e2/p2-star-b.log [--steps 200,400,1000,2000,3000,4000]
-    python training/denoise/n2n_gatetrace.py C:/temp/e2/p2-star.log C:/temp/e2/p2-star-b.log
+    python training/denoise/n2n_gatetrace.py <experiments>/p2-star-b.log [--steps 200,400,1000,2000,3000,4000]
+    python training/denoise/n2n_gatetrace.py <experiments>/p2-star.log <experiments>/p2-star-b.log
 
 Reads the `gate` and `obs0` lines n2n_smoke.py prints at every probe (out/truth, stars kept as a
 fraction of the truth's, stars@6 the low-bar count) and the `train arm X seed N` markers that start a

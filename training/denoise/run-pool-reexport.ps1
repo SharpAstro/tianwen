@@ -7,16 +7,16 @@
 # disk, safe beside a training run. The store sits on C: (the SSD) rather than beside the bake on the USB
 # disk: about 19 GB of tiles written and then read straight back by the prepare.
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\poolrf.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\poolrf.pid.
 #   $s = (Resolve-Path .\run-pool-reexport.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it between stages, create C:\temp\e2\poolrf.stop; NEVER stop the process itself (it owns its
+# To stop it between stages, create <experiments>\poolrf.stop; NEVER stop the process itself (it owns its
 # child's output pipe).
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Export = (Join-Path ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch') 'degraded\pool-vshape-ringfix'),
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Export = (Join-Path (& "$PSScriptRoot/machine-paths.ps1" scratch) 'degraded\pool-vshape-ringfix'),
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     # A later re-export (the bake changed under a session) gets its own cache and its own status files,
     # so it never overwrites the cache a run is training from.

@@ -43,9 +43,10 @@ data that no longer changes.
 
 The deconvolver campaign's probe launchers, kernel arithmetic, E7.5 sweep and conditioning-plane
 probes came across on 2026-09-17 from `C:/temp/e2` and two session scratchpads, where the plans had
-been citing them. They keep their machine paths as constants (outputs under `C:/temp/e2`, caches under
-`C:/temp/tianwen-scratch`), since each is the record of one run; the per-run launch snapshots
-(`C:/temp/e2/scripts-*`) were copies of this folder and stay where they are.
+been citing them. Their folders (outputs under `experiments`, caches under `scratch`, bakes under `datasets`) are read from the
+settings file since #2778 (`machine-paths.example.json`, "Converting a script" above); only `run-h7.ps1`'s
+`D:\tianwen-scratch\degraded\h7` stays a literal, a root that no longer exists and that no key names (`tools/drive-path-proof/left.tsv`).
+The per-run launch snapshots (`<experiments>/scripts-*`) were copies of this folder and stay where they are.
 
 The port changed no behaviour: the acceptance test re-ran the shipped recipe from its prepared cache
 and both checkpoints came back with every parameter bit-identical to the shipped ones

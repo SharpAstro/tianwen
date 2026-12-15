@@ -24,15 +24,15 @@
 #   E3.2's 1.024 (prediction: 1.03 to 1.10, stars 0.85 to 0.95) and the observer's fabrication may
 #   rise; both are recorded, neither is the readout. Confidence MODERATE: the floor's driver is
 #   inferred from two points.
-# PRIMARY READOUT: C:/temp/e2/e3-3-s0-real-statue.txt (three crops as shot) beside e32-s0-real-statue.txt.
+# PRIMARY READOUT: <experiments>/e3-3-s0-real-statue.txt (three crops as shot) beside e32-s0-real-statue.txt.
 # KILL LINE: the crop as shot still reads 1.19 or over (the floor did not follow the median down), or
 #   passes only by fabricating (stars over 1.10 at a width under the truth's). Then the floor is not
 #   set by the median width and the runtime rule is E3.2's zoom round trip (deconvolve at 1.3x to
 #   1.4x, resample back), which clears the bar today (1.101 / 1.052 at zoom 1.28 / 1.42).
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

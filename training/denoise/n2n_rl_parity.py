@@ -17,9 +17,9 @@ Tolerances: the kernel to 1e-6 absolute (the C# stores float32 weights normalise
 reciprocal); the estimate to 2e-4 absolute and 1e-3 relative on samples above 1e-3, which is what
 twenty iterations of float32 accumulation in a different order can move. Run:
 
-    set TIANWEN_RL_FIXTURE_DIR=C:/temp/e2/rl-fixture
+    set TIANWEN_RL_FIXTURE_DIR=<experiments>/rl-fixture
     dotnet test src/TianWen.Lib.Tests --filter FullyQualifiedName~RichardsonLucyPortFixtureProbe
-    python training/denoise/n2n_rl_parity.py C:/temp/e2/rl-fixture
+    python training/denoise/n2n_rl_parity.py <experiments>/rl-fixture
 """
 import json
 import os
