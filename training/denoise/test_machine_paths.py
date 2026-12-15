@@ -158,14 +158,14 @@ class MachinePathsTests(unittest.TestCase):
             self.assert_stops(reader, "scratch", self.env(TIANWEN_MACHINE_PATHS=self.no_file), self.no_file, "TIANWEN_SCRATCH")
 
     def test_n2n_paths_resolves_each_root_only_when_asked(self):
-        code = (
-            "import n2n_paths, os\n"
-            "print(n2n_paths.cache('c'))\n"
-            "try:\n"
-            "    n2n_paths.DATASETS\n"
-            "except SystemExit as e:\n"
-            "    print('stopped:', e)\n"
-        )
+        code = "\n".join([
+            "import n2n_paths",
+            "print(n2n_paths.cache('c'))",
+            "try:",
+            "    n2n_paths.DATASETS",
+            "except SystemExit as e:",
+            "    print('stopped', e)",
+        ])
         p = subprocess.run([sys.executable, "-c", code], cwd=HERE, timeout=TIMEOUT, capture_output=True, text=True,
                            env=self.env(TIANWEN_MACHINE_PATHS=self.no_file, TIANWEN_SCRATCH="s"))
         self.assertEqual(p.returncode, 0, p.stderr)
