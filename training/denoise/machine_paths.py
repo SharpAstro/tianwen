@@ -7,8 +7,8 @@ The value comes from, in this order:
 
 1. the environment variable `TIANWEN_` + the key in upper snake case (`scratch` -> `TIANWEN_SCRATCH`), if set and
    not empty;
-2. the key in the settings file: `<home>/.tianwen/machine-paths.local.json`, or the file `TIANWEN_MACHINE_PATHS`
-   names. The value is returned exactly as written (no slash is changed);
+2. the key in the settings file: `machine-paths.json` in TianWen's data folder (see data_root), or the file
+   `TIANWEN_MACHINE_PATHS` names. The value is returned exactly as written (no slash is changed);
 3. otherwise the script stops (SystemExit) and says which key, which file and which variable. There is never a
    guessed default: a wrong one has cost a scored table for the wrong tiles (see n2n_paths.py).
 
@@ -22,6 +22,8 @@ import os
 import sys
 
 FILE_VARIABLE = "TIANWEN_MACHINE_PATHS"
+DATA_ROOT_VARIABLE = "TIANWEN_DATA_ROOT"
+FILE_NAME = "machine-paths.json"
 
 
 def variable_name(key):
@@ -29,19 +31,37 @@ def variable_name(key):
     return "TIANWEN_" + key.upper()
 
 
+def data_root():
+    """TianWen's data folder, by the rule of TianWenDataRoot in the apps.
+
+    The folder TIANWEN_DATA_ROOT names (not blank), else `TianWen` in the per-user data folder: %LOCALAPPDATA% on
+    Windows, $XDG_DATA_HOME or ~/.local/share on Linux, ~/Library/Application Support on macOS.
+    """
+    named = os.environ.get(DATA_ROOT_VARIABLE)
+    if named and named.strip():
+        return os.path.abspath(named)
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    elif sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "TianWen")
+
+
 def settings_file():
-    """The settings file this process reads: the one TIANWEN_MACHINE_PATHS names, else the one in the home folder."""
+    """The settings file this process reads: the one TIANWEN_MACHINE_PATHS names, else machine-paths.json in the data folder."""
     named = os.environ.get(FILE_VARIABLE)
     if named:
         return named
-    return os.path.join(os.path.expanduser("~"), ".tianwen", "machine-paths.local.json")
+    return os.path.join(data_root(), FILE_NAME)
 
 
 def _stop(key, file, why):
     raise SystemExit(
         f"machine_paths: no value for '{key}': {why}. Set the variable {variable_name(key)}, or put "
         f"\"{key}\" in the settings file {file} (the file is named by {FILE_VARIABLE}, else it is "
-        f"<home>/.tianwen/machine-paths.local.json; see machine-paths.example.json)."
+        f"{FILE_NAME} in TianWen's data folder; see machine-paths.example.json)."
     )
 
 

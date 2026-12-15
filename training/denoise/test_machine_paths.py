@@ -94,6 +94,8 @@ class MachinePathsTests(unittest.TestCase):
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith("TIANWEN_")}
         env["HOME"] = env["USERPROFILE"] = self.home
+        env["LOCALAPPDATA"] = os.path.join(self.home, "AppData", "Local")
+        env["XDG_DATA_HOME"] = os.path.join(self.home, ".local", "share")
         env.update(extra)
         return env
 
@@ -148,10 +150,83 @@ class MachinePathsTests(unittest.TestCase):
         for reader in self.each_reader():
             self.assert_stops(reader, "_scratch", self.env(TIANWEN_MACHINE_PATHS=self.settings), self.settings, "TIANWEN__SCRATCH")
 
+    def host_data_root(self):
+        """TianWen's data folder on this host, under the test's own home (the env() below points the host's variables there)."""
+        if sys.platform == "win32":
+            return os.path.join(self.home, "AppData", "Local", "TianWen")
+        if sys.platform == "darwin":
+            return os.path.join(self.home, "Library", "Application Support", "TianWen")
+        return os.path.join(self.home, ".local", "share", "TianWen")
+
+    def write_settings_in(self, folder, scratch):
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "machine-paths.json"), "w", encoding="utf-8") as f:
+            json.dump({"scratch": scratch}, f)
+
     def test_missing_default_file_stops_naming_it(self):
-        default = os.path.join(self.home, ".tianwen", "machine-paths.local.json")
+        default = os.path.join(self.host_data_root(), "machine-paths.json")
         for reader in self.each_reader():
             self.assert_stops(reader, "scratch", self.env(), default, "TIANWEN_SCRATCH")
+
+    def test_default_file_is_machine_paths_json_in_the_host_data_folder(self):
+        folder = self.host_data_root()
+        self.write_settings_in(folder, "from the data folder")
+        try:
+            for reader in self.each_reader():
+                code, out, err = reader.run("scratch", self.env())
+                self.assertEqual(code, 0, err)
+                self.assertEqual(out.decode("utf-8").rstrip("\r\n"), "from the data folder")
+        finally:
+            shutil.rmtree(self.home, ignore_errors=True)
+            os.makedirs(self.home)
+
+    def test_data_root_variable_moves_the_default_file(self):
+        root = os.path.join(self.temp, "other root")
+        self.write_settings_in(root, "from the named root")
+        for reader in self.each_reader():
+            code, out, err = reader.run("scratch", self.env(TIANWEN_DATA_ROOT=root))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(out.decode("utf-8").rstrip("\r\n"), "from the named root")
+
+    def test_blank_data_root_is_ignored(self):
+        default = os.path.join(self.host_data_root(), "machine-paths.json")
+        for reader in self.each_reader():
+            self.assert_stops(reader, "scratch", self.env(TIANWEN_DATA_ROOT="  "), default, "TIANWEN_SCRATCH")
+
+    def test_machine_paths_variable_wins_over_the_data_root(self):
+        root = os.path.join(self.temp, "losing root")
+        self.write_settings_in(root, "from the data root")
+        for reader in self.each_reader():
+            code, out, err = reader.run("scratch", self.env(TIANWEN_DATA_ROOT=root, TIANWEN_MACHINE_PATHS=self.settings))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(out.decode("utf-8").rstrip("\r\n"), SETTINGS["scratch"])
+
+    def test_data_root_on_each_platforms_counterpart(self):
+        sys.path.insert(0, HERE)
+        try:
+            import machine_paths
+        finally:
+            sys.path.remove(HERE)
+        home = os.path.expanduser("~")
+        cases = [
+            ("win32", {"LOCALAPPDATA": os.path.join("C:", os.sep, "L")}, os.path.join("C:", os.sep, "L", "TianWen")),
+            ("linux", {"XDG_DATA_HOME": "/x"}, os.path.join("/x", "TianWen")),
+            ("linux", {}, os.path.join(home, ".local", "share", "TianWen")),
+            ("darwin", {}, os.path.join(home, "Library", "Application Support", "TianWen")),
+        ]
+        saved_env, saved_platform = dict(os.environ), sys.platform
+        try:
+            for platform, extra, expected in cases:
+                with self.subTest(platform=platform, env=extra):
+                    for k in ("TIANWEN_DATA_ROOT", "LOCALAPPDATA", "XDG_DATA_HOME"):
+                        os.environ.pop(k, None)
+                    os.environ.update(extra)
+                    sys.platform = platform
+                    self.assertEqual(machine_paths.data_root(), expected)
+        finally:
+            sys.platform = saved_platform
+            os.environ.clear()
+            os.environ.update(saved_env)
 
     def test_named_file_that_does_not_exist_stops_naming_it(self):
         for reader in self.each_reader():

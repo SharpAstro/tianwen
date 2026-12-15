@@ -65,8 +65,10 @@ wrong tiles; and the ship scripts import their siblings directly instead of thro
 Install once with `pip install -r requirements.txt`, then run the torch one-liner from that file.
 An arch list without `sm_61` means the cu130 wheel got in and training would fall to the CPU.
 
-**Where this machine keeps things is one settings file**, `<home>/.tianwen/machine-paths.local.json` (or the file
-`TIANWEN_MACHINE_PATHS` names; no third place, so two worktrees read one file). `denoise/machine-paths.example.json`
+**Where this machine keeps things is one settings file**, `machine-paths.json` in TianWen's data folder
+(`%LOCALAPPDATA%/TianWen` on Windows, `~/.local/share/TianWen` on Linux, `~/Library/Application Support/TianWen` on
+macOS, or the folder `TIANWEN_DATA_ROOT` names; the same folder the apps keep their data in), or the file
+`TIANWEN_MACHINE_PATHS` names (no third place, so two worktrees read one file). `denoise/machine-paths.example.json`
 is the tracked example: every key explained, made-up values. The keys are named by what a folder is for:
 `scratch` (prepared caches and checkpoints), `datasets` (the bakes), `experiments` (the experiments' working
 folder), `rounds` (the rounds' bulk data), `fast_scratch` (the fast disk the plates and held-out reads use),
@@ -182,7 +184,7 @@ once and kept), read by `judge_band_rows.py` for the two-sided crowded row. A co
 `scorecard.local.json` older than 2026-11-24 is one) stops with `not set (config or command line): judge.<name>`, and so does
 every unattended arm chain's whole step (`arm-step.ps1`); add the three plates before the next whole step.
 The Gaia stars for the Tarantula come from Vizier through `denoise/gaia_vizier.py`, cached under `TIANWEN_GAIA_CACHE`
-(default `~/.tianwen/gaia-cache`), so the first run needs the network and later ones do not.
+(default `gaia-cache` in TianWen's data folder), so the first run needs the network and later ones do not.
 
 What a row says, and the scripts that read it (each also runs alone, `--help` or its docstring first):
 

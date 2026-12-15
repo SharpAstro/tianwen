@@ -12,11 +12,11 @@ quietly, and a silently truncated catalogue is the exact failure being diagnosed
 """
 import hashlib, os, urllib.parse, urllib.request
 import numpy as np
+from machine_paths import data_root
 
 TAP = 'https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync'
 GAIA = 'I/355/gaiadr3'
-CACHE_DIR = os.environ.get('TIANWEN_GAIA_CACHE',
-                          os.path.join(os.path.expanduser('~'), '.tianwen', 'gaia-cache'))
+CACHE_DIR = os.environ.get('TIANWEN_GAIA_CACHE', os.path.join(data_root(), 'gaia-cache'))
 
 
 def fetch_box(ra0, dec0, width_deg, height_deg, mag_max=21.0, table=GAIA, timeout=600):

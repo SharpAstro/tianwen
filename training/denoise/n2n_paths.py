@@ -7,7 +7,7 @@ default that points at a sibling dataset is how the v14 scoring ran cross-bake a
 the wrong tiles (see the note at the top of n2n_metrics.py). The scorers name their arms by cache NAME and resolve
 them here.
 
-The two roots come from machine_paths.py, which reads the settings file (`<home>/.tianwen/machine-paths.local.json`,
+The two roots come from machine_paths.py, which reads the settings file (`machine-paths.json` in TianWen's data folder,
 or the file TIANWEN_MACHINE_PATHS names; the keys are explained in machine-paths.example.json):
 
 - `scratch` / TIANWEN_SCRATCH: the prepared caches (`tiles.f16` + `meta.json` + the `.pt` checkpoints the trainer
