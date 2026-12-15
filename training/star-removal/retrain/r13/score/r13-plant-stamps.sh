@@ -4,11 +4,13 @@
 # As r4j-plant.sh: main's frozen build with --keep-overshoot (bh-bin14), no core protection, no dig fill, one view.
 # A model's plate of the unplanted master ($P/<model>-0.fits) is the one r4j-plant.sh made. Scratch writes only.
 set -u
+TW=${TIANWEN_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && { pwd -W 2>/dev/null || pwd; })}   # the repo: TIANWEN_REPO, else found from this script's folder
+[ -f "$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py" ] || { echo "not found under $TW: training/star-removal/retrain/frozen/r16-score/plant_read.py (set TIANWEN_REPO to the tianwen folder)"; exit 1; }
 CLI=D:/temp/tianwen-scratch/r11/bin/tianwen.exe   # R10 (#2674): r4j-plant-stamps.sh with bin-fix, as r10-step.sh says why
 L=C:/temp/tianwen-scratch/f2-logs-master
 M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
 P=D:/temp/tianwen-scratch/plant-neb2
-READ=C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/training/star-removal/plant_read.py
+READ=$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \
       --keep-overshoot --mono-as-rgb -o "$3" > "${3%.fits}.log" 2>&1 < /dev/null || echo "FAILED $1 $2"

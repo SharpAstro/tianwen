@@ -4,11 +4,12 @@
 # above 1.10. Same six masters, seeds and 60 iterations as E1b. Release build made 11:10-11:11 from
 # 9fc903a0's tree with -p:BuildProjectReferences=false (the CLI's Release output is locked by E2.9).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'oracle-e1d.status'
 $log = Join-Path $LogDir 'oracle-e1d.txt'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

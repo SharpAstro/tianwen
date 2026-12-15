@@ -12,12 +12,13 @@
 # slug prefix only this night produces (the L-Ultimate SVBONY night is 120 s at 6 to 8 C, the ZWO night
 # 60 s at -5 C). Rebuilt Release CLI from f2f05380.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210-orion-full.status'
 $log = Join-Path $LogDir 'e210-orion-full.log'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

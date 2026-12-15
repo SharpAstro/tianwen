@@ -6,7 +6,7 @@ import sys
 import numpy as np
 from astropy.io import fits
 
-sys.path.insert(0, "C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/training/denoise")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import n2n_operator as OP  # noqa: E402
 from PIL import Image  # noqa: E402
 

@@ -35,7 +35,7 @@
 #   $s = "$PWD\run-e33-staged-vs-drizzle.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e33',
     [string]$LogDir = 'C:\temp\e2',
@@ -43,6 +43,7 @@ param(
     [string]$CalibrationMasters = 'C:\temp\e2\e210-orion\masters'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e33.status'
 $log = Join-Path $LogDir 'e33.log'
 "running $(Get-Date -Format o)" | Out-File $status -Encoding utf8

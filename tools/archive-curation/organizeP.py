@@ -51,9 +51,10 @@ from collections import defaultdict
 warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
 
+_PICTURES = os.path.join(os.path.expanduser("~"), "Pictures", "TianWen").replace("\\", "/")
 SRC_DIRS = [
-    ("BIAS", "C:/Users/SebastianGodelet/Pictures/TianWen/Bias/2026-09-22"),
-    ("DARK", "C:/Users/SebastianGodelet/Pictures/TianWen/Darks/2026-09-22"),
+    ("BIAS", _PICTURES + "/Bias/2026-09-22"),
+    ("DARK", _PICTURES + "/Darks/2026-09-22"),
 ]
 
 CAM = "Uranus-C-IMX585"

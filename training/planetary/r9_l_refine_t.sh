@@ -4,7 +4,7 @@
 # Progress in lt.done.
 set -u
 I=D:/temp/tianwen-scratch/i1056
-R=C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen-r9/training/planetary
+R=$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })   # this script's own folder
 T="D:\\temp\\tianwen-scratch\\i1056\\bin\\tianwen.exe"
 PSF=D:/temp/tianwen-scratch/planetary/synthetic/r8m/nostill.psf
 S=D:/temp/tianwen-scratch/planetary/synthetic

@@ -6,12 +6,13 @@
 # cards. Pre-registrations: E2.10a in docs/plans/deconvolver-training.md under E2.10; the sensitivity
 # check is a readout of D1's null (three identical rows = the conditioning input is inert on this graph).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Pair = 'C:\temp\e2\e210-orion',
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210a-d1s.status'
 "waiting $(Get-Date -Format o) for e210-orion-split.status" | Out-File $status -Encoding utf8
 $gate = Join-Path $LogDir 'e210-orion-split.status'

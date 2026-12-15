@@ -4,7 +4,9 @@
 # quieter night on the target side, which flips the sign of that confound rather than removing it: if
 # the independent target loses BOTH ways, the depth asymmetry is not what decided it.
 $ErrorActionPreference = 'Stop'
-$Tianwen = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll'
+$repoRoot = if ($env:TIANWEN_REPO) { $env:TIANWEN_REPO } else { (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path }
+$Tianwen = Join-Path $repoRoot 'src/TianWen.Cli/bin/Release/net10.0/tianwen.dll'
+if (-not (Test-Path -LiteralPath $Tianwen)) { throw "tianwen.dll not found: $Tianwen (build the repo in Release, or set TIANWEN_REPO to its folder)" }
 $Bake = 'D:/Astro-Dataset/2026-09-full'
 $Export = 'D:\Astro-Dataset\pairs-x2r'
 $camFilter = 'ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm'

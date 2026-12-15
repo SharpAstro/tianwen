@@ -1,4 +1,4 @@
-param([string]$CsvPath = "C:\temp\mem-samples.csv", [int]$BarWidth = 50)
+param([string]$CsvPath = (Join-Path ([IO.Path]::GetTempPath()) 'mem-samples.csv'), [int]$BarWidth = 50)
 
 if (-not (Test-Path $CsvPath)) { Write-Output "no csv at $CsvPath"; exit }
 

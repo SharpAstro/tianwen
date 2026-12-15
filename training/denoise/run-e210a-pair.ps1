@@ -3,11 +3,12 @@
 # test build from the commit after 971f0756 that carries the probe fixes. Pre-registration unchanged
 # (deconvolver-training.md, E2.10a).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Pair = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210a-pair.status'
 Set-Location (Join-Path $Repo 'src')
 $commit = "commit $(git rev-parse --short HEAD) (dirty: $((git status --porcelain -- src/) -ne $null)); configuration Release"

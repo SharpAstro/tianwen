@@ -6,7 +6,9 @@
 $ErrorActionPreference = 'Stop'
 $w = 'D:/temp/tianwen-scratch/r11-proof'
 $log = 'C:/temp/e2/r11/proof.log'
-$nuclei = 'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen-r11/training/star-removal/retrain/nuclei'
+$repoRoot = if ($env:TIANWEN_REPO) { $env:TIANWEN_REPO } else { (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path }
+$nuclei = Join-Path $repoRoot 'training/star-removal/retrain/nuclei'
+if (-not (Test-Path -LiteralPath $nuclei)) { throw "nuclei folder not found: $nuclei (set TIANWEN_REPO to the tianwen folder)" }
 $r8 = 'C:/temp/tianwen-scratch/r8'
 $bin = 'D:/temp/tianwen-scratch/r11/bin/tianwen.exe'
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }

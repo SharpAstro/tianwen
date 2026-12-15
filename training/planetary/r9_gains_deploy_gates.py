@@ -9,7 +9,7 @@ import numpy as np
 from astropy.io import fits
 
 sys.path.insert(0, "D:/temp/tianwen-scratch/i1056/deploy")
-sys.path.insert(0, "C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen-r9/training/planetary")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_steps as ds  # noqa: E402
 from r9_score import past_cutoff  # noqa: E402
 from r9_twin_pairs import offset  # noqa: E402

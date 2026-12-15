@@ -42,7 +42,8 @@ GAP = r'C:/temp/e2/stage0-gap.csv'
 LEVELS = r'C:/temp/e2/cache-levels.json'
 SOLVES = r'C:/temp/e2/cache-solves.csv'
 OUT = r'C:/temp/e2/sets-classified.csv'
-TIANWEN = r'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/src/TianWen.Cli/bin/Release/net10.0/tianwen.exe'
+TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
+                      'src', 'TianWen.Cli', 'bin', 'Release', 'net10.0', 'tianwen.exe').replace('\\', '/')
 HEADERS = r'C:/temp/e2/cache-exptime.json'   # exact EXPTIME + CCD-TEMP per sampled frame
 LEDGER = r'C:/temp/e2/archive-ledger.csv'     # OBJECT + DATE-OBS for the session key
 SOLVE_TIMEOUT_S = 30

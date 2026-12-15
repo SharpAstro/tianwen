@@ -5,11 +5,13 @@
 # Every remover as it is, on main's frozen build with --keep-overshoot (bh-bin14), which gives R4h's plate of bh-bin12
 # bit for bit (checked 2026-11-23). Plants: the layer stamp, seeds 1, 2, 3 (plant-neb2/layer). Reads and scratch writes only.
 set -u
+TW=${TIANWEN_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && { pwd -W 2>/dev/null || pwd; })}   # the repo: TIANWEN_REPO, else found from this script's folder
+[ -f "$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py" ] && [ -f "$TW/training/star-removal/judge_band_rows.py" ] || { echo "not found under $TW: training/star-removal/retrain/frozen/r16-score/plant_read.py training/star-removal/judge_band_rows.py (set TIANWEN_REPO to the tianwen folder)"; exit 1; }
 CLI=D:/temp/tianwen-scratch/r10/bin-fix/tianwen.exe   # R10 (#2674): r4j-plant.sh with bin-fix, as r10-step.sh says why
 L=C:/temp/tianwen-scratch/f2-logs-master
 M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
 P=D:/temp/tianwen-scratch/plant-neb2
-READ=C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/training/star-removal/plant_read.py
+READ=$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \
       --keep-overshoot --mono-as-rgb -o "$3" > "${3%.fits}.log" 2>&1 < /dev/null || echo "FAILED $1 $2"
@@ -26,7 +28,7 @@ echo "--- beside them:"
 grep -h "^planted " $P/layer/read-r4h_synth32_s0.txt $P/layer/read-r4d_synth29_s0.txt $P/layer/read-sxt.txt
 # The two-sided crowded row against StarXTerminator's plate (#2404; reported, no bar): flat cells and structure cells.
 W=C:/temp/tianwen-scratch/f2-whole-master
-JB=C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/training/star-removal/judge_band_rows.py
+JB=$TW/training/star-removal/judge_band_rows.py
 for m in "$@"; do
   out=C:/temp/e2/explore/$m/judge-band.txt; : > "$out"
   for k in tarantula sag andromeda; do

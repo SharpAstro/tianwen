@@ -12,8 +12,8 @@ spike_cat.py       StarSpikeDraw.Measure's reading again in Python on a session'
                    edge rule where the C# uses the star's own outer radius, and reads the FITS master where the exporter reads
                    the bake's channel planes, so its 0.74 is not the number the export acts on.
                    python spike_cat.py <master.fits> <plate.stars.csv> 4 400 32
-r14-stars-export.ps1  one session (Running Chicken 2026-02-20) with R13's recipe through the worktree's own Release build (or
-                   -Bin, main's build for the identity check), at below-normal priority; -More adds R14's options,
+r14-stars-export.ps1  one session (Running Chicken 2026-02-20) with R13's recipe through the build -Bin names (mandatory: the
+                   build of the branch that made the record is not in this repo; main's build serves the identity check), at below-normal priority; -More adds R14's options,
                    -GiantShare and -ReflectionShare the look's shares.
 same_as_r13.py     an export of one session against a reference export of it, every tile and every row of its three
                    manifests: with the R14 options off, 400 of 400 tiles and every row identical to R13's own export, and

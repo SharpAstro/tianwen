@@ -8,12 +8,13 @@
 # night fit under 2.5 (2.81); ringing under 10 percent. Kill: fractional frames above 2.4, or ringing
 # over 20 percent.
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Out = 'C:\temp\e2\e210-orion',
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210-r1-lanczos.status'
 $log = Join-Path $LogDir 'e210-r1-lanczos.log'
 "running near6 $(Get-Date -Format o)" | Out-File $status -Encoding utf8

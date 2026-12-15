@@ -871,7 +871,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     {
         var foldersArg = new Argument<string[]>("folders")
         {
-            Description = "Folders of light frames, searched recursively (an archive root such as E:/Captures).",
+            Description = "Folders of light frames, searched recursively (an archive root such as ./captures).",
             Arity = ArgumentArity.OneOrMore,
         };
         var command = new Command("sky-model",

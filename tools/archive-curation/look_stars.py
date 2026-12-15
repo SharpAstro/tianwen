@@ -5,7 +5,8 @@ import os
 import re
 import subprocess
 
-TIANWEN = r'C:/Users/SebastianGodelet/source/repos/sharpastro/tianwen/src/TianWen.Cli/bin/Release/net10.0/tianwen.exe'
+TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
+                      'src', 'TianWen.Cli', 'bin', 'Release', 'net10.0', 'tianwen.exe').replace('\\', '/')
 WANT = [os.path.join('NGC 4945 RGB', '2021-02-24T23_09_08', 'rawframes'),
         os.path.join('Saturn Nebula', 'Light'),
         os.path.join('LeHance 60s -10d', '2025-01-14', 'Light', '12_06_47Z', 'rawframes'),

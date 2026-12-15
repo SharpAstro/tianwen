@@ -39,7 +39,7 @@ internal sealed class PlanetaryCorpusSubCommands(IConsoleHost consoleHost, ILogg
         };
         var outputOpt = new Option<string>("--output", "-o")
         {
-            Description = "The manifest to write, e.g. D:/Astro-Dataset/planetary/manifest.json.",
+            Description = "The manifest to write, e.g. planetary/manifest.json.",
             Required = true,
         };
         var minFitsOpt = new Option<int>("--min-fits-sequence")
@@ -122,7 +122,7 @@ internal sealed class PlanetaryCorpusSubCommands(IConsoleHost consoleHost, ILogg
         var sourceArg = new Argument<string>("source") { Description = "A SER capture, or a 7z archive whose SER members are cropped one at a time." };
         var outputOpt = new Option<string>("--output", "-o")
         {
-            Description = "The folder the crops and their sidecars go into, e.g. D:/Astro-Dataset/planetary/crops.",
+            Description = "The folder the crops and their sidecars go into, e.g. planetary/crops.",
             Required = true,
         };
         var widthOpt = new Option<int?>("--width") { Description = "The window's width; measured from the disk when absent." };
@@ -190,7 +190,7 @@ internal sealed class PlanetaryCorpusSubCommands(IConsoleHost consoleHost, ILogg
         };
         var outputOpt = new Option<string>("--output", "-o")
         {
-            Description = "The folder the SERs and their sidecars go into, e.g. C:/temp/tianwen-scratch/planetary/converted.",
+            Description = "The folder the SERs and their sidecars go into, e.g. planetary/converted.",
             Required = true,
         };
         var keepFreeOpt = KeepFreeOption();

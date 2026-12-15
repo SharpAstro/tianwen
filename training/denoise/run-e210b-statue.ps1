@@ -13,7 +13,7 @@
 # Kill: masters differ under 1.05; or rec/A over 1.20 everywhere; or stars over A above 1.10 with rec/A
 # under 1.00. Release CLI rebuilt from the working tree (R1, the guard, the refiner rule, E1g-2).
 param(
-    [string]$Repo = 'C:\Users\SebastianGodelet\source\repos\sharpastro\tianwen',
+    [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$Archive = 'D:\Astro-Organized',
     [string]$Store = 'D:\Astro-Dataset\2026-09-full',
     [string]$Out = 'C:\temp\e2\e210b-statue',
@@ -21,6 +21,7 @@ param(
     [string]$LogDir = 'C:\temp\e2'
 )
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }
 $status = Join-Path $LogDir 'e210b-statue.status'
 $log = Join-Path $LogDir 'e210b-statue.log'
 "running full $(Get-Date -Format o)" | Out-File $status -Encoding utf8
