@@ -1,4 +1,4 @@
-"""R21 (draft): proves each of R21's caches is R19's r19tea cache (D:/temp/tianwen-scratch/r19/cache-tea) less omega Cen's cells
+"""R21 (draft): proves each of R21's caches is R19's r19tea cache (<rounds>/r19/cache-tea) less omega Cen's cells
 it should lack, to the byte: the cell keys, and per cell its tiles, noise planes (and which slots have one), catalogue planes
 and star targets. Its empty-window targets are compared too and reported (they are seeded per cell).
     python -I verify_caches.py <cache> none|half
@@ -6,9 +6,12 @@ Exit 0 only when every check holds.
 """
 import json, sys
 import numpy as np
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 
-TEA = "D:/temp/tianwen-scratch/r19/cache-tea"
-T = "D:/temp/tianwen-scratch/r21"
+TEA = machine_path("rounds") + "/r19/cache-tea"
+T = machine_path("rounds") + "/r21"
 OMEGA = "QHYCCD-QHY294C/IDAS-LPS-D3/Omega-Cen-Cluster/2026-02-20|QHY294PROC|ome Cen Cluster|IDAS LPS D3"
 TILE = 256
 

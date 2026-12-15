@@ -1,12 +1,16 @@
 """R14: the chromatic halo of real saturated stars on TRAINING sessions, from the master's own ring medians
-(C:/temp/e2/explore/r9c_w3f5_s0/bright-stars.txt, the `master:` block, R / G / B less the plate's sky, pixel sigma). The far
+(<experiments>/explore/r9c_w3f5_s0/bright-stars.txt, the `master:` block, R / G / B less the plate's sky, pixel sigma). The far
 rings (170 to 300 px) are taken as what is left of the sky round the star and subtracted. For each star and channel the
 colour ratio (c/R) in each outer ring over its value in the 8-22 px ring, and the Moffat exponent difference
 d_beta_c = beta_R - beta_c that gives it, (r2/r1)^(2 d_beta). No StarXTerminator plate is read."""
 import math
 import re
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 
-P = "C:/temp/e2/explore/r9c_w3f5_s0/bright-stars.txt"
+P = machine_path("experiments") + "/explore/r9c_w3f5_s0/bright-stars.txt"
 stars, cur, blk = {}, None, None
 for line in open(P, encoding="utf8"):
     m = re.match(r"=== (\S+) \((.*)\)", line)

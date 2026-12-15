@@ -13,18 +13,20 @@
 #   2. r19tea's omega Cen export (R16's recipe), its root (R17's root plus omega Cen), its cache;
 #   3. a 40-step smoke of each arm's exact training line through the GPU lock;
 #   4. waits for ./train.go (the owner's word), then r19syn_s0, r19tea_s0, r19syn_s1, r19tea_s1 through the GPU lock.
-#   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','D:/temp/tianwen-scratch/r19/chain.ps1'
+#   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','<rounds>/r19/chain.ps1'
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
-$T = 'D:/temp/tianwen-scratch/r19'
-$R18 = 'D:/temp/tianwen-scratch/r18'
-$R17 = 'D:/temp/tianwen-scratch/r17/test'
-$R16 = 'D:/temp/tianwen-scratch/r16/test'
+$T = "$(& $MachinePaths rounds)/r19"
+$R18 = "$(& $MachinePaths rounds)/r18"
+$R17 = "$(& $MachinePaths rounds)/r17/test"
+$R16 = "$(& $MachinePaths rounds)/r16/test"
 $trainer = "$R16/trainer/denoise"
 $log = "$T/chain.log"
-$n = 'C:/temp/e2/r10/nuclei'
+$n = "$(& $MachinePaths experiments)/r10/nuclei"
 $quantile = '1e-5'
 $exe = "$R18/bin/tianwen.exe"
-$ellipses = 'C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv'
+$ellipses = "$(& $MachinePaths scratch)/r14-teach-masks/ellipses.tsv"
 # r19syn: R18's synthetic cache; its own teacher cache and mask
 $synCache = "$R18/cache"
 $synTeachCache = "$T/cache-teach-syn"
@@ -63,7 +65,7 @@ function RunExe([string[]]$a, [string]$name) {
     if ($p.ExitCode -ne 0) { throw "$name exited $($p.ExitCode) (see $T/$name.err.log)" }
 }
 function CellsIn([string]$cellRoot, [string]$out, [string]$list, [switch]$MonoAsRgb) {
-    $a = @('C:/temp/e2/r10/cells_in_root.py', '--trainer', "$trainer/n2n_smoke.py", '--root', $cellRoot, '--list', $list, '--out', $out)
+    $a = @("$(& $MachinePaths experiments)/r10/cells_in_root.py", '--trainer', "$trainer/n2n_smoke.py", '--root', $cellRoot, '--list', $list, '--out', $out)
     if ($MonoAsRgb) { $a += '--mono-as-rgb' }
     Start-Process python -ArgumentList ($a + @('--expect', '-1')) -NoNewWindow -Wait -RedirectStandardOutput "$out.count.log" -RedirectStandardError "$out.count.err.log"
     if ((Get-Content "$out.count.log" -TotalCount 1) -notmatch 'kept (\d+) listed cells') { throw "cells_in_root.py gave no count for $cellRoot (see $out.count.err.log)" }
@@ -114,7 +116,7 @@ try {
     if ($sessions -notcontains $omega) { throw 'omega Cen is not in sessions.txt' }
     $stretch = @('--stretch-well-covered', '--black-point-quantile', $quantile)
     # R16's synthetic recipe, as R16's chain, R17's proof and R18's proof b ran it.
-    $r16Recipe = @('dataset', 'degrade', '--bake', 'D:/Astro-Dataset/2026-10-12-full', '--plates', 'D:/Astro-Dataset/2026-10-12-full/starless',
+    $r16Recipe = @('dataset', 'degrade', '--bake', "$(& $MachinePaths datasets)/2026-10-12-full", '--plates', "$(& $MachinePaths datasets)/2026-10-12-full/starless",
         '--mode', 'stars', '--shape', 'warped', '--warp-sigma', '0.5', '--warp-sigma-drizzle', '0', '--cells', '40', '--draws', '4', '--seed', '1',
         '--background', 'synthetic', '--steer', '0.5,2,0.8,1', '--nebula-knots', '--bright-knots-wide', '--stretch-from', 'master',
         '--star-beta-draw', '0.3,1.3,6,3', '--faint-stars', '3,1', '--giant-aureole', '1.0,1.8,0.001,0.02', '--reflection-offset', '0.5,2',
@@ -123,7 +125,7 @@ try {
         '--reflection-nebulae', '0.1', '--reflection-wide-colour', '--kept-cores', '--synthetic-galaxies', '0.1',
         '--burnt-cores', '0.35', '--keep-nuclei', "$n/store-nuclei.tsv", '--extra-cells', "$n/store-cells.tsv") + $stretch + @('--catalogue')
     # R16's teacher recipe (R16's chain, line 123): R18's less --big-star-plates and its added cells.
-    $teachRecipe = @('dataset', 'degrade', '--bake', 'D:/Astro-Dataset/2026-10-12-full', '--plates', 'E:/tianwen-scratch/h4/teacher-med', '--mode', 'stars',
+    $teachRecipe = @('dataset', 'degrade', '--bake', "$(& $MachinePaths datasets)/2026-10-12-full", '--plates', "$(& $MachinePaths fast_scratch)/h4/teacher-med", '--mode', 'stars',
         '--background', 'real', '--cells', '40', '--draws', '1', '--seed', '1', '--keep-nuclei', "$n/store-nuclei.tsv",
         '--extra-cells', "$n/store-cells.tsv") + $stretch + @('--catalogue')
     Get-Content "$n/store-cells.tsv" | Set-Content "$T/nucleus-cells.tsv" -Encoding utf8NoBOM
@@ -144,7 +146,7 @@ try {
     }
     if (-not (Test-Path "$T/cache-teach-syn.done")) {
         Step 'r19syn teacher cache'
-        Free 'D' 10 'the teacher cache'
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 10 'the teacher cache'
         if (Test-Path $synTeachCache) { Remove-Item -LiteralPath $synTeachCache -Recurse -Force }
         CellsIn "$T/teach-syn" "$T/nucleus-cells-teach-syn.tsv" "$T/nucleus-cells.tsv"
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--root', "$T/teach-syn", '--cache', $synTeachCache,
@@ -209,7 +211,7 @@ try {
     }
     if (-not (Test-Path "$T/cache-tea.done")) {
         Step 'r19tea synthetic cache'
-        Free 'D' 20 'the synthetic cache'
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 20 'the synthetic cache'
         if (Test-Path $teaCache) { Remove-Item -LiteralPath $teaCache -Recurse -Force }
         CellsIn $root "$T/nucleus-cells-root-tea.tsv" "$T/nucleus-cells.tsv" -MonoAsRgb
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--mono-as-rgb', '--root', $root, '--cache', $teaCache,
@@ -237,9 +239,9 @@ try {
     foreach ($k in 'syn', 'tea') {
         if (Test-Path "$T/smoke-$k.done") { continue }
         Step "smoke r19$k"
-        $line = $base + $kinds[$k] + @('--seed', '0', '--init-from', 'C:/temp/e2/r14/r14_s0.pt') + $cat + @('--steps', '40', '--val-every', '20')
+        $line = $base + $kinds[$k] + @('--seed', '0', '--init-from', "$(& $MachinePaths experiments)/r14/r14_s0.pt") + $cat + @('--steps', '40', '--val-every', '20')
         Push-Location $trainer
-        try { & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 python n2n_smoke.py @line --out "r19$($k)_smoke.pt" *>> "$T/smoke-$k.log" }
+        try { & pwsh -NoProfile -File "$(& $MachinePaths experiments)/gpu-run.ps1" python n2n_smoke.py @line --out "r19$($k)_smoke.pt" *>> "$T/smoke-$k.log" }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "the r19$k smoke failed (exit $LASTEXITCODE, see $T/smoke-$k.log)" }
         $s = Get-Content "$T/smoke-$k.log" -Raw
@@ -250,17 +252,17 @@ try {
     Say 'ready: exports, caches, mask and both smokes done; the arms wait for the owner''s word (train.go)'
     WaitFor "$T/train.go" "the owner's word to train"
     $arms = @(
-        @{ Name = 'r19syn_s0'; Kind = 'syn'; Init = 'C:/temp/e2/r14/r14_s0.pt'; Seed = '0' },
-        @{ Name = 'r19tea_s0'; Kind = 'tea'; Init = 'C:/temp/e2/r14/r14_s0.pt'; Seed = '0' },
-        @{ Name = 'r19syn_s1'; Kind = 'syn'; Init = 'C:/temp/e2/r14/r14_s1.pt'; Seed = '1' },
-        @{ Name = 'r19tea_s1'; Kind = 'tea'; Init = 'C:/temp/e2/r14/r14_s1.pt'; Seed = '1' })
+        @{ Name = 'r19syn_s0'; Kind = 'syn'; Init = "$(& $MachinePaths experiments)/r14/r14_s0.pt"; Seed = '0' },
+        @{ Name = 'r19tea_s0'; Kind = 'tea'; Init = "$(& $MachinePaths experiments)/r14/r14_s0.pt"; Seed = '0' },
+        @{ Name = 'r19syn_s1'; Kind = 'syn'; Init = "$(& $MachinePaths experiments)/r14/r14_s1.pt"; Seed = '1' },
+        @{ Name = 'r19tea_s1'; Kind = 'tea'; Init = "$(& $MachinePaths experiments)/r14/r14_s1.pt"; Seed = '1' })
     foreach ($r in $arms) {
         if (Test-Path "$T/$($r.Name).pt") { continue }
         Step "train $($r.Name)"
         $line = $base + $kinds[$r.Kind] + @('--seed', $r.Seed, '--init-from', $r.Init) + $cat
         $cache = $kinds[$r.Kind][3]
         Push-Location $trainer
-        try { & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 python n2n_smoke.py @line --out "$($r.Name).pt" *>> "$T/$($r.Name).log" }
+        try { & pwsh -NoProfile -File "$(& $MachinePaths experiments)/gpu-run.ps1" python n2n_smoke.py @line --out "$($r.Name).pt" *>> "$T/$($r.Name).log" }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "train $($r.Name) failed (exit $LASTEXITCODE)" }
         Copy-Item -Force "$cache/$($r.Name).pt" "$T/"

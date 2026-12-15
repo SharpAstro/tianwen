@@ -11,12 +11,14 @@
 #      checked against cache-tea to the byte (verify_caches.py);
 #   2. a 40-step smoke of each arm's exact training line through the GPU lock;
 #   3. waits for ./train.go (the owner's word), then r21n_s0, r21h_s0, r21n_s1, r21h_s1 through the GPU lock.
-#   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','D:/temp/tianwen-scratch/r21/chain.ps1'
+#   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','<rounds>/r21/chain.ps1'
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
-$T = 'D:/temp/tianwen-scratch/r21'
-$R19 = 'D:/temp/tianwen-scratch/r19'
-$R18 = 'D:/temp/tianwen-scratch/r18'
-$R16 = 'D:/temp/tianwen-scratch/r16/test'
+$T = "$(& $MachinePaths rounds)/r21"
+$R19 = "$(& $MachinePaths rounds)/r19"
+$R18 = "$(& $MachinePaths rounds)/r18"
+$R16 = "$(& $MachinePaths rounds)/r16/test"
 $trainer = "$R16/trainer/denoise"
 $log = "$T/chain.log"
 $root = "$R19/root-tea"
@@ -66,7 +68,7 @@ print('rows', rows, 'catalogue', m.get('catalogue_version'), 'draws', m.get('cat
 }
 $env:TEMP = "$T/tmp"; $env:TMP = "$T/tmp"; New-Item -ItemType Directory -Force "$T/tmp" | Out-Null
 try {
-    foreach ($f in @("$root/degradations.jsonl", "$R19/root-tea.done", "$R19/cache-tea/meta.json", $teaKeep, $nucleus, 'C:/temp/e2/r14/r14_s0.pt',
+    foreach ($f in @("$root/degradations.jsonl", "$R19/root-tea.done", "$R19/cache-tea/meta.json", $teaKeep, $nucleus, "$(& $MachinePaths experiments)/r14/r14_s0.pt",
             "$T/sessions-none.txt", "$T/sessions-half.txt", "$T/exclude-half.tsv", "$T/omega-half-kept.tsv")) {
         if (-not (Test-Path $f)) { throw "missing input $f" }
     }
@@ -76,7 +78,7 @@ try {
     foreach ($d in $doses) {
         if (Test-Path "$T/cache-$($d.Dose).done") { continue }
         Step "cache $($d.Dose)"
-        Free 'D' 20 "the $($d.Dose) cache"
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 20 "the $($d.Dose) cache"
         if (Test-Path $d.Cache) { Remove-Item -LiteralPath $d.Cache -Recurse -Force }
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--mono-as-rgb', '--root', $root, '--cache', $d.Cache,
             '--train-from-list', $d.List, '--val-sessions', '0', '--cells-per-session', '40',
@@ -106,13 +108,13 @@ try {
         @{ Name = 'r21h_s0'; Cache = "$T/cache-half"; Seed = '0' },
         @{ Name = 'r21n_s1'; Cache = "$T/cache-none"; Seed = '1' },
         @{ Name = 'r21h_s1'; Cache = "$T/cache-half"; Seed = '1' })
-    $init = 'C:/temp/e2/r14/r14_s0.pt'
+    $init = "$(& $MachinePaths experiments)/r14/r14_s0.pt"
     foreach ($r in $arms) {
         if (Test-Path "$T/smoke-$($r.Name).done") { continue }
         Step "smoke $($r.Name)"
         $line = $base + @('--extra-keep', $teaKeep, '--cache', $r.Cache, '--extra-cache', $teaTeachCache) + @('--seed', $r.Seed, '--init-from', $init) + $cat + @('--steps', '40', '--val-every', '20')
         Push-Location $trainer
-        try { & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 python n2n_smoke.py @line --out "$($r.Name)_smoke.pt" *>> "$T/smoke-$($r.Name).log" }
+        try { & pwsh -NoProfile -File "$(& $MachinePaths experiments)/gpu-run.ps1" python n2n_smoke.py @line --out "$($r.Name)_smoke.pt" *>> "$T/smoke-$($r.Name).log" }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "the $($r.Name) smoke failed (exit $LASTEXITCODE, see $T/smoke-$($r.Name).log)" }
         $s = Get-Content "$T/smoke-$($r.Name).log" -Raw
@@ -129,7 +131,7 @@ try {
         Step "train $($r.Name)"
         $line = $base + @('--extra-keep', $teaKeep, '--cache', $r.Cache, '--extra-cache', $teaTeachCache) + @('--seed', $r.Seed, '--init-from', $init) + $cat
         Push-Location $trainer
-        try { & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 python n2n_smoke.py @line --out "$($r.Name).pt" *>> "$T/$($r.Name).log" }
+        try { & pwsh -NoProfile -File "$(& $MachinePaths experiments)/gpu-run.ps1" python n2n_smoke.py @line --out "$($r.Name).pt" *>> "$T/$($r.Name).log" }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "train $($r.Name) failed (exit $LASTEXITCODE)" }
         Copy-Item -Force "$($r.Cache)/$($r.Name).pt" "$T/"

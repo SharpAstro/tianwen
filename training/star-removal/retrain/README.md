@@ -21,13 +21,13 @@ code side of it: every script R7's training data, training, scoring and read ran
   `data-chain/r4haz-launch.ps1` calls `training/azure/launch-batch.ps1` from it likewise.
 - **Line endings are LF.** `teacher/train.txt` and `teacher/val.txt` were CRLF.
 - **Their folders come from the settings file** (#2778, `training/denoise/machine-paths.example.json`). Every drive path in the
-  copies of `r7/`, `r8/`, `r9c/`, `r10/` to `r13/`, `scoring/`, `review/`, `teacher/`, `data-chain/`, `heldout/`, `m45syn/` and `nuclei/` is now a key:
+  copies of `r7/`, `r8/`, `r9c/`, `r10/` to `r14/`, `r18/`, `r19/`, `r21/`, `r22/`, `scoring/`, `review/`, `teacher/`, `data-chain/`, `heldout/`, `m45syn/` and `nuclei/` is now a key:
   `C:/temp/e2` is `experiments`, `C:/temp/tianwen-scratch` is `scratch`, `D:/temp/tianwen-scratch` is `rounds`,
   `E:/tianwen-scratch` is `fast_scratch`, `D:/Astro-Dataset` is `datasets`, `D:/Astro-Organized` is `archive`, the StarNet masters are
   `starnet`. The suffix of every path is as it was, and a script that calls another at its scratch path still calls it there,
   under the key's folder. The reader is found from the script's own folder; a copy run from a scratch folder finds it through
   `TIANWEN_REPO` (bash and Python try the script's folder first and then `TIANWEN_REPO`; the PowerShell drivers use
-  `TIANWEN_REPO` when it is set; the scripts that already needed `TIANWEN_REPO` use it alone; the PowerShell and Python scripts of `r10/` to `r13/` that did not honour it look
+  `TIANWEN_REPO` when it is set; the scripts that already needed `TIANWEN_REPO` use it alone; the PowerShell and Python scripts of `r10/` to `r14/`, `r18/`, `r19/`, `r21/` and `r22/` that did not honour it look
   from their own folder alone, and their bash scripts go through `$TW` as they always did). A parameter default of
   `heldout/stack-night.ps1` (`-Dark`, `-Bias`) can only look from the script's folder: give both in a copy run elsewhere.
   The free-space guards name the drive of the root they guard (`(Get-PSDrive ((& $MachinePaths rounds).Substring(0, 1)))`, and

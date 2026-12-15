@@ -117,8 +117,8 @@ order or comment is an error with file and line; a path that differs only in sla
 - **Program Files and System32** come from the `ProgramFiles` and `SystemRoot` variables (`$env:SystemRoot\System32\tar.exe`).
 - **A bare drive letter in code** (`Get-PSDrive D`, `Free 'D'`) is taken from the root it stands for, and the line goes in `explained.tsv`.
 - **A folder that no longer exists and has no key keeps its literal**, and the script goes in `tools/drive-path-proof/left.tsv`
-  (file, count, reason), as do the frozen copies. The guard test (`NoHomeFolderPathInTrackedFilesTests`) takes the listed scripts out
-  of its count and fails when an entry's number is not what the file holds. `proof.py --done <folder>` fails on a script in the folder
+  (file, count, reason), as do the frozen copies. The guard test (`NoHomeFolderPathInTrackedFilesTests`) names every script line with a
+  drive path that is not listed, and fails when an entry's number is not what the file holds. `proof.py --done <folder>` fails on a script in the folder
   that still holds a drive path `left.tsv` does not list.
 - **No option, number, input or order changes, no script moves or is deleted, and no training script is run** to prove it.
   A frozen copy of a past round is not converted (it is what produced that round's numbers); `retrain/restore-scratch.ps1` still

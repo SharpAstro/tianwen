@@ -1,5 +1,5 @@
 """R18's proof (chain.ps1 step 1b): Running Chicken 2026-02-20 exported alone by R18's frozen binary with R16's exact recipe,
-against R16's own export of it (D:/temp/tianwen-scratch/r16/test/export-1): every file of its tiles folder byte for byte
+against R16's own export of it (<rounds>/r16/test/export-1): every file of its tiles folder byte for byte
 (sha256) and its rows of tiles-manifest.jsonl, injections.jsonl and degradations.jsonl line for line. Identical means nothing
 merged since R16's binary moved a draw except through options R18 turns on.
     python -I proof_compare.py <new export folder>     exit 0 identical, 1 not
@@ -7,8 +7,10 @@ merged since R16's binary moved a draw except through options R18 turns on.
 import hashlib
 import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 
-R16 = "D:/temp/tianwen-scratch/r16/test/export-1"
+R16 = machine_path("rounds") + "/r16/test/export-1"
 RC = "QHYCCD-QHY294C_IDAS-LPS-D3_Running-Chicken-Nebula_2026-02-20_QHY294PROC_Running Chicken Nebula_IDAS LPS D3"
 FILES = ("tiles-manifest.jsonl", "injections.jsonl", "degradations.jsonl")
 

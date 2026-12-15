@@ -19,9 +19,10 @@
 # repeats a recipe of synth29 or earlier passes -Extra '--noise-as-recorded' (or exports from the frozen binary it used).
 #
 # Run DETACHED, with no window (from a PowerShell session: Start-Process pwsh -ArgumentList ... -NoNewWindow).
-#   pwsh -NoProfile -File export-synth.ps1 -Root D:/temp/tianwen-scratch/r3-train-synth21 -Name synth21 `
-#        -Bin C:/temp/tianwen-scratch/bh-bin6/tianwen.exe -Extra '--saturated-own-share','--saturated-measured'
+#   pwsh -NoProfile -File export-synth.ps1 -Root <rounds>/r3-train-synth21 -Name synth21 `
+#        -Bin <scratch>/bh-bin6/tianwen.exe -Extra '--saturated-own-share','--saturated-measured'
 param(
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
     [Parameter(Mandatory)][string]$Root,
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][string]$Bin,
@@ -35,7 +36,7 @@ param(
     [string]$GiantAureole = '',
     # --reflection-offset's value, min,max (R14): empty passes none. Its own parameter for the same reason as the two above.
     [string]$ReflectionOffset = '',
-    [string]$Store = 'D:/Astro-Dataset/2026-10-12-full',
+    [string]$Store = "$(& "$PSScriptRoot/../../../denoise/machine-paths.ps1" datasets)/2026-10-12-full",
     # The starless root the plates are read from (its plates/ and stats/ folders). Empty is the store's own. R4f's
     # export names a root whose plates went through plate_grain.py, with the store's side files beside them.
     [string]$PlatesRoot = '',
