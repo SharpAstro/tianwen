@@ -8,7 +8,9 @@ model), else TIANWEN_TRANSPLANT (transplant.py's, where TIANWEN_SR_MODEL picks t
 """
 import os, csv, sys, glob, numpy as np
 from astropy.io import fits
-STORE=os.environ.get("TIANWEN_DATASET","D:/Astro-Dataset/2026-10-12-full"); OUT=os.environ.get("SITE_OUT") or os.environ.get("TIANWEN_TRANSPLANT","D:/temp/tianwen-scratch/transplant")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE=os.environ.get("TIANWEN_DATASET",machine_path("datasets") + "/2026-10-12-full"); OUT=os.environ.get("SITE_OUT") or os.environ.get("TIANWEN_TRANSPLANT",machine_path("rounds") + "/transplant")
 yy,xx=np.mgrid[-20:21,-20:21]; rr=np.hypot(yy,xx); sky=(rr>=12)&(rr<20)
 CHN=int(sys.argv.pop())
 E=[0,0.8,1.6,2.5,3.5,4.5,6,8]

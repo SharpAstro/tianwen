@@ -30,10 +30,14 @@ import argparse
 import json
 import re
 import shutil
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from recorded_roots import load_record, swapped_set
 
 ap = argparse.ArgumentParser()
 ap.add_argument('mode', nargs='?', choices=['planted', 'dig'],
@@ -141,7 +145,7 @@ def read_block(text_file, label):
 def run_planted():
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
-    reads = json.loads(Path(a.reads).read_text(encoding='utf-8'))['reads']
+    reads = load_record(a.reads)['reads']
     rows, times = [], []
     for n, r in enumerate(reads, 1):
         what = f"{r['group']}: {r['label']}"
@@ -183,7 +187,7 @@ def run_dig():
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
     rows_file = work / 'dig-rows.json'
-    got, secs = run([a.cli, 'dataset', 'starless-check', 'dig', '--set', a.set, '--rows', rows_file])
+    got, secs = run([a.cli, 'dataset', 'starless-check', 'dig', '--set', swapped_set(a.set, work), '--rows', rows_file])
     have = [l for l in got if not BANNER.match(l)]
     want = [l for l in Path(a.expected_read).read_text(encoding='utf-8').splitlines() if l != 'dig_read.py done']
     first = next((i for i, (w, h) in enumerate(zip(want, have)) if w != h), None)

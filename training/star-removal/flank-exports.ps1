@@ -2,11 +2,12 @@
 # plate-plain arm (the real starless plate, no wing draw, everything else synth22's) with ONE option added, --star-beta N,
 # every star at one beta N. Same binary and eight validation sessions as dig-2x2.ps1; outputs plate-beta8 and plate-beta20
 # beside its arms. Read with flank_cmp.py <session key> <root>.
-# Paths: TIANWEN_SR_SCRATCH (default D:/temp/tianwen-scratch), TIANWEN_DATASET (default D:/Astro-Dataset/2026-10-12-full),
+# Paths: TIANWEN_SR_SCRATCH (default <rounds>), TIANWEN_DATASET (default <datasets>/2026-10-12-full),
 # TIANWEN_CLI (default <scratch>/bh-bin8/tianwen.exe).
+$MachinePaths = "$PSScriptRoot/../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Continue'
-$scratch = if ($env:TIANWEN_SR_SCRATCH) { $env:TIANWEN_SR_SCRATCH } else { 'D:/temp/tianwen-scratch' }
-$store = if ($env:TIANWEN_DATASET) { $env:TIANWEN_DATASET } else { 'D:/Astro-Dataset/2026-10-12-full' }
+$scratch = if ($env:TIANWEN_SR_SCRATCH) { $env:TIANWEN_SR_SCRATCH } else { "$(& $MachinePaths rounds)" }
+$store = if ($env:TIANWEN_DATASET) { $env:TIANWEN_DATASET } else { "$(& $MachinePaths datasets)/2026-10-12-full" }
 $bin = if ($env:TIANWEN_CLI) { $env:TIANWEN_CLI } else { "$scratch/bh-bin8/tianwen.exe" }
 $out = "$scratch/dig-2x2"
 New-Item -ItemType Directory -Force $out | Out-Null

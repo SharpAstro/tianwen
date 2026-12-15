@@ -233,18 +233,28 @@ def _imports(tree):
     return names
 
 
+def _is_denoise_path_line(s):
+    return (isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+            and ast.unparse(s.value).startswith("sys.path.insert(0, ")
+            and ("__file__" in ast.unparse(s.value) or "TIANWEN_REPO" in ast.unparse(s.value))
+            and "denoise" in ast.unparse(s.value))
+
+
 def _strip_reader_statements(new_tree, old_tree):
     """Takes the added reader lines out of the new module: the machine_paths import, the sys.path line that puts
     training/denoise on the path (it names __file__ and denoise), and an `import os` or `import sys` the old file lacked."""
     had = _imports(old_tree)
     kept = []
+    # a script that already put training/denoise on the path keeps those lines: only the added ones are reader lines
+    owned = sum(1 for s in old_tree.body if _is_denoise_path_line(s))
     for s in new_tree.body:
         if isinstance(s, ast.ImportFrom) and s.module == READER_IMPORT[0] \
                 and [a.name for a in s.names] == [READER_IMPORT[1]]:
             continue
-        if (isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
-                and ast.unparse(s.value).startswith("sys.path.insert(0, ")
-                and "__file__" in ast.unparse(s.value) and "denoise" in ast.unparse(s.value)):
+        if _is_denoise_path_line(s):
+            if owned:
+                owned -= 1
+                kept.append(s)
             continue
         if isinstance(s, ast.Import):
             names = [a for a in s.names if ("import", a.name, a.asname) in had or a.name not in ("os", "sys")]
@@ -276,8 +286,10 @@ def python_items(text, values, new, old_tree=None):
 
 # ---------------------------------------------------------------- PowerShell
 
-PS_READER = r'(?:\$MachinePaths|"\$PSScriptRoot/[^"\r\n]*?machine-paths\.ps1")'
-PS_LINE = re.compile(r'^[ \t]*\$MachinePaths[ \t]*=[ \t]*"\$PSScriptRoot/[^"\r\n]*machine-paths\.ps1"[ \t]*(?:\r?\n|$)', re.MULTILINE)
+PS_READER = r'(?:\$MachinePaths|"\$(?:PSScriptRoot|env:TIANWEN_REPO)/[^"\r\n]*?machine-paths\.ps1")'
+PS_LINE = re.compile(r'^[ \t]*\$MachinePaths[ \t]*=[ \t]*(?:"\$(?:PSScriptRoot|env:TIANWEN_REPO)/[^"\r\n]*machine-paths\.ps1"'
+                     r'|if \(\$env:TIANWEN_REPO\) \{ "\$env:TIANWEN_REPO/[^"\r\n]*machine-paths\.ps1" \} else \{ "\$PSScriptRoot/[^"\r\n]*machine-paths\.ps1" \})'
+                     r'[ \t]*(?:\r?\n|$)', re.MULTILINE)
 PS_IN_STRING = re.compile(r"\$\(&\s+" + PS_READER + r"\s+(\w+)\s*\)")
 PS_EXPR = re.compile(r"\(&\s+" + PS_READER + r"\s+(\w+)\s*\)")
 PS_WINDOWS_VARIABLE = re.compile(r"\$env:(SystemRoot|ProgramFiles|windir)(?![\w(])", re.IGNORECASE)
@@ -452,7 +464,7 @@ def _fold_null_coalescing(items):
 
 # ---------------------------------------------------------------- bash
 
-SH_SOURCE = re.compile(r'^[ \t]*(?:source|\.)[ \t]+".*machine-paths\.sh"[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)', re.MULTILINE)
+SH_SOURCE = re.compile(r'^[ \t]*(?:source|\.)[ \t]+".*machine-paths\.sh.*"[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)', re.MULTILINE)
 SH_BIND = re.compile(r"^[ \t]*machine_path[ \t]+(\w+)[ \t]+(\w+)[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)", re.MULTILINE)
 SH_ALIVE = re.compile(r"\$[\w({?$!@#*-]|`")
 

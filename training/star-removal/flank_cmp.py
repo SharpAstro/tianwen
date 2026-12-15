@@ -18,8 +18,10 @@ with the DE1 defaults below. The beta 8 and 20 exports of item 5 are made by fla
 """
 import csv, json, os, sys, numpy as np
 
-S = os.environ.get("TIANWEN_REAL_VAL_ROOT", "C:/temp/tianwen-scratch")
-PL = os.environ.get("TIANWEN_DATASET", "D:/Astro-Dataset/2026-10-12-full") + "/starless/plates"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+S = os.environ.get("TIANWEN_REAL_VAL_ROOT", machine_path("scratch"))
+PL = os.environ.get("TIANWEN_DATASET", machine_path("datasets") + "/2026-10-12-full") + "/starless/plates"
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 min_beta = float(sys.argv[sys.argv.index("--min-beta") + 1]) if "--min-beta" in sys.argv else None
 if min_beta is not None:

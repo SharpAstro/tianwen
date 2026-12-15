@@ -3,14 +3,17 @@ crowded field and a bright star at 1:1 (300 px crops shown at 2x), every picture
 the StarXTerminator crop, white from the input crop). Columns: input, StarXTerminator, R4d as trained, the arm as
 trained, R4d through the product's chain, the arm through the product's chain (protection without the stars, floor5).
     python -I arm_look.py <model> <short label> <sheet name> <master> <y> <x> <label> [<master> <y> <x> <label>]...
-Writes D:/temp/tianwen-scratch/r4-look/<model>-look-<sheet name>.png."""
+Writes <rounds>/r4-look/<model>-look-<sheet name>.png."""
 import json, sys
 import numpy as np
 from astropy.io import fits
 from PIL import Image, ImageDraw
 
-W = "C:/temp/tianwen-scratch/f2-whole-master"; OUT = "D:/temp/tianwen-scratch/r4-look"
-cfg = json.load(open("C:/temp/tianwen-scratch/whole-blend3-scorecard.json"))
+import os
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+W = machine_path("scratch") + "/f2-whole-master"; OUT = machine_path("rounds") + "/r4-look"
+cfg = json.load(open(machine_path("scratch") + "/whole-blend3-scorecard.json"))
 H, Z = 150, 2
 M, LAB, name_ = sys.argv[1], sys.argv[2], sys.argv[3]
 B = "r4d_synth29_s0"

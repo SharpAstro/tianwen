@@ -21,7 +21,9 @@ from astropy.io import fits
 from scipy.ndimage import gaussian_filter
 
 OUT, ONNX = sys.argv[1], sys.argv[2]
-S = os.environ.get("TIANWEN_SR_STORE", "D:/Astro-Dataset/2026-10-12-full")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+S = os.environ.get("TIANWEN_SR_STORE", machine_path("datasets") + "/2026-10-12-full")
 CLI = os.environ.get("TIANWEN_SR_CLI", "tianwen")
 name = os.path.splitext(os.path.basename(ONNX))[0]
 os.makedirs(OUT, exist_ok=True)

@@ -24,7 +24,9 @@ import json, os, sys
 import numpy as np
 from scipy.ndimage import gaussian_filter, binary_dilation, median_filter, maximum_filter
 
-SCRATCH = os.environ.get("TIANWEN_SR_SCRATCH", "C:/temp/tianwen-scratch")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+SCRATCH = os.environ.get("TIANWEN_SR_SCRATCH", machine_path("scratch"))
 EVAL = f"{SCRATCH}/f2-eval-master"
 SETS = {"on-real-val": f"{SCRATCH}/r2-real-val", "on-random": f"{SCRATCH}/f2-random-master"}
 SIZE, CH = 256, 3

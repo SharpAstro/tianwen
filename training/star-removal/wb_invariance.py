@@ -11,8 +11,10 @@ import csv, os, subprocess, sys
 import numpy as np
 from astropy.io import fits
 
-STORE = os.environ.get("TIANWEN_SR_STORE", "D:/Astro-Dataset/2026-10-12-full")
-OUT = os.environ.get("TIANWEN_SR_OUT", "D:/temp/tianwen-scratch/wb-invariance")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE = os.environ.get("TIANWEN_SR_STORE", machine_path("datasets") + "/2026-10-12-full")
+OUT = os.environ.get("TIANWEN_SR_OUT", machine_path("rounds") + "/wb-invariance")
 CLI = os.environ.get("TIANWEN_SR_CLI", "tianwen")
 GAINS = [("r-half", (0.5, 1.0, 1.0)), ("g-half", (1.0, 0.5, 1.0)), ("b-half", (1.0, 1.0, 0.5)), ("r-quarter", (0.25, 1.0, 1.0))]
 RINGS = [(0, 2), (2, 4), (4, 8)]

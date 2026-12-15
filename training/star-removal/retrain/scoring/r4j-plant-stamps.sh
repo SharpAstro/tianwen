@@ -4,10 +4,14 @@
 # As r4j-plant.sh: main's frozen build with --keep-overshoot (bh-bin14), no core protection, no dig fill, one view.
 # A model's plate of the unplanted master ($P/<model>-0.fits) is the one r4j-plant.sh made. Scratch writes only.
 set -u
-CLI=D:/temp/tianwen-scratch/bh-bin14/tianwen.exe
-L=C:/temp/tianwen-scratch/f2-logs-master
-M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
-P=D:/temp/tianwen-scratch/plant-neb2
+source "${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path SCRATCH scratch
+machine_path STARNET starnet
+CLI=$ROUNDS/bh-bin14/tianwen.exe
+L=$SCRATCH/f2-logs-master
+M=$STARNET/Sag_Triplet_OIII-RGB-session_1.fits
+P=$ROUNDS/plant-neb2
 READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \

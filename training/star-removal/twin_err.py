@@ -6,7 +6,9 @@ outside and mean figures are a quarter sample; the TRUE clean twin rows of real_
 import json, os, sys
 import numpy as np
 from scipy.ndimage import gaussian_filter, binary_dilation, median_filter
-S = os.environ.get("TIANWEN_SR_SCRATCH", "C:/temp/tianwen-scratch"); T = f"{S}/f2-random-master"; E = f"{S}/f2-eval-master"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+S = os.environ.get("TIANWEN_SR_SCRATCH", machine_path("scratch")); T = f"{S}/f2-random-master"; E = f"{S}/f2-eval-master"
 rd = lambda p: np.fromfile(p, "<f2").reshape(3, 256, 256).astype(np.float32)
 noise = lambda img: np.array([1.4826 * np.median(np.abs((h := c - median_filter(c, 5)) - np.median(h))) for c in img])
 base, models = sys.argv[1], sys.argv[1:]

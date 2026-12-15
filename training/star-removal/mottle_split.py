@@ -8,7 +8,9 @@ import os, csv, gzip, sys, collections
 import numpy as np
 from astropy.io import fits
 from scipy.ndimage import uniform_filter, median_filter, binary_dilation
-STORE = os.environ.get("TIANWEN_SR_STORE", "D:/Astro-Dataset/2026-10-12-full"); B = 300; stem = sys.argv[1]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE = os.environ.get("TIANWEN_SR_STORE", machine_path("datasets") + "/2026-10-12-full"); B = 300; stem = sys.argv[1]
 P = f"{STORE}/starless/plates/{stem}_plate"
 plate = np.asarray(fits.getdata(P + ".fits"), np.float32)
 inp = np.asarray(fits.getdata(P + ".inpainted.fits.gz")) > 0

@@ -11,13 +11,15 @@ found there the share of its peak our model's starless image still holds (over h
 
     python -I audit.py train <export tiles dir> <label> [cells per session]
     python -I audit_bp.py real <out dir> <plate folder under the whole-master root>=<label> [...]
-Results append to D:/temp/tianwen-scratch/fork-b/audit.txt and are kept as .npz beside it.
+Results append to <rounds>/fork-b/audit.txt and are kept as .npz beside it.
 """
 import json, os, random, sys
 import numpy as np
 from scipy.ndimage import maximum_filter, median_filter, uniform_filter
 
-OUT = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "real" else "C:/temp/e2/explore/r4g"
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+OUT = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "real" else machine_path("experiments") + "/explore/r4g"
 TAGS = [tuple(a.split("=", 1)) for a in sys.argv[3:]] if len(sys.argv) > 3 and sys.argv[1] == "real" else []
 B_EDGES = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1.01]
 C_EDGES = [1, 3, 5, 10, 30, 1e9]
@@ -99,8 +101,8 @@ def train(tiles_dir, label, per_session=3):
 def real():
     from astropy.io import fits
     sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training/star-removal"))
-    cfg = json.load(open("C:/temp/tianwen-scratch/whole-blend3-scorecard.json"))
-    W = "C:/temp/tianwen-scratch/f2-whole-master"
+    cfg = json.load(open(machine_path("scratch") + "/whole-blend3-scorecard.json"))
+    W = machine_path("scratch") + "/f2-whole-master"
     mtf = lambda beta, x: (beta - 1.0) * np.clip(x, 0, 1) / ((2.0 * beta - 1.0) * np.clip(x, 0, 1) - beta)
     for name, y, x, title in (("sag", 1337, 1929, "the Lagoon core"), ("tarantula", 1516, 1456, "30 Doradus")):
         m = np.asarray(fits.getdata(cfg["masters"][name]), np.float64)

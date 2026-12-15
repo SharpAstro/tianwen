@@ -5,7 +5,7 @@ What a retrain and a re-score of the star remover need, stage by stage, is in
 code side of it: every script R7's training data, training, scoring and read ran from scratch folders outside the repo
 (`C:/temp/e2`, `C:/temp/tianwen-scratch`), copied here on 2026-12-03 so that losing those folders loses no code.
 
-**The copies are the scratch files as they ran, with four changes and nothing else** (R8's and R9c's, added
+**The copies are the scratch files as they ran, with five changes and nothing else** (R8's and R9c's, added
 2026-12-07, too: `r8/chain.ps1` is the one of them that named the checkout or waited):
 - **The checkout's path is a variable.** Where a script named the tianwen checkout by its home-directory path, it now
   reads `TIANWEN_REPO` (bash `${TIANWEN_REPO:?...}`, Python `os.environ["TIANWEN_REPO"]`, PowerShell
@@ -20,6 +20,18 @@ code side of it: every script R7's training data, training, scoring and read ran
   `training/azure/upload-cache.ps1` from `$env:TIANWEN_REPO` (it called a scratch git worktree), and
   `data-chain/r4haz-launch.ps1` calls `training/azure/launch-batch.ps1` from it likewise.
 - **Line endings are LF.** `teacher/train.txt` and `teacher/val.txt` were CRLF.
+- **Their folders come from the settings file** (#2778, `training/denoise/machine-paths.example.json`). Every drive path in the
+  copies of `r7/`, `r8/`, `r9c/`, `scoring/`, `review/`, `teacher/`, `data-chain/`, `heldout/`, `m45syn/` and `nuclei/` is now a key:
+  `C:/temp/e2` is `experiments`, `C:/temp/tianwen-scratch` is `scratch`, `D:/temp/tianwen-scratch` is `rounds`,
+  `E:/tianwen-scratch` is `fast_scratch`, `D:/Astro-Dataset` is `datasets`, `D:/Astro-Organized` is `archive`, the StarNet masters are
+  `starnet`. The suffix of every path is as it was, and a script that calls another at its scratch path still calls it there,
+  under the key's folder. The reader is found from the script's own folder; a copy run from a scratch folder finds it through
+  `TIANWEN_REPO` (bash and Python try the script's folder first and then `TIANWEN_REPO`; the PowerShell drivers use
+  `TIANWEN_REPO` when it is set; the scripts that already needed `TIANWEN_REPO` use it alone). A parameter default of
+  `heldout/stack-night.ps1` (`-Dark`, `-Bias`) can only look from the script's folder: give both in a copy run elsewhere.
+  The free-space guards name the drive of the root they guard (`(Get-PSDrive ((& $MachinePaths rounds).Substring(0, 1)))`, and
+  `${FAST_SCRATCH%%/*}` in `teacher/teacher-plates8.sh`) and say it in their messages. `tools/drive-path-proof/proof.py` checks
+  each script against `origin/main`: with the keys' values of 2026-12-15 every path is its old literal.
 
 **The scripts still call each other at their scratch paths** (for example `r7-score.ps1` runs
 `C:/temp/e2/explore/r4h1-step.sh`), and they read and write the scratch data roots (`D:/temp/tianwen-scratch`,
@@ -38,6 +50,12 @@ the repo's `training/denoise` with the frozen files (`n2n_smoke.py`, the older `
 `CHECK-*.txt`, `low-beta-sessions.txt`) over it, and puts back the files of the frozen scorer
 folders that were the repo's own on 2026-12-03. It compares by hash, so a file that differs from its scratch twin only
 in line endings shows as "kept".
+Since the fifth change (the folders come from the settings file) the scripts the restore maps are no longer the bytes of
+2026-12-03, so on a machine that restored them before, the hash compare shows every converted one as `DIFFERS, kept`
+(`-Overwrite` replaces them, and a first restore on a clean machine is unaffected. The restore's own folders (`$e2`, the three `r3g-src`
+folders) come from the `experiments` and `scratch` keys, so it restores to wherever the file says, which may not be `C:/temp/e2`. The
+frozen trainer folders it rebuilds from `training/denoise` now hold the converted `training/denoise` scripts as well: that
+is what the repo holds, and `frozen/` is not changed.
 
 **Run the restore from a checkout of main at this folder's merge (2026-12-03).** It takes the repo-side files (the
 trainer folders' `training/denoise`, the scorer folders' unchanged files) from whatever checkout it runs in, and only
@@ -118,3 +136,13 @@ with); `--workers` caps the stars check's 25 px median (8 at most beside a train
 `scoring/pcs_check.py` asks protect-cores for `--core-catalogue none`, the option the scoring's binary has, and reads the
 old `-pc` plates only where they exist, so the check runs; the round's own copy of it (`C:/temp/e2/explore`) is the old one
 until it is copied again.
+
+## What the next leg must widen: the question drivers' text edits
+
+`review/mono_test2.py` is copied by the R10 to R13 question drivers (`r10/score/question/r10_question.py` and its siblings under
+`r11/`, `r12/`, `r13/`, including the `question-v2` ones), which replace its `OUT` and `CLI` lines with regular expressions:
+`^OUT = ".*"$` and `^CLI = ".*"$`. Those lines are no longer one quoted literal (`OUT = machine_path("rounds") + "/h4-review"`,
+`CLI = machine_path("rounds") + "/bh-bin14/tianwen.exe"`), so the two expressions match nothing and the drivers stop with
+"mono_test2.py edit failed". The MASTERS expression (`^MASTERS = \[.*?\]\n(?=MODELS)`) and the `sys.path.insert(0, HERE)` one still match.
+The leg that converts the drivers widens the two to `^OUT = .*$` and `^CLI = .*$` (checked in memory against the new text: each matches
+exactly once, the same as before). Until then do not run a question driver against these copies.

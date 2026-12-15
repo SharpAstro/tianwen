@@ -2,15 +2,16 @@
 # (--ground-weight 3), the star floor kept at 5 (--ground-sigma 5, so noise alone marks nothing). It reads the dose: R9a
 # and R9b, both at weight 10, took the bright ground's stars and the nebula's light with them. R7 seed 0 fine-tuned on
 # R8's cache with R7's line, 30,000 steps of a cosine from 5e-5, the same frozen trainer as R9a and R9b
-# (C:/temp/e2/r9a-run). The control is R9a's (r9a_ctl_s0): the weight and the floor enter only the weight map, so a run
+# (<experiments>/r9a-run). The control is R9a's (r9a_ctl_s0): the weight and the floor enter only the weight map, so a run
 # without the weight is the same run. Then the read (r9c_stars.py, r9c_where.py), with R9b beside.
 # Every stage is skipped when its output exists, so a relaunch resumes (the trainer resumes from its checkpoint).
-# To stop between stages, create C:/temp/e2/r9c/stop.
+# To stop between stages, create <experiments>/r9c/stop.
+$MachinePaths = if ($env:TIANWEN_REPO) { "$env:TIANWEN_REPO/training/denoise/machine-paths.ps1" } else { "$PSScriptRoot/../../../denoise/machine-paths.ps1" }
 $ErrorActionPreference = 'Stop'
-$D = 'C:/temp/e2/r9c'
-$cache = 'C:/temp/tianwen-scratch/r2-synth32n'
-$extra = 'D:/temp/tianwen-scratch/r2-teach1'
-$init = 'C:/temp/e2/r7/batch-peek/r7b_synth32twgm_s0.pt'
+$D = "$(& $MachinePaths experiments)/r9c"
+$cache = "$(& $MachinePaths scratch)/r2-synth32n"
+$extra = "$(& $MachinePaths rounds)/r2-teach1"
+$init = "$(& $MachinePaths experiments)/r7/batch-peek/r7b_synth32twgm_s0.pt"
 $status = "$D/status.txt"
 function Set-Status([string]$t) { "$(Get-Date -Format o) $t" | Out-File $status -Encoding utf8 }
 $line = @('--train', '--cache', $cache, '--synthetic', '--loss', 'l2', '--upsample', '--cond-map', '--band-loss', '3',
@@ -25,7 +26,7 @@ try {
     if (-not (Test-Path "$D/$name.pt")) {
         if (Test-Path "$D/stop") { Set-Status "stopped before $name"; return }
         Set-Status "train $name"
-        Push-Location 'C:/temp/e2/r9a-run'
+        Push-Location "$(& $MachinePaths experiments)/r9a-run"
         try { & python -I n2n_smoke.py @line --out "$name.pt" --ground-weight 3 --ground-sigma 5 *>> "$D/$name.log" } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "train $name failed (exit $LASTEXITCODE)" }
         foreach ($f in Get-ChildItem $cache -Filter "$name*.pt") { Move-Item -Force $f.FullName $D }

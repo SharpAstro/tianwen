@@ -1,8 +1,9 @@
 # The M45 synthetic's preview (owner 2026-12-09): R11 arm a's giants with --reflection-nebulae 1 on two nebula nights of R8,
 # 12 cells x 2 draws each, so every cell holds a nebula lit by a star and every draw its giant. CPU only, nothing trained.
+$MachinePaths = if ($env:TIANWEN_REPO) { "$env:TIANWEN_REPO/training/denoise/machine-paths.ps1" } else { "$PSScriptRoot/../../../denoise/machine-paths.ps1" }
 $ErrorActionPreference = 'Stop'
-$w = 'D:/temp/tianwen-scratch/m45syn'
-$r8 = 'C:/temp/tianwen-scratch/r8'
+$w = "$(& $MachinePaths rounds)/m45syn"
+$r8 = "$(& $MachinePaths scratch)/r8"
 $bin = "$w/bin/tianwen.exe"
 $a = @('dataset', 'degrade', '--bake', "$r8/bake", '--plates', "$r8/starless",
     '--mode', 'stars', '--shape', 'warped', '--warp-sigma', '0.5', '--warp-sigma-drizzle', '0', '--cells', '12', '--draws', '2', '--seed', '1',

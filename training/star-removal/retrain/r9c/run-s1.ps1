@@ -5,12 +5,13 @@
 # both (r9cs1-score.ps1), and the question at one view and at two (question/, question-v2/), R7 seed 1 beside.
 # The line is R9c's run.ps1's word for word but for --init-from (R7 seed 1) and --seed 1, last so they win.
 # Every stage is skipped when its output exists, so a relaunch resumes (the trainer resumes from its checkpoint).
-# To stop between stages, create C:/temp/e2/r9c-s1/stop.
+# To stop between stages, create <experiments>/r9c-s1/stop.
+$MachinePaths = if ($env:TIANWEN_REPO) { "$env:TIANWEN_REPO/training/denoise/machine-paths.ps1" } else { "$PSScriptRoot/../../../denoise/machine-paths.ps1" }
 $ErrorActionPreference = 'Stop'
-$D = 'C:/temp/e2/r9c-s1'
-$cache = 'C:/temp/tianwen-scratch/r2-synth32n'
-$extra = 'D:/temp/tianwen-scratch/r2-teach1'
-$init = 'C:/temp/e2/r7/batch-peek/r7b_synth32twgm_s1.pt'
+$D = "$(& $MachinePaths experiments)/r9c-s1"
+$cache = "$(& $MachinePaths scratch)/r2-synth32n"
+$extra = "$(& $MachinePaths rounds)/r2-teach1"
+$init = "$(& $MachinePaths experiments)/r7/batch-peek/r7b_synth32twgm_s1.pt"
 $status = "$D/status.txt"
 function Set-Status([string]$t) { "$(Get-Date -Format o) $t" | Out-File $status -Encoding utf8 }
 function Stopped { if (Test-Path "$D/stop") { Set-Status 'stopped by the stop file'; return $true }; return $false }
@@ -28,7 +29,7 @@ try {
         if (Test-Path "$D/$name.pt") { continue }
         if (Stopped) { return }
         Set-Status "train $name"
-        Push-Location 'C:/temp/e2/r9a-run'
+        Push-Location "$(& $MachinePaths experiments)/r9a-run"
         try { & python -I n2n_smoke.py @line --out "$name.pt" @($run.Extra) *>> "$D/$name.log" } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "train $name failed (exit $LASTEXITCODE)" }
         foreach ($f in Get-ChildItem $cache -Filter "$name*.pt") { Move-Item -Force $f.FullName $D }

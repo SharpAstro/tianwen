@@ -13,7 +13,9 @@ import numpy as np
 from astropy.io import fits
 from scipy.ndimage import median_filter
 
-sys.path.insert(0, "C:/temp/e2/explore/reg")
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+sys.path.insert(0, machine_path("experiments") + "/explore/reg")
 import nebula_rows as NR
 
 BLOCK, FILTER, NEBULA_SIGMA, BORDER = 8, 7, 20.0, 32

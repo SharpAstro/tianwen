@@ -8,7 +8,7 @@ mono_plant.py's method on one plane (plant_stars.py's stamps; the field's stars 
 since no catalogue is at hand). Every remover as the scorecard runs a mono master: ours with --mono-as-rgb, one view,
 no core protection, no dig fill, --keep-overshoot; StarXTerminator as it is, judge only. Read by the repo's
 plant_read.py, and neb_curve.py's broad light by level. Frames and plates under
-D:/temp/tianwen-scratch/h4-review/plant-<tag>. Resumable. No training."""
+<rounds>/h4-review/plant-<tag>. Resumable. No training."""
 import argparse, os, subprocess, sys, time
 import numpy as np
 from astropy.io import fits

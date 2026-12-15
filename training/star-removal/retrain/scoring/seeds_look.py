@@ -7,7 +7,10 @@ import numpy as np
 from astropy.io import fits
 from PIL import Image, ImageDraw
 
-cfg = json.load(open("C:/temp/tianwen-scratch/whole-blend3-scorecard.json"))
+import os
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+cfg = json.load(open(machine_path("scratch") + "/whole-blend3-scorecard.json"))
 H, Z = 150, 2
 out = sys.argv[1]
 cut = sys.argv.index("--")

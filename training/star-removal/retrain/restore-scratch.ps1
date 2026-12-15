@@ -1,15 +1,16 @@
-# Puts R7's drivers back at the scratch paths they call each other by (C:/temp/e2/..., C:/temp/tianwen-scratch/...), and
+# Puts R7's drivers back at the scratch paths they call each other by (<experiments>/..., <scratch>/...), and
 # rebuilds the two frozen trainer folders from the repo's training/denoise (minus eight files they never held) plus their frozen files. A DRY RUN
 # unless -Apply: it prints what it would copy. It never overwrites a file that exists and differs, unless -Overwrite.
 # The copies read the checkout from TIANWEN_REPO (set it before running them), which this script also sets for the
 # current process only. See README.md beside this file and docs/architecture/star-remover-retrain.md.
 #   pwsh -NoProfile -File restore-scratch.ps1 [-Apply] [-Overwrite]
 param([switch]$Apply, [switch]$Overwrite)
+$MachinePaths = "$PSScriptRoot/../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = (Resolve-Path "$here/../../..").Path
 $sr = "$repo/training/star-removal"
-$e2 = 'C:/temp/e2'
+$e2 = "$(& $MachinePaths experiments)"
 $map = [ordered]@{}
 foreach ($n in 'r4h1-step.sh', 'pcs-run.sh', 'pcs_check.py', 'floor5-chain.sh', 'audit_bp.py', 'seeds_look.py', 'arm_look.py', 'pc_zoom.py',
     'r4j-plant.sh', 'r4j-plant-stamps.sh', 'plant-run.sh') { $map["$here/scoring/$n"] = "$e2/explore/$n" }
@@ -26,13 +27,13 @@ foreach ($n in 'export-synth.ps1', 'synth-sessions.txt') { $map["$sr/$n"] = "$e2
 foreach ($n in 'r5-export.ps1', 'r5-prepare.ps1', 'teacher-plates8.sh', 'restart-generator8.ps1', 'rules4.txt', 'sessions.txt', 'train.txt',
     'val.txt', 'teacher_combine.py') { $map["$here/teacher/$n"] = "$e2/h4/$n" }
 # The frozen scorer variants, and beside them the files of their folders that were identical to the repo's on 2026-12-03.
-$map["$here/frozen/r3g-src/score_whole.py"] = 'C:/temp/tianwen-scratch/r3g-src/training/star-removal/score_whole.py'
+$map["$here/frozen/r3g-src/score_whole.py"] = "$(& $MachinePaths scratch)/r3g-src/training/star-removal/score_whole.py"
 # remover_check2.py and glow_ring.py were the repo's own until their measures moved into our own code (#2693, `tianwen
 # dataset starless-check`; the repo's glow_ring.py keeps only the stretch nebula_faint_stars.py imports): the frozen ones are kept.
 foreach ($n in 'remover_check2.py', 'glow_ring.py') {
-    $map["$here/frozen/r3g-src/$n"] = "C:/temp/tianwen-scratch/r3g-src/training/star-removal/$n" }
+    $map["$here/frozen/r3g-src/$n"] = "$(& $MachinePaths scratch)/r3g-src/training/star-removal/$n" }
 foreach ($n in 'm31_nucleus.py', 'profiles.py', 'gaia_remover_check.py') {
-    $map["$sr/$n"] = "C:/temp/tianwen-scratch/r3g-src/training/star-removal/$n" }
+    $map["$sr/$n"] = "$(& $MachinePaths scratch)/r3g-src/training/star-removal/$n" }
 $map["$here/frozen/explore-reg/nebula_rows.py"] = "$e2/explore/reg/nebula_rows.py"
 $map["$here/frozen/explore-frozen/nebula_stars_row.py"] = "$e2/explore/frozen/star-removal/nebula_stars_row.py"
 foreach ($n in 'gaia_compact.py', 'bright_star_sheet.py') { $map["$sr/$n"] = "$e2/explore/frozen/star-removal/$n" }

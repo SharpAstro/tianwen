@@ -1,6 +1,6 @@
 """What the grain rule took from a plate, looked at (#2203, before R4f is registered, 2026-11-20).
     python -I grain_look.py <stored plates> <grain plates> <folder>/<sheet name> <stem substring> [<stem substring> ...]
-The sheet is written as <folder>/grain-look-<sheet name>.png (as run on DE1 the folder was D:/temp/tianwen-scratch/r4-look,
+The sheet is written as <folder>/grain-look-<sheet name>.png (as run on DE1 the folder was <rounds>/r4-look,
 written into the script then; it is part of the third argument since the script came into the tree, 2026-11-21).
 Per plate two 300 px cells at 2x: the cell where the rule took the most broad structure (the rms of stored less grain
 through a 9 px box), and the cell at the median of that measure among the cells it touched. Three pictures a cell on one

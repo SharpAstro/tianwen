@@ -29,10 +29,12 @@ from scipy.ndimage import median_filter
 
 # Where the inputs live: TIANWEN_SR_SCRATCH (the scratch root) and TIANWEN_SR_PLATES (the bake's starless plates),
 # each defaulting to DE1's folder. Read from the environment because these scripts run with python -I.
-SCRATCH = os.environ.get("TIANWEN_SR_SCRATCH", "C:/temp/tianwen-scratch")
-PLATES = os.environ.get("TIANWEN_SR_PLATES", "D:/Astro-Dataset/2026-10-12-full/starless/plates")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+SCRATCH = os.environ.get("TIANWEN_SR_SCRATCH", machine_path("scratch"))
+PLATES = os.environ.get("TIANWEN_SR_PLATES", machine_path("datasets") + "/2026-10-12-full/starless/plates")
 # The 2026-09-29 bake's plates, which hold the sessions the later bake dropped.
-PLATES_OLD = os.environ.get("TIANWEN_SR_PLATES_OLD", "D:/Astro-Dataset/2026-09-29-full/starless/plates")
+PLATES_OLD = os.environ.get("TIANWEN_SR_PLATES_OLD", machine_path("datasets") + "/2026-09-29-full/starless/plates")
 REALX = f"{SCRATCH}/r2-real-val"; TWINX = f"{SCRATCH}/f2-random-master"
 EVAL = f"{SCRATCH}/f2-eval-master"; SXT = f"{SCRATCH}/sxt-real-val"
 SIZE, CH, RIM, W = 256, 3, 16, 22

@@ -13,9 +13,11 @@ import csv, hashlib, os, subprocess, sys
 import numpy as np
 from astropy.io import fits
 
-STORE = os.environ.get("TIANWEN_DATASET", "D:/Astro-Dataset/2026-10-12-full")
-OUT = os.environ.get("TIANWEN_TRANSPLANT", "D:/temp/tianwen-scratch/transplant")
-CLI = os.environ.get("TIANWEN_CLI", "C:/temp/e2/sr-cli/tianwen.exe")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE = os.environ.get("TIANWEN_DATASET", machine_path("datasets") + "/2026-10-12-full")
+OUT = os.environ.get("TIANWEN_TRANSPLANT", machine_path("rounds") + "/transplant")
+CLI = os.environ.get("TIANWEN_CLI", machine_path("experiments") + "/sr-cli/tianwen.exe")
 DY, DX = 37, 53
 RINGS = [(0, 2), (2, 4), (4, 8), (8, 16)]
 BANDS = [("20-100", 20, 100), ("100-1000", 100, 1000), (">=1000", 1000, 1e9)]

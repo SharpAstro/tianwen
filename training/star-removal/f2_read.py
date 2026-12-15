@@ -5,7 +5,7 @@ the spread of two seeds of one recipe on the master-stretched set (the bar the p
 sessions and F2's on 7 (the Orion night is absent from every new set), so where the old report holds a per-session breakdown the
 old A's column is pooled over the same 7 sessions; else it is the 8-session figure and the line says so.
 
-    python -I f2_read.py --old C:/temp/e2/r2-eval --new C:/temp/tianwen-scratch/f2-eval-master --models r2i_synth4_s0 r2i_synth4_s1 r2t_synth4_s1 r2w_synth11_s0 --seeds r2i_synth4_s0 r2i_synth4_s1
+    python -I f2_read.py --old <experiments>/r2-eval --new <scratch>/f2-eval-master --models r2i_synth4_s0 r2i_synth4_s1 r2t_synth4_s1 r2w_synth11_s0 --seeds r2i_synth4_s0 r2i_synth4_s1
 """
 import argparse
 import json

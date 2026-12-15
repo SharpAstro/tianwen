@@ -16,7 +16,9 @@ import json, os, sys
 import numpy as np
 from astropy.io import fits
 from scipy.ndimage import gaussian_filter, binary_dilation, median_filter, maximum_filter, zoom
-S = os.environ.get("TIANWEN_SR_SCRATCH", "C:/temp/tianwen-scratch")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+S = os.environ.get("TIANWEN_SR_SCRATCH", machine_path("scratch"))
 cfg = json.load(open(sys.argv[3] if len(sys.argv) > 3 else f"{S}/whole-blend3-scorecard.json", encoding="utf-8"))
 tag, mode = sys.argv[1], sys.argv[2]
 if mode not in ("floor", "fill", "floor2", "floor3", "floor4", "floor5"):

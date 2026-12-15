@@ -11,11 +11,13 @@ import json, os, sys
 import numpy as np
 from scipy.ndimage import median_filter
 
-sys.path.insert(0, "C:/temp/e2/explore/reg")
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+sys.path.insert(0, machine_path("experiments") + "/explore/reg")
 import nebula_rows as NR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EXPORT = "D:/temp/tianwen-scratch/r3-train-teach1/teach1"
+EXPORT = machine_path("rounds") + "/r3-train-teach1/teach1"
 BLOCK, FILTER, RIM = 8, 7, 16
 EDGES = [20, 50, 100, 200, 500, 1000, 2000, 5000, 1e9]
 
