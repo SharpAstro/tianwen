@@ -14,10 +14,13 @@ This script only reports. Deletion is a separate, reviewed step the user runs.
 import csv
 import os
 import collections
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-PROV = "D:/Astro-Organized/_provenance"
+PROV = machine_path("archive") + "/_provenance"
 CAND = os.path.join(PROV, "deletion-candidates.csv")
-ORG = "D:/Astro-Organized"
+ORG = machine_path("archive")
 
 rows = list(csv.DictReader(open(CAND, encoding="utf-8")))
 print(f"deletion-candidates.csv: {len(rows):,} rows recorded by an earlier curation pass\n")

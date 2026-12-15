@@ -19,9 +19,12 @@ import os
 import collections
 import numpy as np
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-PICS = r'D:/Astro-Pics'
-ORG = r'D:/Astro-Organized'
+PICS = machine_path("captures")
+ORG = machine_path("archive")
 
 
 def hdr(p):

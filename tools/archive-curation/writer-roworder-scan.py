@@ -17,8 +17,10 @@ warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
 
 import digest_ledger  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-OUT = "C:/temp/e2/writer-roworder.json"
+OUT = machine_path("experiments") + "/writer-roworder.json"
 KEYS = ("SWCREATE", "CREATOR", "PROGRAM", "DATE-OBS", "ROWORDER", "BAYERPAT", "INSTRUME",
         "TELESCOP", "XBAYROFF", "YBAYROFF", "NAXIS1", "NAXIS2", "IMAGETYP")
 

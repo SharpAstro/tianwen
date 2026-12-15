@@ -9,7 +9,7 @@ guarantees that, and a manifest pins frames by a digest of their pixels, so this
 WRITE a manifest from the PSF store. It FILTERS one:
 
   1. list the qualifying sessions (this script, no --manifest):
-         python tools/psf-seeing-split.py D:/Astro-Dataset/2026-09-full
+         python tools/psf-seeing-split.py <datasets>/2026-09-full
   2. stack the whole session once, which writes master_<slug>.manifest.json beside the master with
      every registered frame's transform and the reference it chose;
   3. split that manifest into the two thirds (this script, with --manifest and --session), which keeps

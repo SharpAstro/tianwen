@@ -14,9 +14,12 @@ import json
 import re
 import sys
 from datetime import date, datetime
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 store, coverage_tsv = sys.argv[1], sys.argv[2]
-MAP = 'D:/Astro-Organized/_provenance/session-calibration-map.csv'
+MAP = machine_path("archive") + '/_provenance/session-calibration-map.csv'
 
 psf = {}
 with open(f'{store}/stats/psf-sessions.jsonl', encoding='utf-8') as f:

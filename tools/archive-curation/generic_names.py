@@ -7,9 +7,12 @@ import csv
 import collections
 import os
 import re
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 GENERIC = re.compile(r'^(frame_\d+|capture_\d+|.*_\d{5}_?)\.fits?$', re.IGNORECASE)
-ROOTS = [r'D:/Astro-Organized', r'D:/Astro-Unsorted']
+ROOTS = [machine_path("archive"), machine_path("unsorted")]
 
 ino = set()
 for root in ROOTS:
@@ -23,7 +26,7 @@ for root in ROOTS:
                     pass
 
 c = collections.Counter()
-for r in csv.DictReader(open(r'C:/temp/e2/archive-ledger.csv', encoding='utf-8')):
+for r in csv.DictReader(open(machine_path("experiments") + r'/archive-ledger.csv', encoding='utf-8')):
     if r['verdict'] != 'SALVAGEABLE' or r['reachable'] != 'True':
         continue
     name = os.path.basename(r['path'])

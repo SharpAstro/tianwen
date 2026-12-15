@@ -30,7 +30,7 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "docs", "plans", "colour-theme-m
 SCALE = 2
 W, H = 660, 470
 
-FONT_DIR = os.environ.get("WINDIR", "C:/Windows") + "/Fonts"
+FONT_DIR = os.environ["WINDIR"] + "/Fonts"
 F_REG = FONT_DIR + "/segoeui.ttf"
 F_SEMI = FONT_DIR + "/seguisb.ttf"
 F_MONO = FONT_DIR + "/consola.ttf"

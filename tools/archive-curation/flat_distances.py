@@ -4,8 +4,11 @@ Mirrors what the resolver sees: session.Lights[0] against a flat group's epoch."
 import os
 from datetime import datetime, timezone
 from astropy.io import fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-R = 'D:/Astro-Organized/'
+R = machine_path("archive") + '/'
 CAMS = ('ZWO-ASI585MC-Pro', 'ZWO-ASI1600MM-Pro', 'ZWO-ASI294MC')
 
 

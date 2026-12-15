@@ -16,8 +16,8 @@ refusing if the target already exists, and records every rename in move-log.csv 
 record: swap columns to reverse). Nothing is ever deleted.
 
 Usage:
-  python tools/archive-curation/astro-archive-organize.py --index "D:\\Astro-Reports\\fits-index.jsonl" ^
-      --source "D:\\BobbyBox-Temp" --canonical "D:\\Astro-Pics" --out "D:\\Astro-Reports"
+  python tools/archive-curation/astro-archive-organize.py --index "<reports>\\fits-index.jsonl" ^
+      --source "<folder>" --canonical "<captures>" --out "<reports>"
   ... --apply     # execute the MOVE rows after reviewing move-plan.csv
 """
 

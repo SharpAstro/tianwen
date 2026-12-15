@@ -2,8 +2,8 @@
 
 Dry run by default. --apply:
   1. copies session-calibration-map.csv to the next free .bakN, then appends group M's row
-     (C:/temp/e2/groupM-calmap-row.csv, 20 columns, checked against the map's header);
-  2. appends the group M section (C:/temp/e2/groupM-corrections-section.md) to CORRECTIONS.md.
+     (<experiments>/groupM-calmap-row.csv, 20 columns, checked against the map's header);
+  2. appends the group M section (<experiments>/groupM-corrections-section.md) to CORRECTIONS.md.
 Refuses when either record is already present, so running it twice changes nothing.
 Then run: python targetview.py --apply
 """
@@ -11,12 +11,14 @@ import csv
 import os
 import shutil
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAP = os.path.join(HERE, "session-calibration-map.csv")
 CORRECTIONS = os.path.join(HERE, "CORRECTIONS.md")
-ROW = "C:/temp/e2/groupM-calmap-row.csv"
-SECTION = "C:/temp/e2/groupM-corrections-section.md"
+ROW = machine_path("experiments") + "/groupM-calmap-row.csv"
+SECTION = machine_path("experiments") + "/groupM-corrections-section.md"
 SECTION_MARK = "## 2026-09-17: the ASI294MC Eta Carinae night's frame types"
 
 

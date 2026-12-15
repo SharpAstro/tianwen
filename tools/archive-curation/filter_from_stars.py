@@ -37,7 +37,7 @@ darks yourself as LIGHTS=DARKS[,DARKS...]. A session with neither is skipped, an
 Rows are read in file order and BAYERPAT applies as written, as TianWen's reader does (every archive frame is
 TOP-DOWN). A frame with no BAYERPAT is skipped: star colours need a CFA.
 
-  python filter_from_stars.py LIGHTS[=DARKS[,DARKS...]] [LIGHTS ...] [--subs 6] [--darks 12] [--organized D:/Astro-Organized]
+  python filter_from_stars.py LIGHTS[=DARKS[,DARKS...]] [LIGHTS ...] [--subs 6] [--darks 12] [--organized <archive>]
 
 First run, 2026-10-10: the Uranus-C Lagoon of 2023-08-09, filed as Unidentified-HaOIII on its sky rate alone, reads
 -0.04 (Spearman -0.13): dual-band, as filed.
@@ -53,6 +53,8 @@ import sys
 import astropy.io.fits as fits
 import numpy as np
 from scipy import ndimage, stats
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 FRAME_EXTENSIONS = ('.fits', '.fit', '.fts', '.fz')
 FOLDER = re.compile(r'^\d{4}-\d{2}-\d{2}-g(?P<gain>[^-]+)-o(?P<offset>[^-]+)-t(?P<temp>[+-]?\d+(?:\.\d+)?)'
@@ -280,7 +282,7 @@ def main():
     parser.add_argument('sessions', nargs='+', help='light folders, each optionally =DARK[,DARK...]')
     parser.add_argument('--subs', type=int, default=6, help='lights read per session, spread over the night')
     parser.add_argument('--darks', type=int, default=12, help='darks in each master')
-    parser.add_argument('--organized', default='D:/Astro-Organized', help='the archive root darks are matched in')
+    parser.add_argument('--organized', default=machine_path("archive"), help='the archive root darks are matched in')
     args = parser.parse_args()
     rows, skipped = [], []
     for spec in args.sessions:

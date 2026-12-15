@@ -10,8 +10,11 @@ import os
 import collections
 
 import digest_ledger
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-CAND = "D:/Astro-Organized/_provenance/deletion-candidates.csv"
+CAND = machine_path("archive") + "/_provenance/deletion-candidates.csv"
 
 
 def root_of(p):

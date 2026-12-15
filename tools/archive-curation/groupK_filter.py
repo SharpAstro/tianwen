@@ -18,9 +18,13 @@ READ ONLY.
 import glob
 import numpy as np
 import astropy.io.fits as fits
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ORG = r'D:/Astro-Organized'
-NEW = r'D:/Astro-Pics/2025/2025-05-25 - Rim Nebula'
+ORG = machine_path("archive")
+NEW = machine_path("captures") + r'/2025/2025-05-25 - Rim Nebula'
 
 
 def split_rggb(a):
@@ -80,7 +84,7 @@ print()
 print('=== (b) bias-corrected SKY background B/G on the raw lights ===')
 for lbl, g in [('Rim Nebula 2025-05-25 (group K)', NEW + '/LIGHT/*.fit*'),
                ('Lagoon Nebula 2025-05-25 (group K)',
-                r'D:/Astro-Pics/2025/2025-05-25 - Lagoon Nebula/LIGHT/*.fit*')]:
+                (machine_path("captures") + r'/2025/2025-05-25 - Lagoon Nebula/LIGHT/*.fit*'))]:
     fs = sorted(glob.glob(g))
     if not fs:
         continue

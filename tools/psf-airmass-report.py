@@ -17,7 +17,7 @@ The observed p90/p10 is NOT attributable to air mass: focus drift, wind and clou
 and only the fitted slope times the span is. That is why both columns are printed.
 
 Usage:
-    python tools/psf-airmass-report.py D:/Astro-Dataset/2026-09-full [--min-subs 8] [--png out.png]
+    python tools/psf-airmass-report.py <datasets>/2026-09-full [--min-subs 8] [--png out.png]
 
 Text only by default; --png draws a log-log scatter with PIL when it is installed (matplotlib is not
 on this box and is not required).

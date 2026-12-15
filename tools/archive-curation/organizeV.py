@@ -1,4 +1,4 @@
-"""Group V: the three iTelescope sets of D:/Astro-Pics/Precalibrated, into D:/Astro-Organized as HARD LINKS.
+"""Group V: the three iTelescope sets of <captures>/Precalibrated, into <archive> as HARD LINKS.
 
 Writes only under --root, and only links: nothing in Astro-Pics is created, moved or changed, and a link costs no space.
 Dry run by default; --apply links. Every frame's destination is decided from its own header, the count of each
@@ -41,8 +41,10 @@ from datetime import datetime, timedelta
 
 warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-SRC = "D:/Astro-Pics/Precalibrated"
+SRC = machine_path("captures") + "/Precalibrated"
 
 # Per source folder: camera folder, target folder, the site's UTC offset in hours (for the evening date), the
 # FILTER card -> filter folder, and how the frames are split into folders.
@@ -105,7 +107,7 @@ def plan():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="D:/Astro-Organized")
+    ap.add_argument("--root", default=machine_path("archive"))
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args()
     rows, refused = plan()

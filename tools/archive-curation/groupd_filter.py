@@ -14,9 +14,13 @@ filter ran the whole night.
 import glob
 import numpy as np
 from astropy.io import fits
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-S = "D:/Astro-Pics/2026/2026-02-20 SW8Q Omega Cen + Cen A + Running Chicken Neb"
-B = "D:/Astro-Unsorted/SW8_QHY294_BACKFILL"
+S = machine_path("captures") + "/2026/2026-02-20 SW8Q Omega Cen + Cen A + Running Chicken Neb"
+B = machine_path("unsorted") + "/SW8_QHY294_BACKFILL"
 BANDS = {"3 nm dual-band": (0.44, 0.72), "L-Quad Enhance": (0.90, 1.20)}
 
 

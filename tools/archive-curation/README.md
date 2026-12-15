@@ -9,8 +9,14 @@ logic is meant to move into `tianwen dataset` verbs over time (task #40); `datas
 
 **Every script is READ-ONLY on the archive** except `organizeM.py`, `targetview.py` and `finishM.py`,
 which are dry runs unless given `--apply` and write only under `D:/Astro-Organized`. Roots and
-cache paths are constants at the top of each file (`D:/Astro-Reports/digests.jsonl`, the archive
-roots, caches under `C:/temp/e2`), so edit those rather than expecting arguments. The group-named
+cache paths are constants at the top of each file, still not arguments, but each is built from a key of this machine's
+settings file (`machine-paths.json`, `training/denoise/machine-paths.example.json` explains it) and no longer spells a
+drive: `archive`, `captures`, `unsorted` and `reports` are the roots and the ledger's folder (`<reports>/digests.jsonl`),
+`experiments` holds the caches the scripts keep between runs (`C:/temp/e2` in the days they were written), and
+`datasets` the bakes. Every script puts `training/denoise` on `sys.path` from its own place and reads its folders with
+`machine_path("<key>")` (`training/README.md`, "Converting a script"); a key nobody states stops the script at its start,
+naming the key. Edit the constants, or the settings file, rather than expecting arguments. A folder that has gone and has
+no key stays as it was (`tools/drive-path-proof/left.tsv`). The group-named
 scripts are the reference for the next session of the same kind: copy, change the constants, keep
 the checks.
 

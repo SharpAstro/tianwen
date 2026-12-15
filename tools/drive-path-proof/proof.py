@@ -62,8 +62,8 @@ class Item:
 
     @property
     def key(self):
-        if self.kind == "S":
-            return "S:" + re.sub(r"[\\/]+", "/", self.text).lower()
+        if self.kind in ("S", "K"):
+            return self.kind + ":" + re.sub(r"[\\/]+", "/", self.text).lower()
         return self.kind + ":" + self.text
 
 
@@ -619,14 +619,25 @@ def compare_items(result, old_items, new_items, old_lines, new_lines, explained)
         old_texts = _describe([i for i in olds if i.line], old_lines)
         new_texts = _describe([i for i in news if i.line], new_lines)
         at_line = 0
-        if len(olds) == 1 and len(news) == 1 and olds[0].kind == news[0].kind == "S" and olds[0].text != news[0].text:
-            # One string against one string: the line inside it where they first differ (a docstring spans many lines).
-            at = len(os.path.commonprefix([olds[0].text, news[0].text]))
-            lo = olds[0].line + olds[0].text.count("\n", 0, at)
-            ln = news[0].line + news[0].text.count("\n", 0, at)
-            if 1 <= lo <= len(old_lines) and 1 <= ln <= len(new_lines):
-                old_texts, new_texts = [old_lines[lo - 1].strip()], [new_lines[ln - 1].strip()]
-                at_line = ln
+        pairs = None
+        if len(olds) == 1 and len(news) == 1 and olds[0].kind == news[0].kind and olds[0].kind in ("S", "K") \
+                and olds[0].text != news[0].text:
+            # One string (or comment) against one: every line inside it that differs (a docstring or a block comment
+            # spans many lines), each of which must be explained.
+            pairs = _differing_lines(olds[0], news[0], old_lines, new_lines)
+        if pairs is not None:
+            for lo, ln, old_text, new_text in pairs:
+                old_line = old_lines[lo - 1].strip() if 1 <= lo <= len(old_lines) else old_text
+                new_line = new_lines[ln - 1].strip() if 1 <= ln <= len(new_lines) else new_text
+                hit = None
+                for idx, (path, e_old, e_new, reason) in enumerate(explained):
+                    if path == result.path and e_old == old_line and e_new == new_line:
+                        hit = idx
+                        result.used.add(idx)
+                        result.byhand.append((e_old, e_new, reason))
+                if hit is None:
+                    result.errors.append((ln, f"differs from the old file: was {_trim(old_line)}; now {_trim(new_line)}"))
+            continue
         hit = None
         for idx, (path, old_line, new_line, reason) in enumerate(explained):
             if path != result.path:
@@ -642,6 +653,20 @@ def compare_items(result, old_items, new_items, old_lines, new_lines, explained)
         was = " | ".join(_trim(t) for t in old_texts) or "(nothing)"
         now = " | ".join(_trim(t) for t in new_texts) or "(nothing)"
         result.errors.append((line, f"differs from the old file: was {was}; now {now}"))
+
+
+def _differing_lines(old, new, old_lines, new_lines):
+    """The (old line number, new line number, old text, new text) of each line that differs, slashes and case aside, or
+    None where the two texts do not split into the same number of lines."""
+    a, b = old.text.split("\n"), new.text.split("\n")
+    if len(a) != len(b):
+        return None
+    norm = lambda t: re.sub(r"[\\/]+", "/", t).lower().strip()
+    out = []
+    for k, (x, y) in enumerate(zip(a, b)):
+        if norm(x) != norm(y):
+            out.append((old.line + k, new.line + k, x.strip(), y.strip()))
+    return out
 
 
 def _trim(s):

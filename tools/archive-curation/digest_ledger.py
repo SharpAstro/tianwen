@@ -1,4 +1,4 @@
-"""The one way to read D:/Astro-Reports/digests.jsonl: each path's LATEST record, gone paths left out.
+"""The one way to read <reports>/digests.jsonl: each path's LATEST record, gone paths left out.
 
 The store (astro-digest-store.py) is append-only. A path is recorded again whenever its size or mtime
 moves, so its last record is its current one; and a path a full walk finds gone gets a TOMBSTONE,
@@ -14,8 +14,11 @@ however the walk spelled the path, and are returned with forward slashes, the fo
 """
 import json
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-LEDGER = "D:/Astro-Reports/digests.jsonl"
+LEDGER = machine_path("reports") + "/digests.jsonl"
 
 
 def records(path=LEDGER):

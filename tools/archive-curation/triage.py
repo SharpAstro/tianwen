@@ -13,8 +13,11 @@ warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
 
 import digest_ledger  # noqa: E402
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ORG = "d:/astro-organized"
+ORG = machine_path("archive").lower()
 
 recs = digest_ledger.load()
 
@@ -31,11 +34,11 @@ for q, r in recs.items():
     ql = q.lower()
     if ql.startswith(ORG) or not r.get("digest") or not isfits(q):
         continue
-    if ql.startswith("d:/astro-pics/"):
-        rest = q[len("D:/Astro-Pics/"):].split("/")
-        key = "D:/Astro-Pics/" + ("/".join(rest[:2]) if rest[0][:4].isdigit() else rest[0])
-    elif ql.startswith("d:/astro-unsorted/"):
-        key = "D:/Astro-Unsorted/" + q[len("D:/Astro-Unsorted/"):].split("/")[0]
+    if ql.startswith(machine_path("captures").lower() + "/"):
+        rest = q[len(machine_path("captures") + "/"):].split("/")
+        key = (machine_path("captures") + "/") + ("/".join(rest[:2]) if rest[0][:4].isdigit() else rest[0])
+    elif ql.startswith(machine_path("unsorted").lower() + "/"):
+        key = (machine_path("unsorted") + "/") + q[len(machine_path("unsorted") + "/"):].split("/")[0]
     else:
         continue
     if r["digest"] not in org:
@@ -67,7 +70,7 @@ print(f"{len(rows)} session trees with unfiled FITS\n")
 print(f"{'miss':>6} {'camera':20s} {'L':1s} {'C':1s} {'filter':14s} session")
 for miss, cam, hl, hc, fh, ty, key in rows[:40]:
     print(f"{miss:6,d} {cam:20s} {'Y' if hl else '-'} {'Y' if hc else '-'} {fh:14s} "
-          f"{key.replace('D:/Astro-', '')[:52]}")
+          f"{key.replace(os.path.commonprefix([machine_path('captures'), machine_path('unsorted')]), '')[:52]}")
 
 print("\nby camera, unfiled frames:")
 bycam = collections.Counter()

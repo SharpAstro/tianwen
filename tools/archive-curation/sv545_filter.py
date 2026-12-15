@@ -10,9 +10,13 @@ light - dark below zero, and the headroom at p0.01.
 import glob
 import numpy as np
 from astropy.io import fits
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-SV = "D:/Astro-Pics/2026/2026-08 SV545"
-SW = "D:/Astro-Organized"
+SV = machine_path("captures") + "/2026/2026-08 SV545"
+SW = machine_path("archive")
 
 
 def load(p):

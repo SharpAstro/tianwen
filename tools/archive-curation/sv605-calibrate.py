@@ -17,17 +17,19 @@ import glob, math, os, re, sys, warnings
 import numpy as np
 warnings.filterwarnings("ignore")
 from astropy.io import fits
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 BIAS_SETS = [
-    ("gain120-off20 @ -9.8C", "D:/Astro-Pics/2025/2025-08-20 - Helix Nebula/BIAS"),
-    ("gain120-off20 @ -4.3C", "D:/Astro-Pics/2026/2026-02-14 Statue of Liberty Nebula/2026-02-19/BIAS"),
+    ("gain120-off20 @ -9.8C", machine_path("captures") + "/2025/2025-08-20 - Helix Nebula/BIAS"),
+    ("gain120-off20 @ -4.3C", machine_path("captures") + "/2026/2026-02-14 Statue of Liberty Nebula/2026-02-19/BIAS"),
 ]
 FLAT_SETS = [
-    ("Helix FLAT  6.39s @ -10.1C", "D:/Astro-Pics/2025/2025-08-20 - Helix Nebula/FLAT"),
-    ("Ha-OIII FLAT 15s @ +16.8C", "D:/Astro-Pics/2025/2025-10/Ha-OIII Cal/FLAT"),
-    ("RGB FLAT      7s @ +10.0C", "D:/Astro-Pics/2025/2025-10/RGB Cal/FLAT"),
+    ("Helix FLAT  6.39s @ -10.1C", machine_path("captures") + "/2025/2025-08-20 - Helix Nebula/FLAT"),
+    ("Ha-OIII FLAT 15s @ +16.8C", machine_path("captures") + "/2025/2025-10/Ha-OIII Cal/FLAT"),
+    ("RGB FLAT      7s @ +10.0C", machine_path("captures") + "/2025/2025-10/RGB Cal/FLAT"),
 ]
-LIGHT = "D:/Astro-Pics/2025/2025-08-20 - Helix Nebula/LIGHT"
+LIGHT = machine_path("captures") + "/2025/2025-08-20 - Helix Nebula/LIGHT"
 
 
 def fits_in(d):

@@ -1,13 +1,16 @@
 """The validator ledger rounded EXPTIME to two decimals, so a sub-5 ms capture (a Moon frame, a
 planetary run) reads 0.0 and passes for a bias. Re-read the exact card for every frame #34 samples.
-READ ONLY; writes C:/temp/e2/cache-exptime.json keyed by frame path."""
+READ ONLY; writes <experiments>/cache-exptime.json keyed by frame path."""
 import csv
 import json
 import os
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-GAP = r'C:/temp/e2/stage0-gap.csv'
-OUT = r'C:/temp/e2/cache-exptime.json'
+GAP = machine_path("experiments") + r'/stage0-gap.csv'
+OUT = machine_path("experiments") + r'/cache-exptime.json'
 
 rows = [r for r in csv.DictReader(open(GAP, encoding='utf-8')) if not r['stage0'].startswith('PRODUCT')]
 sets = {}
@@ -29,5 +32,5 @@ print(f"{sum(1 for v in out.values() if v['ccd_temp'] is not None)} of {len(out)
 zero_rounded = {p: v['exptime'] for p, v in out.items() if v['exptime'] is not None and 0 < v['exptime'] < 0.005}
 print(f'{len(out)} sampled frames; {len(zero_rounded)} have an exposure the ledger rounded to 0.0:')
 for p, v in sorted(zero_rounded.items()):
-    print(f'  {v:.6f}s  {os.path.relpath(p, "D:/Astro-Pics")}')
+    print(f'  {v:.6f}s  {os.path.relpath(p, machine_path("captures"))}')
 print('exactly zero:', sum(1 for v in out.values() if v == 0.0))

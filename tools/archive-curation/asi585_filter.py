@@ -16,19 +16,22 @@ import glob
 import os
 import numpy as np
 from astropy.io import fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 BIAS = {3: dict(R=285.0, G=224.0, B=285.0),
         7: dict(R=619.5, G=472.0, B=619.5),
         13: dict(R=1120.0, G=864.0, B=1120.0)}
 
-REF = "D:/Astro-Organized/_provenance/reference-frames/frame_00002_LeEnhance.fits"
+REF = machine_path("archive") + "/_provenance/reference-frames/frame_00002_LeEnhance.fits"
 SESSIONS = [
-    "D:/Astro-Unsorted/SMC 120s LEnh ASI585 252g",
-    "D:/Astro-Unsorted/Eta Car 24mm LeHance 60s -10d",
-    "D:/Astro-Unsorted/Tarantula Neb  ZS61 ASI585 0x8 120s 7o 252g -10deg 66rb",
-    "D:/Astro-Unsorted/SMC ZS61 ASI585 0x8 120s 7o 252g -10deg 66rb",
-    "D:/Astro-Unsorted/Vela SNR 60s 6deg",
-    "D:/Astro-Pics/2025/2025-03-20",
+    (machine_path("unsorted") + "/SMC 120s LEnh ASI585 252g"),
+    (machine_path("unsorted") + "/Eta Car 24mm LeHance 60s -10d"),
+    (machine_path("unsorted") + "/Tarantula Neb  ZS61 ASI585 0x8 120s 7o 252g -10deg 66rb"),
+    (machine_path("unsorted") + "/SMC ZS61 ASI585 0x8 120s 7o 252g -10deg 66rb"),
+    (machine_path("unsorted") + "/Vela SNR 60s 6deg"),
+    (machine_path("captures") + "/2025/2025-03-20"),
 ]
 
 

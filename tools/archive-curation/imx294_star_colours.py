@@ -12,12 +12,16 @@ import glob
 import numpy as np
 import astropy.io.fits as fits
 from scipy.ndimage import median_filter, binary_dilation, label
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 SETS = [
     ('ASI294MC  2024-02-03 Eta Car  (owner: UV/IR cut)',
-     sorted(glob.glob('D:/Astro-Pics/2024/2024-02-03/eta Car/2024-02-03/Light/12_48_52Z/rawframes/*.fits'))),
+     sorted(glob.glob(machine_path("captures") + '/2024/2024-02-03/eta Car/2024-02-03/Light/12_48_52Z/rawframes/*.fits'))),
 ]
-for d in sorted(glob.glob('D:/Astro-Organized/lights/QHYCCD-QHY294C/IDAS-LPS-D3/*/*/')):
+for d in sorted(glob.glob(machine_path("archive") + '/lights/QHYCCD-QHY294C/IDAS-LPS-D3/*/*/')):
     ps = sorted(glob.glob(d + '*.fit*'))
     if ps:
         SETS.append((f"QHY294C   {d.split('/')[-2]} {d.split('/')[-3][:18]} (IDAS-LPS-D3)", ps))

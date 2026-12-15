@@ -26,7 +26,7 @@
 #
 # Usage:
 #   pwsh tools/tianwen-ai-models-fetch.ps1
-#   pwsh tools/tianwen-ai-models-fetch.ps1 -OutputDir D:\my\models
+#   pwsh tools/tianwen-ai-models-fetch.ps1 -OutputDir <folder>
 #   pwsh tools/tianwen-ai-models-fetch.ps1 -NoGraXpert        # TianWen's own models only
 #   pwsh tools/tianwen-ai-models-fetch.ps1 -NoDownload        # checkout only; report a pointer stub
 [CmdletBinding()]

@@ -8,9 +8,12 @@ import os
 import numpy as np
 import astropy.io.fits as fits
 import json
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-A = r'D:/Astro-Dataset/2026-09-12-clamped/session-masters'
-B = r'D:/Astro-Dataset/2026-09-16-flatfloor/session-masters'
+A = machine_path("datasets") + r'/2026-09-12-clamped/session-masters'
+B = machine_path("datasets") + r'/2026-09-16-flatfloor/session-masters'
 STEP = 5
 
 rows = []
@@ -58,7 +61,7 @@ for i, n in enumerate(common, 1):
     del aa, bb, d, fin
     print(f'{i}/{len(common)} {n[:58]}', flush=True)
 
-with open(r'C:/temp/e2/divergence.json', 'w') as f:
+with open(machine_path("experiments") + r'/divergence.json', 'w') as f:
     json.dump(rows, f, indent=1)
 
 ok = [r for r in rows if 'error' not in r]

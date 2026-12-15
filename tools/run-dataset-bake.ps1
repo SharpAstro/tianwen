@@ -41,16 +41,16 @@
     Passed through to `dataset build` verbatim (e.g. --exclude-path, --resume, --force-psf).
 
 .EXAMPLE
-    ./tools/run-dataset-bake.ps1 -Out D:\Astro-Dataset\2025-2026 `
-        -ArchiveRoot 'D:\Astro-Pics\2025','D:\Astro-Pics\2026' `
-        -ScratchRoot C:\temp\astro-scratch `
+    ./tools/run-dataset-bake.ps1 -Out <datasets>\2025-2026 `
+        -ArchiveRoot '<captures>\2025','<captures>\2026' `
+        -ScratchRoot <bake_scratch> `
         -ExtraArgs '--exclude-instrume','*simulator*'
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Out,
     [Parameter(Mandatory)][string[]] $ArchiveRoot,
-    [string] $ScratchRoot = 'C:\temp\astro-scratch',
+    [string] $ScratchRoot = (& "$PSScriptRoot/../training/denoise/machine-paths.ps1" bake_scratch),
     [string] $Parameters = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dataset-parameters.json'),
     [string[]] $ExtraArgs = @(),
     [switch] $SkipBuild

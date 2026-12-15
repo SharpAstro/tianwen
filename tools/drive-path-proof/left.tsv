@@ -4,3 +4,5 @@ training/star-removal/retrain/frozen/r9a-run/check.ps1	9	frozen copy of what a p
 training/star-removal/retrain/frozen/r9a-run/n2n_smoke.py	1	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
 training/star-removal/retrain/frozen/r11-run/n2n_smoke.py	1	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
 training/star-removal/retrain/frozen/r7-run/test_n2n_extra_cache.py	1	frozen copy of what a past round ran, kept as it was so its result can be reproduced from it; restore-scratch.ps1 maps it as it is (retrain/README.md)
+tools/archive-curation/ctemp_redundancy.py	6	C:/temp/astro is a working copy that vanished and has no key, and so is the processing folder (d:/astro-processing/); its archive roots are converted
+tools/bpm-figure.py	1	BASE is a probe folder that no longer exists and has no key

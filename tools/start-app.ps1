@@ -64,7 +64,7 @@
     pwsh -NoProfile -File tools/start-app.ps1 gui
 
 .EXAMPLE
-    pwsh -NoProfile -File tools/start-app.ps1 fits D:\Astro\M42\master.fits
+    pwsh -NoProfile -File tools/start-app.ps1 fits <folder>\M42\master.fits
 
 .EXAMPLE
     pwsh -NoProfile -File tools/start-app.ps1 gui -Validation -SyncValidation
