@@ -201,7 +201,7 @@ numpy and scipy unpinned.
   copy the plates.
 - **Live repo scripts the drivers call:** `whole_floor.py`, `judge_band_rows.py`,
   `bright_star_list.tsv`, `gaia_bp_by_level.py`, `nebula_stars_row.py` (in the reported rows), `sxt_compact_clusters.py`,
-  `lmc-clusters.csv`, `cluster_models_band.py`, `heldout_cues.py`. A later edit to one of them changes the score. The planted-star read is no script: it is `tianwen dataset starless-check planted --set <file>` (#2742; the set file names a master, its plate and each seed's planted frame, plant table and plate; `PlantSet`), and `plant_read.py` is frozen under `retrain/frozen/r16-score/`.
+  `lmc-clusters.csv`, `cluster_models_band.py`, `heldout_cues.py`. A later edit to one of them changes the score. The planted-star read is no script: it is `tianwen dataset starless-check planted --set <file>` (#2742; the set file names a master, its plate and each seed's planted frame, plant table and plate; `PlantSet`), and `plant_read.py` is frozen under `retrain/frozen/r16-score/`. The bright-star dig read is no script either: it is `tianwen dataset starless-check dig --set <file>` (the set names the masters, each arm's plates and the watched stars; `DigSet`; `training/star-removal/dig-heldout-set.json` is the held-out one), and `dig_read.py` is frozen under `retrain/frozen/dig/`.
 
 ## 10. The reported rows
 

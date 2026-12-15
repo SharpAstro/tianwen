@@ -13,7 +13,7 @@ namespace TianWen.Cli;
 /// <c>tianwen dataset starless-check</c>: the star remover scorecard's measures, in our own code (#2693). Each sub-verb
 /// prints the lines the Python measure it replaces printed, in the same wording, so <c>score_whole.py</c> parses them as
 /// before and a scored folder's log reads the same: <c>stars</c> was <c>remover_check2.py</c>, <c>glow</c> was
-/// <c>glow_ring.py</c>.
+/// <c>glow_ring.py</c>, <c>planted</c> was <c>plant_read.py</c> and <c>dig</c> was <c>dig_read.py</c>.
 /// </summary>
 internal sealed partial class DatasetSubCommand
 {
@@ -22,8 +22,89 @@ internal sealed partial class DatasetSubCommand
             "The star remover scorecard's measures of a starless plate against its input master (#2693), printed in the wording " +
             "training/star-removal/score_whole.py parses.")
         {
-            Subcommands = { BuildStarlessCheckStarsCommand(), BuildStarlessCheckGlowCommand(), BuildStarlessCheckPlantedCommand() },
+            Subcommands = { BuildStarlessCheckStarsCommand(), BuildStarlessCheckGlowCommand(), BuildStarlessCheckPlantedCommand(), BuildStarlessCheckDigCommand() },
         };
+
+    private Command BuildStarlessCheckDigCommand()
+    {
+        var setOpt = new Option<string>("--set")
+        {
+            Description = "The dig set (JSON): masters, a list of {name, path}; arms, a list of {label, plates}, plates naming each " +
+                          "master's plate by the master's name; and optionally watch, a list of {name, master, x, y}. Every input is " +
+                          "named by a path (a relative one resolves against the set file's folder).",
+            Required = true,
+        };
+        var rowsOpt = new Option<string?>("--rows")
+        {
+            Description = "Also write every star's row, per arm, as JSON (master, ground, x, y, peak, [R, G, B, grey], colour).",
+        };
+        var command = new Command("dig",
+            "The dig a remover leaves where a bright star of the input was: per bright, isolated star, the plate's disc (r <= 8 px) " +
+            "against the plane fitted to its 22-40 px ring, in the ring's sigma, a dig negative. The smooth and gradient tables, " +
+            "the colour thirds, the brightest tenth of smooth-ground stars over every master, and the watched stars (was dig_read.py).")
+        {
+            Options = { setOpt, rowsOpt },
+        };
+        command.SetAction((parseResult, _) => System.Threading.Tasks.Task.FromResult(RunDig(parseResult.Required(setOpt), parseResult.GetValue(rowsOpt))));
+        return command;
+    }
+
+    private int RunDig(string setPath, string? rowsPath)
+    {
+        var clock = Stopwatch.StartNew();
+        DigRead read;
+        if (rowsPath is not null && string.IsNullOrWhiteSpace(rowsPath))
+        {
+            consoleHost.WriteError("--rows needs a file path");
+            return 1;
+        }
+        FileStream? rows = null;
+        var createdRows = false;
+        try
+        {
+            var set = DigSet.Load(setPath);
+            if (rowsPath is not null)
+            {
+                // Prove the path is writable before the long read, without truncating a file an earlier run left:
+                // it is truncated only when the rows are written, and a file this run created is removed on failure.
+                var existed = File.Exists(rowsPath);
+                rows = new FileStream(rowsPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+                createdRows = !existed;
+            }
+            read = BrightStarDig.Run(set, progress: line => consoleHost.WriteError($"[starless-check] {line}"));
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            rows?.Dispose();
+            if (createdRows && rowsPath is not null)
+            {
+                try
+                {
+                    File.Delete(rowsPath);
+                }
+                catch (Exception d) when (d is IOException or UnauthorizedAccessException)
+                {
+                    consoleHost.WriteError(d.Message);
+                }
+            }
+            consoleHost.WriteError(e.Message);
+            return 1;
+        }
+        foreach (var line in read.Lines)
+        {
+            consoleHost.WriteScrollable(line);
+        }
+        if (rows is not null)
+        {
+            using (rows)
+            {
+                rows.SetLength(0);
+                BrightStarDig.WriteRows(read, rows);
+            }
+        }
+        consoleHost.WriteError(string.Create(CultureInfo.InvariantCulture, $"[starless-check] dig in {clock.Elapsed.TotalSeconds:F1} s"));
+        return 0;
+    }
 
     private Command BuildStarlessCheckPlantedCommand()
     {
