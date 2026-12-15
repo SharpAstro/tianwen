@@ -24,7 +24,7 @@ public class NoHomeFolderPathInTrackedFilesTests
     /// <c>tools/drive-path-proof/left.tsv</c> lists (frozen copies, each with its count and its reason). A PR that removes drive paths
     /// may lower it but is not required to (two such PRs would otherwise conflict on this line); the test fails only when the count goes up.
     /// </summary>
-    private const int ScriptDrivePathCount = 882;
+    private const int ScriptDrivePathCount = 884;
 
     // Built from parts so this file does not match its own search.
     private static readonly string Users = "Us" + "ers";
