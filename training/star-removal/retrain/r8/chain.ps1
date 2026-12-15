@@ -2,17 +2,18 @@
 # plates, their export by synth32's line and binary, one export root holding synth32's sessions and the nine, R8's
 # training list, and the cache r2-synth32n by R7's trainer copy and R7's prepare line. Resumable: each step is skipped
 # when its done-file exists. Nothing on D: is written (the export root joins synth32's session folders by junction);
-# nothing is uploaded or launched here. Stop it between steps with C:/temp/e2/r8/chain.stop.
-#   Start-Process pwsh -ArgumentList '-NoProfile','-File','C:/temp/e2/r8/chain.ps1' -NoNewWindow
+# nothing is uploaded or launched here. Stop it between steps with <experiments>/r8/chain.stop.
+#   Start-Process pwsh -ArgumentList '-NoProfile','-File','<experiments>/r8/chain.ps1' -NoNewWindow
+$MachinePaths = "$env:TIANWEN_REPO/training/denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
-$w = 'C:/temp/tianwen-scratch/r8'
-$log = 'C:/temp/e2/r8/chain.log'
-$stop = 'C:/temp/e2/r8/chain.stop'
-$build = 'D:/temp/tianwen-scratch/bin-plates-1203/tianwen.exe'   # the bake's build
-$bin12 = 'D:/temp/tianwen-scratch/bh-bin12/tianwen.exe'          # synth32's export binary
-$synth32 = 'D:/temp/tianwen-scratch/r3-train-synth32/synth32'
-$run = 'C:/temp/e2/r7-run'                                         # R7's trainer copy, unchanged
-$cache = 'C:/temp/tianwen-scratch/r2-synth32n'
+$w = "$(& $MachinePaths scratch)/r8"
+$log = "$(& $MachinePaths experiments)/r8/chain.log"
+$stop = "$(& $MachinePaths experiments)/r8/chain.stop"
+$build = "$(& $MachinePaths rounds)/bin-plates-1203/tianwen.exe"   # the bake's build
+$bin12 = "$(& $MachinePaths rounds)/bh-bin12/tianwen.exe"          # synth32's export binary
+$synth32 = "$(& $MachinePaths rounds)/r3-train-synth32/synth32"
+$run = "$(& $MachinePaths experiments)/r7-run"                                         # R7's trainer copy, unchanged
+$cache = "$(& $MachinePaths scratch)/r2-synth32n"
 $repo = $env:TIANWEN_REPO
 if (-not $repo) { throw 'set TIANWEN_REPO to the tianwen checkout root (retrain/README.md)' }
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
@@ -21,12 +22,12 @@ function Step([string]$name) { if (Test-Path $stop) { Say "stopped before $name"
 try {
     # 0. the bake must have ended well
     $deadline = (Get-Date).AddHours(48)
-    while (-not (Select-String -Path 'C:/temp/e2/r8/bake.log' -Pattern ' exit ' -Quiet)) {
-        if ((Get-Date) -gt $deadline) { throw 'the bake wrote no exit line in 48 hours (C:/temp/e2/r8/bake.log)' }
+    while (-not (Select-String -Path "$(& $MachinePaths experiments)/r8/bake.log" -Pattern ' exit ' -Quiet)) {
+        if ((Get-Date) -gt $deadline) { throw "the bake wrote no exit line in 48 hours ($(& $MachinePaths experiments)/r8/bake.log)" }
         if (Test-Path $stop) { Say 'stopped by the stop file while waiting for the bake'; exit 0 }
         Start-Sleep -Seconds 60
     }
-    if (-not (Select-String -Path 'C:/temp/e2/r8/bake.log' -Pattern ' exit 0$' -Quiet)) { throw 'the bake did not exit 0 (C:/temp/e2/r8/bake.log)' }
+    if (-not (Select-String -Path "$(& $MachinePaths experiments)/r8/bake.log" -Pattern ' exit 0$' -Quiet)) { throw "the bake did not exit 0 ($(& $MachinePaths experiments)/r8/bake.log)" }
     # The ids parsed as JSON (the manifest escapes "+" as +). A night with a meridian flip also holds its two halves
     # (|flip=a, |flip=b); the registration adds the nine whole-night masters, 40 cells each (360), so the halves are
     # left out: no plate is built for them and the export skips a session without a plate.
@@ -49,7 +50,7 @@ try {
         Step 'plates'
         $pa = @('dataset', 'starless-plates', '-o', "$w/starless")
         foreach ($m in $masters) { $pa += '--masters'; $pa += $m }
-        & $build @pa *> 'C:/temp/e2/r8/plates.log'
+        & $build @pa *> "$(& $MachinePaths experiments)/r8/plates.log"
         if ($LASTEXITCODE -ne 0) { throw "starless-plates exited $LASTEXITCODE" }
         'done' | Out-File "$w/plates.done"
     }
@@ -64,7 +65,7 @@ try {
             '--saturated-own-share', '--saturated-measured', '--halo-over-plate', '--noise-as-recorded', '--out', "$w/export/synth32r8")
         foreach ($s in $sessions) { $a += '--session'; $a += $s }
         "$bin12 $($a -join ' ')" | Out-File "$w/export.command.txt" -Encoding utf8
-        & $bin12 @a *> 'C:/temp/e2/r8/export.log'
+        & $bin12 @a *> "$(& $MachinePaths experiments)/r8/export.log"
         if ($LASTEXITCODE -ne 0) { throw "the export exited $LASTEXITCODE" }
         $got = @(Get-Content "$w/export/synth32r8/tiles-manifest.jsonl" | Where-Object { $_ } | ForEach-Object { ($_ | ConvertFrom-Json).SessionId } | Sort-Object -Unique)
         if (Compare-Object $got $sessions) { throw "the export holds $($got.Count) sessions, not the nine: $($got -join '; ')" }
@@ -117,11 +118,11 @@ try {
     # 5. the cache, R7's prepare line on R8's list
     if (-not (Test-Path "$w/cache.done")) {
         Step 'cache'
-        $free = (Get-PSDrive C).Free / 1GB
-        if ($free -lt 60) { throw "C: has $([int]$free) GB free; the cache takes about 31" }
+        $free = (Get-PSDrive ((& $MachinePaths scratch).Substring(0, 1))).Free / 1GB
+        if ($free -lt 60) { throw "$((& $MachinePaths scratch).Substring(0, 2)) has $([int]$free) GB free; the cache takes about 31" }
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--mono-as-rgb', '--root', "$w/synth32n", '--cache', $cache,
             '--train-from-list', $list, '--val-from-list', 'arms/r2-val.txt', '--cells-per-session', '40', '--val-cells-per-session', '40' `
-            -WorkingDirectory $run -NoNewWindow -PassThru -Wait -RedirectStandardOutput 'C:/temp/e2/r8/prepare.log' -RedirectStandardError 'C:/temp/e2/r8/prepare.err.log'
+            -WorkingDirectory $run -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$(& $MachinePaths experiments)/r8/prepare.log" -RedirectStandardError "$(& $MachinePaths experiments)/r8/prepare.err.log"
         if ($p.ExitCode -ne 0) { throw "prepare exited $($p.ExitCode)" }
         'done' | Out-File "$w/cache.done"
     }

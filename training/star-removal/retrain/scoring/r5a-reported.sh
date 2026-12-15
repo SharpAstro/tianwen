@@ -4,18 +4,23 @@
 # real faint stars on bright nebula as trained (the repo's nebula_stars_row.py), the Tarantula's peaks against the judge
 # peak by peak, the compact clusters' kept share, and route A's four scenes. Reads plates that the scoring wrote; the
 # only model runs are the two seeds on route A's four old composites, as R4l's and R4m's ran there (routea-models.sh).
-#   bash r5a-reported.sh <model> <model>        writes C:/temp/e2/h4/reported-<first model's arm>/*.txt
+#   bash r5a-reported.sh <model> <model>        writes <experiments>/h4/reported-<first model's arm>/*.txt
 set -u
+source "${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/denoise/machine-paths.sh"
+machine_path SCRATCH scratch
+machine_path STARNET starnet
+machine_path ROUNDS rounds
+machine_path EXPERIMENTS experiments
 A=$1; B=$2
 REPO=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal
-W=C:/temp/tianwen-scratch/f2-whole-master
-T=C:/temp/tianwen-scratch/synthetic-clusters/tarantula.fits
-SAG=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
-GAIA=D:/temp/tianwen-scratch/astapdb/sag-gaia.csv
-CLI=D:/temp/tianwen-scratch/bh-bin14/tianwen.exe
-N=D:/temp/tianwen-scratch/nograin
-L=C:/temp/tianwen-scratch/f2-logs-master
-O=C:/temp/e2/h4/reported-${A%_s*}; mkdir -p "$O"
+W=$SCRATCH/f2-whole-master
+T=$SCRATCH/synthetic-clusters/tarantula.fits
+SAG=$STARNET/Sag_Triplet_OIII-RGB-session_1.fits
+GAIA=$ROUNDS/astapdb/sag-gaia.csv
+CLI=$ROUNDS/bh-bin14/tianwen.exe
+N=$ROUNDS/nograin
+L=$SCRATCH/f2-logs-master
+O=$EXPERIMENTS/h4/reported-${A%_s*}; mkdir -p "$O"
 date "+%H:%M:%S start $A $B"
 python -I -W ignore $REPO/gaia_bp_by_level.py $T "$W/w-sxt/check2-tarantula" "sxt=$W/w-sxt/tarantula_starless.fits" \
   "$A chain=$W/w-$A-pcs+floor5/tarantula_starless.post.fits" "$B chain=$W/w-$B-pcs+floor5/tarantula_starless.post.fits" \
@@ -24,7 +29,7 @@ python -I -W ignore $REPO/gaia_bp_by_level.py $T "$W/w-sxt/check2-tarantula" "sx
 for m in sxt r4h_synth32_s0 r4h_synth32_s1 T6 $A $B; do
   python -I $REPO/nebula_stars_row.py $SAG $GAIA "$W/w-$m/sag_starless.fits" --name $m >> "$O/nebstars-repo.txt" 2>&1 || echo "FAILED nebstars $m"
 done
-python -I C:/temp/e2/union/knots.py $T "$W/w-sxt/tarantula_starless.fits" "T6=$W/w-T6/tarantula_starless.fits" \
+python -I $EXPERIMENTS/union/knots.py $T "$W/w-sxt/tarantula_starless.fits" "T6=$W/w-T6/tarantula_starless.fits" \
   "r4h_s0=$W/w-r4h_synth32_s0/tarantula_starless.fits" "r4h_s1=$W/w-r4h_synth32_s1/tarantula_starless.fits" \
   "$A=$W/w-$A/tarantula_starless.fits" "$B=$W/w-$B/tarantula_starless.fits" > "$O/knots.txt" 2>&1 || echo "FAILED knots"
 python -I -W ignore $REPO/sxt_compact_clusters.py $REPO/lmc-clusters.csv $T \

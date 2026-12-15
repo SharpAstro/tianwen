@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # R9 (#1056) L-REFINE-T's twins (RULES.md): degrade, stack and sharpen each twin of twins/plan.json; two at once.
-T=D:/temp/tianwen-scratch/i1056/bin/tianwen.exe
-C=D:/temp/tianwen-scratch/planetary/converted/2022-09-03-1211_1_Red.b4724b4b357e2924.ser
-O=D:/Astro-Dataset/planetary/opal
-D=D:/temp/tianwen-scratch/i1056/twins
+source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path DATASETS datasets
+T=$ROUNDS/i1056/bin/tianwen.exe
+C=$ROUNDS/planetary/converted/2022-09-03-1211_1_Red.b4724b4b357e2924.ser
+O=$DATASETS/planetary/opal
+D=$ROUNDS/i1056/twins
 one() {
   local i=$1
   local row=$(python -c "import json; r=json.load(open('$D/plan.json'))[$i]; print(r['map'], r['r0'], r['wind'], r['local'] or 'none', r['scatter'], r['warp'], r['seed'])")

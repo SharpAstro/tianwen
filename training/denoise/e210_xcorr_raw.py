@@ -9,7 +9,10 @@ import os
 import numpy as np
 from astropy.io import fits
 
-manifest = json.load(open("C:/temp/e2/e210-orion/master_GreatOrionNebula_light_120s_12C_g120-near6.manifest.json"))
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+manifest = json.load(open(machine_path("experiments") + "/e210-orion/master_GreatOrionNebula_light_120s_12C_g120-near6.manifest.json"))
 frames = [(f["Path"], f["StarTransform"]) for f in manifest["Frames"]]
 ref_path = [p for p, _ in frames if "0033" in os.path.basename(p)][0]
 

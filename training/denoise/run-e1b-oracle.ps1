@@ -25,8 +25,8 @@
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Store = 'D:\Astro-Dataset\2026-09-full',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Store = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-full",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

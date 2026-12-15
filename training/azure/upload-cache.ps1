@@ -1,5 +1,5 @@
 # A prepared cache (or any folder) to a folder of the training container, resumable, for a run on an Azure T4:
-#   pwsh -File upload-cache.ps1 -Source D:/tianwen-scratch/r2-synth7 -Blob r2-synth7/cache -CapMbps 10
+#   pwsh -File upload-cache.ps1 -Source <folder>/r2-synth7 -Blob r2-synth7/cache -CapMbps 10
 # Small files go through azcopy held to 8 connections; a file of 1 GB or more through blockupload.py, as numbered blocks
 # a restart continues. The first synth7 upload (2026-10-21) taught both: azcopy's default 160 connections on a ~14 Mb/s
 # uplink timed every chunk out and sent it again (1,130 retries), and azcopy restarts a 21 GB file from zero whenever

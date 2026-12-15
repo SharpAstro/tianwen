@@ -12,6 +12,8 @@ frame once per target and ingest it many times over. Calibration stays in exactl
 """
 import argparse, os, re, subprocess, sys
 from collections import Counter
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 
 def is_junction(path):
@@ -33,7 +35,7 @@ def make_junction(link, target):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="D:/Astro-Organized")
+    ap.add_argument("--root", default=machine_path("archive"))
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 

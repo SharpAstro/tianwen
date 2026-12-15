@@ -12,9 +12,9 @@
 # Release CLI rebuilt from the working tree with the fix (RegistrationRefiner.UnmovedTolerancePx).
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Archive = 'D:\Astro-Organized',
-    [string]$Out = 'C:\temp\e2\e210-orion',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Archive = (& "$PSScriptRoot/machine-paths.ps1" archive),
+    [string]$Out = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210-orion",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

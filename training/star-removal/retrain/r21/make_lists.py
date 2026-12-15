@@ -1,4 +1,4 @@
-"""R21 (draft, not registered): the two train lists of R21's caches, from R19's r19tea cache (D:/temp/tianwen-scratch/r19/cache-tea).
+"""R21 (draft, not registered): the two train lists of R21's caches, from R19's r19tea cache (<rounds>/r19/cache-tea).
   none: R19's sessions.txt less omega Cen 2026-02-20 (18 sessions); the nucleus cells as R19 listed them.
   half: R19's 19 sessions; 20 of omega Cen's 40 cells excluded from the pick (kept: random.Random("r21-half").sample of its 40
         cells as cache-tea holds them, sorted), on top of R19's nucleus exclusions; the nucleus extra cells as R19 listed them.
@@ -7,9 +7,13 @@ other session's cells are the ones cache-tea holds; verify_caches.py checks that
     python -I make_lists.py
 """
 import json, random
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 
-R19 = "D:/temp/tianwen-scratch/r19"
-T = "D:/temp/tianwen-scratch/r21"
+R19 = machine_path("rounds") + "/r19"
+T = machine_path("rounds") + "/r21"
 OMEGA = "QHYCCD-QHY294C/IDAS-LPS-D3/Omega-Cen-Cluster/2026-02-20|QHY294PROC|ome Cen Cluster|IDAS LPS D3"
 
 sessions = [s for s in open(f"{R19}/sessions.txt", encoding="utf-8").read().splitlines() if s.strip()]

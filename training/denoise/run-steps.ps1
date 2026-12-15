@@ -14,7 +14,7 @@
 #   put. E10's arm, 1.7x the cells in the same 4000 steps, lost exactly range (half the control's
 #   full-strength removal).
 #
-# ARM. The E10 control cache (C:\temp\tianwen-scratch\n2n-bb-ctl: WIDE on 2026-09-25-full minus its three
+# ARM. The E10 control cache (<scratch>\n2n-bb-ctl: WIDE on 2026-09-25-full minus its three
 #   test sessions, 630 train cells, val arms/bb-val-2.txt), the recipe byte for byte except --steps 16000
 #   (so the cosine spans the whole run) and --gate-every 200. Four seeds, final weights (the _final.pt
 #   where the gate passed, else the output, which is then final). Against E10's six 4000-step control
@@ -40,13 +40,13 @@
 #   follow-up), and whether the gain holds on masters outside these eight fields.
 # ---------------------------------------------------------------------------------------------------
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\steps.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\steps.pid.
 #   $s = (Resolve-Path .\run-steps.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int]$SeedCount = 4,
     [int]$Steps = 16000,
     [switch]$ScoreOnly

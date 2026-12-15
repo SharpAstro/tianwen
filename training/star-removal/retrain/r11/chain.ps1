@@ -7,28 +7,29 @@
 #        Pleiades' nebula) and placed on the brightest background of their tries (--giant-on-nebula);
 #   b:   no giants. Arm b's teacher cache is arm a's (real pairs draw no giant), so b exports the synthetic side only.
 # Steps, each skipped when its done-file exists (resumable), every export through the frozen binary at
-# D:/temp/tianwen-scratch/r11/bin (the star-remover-r11 branch at bin/HEAD.txt):
+# <rounds>/r11/bin (the star-remover-r11 branch at bin/HEAD.txt):
 #   1. synth32's 138 sessions by ./export-synth.ps1 (../r10's with -GiantAureole, whose value -Extra would split on its
 #      commas; synth32's recipe: -BetaDraw 0.3,1.3,6,3 -FaintStars 3,1 and four extras) plus the arm's options, the store's
-#      nucleus list and cells (C:/temp/e2/r10/nuclei);
+#      nucleus list and cells (<experiments>/r10/nuclei);
 #   2. R8's nine by R8's export line plus the same, R8's nucleus list;
 #   3. one synthetic root (session folders by junction, the three manifests concatenated), as R10;
 #   4. (arm a only) the teacher's 113 sessions by r5-export.ps1's line plus the real-pairs options;
 #   5. the caches by R9c's prepare lines, each with --exclude-cells/--extra-cells over the nucleus cells its own root holds
 #      (75 synthetic, 26 teacher, as R10), then meta.json given "stretch_well_covered": true and
 #      "stretch_black_point_quantile": 1e-5, which the frozen prepares predate, after checking every export row says so.
-# Nothing trains or uploads here. Stop between steps with C:/temp/e2/r11/chain-<arm>.stop.
-#   Start-Process pwsh -ArgumentList '-NoProfile','-File','C:/temp/e2/r11/chain.ps1','-Arm','a' -NoNewWindow
+# Nothing trains or uploads here. Stop between steps with <experiments>/r11/chain-<arm>.stop.
+#   Start-Process pwsh -ArgumentList '-NoProfile','-File','<experiments>/r11/chain.ps1','-Arm','a' -NoNewWindow
 param([Parameter(Mandatory)][ValidateSet('a', 'b')][string]$Arm)
 $ErrorActionPreference = 'Stop'
-$bin = 'D:/temp/tianwen-scratch/r11/bin/tianwen.exe'
-$n = 'C:/temp/e2/r10/nuclei'
-$w = "D:/temp/tianwen-scratch/r11-$Arm"
-$log = "C:/temp/e2/r11/chain-$Arm.log"
-$stop = "C:/temp/e2/r11/chain-$Arm.stop"
-$synthCache = "C:/temp/tianwen-scratch/r2-synth32r11$Arm"
-$teachCache = 'D:/temp/tianwen-scratch/r2-teach1r11'
-$r8 = 'C:/temp/tianwen-scratch/r8'
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
+$bin = "$(& $MachinePaths rounds)/r11/bin/tianwen.exe"
+$n = "$(& $MachinePaths experiments)/r10/nuclei"
+$w = "$(& $MachinePaths rounds)/r11-$Arm"
+$log = "$(& $MachinePaths experiments)/r11/chain-$Arm.log"
+$stop = "$(& $MachinePaths experiments)/r11/chain-$Arm.stop"
+$synthCache = "$(& $MachinePaths scratch)/r2-synth32r11$Arm"
+$teachCache = "$(& $MachinePaths rounds)/r2-teach1r11"
+$r8 = "$(& $MachinePaths scratch)/r8"
 $quantile = '1e-5'
 $stretch = @('--stretch-well-covered', '--black-point-quantile', $quantile)
 $aureole = '1.0,1.8,0.001,0.02'
@@ -55,7 +56,7 @@ function Run([string]$name, [string[]]$a, [int]$hours) {
 }
 # The listed nucleus cells this prepare's root holds (../r10/cells_in_root.py, its count pinned), as R10.
 function CellsIn([string]$trainer, [string]$cellRoot, [string]$out, [int]$expect, [switch]$MonoAsRgb) {
-    $a = @('C:/temp/e2/r10/cells_in_root.py', '--trainer', $trainer, '--root', $cellRoot, '--list', "$w/nucleus-cells.tsv", '--out', $out, '--expect', $expect)
+    $a = @("$(& $MachinePaths experiments)/r10/cells_in_root.py", '--trainer', $trainer, '--root', $cellRoot, '--list', "$w/nucleus-cells.tsv", '--out', $out, '--expect', $expect)
     if ($MonoAsRgb) { $a += '--mono-as-rgb' }
     $p = Start-Process python -ArgumentList $a -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$out.log" -RedirectStandardError "$out.err.log"
     if ($p.ExitCode -ne 0) { throw "cells_in_root.py exited $($p.ExitCode) for $cellRoot (see $out.err.log)" }
@@ -88,9 +89,9 @@ try {
     # 1. the 138
     if (-not (Test-Path "$w/synth/export.done")) {
         Step 'export 138'
-        Free 'D' 100 'the export (about 17 GB) with D: kept over its slow point'
-        $p = Start-Process pwsh -ArgumentList (@('-NoProfile', '-File', 'C:/temp/e2/r11/export-synth.ps1', '-Root', "$w/synth", '-Name', 'synth',
-            '-Bin', $bin, '-BetaDraw', '0.3,1.3,6,3', '-FaintStars', '3,1', '-Sessions', 'C:/temp/e2/r10/synth-sessions.txt') +
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 100 "the export (about 17 GB) with $((& $MachinePaths rounds).Substring(0, 2)) kept over its slow point"
+        $p = Start-Process pwsh -ArgumentList (@('-NoProfile', '-File', "$(& $MachinePaths experiments)/r11/export-synth.ps1", '-Root', "$w/synth", '-Name', 'synth',
+            '-Bin', $bin, '-BetaDraw', '0.3,1.3,6,3', '-FaintStars', '3,1', '-Sessions', "$(& $MachinePaths experiments)/r10/synth-sessions.txt") +
             $(if ($Arm -eq 'a') { @('-GiantAureole', $aureole) } else { @() }) +
             @("-Extra:$((@('--saturated-own-share', '--saturated-measured', '--halo-over-plate', '--noise-as-recorded') + $synthStore) -join ',')")) -NoNewWindow -PassThru -Wait
         if (-not (Test-Path "$w/synth/export.done")) { throw "the 138's export did not finish (exit $($p.ExitCode)); see $w/synth/export-chain.log" }
@@ -137,9 +138,9 @@ try {
     # 4. the teacher's 113 (real pairs), arm a only: arm b trains on the same teacher cache
     if ($Arm -eq 'a' -and -not (Test-Path "$w/teach.done")) {
         Step 'export teacher'
-        Free 'D' 90 "the teacher's export"
-        $sessions = @(Get-Content 'C:/temp/e2/h4/sessions.txt' | Where-Object { $_.Trim() -ne '' })
-        $a = @('dataset', 'degrade', '--bake', 'D:/Astro-Dataset/2026-10-12-full', '--plates', 'E:/tianwen-scratch/h4/teacher-med', '--mode', 'stars',
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 90 "the teacher's export"
+        $sessions = @(Get-Content "$(& $MachinePaths experiments)/h4/sessions.txt" | Where-Object { $_.Trim() -ne '' })
+        $a = @('dataset', 'degrade', '--bake', "$(& $MachinePaths datasets)/2026-10-12-full", '--plates', "$(& $MachinePaths fast_scratch)/h4/teacher-med", '--mode', 'stars',
             '--background', 'real', '--cells', '40', '--draws', '1', '--seed', '1') + $teach + @('--out', "$w/teach")
         foreach ($s in $sessions) { $a += '--session'; $a += $s }
         Run 'export-teach' $a 24
@@ -148,24 +149,24 @@ try {
     # 5. the caches
     if (-not (Test-Path "$w/cache-synth.done")) {
         Step 'cache synth'
-        Free 'C' 60 'the synthetic cache (about 31 GB)'
-        CellsIn 'C:/temp/e2/r7-run/n2n_smoke.py' $root "$w/nucleus-cells-synth.tsv" 75 -MonoAsRgb
+        Free ((& $MachinePaths scratch).Substring(0, 1)) 60 'the synthetic cache (about 31 GB)'
+        CellsIn "$(& $MachinePaths experiments)/r7-run/n2n_smoke.py" $root "$w/nucleus-cells-synth.tsv" 75 -MonoAsRgb
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--mono-as-rgb', '--root', $root, '--cache', $synthCache,
             '--train-from-list', "$r8/r8-train.txt", '--val-from-list', 'arms/r2-val.txt', '--cells-per-session', '40', '--val-cells-per-session', '40',
             '--exclude-cells', "$w/nucleus-cells-synth.tsv", '--extra-cells', "$w/nucleus-cells-synth.tsv" `
-            -WorkingDirectory 'C:/temp/e2/r7-run' -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-synth.log" -RedirectStandardError "$w/prepare-synth.err.log"
+            -WorkingDirectory "$(& $MachinePaths experiments)/r7-run" -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-synth.log" -RedirectStandardError "$w/prepare-synth.err.log"
         if ($p.ExitCode -ne 0) { throw "the synthetic prepare exited $($p.ExitCode)" }
         SetStretch $root $synthCache
         'done' | Out-File "$w/cache-synth.done"
     }
     if ($Arm -eq 'a' -and -not (Test-Path "$w/cache-teach.done")) {
         Step 'cache teacher'
-        Free 'D' 70 "the teacher's cache (about 27 GB)"
-        CellsIn 'C:/temp/e2/r4hi-run/n2n_smoke.py' "$w/teach" "$w/nucleus-cells-teach.tsv" 26
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 70 "the teacher's cache (about 27 GB)"
+        CellsIn "$(& $MachinePaths experiments)/r4hi-run/n2n_smoke.py" "$w/teach" "$w/nucleus-cells-teach.tsv" 26
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--root', "$w/teach", '--cache', $teachCache,
-            '--train-from-list', 'C:/temp/e2/h4/train.txt', '--val-from-list', 'C:/temp/e2/h4/val.txt', '--cells-per-session', '40', '--val-cells-per-session', '40',
+            '--train-from-list', "$(& $MachinePaths experiments)/h4/train.txt", '--val-from-list', "$(& $MachinePaths experiments)/h4/val.txt", '--cells-per-session', '40', '--val-cells-per-session', '40',
             '--exclude-cells', "$w/nucleus-cells-teach.tsv", '--extra-cells', "$w/nucleus-cells-teach.tsv" `
-            -WorkingDirectory 'C:/temp/e2/r4hi-run' -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-teach.log" -RedirectStandardError "$w/prepare-teach.err.log"
+            -WorkingDirectory "$(& $MachinePaths experiments)/r4hi-run" -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-teach.log" -RedirectStandardError "$w/prepare-teach.err.log"
         if ($p.ExitCode -ne 0) { throw "the teacher's prepare exited $($p.ExitCode)" }
         SetStretch "$w/teach" $teachCache
         'done' | Out-File "$w/cache-teach.done"

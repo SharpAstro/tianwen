@@ -9,9 +9,12 @@ import os
 import numpy as np
 import astropy.io.fits as fits
 from PIL import Image, ImageDraw
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-GAP = r'C:/temp/e2/stage0-gap.csv'
-OUT = r'C:/temp/e2/asi462-darks-sample.png'
+GAP = machine_path("experiments") + r'/stage0-gap.csv'
+OUT = machine_path("experiments") + r'/asi462-darks-sample.png'
 FIXED_MAX = 2000.0
 
 paths = {}

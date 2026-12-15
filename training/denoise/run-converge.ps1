@@ -34,16 +34,16 @@
 #   the follow-up); masters outside these eight fields.
 # ---------------------------------------------------------------------------------------------------
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\converge.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\converge.pid.
 #   $s = (Resolve-Path .\run-converge.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it cleanly, create C:\temp\e2\converge.stop: it finishes the seed in flight, scores what exists
+# To stop it cleanly, create <experiments>\converge.stop: it finishes the seed in flight, scores what exists
 # and exits. NEVER stop this process to end it early: it owns its child's output pipe, and stopping it
 # kills the child mid-seed (how E11's seed 0 was lost).
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int]$SeedCount = 4,
     [switch]$ScoreOnly
 )

@@ -12,7 +12,7 @@ sky sigma or more over the sky) and on dark sky. The one difference from the sco
 catalogue at hand, so the stars are taken from R4h's own colour plate of it (the peaks of master less plate, luminance):
 a donor has no other such star within 2.5 mag of it inside 12 px, and a spot none of 20 sky sigma of disc light or more
 within 8 px, and no other plant within 14 px. Then, per model: its plate of each planted frame in colour and as mono,
-and plant_read.py (the repo's) on each. Plates and frames under D:/temp/tianwen-scratch/h4-review/plant-<tag>. Resumable.
+and plant_read.py (the repo's) on each. Plates and frames under <rounds>/h4-review/plant-<tag>. Resumable.
 No training; existing weights."""
 import argparse, os, subprocess, sys, time
 import numpy as np

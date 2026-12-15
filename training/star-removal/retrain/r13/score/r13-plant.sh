@@ -7,10 +7,15 @@
 set -u
 TW=${TIANWEN_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && { pwd -W 2>/dev/null || pwd; })}   # the repo: TIANWEN_REPO, else found from this script's folder
 [ -f "$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py" ] && [ -f "$TW/training/star-removal/judge_band_rows.py" ] || { echo "not found under $TW: training/star-removal/retrain/frozen/r16-score/plant_read.py training/star-removal/judge_band_rows.py (set TIANWEN_REPO to the tianwen folder)"; exit 1; }
-CLI=D:/temp/tianwen-scratch/r11/bin/tianwen.exe   # R10 (#2674): r4j-plant.sh with bin-fix, as r10-step.sh says why
-L=C:/temp/tianwen-scratch/f2-logs-master
-M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
-P=D:/temp/tianwen-scratch/plant-neb2
+source "$TW/training/denoise/machine-paths.sh"
+machine_path EXPERIMENTS experiments
+machine_path SCRATCH scratch
+machine_path ROUNDS rounds
+machine_path STARNET starnet
+CLI=$ROUNDS/r11/bin/tianwen.exe   # R10 (#2674): r4j-plant.sh with bin-fix, as r10-step.sh says why
+L=$SCRATCH/f2-logs-master
+M=$STARNET/Sag_Triplet_OIII-RGB-session_1.fits
+P=$ROUNDS/plant-neb2
 READ=$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \
@@ -27,10 +32,10 @@ done
 echo "--- beside them:"
 grep -h "^planted " $P/layer/read-r4h_synth32_s0.txt $P/layer/read-r4d_synth29_s0.txt $P/layer/read-sxt.txt
 # The two-sided crowded row against StarXTerminator's plate (#2404; reported, no bar): flat cells and structure cells.
-W=C:/temp/tianwen-scratch/f2-whole-master
+W=$SCRATCH/f2-whole-master
 JB=$TW/training/star-removal/judge_band_rows.py
 for m in "$@"; do
-  out=C:/temp/e2/explore/$m/judge-band.txt; : > "$out"
+  out=$EXPERIMENTS/explore/$m/judge-band.txt; : > "$out"
   for k in tarantula sag andromeda; do
     echo "=== $k" >> "$out"
     python -I -W ignore $JB $W/w-sxt/${k}_starless.fits "r4h chain=$W/w-r4h_synth32_s0-pcs+floor5/${k}_starless.post.fits" \

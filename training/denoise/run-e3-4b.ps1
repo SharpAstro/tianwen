@@ -23,15 +23,15 @@
 #   more pool should not cost it). Nebula crop band residual under E3.2's 0.90. Confidence MODERATE:
 #   the profile mechanism is inferred from one pair, and eight nights of one scope may still not carry
 #   its sharp-night profile, all eight being at or over 2.05 px in the gate's statistic.
-# PRIMARY READOUT: C:/temp/e2/e3-4b-s0-real-statue.txt beside e3-4a-s0-real-statue.txt.
+# PRIMARY READOUT: <experiments>/e3-4b-s0-real-statue.txt beside e3-4a-s0-real-statue.txt.
 # KILL LINE: round-tripped skirt still under 0.80, or width over 1.13 with the skirt within 0.03 of
 #   0.75. Then the pool's profile is not what the prior lacks either, and the skirt has to be asked
 #   for directly: E3.4c, a skirt term against the truth's profile in the objective, judged on the same
 #   readout, with the caveat already recorded that the cache cannot see the deficit it would train on.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

@@ -22,7 +22,9 @@ D = ds.D
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "TianWen.Cli", "bin", "Release", "net10.0", "tianwen.exe")
 MODEL = f"{D}/gains-s-model.json"
 OUT = f"{D}/gates-s"
-REAL = "D:/temp/tianwen-scratch/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+REAL = machine_path("rounds") + "/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits"
 CUTOFF = re.compile(r"the pupil's cutoff, each channel: ([0-9.]+), ([0-9.]+), ([0-9.]+) cycles a pixel")
 TROUGH = re.compile(r"\] (.*?), ([rgb]): the limb's trough below the truth ([0-9.]+)")
 LEARNED = re.compile(r"the learned gains \(#1552\), (.*)$", re.M)

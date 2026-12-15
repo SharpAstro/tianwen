@@ -2,7 +2,7 @@
 
 Pre-registered in `docs/plans/deconvolver-training.md`, "E7.5, pre-registered". Runs
 `n2n_operator_real.py` once per (crop, kernel scale) and files each read as its own text block under
-`C:/temp/e2/e7-5/`, the way E7.4's sweep did, so the run is restartable and a single read can be
+`<experiments>/e7-5/`, the way E7.4's sweep did, so the run is restartable and a single read can be
 re-taken without redoing the sweep.
 
 Three legs:
@@ -24,19 +24,21 @@ import sys
 import time
 
 DENOISE = os.path.dirname(os.path.abspath(__file__))
-CACHE = "C:/temp/tianwen-scratch/n2n-p2-blur-clamped-sh61"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+CACHE = machine_path("scratch") + "/n2n-p2-blur-clamped-sh61"
 CHECKPOINT = "e34d_s0_final.pt"
-OUT = "C:/temp/e2/e7-5"
+OUT = machine_path("experiments") + "/e7-5"
 
-STATUE_SHARP = "C:/temp/e2/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
-STATUE_SOFT = "C:/temp/e2/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
-STATUE_MAPS = "C:/temp/e2/sources-statue"
+STATUE_SHARP = machine_path("experiments") + "/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
+STATUE_SOFT = machine_path("experiments") + "/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
+STATUE_MAPS = machine_path("experiments") + "/sources-statue"
 STATUE_KERNELS = (0.77, 0.91, 0.98)      # the pair probe's est-c, the frame's one base kernel
 STATUE_ZOOM = 1.285                      # truth 1.825 px -> 2.34, inside the prior's 2.1 to 2.6 band
 
-ORION_SHARP = "C:/temp/e2/e210c-orion/sharp/master_GreatOrionNebula_light_120s_12C_g120.fits"
-ORION_SOFT = "C:/temp/e2/e210c-orion/soft/master_GreatOrionNebula_light_120s_12C_g120.fits"
-ORION_MAPS = "C:/temp/e2/sources-orion"
+ORION_SHARP = machine_path("experiments") + "/e210c-orion/sharp/master_GreatOrionNebula_light_120s_12C_g120.fits"
+ORION_SOFT = machine_path("experiments") + "/e210c-orion/soft/master_GreatOrionNebula_light_120s_12C_g120.fits"
+ORION_MAPS = machine_path("experiments") + "/sources-orion"
 ORION_KERNELS = (1.21, 1.03, 1.05)       # est-c per channel from the E2.10c pair probe
 ORION_ZOOM = 0.715                       # truth 3.245 px -> 2.32, the same band from the other side
 

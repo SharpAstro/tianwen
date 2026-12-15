@@ -1,7 +1,7 @@
 """R10 (#2674, 2026-12-08): prediction 1 and the clipped-star guard of R10's registration, from each model's
 explore/<model>/bright-stars.txt (r10-step.sh / r4h1-step.sh: the 26 stars of bright_star_list.tsv on their own masters,
 ring medians less the sky in the master's pixel sigma, as trained at one view). The channels' mean, as bright_read.py
-(C:/temp/e2/n2n-r9c) and top_vs_left.py (C:/temp/e2/fix-brightstars) read it; the stretched tops are star_tops.py's.
+(<experiments>/n2n-r9c) and top_vs_left.py (<experiments>/fix-brightstars) read it; the stretched tops are star_tops.py's.
 
   P1  the eight Pleiads whose stretched top is 19 px or more: 0-8 px at most 10 % of the master's on every one, 8-22 px at
       most 20 %; over the 26, the geometric mean of R10 over R9c (seed means) at most 0.3 at 0-8 px and 0.8 at 22-40 px;
@@ -27,9 +27,13 @@ CTL = 'r10ctl_s0'
 RINGS = ('0', '8', '22')
 
 
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 def parse(model):
     out, star, blk = {}, None, None
-    for line in open(f'C:/temp/e2/explore/{model}/bright-stars.txt', encoding='utf8'):
+    for line in open(f'{machine_path("experiments")}/explore/{model}/bright-stars.txt', encoding='utf8'):
         m = re.match(r'=== (\S+) ', line)
         if m:
             star = m.group(1); out[star] = {}; continue

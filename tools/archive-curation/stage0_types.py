@@ -17,15 +17,18 @@ Product markers, all header-based (folder names are reported as corroboration, n
   BITPIX < 0                                                         float, never a raw capture here
   'WithDisplayStretch' in the name                                   a stretched snapshot
 
-READ ONLY. Writes C:/temp/e2/stage0-gap.csv and prints the summary.
+READ ONLY. Writes <experiments>/stage0-gap.csv and prints the summary.
 """
 import csv
 import collections
 import os
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-LEDGER = r'C:/temp/e2/archive-ledger.csv'
-OUT = r'C:/temp/e2/stage0-gap.csv'
+LEDGER = machine_path("experiments") + r'/archive-ledger.csv'
+OUT = machine_path("experiments") + r'/stage0-gap.csv'
 
 rows = [r for r in csv.DictReader(open(LEDGER, encoding='utf-8'))
         if r['verdict'] == 'SALVAGEABLE' and r['reachable'] == 'False']
@@ -93,7 +96,7 @@ with open(OUT, 'w', newline='', encoding='utf-8') as fh:
             raw_types[ft_raw.strip()] += 1
         else:
             stage0 = 'UNTYPED'
-            top = os.path.relpath(p, r'D:/Astro-Pics').split(os.sep)[0]
+            top = os.path.relpath(p, machine_path("captures")).split(os.sep)[0]
             untyped_by[(top, r['instrume'])] += 1
             key = (os.path.dirname(p), r['instrume'], r['exptime'], str(h.get('GAIN', '')),
                    h.get('NAXIS1'), h.get('NAXIS2'))

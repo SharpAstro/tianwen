@@ -3,7 +3,7 @@ known faults taught in the training truth", predictions 2 and 3; prediction 1 is
 that r10-step.sh writes). Every measure is the one the registration names, by the investigators' own code, read on the
 plates the other R10 scripts made (as trained unless a row says the chain); nothing is decided here.
 
-  NGC 1365's nucleus: m31_nucleus.py (C:/temp/e2/r3u-src) at (2031, 1406), the share of the input's light taken in the
+  NGC 1365's nucleus: m31_nucleus.py (<experiments>/r3u-src) at (2031, 1406), the share of the input's light taken in the
     central 6 px and 6 to 12 px per channel (median over the ring, as that script reads it), on r10_heldout.py's plates;
   NGC 1365's 400 px box and the part of it within 6 / 12 / 24 px of the nucleus: fix-nuclei/ngc1365_box_parts.py's read
     (the box at (2031, 1406), light above the box's 10th percentile);
@@ -20,14 +20,17 @@ import os
 import numpy as np
 from astropy.io import fits
 
-NEW = "D:/temp/tianwen-scratch/newmasters-plates/ngc1365"
-NGC1365 = ("D:/temp/tianwen-scratch/stack-ngc1365-1017/"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+NEW = machine_path("rounds") + "/newmasters-plates/ngc1365"
+NGC1365 = (machine_path("rounds") + "/stack-ngc1365-1017/"
            "master_GreatBarredSpiralGalaxy_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits")
-M31 = "C:/temp/startnet2/Andromeda_Galaxy-RGB-session_1.fits"
-WHOLE = "C:/temp/tianwen-scratch/f2-whole-master"
-COMET = ("D:/temp/tianwen-scratch/stack-all/"
+M31 = machine_path("starnet") + "/Andromeda_Galaxy-RGB-session_1.fits"
+WHOLE = machine_path("scratch") + "/f2-whole-master"
+COMET = (machine_path("rounds") + "/stack-all/"
          "hd115190-asi533-0511_master_C2025_R3_light_30s_-5C_OptolongL-QuadEnhance_g121_autocrop.fits")
-SPLIT = "C:/temp/tianwen-scratch/r8/split-heldout/comet"
+SPLIT = machine_path("scratch") + "/r8/split-heldout/comet"
 MODELS = [("StarXTerminator", "sxt"), ("R9c s0", "r9c_w3f5_s0"), ("R9c s1", "r9c_w3f5_s1"),
           ("R11b s0", "r11b_s0"), ("R11b s1", "r11b_s1"), ("R12 s0", "r12_s0"), ("R12 s1", "r12_s1")]
 

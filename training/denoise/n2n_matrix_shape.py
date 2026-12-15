@@ -1,6 +1,6 @@
 """Shape statistics over the matrix's 3x3 windows: input, E3.0, the prior at three blends, luminance-only.
 
-    python n2n_matrix_shape.py --root C:/temp/e2/matrix --variant flat
+    python n2n_matrix_shape.py --root <experiments>/matrix --variant flat
 """
 import argparse
 
@@ -18,11 +18,15 @@ def rd(p):
         return np.nan_to_num(np.asarray(next(x for x in h if x.data is not None).data, dtype=np.float32))
 
 
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="C:/temp/e2/matrix")
+    ap.add_argument("--root", default=machine_path("experiments") + "/matrix")
     ap.add_argument("--variant", default="flat")
-    ap.add_argument("--reference", default="C:/temp/e2/matrix/sharp_flat.fits")
+    ap.add_argument("--reference", default=machine_path("experiments") + "/matrix/sharp_flat.fits")
     ap.add_argument("--offset", default="-144,-127", help="soft -> sharp pixel offset")
     ap.add_argument("--windows", default="all", help="all, or a comma list like g11,g00")
     a = ap.parse_args()

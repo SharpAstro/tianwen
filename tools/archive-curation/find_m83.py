@@ -5,8 +5,11 @@ target and instrument without opening thousands of frames.
 """
 import os
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ROOTS = [r'D:/Astro-Pics', r'D:/Astro-Unsorted', r'D:/Astro-Organized']
+ROOTS = [machine_path("captures"), machine_path("unsorted"), machine_path("archive")]
 NEEDLES = ('m83', 'm 83', '5236', 'pinwheel', 'spw')
 
 hits = []

@@ -9,7 +9,9 @@ import sys
 import numpy as np
 from astropy.io import fits
 
-norm_dir = glob.glob(r"C:/temp/e2/e210-orion/exp-near6-norm/_staging/*/normalized")[0]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+norm_dir = glob.glob(machine_path("experiments") + r"/e210-orion/exp-near6-norm/_staging/*/normalized")[0]
 files = sorted(glob.glob(os.path.join(norm_dir, "*.fits")))
 ref_name = "0033"
 

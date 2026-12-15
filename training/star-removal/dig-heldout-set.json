@@ -1,4 +1,9 @@
 {
+ "roots": {
+  "rounds": "D:/temp/tianwen-scratch",
+  "scratch": "C:/temp/tianwen-scratch",
+  "fast_scratch": "E:/tianwen-scratch"
+ },
  "masters": [
   {
    "name": "sculptor",

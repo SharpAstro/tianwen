@@ -9,14 +9,17 @@ import collections
 import os
 import random
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 random.seed(1)
-rows = [r for r in csv.DictReader(open(r'C:/temp/e2/archive-ledger.csv', encoding='utf-8'))
+rows = [r for r in csv.DictReader(open(machine_path("experiments") + r'/archive-ledger.csv', encoding='utf-8'))
         if r['verdict'] == 'SALVAGEABLE' and r['reachable'] == 'False' and not r['imagetyp']]
 
 groups = collections.defaultdict(list)
 for r in rows:
-    rel = os.path.relpath(r['path'], r'D:/Astro-Pics').replace(os.sep, '/')
+    rel = os.path.relpath(r['path'], machine_path("captures")).replace(os.sep, '/')
     groups[(rel.split('/')[0], r['instrume'])].append(r)
 
 sw = collections.Counter()
@@ -34,7 +37,7 @@ for (top, inst), rs in sorted(groups.items()):
         sw[(top, inst, soft)] += 1
         keys = [k for k in h.keys() if k not in ('SIMPLE', 'BITPIX', 'NAXIS', 'NAXIS1', 'NAXIS2',
                                                  'EXTEND', 'BZERO', 'BSCALE', 'COMMENT', 'HISTORY', '')]
-        rel = os.path.relpath(r['path'], r'D:/Astro-Pics')
+        rel = os.path.relpath(r['path'], machine_path("captures"))
         print(f'  {rel}')
         print(f'    software={soft!r} dims={h.get("NAXIS1")}x{h.get("NAXIS2")} bitpix={h.get("BITPIX")}')
         print(f'    keys: {" ".join(keys)}')

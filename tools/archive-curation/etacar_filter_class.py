@@ -20,11 +20,15 @@ import glob
 import numpy as np
 import astropy.io.fits as fits
 from scipy.ndimage import median_filter, binary_dilation
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ORG = 'D:/Astro-Organized/lights'
+ORG = machine_path("archive") + '/lights'
 SETS = [
     ('ASI294MC  UV/IR cut (group M, 2024)', sorted(glob.glob(
-        'D:/Astro-Pics/2024/2024-02-03/eta Car/2024-02-03/Light/12_48_52Z/rawframes/*.fits'))),
+        (machine_path("captures") + '/2024/2024-02-03/eta Car/2024-02-03/Light/12_48_52Z/rawframes/*.fits')))),
     ('ASI585MC  L-eNhance (2025-01-14)', sorted(glob.glob(ORG + '/ZWO-ASI585MC-Pro/Optolong-L-eNhance/eta-Car-Nebula/2025-01-14/*.fits'))),
     ('SV605CC   L-Quad Enhance (2025-12-17)', sorted(glob.glob(ORG + '/SVBONY-SV605CC/Optolong-L-Quad-Enhance/eta-Car-Nebula/2025-12-17/*.fits'))),
     ('ASI533MC  L-Ultimate 3nm (2026-02-20)', sorted(glob.glob(ORG + '/ZWO-ASI533MC-Pro/Optolong-L-Ultimate-3nm/eta-Car-Nebula/2026-02-20/*.fits'))),

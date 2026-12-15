@@ -51,17 +51,17 @@
 #   The control against convmap: within 0.05 of error left everywhere and 4 points of R. Low confidence.
 # ---------------------------------------------------------------------------------------------------
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\e16b.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\e16b.pid.
 #   $s = (Resolve-Path .\run-e16b.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it between stages or seeds, create C:\temp\e2\e16b.stop; NEVER stop the process itself. Every stage is
+# To stop it between stages or seeds, create <experiments>\e16b.stop; NEVER stop the process itself. Every stage is
 # skipped when its output exists, so a re-launch resumes.
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-29-full',
-    [string]$EvalBake = 'D:/Astro-Dataset/2026-09-28-evalplanes-pc',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$Export = (Join-Path ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch') 'degraded\e16b'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-29-full",
+    [string]$EvalBake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-28-evalplanes-pc",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$Export = (Join-Path (& "$PSScriptRoot/machine-paths.ps1" scratch) 'degraded\e16b'),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe",
     [int]$SeedCount = 4,
     [string]$Tag = 'e16b',

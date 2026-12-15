@@ -55,9 +55,12 @@ CROP = TILE - 2 * BORDER
 # FRONT, for a cache prepared from another bake: its cells' pixel coordinates belong to THAT bake's master,
 # so pair it with its own TIANWEN_SOLVED_MASTERS, or a session present in both bakes reuses a WCS solved
 # on the other one's master.
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 BAKES = [b for b in os.environ.get('TIANWEN_BAKES', '').split(os.pathsep) if b] + \
-        [r'D:/Astro-Dataset/2025-2026-organized', r'D:/Astro-Dataset/2025-2026-darkscaled']
-SOLVED_DIR = os.environ.get('TIANWEN_SOLVED_MASTERS', r'C:/temp/e2/gaia/solved')
+        [machine_path("datasets") + r'/2025-2026-organized', machine_path("datasets") + r'/2025-2026-darkscaled']
+SOLVED_DIR = os.environ.get('TIANWEN_SOLVED_MASTERS', machine_path("experiments") + r'/gaia/solved')
 CLI = os.environ.get('TIANWEN_CLI',
                      os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
                                   'src', 'TianWen.Cli', 'bin', 'Debug', 'net10.0', 'tianwen.exe').replace('\\', '/'))
@@ -187,7 +190,7 @@ def build(cache, mag_max=DEFAULT_MAG_MAX, verbose=True, with_mag=False):
 
 if __name__ == '__main__':
     import sys
-    m = build(sys.argv[1] if len(sys.argv) > 1 else r'C:/temp/tianwen-scratch/n2n-eval4')
+    m = build(sys.argv[1] if len(sys.argv) > 1 else machine_path("scratch") + r'/n2n-eval4')
     counts = np.array([len(v) for v in m.values()])
     if len(counts):
         print(f'Gaia stars per cell: median {np.median(counts):.0f}, '

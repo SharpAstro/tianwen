@@ -81,10 +81,10 @@
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s' -Arms warped -Seeds 3,4,5,6" -WindowStyle Hidden
 param(
     [string[]]$Arms = @('white', 'warped'),
-    [string]$Exports = 'D:\Astro-Dataset\degraded',
-    [string]$Bake = 'D:/Astro-Dataset/2025-2026-organized',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Exports = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded",
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2025-2026-organized",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0, 1, 2),
     [switch]$PrepareOnly
 )

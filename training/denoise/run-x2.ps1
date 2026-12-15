@@ -42,7 +42,7 @@
 #   move it, and it runs first: a structured share above about a third says a cross-night target pays
 #   more in scene disagreement than it can win in independence, and I expect the null.
 #
-# MEASURED FIRST, 2026-09-05 23:46, before any seed (120 cells of the Rim triple, C:\temp\e2\threeframe.json):
+# MEASURED FIRST, 2026-09-05 23:46, before any seed (120 cells of the Rim triple, <experiments>\threeframe.json):
 #   the structured share is 5.5 to 18.6 percent of each night's own deviation IN VARIANCE (0.0120 /
 #   0.0127 / 0.0206 sigma total, of which 0.0052 / 0.0040 / 0.0048 is structured). That is well under
 #   the third I named, so the pre-registered threshold says the tax is small and the mechanism has
@@ -62,11 +62,11 @@
 #   $s = "$PWD\run-x2.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-full',
-    [string]$Export = 'D:\Astro-Dataset\pairs-x2',
-    [string]$Triple = 'D:\Astro-Dataset\pairs-triple',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-full",
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\pairs-x2",
+    [string]$Triple = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\pairs-triple",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     [int[]]$Seeds = @(0, 1, 2),
     [switch]$ExportOnly

@@ -50,14 +50,14 @@
 #   by today's ids in the rf domain (Rim-Nebula/2025-05-02, Horsehead-Nebula/2025-10-28,
 #   Skull-and-Crossbones-Nebula/2026-02-14). The predictions stand as written.
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\e14.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\e14.pid.
 #   $s = (Resolve-Path .\run-poolrf.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
 # It trains only; the two-domain scoring runs once the ring-fixed eval caches exist. To stop it between
-# seeds, create C:\temp\e2\e14.stop; NEVER stop the process itself (it owns its child's output pipe).
+# seeds, create <experiments>\e14.stop; NEVER stop the process itself (it owns its child's output pipe).
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int]$SeedCount = 3
 )
 $ErrorActionPreference = 'Stop'

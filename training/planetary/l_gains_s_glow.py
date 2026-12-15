@@ -8,10 +8,12 @@ appended to glow.csv, so a stopped run resumes.
 import csv, json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
-D = "D:/temp/tianwen-scratch/i1056/deploy"
-T = "D:/temp/tianwen-scratch/i1056/bin-s/tianwen.exe"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+D = machine_path("rounds") + "/i1056/deploy"
+T = machine_path("rounds") + "/i1056/bin-s/tianwen.exe"
 OUT = f"{D}/glow.csv"
-REAL = {"real": "D:/temp/tianwen-scratch/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits",
+REAL = {"real": machine_path("rounds") + "/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits",
         "real600": f"{D}/diag/real600/master_real600.fits"}
 
 

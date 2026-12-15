@@ -2,9 +2,12 @@
 import csv
 import collections
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 sets = collections.defaultdict(lambda: {'n': 0, 'gib': 0.0, 'types': collections.Counter()})
-for r in csv.DictReader(open(r'C:/temp/e2/stage0-gap.csv', encoding='utf-8')):
+for r in csv.DictReader(open(machine_path("experiments") + r'/stage0-gap.csv', encoding='utf-8')):
     if r['stage0'].startswith('PRODUCT'):
         continue
     key = (r['stage0'], os.path.dirname(r['path']), r['instrume'], r['exptime'], r['gain'],
@@ -22,5 +25,5 @@ for stage in ('TYPED', 'UNTYPED'):
 
 print('\nUNTYPED sets (folder relative to Astro-Pics, camera, exposure, gain, dims, frames):')
 for k in sorted((k for k in sets if k[0] == 'UNTYPED'), key=lambda k: k[1]):
-    rel = os.path.relpath(k[1], r'D:/Astro-Pics')
+    rel = os.path.relpath(k[1], machine_path("captures"))
     print(f'  {rel[:78]:78s} {k[2][:12]:12s} {k[3]:>6s}s g{k[4]:<4s} {k[5]}x{k[6]} n={sets[k]["n"]}')

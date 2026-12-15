@@ -3,18 +3,22 @@
 # R4d as trained and StarXTerminator on all three stamp sets, then twelve more of our models on the layer set.
 # Every remover as it is: no core protection, no dig fill, one view. Waits for the first sweep to leave the GPU.
 set -u
-CLI=D:/temp/tianwen-scratch/bh-bin12/tianwen.exe
-L=C:/temp/tianwen-scratch/f2-logs-master
-M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
-P=D:/temp/tianwen-scratch/plant-neb2
+source "${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path SCRATCH scratch
+machine_path STARNET starnet
+CLI=$ROUNDS/bh-bin12/tianwen.exe
+L=$SCRATCH/f2-logs-master
+M=$STARNET/Sag_Triplet_OIII-RGB-session_1.fits
+P=$ROUNDS/plant-neb2
 READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/retrain/frozen/r16-score/plant_read.py
 LOG=$P/run.log
 : > $LOG
 for _ in $(seq 1 1080); do   # at most three hours of 10 s passes, then give up
-  grep -q "r4i_synth33_s0 done" D:/temp/tianwen-scratch/plant-neb/psf/models.log 2>/dev/null && break
+  grep -q "r4i_synth33_s0 done" $ROUNDS/plant-neb/psf/models.log 2>/dev/null && break
   sleep 10
 done
-grep -q "r4i_synth33_s0 done" D:/temp/tianwen-scratch/plant-neb/psf/models.log 2>/dev/null || { echo "the first sweep never finished; see models.log" >> $LOG; exit 1; }
+grep -q "r4i_synth33_s0 done" $ROUNDS/plant-neb/psf/models.log 2>/dev/null || { echo "the first sweep never finished; see models.log" >> $LOG; exit 1; }
 echo "$(date +%H:%M:%S) start" >> $LOG
 
 ours() {   # ours <model> <src> <out>

@@ -2,8 +2,8 @@
 # build (the build at "The stars export draws no knot at an angle that is not a number ..."), R4d's line and
 # --noise-as-recorded, so that it differs from r4f-check's stored export (bh-bin8) by the build alone.
 # As run on DE1 (the three were written into the script then; they are arguments since it came into the tree, 2026-11-21):
-#   pwsh -File knot-check.ps1 -Bin D:/temp/tianwen-scratch/bh-bin11/tianwen.exe -Store D:/Astro-Dataset/2026-10-12-full `
-#       -Out D:/temp/tianwen-scratch/knot-check
+#   pwsh -File knot-check.ps1 -Bin <rounds>/bh-bin11/tianwen.exe -Store <datasets>/2026-10-12-full `
+#       -Out <rounds>/knot-check
 param(
     # The export tool, the fixed build (bh-bin11 on DE1).
     [Parameter(Mandatory)] [string]$Bin,

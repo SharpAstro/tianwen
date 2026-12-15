@@ -21,8 +21,8 @@ tile's stretched units) so a level or gain mismatch between the sides shows up b
 A per-tile `--sub` variant pairs the first two `sub` tiles instead, for the raw-sub regime.
 
 Usage:
-  python n2n_pairstats.py --root D:/Astro-Dataset/2026-09-full --session "Rim-Nebula/2026-02-18"
-  python n2n_pairstats.py --root C:/temp/tianwen-scratch/n2n-pairs
+  python n2n_pairstats.py --root <datasets>/2026-09-full --session "Rim-Nebula/2026-02-18"
+  python n2n_pairstats.py --root <scratch>/n2n-pairs
 """
 import argparse
 import json

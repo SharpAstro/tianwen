@@ -1,5 +1,5 @@
 # The kept-nuclei arm's data chain (#1658; docs/plans/star-remover-training.md, the pre-registration in
-# C:/temp/e2/fix-nuclei/README.md until it is moved into the plan). R9c's two caches, with every training session that
+# <experiments>/fix-nuclei/README.md until it is moved into the plan). R9c's two caches, with every training session that
 # holds a catalogued galaxy nucleus exported again with --keep-nuclei and the bake's cells holding a nucleus added:
 #   1. the synthetic export: the five store sessions by synth32's line and the three R8 sessions by R8's, each plus
 #      --keep-nuclei and --extra-cells (the nuclei lists beside this file, by tianwen dataset galaxy-nuclei);
@@ -14,20 +14,21 @@
 # and 'listed cells are not in this root' follows for the cells no root holds. R10 fixed that with a per-root filter
 # (../r10/cells_in_root.py); copy that step in before running this chain.
 # Nothing trains or uploads here. Resumable (a step is skipped when its done-file exists); stop between steps with
-# C:/temp/e2/fix-nuclei/chain.stop.
+# <experiments>/fix-nuclei/chain.stop.
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File','<this file>' -NoNewWindow
+$MachinePaths = if ($env:TIANWEN_REPO) { "$env:TIANWEN_REPO/training/denoise/machine-paths.ps1" } else { "$PSScriptRoot/../../../denoise/machine-paths.ps1" }
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$bin = 'D:/temp/tianwen-scratch/fix-nuclei/bin3/tianwen.exe'   # this branch, at "Kept nuclei: never more light than the master holds"
-$w = 'D:/temp/tianwen-scratch/r9n'
-$log = 'C:/temp/e2/fix-nuclei/chain.log'
-$stop = 'C:/temp/e2/fix-nuclei/chain.stop'
-$store = 'D:/Astro-Dataset/2026-10-12-full'
-$r8 = 'C:/temp/tianwen-scratch/r8'
-$synth32 = 'D:/temp/tianwen-scratch/r3-train-synth32/synth32'
-$teach1 = 'D:/temp/tianwen-scratch/r3-train-teach1/teach1'
-$synthCache = 'C:/temp/tianwen-scratch/r2-synth32nk'
-$teachCache = 'D:/temp/tianwen-scratch/r2-teach1n'
+$bin = "$(& $MachinePaths rounds)/fix-nuclei/bin3/tianwen.exe"   # this branch, at "Kept nuclei: never more light than the master holds"
+$w = "$(& $MachinePaths rounds)/r9n"
+$log = "$(& $MachinePaths experiments)/fix-nuclei/chain.log"
+$stop = "$(& $MachinePaths experiments)/fix-nuclei/chain.stop"
+$store = "$(& $MachinePaths datasets)/2026-10-12-full"
+$r8 = "$(& $MachinePaths scratch)/r8"
+$synth32 = "$(& $MachinePaths rounds)/r3-train-synth32/synth32"
+$teach1 = "$(& $MachinePaths rounds)/r3-train-teach1/teach1"
+$synthCache = "$(& $MachinePaths scratch)/r2-synth32nk"
+$teachCache = "$(& $MachinePaths rounds)/r2-teach1n"
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
 function Step([string]$name) { if (Test-Path $stop) { Say "stopped before $name"; exit 0 }; Say "step $name" }
 function Run([string]$name, [string[]]$a) {
@@ -60,7 +61,7 @@ try {
     # 1. the synthetic exports
     if (-not (Test-Path "$w/export-synth.done")) {
         Step 'export-synth'
-        if ((Get-PSDrive D).Free / 1GB -lt 70) { throw 'D: has under 70 GB free; the exports take about 2 and D: stays over its slow point' }
+        if ((Get-PSDrive ((& $MachinePaths rounds).Substring(0, 1))).Free / 1GB -lt 70) { throw "$((& $MachinePaths rounds).Substring(0, 2)) has under 70 GB free; the exports take about 2 and $((& $MachinePaths rounds).Substring(0, 2)) stays over its slow point" }
         Run 'export-store' (@('dataset', 'degrade', '--bake', $store, '--plates', "$store/starless") + $line +
             @('--keep-nuclei', "$here/store-nuclei.tsv", '--extra-cells', "$here/store-cells.tsv", '--out', "$w/export/store") + (Sessions $storeSynth))
         Run 'export-r8' (@('dataset', 'degrade', '--bake', "$r8/bake", '--plates', "$r8/starless") + $line +
@@ -70,7 +71,7 @@ try {
     # 2. the teacher's export, R5's line
     if (-not (Test-Path "$w/export-teach.done")) {
         Step 'export-teach'
-        Run 'export-teach' (@('dataset', 'degrade', '--bake', $store, '--plates', 'E:/tianwen-scratch/h4/teacher-med', '--mode', 'stars',
+        Run 'export-teach' (@('dataset', 'degrade', '--bake', $store, '--plates', "$(& $MachinePaths fast_scratch)/h4/teacher-med", '--mode', 'stars',
             '--background', 'real', '--cells', '40', '--draws', '1', '--seed', '1',
             '--keep-nuclei', "$here/store-nuclei.tsv", '--extra-cells', "$here/store-cells.tsv", '--out', "$w/export/teach") + (Sessions $teach))
         'done' | Out-File "$w/export-teach.done"
@@ -103,23 +104,23 @@ try {
     # 4. the caches, by the prepare lines R9c's were made with, the nucleus cells added after the seeded pick
     if (-not (Test-Path "$w/cache-synth.done")) {
         Step 'cache-synth'
-        if ((Get-PSDrive C).Free / 1GB -lt 60) { throw 'C: has under 60 GB free; the cache takes about 31' }
+        if ((Get-PSDrive ((& $MachinePaths scratch).Substring(0, 1))).Free / 1GB -lt 60) { throw "$((& $MachinePaths scratch).Substring(0, 2)) has under 60 GB free; the cache takes about 31" }
         # R8's prepare line word for word (no -I, as there), plus the two cell lists
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--mono-as-rgb', '--root', "$w/synth", '--cache', $synthCache,
             '--train-from-list', "$r8/r8-train.txt", '--val-from-list', 'arms/r2-val.txt', '--cells-per-session', '40', '--val-cells-per-session', '40',
             '--exclude-cells', "$w/nucleus-cells.tsv", '--extra-cells', "$w/nucleus-cells.tsv" `
-            -WorkingDirectory 'C:/temp/e2/r7-run' -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-synth.log" -RedirectStandardError "$w/prepare-synth.err.log"
+            -WorkingDirectory "$(& $MachinePaths experiments)/r7-run" -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-synth.log" -RedirectStandardError "$w/prepare-synth.err.log"
         if ($p.ExitCode -ne 0) { throw "the synthetic prepare exited $($p.ExitCode)" }
         'done' | Out-File "$w/cache-synth.done"
     }
     if (-not (Test-Path "$w/cache-teach.done")) {
         Step 'cache-teach'
-        if ((Get-PSDrive D).Free / 1GB -lt 78) { throw 'D: has under 78 GB free; the cache takes about 27 and D: stays over its slow point' }
+        if ((Get-PSDrive ((& $MachinePaths rounds).Substring(0, 1))).Free / 1GB -lt 78) { throw "$((& $MachinePaths rounds).Substring(0, 2)) has under 78 GB free; the cache takes about 27 and $((& $MachinePaths rounds).Substring(0, 2)) stays over its slow point" }
         # r5-prepare.ps1's line word for word, plus the two cell lists
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--root', "$w/teach", '--cache', $teachCache,
-            '--train-from-list', 'C:/temp/e2/h4/train.txt', '--val-from-list', 'C:/temp/e2/h4/val.txt', '--cells-per-session', '40', '--val-cells-per-session', '40',
+            '--train-from-list', "$(& $MachinePaths experiments)/h4/train.txt", '--val-from-list', "$(& $MachinePaths experiments)/h4/val.txt", '--cells-per-session', '40', '--val-cells-per-session', '40',
             '--exclude-cells', "$w/nucleus-cells.tsv", '--extra-cells', "$w/nucleus-cells.tsv" `
-            -WorkingDirectory 'C:/temp/e2/r4hi-run' -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-teach.log" -RedirectStandardError "$w/prepare-teach.err.log"
+            -WorkingDirectory "$(& $MachinePaths experiments)/r4hi-run" -NoNewWindow -PassThru -Wait -RedirectStandardOutput "$w/prepare-teach.log" -RedirectStandardError "$w/prepare-teach.err.log"
         if ($p.ExitCode -ne 0) { throw "the teacher's prepare exited $($p.ExitCode)" }
         'done' | Out-File "$w/cache-teach.done"
     }

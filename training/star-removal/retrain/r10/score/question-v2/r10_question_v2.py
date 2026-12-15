@@ -1,12 +1,12 @@
-"""R9c's second seed (#2664): C:/temp/e2/r8/review-v2/r8_question_v2.py copied here unchanged, so the rows land in this
+"""R9c's second seed (#2664): <experiments>/r8/review-v2/r8_question_v2.py copied here unchanged, so the rows land in this
 folder and R8's and R9c's are left as they are; the two-view plates folder (OUT) is shared, R7 s1's plates are reused.
     python -I r9cs1_question_v2.py --models r7b_synth32twgm_s1,r9c_w3f5_s1,r9c_ctl_s1
 R8's header follows.
 R8's question at the product's TWO views (the owner, 2026-12-05: "R8 still needs 2 different rotations, right?"), for
-R7 and R8 both, on the SAME planted frames as the registered one-view question (C:/temp/e2/r8/review/r8_question.py).
+R7 and R8 both, on the SAME planted frames as the registered one-view question (<experiments>/r8/review/r8_question.py).
 This is that driver with one more edit and its own output folder:
   - mono_test2.py's BASE "--views", "1" becomes "--views", "2" (nothing else of the run line changes);
-  - OUT is C:/temp/tianwen-scratch/r8/review-v2, so no one-view plate is reused or overwritten (mono_test2.run skips an
+  - OUT is <scratch>/r8/review-v2, so no one-view plate is reused or overwritten (mono_test2.run skips an
     output that exists); the planted frames, their plant lists, the channel-mean masters and R4h's colour plate (the
     donor finder's input) are HARD-LINKED in from the one-view folder, so the plants are the same plants.
 StarXTerminator is not run again (it has no views; its figures are the one-view folder's).
@@ -14,27 +14,29 @@ StarXTerminator is not run again (it has no views; its figures are the one-view 
 """
 import argparse, os, re, shutil, subprocess, sys, time
 
-SRC = "C:/temp/e2/h4/review"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+SRC = machine_path("experiments") + "/h4/review"
 HERE = os.path.dirname(os.path.abspath(__file__))
-ONE = "C:/temp/tianwen-scratch/r8/review"
-OUT = "C:/temp/tianwen-scratch/r8/review-v2"
-SA = "D:/temp/tianwen-scratch/stack-all"
+ONE = machine_path("scratch") + "/r8/review"
+OUT = machine_path("scratch") + "/r8/review-v2"
+SA = machine_path("rounds") + "/stack-all"
 MASTERS = [
     ("lagoon-lq-2026-07-06", f"{SA}/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits"),
     ("lagoon-trifid-lq-2026-07-17", f"{SA}/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits"),
 ]
 NOWIN = 0x08000000
-CLI = "D:/temp/tianwen-scratch/r10/bin-fix/tianwen.exe"   # R10 (#2674): see question/r10_question.py's header
+CLI = machine_path("rounds") + "/r10/bin-fix/tianwen.exe"   # R10 (#2674): see question/r10_question.py's header
 
 
 def copy_and_edit():
     t2 = open(f"{SRC}/mono_test2.py", encoding="utf-8").read()
-    t2, n1 = re.subn(r'^OUT = ".*"$', f'OUT = "{OUT}"', t2, count=1, flags=re.M)
+    t2, n1 = re.subn(r'^OUT = .*$', f'OUT = "{OUT}"', t2, count=1, flags=re.M)
     t2, n2 = re.subn(r"^MASTERS = \[.*?\]\n(?=MODELS)", "MASTERS = " + repr(MASTERS) + "\n", t2, count=1, flags=re.M | re.S)
     t2, n3 = re.subn(r"^sys\.path\.insert\(0, HERE\)$", f'sys.path.insert(0, HERE)\nsys.path.append("{SRC}")', t2, count=1, flags=re.M)
     t2, n4 = re.subn(r'^BASE = \["--views", "1", ', 'BASE = ["--views", "2", ', t2, count=1, flags=re.M)
     # R10 (#2674): the one more edit, the binary (bin-fix reads the contract's stretchWellCovered; bh-bin14 predates it)
-    t2, n5 = re.subn(r'^CLI = ".*"$', f'CLI = "{CLI}"', t2, count=1, flags=re.M)
+    t2, n5 = re.subn(r'^CLI = .*$', f'CLI = "{CLI}"', t2, count=1, flags=re.M)
     if (n1, n2, n3, n4, n5) != (1, 1, 1, 1, 1):
         raise SystemExit(f"mono_test2.py edit failed ({n1}, {n2}, {n3}, {n4}, {n5})")
     open(f"{HERE}/mono_test2.py", "w", encoding="utf-8", newline="\n").write(t2)

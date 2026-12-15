@@ -32,21 +32,21 @@
 # Run DETACHED; read the status file, never the log.
 #   $s = (Resolve-Path .\run-h7.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it between stages or seeds, create C:\temp\e2\h7.stop; NEVER stop the process itself. Every stage is skipped
+# To stop it between stages or seeds, create <experiments>\h7.stop; NEVER stop the process itself. Every stage is skipped
 # when its output exists, so a re-launch resumes.
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-29-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-29-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
     # On D:, since C: is shared with other sessions' scratch; prepare reads it once.
     [string]$Export = 'D:\tianwen-scratch\degraded\h7',
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe",
-    [string]$Shipped = 'C:\temp\tianwen-scratch\n2n-e16b-arm\bb_e16barm_s2.pt',
+    [string]$Shipped = "$(& "$PSScriptRoot/machine-paths.ps1" scratch)\n2n-e16b-arm\bb_e16barm_s2.pt",
     [int]$SeedCount = 4,
     [string]$Tag = 'h7',
     # R2a's runner: training starts only once it has exited (or its status no longer says running).
     [int]$WaitPid = 51532,
-    [string]$WaitStatus = 'C:\temp\e2\r2.status'
+    [string]$WaitStatus = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\r2.status"
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

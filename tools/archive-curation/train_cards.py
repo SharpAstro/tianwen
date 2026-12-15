@@ -2,8 +2,11 @@
 One frame per leaf folder (headers only)."""
 import os
 from astropy.io import fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ROOT = 'D:/Astro-Organized'
+ROOT = machine_path("archive")
 CARDS = ('INSTRUME', 'TELESCOP', 'FOCALLEN', 'APTDIA', 'FOCRATIO')
 
 

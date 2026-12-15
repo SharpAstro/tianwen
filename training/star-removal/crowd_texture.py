@@ -7,7 +7,9 @@ import numpy as np
 from astropy.io import fits
 from scipy.ndimage import uniform_filter
 from PIL import Image
-STORE = os.environ.get("TIANWEN_SR_STORE", "D:/Astro-Dataset/2026-10-12-full"); OUT = os.environ.get("TIANWEN_SR_OUT", "D:/temp/tianwen-scratch/crowd-look"); CLI = os.environ.get("TIANWEN_SR_CLI", "tianwen"); B = 300
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE = os.environ.get("TIANWEN_SR_STORE", machine_path("datasets") + "/2026-10-12-full"); OUT = os.environ.get("TIANWEN_SR_OUT", machine_path("rounds") + "/crowd-look"); CLI = os.environ.get("TIANWEN_SR_CLI", "tianwen"); B = 300
 onnx, stem = sys.argv[1], sys.argv[2]
 master = np.asarray(fits.getdata(f"{STORE}/session-masters/{stem}.fits"), np.float32)
 plate = np.asarray(fits.getdata(f"{STORE}/starless/plates/{stem}_plate.fits"), np.float32)

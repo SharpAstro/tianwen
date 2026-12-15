@@ -5,8 +5,12 @@ own moves over 32 times their own noise at 0.97 stretched and up ("top") and und
 """
 import re
 
-HERE = "C:/temp/e2/e18-score/probe"
-BASE = "C:/temp/e2/fix-denoise-top/probe"
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+HERE = machine_path("experiments") + "/e18-score/probe"
+BASE = machine_path("experiments") + "/fix-denoise-top/probe"
 PLATES = [(w, p) for p in ("etacar", "v1045", "tarantula", "lagoon") for w in ("sxt", "r7", "r9c")]
 RUNS = ["e18ctl_s0", "e18ctl_s1", "e18arm_s0", "e18arm_s1"]
 

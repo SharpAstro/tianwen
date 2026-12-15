@@ -1,5 +1,5 @@
 """E18's eval read as registered (docs/plans/denoiser-training.md, E18, prediction 3 and the kill's first two lines), the
-way e17_read.py reads E17: the e18-score-{orc,est}-* files in C:/temp/e2, full strength, means over the fields a bin is
+way e17_read.py reads E17: the e18-score-{orc,est}-* files in <experiments>, full strength, means over the fields a bin is
 readable on for every run, the arm and the control each the mean of its two seeds. READ-ONLY.
     python e18_eval_read.py
 First a reproduction check: the shipped rows here against E17's convmapb_s2_v4 rows (the same weights, four views).
@@ -10,7 +10,11 @@ import statistics as st
 
 LEVELS = ['<0.30', '0.30-0.45', '0.45-0.60', '>=0.60']
 BANDS = ['0-1', '1-2', '2-4']
-DIR = 'C:/temp/e2'
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+DIR = machine_path("experiments")
 RUNS = ['e18ctl_s0', 'e18ctl_s1', 'e18arm_s0', 'e18arm_s1']
 model_re = re.compile(r'^(\S+)\s+(\S+)\s*/\s*(\S+)\s*/\s*(\S+)\s+(\S+)\s*/\s*(\S+)\s*/\s*(\S+)\s+([-\d.]+)%:\s*(\S+)/\s*(\S+)/\s*(\S+)')
 detail_re = re.compile(r'detail kept\s+(\S+(?: ref)?):\s*(.+)$')

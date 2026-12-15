@@ -4,7 +4,7 @@ judge's plate's 0.5th to 99.9th percentile, asinh 10), and the light each plate 
 Electra (bright-stars.txt's ring medians less the plate's sky, the master's pixel sigma, the channels' mean) beside the
 judge's, which keeps the nebula.
 
-    python -I r10_m45.py      -> D:/temp/tianwen-scratch/r10/look/m45-wide.png, and the rows on stdout
+    python -I r10_m45.py      -> <rounds>/r10/look/m45-wide.png, and the rows on stdout
 """
 import os
 import re
@@ -13,9 +13,12 @@ import numpy as np
 from astropy.io import fits
 from PIL import Image, ImageDraw
 
-M = "D:/Astro-Dataset/2026-10-12-full/session-masters/iTelescope-T68_No-Filter_Pleiades_2022-01-05_ASCOM_M45_Color.fits"
-P = "D:/temp/tianwen-scratch/r4g/pleiades"
-OUT = "D:/temp/tianwen-scratch/r13/look/m45-wide.png"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+M = machine_path("datasets") + "/2026-10-12-full/session-masters/iTelescope-T68_No-Filter_Pleiades_2022-01-05_ASCOM_M45_Color.fits"
+P = machine_path("rounds") + "/r4g/pleiades"
+OUT = machine_path("rounds") + "/r13/look/m45-wide.png"
 # R13 (#2695): R13's seeds, with R12's seed 0 beside (the same data less the kept cores).
 COLS = [("input", None), ("judge (StarXTerminator)", "sxt"), ("R9c s0 (ships today)", "r9c_w3f5_s0"), ("R13 s0", "r13_s0"),
         ("R13 s1", "r13_s1"), ("R12 s0 (no kept cores, R12)", "r12_s0")]
@@ -35,8 +38,8 @@ def crop(p):
 
 def rings(model):
     out, star, blk = {}, None, None
-    f = f"C:/temp/e2/explore/{model}/bright-stars.txt"
-    if not os.path.exists(f"C:/temp/e2/explore/{model}/done"):
+    f = f"{machine_path('experiments')}/explore/{model}/bright-stars.txt"
+    if not os.path.exists(f"{machine_path('experiments')}/explore/{model}/done"):
         return None
     for line in open(f, encoding="utf8"):
         m = re.match(r"=== (\S+) ", line)

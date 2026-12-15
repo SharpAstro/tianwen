@@ -1,7 +1,7 @@
 """Read E16b against its pre-registration (docs/plans/denoiser-training.md, "E16b, pre-registered" and its amendments).
 READ-ONLY; run it only once run-e16b.ps1's status says done.
 
-  python e16b_read.py            (the e16b-score-{orc,est}-* files in C:/temp/e2)
+  python e16b_read.py            (the e16b-score-{orc,est}-* files in <experiments>)
 
 Predictions are read at full strength under orc, convmapb against convmap3, arm means over the seeds and then over the
 fields a level is readable on for both arms; bands 0-1 / 1-2 / 2-4 px.
@@ -29,9 +29,13 @@ def cells(text):
     return [[None if v.strip() == '-' else float(v) for v in c.split(',')] for c in text.split('|')]
 
 
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 def parse(cond):
     d = dict(full={}, spend={}, matched={}, detail={}, err={})
-    for path in sorted(glob.glob(f'C:/temp/e2/e16b-score-{cond}-*.txt')):
+    for path in sorted(glob.glob(f'{machine_path("experiments")}/e16b-score-{cond}-*.txt')):
         fl = field_of(path)
         cur = None
         for line in open(path, encoding='utf-8', errors='replace'):

@@ -16,10 +16,14 @@ import glob
 import numpy as np
 import astropy.io.fits as fits
 from scipy import ndimage
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-FLATDIR = r'D:/Astro-Organized/flats/SVBONY-SV605CC/Optolong-L-Ultimate-3nm/2025-11-03/FLAT'
-DARKFLATDIR = r'D:/Astro-Organized/flats/SVBONY-SV605CC/Optolong-L-Ultimate-3nm/2025-11-03/DARKFLAT'
-LIGHTDIR = r'D:/Astro-Pics/2026/2026-08-01 SH61 L-Ultimate Lagoon + SMC/LIGHT'
+FLATDIR = machine_path("archive") + r'/flats/SVBONY-SV605CC/Optolong-L-Ultimate-3nm/2025-11-03/FLAT'
+DARKFLATDIR = machine_path("archive") + r'/flats/SVBONY-SV605CC/Optolong-L-Ultimate-3nm/2025-11-03/DARKFLAT'
+LIGHTDIR = machine_path("captures") + r'/2026/2026-08-01 SH61 L-Ultimate Lagoon + SMC/LIGHT'
 
 SMOOTH = 40          # block-mean pixels; motes are much smaller than this
 MOTE_DEPTH = 0.015   # a dip of >1.5 percent counts as a mote

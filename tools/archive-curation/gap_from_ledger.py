@@ -1,6 +1,6 @@
 """What is not yet in Astro-Organized, judged by CONTENT, off the ledger.
 
-Built off digests.jsonl rather than a disk walk: a hand-written walk missed D:/Astro-Pics/Unsorted
+Built off digests.jsonl rather than a disk walk: a hand-written walk missed <captures>/Unsorted
 entirely and undercounted the gap ninefold. The ledger cannot miss a folder, and it answers by
 digest, which is what matters here because curation makes COPIES: a file already filed has the same
 digest under Organized and a different inode, so any link-based check calls it missing.
@@ -12,8 +12,11 @@ import os
 import collections
 
 import digest_ledger
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ORG = "d:/astro-organized"
+ORG = machine_path("archive").lower()
 
 # Live paths only: a withdrawn Organized file's old record would otherwise count its content as filed.
 recs = digest_ledger.load()
@@ -28,11 +31,11 @@ for q, r in recs.items():
     ql = q.lower()
     if ql.startswith(ORG) or not r.get("digest"):
         continue
-    if ql.startswith("d:/astro-pics/"):
-        rest = q[len("D:/Astro-Pics/"):].split("/")
+    if ql.startswith(machine_path("captures").lower() + "/"):
+        rest = q[len(machine_path("captures") + "/"):].split("/")
         key = "Pics:" + ("/".join(rest[:2]) if rest and rest[0][:4].isdigit() else rest[0])
-    elif ql.startswith("d:/astro-unsorted/"):
-        key = "Unsorted:" + q[len("D:/Astro-Unsorted/"):].split("/")[0]
+    elif ql.startswith(machine_path("unsorted").lower() + "/"):
+        key = "Unsorted:" + q[len(machine_path("unsorted") + "/"):].split("/")[0]
     else:
         continue
     s = sessions[key]

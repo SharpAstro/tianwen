@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # L-GAINS-S step A, third round (RULES.md): a warp the stack's mesh cannot follow. p10 and p11 a fast local warp (2 and 3 px RMS,
 # lag-1 0.1), p12 a turbulent layer at altitude (r0 15 cm at 10 km, 20 m/s) in place of the warp. Each degraded, stacked, sharpened.
-T=${T:-D:/temp/tianwen-scratch/i1056/bin/tianwen.exe}
-EDGE="D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
-O=D:/Astro-Dataset/planetary/opal
-D=D:/temp/tianwen-scratch/i1056/deploy
+source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path DATASETS datasets
+T=${T:-$ROUNDS/i1056/bin/tianwen.exe}
+EDGE="$DATASETS/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
+O=$DATASETS/planetary/opal
+D=$ROUNDS/i1056/deploy
 probe() {
   local i=$1
   local row=$(python -c "import json; r=json.load(open('$D/probes.json'))[$i]; print(r['name'], r['r0'], r['wind'], r['local'], r['scatter'], ','.join(map(str, r['defocus'])), r['frames'], r['seed'], r['warp'], r.get('lag1', 0.9), r.get('high', 0), r.get('exposure', 0), r.get('length', 20), r.get('blur', 0))")

@@ -8,17 +8,18 @@
 #      checked against R18's to the byte (verify_teach.py);
 #   2. a 40-step smoke of each arm's exact training line through the GPU lock;
 #   3. waits for ./train.go, then r22n_s0, r22h_s0, r22n_s1, r22h_s1 through the GPU lock.
-#   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','D:/temp/tianwen-scratch/r22/chain.ps1'
+#   Start-Process pwsh -NoNewWindow -ArgumentList '-NoProfile','-File','<rounds>/r22/chain.ps1'
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
-$T = 'D:/temp/tianwen-scratch/r22'
-$R21 = 'D:/temp/tianwen-scratch/r21'
-$R18 = 'D:/temp/tianwen-scratch/r18'
-$R16 = 'D:/temp/tianwen-scratch/r16/test'
+$T = "$(& $MachinePaths rounds)/r22"
+$R21 = "$(& $MachinePaths rounds)/r21"
+$R18 = "$(& $MachinePaths rounds)/r18"
+$R16 = "$(& $MachinePaths rounds)/r16/test"
 $trainer = "$R16/trainer/denoise"
 $log = "$T/chain.log"
 $exe = "$R18/bin/tianwen.exe"
-$nuc = 'C:/temp/e2/r10/nuclei'
-$ellipses = 'C:/temp/tianwen-scratch/r14-teach-masks/ellipses.tsv'
+$nuc = "$(& $MachinePaths experiments)/r10/nuclei"
+$ellipses = "$(& $MachinePaths scratch)/r14-teach-masks/ellipses.tsv"
 $quantile = '1e-5'
 $teachRoot = "$R18/teach"
 $teachCache = "$T/cache-teach"
@@ -69,7 +70,7 @@ $env:TEMP = "$T/tmp"; $env:TMP = "$T/tmp"; New-Item -ItemType Directory -Force "
 try {
     if ((Get-Content "$R18/bin/HEAD.txt" -Raw) -notmatch '^main at 12c1a3af7') { throw "R18's frozen binary is not main at 12c1a3af7" }
     foreach ($f in @("$teachRoot/degradations.jsonl", "$R18/nucleus-cells-teach.tsv", "$R18/exclude.tsv", "$R18/teach.keep.u8", "$T/teacher-sessions.txt",
-            "$R21/cache-none.done", "$R21/cache-half.done", 'C:/temp/e2/r14/r14_s0.pt', $ellipses, "$nuc/store-nuclei.tsv", "$nuc/r8-nuclei.tsv")) {
+            "$R21/cache-none.done", "$R21/cache-half.done", "$(& $MachinePaths experiments)/r14/r14_s0.pt", $ellipses, "$nuc/store-nuclei.tsv", "$nuc/r8-nuclei.tsv")) {
         if (-not (Test-Path $f)) { throw "missing input $f" }
     }
     $ts = @(Get-Content "$T/teacher-sessions.txt" | Where-Object { $_ })
@@ -78,7 +79,7 @@ try {
     # 1. the teacher cache and its mask
     if (-not (Test-Path "$T/cache-teach.done")) {
         Step 'teacher cache'
-        Free 'D' 15 'the teacher cache'
+        Free ((& $MachinePaths rounds).Substring(0, 1)) 15 'the teacher cache'
         if (Test-Path $teachCache) { Remove-Item -LiteralPath $teachCache -Recurse -Force }
         $p = Start-Process python -ArgumentList 'n2n_smoke.py', '--prepare', '--root', $teachRoot, '--cache', $teachCache,
             '--train-from-list', "$T/teacher-sessions.txt", '--val-sessions', '0', '--cells-per-session', '40',
@@ -115,13 +116,13 @@ try {
         @{ Name = 'r22h_s0'; Cache = "$R21/cache-half"; Seed = '0' },
         @{ Name = 'r22n_s1'; Cache = "$R21/cache-none"; Seed = '1' },
         @{ Name = 'r22h_s1'; Cache = "$R21/cache-half"; Seed = '1' })
-    $init = 'C:/temp/e2/r14/r14_s0.pt'
+    $init = "$(& $MachinePaths experiments)/r14/r14_s0.pt"
     foreach ($r in $arms) {
         if (Test-Path "$T/smoke-$($r.Name).done") { continue }
         Step "smoke $($r.Name)"
         $line = $base + @('--extra-keep', $teachKeep, '--cache', $r.Cache, '--extra-cache', $teachCache) + @('--seed', $r.Seed, '--init-from', $init) + $cat + @('--steps', '40', '--val-every', '20')
         Push-Location $trainer
-        try { & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 python n2n_smoke.py @line --out "$($r.Name)_smoke.pt" *>> "$T/smoke-$($r.Name).log" }
+        try { & pwsh -NoProfile -File "$(& $MachinePaths experiments)/gpu-run.ps1" python n2n_smoke.py @line --out "$($r.Name)_smoke.pt" *>> "$T/smoke-$($r.Name).log" }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "the $($r.Name) smoke failed (exit $LASTEXITCODE, see $T/smoke-$($r.Name).log)" }
         $s = Get-Content "$T/smoke-$($r.Name).log" -Raw
@@ -139,7 +140,7 @@ try {
         Step "train $($r.Name)"
         $line = $base + @('--extra-keep', $teachKeep, '--cache', $r.Cache, '--extra-cache', $teachCache) + @('--seed', $r.Seed, '--init-from', $init) + $cat
         Push-Location $trainer
-        try { & pwsh -NoProfile -File C:/temp/e2/gpu-run.ps1 python n2n_smoke.py @line --out "$($r.Name).pt" *>> "$T/$($r.Name).log" }
+        try { & pwsh -NoProfile -File "$(& $MachinePaths experiments)/gpu-run.ps1" python n2n_smoke.py @line --out "$($r.Name).pt" *>> "$T/$($r.Name).log" }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw "train $($r.Name) failed (exit $LASTEXITCODE)" }
         Copy-Item -Force "$($r.Cache)/$($r.Name).pt" "$T/"

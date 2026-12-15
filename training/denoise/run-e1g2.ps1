@@ -3,14 +3,14 @@
 # docs/plans/deconvolver-training.md, "E1g-2": refusals under 10 of 180 (E1e: 30), est-c's width ratios
 # unchanged within 0.02 on the rows both fit, the reported betas higher on the sharper masters; killed if
 # widths move by more than 0.05 on the clean rows or the sharp masters still refuse. Same six masters,
-# seeds, 60 iterations, arms exact and estimated-composed, band signal, as E1e (C:/temp/e2/oracle-e1e.txt
+# seeds, 60 iterations, arms exact and estimated-composed, band signal, as E1e (<experiments>/oracle-e1e.txt
 # is the "before"; oracle-e1g.txt is the withdrawn relative floor). Release Lib and tests rebuilt from the
 # working tree with E1g-2 (tests with -p:BuildProjectReferences=false while the CLI's Release output is
 # held by the store re-measure).
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Store = 'D:\Astro-Dataset\2026-09-full',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Store = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-full",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

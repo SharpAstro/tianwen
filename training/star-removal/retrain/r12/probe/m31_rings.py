@@ -1,8 +1,12 @@
 """M31's bulge rings, as trained and through the chain: share of the input's light taken (median per ring). Not a registered row."""
 import numpy as np
 from astropy.io import fits
-M31 = "C:/temp/startnet2/Andromeda_Galaxy-RGB-session_1.fits"
-WHOLE = "C:/temp/tianwen-scratch/f2-whole-master"
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+M31 = machine_path("starnet") + "/Andromeda_Galaxy-RGB-session_1.fits"
+WHOLE = machine_path("scratch") + "/f2-whole-master"
 def load(p):
     d = np.asarray(fits.getdata(p), np.float64)
     return d[:3] if d.ndim == 3 else np.repeat(d[None], 3, 0)

@@ -33,7 +33,7 @@ wbox = (ra.max()-ra.min()) + 0.1; hbox = (dec.max()-dec.min()) + 0.1
 area = (ra.max()-ra.min())*cd*(dec.max()-dec.min())
 
 gra, gdec, gmag = vizier.fetch_box(ra0, dec0, wbox, hbox, mag_max=21.0)
-dra, ddec, dmag = d50.read_sky(os.environ.get('ASTAP_DIR', r'C:/Program Files/astap'), 'd50_*.1476',
+dra, ddec, dmag = d50.read_sky(os.environ.get('ASTAP_DIR', os.environ.get("ProgramFiles", "") + '/astap'), 'd50_*.1476',
                                ra.min()-0.05, ra.max()+0.05, dec.min()-0.05, dec.max()+0.05)
 print(f'== {label} ==  {len(ys)} peaks, {area:.2f} sq deg, {scale:.2f}"/px')
 print(f'Vizier Gaia DR3 (BP<21): {len(gmag)} = {len(gmag)/area:.0f}/sq deg')

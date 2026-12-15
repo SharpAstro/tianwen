@@ -26,7 +26,7 @@
     prompt) in a window that stays open; read the result there.
 
 .PARAMETER CaptureFolder
-    Folders a capture program writes into (C:\Captures, say). Repeatable: -CaptureFolder C:\Captures,D:\Astro
+    Folders a capture program writes into (<folder>, say). Repeatable: -CaptureFolder <folder>,<folder>
 
 .PARAMETER Dev
     Also exclude the build tool chain and the source folder.
@@ -39,9 +39,9 @@
     List what is there and what is missing, change nothing.
 
 .EXAMPLE
-    pwsh tools/set-defender-exclusions.ps1 -CaptureFolder C:\Captures -ShowOnly
+    pwsh tools/set-defender-exclusions.ps1 -CaptureFolder <folder> -ShowOnly
 .EXAMPLE
-    pwsh tools/set-defender-exclusions.ps1 -CaptureFolder C:\Captures -Dev
+    pwsh tools/set-defender-exclusions.ps1 -CaptureFolder <folder> -Dev
 #>
 [CmdletBinding()]
 param(

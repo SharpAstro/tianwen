@@ -1,8 +1,8 @@
 # One training arm on an Azure spot T4, launched in one command, under the owner's guards (README.md):
-#   pwsh -File launch-arm.ps1 -Tag r2taz -Name r2t_synth4_s1 -Seed 1 -Vm tw-r2t-t4 -Run C:/temp/e2/r2t-run `
+#   pwsh -File launch-arm.ps1 -Tag r2taz -Name r2t_synth4_s1 -Seed 1 -Vm tw-r2t-t4 -Run <experiments>/r2t-run `
 #       -CacheBlob r2-synth4/cache -TeacherBlob r2-synth4/teacher-e5 -ExtraBlob r2-clusters/cache `
 #       -TrainFlags '--levels 4 --max-ch 256 --clip-grad 8 --schedule cosine --steps 224500' `
-#       -FetchTo C:/temp/tianwen-scratch/r2-synth4
+#       -FetchTo <scratch>/r2-synth4
 # Checks the spot quota, mints a SAS if none is on file (-MintSas mints a fresh one), writes run.env and packs the
 # frozen run directory (a copy of training/denoise at a commit, holding n2n_smoke.py) as run.tgz, creates the VM, copies
 # every file with retries (the first scp after a create can fail while sshd comes up), starts vm/setup.sh then
@@ -62,12 +62,12 @@ New-Item -ItemType Directory -Force $vmDir | Out-Null
     "TRAIN_FLAGS=`"$TrainFlags`""
 ) -join "`n" | Set-Content (Join-Path $vmDir 'run.env') -NoNewline -Encoding ascii
 # pwsh's own `tar` is bsdtar, which has no --force-local; Windows' tar.exe takes a C: path as it is.
-& C:\Windows\System32\tar.exe -czf (Join-Path $vmDir 'run.tgz') -C $Run --exclude '__pycache__' --exclude '*.log' --exclude '*.pt' .
+& "$env:SystemRoot\System32\tar.exe" -czf (Join-Path $vmDir 'run.tgz') -C $Run --exclude '__pycache__' --exclude '*.log' --exclude '*.pt' .
 if ($LASTEXITCODE -ne 0) { throw 'packing run.tgz failed' }
 if ($DryRun) {
     "dry run: $Vm ($($AzConfig.vmSize), spot) would train $Name from $Run; run.env:"
     Get-Content (Join-Path $vmDir 'run.env')
-    "run.tgz: $([math]::Round((Get-Item (Join-Path $vmDir 'run.tgz')).Length / 1KB)) KB, $((& C:\Windows\System32\tar.exe -tzf (Join-Path $vmDir 'run.tgz')).Count) entries"
+    "run.tgz: $([math]::Round((Get-Item (Join-Path $vmDir 'run.tgz')).Length / 1KB)) KB, $((& "$env:SystemRoot\System32\tar.exe" -tzf (Join-Path $vmDir 'run.tgz')).Count) entries"
     return
 }
 
@@ -98,7 +98,7 @@ if ($LASTEXITCODE -ne 0) { throw "starting the run on $Vm exited $LASTEXITCODE" 
 $driver = Join-Path $PSScriptRoot 'az-driver.ps1'
 $arguments = "--headless pwsh -NoProfile -File `"$driver`" -Tag $Tag -Name $Name -Vm $Vm -FetchTo `"$FetchTo`""
 if ($AfterScript) { $arguments += " -AfterScript `"$AfterScript`"" }
-$action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\conhost.exe' -Argument $arguments -WorkingDirectory $RunsDir
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument $arguments -WorkingDirectory $RunsDir
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(30) -RepetitionInterval (New-TimeSpan -Minutes 10)
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3) -StartWhenAvailable -Priority 4
 Register-ScheduledTask -TaskName "tw-$Tag" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null

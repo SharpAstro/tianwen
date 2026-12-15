@@ -33,7 +33,7 @@ weight's shape at export time, and a kernel whose size is a runtime value is the
 
 Usage (everything runs on the CPU; to keep torch off the GPU entirely, note that on Windows an EMPTY
 CUDA_VISIBLE_DEVICES still shows torch the card, and -1 hides it):
-  CUDA_VISIBLE_DEVICES=-1 python n2n_operator_export.py --out C:/temp/e2/e7-export
+  CUDA_VISIBLE_DEVICES=-1 python n2n_operator_export.py --out <experiments>/e7-export
 """
 import argparse
 import io

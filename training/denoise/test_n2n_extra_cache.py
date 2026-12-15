@@ -140,7 +140,7 @@ class ExtraRowsMaskAlone(unittest.TestCase):
     def test_the_switch_is_in_the_fingerprint_only_when_set(self):
         import argparse
         meta = {"cells": 4, "train_cells": 3}
-        base = dict(schedule="plateau", steps=10, extra_cache="c:/x/bright")
+        base = dict(schedule="plateau", steps=10, extra_cache="x/bright")
         off = S.resume_fingerprint(argparse.Namespace(**base), meta)
         on = S.resume_fingerprint(argparse.Namespace(**base, extra_loss_mask=True), meta)
         self.assertNotIn("extra_loss_mask", off, "a checkpoint written before the switch still resumes")
@@ -180,9 +180,9 @@ class ExtraRowsMaskAlone(unittest.TestCase):
 
     def test_the_switch_is_refused_without_an_extra_cache_and_beside_a_main_mask(self):
         self.assertIsNone(S.extra_loss_mask_refusal(False, None, False), "not asked, nothing to refuse")
-        self.assertIsNone(S.extra_loss_mask_refusal(True, "c:/x/bright", False))
+        self.assertIsNone(S.extra_loss_mask_refusal(True, "x/bright", False))
         self.assertIn("needs --extra-cache", S.extra_loss_mask_refusal(True, None, False))
-        self.assertIn("without masks", S.extra_loss_mask_refusal(True, "c:/x/bright", True))
+        self.assertIn("without masks", S.extra_loss_mask_refusal(True, "x/bright", True))
 
 
 class SplitByScene(unittest.TestCase):
@@ -221,7 +221,7 @@ class ThreePartObjective(unittest.TestCase):
     def test_the_schedule_switch_is_in_the_fingerprint_only_when_set(self):
         import argparse
         meta = {"cells": 4, "train_cells": 3}
-        base = dict(schedule="plateau", steps=10, extra_cache="c:/x/clusters")
+        base = dict(schedule="plateau", steps=10, extra_cache="x/clusters")
         combined = S.resume_fingerprint(argparse.Namespace(**base, schedule_on="combined"), meta)
         main = S.resume_fingerprint(argparse.Namespace(**base, schedule_on="main"), meta)
         self.assertNotIn("schedule_on", combined, "an R2q checkpoint still resumes")

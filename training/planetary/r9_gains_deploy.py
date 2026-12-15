@@ -10,8 +10,10 @@ Rows are appended as they come (deploy-*.csv), so a stopped step resumes.
 import csv, json, os, re, subprocess, sys
 import numpy as np
 
-D = "D:/temp/tianwen-scratch/i1056/deploy"
-T = "D:/temp/tianwen-scratch/i1056/bin/tianwen.exe"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+D = machine_path("rounds") + "/i1056/deploy"
+T = machine_path("rounds") + "/i1056/bin/tianwen.exe"
 PUPIL = ["--aperture-mm", "280", "--obstruction", "0.375"]
 COMMON = ["--planet", "jupiter", "--wavelength", "610,535,460"]
 CH = ("r", "g", "b")
@@ -172,8 +174,8 @@ def real():
     models, _ = fit_channels(train)
     real_dir = f"{D}/real"
     os.makedirs(real_dir, exist_ok=True)
-    master = "D:/temp/tianwen-scratch/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits"
-    post = "D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO_post.png"
+    master = machine_path("rounds") + "/final-1011/out/jup-edgehd/master_2023-11-11-0244_2-MPO_auto.fits"
+    post = machine_path("datasets") + "/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO_post.png"
     pupil = ["--aperture-mm", "279", "--obstruction", "0.33"]  # what --auto identified for this master
     base = [T, "planetary", "sharpen", master, *COMMON, *pupil, "-o"]
     derived_log = subprocess.run(base + [f"{real_dir}/derived"], capture_output=True, text=True).stdout

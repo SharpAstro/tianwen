@@ -14,8 +14,12 @@ sit at the same level and only green's STEP is 16, it is rounding and the ratios
 import glob
 import numpy as np
 from astropy.io import fits
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-BIAS = "D:/Astro-Pics/2025/2025-03-20"
+BIAS = machine_path("captures") + "/2025/2025-03-20"
 
 
 def raw(p):

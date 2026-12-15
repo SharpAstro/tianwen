@@ -23,16 +23,19 @@ hard links back to Astro-Pics while Organized is a real copy, so either test alo
 under-reports. Where name and size collide but content might differ, the pair is listed
 for hashing rather than assumed identical.
 
-READ ONLY. Writes only under C:/temp/e2.
+READ ONLY. Writes only under <experiments>.
 """
 import os
 import csv
 import collections
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-PICS = r'D:/Astro-Pics'
-ROOTS = [r'D:/Astro-Organized', r'D:/Astro-Unsorted']
-OUT = r'C:/temp/e2/archive-ledger.csv'
+PICS = machine_path("captures")
+ROOTS = [machine_path("archive"), machine_path("unsorted")]
+OUT = machine_path("experiments") + r'/archive-ledger.csv'
 FITS_EXT = ('.fit', '.fits', '.fts', '.fit.fz', '.fits.fz')
 
 # Directories that never hold a usable capture.

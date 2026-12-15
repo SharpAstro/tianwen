@@ -8,14 +8,14 @@
 #   5. prepare n2n-bb-eval4-rf, n2n-e2-eval4b-rf and n2n-eval4-rf from the bake;
 #   6. run the rf-domain scoring (run-poolrf-score.ps1 -Domain rf).
 #
-# Run DETACHED; read the status file, never the log. Job files: C:\temp\e2\e14evalrf.{pid,status,log}.
+# Run DETACHED; read the status file, never the log. Job files: <experiments>\e14evalrf.{pid,status,log}.
 #   $s = (Resolve-Path .\run-poolrf-evalrf.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it between steps, create C:\temp\e2\e14evalrf.stop; NEVER stop the process itself.
+# To stop it between steps, create <experiments>\e14evalrf.stop; NEVER stop the process itself.
 param(
-    [string]$Bake = 'D:\Astro-Dataset\2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -65,8 +65,8 @@ try {
     $extra = @('--resume', '--site=-37.877,145.1775', '--warp-interpolation', 'Lanczos3Clamped')
     foreach ($sid in $rebuild) { $extra += '--rebuild-session'; $extra += $sid }
     & (Join-Path $repo 'tools\run-dataset-bake.ps1') -SkipBuild -Out $Bake `
-        -ArchiveRoot 'D:\Astro-Organized\lights', 'D:\Astro-Organized\flats', 'D:\Astro-Organized\calibration', 'D:\Astro-Unsorted' `
-        -ScratchRoot 'C:\temp\astro-scratch' -ExtraArgs $extra *>> $log
+        -ArchiveRoot "$(& "$PSScriptRoot/machine-paths.ps1" archive)\lights", "$(& "$PSScriptRoot/machine-paths.ps1" archive)\flats", "$(& "$PSScriptRoot/machine-paths.ps1" archive)\calibration", (& "$PSScriptRoot/machine-paths.ps1" unsorted) `
+        -ScratchRoot (& "$PSScriptRoot/machine-paths.ps1" bake_scratch) -ExtraArgs $extra *>> $log
     $prov = Get-Content (Join-Path $Bake 'bake-provenance.json') -Raw | ConvertFrom-Json
     Say "bake pid $($prov.pid), stdout $($prov.stdout)"
     while (Get-Process -Id $prov.pid -ErrorAction SilentlyContinue) { Start-Sleep 30 }

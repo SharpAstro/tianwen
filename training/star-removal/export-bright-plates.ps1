@@ -8,8 +8,8 @@
 #
 # Resumable by chunk as export-synth.ps1 is; stop it between chunks with export.stop in -Root, never by stopping the process.
 # Run DETACHED, with no window (from a PowerShell session: Start-Process pwsh -ArgumentList ... -NoNewWindow).
-#   pwsh -NoProfile -File export-bright-plates.ps1 -Root D:/temp/tianwen-scratch/r3-train-bright1 -Name bright1 `
-#        -Bin D:/temp/tianwen-scratch/bh-bin11/tianwen.exe -Cells D:/temp/tianwen-scratch/r4g/bright-plate-cells.tsv `
+#   pwsh -NoProfile -File export-bright-plates.ps1 -Root <rounds>/r3-train-bright1 -Name bright1 `
+#        -Bin <rounds>/bh-bin11/tianwen.exe -Cells <rounds>/r4g/bright-plate-cells.tsv `
 #        -Extra '--saturated-own-share','--saturated-measured','--halo-over-plate','--noise-as-recorded'
 param(
     [Parameter(Mandatory)][string]$Root,
@@ -21,7 +21,7 @@ param(
     [string]$BetaDraw = '0.3,1.3,6,3',
     # The trainer's cache holds at most 8 draws a cell (n2n_smoke.py, SUBS_PER_CELL); more would be exported and not read.
     [int]$Draws = 8,
-    [string]$Store = 'D:/Astro-Dataset/2026-10-12-full',
+    [string]$Store = "$(& "$PSScriptRoot/../denoise/machine-paths.ps1" datasets)/2026-10-12-full",
     [int]$Chunk = 4
 )
 $ErrorActionPreference = 'Stop'

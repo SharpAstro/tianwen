@@ -7,14 +7,16 @@
 import csv, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.insert(0, "D:/temp/tianwen-scratch/i1056/deploy")
-sys.path.insert(0, "D:/temp/tianwen-scratch/i1056/deploy/chain")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+sys.path.insert(0, machine_path("rounds") + "/i1056/deploy")
+sys.path.insert(0, machine_path("rounds") + "/i1056/deploy/chain")
 import deploy_steps as ds  # noqa: E402
 import gains_s as gs  # noqa: E402
 import chain_grid as cg  # noqa: E402
 
-ROOT = "D:/temp/tianwen-scratch/i1056/deploy/deconv"
-BIN = "D:/temp/tianwen-scratch/i1056/bin-deconv/tianwen.exe"  # frozen 2026-10-15: the build every L-DECONV run used, kept apart from the branch
+ROOT = machine_path("rounds") + "/i1056/deploy/deconv"
+BIN = machine_path("rounds") + "/i1056/bin-deconv/tianwen.exe"  # frozen 2026-10-15: the build every L-DECONV run used, kept apart from the branch
 APERTURE = ["--score-against", "aperture", "--no-write"]
 
 

@@ -1,13 +1,16 @@
-"""R22: proves R22's teacher cache is R18's (D:/temp/tianwen-scratch/r18/cache-teach) less omega Cen 2026-02-20's cells, to the
+"""R22: proves R22's teacher cache is R18's (<rounds>/r18/cache-teach) less omega Cen 2026-02-20's cells, to the
 byte (the cell keys; per cell its tiles, noise planes and which slots have one, catalogue planes, star targets; empty-window
 targets reported), and, given a mask, that R22's mask (R18's frozen verb on R22's cache) equals R18's mask cell for cell.
     python -I verify_teach.py <cache> [<mask.keep.u8>]
 """
 import json, sys
 import numpy as np
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
 
-R18C = "D:/temp/tianwen-scratch/r18/cache-teach"
-R18M = "D:/temp/tianwen-scratch/r18/teach.keep.u8"
+R18C = machine_path("rounds") + "/r18/cache-teach"
+R18M = machine_path("rounds") + "/r18/teach.keep.u8"
 OMEGA = "QHYCCD-QHY294C/IDAS-LPS-D3/Omega-Cen-Cluster/2026-02-20|QHY294PROC|ome Cen Cluster|IDAS LPS D3"
 TILE = 256
 

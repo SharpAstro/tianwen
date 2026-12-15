@@ -4,7 +4,7 @@ each crop at 1:1 (one screen pixel per image pixel), every column of a row throu
 (r9c_heldout.py's stretch: 1st to 99.8th, asinh 8), so a row compares like with like. Reads the plates the scoring made;
 writes PNGs only.
 
-    python -I r10_owner_sheets.py        -> D:/temp/tianwen-scratch/r10/look/r10-faults-1to1.png and one PNG per row
+    python -I r10_owner_sheets.py        -> <rounds>/r10/look/r10-faults-1to1.png and one PNG per row
 """
 import os
 
@@ -12,13 +12,16 @@ import numpy as np
 from astropy.io import fits
 from PIL import Image, ImageDraw
 
-OUT = "D:/temp/tianwen-scratch/r12/look"
-S = "D:/Astro-Dataset/2026-10-12-full/session-masters"
-PL = "D:/temp/tianwen-scratch/r4g/pleiades"
-PL4 = "D:/temp/tianwen-scratch/r4g/pleiades-0104"
-W = "C:/temp/tianwen-scratch/f2-whole-master"
-NEW = "D:/temp/tianwen-scratch/newmasters-plates/ngc1365"
-SPLIT = "C:/temp/tianwen-scratch/r8/split-heldout/comet"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+OUT = machine_path("rounds") + "/r12/look"
+S = machine_path("datasets") + "/2026-10-12-full/session-masters"
+PL = machine_path("rounds") + "/r4g/pleiades"
+PL4 = machine_path("rounds") + "/r4g/pleiades-0104"
+W = machine_path("scratch") + "/f2-whole-master"
+NEW = machine_path("rounds") + "/newmasters-plates/ngc1365"
+SPLIT = machine_path("scratch") + "/r8/split-heldout/comet"
 PLEIADES5 = f"{S}/iTelescope-T68_No-Filter_Pleiades_2022-01-05_ASCOM_M45_Color.fits"
 PLEIADES4 = f"{S}/iTelescope-T68_No-Filter_Pleiades_2022-01-04_ASCOM_M45_Color.fits"
 COLS = [("input", None), ("judge (SXT)", "sxt"), ("R9c s0 (ships)", "r9c_w3f5_s0"), ("R12 s0", "r12_s0"),
@@ -37,17 +40,17 @@ ROWS = [
     pleiad(PLEIADES5, PL, 3980, 1015, "Maia 2022-01-05 (P1)"),
     pleiad(PLEIADES4, PL4, 3906, 1210, "Maia 2022-01-04 (P1)"),
     ("NGC 1365 nucleus (P2), as trained",
-     "D:/temp/tianwen-scratch/stack-ngc1365-1017/master_GreatBarredSpiralGalaxy_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits",
+     machine_path("rounds") + "/stack-ngc1365-1017/master_GreatBarredSpiralGalaxy_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits",
      2031, 1406, lambda k: f"{NEW}/{k}.fits"),
-    ("M31 nucleus (P2), as trained", "C:/temp/startnet2/Andromeda_Galaxy-RGB-session_1.fits", 2071, 1487,
+    ("M31 nucleus (P2), as trained", machine_path("starnet") + "/Andromeda_Galaxy-RGB-session_1.fits", 2071, 1487,
      lambda k: f"{W}/w-{k}/andromeda_starless.fits"),
     ("Orion core in C/2025 R3's frame (P3), as trained",
-     "D:/temp/tianwen-scratch/stack-all/hd115190-asi533-0511_master_C2025_R3_light_30s_-5C_OptolongL-QuadEnhance_g121_autocrop.fits",
+     machine_path("rounds") + "/stack-all/hd115190-asi533-0511_master_C2025_R3_light_30s_-5C_OptolongL-QuadEnhance_g121_autocrop.fits",
      1353, 2697, lambda k: f"{SPLIT}/{k}.fits"),
     ("Orion core (P3), through the chain",
-     "D:/temp/tianwen-scratch/stack-all/hd115190-asi533-0511_master_C2025_R3_light_30s_-5C_OptolongL-QuadEnhance_g121_autocrop.fits",
+     machine_path("rounds") + "/stack-all/hd115190-asi533-0511_master_C2025_R3_light_30s_-5C_OptolongL-QuadEnhance_g121_autocrop.fits",
      1353, 2697, lambda k: f"{SPLIT}/{k}.fits" if k == "sxt" else f"{SPLIT}/{k}-chainbf.fits"),
-    ("Lagoon core, Sagittarius OIII (guard), as trained", "C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits", 1929, 1337,
+    ("Lagoon core, Sagittarius OIII (guard), as trained", machine_path("starnet") + "/Sag_Triplet_OIII-RGB-session_1.fits", 1929, 1337,
      lambda k: f"{W}/w-{k}/sag_starless.fits"),
 ]
 

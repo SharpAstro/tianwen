@@ -3,7 +3,7 @@ field stars, noise), its clean tile (the truth: the nebula kept, every star take
 (input less truth), each 256 px at 1:1 in the training tile's own stretch. Rows: the nebula's level 40 px out (sigma), its
 scale, contrast and streaks; and, 40 to 60 px and 100 to 140 px from the star, the glow the model must take (input less
 truth) beside the nebula it must keep (truth less the tile's sky), luminance in the stretched tile.
-    python -I sheet.py   -> D:/temp/tianwen-scratch/m45syn/sheet-*.png and the rows on stdout
+    python -I sheet.py   -> <rounds>/m45syn/sheet-*.png and the rows on stdout
 """
 import json
 import os
@@ -11,8 +11,11 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw
 
-ROOT = 'D:/temp/tianwen-scratch/m45syn/export'
-OUT = 'D:/temp/tianwen-scratch/m45syn'
+import sys
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+ROOT = machine_path("rounds") + '/m45syn/export'
+OUT = machine_path("rounds") + '/m45syn'
 N = 256
 
 

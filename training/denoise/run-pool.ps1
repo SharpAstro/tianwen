@@ -61,17 +61,17 @@
 #   re-run by hand (run-pool-rescore.ps1). Excluded for good, on the user's call. The thresholds keep their
 #   count: "at least 8 of the 12" reads as at least 8 of the 11.
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\pool.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\pool.pid.
 #   $s = (Resolve-Path .\run-pool.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# It exports and prepares at once (CPU), then waits for E12 (C:\temp\e2\converge.status) to read done
+# It exports and prepares at once (CPU), then waits for E12 (<experiments>\converge.status) to read done
 # before training, and gives up if E12 did not finish cleanly. To stop it between runs, create
-# C:\temp\e2\pool.stop; NEVER stop the process itself (it owns its child's output pipe).
+# <experiments>\pool.stop; NEVER stop the process itself (it owns its child's output pipe).
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Export = 'D:\Astro-Dataset\degraded\pool-vshape',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded\pool-vshape",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     [int]$SeedCount = 3,
     [switch]$ExportOnly

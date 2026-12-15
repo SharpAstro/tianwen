@@ -13,7 +13,7 @@
 # WHAT IT IS. Each third re-stacked from its kept manifest under InRamAllFrames with --save-normalized
 #   (the warp is the clamped Lanczos-3 default of the Release binary), then
 #   SeeingSplitDiagnosticProbe.ReportPerStarWidthsOfTheWarpedFramesAgainstTheirMaster on each stage
-#   directory (TIANWEN_E210_PAIR_DIR=C:/temp/e2/e210b-statue, TIANWEN_E210_NORM_EXP=exp-sharp-norm /
+#   directory (TIANWEN_E210_PAIR_DIR=<experiments>/e210b-statue, TIANWEN_E210_NORM_EXP=exp-sharp-norm /
 #   exp-soft-norm): per frame, the master's FWHM over the frame's on the same stars.
 #
 # PREDICTION. As on Orion under the clamped kernel: the master is the MEAN of its warped frames to a
@@ -24,9 +24,9 @@
 # ---------------------------------------------------------------------------------------------------
 param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$Archive = 'D:\Astro-Organized',
-    [string]$Out = 'C:\temp\e2\e210b-statue',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Archive = (& "$PSScriptRoot/machine-paths.ps1" archive),
+    [string]$Out = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e210b-statue",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'src/TianWen.slnx'))) { throw "-Repo is not the tianwen repo (no src/TianWen.slnx): $Repo" }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Astro archive dedup + organization report (READ-ONLY).
 
-Step 0 of docs/plans/ai-denoise-deconv.md: reconcile D:\\BobbyBox-Temp against
-D:\\Astro-Pics before the dataset builder exists. Identity is FITS-header-based
+Step 0 of docs/plans/ai-denoise-deconv.md: reconcile BobbyBox-Temp against
+<captures> before the dataset builder exists. Identity is FITS-header-based
 (camera + DATE-OBS + exposure + dimensions), never filename/path-based, because
 the same sub can be filed twice under different names/layouts. Nothing on disk
 is modified; all output goes to --out.
@@ -15,7 +15,7 @@ Outputs (in --out):
   summary.txt               human summary (also printed to console)
 
 Usage:
-  python tools/archive-curation/astro-archive-dedup.py --root "D:\\Astro-Pics" --root "D:\\BobbyBox-Temp" --out "D:\\Astro-Reports"
+  python tools/archive-curation/astro-archive-dedup.py --root "<captures>" --root "<folder>" --out "<reports>"
   ... --limit 500          # smoke test on the first N FITS files found
 """
 

@@ -17,7 +17,9 @@ import numpy as np
 from astropy.io import fits
 from scipy.ndimage import median_filter
 
-S = os.environ.get("TIANWEN_SR_SCRATCH", "C:/temp/tianwen-scratch")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+S = os.environ.get("TIANWEN_SR_SCRATCH", machine_path("scratch"))
 tag, cli, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 cfg = json.load(open(sys.argv[4] if len(sys.argv) > 4 else f"{S}/whole-blend3-scorecard.json", encoding="utf-8"))
 os.makedirs(out_dir, exist_ok=True)

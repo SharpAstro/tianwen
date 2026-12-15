@@ -21,6 +21,9 @@ from astropy.io import fits
 from astropy.time import Time
 from astropy.coordinates import EarthLocation, AltAz, SkyCoord, get_body, get_sun
 import astropy.units as u
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 SCR = os.path.dirname(os.path.abspath(__file__))
 BIAS = {(120, 20): dict(R=804.0, G=804.0, B=804.0, n=300, src="Helix 2025-08-20 BIAS (300f)")}
@@ -127,7 +130,7 @@ print(f"{'date':<11}{'object':<26}{'frm':>5}{'exp':>5}{'tC':>6}{'am':>5}{'sky':>
 print("-" * 122)
 out = []
 for r in sorted(C, key=lambda r: r["date"]):
-    v, e = measure_session(os.path.join("D:/Astro-Pics", r["dir"]).replace("\\", "/"))
+    v, e = measure_session(os.path.join(machine_path("captures"), r["dir"]).replace("\\", "/"))
     if not v:
         print(f"{r['date']:<11}{r['object'][:25]:<26}  SKIPPED: {e}")
         continue
@@ -156,11 +159,11 @@ print("=" * 122)
 print("INDEPENDENT CHECK: channel ratios of each FLAT set (fixed panel, so ratios = passband)")
 print("=" * 122)
 FLATS = [
-    ("Helix        (session had NO tag)", "D:/Astro-Pics/2025/2025-08-20 - Helix Nebula/FLAT"),
-    ("Ha-OIII Cal  (tagged Ha-OIII)", "D:/Astro-Pics/2025/2025-10/Ha-OIII Cal/FLAT"),
-    ("RGB Cal      (tagged RGB)", "D:/Astro-Pics/2025/2025-10/RGB Cal/FLAT"),
-    ("2025-11-03   (session had NO tag)", "D:/Astro-Pics/2025/2025-10/2025-11-03/FLAT"),
-    ("Statue Lib   (session had NO tag)", "D:/Astro-Pics/2026/2026-02-14 Statue of Liberty Nebula/2026-02-19/FLAT"),
+    ("Helix        (session had NO tag)", machine_path("captures") + "/2025/2025-08-20 - Helix Nebula/FLAT"),
+    ("Ha-OIII Cal  (tagged Ha-OIII)", machine_path("captures") + "/2025/2025-10/Ha-OIII Cal/FLAT"),
+    ("RGB Cal      (tagged RGB)", machine_path("captures") + "/2025/2025-10/RGB Cal/FLAT"),
+    ("2025-11-03   (session had NO tag)", machine_path("captures") + "/2025/2025-10/2025-11-03/FLAT"),
+    ("Statue Lib   (session had NO tag)", machine_path("captures") + "/2026/2026-02-14 Statue of Liberty Nebula/2026-02-19/FLAT"),
 ]
 print(f"{'flat set':<38}{'n':>4}{'exp':>8}{'R/G':>8}{'B/G':>8}   nearest match")
 print("-" * 122)

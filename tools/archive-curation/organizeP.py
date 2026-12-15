@@ -1,4 +1,4 @@
-"""Group P: the 2026-09-22 Uranus-C dark and bias library into D:/Astro-Organized.
+"""Group P: the 2026-09-22 Uranus-C dark and bias library into <archive>.
 
 READ-ONLY ON THE SOURCES. Writes only under --root. Same shape as organizeM: dry-run by default,
 collisions and existing destinations refused before anything is copied, every copy verified by
@@ -50,6 +50,8 @@ from collections import defaultdict
 
 warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 _PICTURES = os.path.join(os.path.expanduser("~"), "Pictures", "TianWen").replace("\\", "/")
 SRC_DIRS = [
@@ -208,14 +210,14 @@ def plan(root):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="D:/Astro-Organized")
+    ap.add_argument("--root", default=machine_path("archive"))
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--manifest", default=None)
     a = ap.parse_args()
 
     root = a.root.replace("\\", "/").rstrip("/")
-    if not root.lower().startswith("d:/astro-organized"):
-        sys.exit("refusing: --root must be under D:/Astro-Organized")
+    if not root.lower().startswith(machine_path("archive").lower()):
+        sys.exit(f"refusing: --root must be under {machine_path('archive')}")
 
     rows, dests = plan(root)
     if rows is None:

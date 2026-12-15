@@ -27,5 +27,11 @@
   "_unsorted": "TIANWEN_UNSORTED. Sessions waiting to be curated into the archive.",
 
   "reports": "/data/astro-reports",
-  "_reports": "TIANWEN_REPORTS. Reports the archive tools write."
+  "_reports": "TIANWEN_REPORTS. Reports the archive tools write.",
+
+  "starnet": "/data/starnet",
+  "_starnet": "TIANWEN_STARNET. StarNet's folder: the Sagittarius and Andromeda masters the scorers read are there.",
+
+  "bake_scratch": "/data/astro-scratch",
+  "_bake_scratch": "TIANWEN_BAKE_SCRATCH. The stacker's working folder for a bake."
 }

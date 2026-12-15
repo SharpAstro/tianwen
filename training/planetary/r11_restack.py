@@ -9,9 +9,12 @@ import re
 import subprocess
 import time
 
-HERE = "D:/temp/tianwen-scratch/i2116/restack"  # scratch: one folder a session, the logs beside them
-EXE = "D:/temp/tianwen-scratch/i2116/bin-batch/tianwen.exe"
-MANIFEST = "D:/Astro-Dataset/planetary/manifest.json"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+HERE = machine_path("rounds") + "/i2116/restack"  # scratch: one folder a session, the logs beside them
+EXE = machine_path("rounds") + "/i2116/bin-batch/tianwen.exe"
+MANIFEST = machine_path("datasets") + "/planetary/manifest.json"
 
 
 def say(text):

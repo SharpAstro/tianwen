@@ -12,11 +12,14 @@ import os
 import numpy as np
 from astropy.io import fits
 
-BAKE = "D:/Astro-Dataset/2026-10-12-full"
-R8 = "C:/temp/tianwen-scratch/r8"
-LISTS = [("C:/temp/tianwen-scratch/plate-repair/galaxies/store-nuclei20.tsv", f"{BAKE}/session-masters", f"{BAKE}/starless/plates"),
-         ("C:/temp/tianwen-scratch/plate-repair/galaxies/r8-nuclei20.tsv", f"{R8}/bake/session-masters", f"{R8}/starless/plates")]
-TEACHER = "E:/tianwen-scratch/h4/teacher-med/plates"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+BAKE = machine_path("datasets") + "/2026-10-12-full"
+R8 = machine_path("scratch") + "/r8"
+LISTS = [(machine_path("scratch") + "/plate-repair/galaxies/store-nuclei20.tsv", f"{BAKE}/session-masters", f"{BAKE}/starless/plates"),
+         (machine_path("scratch") + "/plate-repair/galaxies/r8-nuclei20.tsv", f"{R8}/bake/session-masters", f"{R8}/starless/plates")]
+TEACHER = machine_path("fast_scratch") + "/h4/teacher-med/plates"
 H = 20
 
 

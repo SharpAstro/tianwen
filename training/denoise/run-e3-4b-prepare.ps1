@@ -2,10 +2,10 @@
 # nights added to the training pool (arms/e34b-train-16.txt); the validation pair unchanged, so the
 # gate rows stay comparable with E3.1 to E3.4a. CPU and disk only; may run while a seed trains.
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$Export = 'D:\Astro-Dataset\degraded\p2-blur-clamped',
-    [string]$Bake = 'D:\Astro-Dataset\2026-09-12-clamped',
-    [string]$LogDir = 'C:\temp\e2'
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded\p2-blur-clamped",
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-12-clamped",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments)
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

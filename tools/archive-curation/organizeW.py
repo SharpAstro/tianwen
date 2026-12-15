@@ -1,7 +1,7 @@
 """Group W: the SVBONY SV605CC nights of 2026-09-12 and 2026-10-17 (SH61 EDPH at 270 mm, Optolong L-Quad Enhance), into
-D:/Astro-Organized as HARD LINKS.
+<archive> as HARD LINKS.
 
-The owner's captures came in on E:/Astro and were copied into D:/Astro-Pics/2026 on the owner's word (2026-10-20, "you can
+The owner's captures came in on the old capture disk and were copied into <captures>/2026 on the owner's word (2026-10-20, "you can
 copy it surely"), raw frames only and in the owner's own folder layout, each verified by sha256 against its source
 (_provenance/ingest-2026-10-20-sv605cc-e-to-pics.csv). This script links them from there: nothing in Astro-Pics is created,
 moved or changed, and a link costs no space. Dry run by default; --apply links. Every destination is declared below with
@@ -41,8 +41,10 @@ from collections import Counter
 
 warnings.filterwarnings('ignore')
 from astropy.io import fits  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-PICS = 'D:/Astro-Pics/2026'
+PICS = machine_path("captures") + '/2026'
 CAM = 'SVBONY-SV605CC'
 FILT = 'Optolong-L-Quad-Enhance'
 # (source folder, destination, IMAGETYP, exposure, declared count, name prefix)
@@ -57,7 +59,7 @@ PLAN = [
 EXPECT = {'INSTRUME': 'SVBONY SV605CC', 'GAIN': 120, 'OFFSET': 20, 'FILTER': 'Optolong L-Quad Enhance', 'BAYERPAT': 'GRBG'}
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--root', default='D:/Astro-Organized')
+ap.add_argument('--root', default=machine_path("archive"))
 ap.add_argument('--apply', action='store_true')
 args = ap.parse_args()
 

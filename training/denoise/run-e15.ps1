@@ -48,16 +48,16 @@
 #   a decision for after the read. Unseen sensors, as every arm before it.
 # ---------------------------------------------------------------------------------------------------
 #
-# Run DETACHED; read the status file, never the log. The heartbeat finds it by C:\temp\e2\e15.pid.
+# Run DETACHED; read the status file, never the log. The heartbeat finds it by <experiments>\e15.pid.
 #   $s = (Resolve-Path .\run-e15.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -WindowStyle Hidden
-# To stop it between stages or seeds, create C:\temp\e2\e15.stop; NEVER stop the process itself (it owns its
+# To stop it between stages or seeds, create <experiments>\e15.stop; NEVER stop the process itself (it owns its
 # child's output pipe, and stopping it kills the seed in flight).
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$Export = (Join-Path ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch') 'degraded\bb-ctl-ringfix'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$Export = (Join-Path (& "$PSScriptRoot/machine-paths.ps1" scratch) 'degraded\bb-ctl-ringfix'),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     [int]$SeedCount = 4
 )

@@ -7,8 +7,8 @@ sky and on smooth-bright background, and crowded.
 
     python -I plate_repair_audit.py --cli <tianwen.exe> --out <dir> [--repaired <root label=dir ...>] [--only <substring> ...]
 
-Sessions: the 138 of C:/temp/e2/r10/synth-sessions.txt (store plates in the bake's starless store) and R8's nine (its own
-store), each with its teacher plate (E:/tianwen-scratch/h4/teacher-med) where one exists. Results per session as JSON in
+Sessions: the 138 of <experiments>/r10/synth-sessions.txt (store plates in the bake's starless store) and R8's nine (its own
+store), each with its teacher plate (<fast_scratch>/h4/teacher-med) where one exists. Results per session as JSON in
 <out>/rows/, resumable; the maps the check writes are deleted after each master. Runs at below-normal priority.
 """
 import argparse
@@ -20,10 +20,12 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-BAKE = "D:/Astro-Dataset/2026-10-12-full"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+BAKE = machine_path("datasets") + "/2026-10-12-full"
 STORE = f"{BAKE}/starless/plates"
-R8 = "C:/temp/tianwen-scratch/r8"
-TEACHER = "E:/tianwen-scratch/h4/teacher-med/plates"
+R8 = machine_path("scratch") + "/r8"
+TEACHER = machine_path("fast_scratch") + "/h4/teacher-med/plates"
 BELOW_NORMAL, NO_WINDOW = 0x00004000, 0x08000000
 
 LINE = re.compile(r"^\s+(dark sky|smooth-bright background)\s+SNR\s+(\S+)\s+n\s+(\d+): flat\s+([\d.]+) %, dug\s+([\d.]+) %, left\s+([\d.]+) %")
@@ -37,7 +39,7 @@ def stem(session):
 
 def sessions(extra_roots):
     out = []
-    for line in open("C:/temp/e2/r10/synth-sessions.txt", encoding="utf-8"):
+    for line in open(machine_path("experiments") + "/r10/synth-sessions.txt", encoding="utf-8"):
         s = line.strip()
         if s:
             k = stem(s)

@@ -10,9 +10,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import n2n_operator as OP  # noqa: E402
 from PIL import Image  # noqa: E402
 
-ROOT = "C:/temp/e2/matrix"
-SOFT = "C:/temp/e2/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
-SHARP = "C:/temp/e2/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+ROOT = machine_path("experiments") + "/matrix"
+SOFT = machine_path("experiments") + "/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
+SHARP = machine_path("experiments") + "/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits"
 CONTRAST, BRIGHT = 1.35, 1.25
 
 

@@ -1,4 +1,4 @@
-"""Group M: the 2024-02-03 ZWO ASI294MC + 135 mm Eta Carinae night into D:/Astro-Organized.
+"""Group M: the 2024-02-03 ZWO ASI294MC + 135 mm Eta Carinae night into <archive>.
 
 READ-ONLY ON THE SOURCES. Writes only under --root. Same shape as organizeD..organizeL: dry-run by
 default, collisions and existing destinations refused before anything is copied, every copy verified
@@ -54,6 +54,8 @@ from collections import defaultdict
 
 warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 SCR = os.path.dirname(os.path.abspath(__file__))
 # The verbs tag-frame-type and relabel-frame-type landed in tianwen commit "feat(dataset): a frame type
@@ -64,7 +66,7 @@ TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path
 CAM = "ZWO-ASI294MC"
 FILT = "UV-IR-Cut"
 NIGHT = "2024-02-03"
-BASE = "D:/Astro-Pics/2024/2024-02-03"
+BASE = machine_path("captures") + "/2024/2024-02-03"
 TARGETS = {"eta Car": "eta-Car-Nebula"}
 
 # (source dir, run prefix, stated FRAMETYP expected)
@@ -285,7 +287,7 @@ def verify_tags(manifest):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="D:/Astro-Organized")
+    ap.add_argument("--root", default=machine_path("archive"))
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--verify-tags", action="store_true",
                     help="after the tagging commands: check both cards and the payload, record corrections")

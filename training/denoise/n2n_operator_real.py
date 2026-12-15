@@ -15,7 +15,7 @@ Moffat composition on each crop's own stars), at the synthetic convention's beta
 takes one kernel per tile, so each channel is deconvolved in its own pass and its plane kept.
 Alignment is through the CANVASX0/CANVASY0 cards, both masters being on the same reference frame.
 
-    python n2n_operator_real.py --cache C:/temp/tianwen-scratch/n2n-p2-blur-clamped --checkpoint e31_s0.pt
+    python n2n_operator_real.py --cache <scratch>/n2n-p2-blur-clamped --checkpoint e31_s0.pt
 """
 import argparse
 import os
@@ -110,12 +110,15 @@ def gate_read(truth_lum, input_lum, output_lum, masks=None):
             row, self_stats)
 
 
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--cache", default="", help="the training cache holding --checkpoint; empty reads no checkpoint arm")
     p.add_argument("--checkpoint", default="e31_s0.pt")
-    p.add_argument("--sharp", default="C:/temp/e2/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
-    p.add_argument("--soft", default="C:/temp/e2/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
+    p.add_argument("--sharp", default=machine_path("experiments") + "/e210b-statue/sharp/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
+    p.add_argument("--soft", default=machine_path("experiments") + "/e210b-statue/soft/master_StatueofLibertyNebula_light_60s_-5C_g120.fits")
     p.add_argument("--crop", default="0,1024,1024", help="x,y,size in SHARP-master pixels (the pair probe's channel-1 crop)")
     p.add_argument("--kernels", default="0.77,0.91,0.98", help="per-channel kernel FWHM px (the pair probe's est-c)")
     p.add_argument("--beta", type=float, default=4.0)

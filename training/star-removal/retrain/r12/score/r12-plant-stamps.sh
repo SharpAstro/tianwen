@@ -6,10 +6,14 @@
 set -u
 TW=${TIANWEN_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && { pwd -W 2>/dev/null || pwd; })}   # the repo: TIANWEN_REPO, else found from this script's folder
 [ -f "$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py" ] || { echo "not found under $TW: training/star-removal/retrain/frozen/r16-score/plant_read.py (set TIANWEN_REPO to the tianwen folder)"; exit 1; }
-CLI=D:/temp/tianwen-scratch/r11/bin/tianwen.exe   # R10 (#2674): r4j-plant-stamps.sh with bin-fix, as r10-step.sh says why
-L=C:/temp/tianwen-scratch/f2-logs-master
-M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
-P=D:/temp/tianwen-scratch/plant-neb2
+source "$TW/training/denoise/machine-paths.sh"
+machine_path SCRATCH scratch
+machine_path ROUNDS rounds
+machine_path STARNET starnet
+CLI=$ROUNDS/r11/bin/tianwen.exe   # R10 (#2674): r4j-plant-stamps.sh with bin-fix, as r10-step.sh says why
+L=$SCRATCH/f2-logs-master
+M=$STARNET/Sag_Triplet_OIII-RGB-session_1.fits
+P=$ROUNDS/plant-neb2
 READ=$TW/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \

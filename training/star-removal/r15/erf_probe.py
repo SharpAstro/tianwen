@@ -1,7 +1,7 @@
 """How far a star remover looks, over its tile AND its context (R15's reach probe, docs/plans/star-remover-training.md,
 "R15: a wider view (2026-12-10)", step 4; #2702).
 
-Investigator 4's probe (D:/temp/tianwen-scratch/investigate/innate/erf_probe.py and its REPORT.md, 2026-12-09) read the
+Investigator 4's probe (<rounds>/investigate/innate/erf_probe.py and its REPORT.md, 2026-12-09) read the
 gradient of the centre pixel's correction over one 256 px tile. A --context net (n2n_smoke.build_model with `context`)
 also reads the 1024 px window round the tile 4 times down, so this copy reads the gradient over both inputs together:
   1. the gradient of the centre pixel's correction (output less input, the channels' sum) with respect to every input
@@ -25,7 +25,7 @@ then zero, which checks the join), and with the join drawn at random and scaled 
 bottleneck holds (scale_join; not a trained net: a check that the probe reads the second input and places it past the
 tile).
 
-    python -I erf_probe.py --ckpt R14=C:/temp/e2/r14/r14_s0.pt [--ckpt NAME=PATH ...] [--out DIR]
+    python -I erf_probe.py --ckpt R14=<experiments>/r14/r14_s0.pt [--ckpt NAME=PATH ...] [--out DIR]
 CPU only (CUDA hidden, 4 threads, below-normal priority).
 """
 import argparse
@@ -48,8 +48,9 @@ torch.set_num_threads(4)
 assert not torch.cuda.is_available(), "the probe must not see a GPU"
 CH, TILE = 3, S.TILE
 PX, DOWN = 1024, 4
-M31 = "C:/temp/startnet2/Andromeda_Galaxy-RGB-session_1.fits"
-PLE = "D:/Astro-Dataset/2026-10-12-full/session-masters/iTelescope-T68_No-Filter_Pleiades_2022-01-05_ASCOM_M45_Color.fits"
+from machine_paths import machine_path
+M31 = machine_path("starnet") + "/Andromeda_Galaxy-RGB-session_1.fits"
+PLE = machine_path("datasets") + "/2026-10-12-full/session-masters/iTelescope-T68_No-Filter_Pleiades_2022-01-05_ASCOM_M45_Color.fits"
 QUANTILES = (0.5, 0.9, 0.99)
 
 
@@ -227,12 +228,12 @@ def fmt(q):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", action="append", default=[],
-                    help="NAME=PATH of a checkpoint to read (repeatable); default R14=C:/temp/e2/r14/r14_s0.pt")
-    ap.add_argument("--out", default="D:/temp/tianwen-scratch/r15/probe")
+                    help="NAME=PATH of a checkpoint to read (repeatable); default R14=" + machine_path("experiments") + "/r14/r14_s0.pt")
+    ap.add_argument("--out", default=machine_path("rounds") + "/r15/probe")
     ap.add_argument("--no-branch-check", action="store_true",
                     help="skip reading the first plain checkpoint as a context net (join at zero, then drawn)")
     a = ap.parse_args()
-    ckpts = [s.split("=", 1) for s in (a.ckpt or ["R14=C:/temp/e2/r14/r14_s0.pt"])]
+    ckpts = [s.split("=", 1) for s in (a.ckpt or ["R14=" + machine_path("experiments") + "/r14/r14_s0.pt"])]
     os.makedirs(a.out, exist_ok=True)
     frames = {M31: Frame(M31), PLE: Frame(PLE)}
     tiles = {"M31 nucleus": (M31, 2071, 1487)}

@@ -7,8 +7,11 @@ stands off that line. Levels come from the #34 cache; temperatures are read from
 import json
 import os
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-levels = json.load(open(r'C:/temp/e2/cache-levels.json', encoding='utf-8'))
+levels = json.load(open(machine_path("experiments") + r'/cache-levels.json', encoding='utf-8'))
 BIAS = {'80': 14.0, '85': 19.0}   # the matched 0 s sets' medians from the #34 ledger
 
 rows = []
@@ -19,13 +22,13 @@ for k, vals in levels.items():
     kind = 'dark' if '\\darks\\' in d.lower() else 'light'
     # the three picks, in the same order classify_sets.py used
     import csv
-    ps = sorted((r['path'] for r in csv.DictReader(open(r'C:/temp/e2/stage0-gap.csv', encoding='utf-8'))
+    ps = sorted((r['path'] for r in csv.DictReader(open(machine_path("experiments") + r'/stage0-gap.csv', encoding='utf-8'))
                  if os.path.dirname(r['path']) == d and r['exptime'] == exp and r['gain'] == gain), key=str.lower)
     picks = [ps[0], ps[len(ps) // 2], ps[-1]] if len(ps) >= 3 else ps
     for p, v in zip(picks, vals):
         t = fits.getheader(p).get('CCD-TEMP')
         excess = v[0] - BIAS[gain]
-        rows.append((kind, float(exp), gain, t, excess, excess / float(exp), os.path.relpath(d, 'D:/Astro-Pics')))
+        rows.append((kind, float(exp), gain, t, excess, excess / float(exp), os.path.relpath(d, machine_path("captures"))))
 
 rows.sort(key=lambda r: (r[0], r[2], r[1], r[3] or 0))
 print(f"{'kind':5s} {'exp':>5s} {'gain':>4s} {'temp':>5s} {'excess':>7s} {'ADU/s':>7s}  set")

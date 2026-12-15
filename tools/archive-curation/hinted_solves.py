@@ -12,10 +12,13 @@ import os
 import re
 import subprocess
 import time
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
                       'src', 'TianWen.Cli', 'bin', 'Release', 'net10.0', 'tianwen.exe').replace('\\', '/')
-SOLVES = r'C:/temp/e2/cache-solves.csv'
+SOLVES = machine_path("experiments") + r'/cache-solves.csv'
 SOLVE_RE = re.compile(r'RA=([\d.]+)h Dec=([-\d.]+).*?scale=([\d.]+)')
 
 # (set_dir suffix, sample name, RA hours, Dec degrees, arcsec/px or None, why)
@@ -38,7 +41,7 @@ CASES = [
      'position unknown: a longer blind attempt'),
 ]
 
-gap = [r for r in csv.DictReader(open(r'C:/temp/e2/stage0-gap.csv', encoding='utf-8'))]
+gap = [r for r in csv.DictReader(open(machine_path("experiments") + r'/stage0-gap.csv', encoding='utf-8'))]
 
 with open(SOLVES, 'a', newline='', encoding='utf-8') as fh:
     w = csv.writer(fh)

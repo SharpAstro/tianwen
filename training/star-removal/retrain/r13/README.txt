@@ -17,4 +17,4 @@ the two runs carries a 96-hour deadline here (PR #2696's review), which the copy
    before R13's scoring with R12's models standing in for R13's, where it gives R12's four failed guards).
 
 The binary: the star-remover-r13 branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r13/bin with its commit
-in HEAD.txt; its export makes a session's cells at once (#2689). Paths are this machine's scratch, as in ../r7/ to ../r12/.
+in HEAD.txt; its export makes a session's cells at once (#2689). Paths come from the settings file (training/README.md, "Converting a script"), as in ../r7/ to ../r12/.

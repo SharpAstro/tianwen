@@ -4,8 +4,8 @@ views and turned back, exactly as r2_infer.py averages an ensemble, and write th
 cell and draw order, with teacher.json saying what made them. n2n_smoke.py --train --teacher <out> regresses each draw onto
 its row instead of the clean tile.
 
-    python n2n_teacher.py --cache C:/temp/tianwen-scratch/r2-synth4 --ckpt r2i_synth4_s0.pt,r2i_synth4_s1.pt --tta 8 \
-        --out C:/temp/tianwen-scratch/r2-synth4-teacher-e5
+    python n2n_teacher.py --cache <scratch>/r2-synth4 --ckpt r2i_synth4_s0.pt,r2i_synth4_s1.pt --tta 8 \
+        --out <scratch>/r2-synth4-teacher-e5
 
 The output is resumable: it is written as a memmap in blocks of cells, and a block whose cells are already written (said by
 teacher.done, the count of cells finished) is not run again.

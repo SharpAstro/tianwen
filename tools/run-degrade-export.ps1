@@ -33,9 +33,9 @@
     noise (denoiser) or blur (deconvolver).
 
 .EXAMPLE
-    tools/run-degrade-export.ps1 -Bake D:\Astro-Dataset\2025-2026-organized -OutRoot D:\Astro-Dataset\degraded `
+    tools/run-degrade-export.ps1 -Bake <datasets>\2025-2026-organized -OutRoot <datasets>\degraded `
         -Arms white, warped:0.5 -Cells 120 -Draws 8
-    Get-Content D:\Astro-Dataset\degraded\white\degrade.status
+    Get-Content <datasets>\degraded\white\degrade.status
 #>
 [CmdletBinding()]
 param(

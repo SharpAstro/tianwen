@@ -3,11 +3,13 @@
 # L-REFINE's net on them, then refine and score every held-out reading: the 2024d twins, the six f631n twins, the three R8 twins (G2).
 # Progress in lt.done.
 set -u
-I=D:/temp/tianwen-scratch/i1056
+source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+I=$ROUNDS/i1056
 R=$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })   # this script's own folder
-T="D:\\temp\\tianwen-scratch\\i1056\\bin\\tianwen.exe"
-PSF=D:/temp/tianwen-scratch/planetary/synthetic/r8m/nostill.psf
-S=D:/temp/tianwen-scratch/planetary/synthetic
+T="$ROUNDS\\i1056\\bin\\tianwen.exe"
+PSF=$ROUNDS/planetary/synthetic/r8m/nostill.psf
+S=$ROUNDS/planetary/synthetic
 cd $I
 until grep -q "all twins" twins/twins.done 2>/dev/null; do sleep 60; done
 rm -rf twinpairs twinheld twinleak

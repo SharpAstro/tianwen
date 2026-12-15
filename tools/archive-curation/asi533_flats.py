@@ -3,8 +3,11 @@ resolver sees, against the first light of each Unsorted ASI533 session the flat-
 import os
 from datetime import datetime, timezone
 from astropy.io import fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-U = 'D:/Astro-Unsorted/'
+U = machine_path("unsorted") + '/'
 FLATS = [
     'Eta Car Neb SY135mm/SY135mm_Cal/2022-12-24/Flat',
     'Vela SNR/ASI533mc cal/2024-02-10/Flat',

@@ -7,8 +7,11 @@ import glob
 import os
 import numpy as np
 import astropy.io.fits as fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-BASE = 'D:/Astro-Organized/flats/QHYCCD-QHY294C/IDAS-LPS-D3'
+BASE = machine_path("archive") + '/flats/QHYCCD-QHY294C/IDAS-LPS-D3'
 
 
 def by_exposure(ps):

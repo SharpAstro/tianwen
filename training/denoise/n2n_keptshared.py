@@ -53,8 +53,10 @@ ARMS = [("60 any", BIG, "n2n_v17c_s%d_final.pt"),
         ("8 any F", F8, "n2n_v24f_s%d_final.pt")]
 
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 def arm_lists():
-    v19 = r"D:\Astro-Dataset\n2n-smoke\v19"
+    v19 = machine_path("datasets") + r"\n2n-smoke\v19"
     d8 = S.read_train_names(os.path.join(v19, "armD-8x45.txt"))
     c21 = S.read_train_names(os.path.join(v19, "armC-21x45.txt"))
     return d8, [s for s in c21 if s not in set(d8)]

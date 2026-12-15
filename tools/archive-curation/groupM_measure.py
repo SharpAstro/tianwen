@@ -12,8 +12,12 @@ READ ONLY. All arithmetic on raw, undebayered frames, BAYERPAT read from the hea
 import glob
 import numpy as np
 import astropy.io.fits as fits
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ROOT = r'D:/Astro-Pics/2024/2024-02-03'
+ROOT = machine_path("captures") + r'/2024/2024-02-03'
 LIGHTS = sorted(glob.glob(ROOT + '/eta Car/2024-02-03/Light/12_48_52Z/rawframes/*.fits'))
 DARKS = sorted(glob.glob(ROOT + '/eta Car Darks/2024-02-03/Light/15_34_37Z/*.fits'))
 BIAS = sorted(glob.glob(ROOT + '/eta Car Bias/2024-02-03/Bias/15_48_22Z/*.fits'))

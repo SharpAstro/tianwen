@@ -10,8 +10,13 @@ Reports only. Deletion is the user's to run.
 import collections
 
 import digest_ledger
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-DROOTS = ("d:/astro-pics/", "d:/astro-organized/", "d:/astro-unsorted/", "d:/astro-processing/")
+DROOTS = (machine_path("captures").lower() + "/", machine_path("archive").lower() + "/",
+          machine_path("unsorted").lower() + "/", "d:/astro-processing/")
 
 # Live paths only: a deleted D: file's old record would otherwise make a C: copy look redundant.
 recs = digest_ledger.load()

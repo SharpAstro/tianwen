@@ -7,7 +7,9 @@ import csv, os, sys, json
 import numpy as np
 from astropy.io import fits
 from scipy.ndimage import gaussian_filter, median_filter, maximum_filter
-STORE = os.environ.get("TIANWEN_SR_STORE", "D:/Astro-Dataset/2026-10-12-full"); B = 300; stem = sys.argv[1]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE = os.environ.get("TIANWEN_SR_STORE", machine_path("datasets") + "/2026-10-12-full"); B = 300; stem = sys.argv[1]
 P = f"{STORE}/starless/plates/{stem}_plate"
 plate = np.asarray(fits.getdata(P + ".fits"), np.float32).mean(0)
 master = np.asarray(fits.getdata(f"{STORE}/session-masters/{stem}.fits"), np.float32).mean(0)

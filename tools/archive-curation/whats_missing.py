@@ -12,8 +12,11 @@ warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
 
 import digest_ledger  # noqa: E402
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ORG = "d:/astro-organized"
+ORG = machine_path("archive").lower()
 
 org = set()
 path_of = digest_ledger.load()

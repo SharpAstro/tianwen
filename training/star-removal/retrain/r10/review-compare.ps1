@@ -1,16 +1,17 @@
 # Pilot's review of #2677/#2678 (2026-12-07): do the two exporter changes move R10's data? Runs on the CPU beside R10's own
-# export, writes only under D:/temp/tianwen-scratch/r10-review.
+# export, writes only under <rounds>/r10-review.
 #   1. synthetic: proof5's line (all five switches at full share, three of R8's sessions) through the reviewed binary, to be
-#      compared with D:/temp/tianwen-scratch/r10-proof5/export (made by R10's frozen binary, the same bytes);
+#      compared with <rounds>/r10-proof5/export (made by R10's frozen binary, the same bytes);
 #   2. real pairs: the teacher's line with R10's arm options, --listed-only on the four teacher sessions that hold a nucleus,
 #      through R10's frozen binary and the reviewed one.
+$MachinePaths = "$PSScriptRoot/../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
-$w = 'D:/temp/tianwen-scratch/r10-review'
+$w = "$(& $MachinePaths rounds)/r10-review"
 $log = "$w/compare.log"
 $new = "$w/bin/tianwen.exe"
-$old = 'D:/temp/tianwen-scratch/r10/bin/tianwen.exe'
-$n = 'C:/temp/e2/r10/nuclei'
-$r8 = 'C:/temp/tianwen-scratch/r8'
+$old = "$(& $MachinePaths rounds)/r10/bin/tianwen.exe"
+$n = "$(& $MachinePaths experiments)/r10/nuclei"
+$r8 = "$(& $MachinePaths scratch)/r8"
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
 function Run([string]$bin, [string]$name, [string[]]$a) {
     Say "start $name"
@@ -38,7 +39,7 @@ try {
         'ZWO-ASI533MC-Pro/IDAS-LPS-D3/Southern-Pinwheel-Galaxy/2023-05-15|ZWO ASI533MC Pro|M83 OSC 135mm ASI533mc|IDAS LPS D3')
     foreach ($v in @(@{ Name = 'teach-old'; Bin = $old }, @{ Name = 'teach-new'; Bin = $new })) {
         if (Test-Path "$w/$($v.Name)/tiles-manifest.jsonl") { continue }
-        $a = @('dataset', 'degrade', '--bake', 'D:/Astro-Dataset/2026-10-12-full', '--plates', 'E:/tianwen-scratch/h4/teacher-med', '--mode', 'stars',
+        $a = @('dataset', 'degrade', '--bake', "$(& $MachinePaths datasets)/2026-10-12-full", '--plates', "$(& $MachinePaths fast_scratch)/h4/teacher-med", '--mode', 'stars',
             '--background', 'real', '--cells', '40', '--draws', '1', '--seed', '1', '--keep-nuclei', "$n/store-nuclei.tsv", '--extra-cells', "$n/store-cells.tsv",
             '--stretch-well-covered', '--black-point-sigma', '40', '--listed-only', '--out', "$w/$($v.Name)")
         foreach ($s in $sessions) { $a += '--session'; $a += $s }

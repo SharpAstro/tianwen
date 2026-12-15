@@ -8,13 +8,16 @@ import os
 import re
 import subprocess
 
-HERE = "D:/temp/tianwen-scratch/i2116/restack"  # scratch: one folder a session, the logs beside them
-EXE = "D:/temp/tianwen-scratch/i2116/bin-batch/tianwen.exe"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+HERE = machine_path("rounds") + "/i2116/restack"  # scratch: one folder a session, the logs beside them
+EXE = machine_path("rounds") + "/i2116/bin-batch/tianwen.exe"
 BAND = re.compile(r"^\s+band (\d):\s+(-?[0-9.]+)", re.M)
 KEPT = re.compile(r"stacked (\d+)/(\d+) frames")
 PLANET = re.compile(r"balanced to (\w+)'s colour|planet (\w+)", re.I)
 
-sessions = sorted(json.load(open("D:/Astro-Dataset/planetary/manifest.json", encoding="utf-8"))["sessions"], key=lambda s: s["frames"])
+sessions = sorted(json.load(open(machine_path("datasets") + "/planetary/manifest.json", encoding="utf-8"))["sessions"], key=lambda s: s["frames"])
 print("| session | folder | kept | band 1 | band 2 | band 3 | band 4 |")
 print("|---|---|---|---|---|---|---|")
 for s in sessions:

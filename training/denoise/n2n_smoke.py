@@ -467,7 +467,7 @@ def crowd_weights(x, y, plane, sigma_floor, radius, start, full, weight):
 
 
 def ground_weights(x, y, plane, level_floor, sigma_floor, weight):
-    """R9a's per-pixel weight map [B, 1, H, W] for --ground-weight (#2653; the R8 diagnosis, C:/temp/e2/r8/why): `weight`
+    """R9a's per-pixel weight map [B, 1, H, W] for --ground-weight (#2653; the R8 diagnosis, <experiments>/r8/why): `weight`
     on a drawn star's pixels whose GROUND, the truth's channels' mean low-passed at 4 px (why_stars.py's level), stands at
     `level_floor` or brighter, and 1 elsewhere. A drawn star is where the star layer (the draw x less its truth y, the
     channels' mean, in the draw's own noise sigmas, `star_layer_sigmas`) low-passed at 1 px stands `sigma_floor` times that
@@ -653,7 +653,7 @@ FLUX_HUBER = 0.5     # R3o: the flux term is r^2 up to |r| = 0.5 and linear past
 
 
 def flux_footprints(x, y, plane, floor, grow, border):
-    """The --flux-loss footprints (R3o, C:/temp/e2/r3o.prereg): per tile, the pixels where the star layer (the draw x less
+    """The --flux-loss footprints (R3o, <experiments>/r3o.prereg): per tile, the pixels where the star layer (the draw x less
     its truth y, the channels' mean, in the draw's own noise sigmas) stands at `floor` or more, grown by `grow` pixels and
     split into connected components, inside the `border` the pixel term leaves out. A footprint that reaches the border is
     dropped: a star cut by the crop keeps a faint wing inside, so its flux sums to little and its ratio to the error beside it

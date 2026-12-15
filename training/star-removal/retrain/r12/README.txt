@@ -22,4 +22,4 @@ the two runs carries a 96-hour deadline here (PR #2696's review), which the copy
 The read is on #2687 and in the plan, "R12's read".
 
 The binary: the star-remover-m45 branch's Release TianWen.Cli, frozen at D:/temp/tianwen-scratch/r12/bin with its commit
-in HEAD.txt. Paths are this machine's scratch, as in ../r7/ to ../r11/.
+in HEAD.txt. Paths come from the settings file (training/README.md, "Converting a script"), as in ../r7/ to ../r11/.

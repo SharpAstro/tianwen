@@ -31,4 +31,4 @@ with the nucleus-disc fix, at the owner's choice of the same evening (#2674's am
 step boundary and resumed by resume-with-fix.ps1. review-compare.ps1 and review_compare.py measured what the switch
 changes: the synthetic data not at all, the teacher's nucleus-cell masks in 13 of 26 cells.
 
-Paths are this machine's scratch, as in ../r7/ and ../r9c/.
+Paths come from the settings file (training/README.md, "Converting a script"), as in ../r7/ and ../r9c/.

@@ -7,7 +7,7 @@ twice, as it is and as its channels' mean in all three channels, and the two pla
 Per master and model: neb_curve.py's broad light by the nebula's level (the Lagoon guard's statistic), colour beside mono;
 and star_take.py's count with the model's own COLOUR plate as the reference: of the stars the net takes when the frame
 is colour, the share it leaves when the same frame is mono. No training; existing weights; the scorer's own line
-(one view, no core protection, no dig fill, --keep-overshoot). Plates under D:/temp/tianwen-scratch/h4-review. Resumable."""
+(one view, no core protection, no dig fill, --keep-overshoot). Plates under <rounds>/h4-review. Resumable."""
 import os, subprocess, sys, time
 import numpy as np
 from astropy.io import fits
@@ -16,10 +16,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import star_take as ST
 
-CLI = "D:/temp/tianwen-scratch/bh-bin14/tianwen.exe"
-LOGS = "C:/temp/tianwen-scratch/f2-logs-master"
-OUT = "D:/temp/tianwen-scratch/h4-review"
-S = "D:/Astro-Dataset/2026-10-12-full/session-masters"
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+CLI = machine_path("rounds") + "/bh-bin14/tianwen.exe"
+LOGS = machine_path("scratch") + "/f2-logs-master"
+OUT = machine_path("rounds") + "/h4-review"
+S = machine_path("datasets") + "/2026-10-12-full/session-masters"
 MASTERS = [("lagoon-osc-2023-08-03", f"{S}/Uranus-C-IMX585_Baader-Semi-APO_Lagoon-and-Trifid_2023-08-03_Uranus-C (IMX585)_M 8 + M 20_Baader Semi-APO.fits"),
            ("lagoon-nb-2023-08-09", f"{S}/Uranus-C-IMX585_Optolong-L-Ultimate-3nm_Lagoon-and-Trifid_2023-08-09_Uranus-C (IMX585)_M8 M20 OIII HA_Optolong L-Ultimate 3nm.fits")]
 MODELS = ["r4h_synth32_s0", "r5a_synth32t_s1", "r5b_synth32tw_s1"]

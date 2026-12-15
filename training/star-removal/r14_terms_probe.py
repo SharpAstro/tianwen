@@ -26,8 +26,9 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
 import n2n_smoke as S  # noqa: E402
 
-CACHE = "C:/temp/tianwen-scratch/r2-synth32n"
-MODEL = "C:/temp/e2/r9c/r9c_w3f5_s0.pt"
+from machine_paths import machine_path
+CACHE = machine_path("scratch") + "/r2-synth32n"
+MODEL = machine_path("experiments") + "/r9c/r9c_w3f5_s0.pt"
 TILE = 256
 
 

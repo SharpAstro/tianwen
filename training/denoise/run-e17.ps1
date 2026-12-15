@@ -4,19 +4,19 @@
 # (n2n_starsplit.py). No training. The crowded check could not be rebuilt (the amendment on #2647).
 #
 # E16b's eval caches were deleted on 2026-10-11 (the inventory); this rebuilds them from the same bakes with run-e16b.ps1's
-# own prepare lines and the bright-cell lists it wrote (C:\temp\e2\e16b-lists, re-keyed for the full store in
-# C:\temp\e2\e17-lists). D1 (read before any views row): the 1-view row reproduces convmapb_s2's published rows.
+# own prepare lines and the bright-cell lists it wrote (<experiments>\e16b-lists, re-keyed for the full store in
+# <experiments>\e17-lists). D1 (read before any views row): the 1-view row reproduces convmapb_s2's published rows.
 #
 # Run DETACHED; read the status file, never the log:
 #   $s = (Resolve-Path .\run-e17.ps1).Path
 #   Start-Process pwsh -ArgumentList '-NoProfile','-File',$s -NoNewWindow
-# To stop between stages, create C:\temp\e2\e17.stop. Every stage is skipped when its output exists, so a re-launch resumes.
+# To stop between stages, create <experiments>\e17.stop. Every stage is skipped when its output exists, so a re-launch resumes.
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-29-full',
-    [string]$EvalBake = 'D:/Astro-Dataset/2026-09-28-evalplanes-pc',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
-    [string]$Lists = 'C:\temp\e2\e16b-lists',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-29-full",
+    [string]$EvalBake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-28-evalplanes-pc",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
+    [string]$Lists = "$(& "$PSScriptRoot/machine-paths.ps1" experiments)\e16b-lists",
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.exe",
     [string]$Model = "$PSScriptRoot\..\..\src\TianWen.AI.Imaging\models\tianwen_denoise_osc_convmapb_s2.onnx",
     [string]$Tag = 'e17',
@@ -59,7 +59,7 @@ try {
     $evalSolved = Join-Path $LogDir "gaia\solved-$(Split-Path -Leaf $EvalBake)"
     # The full store was re-keyed on 2026-10-02 (the filter appended to some session ids; the cells did not move), so the
     # three added fields' list and their bright cells are read through the ids it holds now: e17_rekey_lists.py (here)
-    # writes C:\temp\e2\e17-lists from E16b's own lists (the amendment on #2647).
+    # writes <experiments>\e17-lists from E16b's own lists (the amendment on #2647).
     $rekeyed = Join-Path $LogDir 'e17-lists'
     $addedVal = Join-Path $rekeyed 'e16b-eval-bright.txt'
     if (-not (Test-Path $addedVal)) { throw "the re-keyed lists are not written: python -I $PSScriptRoot\e17_rekey_lists.py $PSScriptRoot" }

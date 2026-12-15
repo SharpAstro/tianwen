@@ -3,9 +3,9 @@ export's val draws and write each output beside an outputs.jsonl, which `tianwen
 measures are C#'s (StarRemovalEval); this only runs the net, the way the trainer's held-out pass does (the stored
 per-pixel noise plane appended for a --cond-map checkpoint).
 
-    python r2_infer.py --export C:/temp/tianwen-scratch/r1-train/random --cache C:/temp/tianwen-scratch/r2-random \
-        --ckpt r2_random_s0.pt --val-from-list arms/r2-val.txt --out C:/temp/e2/r2-eval/random_s0
-    tianwen dataset starless-eval --export C:/temp/tianwen-scratch/r1-train/random --outputs C:/temp/e2/r2-eval/random_s0
+    python r2_infer.py --export <scratch>/r1-train/random --cache <scratch>/r2-random \
+        --ckpt r2_random_s0.pt --val-from-list arms/r2-val.txt --out <experiments>/r2-eval/random_s0
+    tianwen dataset starless-eval --export <scratch>/r1-train/random --outputs <experiments>/r2-eval/random_s0
 """
 import argparse
 import json

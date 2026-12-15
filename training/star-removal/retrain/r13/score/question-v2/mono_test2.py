@@ -7,21 +7,23 @@ twice, as it is and as its channels' mean in all three channels, and the two pla
 Per master and model: neb_curve.py's broad light by the nebula's level (the Lagoon guard's statistic), colour beside mono;
 and star_take.py's count with the model's own COLOUR plate as the reference: of the stars the net takes when the frame
 is colour, the share it leaves when the same frame is mono. No training; existing weights; the scorer's own line
-(one view, no core protection, no dig fill, --keep-overshoot). Plates under D:/temp/tianwen-scratch/h4-review. Resumable."""
+(one view, no core protection, no dig fill, --keep-overshoot). Plates under <rounds>/h4-review. Resumable."""
 import os, subprocess, sys, time
 import numpy as np
 from astropy.io import fits
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.append("C:/temp/e2/h4/review")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+sys.path.append(machine_path("experiments") + "/h4/review")
 import star_take as ST
 
-CLI = "D:/temp/tianwen-scratch/r11/bin/tianwen.exe"
-LOGS = "C:/temp/tianwen-scratch/f2-logs-master"
-OUT = "C:/temp/tianwen-scratch/r8/review-v2"
-S = "D:/Astro-Dataset/2026-10-12-full/session-masters"
-MASTERS = [('lagoon-lq-2026-07-06', 'D:/temp/tianwen-scratch/stack-all/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits'), ('lagoon-trifid-lq-2026-07-17', 'D:/temp/tianwen-scratch/stack-all/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits')]
+CLI = machine_path("rounds") + "/r11/bin/tianwen.exe"
+LOGS = machine_path("scratch") + "/f2-logs-master"
+OUT = machine_path("scratch") + "/r8/review-v2"
+S = machine_path("datasets") + "/2026-10-12-full/session-masters"
+MASTERS = [('lagoon-lq-2026-07-06', machine_path("rounds") + '/stack-all/lagoon-asi533-0706_master_LagoonNebula_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits'), ('lagoon-trifid-lq-2026-07-17', machine_path("rounds") + '/stack-all/rcw161-asi533-0717_master_Lagoon+Trifid_light_30s_-5C_OptolongL-QuadEnhance_g121_drizzle_autocrop.fits')]
 MODELS = ["r4h_synth32_s0", "r5a_synth32t_s1", "r5b_synth32tw_s1"]
 NOWIN = 0x08000000
 BASE = ["--views", "2", "--no-stars", "--no-protect-cores", "--no-fill-digs", "--keep-overshoot"]

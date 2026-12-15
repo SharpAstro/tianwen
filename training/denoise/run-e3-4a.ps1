@@ -35,7 +35,7 @@
 #   width than E3.2's 1.033; as shot (no zoom) the real crop reads no better than E3.2's 1.201.
 #   Confidence MODERATE: one mechanism (sampling mismatch) is inferred from one comparison (native
 #   1.18 against round-trip 0.75) on one pair.
-# PRIMARY READOUT: C:/temp/e2/e3-4a-s0-real-statue.txt (hard crop as shot and round-tripped, nebula
+# PRIMARY READOUT: <experiments>/e3-4a-s0-real-statue.txt (hard crop as shot and round-tripped, nebula
 #   crop round-tripped) beside e32-s0-real-statue-skirt.txt.
 # KILL LINE: round-tripped skirt still under 0.85, or width over 1.13 with the skirt unchanged within
 #   0.03 of 0.75. Then the sampling mismatch is not what takes the skirt, and the next arm is the pool
@@ -43,8 +43,8 @@
 #   out), a data arm with the same readout.
 # ---------------------------------------------------------------------------------------------------
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0),
     [int]$K = 20,
     [string]$Weight = '1.84e-3',

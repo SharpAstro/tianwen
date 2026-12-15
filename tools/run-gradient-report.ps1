@@ -27,8 +27,8 @@
     Build configuration of the CLI to run. Release, because the Debug fit is four times slower.
 
 .EXAMPLE
-    tools/run-gradient-report.ps1 -Bakes D:\Astro-Dataset\2025-2026-darkscaled, D:\Astro-Dataset\2025-2026-organized
-    Get-Content D:\Astro-Dataset\2025-2026-darkscaled\stats\gradient-report.status
+    tools/run-gradient-report.ps1 -Bakes <datasets>\2025-2026-darkscaled, <datasets>\2025-2026-organized
+    Get-Content <datasets>\2025-2026-darkscaled\stats\gradient-report.status
 #>
 [CmdletBinding()]
 param(

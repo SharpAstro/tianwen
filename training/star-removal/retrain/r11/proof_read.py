@@ -14,8 +14,12 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import label
 
-ROOT = 'D:/temp/tianwen-scratch/r11-proof/export'
-OUT = 'C:/temp/e2/r11'
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+ROOT = machine_path("rounds") + '/r11-proof/export'
+OUT = machine_path("experiments") + '/r11'
 N = 256
 
 

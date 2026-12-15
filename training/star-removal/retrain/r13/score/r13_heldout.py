@@ -1,18 +1,18 @@
-"""R10 (#2674, 2026-12-08): C:/temp/e2/n2n-r9c/r9c_heldout.py with CLI made bin-fix (it reads the contract's
+"""R10 (#2674, 2026-12-08): <experiments>/n2n-r9c/r9c_heldout.py with CLI made bin-fix (it reads the contract's
 stretchWellCovered; on R9c s0 it gives bh-bin14's plates within 3.3e-6 and its scorecard rows to the digit), NEW_MODELS
-R10's three, the sheets showing R9c's and R10's beside the judge (C:/temp/e2/r11/score/heldout), and the NGC 1365 chain
+R10's three, the sheets showing R9c's and R10's beside the judge (<experiments>/r11/score/heldout), and the NGC 1365 chain
 plates of R9c's seeds made again through bin-fix under "-chainbf" (the chain's own steps are the binary's), R10's under the
 same suffix. R9c's as-trained plates are reused. Prediction 2 reads NGC 1365's box here (as trained).
     python -I r10_heldout.py
 R9c's header follows.
-R9c's copy of C:/temp/e2/r8/r8_heldout.py (2026-12-07, after R9c shipped: R7's weak spots re-read on R9c): NEW_MODELS
-are R9c's seeds, the sheets show R7's and R9c's beside the judge, the sheets in C:/temp/e2/n2n-r9c/heldout; R7's plates
+R9c's copy of <experiments>/r8/r8_heldout.py (2026-12-07, after R9c shipped: R7's weak spots re-read on R9c): NEW_MODELS
+are R9c's seeds, the sheets show R7's and R9c's beside the judge, the sheets in <experiments>/n2n-r9c/heldout; R7's plates
 are reused. R8's header said: R8's copy of r7_heldout.py. R7's header follows.
 R7's read of the held-out masters (registration "R7, pre-registered 2026-12-01": "After R7 the same masters are re-read
 the same way"), rebuilt from the 12-01 first look's own commands (found in the session transcript, since
-C:/temp/e2/r6/new-test-masters.md names the folders but not the commands):
+<experiments>/r6/new-test-masters.md names the folders but not the commands):
   plates as trained: tianwen image remove-stars <master> --model <onnx> --views 1 --no-stars --no-protect-cores
-    --no-fill-digs --keep-overshoot (bh-bin14), into D:/temp/tianwen-scratch/sculptor-plates and newmasters-plates/<t>/;
+    --no-fill-digs --keep-overshoot (bh-bin14), into <rounds>/sculptor-plates and newmasters-plates/<t>/;
   NGC 1365 through the chain: the model with remove-stars' defaults (--no-stars only). The 12-01 chain command was not
     found in the transcript; "the default remove-stars" is what the notes say, so this is that, stated as a rebuild;
   the light taken from a 400 px box as a share of the box's light above sky (12-01's measure, its spots and its snap),
@@ -26,16 +26,19 @@ from astropy.io import fits
 from PIL import Image, ImageDraw
 from scipy.ndimage import uniform_filter
 
-CLI = "D:/temp/tianwen-scratch/r11/bin/tianwen.exe"
-LOGS = "C:/temp/tianwen-scratch/f2-logs-master"
-SCRATCH = "C:/temp/e2/r13/score/heldout"
-NEW = "D:/temp/tianwen-scratch/newmasters-plates"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+CLI = machine_path("rounds") + "/r11/bin/tianwen.exe"
+LOGS = machine_path("scratch") + "/f2-logs-master"
+SCRATCH = machine_path("experiments") + "/r13/score/heldout"
+NEW = machine_path("rounds") + "/newmasters-plates"
 MASTERS = {
-    "sculptor": ("D:/temp/tianwen-scratch/sculptor-2026-10-17-dark/master_SculptorGalaxy_light_120s_-5C_OptolongL-QuadEnhance_g120_drizzle_autocrop.fits",
-                 "D:/temp/tianwen-scratch/sculptor-plates"),
-    "ngc1365": ("D:/temp/tianwen-scratch/stack-ngc1365-1017/master_GreatBarredSpiralGalaxy_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits", f"{NEW}/ngc1365"),
-    "helix": ("D:/temp/tianwen-scratch/stack-helix-lmc-0910-0912/master_HelixNebula_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits", f"{NEW}/helix"),
-    "lmc": ("D:/temp/tianwen-scratch/stack-helix-lmc-0910-0912/master_LMC_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits", f"{NEW}/lmc"),
+    "sculptor": (machine_path("rounds") + "/sculptor-2026-10-17-dark/master_SculptorGalaxy_light_120s_-5C_OptolongL-QuadEnhance_g120_drizzle_autocrop.fits",
+                 machine_path("rounds") + "/sculptor-plates"),
+    "ngc1365": (machine_path("rounds") + "/stack-ngc1365-1017/master_GreatBarredSpiralGalaxy_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits", f"{NEW}/ngc1365"),
+    "helix": (machine_path("rounds") + "/stack-helix-lmc-0910-0912/master_HelixNebula_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits", f"{NEW}/helix"),
+    "lmc": (machine_path("rounds") + "/stack-helix-lmc-0910-0912/master_LMC_light_60s_-5C_IDASD3LPS_g1600_11MMODE_drizzle_autocrop.fits", f"{NEW}/lmc"),
 }
 # 12-01's spots: a guess snapped to the brightest 41 px-smoothed spot within 150 px; the Sculptor's galaxy is the
 # brightest 61 px-smoothed spot 300 px or more from every edge.

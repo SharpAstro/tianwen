@@ -29,7 +29,10 @@ from astropy.io import fits
 from PIL import Image, ImageDraw
 from scipy.ndimage import binary_dilation
 
-ROOT = "D:/Astro-Dataset/2026-10-12-full"
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+ROOT = machine_path("datasets") + "/2026-10-12-full"
 STORES = (("stored", "starless"), ("rebuilt", "starless-2449"))
 BANDS = ((20, 100), (100, 1000), (1000, 1e12))
 PREFIX = sys.argv[1]

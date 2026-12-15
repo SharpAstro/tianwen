@@ -63,7 +63,9 @@ for name, path in plates:
     print(f"{name:28s} {int(s.sum()):5d} / {int((s & top).sum()):3d} | {int((s & j & top).sum()):3d}  {int((~s & j & top).sum()):3d}  {int((s & ~j & top).sum()):3d}"
           f"   all: {int((s & j).sum()):4d} {int((~s & j).sum()):4d} {int((s & ~j).sum()):4d}")
 import os
-np.savez('D:/temp/tianwen-scratch/union/knot-flags-' + os.path.basename(sys.argv[1]).split('.')[0] + '.npz', judge=j, top=top,
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+np.savez(machine_path("rounds") + '/union/knot-flags-' + os.path.basename(sys.argv[1]).split('.')[0] + '.npz', judge=j, top=top,
          **{kk.replace('-', '_'): ~v for kk, v in st.items()})
 taken = np.stack([~s for s in st.values()]).sum(axis=0)
 n = len(st)

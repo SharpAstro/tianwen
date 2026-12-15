@@ -9,9 +9,12 @@ import glob
 import os
 import numpy as np
 from astropy.io import fits
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 BARS = (0.0, 1e-6, 1e-4, 1e-3, 0.01, 0.02, 0.05, 0.10, 0.20, 0.30)
-root = "D:/Astro-Dataset/2026-09-12-clamped/masters"
+root = machine_path("datasets") + "/2026-09-12-clamped/masters"
 print(f"{'flat':58s} {'median':>8} " + " ".join(f"<{b:g}" for b in BARS[1:]))
 totals = np.zeros(len(BARS))
 affected = []

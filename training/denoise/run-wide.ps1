@@ -44,10 +44,10 @@
 #   $s = "$PWD\run-wide.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-full',
-    [string]$Export = 'D:\Astro-Dataset\degraded\wide',
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-full",
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded\wide",
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Tianwen = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Release\net10.0\tianwen.dll",
     [int[]]$Seeds = @(0, 1, 2),
     [switch]$ExportOnly

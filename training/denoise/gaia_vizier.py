@@ -55,13 +55,16 @@ def fetch_box(ra0, dec0, width_deg, height_deg, mag_max=21.0, table=GAIA, timeou
     return ra, dec, mag
 
 
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
 if __name__ == '__main__':
     import sys
-    sys.path.insert(0, r'C:/temp/e2/gaia'); import d50
+    sys.path.insert(0, machine_path("experiments") + r'/gaia'); import d50
     ra0, dec0, side = 83.96, -5.39, 0.5
     ra, dec, mag = fetch_box(ra0, dec0, side, side)
     half = side / 2
-    a, d, m = d50.read_sky(r'C:/Program Files/astap', 'd50_*.1476',
+    a, d, m = d50.read_sky(os.environ.get("ProgramFiles", "") + '/astap', 'd50_*.1476',
                            ra0 - half, ra0 + half, dec0 - half, dec0 + half)
     print(f'Vizier Gaia DR3: {len(mag)} stars   ASTAP D50: {len(m)} stars   (0.5x0.5 deg, Orion)\n')
     print(f"{'BP bin':>10} {'Vizier':>9} {'D50':>9} {'D50 keeps':>11}   <- must be ~100% where D50 is complete")

@@ -25,8 +25,10 @@ from collections import defaultdict
 import numpy as np
 import n2n_smoke as S
 
-SCRATCH = 'C:/temp/tianwen-scratch/'
-BAKE = 'D:/Astro-Dataset/2026-09-full'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+SCRATCH = machine_path("scratch") + '/'
+BAKE = machine_path("datasets") + '/2026-09-full'
 PER_SESSION = 60
 # Filter folders that pass a broad band. Everything else in the colour pool is a dual- or tri-line filter.
 BROADBAND = {'IDAS-LPS-D3', 'UV-IR-Cut', 'Unidentified-Broadband', 'Baader-Semi-APO',

@@ -7,19 +7,21 @@ and its args file, review/r6-lagoons-broad.args):
   3. true_mono_plant.py on the mono camera's Lagoon of 2022-06-28 (seeds 1,2, its default);
   4. neb_curve.py's broad light on the plain plates, R6's two seeds and StarXTerminator beside R7's.
 The planted frames are R6's own (the scripts reuse a frame that exists), so R6's rows and R7's are on the same plants.
-R6's outputs of the same names were copied to C:/temp/e2/r6/other-lagoons-outputs first. Writes under
-D:/temp/tianwen-scratch/h4-review and C:/temp/e2/h4/review. No training.
-    python -I r7_other_lagoons.py        (log: C:/temp/e2/h4/review/r7-other-lagoons.log, via the caller's redirect)
+R6's outputs of the same names were copied to <experiments>/r6/other-lagoons-outputs first. Writes under
+<rounds>/h4-review and <experiments>/h4/review. No training.
+    python -I r7_other_lagoons.py        (log: <experiments>/h4/review/r7-other-lagoons.log, via the caller's redirect)
 """
 import os, subprocess, sys, time
 
-REVIEW = "C:/temp/e2/h4/review"
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+REVIEW = machine_path("experiments") + "/h4/review"
 sys.path.insert(0, REVIEW)
 import mono_test2 as M
 
 MODELS = ["r7b_synth32twgm_s0", "r7b_synth32twgm_s1"]
 BESIDE = ["r6b_synth32twg_s0", "r6b_synth32twg_s1"]
-MONO_MASTER = ("lagoon-mm-2022-06-28", "D:/Astro-Dataset/2026-10-12-full/session-masters/ZWO-ASI294MM_Luminance_"
+MONO_MASTER = ("lagoon-mm-2022-06-28", machine_path("datasets") + "/2026-10-12-full/session-masters/ZWO-ASI294MM_Luminance_"
                "Lagoon-and-Trifid_2022-06-28_ZWO ASI294MM_Trifit + Lagoon 250mm 30s LUM_Luminance.fits")
 SEEDS = {"lagoon-osc-2023-08-03": "1,2,3", "lagoon-nb-2023-08-09": "1,2"}
 NOWIN = 0x08000000

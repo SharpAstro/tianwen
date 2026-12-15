@@ -5,8 +5,12 @@ import glob
 import numpy as np
 import astropy.io.fits as fits
 from scipy.ndimage import gaussian_filter, median_filter
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-ROOT = r'D:/Astro-Pics/2024/2024-02-03'
+ROOT = machine_path("captures") + r'/2024/2024-02-03'
 FLATS = sorted(glob.glob(ROOT + '/Flats/*.fits'))
 DFLATS = sorted(glob.glob(ROOT + '/DarkFlats/2024-02-03/DarkFlat/22_55_28Z/*.fits'))
 LIGHTS = sorted(glob.glob(ROOT + '/eta Car/2024-02-03/Light/12_48_52Z/rawframes/*.fits'))

@@ -35,7 +35,7 @@ Reads a triple export (`tianwen dataset pair --pair "A::B::C"`), whose three nig
 one set of units with one MTF, which is the only reason these covariances mean anything.
 
 Usage:
-    python n2n_threeframe.py --root D:/Astro-Dataset/pairs-triple [--highpass 3.0] [--json out.json]
+    python n2n_threeframe.py --root <datasets>/pairs-triple [--highpass 3.0] [--json out.json]
 """
 
 import argparse

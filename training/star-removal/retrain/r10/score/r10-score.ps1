@@ -7,19 +7,20 @@
 #      the newer split's held-out masters), as trained and through the chain;
 #   4. the question at one view and at two (question/, question-v2/), R9c's seeds read again beside R10's;
 #   5. r10_faults.py (predictions 2 and 3's rows) into faults.txt.
-# Started under the shared GPU lock: pwsh -File C:/temp/e2/gpu-run.ps1 pwsh -NoProfile -File r10-score.ps1
-# Every stage is skipped when its output exists, so a relaunch resumes. Stop between stages: C:/temp/e2/r10/score/stop.
+# Started under the shared GPU lock: pwsh -File <experiments>/gpu-run.ps1 pwsh -NoProfile -File r10-score.ps1
+# Every stage is skipped when its output exists, so a relaunch resumes. Stop between stages: <experiments>/r10/score/stop.
 # Disk guard as R9c's: a model is started only while D: holds at least 57 GB. NOTHING IS DECIDED HERE: the sheets are
 # looked at first, then the rows are read by hand against the registration.
+$MachinePaths = "$PSScriptRoot/../../../../denoise/machine-paths.ps1"
 $ErrorActionPreference = 'Stop'
-$D = 'C:/temp/e2/r10/score'
+$D = "$(& $MachinePaths experiments)/r10/score"
 $log = "$D/score.log"
 $status = "$D/status.txt"
-$bash = 'C:/Program Files/Git/bin/bash.exe'
+$bash = "$env:ProgramFiles/Git/bin/bash.exe"
 $env:CUDA_VISIBLE_DEVICES = $null   # #2679: an inherited -1 makes DirectML fail in ORT's Run
 $models = @('r10_s0', 'r10_s1', 'r10ctl_s0')
-$caches = @{ r10_s0 = 'C:/temp/tianwen-scratch/r2-synth32r10arm'; r10_s1 = 'C:/temp/tianwen-scratch/r2-synth32r10arm';
-             r10ctl_s0 = 'C:/temp/tianwen-scratch/r2-synth32r10ctl' }
+$caches = @{ r10_s0 = "$(& $MachinePaths scratch)/r2-synth32r10arm"; r10_s1 = "$(& $MachinePaths scratch)/r2-synth32r10arm";
+             r10ctl_s0 = "$(& $MachinePaths scratch)/r2-synth32r10ctl" }
 function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8 }
 function Set-Status([string]$t) { "$(Get-Date -Format o) $t" | Out-File $status -Encoding utf8; Say $t }
 function Stopped { if (Test-Path "$D/stop") { Set-Status 'stopped by the stop file'; return $true }; return $false }
@@ -30,22 +31,22 @@ function Run-Py([string]$dir, [string]$script, [string[]]$rest, [string]$out) {
 }
 try {
     foreach ($m in $models) {
-        if (Test-Path "C:/temp/e2/explore/$m/done") { Say "$m is scored already"; continue }
+        if (Test-Path "$(& $MachinePaths experiments)/explore/$m/done") { Say "$m is scored already"; continue }
         if (Stopped) { return }
-        $free = [math]::Round((Get-PSDrive D).Free / 1GB, 1)
-        if ($free -lt 57) { throw "D: holds $free GB free, under 57: $m not started (the clean-up needs the owner's go)" }
-        Set-Status "r10-step.sh $m (D: $free GB free)"
-        $p = Start-Process $bash -ArgumentList "$D/r10-step.sh", $m, $caches[$m], '40' -WorkingDirectory 'C:/temp/e2' -NoNewWindow -PassThru -Wait `
+        $free = [math]::Round((Get-PSDrive ((& $MachinePaths rounds).Substring(0, 1))).Free / 1GB, 1)
+        if ($free -lt 57) { throw "$((& $MachinePaths rounds).Substring(0, 2)) holds $free GB free, under 57: $m not started (the clean-up needs the owner's go)" }
+        Set-Status "r10-step.sh $m ($((& $MachinePaths rounds).Substring(0, 2)) $free GB free)"
+        $p = Start-Process $bash -ArgumentList "$D/r10-step.sh", $m, $caches[$m], '40' -WorkingDirectory "$(& $MachinePaths experiments)" -NoNewWindow -PassThru -Wait `
             -RedirectStandardOutput "$D/step-$m.log" -RedirectStandardError "$D/step-$m.err.log"
         Say "r10-step.sh $m exited $($p.ExitCode)"
-        if ($p.ExitCode -ne 0 -or -not (Test-Path "C:/temp/e2/explore/$m/done")) { throw "r10-step.sh $m failed (see $D/step-$m.log)" }
+        if ($p.ExitCode -ne 0 -or -not (Test-Path "$(& $MachinePaths experiments)/explore/$m/done")) { throw "r10-step.sh $m failed (see $D/step-$m.log)" }
     }
     foreach ($script in 'r10-plant.sh', 'r10-plant-stamps.sh') {
         $out = "$D/$script.log"
         if ((Test-Path $out) -and ((Get-Content $out -Raw) -match 'done|beside them')) { Say "$script ran already"; continue }
         if (Stopped) { return }
         Set-Status $script
-        $p = Start-Process $bash -ArgumentList (@("$D/$script") + $models) -WorkingDirectory 'C:/temp/e2' -NoNewWindow -PassThru -Wait `
+        $p = Start-Process $bash -ArgumentList (@("$D/$script") + $models) -WorkingDirectory "$(& $MachinePaths experiments)" -NoNewWindow -PassThru -Wait `
             -RedirectStandardOutput $out -RedirectStandardError "$out.err"
         Say "$script exited $($p.ExitCode)"
         if ($p.ExitCode -ne 0) { throw "$script failed (see $out)" }

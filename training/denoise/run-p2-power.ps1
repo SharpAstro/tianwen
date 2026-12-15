@@ -32,10 +32,10 @@
 #   $s = "$PWD\run-p2-power.ps1"
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$Bake = 'D:\Astro-Dataset\2026-09-full',
-    [string]$Export = 'D:\Astro-Dataset\degraded\p2-blur',
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\2026-09-full",
+    [string]$Export = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)\degraded\p2-blur",
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0, 1, 2, 3, 4, 5)
 )
 $ErrorActionPreference = 'Stop'

@@ -14,8 +14,10 @@ from collections import defaultdict
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
-BAKE = 'D:/Astro-Dataset/2026-09-29-full'
-EXPORT = 'C:/temp/tianwen-scratch/degraded/e16b'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+BAKE = machine_path("datasets") + '/2026-09-29-full'
+EXPORT = machine_path("scratch") + '/degraded/e16b'
 SESSIONS = ["Pleiades/2025-10-28", "Helix-Nebula/2025-08-20|SVBONY SV605CC|Helix Nebula|Optolong L-Ultimate 3nm",
             "Tarantula-Nebula/2025-11-01", "Large-Magellanic-Cloud/2023-09-15", "HIP-80609/2026-04-21|ZWO ASI533MC Pro|HIP 80609|Optolong L-Quad Enhance",
             "COO-71/2026-01-01", "HD-76360/2026-01-11", "HD-77683/2026-02-18", "Tarantula-Nebula/2024-10-02"]

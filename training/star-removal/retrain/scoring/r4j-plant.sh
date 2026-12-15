@@ -5,10 +5,15 @@
 # Every remover as it is, on main's frozen build with --keep-overshoot (bh-bin14), which gives R4h's plate of bh-bin12
 # bit for bit (checked 2026-11-23). Plants: the layer stamp, seeds 1, 2, 3 (plant-neb2/layer). Reads and scratch writes only.
 set -u
-CLI=D:/temp/tianwen-scratch/bh-bin14/tianwen.exe
-L=C:/temp/tianwen-scratch/f2-logs-master
-M=C:/temp/startnet2/Sag_Triplet_OIII-RGB-session_1.fits
-P=D:/temp/tianwen-scratch/plant-neb2
+source "${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path SCRATCH scratch
+machine_path STARNET starnet
+machine_path EXPERIMENTS experiments
+CLI=$ROUNDS/bh-bin14/tianwen.exe
+L=$SCRATCH/f2-logs-master
+M=$STARNET/Sag_Triplet_OIII-RGB-session_1.fits
+P=$ROUNDS/plant-neb2
 READ=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/retrain/frozen/r16-score/plant_read.py
 ours() {   # ours <model> <src> <out>
   [ -f "$3" ] || "$CLI" image remove-stars "$2" --model "$L/score-$1/$1.onnx" --views 1 --no-stars --no-protect-cores --no-fill-digs \
@@ -25,10 +30,10 @@ done
 echo "--- beside them:"
 grep -h "^planted " $P/layer/read-r4h_synth32_s0.txt $P/layer/read-r4d_synth29_s0.txt $P/layer/read-sxt.txt
 # The two-sided crowded row against StarXTerminator's plate (#2404; reported, no bar): flat cells and structure cells.
-W=C:/temp/tianwen-scratch/f2-whole-master
+W=$SCRATCH/f2-whole-master
 JB=${TIANWEN_REPO:?set TIANWEN_REPO to the tianwen checkout}/training/star-removal/judge_band_rows.py
 for m in "$@"; do
-  out=C:/temp/e2/explore/$m/judge-band.txt; : > "$out"
+  out=$EXPERIMENTS/explore/$m/judge-band.txt; : > "$out"
   for k in tarantula sag andromeda; do
     echo "=== $k" >> "$out"
     python -I -W ignore $JB $W/w-sxt/${k}_starless.fits "r4h chain=$W/w-r4h_synth32_s0-pcs+floor5/${k}_starless.post.fits" \

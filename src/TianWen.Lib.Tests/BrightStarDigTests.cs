@@ -203,6 +203,26 @@ public class BrightStarDigTests
     }
 
     [Fact]
+    public void ADigSetWithARootsEntryIsReadAsWithoutIt()
+    {
+        // training/star-removal/dig-heldout-set.json carries a "roots" entry that starless_check_parity.py reads (#2778); the verb ignores it.
+        using var temp = new TempFolders();
+        var folder = temp.Create("digset").FullName;
+        File.WriteAllText(Path.Combine(folder, "here.fits"), "x");
+        var setPath = Path.Combine(folder, "set.json");
+        File.WriteAllText(setPath, """
+            {"roots":{"rounds":"D:/temp/tianwen-scratch"},
+             "masters":[{"name":"a","path":"here.fits"}],
+             "arms":[{"label":"x","plates":{"a":"here.fits"}}]}
+            """);
+
+        var set = DigSet.Load(setPath);
+
+        set.Masters.Select(static m => m.Name).ShouldBe(["a"]);
+        set.Arms.Select(static a => a.Label).ShouldBe(["x"]);
+    }
+
+    [Fact]
     public void ADigSetNamingMissingFilesOrAnUnlistedMasterIsRefusedNamingEach()
     {
         using var temp = new TempFolders();

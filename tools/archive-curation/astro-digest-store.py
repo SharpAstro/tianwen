@@ -7,7 +7,7 @@ different sizes), and a header amended in place makes a whole-file hash call a c
 file. A digest over the DATA SECTION is exact, global, and indifferent to header edits.
 
 Nothing here writes to the archive. Stamping the digest INTO each file's header is a separate, later
-pass -- see D:/Astro-Organized/_provenance/digest-and-header-merge.md -- and needs an in-place FITS
+pass -- see <archive>/_provenance/digest-and-header-merge.md -- and needs an in-place FITS
 card writer, because an atomic-replace write would unwind 270.6 GB of hard-link dedup.
 
 THREE THINGS THIS GETS RIGHT, each of which cost something to learn:
@@ -37,7 +37,7 @@ THREE THINGS THIS GETS RIGHT, each of which cost something to learn:
    keeps every record calls a withdrawn or deleted file filed.
 
 Usage:
-  python tools/archive-curation/astro-digest-store.py --root "D:/Astro-Pics" --root "C:/temp/astro" --out "D:/Astro-Reports"
+  python tools/archive-curation/astro-digest-store.py --root "<captures>" --root "<folder>" --out "<reports>"
   ... --fits-only          # skip .xisf/.tif/.png etc, digest only FITS
   ... --limit 500          # smoke test
 """

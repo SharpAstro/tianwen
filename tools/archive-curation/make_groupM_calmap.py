@@ -1,7 +1,10 @@
-"""The session-calibration-map.csv row for group M. Writes a fragment to C:/temp/e2 only; the dark
+"""The session-calibration-map.csv row for group M. Writes a fragment to <experiments> only; the dark
 count is filled from the coverage matcher's own answer before the row is appended, never guessed."""
 import csv
 import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
 DARK_N = int(sys.argv[1]) if len(sys.argv) > 1 else None   # from the coverage matcher, after tagging
 
@@ -36,7 +39,7 @@ FILTER_NOTE = (
     "0.511-0.586 on six QHY294C + IDAS-LPS-D3 nights, so broadband and not the D3"
 )
 
-with open(r'C:/temp/e2/groupM-calmap-row.csv', 'w', newline='', encoding='utf-8') as fh:
+with open(machine_path("experiments") + r'/groupM-calmap-row.csv', 'w', newline='', encoding='utf-8') as fh:
     w = csv.writer(fh)
     w.writerow([
         "UV-IR-Cut", "eta-Car-Nebula", "2024-02-03", 861, 10, 121, 8, 21.0,
@@ -45,4 +48,4 @@ with open(r'C:/temp/e2/groupM-calmap-row.csv', 'w', newline='', encoding='utf-8'
         "UV-IR-Cut/2024-02-03/FLAT", 304, FLAT_VERDICT + ". FILTER: " + FILTER_NOTE,
         "UV-IR-Cut/2024-02-03/DARKFLAT", 300, DARKFLAT_VERDICT,
     ])
-print('wrote C:/temp/e2/groupM-calmap-row.csv', '(dark_n pending the coverage matcher)' if DARK_N is None else '')
+print(f'wrote {machine_path("experiments")}/groupM-calmap-row.csv', '(dark_n pending the coverage matcher)' if DARK_N is None else '')

@@ -1,4 +1,4 @@
-"""Group U: LDN 1622 through a Takahashi FSQ-106 on a QSI 683ws (KAF-8300 CCD), R, G, B and H-alpha, into D:/Astro-Organized.
+"""Group U: LDN 1622 through a Takahashi FSQ-106 on a QSI 683ws (KAF-8300 CCD), R, G, B and H-alpha, into <archive>.
 (Filed as "group Q" on 2026-10-04 and renamed the same day: Q was already the 2023-09-15 LMC set's letter.)
 
 Writes only under --root. Same shape as organizeP: dry-run by default, collisions and existing destinations refused before
@@ -46,8 +46,10 @@ from datetime import datetime, timedelta
 
 warnings.filterwarnings("ignore")
 from astropy.io import fits  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-SRC = "D:/Astro-Pics/2026/2026-10-04/FSQ-DS"
+SRC = machine_path("captures") + "/2026/2026-10-04/FSQ-DS"
 CAM = "QSI-683ws"
 WANT_INSTRUME = "QSI 683ws S/N 00602201 HW 00.00.00 FW 06.03.01 PI 6.4.962.4"
 TARGET = "LDN-1622"
@@ -197,7 +199,7 @@ def plan(root):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="D:/Astro-Organized")
+    ap.add_argument("--root", default=machine_path("archive"))
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--manifest", default=None)
     ap.add_argument("--move", action="store_true",
@@ -206,8 +208,8 @@ def main():
     if a.move and not os.path.splitdrive(SRC)[0].lower() == os.path.splitdrive(a.root)[0].lower():
         sys.exit("refusing: --move needs the source and the root on one volume")
     root = a.root.replace("\\", "/").rstrip("/")
-    if not root.lower().startswith("d:/astro-organized"):
-        sys.exit("refusing: --root must be under D:/Astro-Organized")
+    if not root.lower().startswith(machine_path("archive").lower()):
+        sys.exit(f"refusing: --root must be under {machine_path('archive')}")
 
     rows, dests = plan(root)
     if rows is None:

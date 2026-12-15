@@ -11,8 +11,8 @@ so the only seam left is Richardson-Lucy's own replicate-padded border, 96 px in
 edge, which the margin covers. Each channel is deconvolved in its own pass with its own kernel and
 its plane kept, as the readout does.
 
-    python n2n_operator_master.py --cache C:/temp/tianwen-scratch/n2n-p2-blur-clamped \
-        --input soft.fits --out-dir C:/temp/e2/matrix/asis --arms input,e30,prior
+    python n2n_operator_master.py --cache <scratch>/n2n-p2-blur-clamped \
+        --input soft.fits --out-dir <experiments>/matrix/asis --arms input,e30,prior
 """
 import argparse
 import os

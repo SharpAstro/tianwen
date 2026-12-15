@@ -1,6 +1,6 @@
 """#34: decide each capture set's frame type from the PIXELS and the SKY, and check the labels.
 
-Input is stage 0's ledger (C:/temp/e2/stage0-gap.csv): 202 sets typed by IMAGETYP/FRAMETYP, 98 with
+Input is stage 0's ledger (<experiments>/stage0-gap.csv): 202 sets typed by IMAGETYP/FRAMETYP, 98 with
 no type card at all. One decision per capture SET (folder + camera + exposure + gain + dims), taken
 from up to three frames spread across it, because a set is one act at the telescope.
 
@@ -21,9 +21,9 @@ ASI533 dark (hot pixels), and a 35 or 50 mm lens puts real stars at that width t
 answers for a light and has nothing to match on a dark.
 
 Stages, each cached so a verdict rule can change without re-reading the disk:
-  levels   C:/temp/e2/cache-levels.json   median / MAD / p99.9 ADU of 3 frames per set
-  solves   C:/temp/e2/cache-solves.csv    one blind solve per set, 30 s cap, keyed by frame path
-  verdict  C:/temp/e2/sets-classified.csv rewritten whole on every run (pure function of the caches)
+  levels   <experiments>/cache-levels.json   median / MAD / p99.9 ADU of 3 frames per set
+  solves   <experiments>/cache-solves.csv    one blind solve per set, 30 s cap, keyed by frame path
+  verdict  <experiments>/sets-classified.csv rewritten whole on every run (pure function of the caches)
 
 READ ONLY on the archive; solves write nothing (no --update-fits). --verdicts-only skips all I/O.
 """
@@ -37,15 +37,17 @@ import sys
 import time
 import numpy as np
 import astropy.io.fits as fits
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "training", "denoise"))
+from machine_paths import machine_path
 
-GAP = r'C:/temp/e2/stage0-gap.csv'
-LEVELS = r'C:/temp/e2/cache-levels.json'
-SOLVES = r'C:/temp/e2/cache-solves.csv'
-OUT = r'C:/temp/e2/sets-classified.csv'
+GAP = machine_path("experiments") + r'/stage0-gap.csv'
+LEVELS = machine_path("experiments") + r'/cache-levels.json'
+SOLVES = machine_path("experiments") + r'/cache-solves.csv'
+OUT = machine_path("experiments") + r'/sets-classified.csv'
 TIANWEN = os.path.join(os.environ.get('TIANWEN_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')),
                       'src', 'TianWen.Cli', 'bin', 'Release', 'net10.0', 'tianwen.exe').replace('\\', '/')
-HEADERS = r'C:/temp/e2/cache-exptime.json'   # exact EXPTIME + CCD-TEMP per sampled frame
-LEDGER = r'C:/temp/e2/archive-ledger.csv'     # OBJECT + DATE-OBS for the session key
+HEADERS = (machine_path("experiments") + r'/cache-exptime.json')   # exact EXPTIME + CCD-TEMP per sampled frame
+LEDGER = (machine_path("experiments") + r'/archive-ledger.csv')     # OBJECT + DATE-OBS for the session key
 SOLVE_TIMEOUT_S = 30
 # A bias is the camera's MINIMUM exposure: 32 us on ZWO, 10 us on the Uranus-C, 1 us on QHY. The
 # ledger rounded EXPTIME to two decimals, which made a 0.61 ms Moon frame a "0 s" bias, so the exact
@@ -147,7 +149,7 @@ def floor_for(k):
         return None, ''
     d = os.path.dirname(r0['path']).lower()
     best = max(cands, key=lambda b: len(os.path.commonpath([d, os.path.dirname(sets[b][0]['path']).lower()])))
-    return median_adu(best), os.path.relpath(os.path.dirname(sets[best][0]['path']), r'D:/Astro-Pics')
+    return median_adu(best), os.path.relpath(os.path.dirname(sets[best][0]['path']), machine_path("captures"))
 
 
 # ---- stage 2: solves -------------------------------------------------------------------------
@@ -190,7 +192,7 @@ if not verdicts_only:
 
 # ---- stage 3: verdicts (pure) ----------------------------------------------------------------
 def top_folder(path):
-    return os.path.relpath(path, r'D:/Astro-Pics').split(os.sep)[0]
+    return os.path.relpath(path, machine_path("captures")).split(os.sep)[0]
 
 
 def flat_like(k):
@@ -229,7 +231,7 @@ def base_verdict(k):
     if lab == 'FLAT':
         return 'FLAT' if ratio >= FLAT_MIN_RATIO else ('DARK' if ratio <= DARK_MAX_RATIO else 'REPORT')
     if lab == 'LIGHT':
-        if ratio <= DARK_MAX_RATIO and 'dark' in os.path.relpath(os.path.dirname(sets[k][0]['path']), r'D:/Astro-Pics').lower():
+        if ratio <= DARK_MAX_RATIO and 'dark' in os.path.relpath(os.path.dirname(sets[k][0]['path']), machine_path("captures")).lower():
             # On the floor, unsolved AND filed under a dark folder: a dark typed Light. The folder is
             # required because the level alone is not enough: 8 s narrowband through a small field
             # (2022 Saturn Nebula, 395 real lights) sits at 1.08x its bias and does not solve either.
@@ -274,7 +276,7 @@ def peer_ok(p, k):
 
 
 def in_dark_folder(k):
-    return 'dark' in os.path.relpath(os.path.dirname(sets[k][0]['path']), r'D:/Astro-Pics').lower()
+    return 'dark' in os.path.relpath(os.path.dirname(sets[k][0]['path']), machine_path("captures")).lower()
 
 
 base = {k: base_verdict(k) for k in sets}
@@ -351,7 +353,7 @@ UNSOLVED_JUDGED = {
 def filing(k):
     v = verdict[k]
     r0 = sets[k][0]
-    rel = os.path.relpath(os.path.dirname(r0['path']), r'D:/Astro-Pics').lower()
+    rel = os.path.relpath(os.path.dirname(r0['path']), machine_path("captures")).lower()
     if 'simulator' in r0['instrume'].lower():
         return 'SKIP', 'a camera simulator, not the sky', ''
     if top_folder(r0['path']).lower() == 'focusing':
@@ -405,10 +407,10 @@ with open(OUT, 'w', newline='', encoding='utf-8') as fh:
             agrees = '?'
         else:
             agrees = 'NO'
-            disagree.append((os.path.relpath(os.path.dirname(r0['path']), r'D:/Astro-Pics'), lab, v, len(sets[k])))
+            disagree.append((os.path.relpath(os.path.dirname(r0['path']), machine_path("captures")), lab, v, len(sets[k])))
         decision, reason, imagetyp = filing(k)
         counts[(decision, reason)] += len(sets[k])
-        w.writerow([os.path.relpath(os.path.dirname(r0['path']), r'D:/Astro-Pics'), r0['instrume'], f'{exp_s(k):g}',
+        w.writerow([os.path.relpath(os.path.dirname(r0['path']), machine_path("captures")), r0['instrume'], f'{exp_s(k):g}',
                     r0['gain'], r0['blklevel'], f"{r0['naxis1']}x{r0['naxis2']}", len(sets[k]), lab, v, agrees,
                     decision, reason, imagetyp, '' if fl is None else f'{fl:.0f}', f'{med:.0f}', f'{ratio:.2f}',
                     '' if rates.get(k) is None else f'{rates[k]:.1f}',

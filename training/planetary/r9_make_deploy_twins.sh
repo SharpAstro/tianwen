@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # R9 L-GAINS-D's twins (RULES.md): colour twins of the EdgeHD 11 Jupiter of 2023-11-11 about its fitted air; degrade, stack, sharpen.
 # Progress in deploy.done; one at a time unless given a count; a twin is claimed by the first maker to start it. Stop file: deploy.stop.
-T=D:/temp/tianwen-scratch/i1056/bin/tianwen.exe
-EDGE="D:/Astro-Dataset/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
-O=D:/Astro-Dataset/planetary/opal
-D=D:/temp/tianwen-scratch/i1056/deploy
+source "$(dirname "${BASH_SOURCE[0]}")/../denoise/machine-paths.sh"
+machine_path ROUNDS rounds
+machine_path DATASETS datasets
+T=$ROUNDS/i1056/bin/tianwen.exe
+EDGE="$DATASETS/planetary/Jupiter-1100 EdgeHD + ASI678MC-f14-DS/2023-11-11-0244_2-MPO.ser"
+O=$DATASETS/planetary/opal
+D=$ROUNDS/i1056/deploy
 PLAN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)/r9_deploy_twins_plan.json"  # the plan lives in the repo, next to this script
 one() {
   [ -f "$D/deploy.stop" ] && return 0

@@ -33,9 +33,9 @@
 # ---------------------------------------------------------------------------------------------------
 #
 # Caches (both prepared 2026-09-05, list files under arms\):
-#   n2n-x      from C:\temp\tianwen-scratch\n2n-pairs (tianwen dataset pair): x-train-6 / x-val-1,
+#   n2n-x      from <scratch>\n2n-pairs (tianwen dataset pair): x-train-6 / x-val-1,
 #              60 cells per pair, 120 val; sub slots EMPTY, so the regime is --half-only.
-#   n2n-x-ctl  from D:\Astro-Dataset\2026-09-full: xctl-train-4 / xctl-val-2, 90 cells per session
+#   n2n-x-ctl  from <datasets>\2026-09-full: xctl-train-4 / xctl-val-2, 90 cells per session
 #              (360 train cells, matching X), 120 val; the v19d recipe with --mix-avg.
 # Same recipe otherwise, byte for byte the E2 one: l2, upsample, cond, band loss 3 at "2,4 4,8", base
 # 32, 4000 steps, gate every 100.
@@ -45,8 +45,8 @@
 #   Start-Process pwsh -ArgumentList '-NoProfile','-Command',"& '$s'" -WindowStyle Hidden
 param(
     [string[]]$Arms = @('x', 'xctl'),
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [int[]]$Seeds = @(0, 1, 2)
 )
 $ErrorActionPreference = 'Stop'

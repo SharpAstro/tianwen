@@ -4,11 +4,11 @@
 # (-rfs), so the -rf caches every earlier model was scored on stay exactly as they are; the tiles are the same
 # tiles, which the script proves by comparing the cell keys and one slot's bytes against the -rf cache.
 #
-#   pwsh -NoProfile -File .\run-evalrf-planes.ps1 [-Planes C:\temp\tianwen-scratch\noise-planes\2026-09-25-full]
+#   pwsh -NoProfile -File .\run-evalrf-planes.ps1 [-Planes <scratch>\noise-planes\2026-09-25-full]
 param(
-    [string]$Bake = 'D:/Astro-Dataset/2026-09-25-full',
-    [string]$Planes = (Join-Path ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch') 'noise-planes\2026-09-25-full'),
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch')
+    [string]$Bake = "$(& "$PSScriptRoot/machine-paths.ps1" datasets)/2026-09-25-full",
+    [string]$Planes = (Join-Path (& "$PSScriptRoot/machine-paths.ps1" scratch) 'noise-planes\2026-09-25-full'),
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch)
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

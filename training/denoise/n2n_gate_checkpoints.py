@@ -4,7 +4,7 @@ The gate row grew a skirt column after E3.2 and E3.3 were trained, so their logs
 This re-reads any checkpoint on the same gate (selector cells and the observer session), one probe
 each, and prints the full row.
 
-    python n2n_gate_checkpoints.py --cache C:/temp/tianwen-scratch/n2n-p2-blur-clamped e31_s0_final.pt e32_s0_final.pt e33_s0_final.pt
+    python n2n_gate_checkpoints.py --cache <scratch>/n2n-p2-blur-clamped e31_s0_final.pt e32_s0_final.pt e33_s0_final.pt
 """
 import argparse
 import time

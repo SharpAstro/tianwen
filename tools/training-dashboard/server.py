@@ -1,6 +1,6 @@
 """The training dashboard: a local page over every long run a registry names (README.md beside this file).
 
-python server.py [--runs C:/temp/e2/dashboard/runs.json] [--explain explain.json] [--port 8765]
+python server.py [--runs <experiments>/dashboard/runs.json] [--explain explain.json] [--port 8765]
 then open http://127.0.0.1:8765
 
 Read-only: it looks at processes (psutil), the GPU (nvidia-smi), status files, the TAILS of console logs (opened shared,

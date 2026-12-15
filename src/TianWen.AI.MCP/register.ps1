@@ -11,7 +11,7 @@
 .EXAMPLE
     ./register.ps1
 .EXAMPLE
-    ./register.ps1 -BinaryPath "C:\src\tianwen\src\TianWen.AI.MCP\bin\Release\net10.0\win-arm64\publish\tianwen-mcp.exe"
+    ./register.ps1 -BinaryPath "<folder>\src\TianWen.AI.MCP\bin\Release\net10.0\win-arm64\publish\tianwen-mcp.exe"
 #>
 param(
     [string]$BinaryPath = (Join-Path $PSScriptRoot 'tianwen-mcp.exe')

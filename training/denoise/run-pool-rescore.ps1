@@ -6,10 +6,10 @@
 # the 24mm field too (2026-09-27 07:43, "no solution", as the 2026-09-05 run log said it would); that field
 # is excluded for good, from here and from run-pool.ps1.
 #
-# Run DETACHED; read the status file, never the log. Job files: C:\temp\e2\e13rescore.{pid,status}.
+# Run DETACHED; read the status file, never the log. Job files: <experiments>\e13rescore.{pid,status}.
 param(
-    [string]$Scratch = ($env:TIANWEN_SCRATCH ?? 'C:\temp\tianwen-scratch'),
-    [string]$LogDir = 'C:\temp\e2',
+    [string]$Scratch = (& "$PSScriptRoot/machine-paths.ps1" scratch),
+    [string]$LogDir = (& "$PSScriptRoot/machine-paths.ps1" experiments),
     [string]$Cli = "$PSScriptRoot\..\..\src\TianWen.Cli\bin\Debug\net10.0\tianwen.exe"
 )
 $ErrorActionPreference = 'Stop'

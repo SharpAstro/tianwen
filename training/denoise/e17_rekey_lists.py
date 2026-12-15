@@ -6,7 +6,10 @@ it from arms/ as it stands.
     python -I e17_rekey_lists.py <training/denoise folder>"""
 import json, sys
 
-STORE = 'D:/Astro-Dataset/2026-09-29-full/tiles-manifest.jsonl'
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "denoise"))
+from machine_paths import machine_path
+STORE = machine_path("datasets") + '/2026-09-29-full/tiles-manifest.jsonl'
 ids = set()
 for line in open(STORE, encoding='utf-8'):
     ids.add(json.loads(line)['SessionId'])
@@ -50,5 +53,5 @@ def cells(src, dst):
     print(f'  {src}: {moved} cells re-keyed')
 
 
-arms(sys.argv[1] + '/arms/e16b-eval-bright.txt', 'C:/temp/e2/e17-lists/e16b-eval-bright.txt')
-cells('C:/temp/e2/e16b-lists/bright-eval-added.txt', 'C:/temp/e2/e17-lists/bright-eval-added.txt')
+arms(sys.argv[1] + '/arms/e16b-eval-bright.txt', machine_path("experiments") + '/e17-lists/e16b-eval-bright.txt')
+cells(machine_path("experiments") + '/e16b-lists/bright-eval-added.txt', machine_path("experiments") + '/e17-lists/bright-eval-added.txt')

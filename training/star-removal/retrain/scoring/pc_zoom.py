@@ -4,8 +4,10 @@ import json, os, sys
 import numpy as np
 from astropy.io import fits
 from PIL import Image, ImageDraw
-W = "C:/temp/tianwen-scratch/f2-whole-master"; OUT = "D:/temp/tianwen-scratch/r4-look"
-cfg = json.load(open("C:/temp/tianwen-scratch/whole-blend3-scorecard.json"))
+sys.path.insert(0, os.path.join(os.environ["TIANWEN_REPO"], "training", "denoise") if os.environ.get("TIANWEN_REPO") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "denoise"))
+from machine_paths import machine_path
+W = machine_path("scratch") + "/f2-whole-master"; OUT = machine_path("rounds") + "/r4-look"
+cfg = json.load(open(machine_path("scratch") + "/whole-blend3-scorecard.json"))
 M, SUF = sys.argv[1], sys.argv[2]
 SPOTS = [("andromeda", 1487, 2071, "M31 nucleus"), ("tarantula", 1510, 1462, "30 Doradus, R136"), ("sag", 1350, 1915, "Lagoon, the two bright stars and the Hourglass")]
 H, Z = 50, 6
