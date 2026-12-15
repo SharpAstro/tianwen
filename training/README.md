@@ -185,6 +185,8 @@ once and kept), read by `judge_band_rows.py` for the two-sided crowded row. A co
 every unattended arm chain's whole step (`arm-step.ps1`); add the three plates before the next whole step.
 The Gaia stars for the Tarantula come from Vizier through `denoise/gaia_vizier.py`, cached under `TIANWEN_GAIA_CACHE`
 (default `gaia-cache` in TianWen's data folder), so the first run needs the network and later ones do not.
+The default was `~/.tianwen/gaia-cache` before #2777 and that folder is no longer read: move an existing cache to the new
+place or name it in `TIANWEN_GAIA_CACHE`, or the first run after the change fetches it again.
 
 What a row says, and the scripts that read it (each also runs alone, `--help` or its docstring first):
 

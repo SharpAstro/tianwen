@@ -150,6 +150,20 @@ class MachinePathsTests(unittest.TestCase):
         for reader in self.each_reader():
             self.assert_stops(reader, "_scratch", self.env(TIANWEN_MACHINE_PATHS=self.settings), self.settings, "TIANWEN__SCRATCH")
 
+    def test_key_is_matched_by_case_in_every_reader(self):
+        capital = os.path.join(self.temp, "capital.json")
+        with open(capital, "w", encoding="utf-8") as f:
+            json.dump({"Scratch": "the wrong case"}, f)
+        both = os.path.join(self.temp, "both.json")
+        with open(both, "w", encoding="utf-8") as f:
+            json.dump({"scratch": "the right case", "Scratch": "the wrong case"}, f)
+        for reader in self.each_reader():
+            self.assert_stops(reader, "scratch", self.env(TIANWEN_MACHINE_PATHS=capital), capital, "TIANWEN_SCRATCH")
+            self.assert_stops(reader, "Scratch", self.env(TIANWEN_MACHINE_PATHS=self.settings), self.settings, "TIANWEN_SCRATCH")
+            code, out, err = reader.run("scratch", self.env(TIANWEN_MACHINE_PATHS=both))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(out.decode("utf-8").rstrip("\r\n"), "the right case")
+
     def host_data_root(self):
         """TianWen's data folder on this host, under the test's own home (the env() below points the host's variables there)."""
         if sys.platform == "win32":
@@ -227,6 +241,44 @@ class MachinePathsTests(unittest.TestCase):
             sys.platform = saved_platform
             os.environ.clear()
             os.environ.update(saved_env)
+
+    def test_powershell_data_root_on_each_platforms_counterpart(self):
+        # $IsWindows and $IsMacOS are constants pwsh will not let a caller set, so each case runs a copy of the
+        # reader with the two replaced by literals. Nothing else in the copy differs from the tracked file.
+        reader = next((r for r in self.readers if r.name == "pwsh"), None)
+        if reader is None:
+            self.skipTest("pwsh is not installed")
+        with open(os.path.join(HERE, "machine-paths.ps1"), encoding="utf-8") as f:
+            source = f.read()
+        for name in ("$IsWindows", "$IsMacOS"):
+            self.assertEqual(source.count(name), 1, name)
+        cases = [
+            ("windows", "LOCALAPPDATA", ("local",)),
+            ("windows", None, ("home", "AppData", "Local")),
+            ("linux", "XDG_DATA_HOME", ("xdg",)),
+            ("linux", None, ("home", ".local", "share")),
+            ("macos", None, ("home", "Library", "Application Support")),
+        ]
+        for i, (platform, variable, parts) in enumerate(cases):
+            with self.subTest(platform=platform, variable=variable):
+                root = os.path.join(self.temp, f"platform{i}")
+                home, base = os.path.join(root, "home"), os.path.join(root, *parts)
+                os.makedirs(home)
+                self.write_settings_in(os.path.join(base, "TianWen"), f"case {i}")
+                script = os.path.join(root, "machine-paths.ps1")
+                with open(script, "w", encoding="utf-8") as f:
+                    f.write(source.replace("$IsWindows", "$true" if platform == "windows" else "$false")
+                            .replace("$IsMacOS", "$true" if platform == "macos" else "$false"))
+                env = self.env(HOME=home, USERPROFILE=home)
+                for name in ("LOCALAPPDATA", "XDG_DATA_HOME"):
+                    env.pop(name)
+                if variable:
+                    env[variable] = base
+                command = reader.build_command("scratch")
+                command[command.index("-File") + 1] = script
+                p = subprocess.run(command, env=env, capture_output=True, timeout=TIMEOUT)
+                self.assertEqual(p.returncode, 0, p.stderr.decode("utf-8", "replace"))
+                self.assertEqual(p.stdout.decode("utf-8").strip(), f"case {i}")
 
     def test_named_file_that_does_not_exist_stops_naming_it(self):
         for reader in self.each_reader():
