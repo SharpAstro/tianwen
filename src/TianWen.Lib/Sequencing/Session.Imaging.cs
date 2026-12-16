@@ -325,6 +325,45 @@ internal partial record Session
             : GuiderInterventionAction.Restart;
     }
 
+    /// <summary>
+    /// The picture of an exposure whose shutter has closed, or null when the camera gave none. A camera reads
+    /// <see cref="CameraState.Download"/> until its picture is in place, so asking once can come too early (#2706).
+    /// </summary>
+    /// <param name="patience">How long to ask a camera that is not reading out.</param>
+    /// <param name="downloadPatience">How long to ask one that is.</param>
+    private async ValueTask<Image?> FetchFrameAsync(
+        ICameraDriver camDriver, int otaIndex, TimeSpan patience, TimeSpan downloadPatience, CancellationToken cancellationToken)
+    {
+        var spinDuration = TimeSpan.FromMilliseconds(100);
+        for (var polled = TimeSpan.Zero; !cancellationToken.IsCancellationRequested; polled += spinDuration)
+        {
+            // Read before the picture is asked for: a readout that ends in between is asked for at once, not given up as idle.
+            var state = await camDriver.GetCameraStateAsync(cancellationToken);
+
+            // How well THIS sub was guided, for its header: stamped before each try, since GetImageAsync is the
+            // one place an ImageMeta is built, so the try that takes the frame carries every guide sample
+            // recorded by then. One whose guide frame straddles the close may be reported later and missed
+            // (#1414). Null on an unguided rig, which writes no cards.
+            camDriver.GuideStats = ExposureGuideStats(otaIndex);
+            if (await ResilientInvokeAsync(
+                    camDriver, camDriver.GetImageAsync,
+                    ResilientCallOptions.IdempotentRead, cancellationToken) is { Width: > 0, Height: > 0 } image)
+            {
+                return image;
+            }
+
+            if (state is CameraState.Error or CameraState.NotConnected
+                || polled >= (state is CameraState.Reading or CameraState.Download ? downloadPatience : patience))
+            {
+                return null;
+            }
+
+            await _timeProvider.SleepAsync(spinDuration, cancellationToken);
+        }
+
+        return null;
+    }
+
     internal async ValueTask<ImageLoopNextAction> ImagingLoopAsync(ScheduledObservation observation, double hourAngleAtSlewTime, PointingState pierSideAtSlewTime = PointingState.Unknown, CancellationToken cancellationToken = default)
     {
         var guider = Setup.Guider;
@@ -434,6 +473,8 @@ internal partial record Session
         var framesSinceDither = 0;
         var expStartTimes = new DateTimeOffset[scopes];
         var expTicks = new int[scopes];
+        // An exposure started whose frame is neither fetched, saved nor given up: the next one would clear it in the camera (#2706).
+        var framePending = new bool[scopes];
         var tickCount = 0;
 
         var imageWriteQueue = new Queue<QueuedImageWrite>();
@@ -572,6 +613,16 @@ internal partial record Session
                 var camerDriver = telescope.Camera.Driver;
                 if (await camerDriver.GetCameraStateAsync(cancellationToken) is CameraState.Idle)
                 {
+                    // Its shutter closed while the loop was held up (a settle, a guider recovery), and the ticks the ticker dropped
+                    // meanwhile left the countdown behind: fetch on the next tick, and start nothing over the finished frame. A camera
+                    // idle more than a tick before its close has lost that exposure, and starts again below.
+                    if (framePending[i]
+                        && expStartTimes[i] + TimeSpan.FromSeconds(currentSubExposuresSec[i]) - _timeProvider.GetUtcNow() <= tickDuration)
+                    {
+                        expTicks[i] = Math.Min(expTicks[i], 1);
+                        continue;
+                    }
+
                     // Advance filter cursor if the current batch is complete
                     var plan = filterPlans[i];
                     var cursor = filterCursors[i];
@@ -619,6 +670,7 @@ internal partial record Session
                         camerDriver,
                         ct => camerDriver.StartExposureAsync(frameExpTime, cancellationToken: ct),
                         ResilientCallOptions.NonIdempotentAction, cancellationToken);
+                    framePending[i] = true;
                     // This exposure's guide tally: every correction from here to the close is counted, not the ring's last 300 (#2100)
                     OpenExposureGuideWindow(i, expStartTimes[i], frameExpTime);
                     // Rounded UP, so the tick a frame is fetched on comes less than one tick before its shutter closes (the
@@ -708,7 +760,6 @@ internal partial record Session
                 {
                     var frameExpTime = TimeSpan.FromSeconds(currentSubExposuresSec[i]);
                     var frameNo = frameNumbers[i];
-                    var polled = TimeSpan.Zero;
 
                     // That tick can still come before the shutter closes: wait out the rest, under a tick, rather than
                     // fail a fetch, log it as an error and try again a tick later (#1414). And it can come more than a tick
@@ -725,93 +776,75 @@ internal partial record Session
                     {
                         await _timeProvider.SleepAsync(untilClosed, cancellationToken);
                     }
-                    do // wait for image loop
+                    if (await FetchFrameAsync(camDriver, i, tickDuration / 5, tickDuration / 5, cancellationToken) is { } image)
                     {
-                        // How well THIS sub was guided, for its header: stamped before each try, since GetImageAsync is the
-                        // one place an ImageMeta is built, so the try that takes the frame carries every guide sample
-                        // recorded by then. One whose guide frame straddles the close may be reported later and missed
-                        // (#1414). Null on an unguided rig, which writes no cards.
-                        camDriver.GuideStats = ExposureGuideStats(i);
-                        if (await ResilientInvokeAsync(
-                                camDriver, camDriver.GetImageAsync,
-                                ResilientCallOptions.IdempotentRead, cancellationToken) is { Width: > 0, Height: > 0 } image)
+                        imageFetchSuccess[1 << i] = true;
+                        framePending[i] = false;
+                        _cameraStates[i] = _cameraStates[i] with { State = Devices.CameraState.Download };
+
+                        _logger.LogInformation("Camera #{CameraNumber} {CameraName} finished {ExposureStartTime} exposure of frame #{FrameNo}",
+                            i + 1, camDriver.Name, frameExpTime, frameNo);
+
+                        // 1. Enqueue raw image for FITS write: image holds its own ChannelBuffer ref via AddRef in GetImageAsync
+                        var queuedWrite = new QueuedImageWrite(image, observation, expStartTimes[i], frameNo, frameExpTime, i);
+                        imageWriteQueue.Enqueue(queuedWrite);
+
+                        // Drop camera's ref: the Image's ChannelBuffer ref keeps the float[,] alive until Release()
+
+                        // 2. Pass raw image to GPU: shader does debayer + normalize + stretch.
+                        //    Star detection runs on raw channel 0 (works for both mono and Bayer).
+                        FrameMetrics metrics = default;
+                        if (i < _lastCapturedImages.Length)
                         {
-                            imageFetchSuccess[1 << i] = true;
-                            _cameraStates[i] = _cameraStates[i] with { State = Devices.CameraState.Download };
+                            // On show until the next frame replaces it. The slot holds its own lease,
+                            // so the write queue's release after the FITS write ends only the session's
+                            // hold, not what a preview can read.
+                            PublishCapturedImage(i, image);
 
-                            _logger.LogInformation("Camera #{CameraNumber} {CameraName} finished {ExposureStartTime} exposure of frame #{FrameNo}",
-                                i + 1, camDriver.Name, frameExpTime, frameNo);
+                            var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 1000, cancellationToken: cancellationToken);
+                            var currentGain = await camDriver.GetGainAsync(cancellationToken);
+                            metrics = FrameMetrics.FromStarList(stars, frameExpTime, currentGain, frameFilterPositions[i], image.Width, image.Height);
+                            _lastFrameMetrics[i] = metrics;
 
-                            // 1. Enqueue raw image for FITS write: image holds its own ChannelBuffer ref via AddRef in GetImageAsync
-                            var queuedWrite = new QueuedImageWrite(image, observation, expStartTimes[i], frameNo, frameExpTime, i);
-                            imageWriteQueue.Enqueue(queuedWrite);
+                            // Is this light cloud? A cloud light is kept out of the focus trend and baselines, since its
+                            // HFD and star count describe the sky, not the focus (#1977).
+                            JudgeCloud(i, frameNo, image, stars, queuedWrite);
 
-                            // Drop camera's ref: the Image's ChannelBuffer ref keeps the float[,] alive until Release()
-
-                            // 2. Pass raw image to GPU: shader does debayer + normalize + stretch.
-                            //    Star detection runs on raw channel 0 (works for both mono and Bayer).
-                            FrameMetrics metrics = default;
-                            if (i < _lastCapturedImages.Length)
+                            if (!IsCloudy(i))
                             {
-                                // On show until the next frame replaces it. The slot holds its own lease,
-                                // so the write queue's release after the FITS write ends only the session's
-                                // hold, not what a preview can read.
-                                PublishCapturedImage(i, image);
-
-                                var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 1000, cancellationToken: cancellationToken);
-                                var currentGain = await camDriver.GetGainAsync(cancellationToken);
-                                metrics = FrameMetrics.FromStarList(stars, frameExpTime, currentGain, frameFilterPositions[i], image.Width, image.Height);
-                                _lastFrameMetrics[i] = metrics;
-
-                                // Is this light cloud? A cloud light is kept out of the focus trend and baselines, since its
-                                // HFD and star count describe the sky, not the focus (#1977).
-                                JudgeCloud(i, frameNo, image, stars, queuedWrite);
-
-                                if (!IsCloudy(i))
-                                {
-                                    _frameMetricsHistory[i].Add(metrics);
-                                    lastClearMetrics[i] = metrics;
-                                }
+                                _frameMetricsHistory[i].Add(metrics);
+                                lastClearMetrics[i] = metrics;
                             }
-
-                            // 3. Add to exposure log + frame history with metrics
-                            var newTotal = Interlocked.Increment(ref _totalFramesWritten);
-                            Interlocked.Add(ref _totalExposureTimeTicks, frameExpTime.Ticks);
-                            // Sustained healthy frames decay the per-driver fault counters so a
-                            // bad hour doesn't poison the rest of the session.
-                            DecayFaultCountersOnFrameSuccess();
-                            _logger.LogInformation("Frame #{FrameNo} fetched for camera #{CameraNum}, total frames: {Total}",
-                                frameNo, i + 1, newTotal);
-                            var logEntry = new ExposureLogEntry(
-                                Timestamp: expStartTimes[i],
-                                TargetName: observation.Target.Name,
-                                FilterName: camDriver.Filter.DisplayName,
-                                Exposure: frameExpTime,
-                                FrameNumber: frameNo,
-                                MedianHfd: metrics.MedianHfd,
-                                StarCount: metrics.StarCount);
-                            _exposureLog.Enqueue(logEntry);
-                            FrameWritten?.Invoke(this, new FrameWrittenEventArgs(logEntry));
-                            break;
                         }
-                        else
-                        {
-                            var spinDuration = TimeSpan.FromMilliseconds(100);
-                            polled += spinDuration;
 
-                            await _timeProvider.SleepAsync(spinDuration, cancellationToken);
-                        }
+                        // 3. Add to exposure log + frame history with metrics
+                        var newTotal = Interlocked.Increment(ref _totalFramesWritten);
+                        Interlocked.Add(ref _totalExposureTimeTicks, frameExpTime.Ticks);
+                        // Sustained healthy frames decay the per-driver fault counters so a
+                        // bad hour doesn't poison the rest of the session.
+                        DecayFaultCountersOnFrameSuccess();
+                        _logger.LogInformation("Frame #{FrameNo} fetched for camera #{CameraNum}, total frames: {Total}",
+                            frameNo, i + 1, newTotal);
+                        var logEntry = new ExposureLogEntry(
+                            Timestamp: expStartTimes[i],
+                            TargetName: observation.Target.Name,
+                            FilterName: camDriver.Filter.DisplayName,
+                            Exposure: frameExpTime,
+                            FrameNumber: frameNo,
+                            MedianHfd: metrics.MedianHfd,
+                            StarCount: metrics.StarCount);
+                        _exposureLog.Enqueue(logEntry);
+                        FrameWritten?.Invoke(this, new FrameWrittenEventArgs(logEntry));
                     }
-                    while (polled < (tickDuration / 5)
-                        && await camDriver.GetCameraStateAsync(cancellationToken) is not CameraState.Error and not CameraState.NotConnected
-                        && !cancellationToken.IsCancellationRequested
-                    );
-
-                    if (!imageFetchSuccess[1 << i])
+                    else
                     {
                         Interlocked.Increment(ref _fetchesGivenUp);
+                        // Still reading out, or in place since the last try: the next tick asks again. Idle without a picture: it is lost.
+                        var state = await camDriver.GetCameraStateAsync(cancellationToken);
+                        framePending[i] = state is CameraState.Exposing or CameraState.Reading or CameraState.Download
+                            || await CatchAsync(camDriver.GetImageReadyAsync, cancellationToken);
                         _logger.LogError("Failed fetching camera #{CameraNumber)} {CameraName} {ExposureStartTime} exposure of frame #{FrameNo}, camera state: {CameraState}",
-                            i + 1, camDriver.Name, frameExpTime, frameNo, await camDriver.GetCameraStateAsync(cancellationToken));
+                            i + 1, camDriver.Name, frameExpTime, frameNo, state);
                     }
                 }
             }
@@ -911,16 +944,18 @@ internal partial record Session
                 await WriteQueuedImagesToFitsFilesAsync();
 
                 // Let nearly-complete exposures finish; only abort if mostly remaining
+                var longestWait = TimeSpan.FromSeconds(30);
                 for (var i = 0; i < scopes; i++)
                 {
                     var camDriver = Setup.Telescopes[i].Camera.Driver;
-                    if (await camDriver.GetCameraStateAsync(cancellationToken) is CameraState.Exposing)
+                    var total = TimeSpan.FromSeconds(currentSubExposuresSec[i]);
+                    var remaining = total - (_timeProvider.GetUtcNow() - expStartTimes[i]);
+                    // A frame whose shutter has closed and that no tick has fetched yet is saved like one about to close (#2706).
+                    var closedUnfetched = framePending[i] && remaining <= TimeSpan.Zero;
+                    framePending[i] = false;
+                    if (closedUnfetched || await camDriver.GetCameraStateAsync(cancellationToken) is CameraState.Exposing)
                     {
-                        var elapsed = _timeProvider.GetUtcNow() - expStartTimes[i];
-                        var total = TimeSpan.FromSeconds(currentSubExposuresSec[i]);
-                        var remaining = total - elapsed;
-
-                        if (remaining > TimeSpan.FromSeconds(30))
+                        if (remaining > longestWait)
                         {
                             // >30s remaining, abort to flip promptly; ≤30s, wait and save the frame to avoid wasting integration time
                             _logger.LogInformation("Aborting exposure on camera #{CameraNumber} ({Remaining:F0}s remaining of {Total}s).",
@@ -939,10 +974,7 @@ internal partial record Session
                             // Nearly done: wait for it to finish and save the frame
                             _logger.LogInformation("Waiting for exposure on camera #{CameraNumber} to finish ({Remaining:F0}s remaining).", i + 1, remaining.TotalSeconds);
                             await _timeProvider.SleepAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, cancellationToken);
-                            camDriver.GuideStats = ExposureGuideStats(i);
-                            if (await ResilientInvokeAsync(
-                                    camDriver, camDriver.GetImageAsync,
-                                    ResilientCallOptions.IdempotentRead, cancellationToken) is { Width: > 0, Height: > 0 } image)
+                            if (await FetchFrameAsync(camDriver, i, tickDuration / 5, longestWait, cancellationToken) is { } image)
                             {
                                 var lastWrite = new QueuedImageWrite(image, observation, expStartTimes[i], frameNumbers[i], total, i);
                                 imageWriteQueue.Enqueue(lastWrite);
@@ -953,6 +985,11 @@ internal partial record Session
                                     var lastStars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 1000, cancellationToken: cancellationToken);
                                     JudgeCloud(i, frameNumbers[i], image, lastStars, lastWrite);
                                 }
+                            }
+                            else
+                            {
+                                _logger.LogError("Camera #{CameraNumber} gave no picture for frame #{FrameNo} before the flip, camera state: {CameraState}",
+                                    i + 1, frameNumbers[i], await camDriver.GetCameraStateAsync(cancellationToken));
                             }
                             await WriteQueuedImagesToFitsFilesAsync();
                         }
