@@ -231,7 +231,9 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         Shouldly.ShouldBeTestExtensions.ShouldBe(quadSeed.IsStd, solver.LastParityRace.WinnerIsStd,
             "the parity read off the seed's determinant must be the parity that actually won the race, or the belief caps the wrong half");
 
-        // And now the SAME rig again, on the same solver, which is what a session does all night.
+        // And now the SAME rig twice more, on one solver, which is what a session does all night. The two parities run one after the
+        // other here, the winner first: raced, how far the abandoned half gets before the winner's claim is up to the scheduler, and on
+        // a starved runner it reached its own cap first (108,193 hypotheses against a cap of 100,000, #2417).
         //
         // Before the quad seed this was the cache's end-to-end pin: the second solve spent 1.6x fewer
         // hypotheses (9,165,717 -> 5,813,171) because the remembered PARITY capped the doubted half.
@@ -240,21 +242,24 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         // material saving is LEFT, and it is pinned on the half that ANSWERS: that scan is deterministic
         // for a given input, so the two solves must spend exactly the same on it, and a second solve
         // markedly cheaper there would mean the seed had stopped supplying parity or scale and the cache
-        // was covering for it. The abandoned half is NOT compared between solves: its count is quantised
-        // to the 4,096-hypothesis cancellation check and lands one quantum either way depending on
-        // where the winner's claim caught it, which is how the total read 8,381 on one CI run and 12,477
-        // on the next for this very frame (2026-09-01) and broke a +/-25% band on the total. What it
-        // must show instead is that the claim stopped it long before the per-pool budget the cache
+        // was covering for it. The abandoned half is compared too, now that the two run in a fixed order:
+        // raced, its count is quantised to the 4,096-hypothesis cancellation check and lands one quantum
+        // either way depending on where the winner's claim caught it, which is how the total read 8,381
+        // on one CI run and 12,477 on the next for this very frame (2026-09-01) and broke a +/-25% band
+        // on the total. And the claim must have stopped it long before the per-pool budget the cache
         // would cap it at, which is the operational meaning of "nothing left to add". The cache's own
         // behaviour is pinned in SolveHintCacheTests; its end-to-end win survives only on a frame where
         // the quad seed declines, which no committed fixture reproduces.
-        var firstTotal = solver.LastSeedHypotheses;
-        var (firstWinner, firstAbandoned) = solver.LastSeedHypothesesByOutcome;
+        var (racedWinner, _) = solver.LastSeedHypothesesByOutcome;
+        var inOrder = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance) { ParityOrderForTest = quadSeed.IsStd };
+        Assert.NotNull((await inOrder.SolveImageAsync(image, dim.Value, searchOrigin: hint, cancellationToken: ct)).Solution);
+        var firstTotal = inOrder.LastSeedHypotheses;
+        var (firstWinner, firstAbandoned) = inOrder.LastSeedHypothesesByOutcome;
         var swSecond = Stopwatch.StartNew();
-        var again = await solver.SolveImageAsync(image, dim.Value, searchOrigin: hint, cancellationToken: ct);
+        var again = await inOrder.SolveImageAsync(image, dim.Value, searchOrigin: hint, cancellationToken: ct);
         swSecond.Stop();
-        var secondTotal = solver.LastSeedHypotheses;
-        var (secondWinner, secondAbandoned) = solver.LastSeedHypothesesByOutcome;
+        var secondTotal = inOrder.LastSeedHypotheses;
+        var (secondWinner, secondAbandoned) = inOrder.LastSeedHypothesesByOutcome;
         output.WriteLine($"second solve {swSecond.ElapsedMilliseconds} ms, seed hypotheses {firstTotal:N0} -> {secondTotal:N0}; "
             + $"winning parity {firstWinner:N0} -> {secondWinner:N0}, abandoned parity {firstAbandoned:N0} -> {secondAbandoned:N0}");
 
@@ -265,16 +270,18 @@ public class RealFrameSolveTests(ITestOutputHelper output)
                 solved.CenterRA, solved.CenterDec, solvedAgain.CenterRA, solvedAgain.CenterDec),
             1.0 / 3600.0,
             "a remembered scale and parity may make the solve cheaper, never different");
-        Shouldly.ShouldBeTestExtensions.ShouldBe(solver.LastOriginSource, CatalogPlateSolver.OriginSource.QuadSeed,
+        Shouldly.ShouldBeTestExtensions.ShouldBe(inOrder.LastOriginSource, CatalogPlateSolver.OriginSource.QuadSeed,
             "the second solve must relocate through the quad seed as the first did");
+        Shouldly.ShouldBeTestExtensions.ShouldBe(firstWinner, racedWinner,
+            "the half that answers spends the same raced or run first: its scan depends on the frame alone");
         Shouldly.ShouldBeTestExtensions.ShouldBe(secondWinner, firstWinner,
             "the winning parity's scan is deterministic for a given input, and the quad seed already told the FIRST solve "
             + "its parity and scale, so a remembered light path has nothing to change on the half that answers");
         Shouldly.ShouldBeTestExtensions.ShouldBeLessThan(firstAbandoned, CatalogPlateSolver.DoubtedParityHypothesisBudget,
             "the winner's claim must stop the abandoned half within a few 4,096-hypothesis cancellation quanta on the FIRST "
             + "solve, long before the per-pool budget a remembered parity would cap it at; otherwise the cache had a saving left");
-        Shouldly.ShouldBeTestExtensions.ShouldBeLessThan(secondAbandoned, CatalogPlateSolver.DoubtedParityHypothesisBudget,
-            "and on the second solve, where the cache does cap it, the claim must still come first");
+        Shouldly.ShouldBeTestExtensions.ShouldBe(secondAbandoned, firstAbandoned,
+            "and on the second solve, where the cache does cap it, the claim still comes first, at the same place");
 
         image.Release();
     }

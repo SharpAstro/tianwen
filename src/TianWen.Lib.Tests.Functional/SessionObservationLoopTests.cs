@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -491,6 +492,62 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
 
         output.WriteLine($"Frames written: {ctx.Session.TotalFramesWritten}");
         output.WriteLine($"Total exposure: {ctx.Session.TotalExposureTime}");
+    }
+
+    /// <summary>
+    /// The loop comes back late just as the flip is due, its last shutter closed and the frame not fetched yet: the flip saves that frame,
+    /// as it saves one about to close. It asked only whether the camera was still exposing, and lost it (#2706).
+    /// </summary>
+    /// <param name="asksWhileReadingOut">How many questions the camera answers with "reading out". The flip asked once, and got nothing.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(0)]
+    [InlineData(40)]
+    public async Task GivenAClosedFrameNotYetFetchedWhenTheFlipIsDueThenTheFlipSavesIt(int asksWhileReadingOut)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var observations = new[]
+        {
+            new ScheduledObservation(
+                new Target(4.89, 20.0, "FlipTarget", null),
+                WinterNightStart,
+                TimeSpan.FromMinutes(30),
+                AcrossMeridian: true,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)),
+                Gain: 0,
+                Offset: 0
+            )
+        };
+        await using var ctx = await CreateWinterSessionAsync(observations, mountPort: null, cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 200;
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        var heldFrame = 0;
+        await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24),
+            onIteration: _ =>
+            {
+                var now = ctx.TimeProvider.GetUtcNow();
+                // Once, early in an exposure of the last two minutes before the flip: past its close and past the flip at once.
+                if (heldFrame == 0 && ctx.Session.MeridianFlipUtc is { } flip && flip - now < TimeSpan.FromMinutes(2)
+                    && ctx.Session.CameraStates is [{ State: CameraState.Exposing } camera] && now - camera.ExposureStart < TimeSpan.FromSeconds(15))
+                {
+                    heldFrame = camera.FrameNumber;
+                    var advance = TimeSpan.FromSeconds(Math.Max((flip - now).TotalSeconds, 30) + 10);
+                    var asks = 0;
+                    ctx.Camera.ReadingOut = () => Interlocked.Increment(ref asks) <= asksWhileReadingOut;
+                    ctx.TimeProvider.Advance(advance);
+                }
+                return ValueTask.CompletedTask;
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await loopTask;
+
+        ctx.Session.MeridianFlipCount.ShouldBe(1, "premise: the mount flipped");
+        heldFrame.ShouldBeGreaterThan(0, "premise: the loop was held over the close and the flip");
+        var written = Directory.EnumerateFiles(ctx.External.ImageOutputFolder.FullName, "*frame_*.fits", SearchOption.AllDirectories)
+            .Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal).ToArray();
+        output.WriteLine($"held at frame {heldFrame}; written: {string.Join(", ", written)}");
+        written.ShouldContain(name => name != null && name.EndsWith($"_{heldFrame:0000}", StringComparison.Ordinal), "the frame that had closed when the flip began");
     }
 
     /// <summary>

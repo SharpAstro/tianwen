@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Threading;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Stat;
@@ -104,7 +105,8 @@ internal sealed class FrameDerotator
     /// register against. Its north is the limb fit's, which the stacker then checks against the capture itself
     /// (<see cref="TurnedOver"/>).
     /// </summary>
-    public static FrameDerotator Create(IPlanetaryFrameStream stream, Image disk, int bestIndex, PlanetaryDerotationOptions options, int alignTileSize, bool whiten)
+    public static FrameDerotator Create(IPlanetaryFrameStream stream, Image disk, int bestIndex, PlanetaryDerotationOptions options, int alignTileSize, bool whiten,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(disk);
@@ -119,7 +121,7 @@ internal sealed class FrameDerotator
             throw new InvalidOperationException("A de-rotated stack needs every frame's time, and this capture has none.");
         }
         var bestAspect = PhysicalEphemeris.Compute(options.Planet, bestTime);
-        if (PlanetaryLimbFit.Fit(disk, PlanetaryLimbFit.OptionsFor(bestAspect)) is not { } fit)
+        if (PlanetaryLimbFit.Fit(disk, PlanetaryLimbFit.OptionsFor(bestAspect), cancellationToken) is not { } fit)
         {
             throw new InvalidOperationException($"The capture's limb (on frame {bestIndex}'s grid) could not be fitted, so its disk cannot be de-rotated.");
         }

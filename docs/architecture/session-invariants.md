@@ -57,6 +57,18 @@ the state it was slewed in and a naive "flip when HA > 0" is trivially true fore
 zero exposures. **Never re-introduce an HA-only flip check**; gate on the *destination* side + the
 `hasFlipped` memory. Pinned by `MeridianFlipDecisionTests` + a `mountPort:"SkyWatcher"` loop test.
 
+**A started exposure's frame is pending until it is fetched, saved or lost (#2706):** `ImagingLoopAsync` starts an exposure on a camera
+that reads `Idle`, and fetches when the tick countdown runs out. The ticker drops the ticks a late pass missed, so after a hold-up (a
+settle, a guider recovery) a shutter can have closed with the countdown still running, and `StartExposureAsync` clears the picture in the
+camera. `framePending` keeps the next exposure back until the fetch, and the flip saves a pending frame like one about to close. Every
+fetch of the imaging loop's frames goes through `FetchFrameAsync` (the focus, flat and obstruction captures fetch their own). A camera
+reads `Download` until its picture is in place, so it is asked until then (a fifth of a tick in the loop, which asks again on the next
+tick; 30 s before a flip, which cannot), and the state is read BEFORE the picture, or a readout that ends in between is given up as an
+idle camera with nothing. A camera idle with a ready picture it cannot give loses that frame after `MaxFailedFetches` (3) fetches in a
+row, so a bad frame costs one frame and not the night. Pinned by `GivenALoopHeldPastAShutterClose...`, `GivenASlowReadout...` and
+`GivenAPictureThatCannotBeFetched...` (`SessionImagingTests`) and `GivenAClosedFrameNotYetFetched...` (`SessionObservationLoopTests`);
+the fake camera's `ReadingOut` holds a readout open.
+
 **No-astro-dark night-window fallback:** `SessionEndTimeAsync` (`Session.Timing.cs`) derives the dark
 window via `ObservationScheduler.CalculateNightWindow`, which has a fallback chain (astronomical −18° →
 amateur-astro −15° → nautical −12° → polar-night 24h). It must **never** demand `EventTimes(...).Count == 1`

@@ -173,7 +173,7 @@ public static class PlanetaryColourBalance
     /// <paramref name="neutral"/> takes the disk's mean to grey (<see cref="NeutralColour"/>) in place of the planet's colour.
     /// </summary>
     public static (ColourBalance? Balance, string How) For(Image stacked, CatalogIndex? planet, DateTimeOffset? epoch, double saturation = DefaultSaturation,
-        CameraColour? camera = null, bool neutral = false)
+        CameraColour? camera = null, bool neutral = false, CancellationToken cancellationToken = default)
     {
         if (stacked.ChannelCount != 3)
         {
@@ -187,7 +187,7 @@ public static class PlanetaryColourBalance
         {
             return (null, "colours left as captured: the master carries no time to fit its limb at");
         }
-        return PlanetaryLimbFit.FitAt(stacked, body, instant) is { } limb
+        return PlanetaryLimbFit.FitAt(stacked, body, instant, cancellationToken) is { } limb
             ? For(stacked, body, limb.Disk, saturation, camera, neutral)
             : (null, "colours left as captured: the limb did not fit");
     }

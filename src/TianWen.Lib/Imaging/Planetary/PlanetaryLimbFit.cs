@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Stat;
@@ -192,21 +193,23 @@ public static class PlanetaryLimbFit
     /// picture of the planet the same way; null where it does not fit. The one routine a picture's disk is found by: the audit on #1343
     /// found these three steps written out six times.
     /// </summary>
-    public static (LimbFit Fit, MetricDisk Disk, LimbFitOptions Options)? FitAt(Image image, CatalogIndex planet, DateTimeOffset instant)
+    public static (LimbFit Fit, MetricDisk Disk, LimbFitOptions Options)? FitAt(Image image, CatalogIndex planet, DateTimeOffset instant, CancellationToken cancellationToken = default)
     {
         var options = OptionsFor(PhysicalEphemeris.Compute(planet, instant));
-        return Fit(image, options) is { } fit ? (fit, MetricDisk.From(fit, options), options) : null;
+        return Fit(image, options, cancellationToken) is { } fit ? (fit, MetricDisk.From(fit, options), options) : null;
     }
 
     /// <summary>
     /// Fits the disk in <paramref name="image"/>: its luminance (the mean of its channels), started from <see cref="Start"/>.
     /// Null when no disk stands out of the sky, or it leaves too few pixels around the limb inside the frame.
+    /// A cold fit of a large disk takes tens of seconds; <paramref name="cancellationToken"/> is looked at before every evaluation of
+    /// the model, so a cancelled one ends in milliseconds (#1368).
     /// </summary>
-    public static LimbFit? Fit(Image image, LimbFitOptions options)
+    public static LimbFit? Fit(Image image, LimbFitOptions options, CancellationToken cancellationToken = default)
     {
         var plane = Luminance(image);
         var start = options.Rings is not null ? StartRinged(plane, image.Width, image.Height, options) : Start(plane, image.Width, image.Height, options.AxisRatio);
-        return start is { } at ? Fit(plane, image.Width, image.Height, at.X, at.Y, options.EquatorialRadius ?? at.Radius, options) : null;
+        return start is { } at ? Fit(plane, image.Width, image.Height, at.X, at.Y, options.EquatorialRadius ?? at.Radius, options, cancellationToken) : null;
     }
 
     /// <summary>
@@ -425,7 +428,7 @@ public static class PlanetaryLimbFit
     /// Null when the start leaves too few pixels around the limb inside the frame.
     /// </summary>
     public static LimbFit? Fit(ReadOnlySpan<float> plane, int width, int height, double startX, double startY, double startRadius,
-        LimbFitOptions options)
+        LimbFitOptions options, CancellationToken cancellationToken = default)
     {
         // Coarse to fine: a disk wider than about 40 px in radius is first fitted on a binned copy, where every model
         // evaluation costs a bin's square less (binning is linear, and its box blur folds into the fitted sigma), then refined
@@ -437,14 +440,14 @@ public static class PlanetaryLimbFit
             var (binned, bw, bh) = Bin(plane, width, height, bin);
             // A pixel's centre at (x, y) lies at ((x + 0.5) / bin - 0.5) in the binned frame, and a held radius is a bin's fraction there.
             if (FitAt(binned, bw, bh, ((startX + 0.5) / bin) - 0.5, ((startY + 0.5) / bin) - 0.5, startRadius / bin,
-                options with { EquatorialRadius = options.EquatorialRadius / bin }, null, 200) is { } coarse)
+                options with { EquatorialRadius = options.EquatorialRadius / bin }, null, 200, cancellationToken) is { } coarse)
             {
                 var seed = SeedFrom(coarse, options, ((coarse.CenterX + 0.5) * bin) - 0.5, ((coarse.CenterY + 0.5) * bin) - 0.5, coarse.EquatorialRadius * bin,
                     Math.Sqrt(Math.Max((coarse.PsfSigma * coarse.PsfSigma * bin * bin) - ((bin * bin) - 1) / 12.0, 0.25)));
-                return FitAt(plane, width, height, seed[0], seed[1], seed[2], options, (seed, coarse.SunSide), 30);
+                return FitAt(plane, width, height, seed[0], seed[1], seed[2], options, (seed, coarse.SunSide), 30, cancellationToken);
             }
         }
-        return FitAt(plane, width, height, startX, startY, startRadius, options, null, 200);
+        return FitAt(plane, width, height, startX, startY, startRadius, options, null, 200, cancellationToken);
     }
 
     /// <summary>
@@ -453,11 +456,12 @@ public static class PlanetaryLimbFit
     /// <paramref name="startY"/>), so the search begins beside its answer. A cold start on a single frame of 2022-09-03 took most
     /// of a minute of processor time (#1050). Null when too few pixels around the limb lie in the frame.
     /// </summary>
-    public static LimbFit? Fit(ReadOnlySpan<float> plane, int width, int height, double startX, double startY, in LimbFit like, LimbFitOptions options)
+    public static LimbFit? Fit(ReadOnlySpan<float> plane, int width, int height, double startX, double startY, in LimbFit like, LimbFitOptions options,
+        CancellationToken cancellationToken = default)
     {
         var radius = options.EquatorialRadius ?? like.EquatorialRadius;
         var seed = SeedFrom(like, options, startX, startY, radius, like.PsfSigma);
-        return FitAt(plane, width, height, startX, startY, radius, options, (seed, like.SunSide), 30);
+        return FitAt(plane, width, height, startX, startY, radius, options, (seed, like.SunSide), 30, cancellationToken);
     }
 
     /// <summary>
@@ -566,7 +570,7 @@ public static class PlanetaryLimbFit
 
     // One fit, from a centre and radius, or from a full parameter vector and the sun's side a coarser fit settled on.
     private static LimbFit? FitAt(ReadOnlySpan<float> plane, int width, int height, double startX, double startY, double startRadius,
-        LimbFitOptions options, (double[] Parameters, int SunSide)? seed, int maxIterations)
+        LimbFitOptions options, (double[] Parameters, int SunSide)? seed, int maxIterations, CancellationToken cancellationToken)
     {
         var pixels = AnnulusPixels(width, height, startX, startY, startRadius, options);
         if (pixels.Count < 200)
@@ -614,6 +618,7 @@ public static class PlanetaryLimbFit
                 .. RingSteps(rings.Length), .. RingSteps(DiskModel.Sloped(rings).Length)];
             var fit = LevenbergMarquardt.Fit(start, observed.Length + held.Length, (p, r) =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var data = r[..observed.Length];
                 model.Evaluate(p, data);
                 for (var i = 0; i < data.Length; i++)

@@ -24,6 +24,31 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 {
     private static readonly DateTimeOffset WinterNight = new(2025, 12, 15, 22, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// Starts <paramref name="start"/>'s work and moves the fake clock until it is done, this pump being the only thread that does;
+    /// gives back the finished task, for its result or its exception.
+    /// </summary>
+    /// <remarks>
+    /// These tests used to sleep on the clock in a loop of their own beside the session, which then moved it as well. Only one thread at a
+    /// time fires a fake clock's timers, and an advance made meanwhile on another returns without firing any: held up in the middle of one,
+    /// the test let the session run through all 1,000 of its waits for a cover in 7 ms, before the timer that opens it had fired (#2462).
+    /// </remarks>
+    private static async Task<TTask> PumpedAsync<TTask>(FakeTimeProviderWrapper clock, Func<TTask> start, CancellationToken ct)
+        where TTask : Task
+    {
+        clock.ExternalTimePump = true;
+        try
+        {
+            var work = start();
+            await clock.PumpUntilCompletedAsync(work, TimeSpan.FromHours(4), cancellationToken: ct);
+            return work;
+        }
+        finally
+        {
+            clock.ExternalTimePump = false;
+        }
+    }
+
     // --- SessionEndTimeAsync ---
 
     [Fact(Timeout = 120_000)]
@@ -178,13 +203,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         await mount.EnsureTrackingAsync(cancellationToken: ct);
 
         // Run calibration: slews 30 min east of meridian at dec=0, then starts guiding
-        var calibrateTask = ctx.Track(Task.Run(async () => await ctx.Session.CalibrateGuiderAsync(ctx.Token), ctx.Token));
-
-        while (!calibrateTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var calibrateTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.CalibrateGuiderAsync(ctx.Token), ctx.Token)), ct);
 
         calibrateTask.IsCompleted.ShouldBeTrue("CalibrateGuiderAsync should complete within timeout");
         await calibrateTask; // propagate any exceptions
@@ -193,8 +212,8 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // meridian but has not crossed it, so the mount stays on its pre-flip pier side. Assert the
         // COMMANDED hour angle the fake mount captured at slew time -- NOT the live HA read back
         // after calibration. The live read is clock-drift-exposed: HA = LST - RA grows with fake
-        // time, and on this auto-advancing FakeTimeProvider the concurrent GuideStatsPoller
-        // free-spins while the guider settle task waits for thread-pool scheduling, advancing fake
+        // time. While the clock still advanced itself here, the concurrent GuideStatsPoller
+        // free-spun as the guider settle task waited for thread-pool scheduling, advancing fake
         // time 2s per iteration bounded only by CI load -- a loaded runner measured +0.94h (1.44h
         // of drift, ~2600 poller iterations) on a slew that correctly targeted -0.5h. The commanded
         // value is drift-immune and still pins the exact regression: the old bug commanded +0.5h,
@@ -220,13 +239,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
 
         // Run initialisation: connects, unparks (no-op), sets UTC, cools to sensor temp, opens covers (null=ok)
-        var initTask = ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token));
-
-        while (!initTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var initTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token)), ct);
 
         initTask.IsCompleted.ShouldBeTrue("InitialisationAsync should complete within timeout");
         var result = await initTask;
@@ -246,12 +259,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
     private static async Task<bool> InitialisationResultAsync(SessionTestContext ctx, CancellationToken ct)
     {
-        var initTask = ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token));
-        while (!initTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var initTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token)), ct);
         return await initTask;
     }
 
@@ -442,12 +450,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         await ctx.Mount.SetSiteLatitudeAsync(double.NaN, ct);
         await ctx.Mount.SetSiteLongitudeAsync(double.NaN, ct);
 
-        var initTask = ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token));
-        while (!initTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var initTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token)), ct);
 
         var failure = await Should.ThrowAsync<SessionFailedException>(initTask);
         failure.Message.ShouldBe(Session.NoSiteReason);
@@ -460,12 +463,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
     private static async Task InitialiseAsync(SessionTestContext ctx, CancellationToken ct)
     {
-        var initTask = ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token));
-        while (!initTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var initTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialisationAsync(ctx.Token), ctx.Token)), ct);
 
         (await initTask).ShouldBeTrue("initialisation should succeed");
     }
@@ -499,12 +497,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         await ((IMountDriver)mount).EnsureTrackingAsync(cancellationToken: ct);
         (await mount.IsTrackingAsync(ct)).ShouldBeTrue("mount should be tracking before finalise");
 
-        var finaliseTask = ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token));
-        while (!finaliseTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var finaliseTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token)), ct);
 
         finaliseTask.IsCompleted.ShouldBeTrue("Finalise should complete within timeout");
         await finaliseTask;
@@ -531,13 +524,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (await mount.IsTrackingAsync(ct)).ShouldBeTrue("mount should be tracking before finalise");
 
         // Run finalise with time pump
-        var finaliseTask = ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token));
-
-        while (!finaliseTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var finaliseTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token)), ct);
 
         finaliseTask.IsCompleted.ShouldBeTrue("Finalise should complete within timeout");
         await finaliseTask; // propagate any exceptions
@@ -619,13 +606,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // task directly: teardown cancels work.Token and awaits it, which keeps the loop from
         // logging into a finished test.
         await using var work = new BackgroundWork(ct);
-        var openTask = work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Open, work.Token), work.Token));
-
-        while (!openTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await timeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var openTask = await PumpedAsync(timeProvider, () => work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Open, work.Token), work.Token)), ct);
 
         openTask.IsCompleted.ShouldBeTrue("MoveTelescopeCoversToStateAsync should complete within timeout");
         var result = await openTask;
@@ -652,13 +633,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // task directly: teardown cancels work.Token and awaits it, which keeps the loop from
         // logging into a finished test.
         await using var work = new BackgroundWork(ct);
-        var closeTask = work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Closed, work.Token), work.Token));
-
-        while (!closeTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await timeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var closeTask = await PumpedAsync(timeProvider, () => work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Closed, work.Token), work.Token)), ct);
 
         closeTask.IsCompleted.ShouldBeTrue("MoveTelescopeCoversToStateAsync should complete within timeout");
         var result = await closeTask;
@@ -685,13 +660,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // task directly: teardown cancels work.Token and awaits it, which keeps the loop from
         // logging into a finished test.
         await using var work = new BackgroundWork(ct);
-        var openTask = work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Open, work.Token), work.Token));
-
-        while (!openTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await timeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var openTask = await PumpedAsync(timeProvider, () => work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Open, work.Token), work.Token)), ct);
 
         openTask.IsCompleted.ShouldBeTrue("should complete within timeout");
         var result = await openTask;
@@ -755,14 +724,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         // InitialRoughFocusAsync: slews to zenith, guider plate solve, then takes
         // short exposures looking for ≥15 stars. With synthetic star field at best
         // focus (1000mm FL, 512×512 sensor), we should detect enough stars.
-        var roughFocusTask = ctx.Track(Task.Run(
-            async () => await ctx.Session.InitialRoughFocusAsync(ctx.Token), ctx.Token));
-
-        while (!roughFocusTask.IsCompleted && !ct.IsCancellationRequested)
-        {
-            await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(1), ct);
-            await Task.Delay(10, ct);
-        }
+        var roughFocusTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(ctx.Token), ctx.Token)), ct);
 
         roughFocusTask.IsCompleted.ShouldBeTrue("InitialRoughFocusAsync should complete within timeout");
         var result = await roughFocusTask;

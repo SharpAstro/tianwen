@@ -676,10 +676,13 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
             lock (_lock)
             {
-                return _lastImageData;
+                return WithholdsPicture ? null : _lastImageData;
             }
         }
     }
+
+    /// <summary>Test seam: the picture reads as absent while <see cref="GetImageReadyAsync"/> still says it is ready, as a driver whose frame cannot be turned into an image.</summary>
+    internal volatile bool WithholdsPicture;
 
     public void ReleaseImageData()
     {
@@ -978,6 +981,12 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     /// </summary>
     internal int TransientStartExposureFailures;
 
+    /// <summary>
+    /// Test seam: whether the sensor is still being read out, asked each time somebody reads the state or the picture of an exposure
+    /// whose shutter has closed. While it says so the camera reads <see cref="CameraState.Download"/> and has no picture, as a real one.
+    /// </summary>
+    internal Func<bool>? ReadingOut { get; set; }
+
     // Async-primary members
     public ValueTask<bool> GetImageReadyAsync(CancellationToken cancellationToken = default)
     {
@@ -998,7 +1007,18 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     {
         EndExposureIfDue();
 
-        return ValueTask.FromResult((CameraState)Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Error, (int)CameraState.Error));
+        var state = (CameraState)Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Error, (int)CameraState.Error);
+        if (state is CameraState.Exposing && ReadingOut is not null)
+        {
+            lock (_lock)
+            {
+                if (_exposureData is { } data && TimeProvider.GetUtcNow() >= data.StartTime + data.IntendedDuration)
+                {
+                    state = CameraState.Download;
+                }
+            }
+        }
+        return ValueTask.FromResult(state);
     }
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
@@ -1290,7 +1310,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                 _exposureSettings = _cameraSettings;
                 _exposureData = new ExposureData(startTime, intentedDuration, null, frameType, _gain, _offset);
 
-                var timer = _exposureTimer ??= TimeProvider.CreateTimer(_ => StopExposureCore(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                var timer = _exposureTimer ??= TimeProvider.CreateTimer(_ => OnExposureTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 timer.Change(intentedDuration, Timeout.InfiniteTimeSpan);
             }
         }
@@ -1327,6 +1347,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
             // one the state belongs to, and the claim (Exposing to Download) is made on it, with its number.
             if (_exposureData is not { } current
                 || TimeProvider.GetUtcNow() < (end = current.StartTime + current.IntendedDuration)
+                || ReadingOut?.Invoke() is true
                 || Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Download, (int)CameraState.Exposing) is not (int)CameraState.Exposing)
             {
                 return;
@@ -1336,6 +1357,19 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         }
 
         StopExposureCore(end, claim);
+    }
+
+    /// <summary>The shutter closes. With <see cref="ReadingOut"/> set the picture may come later, to the reader that asks after it.</summary>
+    private void OnExposureTimer()
+    {
+        if (ReadingOut is not null)
+        {
+            EndExposureIfDue();
+        }
+        else
+        {
+            StopExposureCore();
+        }
     }
 
     /// <summary>The exposure a stop has moved from Exposing to Download, read in the same locked step as the move.</summary>
