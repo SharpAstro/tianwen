@@ -17327,6 +17327,8 @@ that made R22's data, to the byte (one session, 400 files).
   little softer than most, and drawn as burnt out each is a dim grey disc. `--saturated-by-level` (`BurntOutLevel`) decides it once,
   before the pools, the share, the halo, the spikes and the giants' relation ask, and holds such a star's amplitude to its own core:
   the catalogue's was fitted on the wings and is mostly a fifth to two fifths too high.
+  Of 2,527 stars cleared on the 13 sessions 269 had been fitted with a profile of their own (124 of them on M42) and none as a pair; they
+  count as field-profile stars from there on, at their core's amplitude, so the pools still draw them.
 - **Drawn stars stood in chains with voids between them, in every session.** A drawn star keeps 3 FWHM from every subtracted site, so
   that no target shows a plate's repair under a star. On a crowded master that leaves only the gaps between the sites. The mean
   distance to the nearest other star over a random scatter's (Clark-Evans, one finder on both sides) reads 0.98 to 1.10 in the
@@ -17337,12 +17339,14 @@ that made R22's data, to the byte (one session, 400 files).
   under such a line, so the sum of the two fell to the sky: single pixels inside the disc, or a ring just past it. And the table
   stopped dead at 30 px with whatever a neighbour or a nebula had put there. With `--saturated-by-level` the halo is the star's own
   light less its profile at every eighth of a pixel (`FineHalo`; where a field profile's own table has its points), takes nothing out
-  of the burnt-out disc, only falls outward, and fades out over its last 5 px; the plate's share only falls outward too. Dotted stars:
-  5 of 7,988 in R22's recipe, 13 of 4,138 with `--saturated-by-level` before any of this, 12 of 4,146 with `--placement anywhere` added,
-  7 with the disc rule alone, **0 of 5,035 measured ones** now, none of 500 in the photos (a hole the disc encloses; one that breaks its
-  edge is not counted). One star the pools could NOT measure still has a gap between its core and its halo, as 3 of 190 such stars have
-  and 4 of 415 in R22's recipe; its cause is not found. Nor is that of a faint hairline ring at 12 px round HIP 80609's brightest star
-  (amplitude 129), the radius where that master's green profile table ends.
+  of the burnt-out disc, only falls outward, and fades out over its last 5 px; the plate's share only falls outward too. Dotted
+  stars, over every drawn burnt-out star that is no giant and stands 7 px or more inside its tile (nearer the edge a disc cannot be
+  read), flip sides included, the same 3,680 tiles each time: 5 of 7,988 in R22's recipe, 13 of 4,138 with `--saturated-by-level`
+  before any of this (fewer, because it draws fewer stars as burnt out), 12 of 4,146 with `--placement anywhere` added, 7 of 4,146 with
+  the disc rule alone, **1 of 4,146 now: 0 of the 3,946 measured stars** and one of the 200 the pools could NOT measure. None of 500 in
+  the photos. (A hole the disc encloses; one that breaks its edge is not counted.) That one has a gap between its core and its halo, as 3
+  of 190 unmeasured stars have and 4 of 415 in R22's recipe; its cause is not found. Nor is that of a faint hairline ring at 12 px round
+  HIP 80609's brightest star (amplitude 129), the radius where that master's green profile table ends.
 - **Green stars.** `--star-beta-draw` with a channel spread draws a held cell's red and blue wings apart from green's, so green's is
   the widest in about half of those cells, where red's is in most of the archive's 123 colour masters (red's light at 5 px is twice
   green's at the median). `--star-beta-from-photos` keeps the beta drawn from the range, so wide wings stay as common, and takes the
@@ -17373,7 +17377,8 @@ Running Chicken, whose photo reads 0.105, and the new drawing is rounder than th
 - A median of per-star ratios is pulled to zero where the light is under its noise; the ratio of the two medians is not.
 
 **None of it moves the star-crop classifier.** On these 13 sessions it tells R22's drawn stars from real at 0.902 +- 0.023 and the
-new ones (both first options on) at 0.914 +- 0.011; on 64 px crops 0.877 +- 0.012 and 0.854 +- 0.012. These tiles are not the ones the
+new ones (both first options on) at 0.914 +- 0.011; on 64 px crops 0.877 +- 0.012 and 0.854 +- 0.012. The options after those
+two do not move it either: the final drawing reads 0.911 +- 0.012 in the GPU copy of the star crops below, where those two read 0.907. These tiles are not the ones the
 gate above was set on (0.764, synth11's 0.760), so only the differences read here. What gives a drawn star away is still to be found.
 One candidate is measured: the photo's red, green and blue do not sit on one centre, and ours do. Red stands 0.26 px from green on
 Ophiuchus, 0.18 and 0.20 on the two Small Magellanic Cloud nights and 0.16 on the Running Chicken, where a drawn star reads 0.06 to 0.10,

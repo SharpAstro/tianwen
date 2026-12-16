@@ -2501,6 +2501,42 @@ namespace TianWen.Lib.Tests
             after.Min().ShouldBeGreaterThan(0.5 * before.Max());
         }
 
+        /// <summary>#1241: a catalogue of 60 well measured stars in one colour (red to green to blue 2 : 4 : 1) and 120 faint ones fitted
+        /// to another. With <c>ColoursFromBright</c> every star drawn has the first colour; without it some have the second. Beside the
+        /// lobes, which are second-pass stars drawn as part of their bright one, it is refused.</summary>
+        [Fact]
+        public async Task WithColoursFromBrightEveryDrawnStarHasAWellMeasuredStarsColour()
+        {
+            var grid = BrightGrid();
+            var bake = BuildBakeWithHalves(sharedStars: grid);
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, sharedStars: grid);
+            var cataloguePath = StarlessCatalogue.PathFor(Path.Combine(platesRoot, "plates"), DatasetTileExporter.Sanitize(SessionId));
+            var star = (await StarlessCatalogue.ReadAsync(cataloguePath, TestContext.Current.CancellationToken)).First(static s => !s.Saturated);
+            const float a = SharedStarAmplitude;
+            await StarlessCatalogue.WriteAsync(cataloguePath,
+            [
+                .. Enumerable.Repeat(star with { Significance = 40f, ChannelAmplitudes = [0.2f * a, 0.4f * a, 0.1f * a] }, 60),
+                .. Enumerable.Repeat(star with { Significance = 7f, ChannelAmplitudes = [0.03f * a, 0.001f * a, 0.03f * a] }, 120),
+            ], TestContext.Current.CancellationToken);
+
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "colours-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 4, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot);
+            var on = off with { OutDir = Path.Combine(_root, "colours-on"), ColoursFromBright = true };
+            foreach (var o in new[] { off, on })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+            double[] RedToGreen(DatasetDegradationExporter.Options o)
+                => [.. ReadInjectionRows(o.OutDir).SelectMany(static i => i.Stars).Where(static s => !s.Saturated).Select(static s => s.Amplitude[0] / s.Amplitude[1])];
+            RedToGreen(off).ShouldContain(static v => v > 10.0, "the scene draws the faint stars' own colour");
+            RedToGreen(on).ShouldNotBeEmpty();
+            RedToGreen(on).ShouldAllBe(static v => Math.Abs(v - 0.5) < 1e-3);
+
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { StarLobes = true }, logger: null, TestContext.Current.CancellationToken));
+        }
+
         /// <summary>#1241: a held cell's stars carry a photo's betas (the fixture's one master, 2.8 in every channel) and not the
         /// range's; a photo the bake holds out gives none, and with no photo left, or a spread beside it, the export refuses.</summary>
         [Fact]

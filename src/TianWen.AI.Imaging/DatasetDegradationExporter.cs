@@ -495,7 +495,7 @@ namespace TianWen.AI.Imaging
         /// plates store the bake does not hold out (<c>test-sessions.txt</c>). Not with a channel spread. Off by default.</param>
         /// <param name="ColoursFromBright">Stars mode (#1241): a catalogued star too faint for its colour to be measured, or found only beside a brighter one, takes the channel
         /// balance of a well measured star of the same master (<see cref="TianWen.Lib.Imaging.StarRemoval.StarColours"/>), at its own light,
-        /// in place of three fits' noise drawn as a colour. Off by default.</param>
+        /// in place of three fits' noise drawn as a colour. Not with <paramref name="StarLobes"/>, whose lobes are such rows. Off by default.</param>
         /// <param name="NoiseAsRecorded">Stars mode (#1786): draw at each master's recorded noise level as it is, as every export
         /// before 2026-11-19 did. Without it (the default) the level is the recorded one held to what the session's starless plate
         /// reads (<see cref="StretchedNoise.BoundedByPlate"/>), per channel: the record is read off the master with its stars in,

@@ -532,6 +532,11 @@ public static partial class DatasetDegradationExporter
                     logger?.LogInformation("[degrade] outer halo, {Fit}", outerHalos.InWords(rig));
                 }
             }
+            if (options.ColoursFromBright && options.StarLobes)
+            {
+                // A lobe IS a second-pass row, drawn as part of its bright star; a colour of its own would not be its star's.
+                throw new ArgumentException("the colours from bright stars recolour every second-pass star, which is what a lobe travels as; give ColoursFromBright or StarLobes", nameof(options));
+            }
             ImmutableArray<(double Red, double Green, double Blue)> photoBetas = default;
             if (options.StarBetaFromPhotos)
             {

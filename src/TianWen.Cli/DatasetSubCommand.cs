@@ -2736,6 +2736,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError("--star-colours-from-bright colours injected stars; it needs --mode stars");
                 return 1;
             }
+            if (parseResult.GetValue(coloursFromBrightOpt) && parseResult.GetValue(starLobesOpt))
+            {
+                consoleHost.WriteError("--star-colours-from-bright recolours the second-pass stars --star-lobes draws as part of their bright star; give one");
+                return 1;
+            }
             if (parseResult.GetValue(noiseAsRecordedOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
             {
                 consoleHost.WriteError("--noise-as-recorded is about a stars export's noise level; it needs --mode stars");
