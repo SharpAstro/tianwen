@@ -55,7 +55,10 @@ stack and grade steps again. The viewer and the files it saves are unchanged.
 
 **MHC held, a demosaic without the checkerboard round stars** (#2787): the viewer's debayer menu and `--stack-debayer` offer
 `MHCHeld` beside MHC. It keeps each filled-in value between its neighbours of the same colour, so a small bright star no longer wears
-MHC's ring of dark pixels. Nothing uses it unless it is chosen, and the tile-pipelined strategy demosaics by AHD alone, as before.
+MHC's ring of dark pixels. A star's light is kept within 3 percent as an average over its places on the mosaic; one small star on one
+still takes a colour cast that depends on its place. A stack takes it where the strategy debayers whole frames; the tile-pipelined
+strategy debayers strips (`DebayerRegionIntoAsync`), which supports AHD only, and refuses MHC, MHCHeld and VNG. Nothing uses it unless
+it is chosen.
 
 ## 10.1
 
