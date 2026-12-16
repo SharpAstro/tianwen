@@ -507,6 +507,15 @@ public partial class Image
         return i < n ? i : period - i;
     }
 
+    /// <summary>
+    /// What a red or blue direction's gradient may be, beyond 1.5 times the smallest, and still be averaged in, as a part of
+    /// full scale: below it a difference is the sky's noise and no edge, so every direction is taken. <c>image.frag</c>'s VNG
+    /// branch has the same number on its [0, 1] texture. It is a part of full scale and not a level: left as 0.01 on a frame in ADU it
+    /// was nothing, the noise picked the directions, and a stack's red and blue came out 19 percent noisier a pixel and 6
+    /// percent over 8 by 8 (#2785).
+    /// </summary>
+    private const float VngNoiseFloor = 0.01f;
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private async Task<Image> DebayerVNGAsync(float scale, CancellationToken cancellationToken)
     {
@@ -527,6 +536,9 @@ public partial class Image
 
         const int R = 0, G = 1, B = 2;
         const int radius = 2;
+
+        // The thresholds' floor on this frame's own scale, so a frame in ADU picks the directions the same frame on [0, 1] does.
+        var noiseFloor = IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor;
 
         var srcChannel = Planes[0].Data;
         var dstR = debayered[R];
@@ -573,17 +585,17 @@ public partial class Image
                         bool rOnHorizontal = neighborColor == R;
 
                         Unsafe.Add(ref dstR0, idx) = scale * (rOnHorizontal
-                            ? InterpolateHorizontalVNG(ref src0, idx)
-                            : InterpolateVerticalVNG(ref src0, idx, strideVng));
+                            ? InterpolateHorizontalVNG(ref src0, idx, noiseFloor)
+                            : InterpolateVerticalVNG(ref src0, idx, strideVng, noiseFloor));
                         Unsafe.Add(ref dstB0, idx) = scale * (rOnHorizontal
-                            ? InterpolateVerticalVNG(ref src0, idx, strideVng)
-                            : InterpolateHorizontalVNG(ref src0, idx));
+                            ? InterpolateVerticalVNG(ref src0, idx, strideVng, noiseFloor)
+                            : InterpolateHorizontalVNG(ref src0, idx, noiseFloor));
                     }
                     else
                     {
                         // At R or B pixel: interpolate G and the opposite color
                         Unsafe.Add(ref dstG0, idx) = scale * InterpolateGreenAtRBVNG(ref src0, idx, strideVng);
-                        float diagonal = scale * InterpolateDiagonalVNG(ref src0, idx, strideVng);
+                        float diagonal = scale * InterpolateDiagonalVNG(ref src0, idx, strideVng, noiseFloor);
                         if (knownColor == R) Unsafe.Add(ref dstB0, idx) = diagonal;
                         else Unsafe.Add(ref dstR0, idx) = diagonal;
                     }
@@ -703,7 +715,7 @@ public partial class Image
     /// <see cref="InterpolateGreenAtRBVNG"/> for the measurement that found the class.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static float InterpolateHorizontalVNG(ref float src0, int idx)
+    private static float InterpolateHorizontalVNG(ref float src0, int idx, float noiseFloor)
     {
         // Interpolate R or B at green position from horizontal neighbors
         float center = Unsafe.Add(ref src0, idx);
@@ -714,7 +726,7 @@ public partial class Image
         float gradR = MathF.Abs(Unsafe.Add(ref src0, idx + 2) - center);
 
         float minGrad = MathF.Min(gradL, gradR);
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, 0.01f);
+        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
 
         float sum = 0;
         int count = 0;
@@ -728,7 +740,7 @@ public partial class Image
     /// <summary>The transpose of <see cref="InterpolateHorizontalVNG"/>: same-colour neighbours in the
     /// same COLUMN, and the same same-colour gradient rule.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static float InterpolateVerticalVNG(ref float src0, int idx, int stride)
+    private static float InterpolateVerticalVNG(ref float src0, int idx, int stride, float noiseFloor)
     {
         // Interpolate R or B at green position from vertical neighbors
         float center = Unsafe.Add(ref src0, idx);
@@ -739,7 +751,7 @@ public partial class Image
         float gradB = MathF.Abs(Unsafe.Add(ref src0, idx + 2 * stride) - center);
 
         float minGrad = MathF.Min(gradT, gradB);
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, 0.01f);
+        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
 
         float sum = 0;
         int count = 0;
@@ -751,7 +763,7 @@ public partial class Image
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static float InterpolateDiagonalVNG(ref float src0, int idx, int stride)
+    private static float InterpolateDiagonalVNG(ref float src0, int idx, int stride, float noiseFloor)
     {
         // Interpolate R at B or B at R from 4 diagonal neighbors
         float center = Unsafe.Add(ref src0, idx);
@@ -778,7 +790,7 @@ public partial class Image
         float gradSE = MathF.Abs(Unsafe.Add(ref src0, idx + 2 * stride + 2) - center) + MathF.Abs(gS - gE);
 
         float minGrad = MathF.Min(MathF.Min(gradNW, gradNE), MathF.Min(gradSW, gradSE));
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, 0.01f);
+        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
 
         float sum = 0;
         int count = 0;

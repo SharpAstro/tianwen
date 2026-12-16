@@ -298,9 +298,11 @@ The fragment shader handles all image processing in a single pass per pixel:
    paths, and `GpuDebayerMode` still answers MHC for a viewer state persisted before it was
    withdrawn).
 
-   **VNG's direction thresholds are ABSOLUTE (`+ 0.01` in the frame's own units), so the branch is
-   only correct on a mosaic normalised to `[0, 1]`** -- which `AstroImageDocument` guarantees for
-   both the texture upload and the image `DisplayRasterExport` later debayers.
+   **VNG's direction thresholds have a floor of 0.01 of FULL SCALE.** The shader's copy is the plain number, which is right because
+   its texture is always `[0, 1]`; the CPU's (`Image.VngNoiseFloor`) is multiplied by the frame's own `UnitScaleDivisor`, so a
+   calibrated frame in ADU, which is what the stacker and a dataset bake hand it, picks the directions the same frame on `[0, 1]` does.
+   Until #2785 it was the plain 0.01 there too: nothing against 100 to 250 ADU of noise, so the noise picked the directions, and a
+   stack's red and blue were 19 percent noisier a pixel and 6 percent over 8 by 8 pixels. Pinned by `VngFrameScaleTests`.
 
    **Every gradient compares two samples of the SAME colour, and that is what makes it a gradient.**
    A gradient has to be zero on a flat field whatever the sky's colour is doing, or the threshold that
@@ -589,8 +591,8 @@ vocabulary (own/borrow/consume), the four conventions and the DEBUG leak leg:
 - **A demosaic the viewer OFFERS must have its own branch in `image.frag`**, or a Save's CPU debayer
   silently writes a different picture from the one on screen. `DebayerAlgorithm.Auto` resolves via
   `ResolveAuto` before `GpuDebayerMode`, which THROWS on an unresolved Auto rather than falling
-  through to MHC; VNG's thresholds are ABSOLUTE, so both GPU and CPU paths must be fed a `[0, 1]`
-  mosaic. Pinned by `GpuVngDebayerParityTests`.
+  through to MHC; VNG's thresholds have a floor of 0.01 of full scale, so the GPU must be fed a `[0, 1]`
+  mosaic (the CPU scales its floor to the frame, #2785). Pinned by `GpuVngDebayerParityTests`.
 - **Every gradient in a demosaic must compare two samples of the SAME colour, or a flat field gets a
   colour-dependent bias invisible to a self- or GPU-parity test** (VNG's mixed colour differences put
   a 6.4-level, two-pixel-alternating stripe over every flat background, thirty times what MHC/AHD

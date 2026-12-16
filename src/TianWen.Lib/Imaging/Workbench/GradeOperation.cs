@@ -190,7 +190,7 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        Version: 2,
         Title: "Grade",
         Verb: "stack",
         OperationOutputKind.Finding,

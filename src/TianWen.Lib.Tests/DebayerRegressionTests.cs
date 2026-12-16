@@ -48,7 +48,10 @@ public class DebayerRegressionTests
             // so it is zero on a flat field instead of measuring the sky's colour. See
             // VngFlatFieldBiasTests and Image.InterpolateGreenAtRBVNG for the measurement -- the old
             // gradients biased green at blue sites by +99 ADU and striped every OSC sub.
-            expectedSha256: "727ede357a033c8ca69e7e9bff1db75c0390b262641a71f3137fd3ebc3b12e46");
+            // Re-pinned 2026-12-16 (#2785): the thresholds' floor is on the frame's own scale, so this ADU frame's sky no longer lets
+            // its noise pick the direction. Red and blue noise falls by 18 and 19 percent and by 4 and 5 percent over 4 by 4 pixels,
+            // green and the stars' peaks do not move, and VngFrameScaleTests holds it to the same frame on [0, 1].
+            expectedSha256: "91ecba5b7c40483fa05975343978ae3c5a5c7642b96e637b85a1dbeda3de7597");
 
     [Fact]
     public async Task DebayerAHD_OnIMX533Fixture_OutputHashStable()

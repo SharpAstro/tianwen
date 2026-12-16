@@ -52,9 +52,10 @@ public static class DatasetSessionLedger
     /// plane and its manifest row the frame's own stretch and noise calibration. 3 (2026-09-28): that calibration is
     /// per channel, so a plane is each channel's own noise and the row's background and sigma are arrays. 4 (2026-10-05,
     /// E16c step 2): a master and its halves carry their MEASURED standard error (the <c>.stderr</c> sidecar), and
-    /// their tiles' planes are cut from it (the row's <c>PlaneMeasured</c>).
+    /// their tiles' planes are cut from it (the row's <c>PlaneMeasured</c>). 5 (2026-12-16, #2785): VNG's noise floor is on the frame's
+    /// own scale, so a colour master built through it is less noisy in red and blue, and every colour light's stars are measured on such a plane.
     /// </summary>
-    public const int RecipeVersion = 4;
+    public const int RecipeVersion = 5;
 
     /// <summary>One completed session.</summary>
     /// <param name="Fingerprint">What the session was built from; see the class remarks.</param>
