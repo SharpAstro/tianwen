@@ -205,7 +205,8 @@ internal sealed partial class ImageSubCommand
             }
 
             var algorithm = chosen.ResolveAuto(image);
-            var colour = await image.DebayerAsync(algorithm, normalizeToUnit: false, logger, ct);
+            // The file states the peak it holds, which a demosaic can lift above the raw frame's.
+            var colour = (await image.DebayerAsync(algorithm, normalizeToUnit: false, logger, ct)).WithObservedRange();
             consoleHost.WriteScrollable($"[debayer] {Path.GetFileName(input)}: {image.Width}x{image.Height}, {algorithm.DisplayName}");
             WriteStep(colour, StepOutput(input, "_debayered", parseResult.GetValue(outputOpt), 1),
                 // A mono pixel (y, x) is the mean of the mosaic quad centred at (y + 0.5, x + 0.5), so its sky is the mosaic's half a pixel on.

@@ -664,6 +664,26 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image's planes (shared, not copied) labelled with the peak and the floor they hold, at the cost of a pass over them; this image
+    /// where the labels are right already, or no sample is a number. For a step whose arithmetic can leave its input's range, before its
+    /// result is written: a demosaic lifts a star's edge above every raw sample, and <see cref="DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/>
+    /// keeps the mosaic's labels, since a stack runs it on every frame.
+    /// </summary>
+    public Image WithObservedRange()
+    {
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        var (min, max) = ObservedRange(data);
+        return float.IsNaN(max) || (max == MaxValue && min == MinValue)
+            ? this
+            : new Image(data, BitDepth, max, min, Pedestal, imageMeta, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
     /// A deep copy: every plane duplicated, every label (bit depth, min, max, pedestal, metadata,
     /// unit-referral) carried across unchanged. The one way to get pixels you may mutate without
     /// touching the caller's.
@@ -1419,10 +1439,40 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image, made from <paramref name="source"/> after <see cref="ScaleFloatValuesToUnit"/>, back on the scale
+    /// <paramref name="source"/> came in: a new image in its ADU, or this one where <paramref name="source"/> was on a unit scale
+    /// already. A step writes on its input's scale, so a file and its siblings still compare (#2202).
+    /// </summary>
+    internal Image BackOnTheScaleOf(Image source)
+        => source.IsUnitReferred
+            ? this
+            : MultipliedBy(source.UnitScaleDivisor, imageMeta.Rescale(source.UnitScaleDivisor) with { UnitReferred = false }, unitReferred: false);
+
+    /// <summary>
+    /// This image, a step's result made from <paramref name="source"/>, drawn from [0, 1] the way <paramref name="source"/> would be:
+    /// every sample divided by <paramref name="source"/>'s <see cref="UnitScaleDivisor"/> (not by this image's own peak, which a
+    /// step moves), as a new image; this one where <paramref name="source"/> is on a unit scale already.
+    /// </summary>
+    /// <param name="source">The image this one was made from.</param>
+    public Image OnUnitScaleOf(Image source)
+    {
+        if (source.IsUnitReferred)
+        {
+            return this;
+        }
+
+        var inverse = 1f / source.UnitScaleDivisor;
+        return MultipliedBy(inverse, RescaleMeta(inverse), unitReferred: true);
+    }
+
+    /// <summary>
     /// A new image, every sample multiplied by <paramref name="factor"/> (positive), labelled with <paramref name="meta"/>:
     /// how a model's result comes back onto the scale its input was divided from (<see cref="ModelRangeDivisor"/>).
     /// </summary>
-    internal Image MultipliedBy(float factor, ImageMeta meta)
+    /// <param name="factor">What every sample is multiplied by.</param>
+    /// <param name="meta">The result's metadata, on the result's scale.</param>
+    /// <param name="unitReferred">Whether the result's samples are on a unit scale; null where they are when this image's are.</param>
+    internal Image MultipliedBy(float factor, ImageMeta meta, bool? unitReferred = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(factor);
         var (channelCount, width, height) = Shape;
@@ -1434,7 +1484,7 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
             MultiplyScalar(src, factor, dst);
         }
 
-        return new Image(scaled, BitDepth.Float32, MaxValue * factor, MinValue * factor, pedestal * factor, meta, SamplesAreUnitReferred);
+        return new Image(scaled, BitDepth.Float32, MaxValue * factor, MinValue * factor, pedestal * factor, meta, unitReferred ?? SamplesAreUnitReferred);
     }
 
     /// <summary>

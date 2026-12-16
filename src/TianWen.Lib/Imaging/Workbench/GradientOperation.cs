@@ -14,8 +14,8 @@ using TianWen.Lib.Imaging.Enhancement;
 namespace TianWen.Lib.Imaging.Workbench;
 
 /// <summary>What <see cref="GradientOperation.ExtractAsync"/> made. The caller owns both images and releases each.</summary>
-/// <param name="Flattened">The image with its gradient taken out, unit-referred and linear.</param>
-/// <param name="Background">The background that was estimated, when it was asked for and the extractor has one.</param>
+/// <param name="Flattened">The image with its gradient taken out, linear and on its input's scale.</param>
+/// <param name="Background">The background that was estimated, on the input's scale too, when it was asked for and the extractor has one.</param>
 public sealed record GradientResult(Image Flattened, Image? Background);
 
 /// <summary>
@@ -38,11 +38,12 @@ public sealed class GradientOperation(
 
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the background stage the enhance runs, the gradient and then, on a
-    /// colour frame, the sky levelled in the pixels, so a chain of single steps is the enhance; the same settings give other
-    /// pixels on a colour frame.</remarks>
+    /// colour frame, the sky levelled in the pixels, so a chain of single steps is the enhance (the one-step enhance's, on the input's scale); the same settings give other
+    /// pixels on a colour frame. Version 3 (2026-12-17, #2202): an input in ADU comes back in ADU, where it came back on [0, 1];
+    /// one on a unit scale is as it was.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "Gradient",
         Verb: "image flatten",
         OperationOutputKind.Stored,
@@ -171,7 +172,8 @@ public sealed class GradientOperation(
     /// Estimates and removes the gradient of <paramref name="source"/>: the whole of the work, without the files.
     /// An extractor's own failure is thrown, for the caller to say in its own words.
     /// </summary>
-    /// <param name="source">The image as read. It is put on the unit scale here, as every enhancer wants it.</param>
+    /// <param name="source">The image as read. It is put on the unit scale here, as every enhancer wants it, and the result comes
+    /// back on the scale it came in.</param>
     /// <param name="settings">The settings, already accepted (<see cref="Refusal"/>).</param>
     /// <param name="keepBackground">Also hand back the estimated background, where the extractor has one.</param>
     /// <param name="say">Takes each line the fit reports, or null.</param>
@@ -190,6 +192,12 @@ public sealed class GradientOperation(
         }
 
         var normalised = source.ScaleFloatValuesToUnit();
+        if (!ReferenceEquals(normalised, source))
+        {
+            say?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"  the input is in ADU: fitted on a 0 to 1 scale (divided by {source.UnitScaleDivisor:0.###}), written in ADU"));
+        }
+
         if (settings.Backend is GradientBackend.Classical)
         {
             // The classical extractor hands back the model whether or not it was asked for.
@@ -215,7 +223,7 @@ public sealed class GradientOperation(
                     + $", {plane.Iterations} iterations{(plane.Converged ? "" : " (NOT converged)")}");
             }
 
-            return (new GradientResult(SkyLevelled(extraction.Cleaned, normalised, say), keepBackground ? extraction.Background : null), OperationOutcome.Done);
+            return (OnTheScaleOf(source, SkyLevelled(extraction.Cleaned, normalised, say), keepBackground ? extraction.Background : null), OperationOutcome.Done);
         }
 
         // A model takes [0, 1]: an input that says it is on a unit scale with highlights above 1.0 (a deblurred star, #2504)
@@ -225,7 +233,23 @@ public sealed class GradientOperation(
             ? await gradientCorrector.EnhanceAndEstimateBackgroundAsync(into, cancellationToken)
             : (await gradientCorrector.EnhanceAsync(into, cancellationToken), null));
 
-        return (new GradientResult(SkyLevelled(corrected, normalised, say), keepBackground ? estimated : null), OperationOutcome.Done);
+        return (OnTheScaleOf(source, SkyLevelled(corrected, normalised, say), keepBackground ? estimated : null), OperationOutcome.Done);
+    }
+
+    // Both images back on the scale the source came in (#2202). A unit-referred source's are handed on as they are.
+    private static GradientResult OnTheScaleOf(Image source, Image flattened, Image? background)
+    {
+        return new GradientResult(Back(flattened), background is null ? null : Back(background));
+
+        Image Back(Image image)
+        {
+            var back = image.BackOnTheScaleOf(source);
+            if (!ReferenceEquals(back, image))
+            {
+                image.Release();
+            }
+            return back;
+        }
     }
 
     // The background stage is the gradient AND the level, as the enhance runs it (SharpenPipeline's GradientCorrectionStep):

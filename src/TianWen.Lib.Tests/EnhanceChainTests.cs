@@ -30,12 +30,25 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
     public void Dispose() => _folders.Dispose();
 
     [Fact(Timeout = 600_000)]
-    public async Task TheChainOfSingleStepsIsTheOneStepEnhance()
+    public Task TheChainOfSingleStepsIsTheOneStepEnhance() => ChainIsTheEnhanceAsync(WorkbenchFixtures.Master(seed: 1), adu: false);
+
+    /// <summary>
+    /// A master in ADU: every step writes on its input's scale (#2202), so the chain ends in ADU, and the one-step enhance,
+    /// which writes on [0, 1], is the chain divided by what it divided its input by (<see cref="EnhanceStart.DividedBy"/>).
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public Task TheChainOnAnAduMasterKeepsItsScaleAndIsTheEnhanceTimesWhatItDividedBy()
+    {
+        var unit = WorkbenchFixtures.Master(seed: 1);
+        var adu = unit.MultipliedBy(30000f, unit.ImageMeta with { UnitReferred = false }, unitReferred: false);
+        return ChainIsTheEnhanceAsync(adu, adu: true);
+    }
+
+    private async Task ChainIsTheEnhanceAsync(Image master, bool adu)
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("enhance-chain-").FullName;
         var masterPath = Path.Combine(folder, "master.fits");
-        var master = WorkbenchFixtures.Master(seed: 1);
         master.WriteToFitsFile(masterPath);
         // One set of enhancers for the enhance and for the steps: the deblur, the star removal and the denoise are then one
         // routine run on one model each, and so is the gradient (the classical fit serving as the corrector).
@@ -45,7 +58,8 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
         var enhance = new EnhanceOperation(pipeline);
         var settings = new EnhanceSettings();
         EnhanceOperation.TryOptions(settings, out var options, out var refusal).ShouldBeTrue(refusal);
-        var program = await enhance.ProgramAsync(enhance.Start(master, options), settings, stretchedInPipeline: false, recombine: true, output.WriteLine, ct);
+        var enhanceStart = enhance.Start(master, options);
+        var program = await enhance.ProgramAsync(enhanceStart, settings, stretchedInPipeline: false, recombine: true, output.WriteLine, ct);
 
         var (chain, why) = EnhanceChain.ImagesFor(program, settings, master, "chain", new ProjectImage { Path = masterPath });
 
@@ -78,14 +92,18 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
         chained.Shape.ShouldBe(oneStep.Shape);
         var a = oneStep.GetChannelSpan(0);
         var b = chained.GetChannelSpan(0);
+        // The enhance is on [0, 1]; a chain keeps its input's scale, so on ADU it is the enhance times what the enhance divided by.
+        var factor = adu ? enhanceStart.DividedBy : 1f;
+        adu.ShouldBe(factor != 1f, "premise: the enhance divided an ADU input and left a unit one");
+        chained.IsUnitReferred.ShouldBe(!adu, "the chain's result is on its input's scale");
         var worst = 0f;
         for (var i = 0; i < a.Length; i++)
         {
-            worst = MathF.Max(worst, MathF.Abs(a[i] - b[i]));
+            worst = MathF.Max(worst, MathF.Abs(a[i] * factor - b[i]));
         }
 
-        output.WriteLine($"largest difference {worst:E2} on a peak of {oneStep.MaxValue:F4}");
-        worst.ShouldBeLessThanOrEqualTo(1e-6f * oneStep.MaxValue, "the chain of single steps is the one-step enhance, pixel for pixel");
+        output.WriteLine($"largest difference {worst:E2} on a peak of {chained.MaxValue:F4}");
+        worst.ShouldBeLessThanOrEqualTo(1e-6f * chained.MaxValue, "the chain of single steps is the one-step enhance, pixel for pixel, on its input's scale");
     }
 
     /// <summary>

@@ -998,7 +998,7 @@ internal sealed partial class ImageSubCommand(
             Description = "An SPCC white balance for this input, as 'R,G,B' (the triple `image render` prints with '(SPCC)'). Put into the linear data before the enhance when the filter is broadband, as `stack --enhance` does; ignored for a line-selective filter. It wins over a balance the input states in its own WB cards, and a log line names both triples when it does.",
         };
 
-        var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel.")
+        var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel. The result is on a 0 to 1 scale, whatever the input's.")
         {
             Arguments = { inputArg },
             Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt },
@@ -1617,7 +1617,8 @@ internal sealed partial class ImageSubCommand(
             "(gradient -> stars -> detail -> stretch). Two backends: the GraXpert BGE ONNX model when " +
             "its weights are installed (read from GraXpert's own cache once it has run), and the classical robust " +
             "polynomial fit, which needs nothing and is what --degree/--surface/--downsample/" +
-            "--divide/--exclude tune. Passing any of those selects --backend classical.")
+            "--divide/--exclude tune. Passing any of those selects --backend classical. " +
+            "The result, and --save-gradient's background, are on the input's scale.")
         {
             Arguments = { inputArg },
             Options =
@@ -1738,8 +1739,18 @@ internal sealed partial class ImageSubCommand(
             var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
             OperationOutput.Write(flattened, dst, wcs);
             consoleHost.WriteScrollable($"[flatten] wrote {dst}");
-            await WriteCompanionAsync(flattened, dst, format, src.ImageMeta, wcs, "flatten",
-                useStretchedPng: false, peakNits: peakNits, gamutToBt2020: gamutToBt2020, ct: ct);
+            // A picture is drawn from [0, 1] by the divisor its INPUT is put on [0, 1] by; the FITS above is on its input's
+            // scale. The copy is made only for a picture: the default (none) writes nothing and must not pay a pass over the plate.
+            if (format != ImageOutputFormat.None)
+            {
+                var shown = flattened.OnUnitScaleOf(src);
+                await WriteCompanionAsync(shown, dst, format, src.ImageMeta, wcs, "flatten",
+                    useStretchedPng: false, peakNits: peakNits, gamutToBt2020: gamutToBt2020, ct: ct);
+                if (!ReferenceEquals(shown, flattened))
+                {
+                    shown.Release();
+                }
+            }
             if (saveGradient)
             {
                 if (background is null)

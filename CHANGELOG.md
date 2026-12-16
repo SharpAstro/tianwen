@@ -92,6 +92,11 @@ the end (#1368).
 before the session looked for it, and the next one started over it. The finished frame is fetched first now, and a meridian flip that
 comes before the fetch saves it too, waiting up to 30 s for a camera that is still reading out (#2706).
 
+**`image flatten` keeps its input's scale.** A master in ADU (an older one, another program's, a 16-bit file) came back on a 0 to 1
+scale, its `--save-gradient` background too, and nothing said so. Both are in ADU now, as `deblur`, `denoise` and `remove-stars` write
+theirs, and a workbench's gradient steps run again once. `image sharpen` still writes on 0 to 1, and says so when its input was in ADU
+(#2202).
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
