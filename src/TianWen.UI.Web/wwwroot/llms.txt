@@ -11,7 +11,7 @@
 
 An address can open the atlas on an object or a position, which is the way to show someone where something is:
 
-- `https://sharpastro.github.io/tianwen/?view=sky&object=M42` selects an object. `object` is anything the atlas's search finds: a catalogue designation (`M42`, `NGC%207293`, `HD%201273`), a planet or a comet.
+- `https://sharpastro.github.io/tianwen/?view=sky&object=M42` selects an object. `object` is a designation or name the atlas knows, spelled in full (`object=M4` selects M4, never M42): a catalogue designation (`M42`, `NGC%207293`, `HD%201273`), a common name, a planet, a comet or a meteor shower.
 - `https://sharpastro.github.io/tianwen/?view=sky&ra=83.82&dec=-5.39&fov=2` opens on a position. **`ra` is in degrees, not hours**; `dec` and `fov`, the width of the field, are in degrees too.
 - `&t=2026-12-16T10:00:00Z` draws the sky at that moment, which matters for the Moon, planets and comets.
 - `https://sharpastro.github.io/tianwen/?view=planner` opens the planner.
