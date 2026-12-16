@@ -79,6 +79,13 @@ pixel values are spread, as text or as a PNG (#514). `debayer` turns a raw colou
 smaller, by averaging, or larger, and writes its plate solution to match; it is a workbench step too (#2281). `convert` writes it as FITS,
 TIFF, PNG or JPEG with its pixel values unchanged (#515).
 
+**Five more, each a workbench step too.** `image rotate` turns an image by any angle, mirrors it, or turns it so north is up, and its
+plate solution goes with it, distortion included (#2280). A mirror and a quarter turn keep every pixel as it was; another angle is
+resampled once. `image saturate` makes the colours stronger or weaker and leaves the sky and the star cores alone, as the viewer's Tone
+popover does; `image compress-highlights` brings a bright core down so its detail shows; `image reduce-background` darkens the sky
+(#2282). `image mix` puts two images together: average, add, subtract, multiply, screen or unscreen, all of it or a part (#2283). Each
+writes on its input's scale.
+
 **A PNG, a JPEG or an 8 or 16-bit TIFF saved as FITS keeps its picture.** The reader puts their values on 0 to 1, and the FITS writer then
 stored them as the integers their bit depth named, so nearly every pixel came out 0. They are written as floats now.
 

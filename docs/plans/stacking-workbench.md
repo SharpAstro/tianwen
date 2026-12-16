@@ -443,18 +443,18 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 | Group | Operation | Routine | Verb | Missing |
 |---|---|---|---|---|
 | Geometry | Crop, auto-crop | `Image.Crop`, `WCS.CroppedTo`, `MasterCrop`, `MasterAutoCrop` (the rectangle solver, in Lib) | `image crop` (a given rectangle, #2244), `image autocrop` (through `CropOperation`, which calls `MasterAutoCrop`) | `tianwen stack` still crops by its own rule: whether it should call `MasterAutoCrop` (#2291, see Crop and auto-crop) |
-| Geometry | Rotate, flip | `Image.TransformAsync` and `WarpToReferenceGridAsync` (a matrix; no named rotate or flip; `Image.Affine` is a per-value line, not geometry) | none | The routine and verb; the WCS carried (#2280) |
+| Geometry | Rotate, flip | `PixelGridMap` (the one map), `Image.RotatedAsync` (exact for a flip and a quarter turn, else the stacker's resampler), `WCS.ReorientedBy`, through `RotateOperation` | `image rotate` (`--angle`, `--flip`, `--north-up`) | |
 | Geometry | Resample, bin | `Image.Resize` (averages where it shrinks), `Image.Bin` (a float block mean), `WCS.ResizedBy`, through `ResizeOperation`; `Image.MetaForGrid` moves DATASEC/BIASSEC onto the new grid, keeps the alignment cards (scaling the drift) and drops the canvas origin | `image resize` | |
 | Geometry | Align to a reference | `FrameRegistration` | `image align` | |
 | Astrometry | Plate solve | the solver | `tianwen solve` | |
 | Background | Gradient | `ClassicalBackgroundExtractor`, the GraXpert backend | `image flatten` | |
 | Colour | White balance by SPCC | `Tycho2ColorCalibration.ComputeWhiteBalance`, `Image.WithWhiteBalanceApplied`, the `ColourCalibration` record, `WhiteBalanceStep` | inside `stack`, `image sharpen` and `image render` (which prints the triple); `--white-balance R,G,B` hands one back | Settled by reading the code: no verb solves it and writes a FITS (#2284) |
 | Colour | Linear fit, LRGB, combine, continuum | `ColourComposition` and its steps, `NarrowbandCombination.AddLineFrom` | `image linear-fit`, `lrgb`, `combine`, `continuum`, `luminance`, `add-line` | |
-| Colour | Saturation, SCNR, highlight compression, background reduction | `Image.Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground` | none of their own (`image render --saturation` reaches saturation) | The verbs (#2282) |
+| Colour | Saturation, SCNR, highlight compression, background reduction | `Image.SaturateSignal` and `Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground` | `image saturate`, `scnr`, `compress-highlights`, `reduce-background` | |
 | Restoration | Deblur, denoise, PSF match | the enhancer roles | `image deblur`, `denoise`, `match-psf`, `sharpen` | |
 | Stars | Remove, add back, protect cores, fill digs | `NarrowbandCombination.SplitStarsAsync`, `ExtendedCoreMask`, `DigFill.Apply` | `image remove-stars`, `add-stars`, `protect-cores`, `fill-digs` | |
 | Tone | Stretch (MTF, GHS, asinh, star stretch) | `Image.MtfStretch`, `GeneralizedHyperbolicStretch`, `AsinhStretch`, `StarStretch` | `image render` (PNG, HDR PQ PNG or JPEG XR only) | Settled by reading the code: no verb writes a stretched FITS (#2285) |
-| Combining | Add, subtract, multiply, blend, screen | `Image.Add`, `Subtract`, `Multiply`, `Lerp`, `Screen`, `Unscreen` | `image add-stars`, `image add-line` (a narrowband line into a broadband channel, `NarrowbandCombination.AddLineFrom`) | Fixed-form blends as a verb (#2283). An expression language ("pixel math") is not planned |
+| Combining | Add, subtract, multiply, blend, screen | `Image.Add`, `Subtract`, `Multiply`, `Lerp`, `Screen`, `Unscreen` | `image add-stars`, `image add-line` (a narrowband line into a broadband channel, `NarrowbandCombination.AddLineFrom`), `image mix` (a named form of two images, `MixOperation`) | An expression language ("pixel math") is not planned |
 | Masks | Range mask, blend through a mask | `Image.LuminanceRangeMask`, `Binarize`, `BlendThroughMask` | none | A mask as an image an operation takes (W13, #2240) |
 | Analysis | Statistics, sources | `Image.GetStats`, the detector | `image stats`, `image sources`, `image channel-offsets` | |
 
@@ -840,11 +840,11 @@ Done by this flight (#2237): the crop-rectangle solver moved out of `TianWen.UI.
 with the viewer and `image autocrop` calling it; `image crop` to four given numbers (#2244) already exists. `tianwen stack`
 does not call the routine yet: whether it should is #2291 (see Crop and auto-crop).
 
-Still to fly, each as a Lib routine with a verb and tests, one small PR each, none needing the app: rotate and flip (#2280),
-and the colour and tone operations that are `Image` methods with no verb (#2282 to #2285). Resample and bin (#2281) is
-`image resize`, the `resize` operation, since 2026-12-16. SCNR
-went first, as the enhance retrofit's step (`image scnr`, 2026-11-26); saturation, highlight compression and background
-reduction are what is left of #2282.
+Done since: resample and bin (#2281) is `image resize`, since 2026-12-16. Rotate and flip (#2280) is `image rotate`, which also turns
+north up; saturation, highlight compression and background reduction (#2282) are `image saturate`, `image compress-highlights` and
+`image reduce-background`, one verb each as each has settings of its own (SCNR went first, `image scnr`, 2026-11-26); the fixed-form
+blend (#2283) is `image mix`, since `image blend` is the comet's. The stretch that writes a FITS (#2285) is `image stretch`. What is
+left is the other half of #2284.
 
 ### W11 Memory, GPU and disk for many open images
 

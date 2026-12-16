@@ -133,6 +133,59 @@ public sealed record ResizeSettings
     public int Bin { get; set; }
 }
 
+/// <summary>The settings of <see cref="RotateOperation"/>: a flip, then an angle or north up.</summary>
+public sealed record RotateSettings
+{
+    /// <summary>How far to turn, in degrees clockwise (<c>--angle</c>).</summary>
+    public double Angle { get; set; }
+
+    /// <summary>Which way the image is mirrored before it is turned (<c>--flip</c>).</summary>
+    public ImageFlip Flip { get; set; } = ImageFlip.None;
+
+    /// <summary>Turn the image so north is up, in place of an angle (<c>--north-up</c>).</summary>
+    public bool NorthUp { get; set; }
+}
+
+/// <summary>The settings of <see cref="SaturateOperation"/>.</summary>
+public sealed record SaturateSettings
+{
+    /// <summary>How strong the colours are made (<c>--amount</c>): 1 leaves them, 0 makes the image grey.</summary>
+    public float Amount { get; set; } = 1.5f;
+
+    /// <summary>Change the sky and the star cores too (<c>--everywhere</c>).</summary>
+    public bool Everywhere { get; set; }
+}
+
+/// <summary>The settings of <see cref="CompressHighlightsOperation"/>; the defaults are the enhance's step's.</summary>
+public sealed record CompressHighlightsSettings
+{
+    /// <summary>How far the brightest parts come down (<c>--amount</c>): at 1, white ends halfway between the knee and white.</summary>
+    public double Amount { get; set; } = 1.0;
+
+    /// <summary>Where it starts (<c>--knee</c>): everything darker stays as it is.</summary>
+    public double Knee { get; set; } = 0.7;
+}
+
+/// <summary>The settings of <see cref="ReduceBackgroundOperation"/>; the defaults are the enhance's step's.</summary>
+public sealed record ReduceBackgroundSettings
+{
+    /// <summary>The share of its brightness the sky keeps (<c>--keep</c>).</summary>
+    public double Keep { get; set; } = 0.36;
+
+    /// <summary>How bright the sky is now (<c>--sky</c>); null for the brightness most pixels have.</summary>
+    public double? Sky { get; set; }
+}
+
+/// <summary>The settings of <see cref="MixOperation"/>.</summary>
+public sealed record MixSettings
+{
+    /// <summary>How the two images are put together (<c>--form</c>).</summary>
+    public MixForm Form { get; set; } = MixForm.Average;
+
+    /// <summary>How much of it (<c>--amount</c>); null for all of it, or half for an average.</summary>
+    public float? Amount { get; set; }
+}
+
 /// <summary>The settings of <see cref="StretchOperation"/>.</summary>
 public sealed record StretchSettings
 {
@@ -280,6 +333,11 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(FillDigsSettings))]
 [JsonSerializable(typeof(ScnrSettings))]
 [JsonSerializable(typeof(ResizeSettings))]
+[JsonSerializable(typeof(RotateSettings))]
+[JsonSerializable(typeof(SaturateSettings))]
+[JsonSerializable(typeof(CompressHighlightsSettings))]
+[JsonSerializable(typeof(ReduceBackgroundSettings))]
+[JsonSerializable(typeof(MixSettings))]
 [JsonSerializable(typeof(WhiteBalanceSettings))]
 [JsonSerializable(typeof(ContinuumSettings))]
 [JsonSerializable(typeof(ProtectCoresSettings))]

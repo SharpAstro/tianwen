@@ -40,6 +40,11 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, FillDigsOperation>();
         services.AddSingleton<IOperation, ScnrOperation>();
         services.AddSingleton<IOperation, ResizeOperation>();
+        services.AddSingleton<IOperation, RotateOperation>();
+        services.AddSingleton<IOperation, SaturateOperation>();
+        services.AddSingleton<IOperation, CompressHighlightsOperation>();
+        services.AddSingleton<IOperation, ReduceBackgroundOperation>();
+        services.AddSingleton<IOperation, MixOperation>();
         services.AddSingleton<IOperation, WhiteBalanceOperation>();
         // The embedded catalogue answers for the stars inside a protected core where the host registered it, and a host
         // without it still protects cores (those stars then stay with them): the constructor's own default.

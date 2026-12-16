@@ -94,6 +94,11 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new ProtectCoresOperation(),
         new ScnrOperation(),
         new ResizeOperation(),
+        new RotateOperation(),
+        new SaturateOperation(),
+        new CompressHighlightsOperation(),
+        new ReduceBackgroundOperation(),
+        new MixOperation(),
         new WhiteBalanceOperation(),
         new StretchOperation(),
         new BlendOperation(),
@@ -313,6 +318,19 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["width"] = 300 }),
                 WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["height"] = 201 }),
                 WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["bin"] = 2 })),
+            WorkbenchFixtures.Picture("red-turned", red,
+                WorkbenchFixtures.Edit(RotateOperation.Id, new JsonObject { ["angle"] = -90, ["flip"] = "vertical" }),
+                WorkbenchFixtures.Edit(RotateOperation.Id, new JsonObject { ["angle"] = 12.5 })),
+            WorkbenchFixtures.Picture("colour-toned", stated,
+                WorkbenchFixtures.Edit(StretchOperation.Id),
+                WorkbenchFixtures.Edit(SaturateOperation.Id, new JsonObject { ["amount"] = 1.8 }),
+                WorkbenchFixtures.Edit(SaturateOperation.Id, new JsonObject { ["amount"] = 0.5, ["everywhere"] = true }),
+                WorkbenchFixtures.Edit(CompressHighlightsOperation.Id, new JsonObject { ["amount"] = 0.6, ["knee"] = 0.65 }),
+                WorkbenchFixtures.Edit(ReduceBackgroundOperation.Id, new JsonObject { ["keep"] = 0.5 }),
+                WorkbenchFixtures.Edit(ReduceBackgroundOperation.Id, new JsonObject { ["keep"] = 0.8, ["sky"] = 0.12 })),
+            WorkbenchFixtures.Picture("red-mixed", red,
+                WorkbenchFixtures.Edit(MixOperation.Id, null, "green"),
+                WorkbenchFixtures.Edit(MixOperation.Id, new JsonObject { ["form"] = "screen", ["amount"] = 0.4 }, "blue")),
             WorkbenchFixtures.Picture("blended", onTheStars, WorkbenchFixtures.Edit(BlendOperation.Id, new JsonObject { ["gain"] = 0.8 }, "comet"))), ct);
         var runner = new WorkbenchRunner(Catalog());
 
@@ -334,7 +352,9 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
             FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
-            ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, BlendOperation.Id,
+            ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
+            StretchOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
+            MixOperation.Id, MixOperation.Id, BlendOperation.Id,
         ]);
     }
 
