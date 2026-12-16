@@ -507,16 +507,6 @@ one; the float-TIFF on-disk convention it implements is in `CLAUDE.md` under "Fl
 
 Moved here verbatim from `CLAUDE.md` on 2026-09-12.
 
-**`Lanczos3Rooted` takes the rest of that ring away, on request** (#2444). The clamp bounds the undershoot and leaves some: on M83 (45
-frames, VNG, 4,336 stars) 54 percent of the stars have a pixel darker than the sky by over 1 percent of their peak in green and 86 in
-blue. The rooted kernel shifts the square root of the brightness above the sky (`RootedPlane`; a straight line within 15 sky noises) and
-holds the result at the lowest of the four pixels round the place; that leaves 18 and 34 percent, where a Bayer drizzle of the same
-frames has 18 and 44. Star widths stay within 5 percent (VNG's blue 1.91 to 1.82 px, the others within 1 percent). It is taken only where the
-16 pixels round the place span more than the scale, so sky and smooth nebula are `Lanczos3Clamped`'s to the bit: taken everywhere, the
-root put M83's faint light 1 percent low, the bias noise has on a curve. By AHD the galaxy's light now agrees to 0.03 percent; by VNG
-it still reads 0.6 percent under the clamped kernel's, not explained. Whole frames only: a drizzle and the tile-pipelined strategy
-refuse it. The default stays `Lanczos3Clamped`.
-
 **A CAPTURED frame that is not a light says so in `IMAGETYP`, and never relies on the skip above.**
 `SessionConfiguration.SaveIntermediates` (default OFF, one switch, `Session.IO.cs`'s
 `WriteIntermediateFrameToFitsFileAsync` the one write path) keeps the frames a session takes to
@@ -787,6 +777,17 @@ are the free control for the kernel's cost. The star profile fit (`PsfProfileFit
 reports the wing: a fit over the far wing refused every sharp input. Measurements:
 [docs/plans/deconvolver-training.md](docs/plans/deconvolver-training.md) (E2.10a "the third finding
 placed", R1, E1g-2).
+
+**`Lanczos3Rooted` takes the rest of that ring away, on request** (#2444). The clamp bounds the undershoot and leaves some: on M83 (45
+frames, VNG, 4,336 stars) 54 percent of the stars have a pixel darker than the sky by over 1 percent of their peak in green and 86 in
+blue. The rooted kernel shifts the square root of the brightness above the sky (`RootedPlane`; a straight line within 15 sky noises) and
+holds the result at the lowest of the four pixels round the place; that leaves 18 and 34 percent, where a Bayer drizzle of the same
+frames has 18 and 44. Star widths stay within 5 percent (VNG's blue 1.91 to 1.82 px, the others within 1 percent). It is taken only where the
+16 pixels round the place span more than the scale, so sky and smooth nebula are `Lanczos3Clamped`'s to the bit: taken everywhere, the
+root put M83's faint light 1 percent low, the bias noise has on a curve. By AHD the galaxy's light now agrees to 0.03 percent; by VNG
+it still reads 0.6 percent under the clamped kernel's, not explained. A frame with no noise estimate (under 64 px, or every block flat
+or touching a NaN) is shifted by `Lanczos3Clamped`. Whole frames only: the tile-pipelined strategy and the planetary folds refuse it (the
+selector never picks the tile-pipelined strategy for it), and a drizzle ignores it, as it does every kernel. The default stays `Lanczos3Clamped`.
 
 **A CAPTURED frame that is not a light says so in `IMAGETYP`, and never relies on the skip above.**
 `SessionConfiguration.SaveIntermediates` (default OFF; `Session.IO.cs`'s

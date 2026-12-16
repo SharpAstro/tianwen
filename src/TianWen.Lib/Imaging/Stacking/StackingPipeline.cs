@@ -2072,7 +2072,8 @@ public sealed partial class StackingPipeline(
                 canvasHeight: outHeight,
                 stagingDir: stagingDir,
                 sensorType: key.CalibrationKey.SensorType,
-                stagingDiskKind: DiskKind.Ssd);
+                stagingDiskKind: DiskKind.Ssd,
+                interpolation: options.WarpInterpolation);
             // Build the strategy pool. Two reasons to deviate from the default:
             //   1) --no-bayer-drizzle: filter both drizzle variants out so
             //      auto-pick falls back to the standard path.
@@ -2169,6 +2170,10 @@ public sealed partial class StackingPipeline(
             var selection = IntegrationStrategySelector.PickForHost(
                 probe, options.NominalProbe, matched.Count, preferredStrategy, pool);
             logger.LogInformation("  [strategy] picked {Kind} -- {Notes}", selection.Chosen.Kind, selection.Notes);
+            if (options.WarpInterpolation == WarpInterpolation.Lanczos3Rooted && selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
+            {
+                throw new InvalidOperationException("--warp-interpolation Lanczos3Rooted shifts whole frames, which --strategy TilePipelined does not: choose another, such as --strategy Float16Staged (#2444).");
+            }
             if (colourShifts is { Count: > 0 } && demosaicedShifts is null
                 && selection.Chosen.Kind is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle))
             {

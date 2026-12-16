@@ -1,9 +1,11 @@
 using System;
+using System.IO;
 using System.Numerics;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -95,14 +97,14 @@ public sealed class WarpRootedTests
     public void TheRootComesBack(float x)
         => RootedPlane.Unroot(RootedPlane.Root(x, 600f), 600f).ShouldBe(x, Math.Abs(x) * 1e-5f);
 
-    /// <summary>A frame with no noise to set the scale by is shifted by the plain kernel.</summary>
+    /// <summary>A frame with no noise to set the scale by is shifted by the clamped kernel, today's.</summary>
     [Fact]
-    public async Task AFlatFrameTakesThePlainKernel()
+    public async Task AFlatFrameTakesTheClampedKernel()
     {
         var plane = new float[70, 70];
         plane[35, 35] = 100f;
-        var plain = await Shifted(plane, 0.5f, 0f, WarpInterpolation.Lanczos3);
-        (await Shifted(plane, 0.5f, 0f, WarpInterpolation.Lanczos3Rooted)).ShouldBe(plain);
+        var clamped = await Shifted(plane, 0.5f, 0f, WarpInterpolation.Lanczos3Clamped);
+        (await Shifted(plane, 0.5f, 0f, WarpInterpolation.Lanczos3Rooted)).ShouldBe(clamped);
     }
 
     /// <summary>A strip would set its own sky and scale, and leave a seam.</summary>
@@ -116,6 +118,25 @@ public sealed class WarpRootedTests
     {
         var image = Mono(new float[8, 8]);
         Should.Throw<ArgumentOutOfRangeException>(() => image.AccumulateTranslatedInto([new float[8, 8]], new float[8, 8], 0.5f, 0.5f, 1f, WarpInterpolation.Lanczos3Rooted));
+    }
+
+    /// <summary>Every fold of the planetary stacker refuses it, the mesh folds as the translation does, never a quiet other kernel.</summary>
+    [Fact]
+    public void TheMeshFoldsRefuseIt()
+    {
+        var image = Mono(new float[8, 8]);
+        var mesh = TianWen.Lib.Imaging.Planetary.DisplacementMesh.Build(8, 8, 0.5f, 0.5f, [], nodeSpacing: 4, influence: 4);
+        Should.Throw<ArgumentOutOfRangeException>(() => image.AccumulateByMeshInto([new float[8, 8]], new float[8, 8], mesh, 1f, WarpInterpolation.Lanczos3Rooted));
+    }
+
+    /// <summary>The selector never picks the strip strategy for a kernel it refuses, so the default run does not fail after the frames are read.</summary>
+    [Fact]
+    public void TheSelectorSkipsTheTilePipelinedStrategyForIt()
+    {
+        var probe = IntegrationProbe.Snapshot(40, 1000, 1000, 3, 1100, 1100, Path.GetTempPath(), SensorType.RGGB, DiskKind.Ssd, interpolation: WarpInterpolation.Lanczos3Rooted).ToNominalHost();
+        new TilePipelinedStrategy().Evaluate(probe, new ResourceBudget()).CanRun.ShouldBeFalse();
+        IntegrationStrategySelector.Pick(probe).Chosen.Kind.ShouldNotBe(IntegrationStrategyKind.TilePipelined);
+        new TilePipelinedStrategy().Evaluate(probe with { Interpolation = WarpInterpolation.Lanczos3Clamped }, new ResourceBudget()).CanRun.ShouldBeTrue();
     }
 
     private static float[,] NoisySky(int size)
