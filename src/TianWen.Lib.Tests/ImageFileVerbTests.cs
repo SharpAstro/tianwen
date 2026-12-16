@@ -9,6 +9,7 @@ using NSubstitute;
 using Shouldly;
 using TianWen.Cli;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.BackgroundExtraction;
 using TianWen.Lib.Imaging.Enhancement;
@@ -227,7 +228,7 @@ public sealed class ImageFileVerbTests : IDisposable
     [InlineData("MHCHeld")]
     public async Task DebayerGivesEachColourItsLevel(string algorithm)
     {
-        var path = Write(Mosaic(red: 3000, green: 3000, blue: 3000), "raw.fits", Solution);
+        var path = Write(Mosaic(red: 1000, green: 2000, blue: 3000), "raw.fits", Solution);
         var output = Path.ChangeExtension(path, ".rgb.fits");
 
         var (exit, _, errors) = await RunAsync("debayer", path, "--algorithm", algorithm, "-o", output);
@@ -236,9 +237,14 @@ public sealed class ImageFileVerbTests : IDisposable
         var colour = Read(output, out var wcs);
         (colour.ChannelCount, colour.Width, colour.Height).ShouldBe((3, 40, 24));
         colour.IsCfaMosaic.ShouldBeFalse();
-        for (var c = 0; c < 3; c++)
+        // Different levels, so a swapped red and blue or a wrong Bayer offset fails here: channel 0 is red.
+        float[] levels = [1000f, 2000f, 3000f];
+        foreach (var (y, x) in new[] { (12, 20), (11, 21), (13, 18), (10, 25) })
         {
-            colour[c, 12, 20].ShouldBe(3000f, 1f);
+            for (var c = 0; c < 3; c++)
+            {
+                colour[c, y, x].ShouldBe(levels[c], 1f, $"channel {c} at ({x}, {y})");
+            }
         }
         wcs.ShouldNotBeNull().CRPix1.ShouldBe(Solution.CRPix1, 1e-9);
     }
@@ -252,6 +258,39 @@ public sealed class ImageFileVerbTests : IDisposable
             static run => run.Exit.ShouldBe(2), static run => run.Errors.Single().ShouldContain("no Bayer pattern"));
         (await RunAsync("debayer", "any.fits", "--algorithm", "none")).ShouldSatisfyAllConditions(
             static run => run.Exit.ShouldBe(1), static run => run.Errors.Single().ShouldContain("not 'none'"));
+    }
+
+    /// <summary>A mono pixel p is the mean of the mosaic quad centred at p + 0.5, so the plate solution moves half a pixel with it.</summary>
+    [Fact]
+    public async Task DebayerMonoWritesTheSolutionOnItsOwnGrid()
+    {
+        var path = Write(Mosaic(red: 100, green: 200, blue: 300), "raw.fits", Solution);
+
+        (await RunAsync("debayer", path, "--algorithm", "mono")).Exit.ShouldBe(0);
+
+        Read(Path.Combine(Path.GetDirectoryName(path) ?? "", "raw_debayered.fits"), out var wcs);
+        var written = wcs.ShouldNotBeNull();
+        written.CRPix1.ShouldBe(Solution.CRPix1 - 0.5, 1e-9);
+        written.CRPix2.ShouldBe(Solution.CRPix2 - 0.5, 1e-9);
+    }
+
+    /// <summary>A bin of an integer FITS is a float one: the mean 100.75 is kept, and the lit section moves to the binned grid.</summary>
+    [Fact]
+    public async Task ResizeBinOfAnIntegerFileKeepsTheMeanAndMovesTheSections()
+    {
+        var plane = Plane(40, 24, (x, y) => ((x & 1) == 1 && (y & 1) == 1) ? 103f : 100f);
+        var source = new Image([plane], BitDepth.Int16, 103f, 100f, 0f,
+            new ImageMeta { Instrument = "Test camera", SensorType = SensorType.Monochrome, PixelSizeX = 4f, PixelSizeY = 4f, BinX = 1, BinY = 1, DataSection = new PixelRect(4, 2, 32, 20) });
+        var path = Write(source, "int.fits");
+
+        var (exit, _, errors) = await RunAsync("resize", path, "--bin", "2");
+
+        exit.ShouldBe(0, string.Join("; ", errors));
+        var binned = Read(Path.Combine(Path.GetDirectoryName(path) ?? "", "int_resized.fits"), out _);
+        (binned.Width, binned.Height).ShouldBe((20, 12));
+        binned.BitDepth.ShouldBe(BitDepth.Float32);
+        binned[0, 5, 5].ShouldBe(100.75f, 1e-3f);
+        binned.ImageMeta.DataSection.ShouldBe(new PixelRect(2, 1, 16, 10));
     }
 
     [Fact]

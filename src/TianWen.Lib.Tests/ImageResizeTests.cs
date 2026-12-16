@@ -123,7 +123,7 @@ public sealed class ImageResizeTests
             PixelSizeX = 3.76f, PixelSizeY = 3.76f, BinX = 1, BinY = 1, FocalLength = 530, DeclaredPixelScale = 1.5f,
             DataSection = new PixelRect(3, 0, 13, 8),
             LimbEdge = 2.5,
-            Alignment = new AlignmentProvenance("Sidereal", CanvasOriginX: 4, CanvasOriginY: 6, ReferenceFrame: "ref.fits"),
+            Alignment = new AlignmentProvenance("Sidereal", CanvasOriginX: 4, CanvasOriginY: 6, ReferenceFrame: "ref.fits", DriftPxPerHour: new System.Numerics.Vector2(4f, 6f)),
         };
 
         var half = Make(16, 8, static (x, _) => x, meta).Resize(8, 4).ImageMeta;
@@ -132,7 +132,11 @@ public sealed class ImageResizeTests
         half.PixelSizeY.ShouldBe(7.52f, 1e-4f);
         half.DeclaredPixelScale.ShouldBe(3f, 1e-5f);
         half.DataSection.ShouldBe(new PixelRect(2, 0, 6, 4), "the new pixel that is half shielded is not lit");
-        half.Alignment.ShouldBeNull();
+        var alignment = half.Alignment.ShouldNotBeNull();
+        alignment.CanvasOriginX.ShouldBeNull();
+        alignment.Basis.ShouldBe("Sidereal");
+        alignment.ReferenceFrame.ShouldBe("ref.fits");
+        alignment.DriftPxPerHour.ShouldBe(new System.Numerics.Vector2(2f, 3f), "the drift is in pixels, which are twice as large");
         half.LimbEdge.ShouldBeNull();
     }
 

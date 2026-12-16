@@ -118,7 +118,7 @@ public sealed class ResizeOperation : Operation<ResizeSettings>
 
         // A bin's factor is exact: the pixels past its last whole block are dropped, so the frame's far edge moves and its scale does not.
         var (resized, factorX, factorY) = settings.Bin > 0
-            ? (image.Downsample(settings.Bin), settings.Bin, settings.Bin)
+            ? (image.Bin(settings.Bin), settings.Bin, settings.Bin)
             : (image.Resize(width, height), (double)image.Width / width, (double)image.Height / height);
         OperationOutput.Write(resized, outputPath, wcs?.ResizedBy(factorX, factorY));
         say?.Invoke(FormattableString.Invariant($"{input.Name}: {image.Width}x{image.Height} -> {resized.Width}x{resized.Height}"));

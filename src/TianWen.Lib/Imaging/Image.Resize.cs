@@ -178,20 +178,31 @@ public partial class Image
             }
         }
 
-        var (factorX, factorY) = ((double)sourceWidth / newWidth, (double)sourceHeight / newHeight);
-        var meta = imageMeta with
+        var meta = MetaForGrid((double)sourceWidth / newWidth, (double)sourceHeight / newHeight);
+        // Averages of integer samples are not integers, so the result is float whatever the source was.
+        return new Image(planes, BitDepth.Float32, float.IsFinite(max) ? max : MaxValue, float.IsFinite(min) ? min : MinValue, Pedestal, meta, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
+    /// This image's metadata for a grid whose pixels are <paramref name="factorX"/> by <paramref name="factorY"/> times the
+    /// size of its own: the ONE routine <see cref="Resize"/> and <see cref="Downsample"/> and <see cref="Bin"/> share. The pixel
+    /// size and a declared scale, the lit and the shielded section, and the drift follow the grid; the canvas origin and a
+    /// limb's edge are in pixels this image no longer has, so they are dropped. What is not in pixels stays (ALIGNMNT, the
+    /// target body, the rate source, REFFRAME).
+    /// </summary>
+    internal ImageMeta MetaForGrid(double factorX, double factorY)
+    {
+        return imageMeta with
         {
-            // The pixel itself is larger or smaller; BinX stays what the camera did, as in Downsample.
+            // The pixel itself is larger or smaller; BinX stays what the camera did.
             PixelSizeX = (float)(imageMeta.PixelSizeX * factorX),
             PixelSizeY = (float)(imageMeta.PixelSizeY * factorY),
             DeclaredPixelScale = (float)(imageMeta.DeclaredPixelScale * factorX),
             DataSection = Resized(imageMeta.DataSection),
             BiasSection = Resized(imageMeta.BiasSection),
-            Alignment = null,
+            Alignment = imageMeta.Alignment?.ForScale(factorX, factorY),
             LimbEdge = null,
         };
-        // Averages of integer samples are not integers, so the result is float whatever the source was.
-        return new Image(planes, BitDepth.Float32, float.IsFinite(max) ? max : MaxValue, float.IsFinite(min) ? min : MinValue, Pedestal, meta, SamplesAreUnitReferred);
 
         // Inward, so a section never claims a pixel that is only partly inside it; none when nothing whole is left.
         PixelRect? Resized(PixelRect? section)
@@ -205,6 +216,29 @@ public partial class Image
             var resized = new PixelRect(left, top, (int)Math.Floor(rect.Right / factorX) - left, (int)Math.Floor(rect.Bottom / factorY) - top);
             return resized.IsEmpty ? null : resized;
         }
+    }
+
+    /// <summary>
+    /// <see cref="Downsample"/> as a picture a person keeps: the same block mean, but a FLOAT image, because the mean of integer
+    /// samples is not an integer (a 16-bit file written back would truncate 100.75 to 100). Metadata follows
+    /// <see cref="MetaForGrid"/>, as <see cref="Resize"/>'s does.
+    /// </summary>
+    public Image Bin(int factor)
+    {
+        var binned = Downsample(factor);
+        if (factor == 1)
+        {
+            return binned;
+        }
+
+        var (channels, _, _) = binned.Shape;
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            planes[c] = binned.Planes[c].Data;
+        }
+
+        return new Image(planes, BitDepth.Float32, binned.MaxValue, binned.MinValue, Pedestal, binned.ImageMeta, SamplesAreUnitReferred);
     }
 
     // For one axis of a resize: which source samples each new pixel reads, and how much of each. Every new pixel has the same number of

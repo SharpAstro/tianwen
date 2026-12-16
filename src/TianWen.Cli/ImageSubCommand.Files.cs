@@ -207,7 +207,9 @@ internal sealed partial class ImageSubCommand
             var algorithm = chosen.ResolveAuto(image);
             var colour = await image.DebayerAsync(algorithm, normalizeToUnit: false, logger, ct);
             consoleHost.WriteScrollable($"[debayer] {Path.GetFileName(input)}: {image.Width}x{image.Height}, {algorithm.DisplayName}");
-            WriteStep(colour, StepOutput(input, "_debayered", parseResult.GetValue(outputOpt), 1), wcs, "debayer");
+            WriteStep(colour, StepOutput(input, "_debayered", parseResult.GetValue(outputOpt), 1),
+                // A mono pixel (y, x) is the mean of the mosaic quad centred at (y + 0.5, x + 0.5), so its sky is the mosaic's half a pixel on.
+                algorithm == DebayerAlgorithm.BilinearMono ? wcs?.TranslatedBy(Image.BilinearMonoGridOffset, Image.BilinearMonoGridOffset) : wcs, "debayer");
             return 0;
         });
         return cmd;
@@ -229,7 +231,7 @@ internal sealed partial class ImageSubCommand
 
     private Command BuildResizeCommand()
     {
-        var inputArg = new Argument<string>("input") { Description = "The image. A stacked master is autocropped first: its empty edge would come out as a line of half-lit pixels." };
+        var inputArg = new Argument<string>("input") { Description = "A FITS image. Autocrop a stacked master first (image autocrop): its empty edge would come out as a line of half-lit pixels." };
         var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_resized.fits." };
         var scaleOpt = new Option<double>("--scale") { Description = $"The new size as a share of the old: 0.5 is half as wide and half as high. At most {ResizeOperation.MaxEnlargement}." };
         var widthOpt = new Option<int>("--width") { Description = "The new width in pixels; the height follows." };

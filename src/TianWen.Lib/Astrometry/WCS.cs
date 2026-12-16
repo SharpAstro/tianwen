@@ -80,6 +80,13 @@ public record struct WCS(double CenterRA, double CenterDec)
         => this with { CRPix1 = CRPix1 - cropX, CRPix2 = CRPix2 - cropY };
 
     /// <summary>
+    /// The same solution for a grid whose pixel <c>p</c> is this one's pixel <c>p + (<paramref name="dx"/>, <paramref name="dy"/>)</c>: a
+    /// translation by a fraction of a pixel, as <see cref="CroppedTo"/> is by a whole number. Only the reference pixel moves.
+    /// </summary>
+    public readonly WCS TranslatedBy(double dx, double dy)
+        => this with { CRPix1 = CRPix1 - dx, CRPix2 = CRPix2 - dy };
+
+    /// <summary>
     /// The same solution read against a RESIZED frame: the sky is untouched, and one new pixel is <paramref name="factorX"/> by
     /// <paramref name="factorY"/> of the old ones (2 and 2 for half the size).
     /// </summary>
