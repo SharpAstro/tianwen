@@ -1,3 +1,5 @@
+using TianWen.Lib.Geometry;
+
 namespace TianWen.Lib.Imaging;
 
 /// <summary>
@@ -40,4 +42,13 @@ public enum WarpInterpolation
     /// what makes Lanczos usable on debayered OSC frames, where every star is a spike per plane. Not
     /// a knob, deliberately: a kernel that means one thing can be named in a bake's provenance.</summary>
     Lanczos3Clamped,
+
+    /// <summary><see cref="Lanczos3"/> on the square root of the brightness above the sky, never below the lowest of the four pixels
+    /// round the position (<see cref="RootedPlane"/>, #2444). The clamp compares the negative part of the sum with the positive, and a sky
+    /// counts in both: over a sky of about 3,500 ADU it never acts beside a star under 2 px wide, and the kernel digs there. On 110
+    /// such stars of 45 real ASI533MC frames, demosaiced with VNG, the clamp leaves a pixel over 1 percent of the peak under the sky on 36
+    /// percent of them and this on none, with the typical peak 2 percent higher and the star 1 percent narrower; one star in ten, between
+    /// two pixels, loses over 1 percent of its peak. Whole still frames only: a strip (<see cref="Image.WarpRegionAsync(System.Numerics.Matrix3x2, PixelRect, int, int, WarpInterpolation, System.Threading.CancellationToken)"/>)
+    /// would set its own sky, and the planetary fold is not measured with it; both refuse it. Nothing uses it unless it is chosen.</summary>
+    Lanczos3Rooted,
 }

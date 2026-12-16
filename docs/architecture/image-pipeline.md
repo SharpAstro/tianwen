@@ -301,10 +301,10 @@ The fragment shader handles all image processing in a single pass per pixel:
    **MHC held (mode 5, `DebayerAlgorithm.MHCHeld`, #2787)** is MHC with each filled-in value kept between the lowest and highest of
    the same-colour photosites beside it, the top end 15 percent of their range higher (`Image.HeldBetween`, `heldBetween` in the
    shader). MHC's correction overshoots beside a small bright star: a checkerboard of dark pixels round it, 12 percent of its peak deep
-   on a real IMX533 frame, 0.3 percent held. The star's light is within 3 percent as a **stack average** over the places a star falls on
-   the mosaic (a dithered stack); it is not a per-star bound. One small star (1.7 px FWHM, `DebayerMhcHeldTests`) on one still takes a
+   on a real IMX533 frame, 0.3 percent held. The light of that frame's bright stars (over 200 sigma) is within 3 percent
+   **on average over many stars**, as a dithered stack sees them; it is not a per-star bound. One small star (1.7 px FWHM, `DebayerMhcHeldTests`) on one still takes a
    position-dependent colour cast: centred on a red photosite its red, green and blue light read about 1.46 / 0.89 / 0.44 of the truth
-   (0.44 / 0.89 / 1.46 on a blue one), and the mean over places has green about 6 percent high. Wider stars clip less. Every demosaic here
+   (0.44 / 0.89 / 1.46 on a blue one), and that drawn star's mean over places has green about 6 percent high. Wider stars clip less. Every demosaic here
    tints such a star: against a known answer (941 stars of a drizzled master laid back on a mosaic, 8 single frames), half of the sharper
    ones (1.1 to 1.4 px) had red over green off by up to 33 percent by AHD, 45 by MHC, 53 by VNG and 58 held. Holding the colour difference (value minus the same-site green) instead of the raw value might remove the
    cast; it is not tried. It is a choice for stills beside MHC, with that cast as its price; a SER stream
