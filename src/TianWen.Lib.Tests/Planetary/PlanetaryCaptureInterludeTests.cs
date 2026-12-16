@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -355,6 +354,81 @@ public class PlanetaryCaptureInterludeTests(ITestOutputHelper output) : IDisposa
         camera.VideoStarts.Length.ShouldBe(1, "the stream was never stopped");
     }
 
+    /// <summary>
+    /// A clock that, once and only on the thread that armed it, runs an action from inside a read of the time. The capture
+    /// loop reads the same clock on a thread of its own, so the thread is checked, never just "the first read".
+    /// </summary>
+    private sealed class ClockThatActsOnceOnOneThread(FakeTimeProviderWrapper inner) : ITimeProvider
+    {
+        private int _thread;
+        private Action? _act;
+
+        public void ArmOnThisThread(Action act)
+        {
+            _thread = Environment.CurrentManagedThreadId;
+            Volatile.Write(ref _act, act);
+        }
+
+        public DateTimeOffset GetUtcNow()
+        {
+            if (Environment.CurrentManagedThreadId == _thread && Interlocked.Exchange(ref _act, null) is { } act)
+            {
+                act();
+            }
+            return inner.GetUtcNow();
+        }
+
+        public long GetTimestamp() => inner.GetTimestamp();
+
+        public long TimestampFrequency => inner.TimestampFrequency;
+
+        public ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => inner.CreateTimer(callback, state, dueTime, period);
+
+        public ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
+            => inner.SleepAsync(duration, cancellationToken);
+
+        public TimeProvider System => inner.System;
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AnInterludeAskedForWhileARecordingIsBeingMadeIsRefusedAtOnceAndTheRecordingIsMade()
+    {
+        // The window the stress test below used to race for with a timed lead: the recording holds the stream's claim as
+        // "starting" while it is made, and TryStartRecording reads the clock exactly there. Stood in, not raced for: the clock
+        // asks for an interlude from inside that read. To see it fail, take the claim after the recording is made instead
+        // of before: the interlude then gets the stream, its task is not complete, and the recording is refused.
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await CameraAsync(ct);
+        var clock = new ClockThatActsOnceOnOneThread(new FakeTimeProviderWrapper());
+        await using var capture = new PlanetaryCapture(clock, NullLogger.Instance, new RollingWindowOptions { FallbackWindowFrames = 10, MaxWindowFrames = 16 });
+        capture.ArmFrameGate();
+        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(2)), ct).ShouldBeTrue();
+        await StepAsync(capture, 2, ct);
+        var path = Path.Combine(_folders.Create("twinside").FullName, "inside.ser");
+
+        using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<string?>? asked = null;
+        clock.ArmOnThisThread(() => asked = capture.InterludeAsync(Nothing(), giveUp.Token));
+        var made = capture.TryStartRecording(path, TimeSpan.FromHours(1), out var recording, out var refusal);
+        try
+        {
+            asked.ShouldNotBeNull("the recording was made without reading the clock");
+            asked.IsCompleted.ShouldBeTrue("an interlude asked for while the recording is being made is refused at once");
+            (await asked).ShouldNotBeNull().ShouldStartWith("A recording is being made");
+            made.ShouldBeTrue(refusal);
+        }
+        finally
+        {
+            giveUp.Cancel();
+            if (recording is not null)
+            {
+                capture.StopRecording();
+                await recording.Completion.WaitAsync(ct);
+            }
+        }
+    }
+
     [Fact(Timeout = 300_000)]
     public async Task ARecordingAndAnInterludeAskedForAtOnceAreSeenInOneOrder()
     {
@@ -370,35 +444,40 @@ public class PlanetaryCaptureInterludeTests(ITestOutputHelper output) : IDisposa
         capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).ShouldBeTrue();
         var folder = _folders.Create("twrace");
         var (recorded, paused) = (0, 0);
-        var random = new Random(1618);
         for (var i = 0; i < 300; i++)
         {
             var path = Path.Combine(folder.FullName, $"race{i}.ser");
             using var together = new Barrier(2);
-            // A spread of offsets between the two, up to longer than a recording takes to arm (its writer thread starts as it is
-            // made), so the race meets the recording at every point of its arming and each side has the stream first in some.
-            var lead = TimeSpan.FromMicroseconds(random.Next(0, 400));
+            // Which of the two is started first alternates, so each side gets the head start in half the rounds; the moment
+            // between them, while a recording is being made, is asked about directly by the test below, not raced for here.
+            var recordFirst = i % 2 == 0;
             SerRecording? made = null;
             string? recordRefusal = null;
             // The interlude's action is held until the recording has its answer, so an interlude that has the stream still has
             // it then: both answering yes is an overlap, never one finished before the other began.
             var recordAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var record = Task.Factory.StartNew(() =>
+            Task<bool> StartRecord() => Task.Factory.StartNew(() =>
             {
                 together.SignalAndWait(ct);
                 return capture.TryStartRecording(path, TimeSpan.FromHours(1), out made, out recordRefusal);
             }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            var pause = Task.Factory.StartNew(() =>
+            Task<string?> StartPause() => Task.Factory.StartNew(() =>
             {
                 together.SignalAndWait(ct);
-                // Spun, not slept: a sleep's resolution is a millisecond or more, the whole span this sweeps.
-                var from = Stopwatch.GetTimestamp();
-                while (Stopwatch.GetElapsedTime(from) < lead)
-                {
-                    Thread.SpinWait(16);
-                }
                 return capture.InterludeAsync(new PlanetaryInterlude("a test", async stopped => await recordAnswered.Task.WaitAsync(stopped)), ct);
             }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+            Task<bool> record;
+            Task<string?> pause;
+            if (recordFirst)
+            {
+                record = StartRecord();
+                pause = StartPause();
+            }
+            else
+            {
+                pause = StartPause();
+                record = StartRecord();
+            }
 
             var wasRecorded = await record;
             recordAnswered.SetResult();

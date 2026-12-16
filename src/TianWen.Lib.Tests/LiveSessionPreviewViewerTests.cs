@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using DIR.Lib;
 using Shouldly;
@@ -174,32 +175,63 @@ public class LiveSessionPreviewViewerTests
     /// <summary>
     /// A held lens button's next wait is on the clock before its step goes out, so a reader that moves the clock on the moment a
     /// step arrives never steps past it. The test above timed out on main's x64 leg (2026-10-11) when its read won that race:
-    /// the step went out first, the clock moved on, and the wait begun after it never ended. Read here by spinning, the fastest
-    /// a reader can be: with the step sent first, ten holds of ten hung within a few repeats.
+    /// the step went out first, the clock moved on, and the wait begun after it never ended. The order is asked about
+    /// directly, not raced for: the clock is wrapped to report each <c>SleepAsync</c> once it is parked, and whether a step
+    /// was already in the channel as the call came in. Each repeat awaits that report, checks no step was out, then reads the
+    /// step and advances, so it never reads before the report and a step sent first is always seen. To see it fail, send the
+    /// step before the wait in <c>LiveViewController.RepeatLensStepAsync</c>: the first repeat fails, every time.
     /// </summary>
     [Fact(Timeout = 30_000)]
     public async Task A_held_lens_buttons_next_wait_is_on_the_clock_before_its_step_goes_out()
     {
         var ct = TestContext.Current.CancellationToken;
         var clock = new FakeTimeProviderWrapper { ExternalTimePump = true };
-        var live = new LiveViewController(clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<LiveViewController>.Instance);
+        var reporting = new SleepReportingTimeProvider(clock);
+        var live = new LiveViewController(reporting, Microsoft.Extensions.Logging.Abstractions.NullLogger<LiveViewController>.Instance);
         var sent = live.Began(0, new LiveViewStateDto { Camera = "Canon EOS 6D", Running = true, CanDriveLens = true }).Reader;
+        reporting.Steps = sent;
 
         live.BeginLensHold(LensFocusStep.NearSmall);
         for (var step = 0; step < 50; step++)
         {
-            LensFocusStep read;
-            while (!sent.TryRead(out read))
-            {
-                ct.ThrowIfCancellationRequested();
-                Thread.SpinWait(1);
-            }
-            read.ShouldBe(LensFocusStep.NearSmall);
-            clock.WaiterCount.ShouldBe(1, $"step {step} went out before the wait after it was on the clock");
+            var stepWasOutFirst = await reporting.Reports.Reader.ReadAsync(ct);
+            stepWasOutFirst.ShouldBeFalse($"step {step} went out before the wait after it was on the clock");
+            (await sent.ReadAsync(ct)).ShouldBe(LensFocusStep.NearSmall);
+            clock.WaiterCount.ShouldBe(1, $"the wait after step {step} is parked on the clock");
             clock.Advance(step == 0 ? LiveViewController.LensHoldDelay : LiveViewController.LensRepeatInterval);
-            await Task.Yield();
         }
         live.EndLensHold();
+    }
+
+    /// <summary>
+    /// A clock that tells, for each <c>SleepAsync</c>, whether a step was already in the channel as the call came in. The
+    /// report is written once the sleep is parked (the wrapper parks it before its first await).
+    /// </summary>
+    private sealed class SleepReportingTimeProvider(FakeTimeProviderWrapper inner) : ITimeProvider
+    {
+        public global::System.Threading.Channels.Channel<bool> Reports { get; } = global::System.Threading.Channels.Channel.CreateUnbounded<bool>();
+
+        /// <summary>The channel the steps go out on; set once the controller has begun, before a hold starts.</summary>
+        public ChannelReader<LensFocusStep>? Steps { get; set; }
+
+        public DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        public long GetTimestamp() => inner.GetTimestamp();
+
+        public long TimestampFrequency => inner.TimestampFrequency;
+
+        public ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => inner.CreateTimer(callback, state, dueTime, period);
+
+        public TimeProvider System => inner.System;
+
+        public ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
+        {
+            var stepWasOut = Steps is { } steps && steps.TryPeek(out _);
+            var parked = inner.SleepAsync(duration, cancellationToken);
+            Reports.Writer.TryWrite(stepWasOut);
+            return parked;
+        }
     }
 
     /// <summary>

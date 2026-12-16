@@ -255,7 +255,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         var service = BuildService(external, output, probe);
 
         var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
-        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
 
         service.ResultsFor("Slow").ShouldBeEmpty();
@@ -280,7 +280,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         var service = BuildService(external, output, StubPinnedPortsProvider.Empty, passBudgetMultipliers: [1.0, 2.0], stuck, next);
 
         var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
-        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
 
         service.ResultsFor("Stuck").ShouldBeEmpty();
@@ -345,7 +345,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         var service = BuildService(external, output, probe);
 
         var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
-        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
 
         attempts.ShouldBe(2);

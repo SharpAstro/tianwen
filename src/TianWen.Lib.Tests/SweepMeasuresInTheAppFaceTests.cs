@@ -15,7 +15,10 @@ namespace TianWen.Lib.Tests;
 [Trait("Category", "Invariant")]
 public class SweepMeasuresInTheAppFaceTests
 {
-    private static readonly string[] PlatformFaceNames = ["ResolveSystemFont", "FontResolver.", "Consolas", "DejaVuSansMono", "DejaVu Sans Mono", "Courier"];
+    private static readonly string[] PlatformFaceNames = ["ResolveSystemFont", "FontResolver.", "Consolas", "DejaVuSansMono", "DejaVu Sans Mono", "Courier", "BundledFonts.Resolve()"];
+
+    /// <summary>Tests of the font resolution itself: they call <c>BundledFonts.Resolve()</c> on purpose, to judge what it finds.</summary>
+    private static readonly string[] ResolutionTests = ["BundledFontsTests.cs"];
 
     /// <summary>Every source of the project, not a list of the tests that judge a fit: a new one is written by copying another (#2562).</summary>
     [Fact]
@@ -31,7 +34,7 @@ public class SweepMeasuresInTheAppFaceTests
         sources.Select(path => Path.GetRelativePath(folder, path).Replace('\\', '/')).ShouldContain("Helpers/StretchRenderCases.cs", "the guard does not reach the project's subfolders");
 
         var found = sources
-            .Where(path => Path.GetFileName(path) != $"{nameof(SweepMeasuresInTheAppFaceTests)}.cs")
+            .Where(path => Path.GetFileName(path) != $"{nameof(SweepMeasuresInTheAppFaceTests)}.cs" && !ResolutionTests.Contains(Path.GetFileName(path)))
             .SelectMany(path => File.ReadAllLines(path).Select((line, i) => (At: $"{Path.GetFileName(path)}:{i + 1}", Code: StripComment(line))))
             .Where(l => PlatformFaceNames.Any(n => l.Code.Contains(n, System.StringComparison.OrdinalIgnoreCase)))
             .Select(l => $"{l.At} {l.Code.Trim()}")

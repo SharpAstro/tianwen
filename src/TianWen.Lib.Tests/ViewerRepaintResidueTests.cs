@@ -437,8 +437,7 @@ namespace TianWen.Lib.Tests
             {
                 Width = renderer.Width;
                 Height = renderer.Height;
-                var fonts = BundledFonts.Resolve();
-                FontPath = fonts.Text ?? string.Empty;
+                FontPath = AppFace.Text;
             }
 
             public byte[] Pixels => ((RgbaImageRenderer)Renderer).Surface.Pixels;

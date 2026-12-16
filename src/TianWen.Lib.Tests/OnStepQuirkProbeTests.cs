@@ -64,7 +64,7 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
         // synchronously from its enqueued response. The bound covers both with slack.
         var ct = TestContext.Current.CancellationToken;
         var probeTask = service.ProbeAllAsync(ct).AsTask();
-        await timeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: ct);
+        await timeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: ct);
         await probeTask;
 
         stub.GvpWriteCount.ShouldBe(2,
