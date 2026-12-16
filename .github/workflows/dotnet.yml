@@ -718,8 +718,9 @@ jobs:
       run: |
         $nuget = Join-Path $env:RUNNER_TEMP 'nuget-packages'
         "NUGET_PACKAGES=$nuget" >> $env:GITHUB_ENV
-        try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Defender took no exclusions (0x800106ba: its service is not running, so there is nothing to exclude): $_" }
-        try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on, the exclusions hold: $_" }
+        # A runner whose Defender service is not running fails Add-MpPreference with 0x800106ba; there is nothing to exclude then.
+        try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Add-MpPreference failed, so Defender took no exclusions: $_" }
+        try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on: $_" }
     - uses: actions/checkout@v7
       with:
         submodules: recursive
@@ -816,8 +817,9 @@ jobs:
       run: |
         $nuget = Join-Path $env:RUNNER_TEMP 'nuget-packages'
         "NUGET_PACKAGES=$nuget" >> $env:GITHUB_ENV
-        try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Defender took no exclusions (0x800106ba: its service is not running, so there is nothing to exclude): $_" }
-        try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on, the exclusions hold: $_" }
+        # A runner whose Defender service is not running fails Add-MpPreference with 0x800106ba; there is nothing to exclude then.
+        try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Add-MpPreference failed, so Defender took no exclusions: $_" }
+        try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on: $_" }
         try { Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusEnabled } catch { Write-Warning "Defender does not answer: $_" }
     - uses: actions/checkout@v7
       with:
@@ -913,8 +915,9 @@ jobs:
       run: |
         $nuget = Join-Path $env:RUNNER_TEMP 'nuget-packages'
         "NUGET_PACKAGES=$nuget" >> $env:GITHUB_ENV
-        try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Defender took no exclusions (0x800106ba: its service is not running, so there is nothing to exclude): $_" }
-        try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on, the exclusions hold: $_" }
+        # A runner whose Defender service is not running fails Add-MpPreference with 0x800106ba; there is nothing to exclude then.
+        try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Add-MpPreference failed, so Defender took no exclusions: $_" }
+        try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on: $_" }
     - uses: actions/checkout@v7
       with:
         lfs: false
@@ -979,7 +982,7 @@ jobs:
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        try { Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP", "$env:USERPROFILE\.nuget" } catch { Write-Warning "Defender took no exclusions (0x800106ba: its service is not running, so there is nothing to exclude): $_" }
+        try { Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP", "$env:USERPROFILE\.nuget" } catch { Write-Warning "Add-MpPreference failed, so Defender took no exclusions: $_" }
     - uses: actions/checkout@v7
       with:
         submodules: recursive
