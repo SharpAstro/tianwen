@@ -2423,6 +2423,8 @@ namespace TianWen.Lib.Tests
             spikes.ShouldAllBe(static s => s.Lines == 4 && Math.Abs(s.AngleDeg - 12.0) < 1e-9);
             spikes.Length.ShouldBe(Spikes(everyStar.OutDir).Length, "every star that can carry them does");
             spikes.ShouldAllBe(static s => s.FanDeg >= 15.0 && s.FanDeg <= 24.0, "a wide lens's rays are fans");
+            // The 8-ray row's fall (1.9 to 3.0) reaches the exporter; the default's runs 0.8 to 2.0.
+            spikes.ShouldAllBe(static s => s.Gamma >= 1.9 && s.Gamma <= 3.0, "the lens's measured fall-off");
             ShouldCarryLight(options.OutDir, 0.002, 0.02);
             Spikes(everyStar.OutDir).ShouldAllBe(static s => s.FanDeg == null);
             log.Messages.ShouldContain(static m => m.Contains("8 blades", StringComparison.Ordinal));

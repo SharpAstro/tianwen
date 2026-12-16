@@ -164,12 +164,14 @@ public static class SpikesByOptics
     /// follow its focal length.</summary>
     public static (SpikeOptics Kind, int Blades) Measured(string telescope, int focalLengthMm)
     {
-        var kind = telescope.Trim().Equals(NamedWideLens, StringComparison.OrdinalIgnoreCase) ? SpikeOptics.Lens : KindOf(OpticalSystems.Classify(telescope));
+        var wide = telescope.Trim().Equals(NamedWideLens, StringComparison.OrdinalIgnoreCase);
+        var kind = wide ? SpikeOptics.Lens : KindOf(OpticalSystems.Classify(telescope));
         if (string.IsNullOrWhiteSpace(telescope) && focalLengthMm is <= 0 or > LongestUnnamedLensMm)
         {
             kind = SpikeOptics.None;
         }
-        return (kind, kind == SpikeOptics.Lens && focalLengthMm is > 0 and <= LongestEightBladeMm ? 8 : DefaultBlades);
+        // The named 35 mm lens has eight blades whether or not its master states a focal length.
+        return (kind, kind == SpikeOptics.Lens && (wide || focalLengthMm is > 0 and <= LongestEightBladeMm) ? 8 : DefaultBlades);
     }
 
     /// <summary>The blade counts an override may give, those <see cref="IrisFolds"/> covers.</summary>
