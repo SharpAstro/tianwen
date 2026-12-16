@@ -46,7 +46,9 @@ public static class ImageHistogramReport
         var plotWidth = w - left - right;
         // A capture program's file names are long: the title gets smaller until the whole of it fits.
         var titleSize = Label * 1.3f;
-        if (!string.IsNullOrEmpty(fontFamily) && renderer.MeasureText(title, fontFamily, titleSize).Width is var titleWidth && titleWidth > plotWidth)
+        if (!string.IsNullOrEmpty(fontFamily)
+            && Layout.Engine.Measure(Layout.Builder.Text(title, titleSize, trim: TextTrim.None), new Layout.Size<float>(float.MaxValue, float.MaxValue),
+                new PixelMeasureContext<TSurface>(renderer, fontFamily)).Width is var titleWidth && titleWidth > plotWidth)
         {
             titleSize *= plotWidth / titleWidth;
         }
