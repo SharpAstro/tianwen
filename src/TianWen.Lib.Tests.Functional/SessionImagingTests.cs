@@ -247,6 +247,48 @@ public class SessionImagingTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A camera that says its picture is ready and never gives it: the frame is given up after <see cref="Session.MaxFailedFetches"/>
+    /// fetches and the next exposure starts, so the loop does not hold at frame 1 for the rest of the observation (#2706).
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task GivenAPictureThatCannotBeFetchedThenTheFrameIsGivenUpAndTheNextExposureStarts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var observations = new[]
+        {
+            new ScheduledObservation(
+                new Target(16.695, 36.46, "M13", null),
+                new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero),
+                TimeSpan.FromMinutes(10),
+                AcrossMeridian: false,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)),
+                Gain: 0,
+                Offset: 0)
+        };
+        await using var ctx = await CreateImagingSessionAsync(observations: observations, cancellationToken: ct);
+        ctx.Camera.WithholdsPicture = true;
+        IMountDriver mount = ctx.Mount;
+        await mount.EnsureTrackingAsync(cancellationToken: ct);
+        var guider = (FakeGuider)ctx.Session.Setup.Guider.Driver;
+        await guider.GuideAsync(0.3, 3, 30, ct);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(4), ct);
+        var observation = ctx.Session.ActiveObservation.ShouldNotBeNull();
+        var hourAngle = await mount.GetHourAngleAsync(ct);
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var imagingTask = ctx.Track(Task.Run(
+            async () => await ctx.Session.ImagingLoopAsync(observation, hourAngle, cancellationToken: ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(imagingTask, TimeSpan.FromHours(4),
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await imagingTask;
+
+        var started = ctx.Session.CameraStates[0].FrameNumber;
+        output.WriteLine($"frames started: {started}; fetches given up: {ctx.Session.FetchesGivenUp}");
+        started.ShouldBeGreaterThan(2, "each frame is given up after a few fetches, so later exposures start");
+        ctx.Session.ExposureLog.Length.ShouldBe(0, "no picture was ever given");
+    }
+
+    /// <summary>
     /// A guider that reports an RMS but no last per-frame error has measured nothing the session can
     /// record, so a light written meanwhile carries NO guide cards: null is not zero. The loop used to
     /// stand the RMS times a random number in for the missing error (a zero before the first

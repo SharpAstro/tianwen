@@ -478,7 +478,7 @@ internal partial record Session
         var expTicks = new int[scopes];
         // An exposure started whose frame is neither fetched, saved nor given up: the next one would clear it in the camera (#2706).
         var framePending = new bool[scopes];
-        // Fetches in a row that found the camera idle with a picture it said was ready but could not give: past MaxFailedFetches the
+        // Fetches in a row (a tick that finds the camera not idle starts the count again) that found the camera idle with a picture it said was ready but could not give: past MaxFailedFetches the
         // frame is lost, so a bad frame costs one frame and not the night.
         var failedFetches = new int[scopes];
         var tickCount = 0;
@@ -856,7 +856,7 @@ internal partial record Session
                                 i + 1, camDriver.Name, failedFetches[i], frameNo);
                             framePending[i] = false;
                         }
-                        if (!framePending[i])
+                        if (!framePending[i] || state is not CameraState.Idle)
                         {
                             failedFetches[i] = 0;
                         }
