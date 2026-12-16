@@ -57,9 +57,10 @@ public static class DatasetPlateRepair
     /// <param name="Catalogue">Which catalogue core protection asks.</param>
     /// <param name="Stems">Only these plates (by stem), or every plate when default (a caller that means a list passes it non-empty).</param>
     /// <param name="Force">Repair a plate the store already holds again.</param>
+    /// <param name="CoreMinPeakSigma">The bar a core is looked for at (<see cref="StarlessPlateRepair.Repair"/>), or null for the finder's own.</param>
     public sealed record RunOptions(
         string PlatesDir, ImmutableArray<string> MasterDirs, string OutputRoot, CoreCatalogueChoice Catalogue = CoreCatalogueChoice.Auto,
-        ImmutableArray<string> Stems = default, bool Force = false);
+        ImmutableArray<string> Stems = default, bool Force = false, double? CoreMinPeakSigma = null);
 
     /// <summary>One plate's record.</summary>
     public sealed record PlateRepairRecord(
@@ -68,7 +69,8 @@ public static class DatasetPlateRepair
 
     /// <summary>What built a run's plates.</summary>
     public sealed record PlateRepairProvenance(
-        DateTimeOffset StartedUtc, string Version, string? Commit, string PlatesDir, ImmutableArray<string> MasterDirs, string Catalogue, bool Force);
+        DateTimeOffset StartedUtc, string Version, string? Commit, string PlatesDir, ImmutableArray<string> MasterDirs, string Catalogue, bool Force,
+        double? CoreMinPeakSigma = null);
 
     /// <summary>What a run did.</summary>
     public sealed record RunResult(int Repaired, int Skipped, int Missing, int Failed, bool Stopped);
@@ -101,7 +103,7 @@ public static class DatasetPlateRepair
             static r => r.Stem, "plate repair store", logger, cancellationToken);
         await JsonLinesFile.AppendRecordAsync(Path.Combine(statsDir, ProvenanceFileName),
             new PlateRepairProvenance(DateTimeOffset.UtcNow, BuildInfo.Version, BuildInfo.CommitSha, options.PlatesDir, options.MasterDirs,
-                CoreCatalogue.Word(options.Catalogue), options.Force),
+                CoreCatalogue.Word(options.Catalogue), options.Force, options.CoreMinPeakSigma),
             DatasetPlateRepairJsonContext.Default.PlateRepairProvenance, cancellationToken);
 
         var only = options.Stems.IsDefaultOrEmpty ? null : new HashSet<string>(options.Stems, StringComparer.Ordinal);
@@ -183,7 +185,7 @@ public static class DatasetPlateRepair
                 throw new InvalidDataException($"the plate is {plate.Width}x{plate.Height}, its master {master.Width}x{master.Height}");
             }
             var outcome = await StarlessPlateRepair.RepairAsync(master, wcs, plate, options.Catalogue, embedded,
-                line => progress?.Report($"[repair] {stem}: {line}"), cancellationToken);
+                line => progress?.Report($"[repair] {stem}: {line}"), options.CoreMinPeakSigma, cancellationToken);
             var outPath = Path.Combine(outPlates, stem + PlateSuffix);
             OperationOutput.Write(outcome.Plate, outPath, wcs);
             foreach (var suffix in SideFileSuffixes)

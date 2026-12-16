@@ -58,6 +58,17 @@ public class DatasetStarArmOptionsTests
     }
 
     [Fact]
+    public void CoreMinPeakTakesOnlyAPositiveFiniteNumberOrNone()
+    {
+        DatasetSubCommand.CoreMinPeakError(null).ShouldBeNull();
+        DatasetSubCommand.CoreMinPeakError(30.0).ShouldBeNull();
+        DatasetSubCommand.CoreMinPeakError(0.0).ShouldNotBeNull().ShouldContain("--core-min-peak");
+        DatasetSubCommand.CoreMinPeakError(-5.0).ShouldNotBeNull();
+        DatasetSubCommand.CoreMinPeakError(double.NaN).ShouldNotBeNull();
+        DatasetSubCommand.CoreMinPeakError(double.PositiveInfinity).ShouldNotBeNull();
+    }
+
+    [Fact]
     public void BurntCoreStarNeedsTheBurntCoresTheGiantsTheOpticsTheCatalogueTheListingAndStarsMode()
     {
         DatasetSubCommand.BurntCoreStarConflict(false, false, false, false, false, false, false).ShouldBeNull();
