@@ -1857,7 +1857,7 @@ public static partial class DatasetDegradationExporter
         var kindFrom = given is not null
             ? $"the option {given.Filter}={given.Kind}"
             : options.SpikesAsMeasured
-                ? $"TELESCOP '{telescope}' ({system.Label}) at {master.ImageMeta.FocalLength} mm"
+                ? $"TELESCOP '{telescope}' at {master.ImageMeta.FocalLength} mm"
                 : $"TELESCOP '{telescope}' ({system.Label})";
         // The share and the angle's number, both taken whatever the kind, from the session's own stream.
         var stream = SpikesByOptics.SessionStream(DrawSeed(options.Seed, "spikes-by-optics:" + sessionId, 0, 0, 0));

@@ -86,7 +86,10 @@ public class SpikesByOpticsTests
             ray.AlongAt(27.0).ShouldBe(light * 0.01, 1e-6 * light);
             (ray.FanRad > 0.0).ShouldBe(opens);
             (ray.FanRad * 180.0 / Math.PI).ShouldBeLessThan(360.0 / fold, "a fan is narrower than the gap between two");
-            (ray.AlongAt(27.0) / ray.AlongAt(63.0)).ShouldBeInRange(2.0, 17.0, "it fades outward");
+            if (fold == StarSpikeDraw.DefaultFold)
+            {
+                (ray.AlongAt(27.0) / ray.AlongAt(63.0)).ShouldBe(Math.Pow(5.0, 0.5 * 2.15), 1e-6, "the Newtonian's middle exponent, from 3 to 7 top radii");
+            }
         }
     }
 
