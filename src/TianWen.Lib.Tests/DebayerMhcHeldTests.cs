@@ -30,7 +30,9 @@ public sealed class DebayerMhcHeldTests
         Lowest(held).ShouldBeGreaterThan(Sky - 1f);
     }
 
-    /// <summary>Over the star's places on the mosaic, as a dithered stack sees it, each colour's light is the star's own.</summary>
+    /// <summary>Over the star's places on the mosaic, as a dithered stack sees it, each colour's light is the star's own on average
+    /// (green runs about 6 percent high). One star on one still is NOT held to that: a small star takes a position-dependent colour cast,
+    /// so each place is only bounded to between 0.3 and 1.6 of the truth per channel (the cast is about 1.46 / 0.89 / 0.44 on a red site).</summary>
     [Fact]
     public async Task OverTheMosaicsPlacesTheStarKeepsItsLight()
     {
@@ -49,7 +51,9 @@ public sealed class DebayerMhcHeldTests
                     {
                         sum += v - Sky;
                     }
-                    kept[c] += sum / (Peak * 2.0 * Math.PI * Sigma * Sigma);
+                    var ratio = sum / (Peak * 2.0 * Math.PI * Sigma * Sigma);
+                    ratio.ShouldBeInRange(0.3, 1.6, $"channel {c} at ({dx}, {dy})");
+                    kept[c] += ratio;
                 }
             }
         }
@@ -59,7 +63,36 @@ public sealed class DebayerMhcHeldTests
         }
     }
 
-    /// <summary>The photosites themselves are never touched, and where MHC already lies between its neighbours held is MHC.</summary>
+    /// <summary>Where MHC already lies between its neighbours (a gentle gradient in each colour), held is MHC.</summary>
+    [Fact]
+    public async Task AGentleGradientIsLeftToMhc()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plane = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var level = (y & 1) != (x & 1) ? 800f : (y & 1) == 0 ? 300f : 500f;
+                plane[y, x] = level + (2f * x) + (3f * y);
+            }
+        }
+        var mosaic = Mosaic(plane, 0);
+        var mhc = await mosaic.DebayerAsync(DebayerAlgorithm.MHC, cancellationToken: ct);
+        var held = await mosaic.DebayerAsync(DebayerAlgorithm.MHCHeld, cancellationToken: ct);
+        for (var c = 0; c < 3; c++)
+        {
+            for (var y = 4; y < Size - 4; y++)
+            {
+                for (var x = 4; x < Size - 4; x++)
+                {
+                    held[c, y, x].ShouldBe(mhc[c, y, x], 1e-2f, $"channel {c} at ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    /// <summary>The photosites themselves are never touched, and a flat field of each colour comes back exact.</summary>
     [Fact]
     public async Task AFlatSkyIsItself()
     {
