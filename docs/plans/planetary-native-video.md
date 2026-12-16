@@ -200,8 +200,9 @@ Change the class declaration (`DALCameraDriver.cs:14`) to also implement `IVideo
   clamped to the sensor (the fake's `& ~1` becomes `& ~7` for width-step-8 X). QHY -> not live-pannable in v1,
   so `CanJogRoi` is false and the recenter loop never calls this.
 - **`ApplyVideoControlsAsync`**: stage new exposure/gain; the loop applies them between frames via
-  `SetControlValue` (exposure is live on both vendors; gain too). ROI **size** changes go through `NumX`/`NumY`
-  -> the loop detects the change, must `StopVideoCapture` -> `SetROIFormat` -> `StartVideoCapture` (ZWO
+  `SetControlValue` (exposure is live on both vendors; gain too). ROI **size** changes go through
+  `ICameraDriver.SetFrameSize`, width and height in one change (as `NumX` and then `NumY`, a pass between the two
+  restarts the stream at the new width and the old height, #2760) -> the loop detects the change, must `StopVideoCapture` -> `SetROIFormat` -> `StartVideoCapture` (ZWO
   `ASISetROIFormat` requires stop-first; QHY restart is safe). ROI **position** through `JogRoiAsync`.
 - **`VideoRoi`**: report `(_videoRoiStartX, _videoRoiStartY, _videoRoiWidth, _videoRoiHeight)` while streaming,
   sensor-sized window otherwise (mirror `FakeCameraDriver.cs:1419-1425`).

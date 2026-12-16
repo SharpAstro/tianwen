@@ -40,8 +40,7 @@ public static class CameraFrameExtensions
             };
             var set = constraints.Snap(frame ?? new RoiRect(0, 0, sensorWidth, sensorHeight));
 
-            camera.NumX = set.Width;
-            camera.NumY = set.Height;
+            camera.SetFrameSize(set.Width, set.Height);
             camera.StartX = set.X;
             camera.StartY = set.Y;
             return set;

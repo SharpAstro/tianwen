@@ -12,6 +12,12 @@ name: Node tests repeat
 # MotionOperationTests.AGotoAtTheSitesPoleGoesHomeAndAnyOtherDoesNot (a theory of 4 rows), and the two NodeGuidingTests
 # (...CalibratesOnDemandAndReportsTheResultThenTheLoopComesBack and ...GuidesFromTheLoopOnTheChosenStarAndProducesSamples),
 # back in the set since #2050 fixed the calibration on a star chosen near the frame's edge.
+# Any other functional test instead of those, in mode alone, with -f filter=<a dotnet test --filter> -f count=<its cases>.
+# And under load with -f copies=<n>: each iteration runs n copies of it at once, in n processes, so the tests load the runner
+# themselves and nothing burns CPU for the sake of it. Four copies do not slow a runner of four cores; eight do (a run took
+# 52 s instead of 43 s). #1923's 120 runs under load:
+#   gh workflow run node-tests-repeat.yml --ref <branch> -f ref=<branch> -f mode=alone -f iterations=15 -f copies=8 -f count=1 \
+#     -f filter='FullyQualifiedName~GivenBuiltInGuiderWithMisalignedSkywatcherAndCameraPulseWhenCalibrateAndGuideThenStaysLocked'
 
 on:
   workflow_dispatch:
@@ -32,11 +38,27 @@ on:
         default: 'both'
         type: choice
         options: [both, alone, suite]
+      filter:
+        description: 'Mode alone: a dotnet test --filter instead of the tests named in #2000'
+        required: false
+        default: ''
+        type: string
+      count:
+        description: 'Mode alone: how many cases that filter must find'
+        required: false
+        default: '1'
+        type: string
+      copies:
+        description: 'Mode alone: copies of the run at once, to load the runner'
+        required: false
+        default: '1'
+        type: string
 
 # Two pushes to the PR in a row would otherwise run two proofs at once on the same ref (up to 9 runners each), the older one
-# proving a commit that is no longer the head. The newer cancels the older; a dispatch for another ref or mode is its own group.
+# proving a commit that is no longer the head. The newer cancels the older; a dispatch for another ref, mode,
+# filter or number of copies is its own group: it proves something else.
 concurrency:
-  group: node-tests-repeat-${{ inputs.ref || github.ref }}-${{ inputs.mode || 'both' }}
+  group: node-tests-repeat-${{ inputs.ref || github.ref }}-${{ inputs.mode || 'both' }}-${{ inputs.copies || '1' }}-${{ inputs.filter }}
   cancel-in-progress: true
 
 permissions:
@@ -48,8 +70,9 @@ env:
   DOTNET_NOLOGO: 1
   ITERATIONS: ${{ inputs.iterations || '30' }}
   # Every test named in #2000 and its 2026-11-05 comment, by name (a theory's rows all match).
-  NAMED_FILTER: 'FullyQualifiedName~NodeFrameStreamTests.TheLiveFrameStreamsNewestFirstAndAReaderThatFallsBehindSkipsWhatItMissed|FullyQualifiedName~NodePlanetaryTests.ARefusedStartSaysWhyAndHoldsNothing|FullyQualifiedName~NodeRunsProcessTests.AnInteractiveRunStopsAGraceAfterItsLastClientGoesAndAClientBackWithinItKeepsIt|FullyQualifiedName~MotionOperationTests.AGotoAtTheSitesPoleGoesHomeAndAnyOtherDoesNot|FullyQualifiedName~NodeGuidingTests.NodeGuidingCalibratesOnDemandAndReportsTheResultThenTheLoopComesBack|FullyQualifiedName~NodeGuidingTests.NodeGuidingGuidesFromTheLoopOnTheChosenStarAndProducesSamples'
-  NAMED_COUNT: 9   # 5 facts + the 4 rows of the goto theory
+  NAMED_FILTER: ${{ inputs.filter || 'FullyQualifiedName~NodeFrameStreamTests.TheLiveFrameStreamsNewestFirstAndAReaderThatFallsBehindSkipsWhatItMissed|FullyQualifiedName~NodePlanetaryTests.ARefusedStartSaysWhyAndHoldsNothing|FullyQualifiedName~NodeRunsProcessTests.AnInteractiveRunStopsAGraceAfterItsLastClientGoesAndAClientBackWithinItKeepsIt|FullyQualifiedName~MotionOperationTests.AGotoAtTheSitesPoleGoesHomeAndAnyOtherDoesNot|FullyQualifiedName~NodeGuidingTests.NodeGuidingCalibratesOnDemandAndReportsTheResultThenTheLoopComesBack|FullyQualifiedName~NodeGuidingTests.NodeGuidingGuidesFromTheLoopOnTheChosenStarAndProducesSamples' }}
+  NAMED_COUNT: ${{ inputs.filter && inputs.count || '9' }}   # 9 = 5 facts + the 4 rows of the goto theory
+  COPIES: ${{ inputs.copies || '1' }}
   # --hangdump-timeout 120s (in both loops): a run where no test moves for 120 s leaves a dump of every thread, so a hang
   # says what it waited on. Above the slowest healthy test measured here (82 s, EquipmentFlowProcessTests on run
   # 42021732287); a test xunit stops at its own Timeout first is explained by its log instead.
@@ -94,21 +117,34 @@ jobs:
           PER_SHARD=$(( (ITERATIONS + SHARDS - 1) / SHARDS ))
           for i in $(seq 1 "$PER_SHARD"); do
             echo "::group::shard ${{ matrix.shard }}, iteration $i of $PER_SHARD"
-            if ! dotnet test TianWen.Lib.Tests.Functional -c $BUILD_CONF --no-build \
+            # Each copy writes its own log, printed once all have ended, so two copies' lines never mix.
+            pids=()
+            for c in $(seq 1 "$COPIES"); do
+              dotnet test TianWen.Lib.Tests.Functional -c $BUILD_CONF --no-build \
                  --filter "$NAMED_FILTER" --minimum-expected-tests "$NAMED_COUNT" --output Detailed --hangdump --hangdump-timeout 120s \
-                 --report-trx --report-trx-filename "alone-${{ matrix.shard }}-$i.trx" --results-directory test-results-alone/; then
+                 --report-trx --report-trx-filename "alone-${{ matrix.shard }}-$i-$c.trx" --results-directory test-results-alone/ > "copy-$c.log" 2>&1 &
+              pids+=($!)
+            done
+            failed=0
+            for c in $(seq 1 "$COPIES"); do
+              wait "${pids[$((c - 1))]}" || failed=$((failed + 1))
+              echo "--- copy $c of $COPIES"
+              cat "copy-$c.log"
+            done
+            if [ "$failed" -ne 0 ]; then
               echo "::endgroup::"
-              echo "::error::shard ${{ matrix.shard }}, iteration $i of $PER_SHARD failed"
+              echo "::error::shard ${{ matrix.shard }}, iteration $i of $PER_SHARD: $failed of $COPIES copies failed"
               # The failed tests are read back out of this iteration's TRX, so the run summary names them without opening the log.
               {
                 echo "### Shard ${{ matrix.shard }} failed on iteration $i of $PER_SHARD (alone)"
-                grep -ohP 'testName="[^"]*"[^>]*outcome="Failed"' test-results-alone/alone-${{ matrix.shard }}-$i.trx 2>/dev/null \
+                grep -ohP 'testName="[^"]*"[^>]*outcome="Failed"' test-results-alone/alone-${{ matrix.shard }}-$i-*.trx 2>/dev/null \
                   | sed -E 's/testName="([^"]*)".*/- \1/' | sort -u
               } >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
             echo "::endgroup::"
           done
+          echo "### Shard ${{ matrix.shard }}: $((PER_SHARD * COPIES)) of $((PER_SHARD * COPIES)) runs passed, $COPIES at once" >> "$GITHUB_STEP_SUMMARY"
         working-directory: src
       - name: A failed shard (or build) cancels the whole run
         if: failure()

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Shouldly;
 using System;
 using System.Threading.Tasks;
@@ -21,7 +22,7 @@ public class CameraFrameTests(ITestOutputHelper output)
         return (ICameraDriver)await hub.ConnectAsync(new FakeDevice(DeviceType.Camera, 1), TestContext.Current.CancellationToken);
     }
 
-    [Theory]
+    [Theory(Timeout = 30_000)]
     [InlineData(1)]
     [InlineData(2)]
     public async Task NoFrameReadsOutTheWholeBinnedSensor(int bin)
@@ -39,7 +40,7 @@ public class CameraFrameTests(ITestOutputHelper output)
 
     // The fake refused both of these until this change: an origin was checked against the pixel pitch in microns, and the
     // whole sensor against a strict bound. DAL's setters had been fixed; the fake's had not.
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task TheWholeSensorAndAnOriginPastTheCornerAreBothFrames()
     {
         var camera = await ConnectAsync();
@@ -51,7 +52,7 @@ public class CameraFrameTests(ITestOutputHelper output)
         Should.Throw<ArgumentOutOfRangeException>(() => camera.StartX = camera.CameraXSize);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task AFrameIsSnappedToTheCamerasStepsAndKeptOnTheSensor()
     {
         var camera = await ConnectAsync();
@@ -65,7 +66,7 @@ public class CameraFrameTests(ITestOutputHelper output)
 
     // The camera's constraints name the UNBINNED sensor at any binning, so only the binned sensor's own extent keeps a
     // frame asked for in unbinned terms, or one near the binned edge, on the sensor at bin 2.
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ABinnedFrameIsKeptOnTheBinnedSensor()
     {
         var camera = await ConnectAsync();
@@ -80,12 +81,43 @@ public class CameraFrameTests(ITestOutputHelper output)
         nearTheEdge.Width.ShouldBe(96);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ACameraIsNotBinnedPastItsMost()
     {
         var camera = await ConnectAsync();
 
         Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrame(camera.MaxBinX + 1, frame: null));
         Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrame(0, frame: null));
+    }
+
+    // Width and then height let a stream that reads the settings between the two restart at half of the change (#2760).
+    [Fact]
+    public void AFramesSizeReachesTheCameraInOneCall()
+    {
+        var camera = Substitute.For<ICameraDriver>();
+        camera.CameraXSize.Returns(4000);
+        camera.CameraYSize.Returns(3000);
+        camera.MaxBinX.Returns((short)1);
+        camera.MaxBinY.Returns((short)1);
+        camera.RoiConstraints.Returns(RoiConstraints.ForSensor(4000, 3000));
+
+        camera.SetFrame(1, new RoiRect(8, 6, 640, 320)).ShouldBe(new RoiRect(8, 6, 640, 320));
+
+        camera.Received(1).SetFrameSize(640, 320);
+        camera.DidNotReceiveWithAnyArgs().NumX = default;
+        camera.DidNotReceiveWithAnyArgs().NumY = default;
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task TheFakeTakesBothSidesOfASizeOrNeither()
+    {
+        var camera = await ConnectAsync();
+        camera.SetFrameSize(96, 50);
+        (camera.NumX, camera.NumY).ShouldBe((96, 50));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrameSize(64, camera.CameraYSize + 1));
+        Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrameSize(0, 32));
+
+        (camera.NumX, camera.NumY).ShouldBe((96, 50), "the width is not taken when the height is refused");
     }
 }

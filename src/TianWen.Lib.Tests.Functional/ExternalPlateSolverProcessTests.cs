@@ -1,6 +1,8 @@
 using Shouldly;
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,7 +12,7 @@ using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using Xunit;
 
-namespace TianWen.Lib.Tests;
+namespace TianWen.Lib.Tests.Functional;
 
 /// <summary>
 /// An external solver's tool must never outlive the call that started it. On 2026-09-27 a wedged WSL
@@ -19,13 +21,16 @@ namespace TianWen.Lib.Tests;
 /// <c>wsl.exe</c> pair behind (2,444 of them). These tests stand a tool that never exits in for the real
 /// one, started one process down as <c>wsl.exe</c> and <c>bash -l -c</c> start theirs.
 /// </summary>
-[Collection("Astrometry")]
-public class ExternalPlateSolverProcessTests
+/// <remarks>
+/// Here and not among the unit tests because every test starts real processes and waits on them (#2549). Every test hands the
+/// stand-in its output, so a test that runs out of time shows each stage and each line the tool printed.
+/// </remarks>
+public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
 {
     [Fact(Timeout = 60_000)]
     public async Task AProbeThatNeverExitsCountsAsAbsentAndLeavesNothingRunning()
     {
-        var solver = new StandInToolSolver(hang: true, SystemTimeProvider.Instance);
+        var solver = new StandInToolSolver(hang: true, SystemTimeProvider.Instance, output);
 
         // Bounded by the test's own timeout, never a stopwatch (CLAUDE.md): the stand-in sleeps 120 s, so a probe that did not stop it
         // fails at 60. A budget of the probe's bound plus 10 read 15.5 on a CI runner whose cores a parallel test held.
@@ -41,8 +46,7 @@ public class ExternalPlateSolverProcessTests
         // Every line the tool prints and every stage, live: on windows-latest this test once ran to its 60 s timeout having printed
         // nothing (run 42885521250, #2054), which left no way to tell a tool that never started from one that never printed or a
         // cancel that never ended it.
-        var log = TestContext.Current.TestOutputHelper;
-        var solver = new StandInToolSolver(hang: true, SystemTimeProvider.Instance, log: log);
+        var solver = new StandInToolSolver(hang: true, SystemTimeProvider.Instance, output);
         var ct = TestContext.Current.CancellationToken;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var fits = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".fits");
@@ -67,7 +71,7 @@ public class ExternalPlateSolverProcessTests
     [Fact(Timeout = 60_000)]
     public async Task AToolThatAnswersIsStillFound()
     {
-        var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance);
+        var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
 
         (await solver.CheckSupportAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
     }
@@ -82,7 +86,7 @@ public class ExternalPlateSolverProcessTests
     {
         var ct = TestContext.Current.CancellationToken;
         var clock = new FakeTimeProviderWrapper();
-        var solver = new StandInToolSolver(hang: true, clock, probeBound: TimeSpan.FromHours(1));
+        var solver = new StandInToolSolver(hang: true, clock, output, probeBound: TimeSpan.FromHours(1));
 
         var probe = solver.CheckSupportAsync(ct).AsTask();
         await solver.InnerPidPrinted.WaitAsync(ct);
@@ -104,6 +108,10 @@ public class ExternalPlateSolverProcessTests
         // Awaited, not read: the line is raised on the output reader's thread, so it can still be in flight when the call that killed
         // the tool returns (#1315).
         var inner = await solver.InnerPidPrinted.WaitAsync(TestContext.Current.CancellationToken);
+        // The id is all the stand-in prints. When the inner process wrote to the same output, its text and the id could land in one
+        // line ("Pinging 127.0.0.1 68352with 32 bytes of data:"), which is no id, and the test waited for one to its timeout
+        // (#2195, #2549): 1 run in 120 on a quiet machine.
+        solver.Printed.ShouldBe([inner.ToString(CultureInfo.InvariantCulture)]);
 
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while ((IsRunning(outer) || IsRunning(inner)) && DateTime.UtcNow < deadline)
@@ -132,7 +140,7 @@ public class ExternalPlateSolverProcessTests
     /// A solver whose "tool" is a shell that starts a second process and prints its id: one that never
     /// exits (<paramref name="hang"/>) or one that exits 0 at once.
     /// </summary>
-    private sealed class StandInToolSolver(bool hang, ITimeProvider clock, TimeSpan? probeBound = null, ITestOutputHelper? log = null)
+    private sealed class StandInToolSolver(bool hang, ITimeProvider clock, ITestOutputHelper log, TimeSpan? probeBound = null)
         : ExternalProcessPlateSolverBase(clock)
     {
         // Measures only, for the log: how long each stage took from the solver's creation. Nothing waits on it.
@@ -151,11 +159,15 @@ public class ExternalPlateSolverProcessTests
         public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
         private readonly TaskCompletionSource<int> _innerPid = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ConcurrentQueue<string> _printed = new ConcurrentQueue<string>();
 
         public int? StartedPid { get; private set; }
 
         /// <summary>The id of the process the tool started, once the tool has printed it.</summary>
         public Task<int> InnerPidPrinted => _innerPid.Task;
+
+        /// <summary>Every line the tool has printed on its output so far.</summary>
+        public string[] Printed => [.. _printed];
 
         public override string Name => "stand-in tool";
 
@@ -182,8 +194,9 @@ public class ExternalPlateSolverProcessTests
         {
             // On Windows the inner process is started through .NET, not Start-Process: a cmdlet is found by module auto-loading,
             // which reads the module analysis cache of every module on PSModulePath (a hosted runner carries the Az modules), and
-            // the stand-in's first command is the one place a cold cache would show. [Process]::Start needs no module, and with no
-            // redirection of its own the child writes to the tool's own redirected output, as Start-Process -NoNewWindow did.
+            // the stand-in's first command is the one place a cold cache would show. [Process]::Start needs no module. ping's output
+            // goes to a pipe of its own, so the id is the only thing on the tool's (ShouldAllExitAsync says why); its error output is
+            // still the tool's, so it holds on to the tool's pipes as a real tool's child does.
             var startInfo = OperatingSystem.IsWindows()
                 ? new ProcessStartInfo("pwsh")
                 {
@@ -191,7 +204,7 @@ public class ExternalPlateSolverProcessTests
                     {
                         "-NoProfile", "-NonInteractive", "-Command",
                         hang
-                            ? "$c = [System.Diagnostics.Process]::Start('ping', '-n 120 127.0.0.1'); [Console]::Out.WriteLine($c.Id); [Console]::Out.Flush(); $c.WaitForExit()"
+                            ? "$i = [System.Diagnostics.ProcessStartInfo]::new('ping', '-n 120 127.0.0.1'); $i.RedirectStandardOutput = $true; $c = [System.Diagnostics.Process]::Start($i); [Console]::Out.WriteLine($c.Id); [Console]::Out.Flush(); $c.WaitForExit()"
                             : "$c = [System.Diagnostics.Process]::Start('cmd', '/c exit 0'); [Console]::Out.WriteLine($c.Id); $c.WaitForExit(); exit 0",
                     },
                 }
@@ -216,6 +229,7 @@ public class ExternalPlateSolverProcessTests
                     if (e.Data is { } line)
                     {
                         Stage($"tool: {line}");
+                        _printed.Enqueue(line);
                     }
                     if (int.TryParse(e.Data?.Trim(), out var pid))
                     {

@@ -26,12 +26,21 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     /// The camera's settings as one immutable holder, replaced by reference (#1598): a reader on any thread sees one whole
     /// set, never fields torn between two, and a reopen or a reset never publishes the power-on defaults on the way.
     /// </summary>
-    private sealed class SettingsHolder(CameraSettings value)
+    private sealed class SettingsHolder(CameraSettings value, int revision = 0)
     {
         public CameraSettings Value { get; } = value;
+
+        /// <summary>How many times the settings were replaced before this holder.</summary>
+        public int Revision { get; } = revision;
     }
 
     private SettingsHolder _settingsHolder = new(default);
+
+    /// <summary>
+    /// How many times the settings were changed. A stream pass can fall between any two changes, so a test that two fields
+    /// are set as one change reads it before and after (#2760).
+    /// </summary>
+    internal int SettingsRevision => Volatile.Read(ref _settingsHolder).Revision;
 
     /// <summary>One whole snapshot of the settings; a method that reads more than one field takes it once.</summary>
     private CameraSettings Settings => Volatile.Read(ref _settingsHolder).Value;
@@ -45,7 +54,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         while (true)
         {
             var current = Volatile.Read(ref _settingsHolder);
-            var next = new SettingsHolder(change(current.Value));
+            var next = new SettingsHolder(change(current.Value), current.Revision + 1);
             if (ReferenceEquals(Interlocked.CompareExchange(ref _settingsHolder, next, current), current))
             {
                 return;
@@ -365,6 +374,30 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 throw new ArgumentOutOfRangeException(nameof(value), "Height must be between 1 and Camera size (binned)");
             }
         }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One change to the settings, which the stream reads whole once a pass, so it sees the old size or the new one and never
+    /// the new width with the old height (#2760). A size that does not fit changes neither.
+    /// </remarks>
+    public void SetFrameSize(int width, int height)
+    {
+        if (!Connected)
+        {
+            throw NotConnectedException();
+        }
+        // <=, not <; see NumX for why the strict bound made a full binned frame unreachable.
+        if (width < 1 || width * BinX > CameraXSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), width, "Width must be between 1 and Camera size (binned)");
+        }
+        if (height < 1 || height * BinY > CameraYSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height), height, "Height must be between 1 and Camera size (binned)");
+        }
+
+        UpdateSettings(s => s with { Width = width, Height = height });
     }
 
     public int OffsetMin { get; private set; }

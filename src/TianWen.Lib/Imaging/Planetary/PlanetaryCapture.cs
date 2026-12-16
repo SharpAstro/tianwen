@@ -154,8 +154,9 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
     // nothing pending.
     private long _pendingExposureTicks;
     private int _pendingGain = NoGain;
-    private int _pendingRoiW;
-    private int _pendingRoiH;
+    // Width and height as one value: staged as two, a drain between the writes took the width with no height, dropped it, and
+    // then dropped the height the same way, so the resize was lost without a word.
+    private PendingRoiSize? _pendingRoi;
     private int _pendingJogX;
     private int _pendingJogY;
     // 0 and -1 are "nothing pending": a depth is staged as its BitDepth value, the readout mode as 0 or 1.
@@ -527,8 +528,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
         // Snap the requested size to the camera's real ROI rule (free step-1 default for ASCOM / Alpaca; the fake
         // reports ZWO-style 8 / 2). The whole sensor is a legal size.
         var snapped = camera.RoiConstraints.Snap(new RoiRect(0, 0, width, height));
-        camera.NumX = snapped.Width;
-        camera.NumY = snapped.Height;
+        camera.SetFrameSize(snapped.Width, snapped.Height);
         return (snapped.Width, snapped.Height);
     }
 
@@ -562,8 +562,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
         // Clear any live-control changes staged before/after the previous run so they don't bleed into this one.
         Volatile.Write(ref _pendingExposureTicks, 0);
         Volatile.Write(ref _pendingGain, NoGain);
-        Volatile.Write(ref _pendingRoiW, 0);
-        Volatile.Write(ref _pendingRoiH, 0);
+        Volatile.Write(ref _pendingRoi, null);
         Interlocked.Exchange(ref _pendingJogX, 0);
         Interlocked.Exchange(ref _pendingJogY, 0);
         Volatile.Write(ref _pendingBitDepth, 0);
@@ -1418,11 +1417,9 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
 
     /// <summary>Resizes the readout window (ROI) of the running stream, snapped to the camera's ROI rule; the frame stream
     /// rebuilds at the new size on the next frame (the live stack restarts cleanly at the new framing).</summary>
-    public void SetRoiSize(int width, int height)
-    {
-        Volatile.Write(ref _pendingRoiW, width);
-        Volatile.Write(ref _pendingRoiH, height);
-    }
+    public void SetRoiSize(int width, int height) => Volatile.Write(ref _pendingRoi, new PendingRoiSize(width, height));
+
+    private sealed record PendingRoiSize(int Width, int Height);
 
     // Lens steps asked for while streaming, in order, each taken between two frames (a camera's own lens drive, #681).
     private readonly System.Collections.Concurrent.ConcurrentQueue<LensFocusStep> _pendingLensSteps = new();
@@ -1622,8 +1619,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
 
         // ROI size: NumX/NumY (the streaming driver re-reads them per frame; the loop rebuilds the stream when the next
         // frame's dimensions change).
-        var rw = Interlocked.Exchange(ref _pendingRoiW, 0);
-        var rh = Interlocked.Exchange(ref _pendingRoiH, 0);
+        var roi = Interlocked.Exchange(ref _pendingRoi, null);
         var expTicks = Interlocked.Exchange(ref _pendingExposureTicks, 0);
         var gain = Interlocked.Exchange(ref _pendingGain, NoGain);
         var jx = Interlocked.Exchange(ref _pendingJogX, 0);
@@ -1652,20 +1648,20 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
             }
         }
 
-        if (rw <= 0 && rh <= 0 && expTicks <= 0 && gain < 0 && jx == 0 && jy == 0 && depth == 0 && highSpeed < 0)
+        if (roi is null && expTicks <= 0 && gain < 0 && jx == 0 && jy == 0 && depth == 0 && highSpeed < 0)
         {
             return; // nothing staged
         }
 
         try
         {
-            if (rw > 0 && rh > 0)
+            if (roi is { Width: > 0, Height: > 0 })
             {
                 // Snapped here, for every host, as the start's window is (ConfigureRoi): a size a host already snapped
-                // snaps to itself, and one a client asked for over the wire must not reach the camera unsnapped.
-                var snapped = camera.RoiConstraints.Snap(new RoiRect(0, 0, rw, rh));
-                camera.NumX = snapped.Width;
-                camera.NumY = snapped.Height;
+                // snaps to itself, and one a client asked for over the wire must not reach the camera unsnapped. Width and
+                // height in one call: the stream is running, and a pass between two writes restarts it at half of the change.
+                var snapped = camera.RoiConstraints.Snap(new RoiRect(0, 0, roi.Width, roi.Height));
+                camera.SetFrameSize(snapped.Width, snapped.Height);
             }
 
             if (video is not null && (expTicks > 0 || gain >= 0 || depth != 0 || highSpeed >= 0))
@@ -1715,7 +1711,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
             // exactly what was applied -- the last such line before a freeze pinpoints the trigger.
             logger.LogDebugOffThread(
                 "Planetary live control applied: roi={RoiW}x{RoiH} exposureTicks={ExpTicks} gain={Gain} jog=({Jx},{Jy}) depth={Depth} highSpeed={HighSpeed}.",
-                rw, rh, expTicks, gain, jx, jy, depth, highSpeed);
+                roi?.Width ?? 0, roi?.Height ?? 0, expTicks, gain, jx, jy, depth, highSpeed);
         }
         catch (OperationCanceledException)
         {

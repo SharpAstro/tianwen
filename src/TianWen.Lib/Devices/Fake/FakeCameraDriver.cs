@@ -570,7 +570,10 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
             // rejected, so no caller could ask the fake for its whole sensor.
             else if (value >= 1 && value * BinX <= CameraXSize)
             {
-                _cameraSettings = _cameraSettings with { Width = value };
+                lock (_lock)
+                {
+                    _cameraSettings = _cameraSettings with { Width = value };
+                }
             }
             else
             {
@@ -599,12 +602,38 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
             }
             else if (value >= 1 && value * BinY <= CameraYSize)
             {
-                _cameraSettings = _cameraSettings with { Height = value };
+                lock (_lock)
+                {
+                    _cameraSettings = _cameraSettings with { Height = value };
+                }
             }
             else
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "Height must be between 1 and Camera size (binned)");
             }
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Both under the one lock the stream reads the size under, so it sees the old size or the new one, as DAL's does.</remarks>
+    public void SetFrameSize(int width, int height)
+    {
+        if (!Connected)
+        {
+            throw new InvalidOperationException("Camera is not connected");
+        }
+        if (width < 1 || width * BinX > CameraXSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), width, "Width must be between 1 and Camera size (binned)");
+        }
+        if (height < 1 || height * BinY > CameraYSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height), height, "Height must be between 1 and Camera size (binned)");
+        }
+
+        lock (_lock)
+        {
+            _cameraSettings = _cameraSettings with { Width = width, Height = height };
         }
     }
 
