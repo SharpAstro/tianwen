@@ -166,7 +166,7 @@ internal sealed partial class ImageSubCommand(
 {
     public Command Build()
     {
-        var image = new Command("image", "Single-image enhancement, render and measurement verbs (autocrop, crop, sharpen, flatten, render, stats, sources, channel-offsets), and a mono colour composition's steps, one verb each as in PixInsight (align, linear-fit, match-psf, deblur, remove-stars, continuum, add-line, denoise, luminance, lrgb, add-stars), with combine to run them in order.")
+        var image = new Command("image", "Single-image enhancement, render and measurement verbs (autocrop, crop, resize, debayer, convert, sharpen, flatten, render, info, stats, histogram, sources, channel-offsets), and a mono colour composition's steps, one verb each as in PixInsight (align, linear-fit, match-psf, deblur, remove-stars, continuum, add-line, denoise, luminance, lrgb, add-stars), with combine to run them in order.")
         {
             Subcommands =
             {
@@ -178,6 +178,12 @@ internal sealed partial class ImageSubCommand(
                 BuildStatsCommand(),
                 BuildSourcesCommand(),
                 BuildChannelOffsetsCommand(),
+                // The image as a file (ImageSubCommand.Files.cs).
+                BuildInfoCommand(),
+                BuildHistogramCommand(),
+                BuildDebayerCommand(),
+                BuildResizeCommand(),
+                BuildConvertCommand(),
                 // A mono colour composition's steps, one verb each (ImageSubCommand.Steps.cs), and the recipe that runs them.
                 BuildAlignCommand(),
                 BuildLinearFitCommand(),
@@ -3049,10 +3055,14 @@ internal sealed partial class ImageSubCommand(
             || path.EndsWith(".fit", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".fts", StringComparison.OrdinalIgnoreCase);
 
+    // A compressed FITS file has two endings, x.fits.gz and x.fit.fz, and its name is what stands before both.
     private static string StripExtension(string path)
     {
         var ext = Path.GetExtension(path);
-        return string.IsNullOrEmpty(ext) ? path : path[..^ext.Length];
+        var stem = string.IsNullOrEmpty(ext) ? path : path[..^ext.Length];
+        return (Image.IsGzipped(path) || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase)) && HasFitsExtension(stem)
+            ? stem[..^Path.GetExtension(stem).Length]
+            : stem;
     }
 
     private static string ReplaceExtension(string path, string newExt)

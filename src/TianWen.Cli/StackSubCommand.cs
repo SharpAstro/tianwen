@@ -106,7 +106,9 @@ internal sealed class StackSubCommand(
                         + "the ring a debayered OSC plane draws, where every star is a spike per colour. Lanczos3 is the same kernel "
                         + "unclamped (13 percent of a bright star's peak below the sky on such a plane). Bilinear (every master built "
                         + "before 7.1) adds phase times one minus phase of a pixel's variance per axis: about a pixel of FWHM in "
-                        + "quadrature at 2 px seeing, measured star by star on a real night. docs/plans/deconvolver-training.md, R1.",
+                        + "quadrature at 2 px seeing, measured star by star on a real night. docs/plans/deconvolver-training.md, R1. "
+                        + "Lanczos3Rooted leaves fewer stars under 2 px wide with a pixel darker than the sky beside them; it needs a "
+                        + "strategy that shifts whole frames (Float16Staged, not TilePipelined).",
             DefaultValueFactory = _ => WarpInterpolation.Lanczos3Clamped,
         };
         var snrMinOpt = new Option<float>("--snr-min")

@@ -122,7 +122,7 @@ public partial class Image
     /// star counts, HFDs and every byte-pinned detector expectation are untouched. Re-centring would
     /// average a different set of neighbours and change all of them.</para>
     /// </remarks>
-    internal const float BilinearMonoGridOffset = 0.5f;
+    public const float BilinearMonoGridOffset = 0.5f;
 
     /// <summary>
     /// Share of a mosaic detection's background-subtracted 3 by 3 flux carried by its brightest photosite

@@ -53,16 +53,30 @@ stack demosaics, that hundredth was a hundredth of one ADU, and red and blue cam
 `--stack-debayer VNG` is less noisy now, and star measuring (VNG by default) moves slightly, so a workbench project runs its
 stack and grade steps again. The viewer and the files it saves are unchanged.
 
-**MHC held, a demosaic without the checkerboard round stars** (#2787): the viewer's debayer menu and `--stack-debayer` offer
-`MHCHeld` beside MHC. It keeps each filled-in value between its neighbours of the same colour, so a small bright star no longer wears
-MHC's ring of dark pixels. The light of a real frame's bright stars is kept within 3 percent on average over many stars; one small star on one
-still takes a colour cast that depends on its place. A stack takes it where the strategy debayers whole frames; the tile-pipelined
-strategy debayers strips (`DebayerRegionIntoAsync`), which supports AHD only, and refuses MHC, MHCHeld and VNG. Nothing uses it unless
-it is chosen.
-
 **A shift without the dark edge beside sharp stars, on request** (#2444): `--warp-interpolation Lanczos3Rooted` moves each frame on the square
 root of its brightness above the sky. A star under 2 px wide no longer gets a pixel darker than the sky beside it, and its peak comes out nearer
 the truth. Away from stars the result is today's to the bit. The default is unchanged.
+
+**MHC held, a demosaic without the checkerboard round stars** (#2787): the viewer's debayer menu and `--stack-debayer` offer `MHCHeld`
+beside MHC. It keeps each filled-in value between its neighbours of the same colour, so a small bright star no longer wears MHC's ring
+of dark pixels. The light of the stars above 200 sigma on a real IMX533 frame is kept within 3 percent as an average over their places
+on the mosaic (a synthetic 1.7 px star's mean has green 6 percent high); one small star on one still takes a colour cast that depends
+on its place. A stack takes it where the strategy debayers whole frames; the tile-pipelined strategy debayers strips
+(`DebayerRegionIntoAsync`), which supports AHD only, and refuses MHC, MHCHeld and VNG. Nothing uses it unless it is chosen.
+
+**A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour
+session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
+star and tints it (#2787). A store baked without the option keeps its sessions' keys.
+
+**Five commands for an image as a file**, all under `tianwen image`. `info` prints a FITS file's headers (#513). `histogram` shows how the
+pixel values are spread, as text or as a PNG (#514). `debayer` turns a raw colour frame into a colour image (#510). `resize` makes an image
+smaller, by averaging, or larger, and writes its plate solution to match; it is a workbench step too (#2281). `convert` writes it as FITS,
+TIFF, PNG or JPEG with its pixel values unchanged (#515).
+
+**A PNG, a JPEG or an 8 or 16-bit TIFF saved as FITS keeps its picture.** The reader puts their values on 0 to 1, and the FITS writer then
+stored them as the integers their bit depth named, so nearly every pixel came out 0. They are written as floats now.
+
+**A command's default output for `x.fits.gz` or `x.fit.fz` is named after `x`**: `x_sharpened.fits`, where it was `x.fits_sharpened.fits`.
 
 ## 10.1
 

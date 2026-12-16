@@ -234,7 +234,7 @@ public partial class Image
         // The root's scale and sky are a whole plane's: a caller that holds a strip would give each strip its own, and a seam.
         if (interpolation == WarpInterpolation.Lanczos3Rooted)
         {
-            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "Lanczos3Rooted shifts whole frames (#2444).");
+            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "Lanczos3Rooted shifts whole frames, which the tile-pipelined strategy does not: choose another, such as --strategy Float16Staged (#2444).");
         }
 
         var shifted = ChannelCount == 3 && !shifts.IsZero;
@@ -1231,14 +1231,7 @@ public partial class Image
         // refers to camera hardware binning, not this software downsample. A DECLARED scale scales
         // too: GetImageDim prefers it, so leaving it alone reported the un-downsampled scale for any
         // frame that stated one (NaN stays NaN).
-        var newMeta = imageMeta with
-        {
-            PixelSizeX = imageMeta.PixelSizeX * factor,
-            PixelSizeY = imageMeta.PixelSizeY * factor,
-            DeclaredPixelScale = imageMeta.DeclaredPixelScale * factor,
-            // Its origin is in the full-size pixels of its stack's frame, which this scale no longer is: none rather than a wrong one (#2568).
-            Alignment = null,
-        };
+        var newMeta = MetaForGrid(factor, factor);
 
         return new Image(dst, bitDepth, MaxValue, MinValue, pedestal, newMeta);
     }

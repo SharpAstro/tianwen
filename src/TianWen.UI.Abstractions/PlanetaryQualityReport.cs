@@ -1,11 +1,10 @@
 using System;
 using System.Globalization;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
-using SharpAstro.Png;
 using TianWen.Lib.Imaging.Planetary;
+using static TianWen.UI.Abstractions.ReportChart;
 
 namespace TianWen.UI.Abstractions;
 
@@ -30,11 +29,6 @@ public static class PlanetaryQualityReport
     /// <summary>The picture's height, px.</summary>
     public const uint Height = 960;
 
-    private static readonly RGBAColor32 Background = new RGBAColor32(0x14, 0x18, 0x22, 0xff);
-    private static readonly RGBAColor32 PlotBackground = new RGBAColor32(0x1b, 0x20, 0x2c, 0xff);
-    private static readonly RGBAColor32 Grid = new RGBAColor32(0x33, 0x3a, 0x48, 0xff);
-    private static readonly RGBAColor32 Ink = new RGBAColor32(0xd8, 0xdc, 0xe4, 0xff);
-    private static readonly RGBAColor32 DimInk = new RGBAColor32(0x9a, 0xa2, 0xb0, 0xff);
     private static readonly RGBAColor32 Curve = new RGBAColor32(0x7f, 0xc8, 0xff, 0xff);
     private static readonly RGBAColor32 Band = new RGBAColor32(0x7f, 0xc8, 0xff, 0x55);
     private static readonly RGBAColor32 Median = new RGBAColor32(0xec, 0xf2, 0xff, 0xff);
@@ -136,17 +130,8 @@ public static class PlanetaryQualityReport
     }
 
     /// <summary>Renders <paramref name="curve"/> as a PNG at <paramref name="path"/>, in the app's own text face.</summary>
-    public static async Task WritePngAsync(PlanetaryQualityCurve curve, string title, string path, CancellationToken cancellationToken = default)
-    {
-        using var renderer = new RgbaImageRenderer(Width, Height);
-        Render(renderer, curve, title, BundledFonts.Resolve().Text);
-        var png = PngWriter.Encode(renderer.Surface.Pixels, (int)Width, (int)Height, new PngWriteOptions { Cicp = CicpChunk.Srgb });
-        if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } folder)
-        {
-            Directory.CreateDirectory(folder);
-        }
-        await File.WriteAllBytesAsync(path, png, cancellationToken).ConfigureAwait(false);
-    }
+    public static Task WritePngAsync(PlanetaryQualityCurve curve, string title, string path, CancellationToken cancellationToken = default)
+        => ReportChart.WritePngAsync(Width, Height, (renderer, font) => Render(renderer, curve, title, font), path, cancellationToken);
 
     /// <summary>The caption: how many frames, how many were left out and why, and where the curve's head ends.</summary>
     public static string Caption(PlanetaryQualityCurve curve)
@@ -238,25 +223,4 @@ public static class PlanetaryQualityReport
         }
         Text(renderer, yTitle, fontFamily, label * 0.9f, DimInk, x + 6, y + 4, (int)(label * 16f), (int)(label * 1.4f), TextAlign.Near);
     }
-
-    private static void Text<TSurface>(Renderer<TSurface> renderer, string text, string fontFamily, float size, RGBAColor32 colour,
-        int x, int y, int w, int h, TextAlign horizontal)
-    {
-        if (string.IsNullOrEmpty(fontFamily) || w <= 0 || h <= 0)
-        {
-            return;
-        }
-        renderer.DrawText(text, fontFamily, size, colour, MakeRect(x, y, w, h), horizontal, TextAlign.Center);
-    }
-
-    private static void FillRect<TSurface>(Renderer<TSurface> renderer, int x, int y, int w, int h, RGBAColor32 colour)
-    {
-        if (w > 0 && h > 0)
-        {
-            renderer.FillRectangle(MakeRect(x, y, w, h), colour);
-        }
-    }
-
-    // RectInt is (LowerRight, UpperLeft).
-    private static RectInt MakeRect(int x, int y, int w, int h) => new RectInt((x + w, y + h), (x, y));
 }
