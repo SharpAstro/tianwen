@@ -41,7 +41,7 @@ public class DatasetStarArmOptionsTests
         DatasetSubCommand.SpikesByOpticsConflict(true, starSpikes: true, false, true, false).ShouldNotBeNull().ShouldContain("--star-spikes");
         DatasetSubCommand.SpikesByOpticsConflict(true, false, starSpikeAngle: true, true, false).ShouldNotBeNull().ShouldContain("--star-spike-angle");
         DatasetSubCommand.SpikesByOpticsConflict(true, false, false, starsMode: false, false).ShouldNotBeNull().ShouldContain("--mode stars");
-        DatasetSubCommand.SpikesByOpticsConflict(false, false, false, true, companions: true).ShouldNotBeNull().ShouldContain("--optics and --spike-share");
+        DatasetSubCommand.SpikesByOpticsConflict(false, false, false, true, companions: true).ShouldNotBeNull().ShouldContain("--optics, --spike-share and --spikes-as-measured");
         // The stars arm's own spike flags are still allowed with each other, and with nothing of the optics' kind.
         DatasetSubCommand.SpikesByOpticsConflict(false, starSpikes: true, starSpikeAngle: true, true, false).ShouldBeNull();
     }

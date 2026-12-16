@@ -2400,6 +2400,36 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #1241: with <c>SpikesAsMeasured</c> an eight-blade lens draws eight rays on every saturated star wide enough, where the
+        /// default draws its share and a lens's nine blades; it takes no share, and needs the optics.
+        /// </summary>
+        [Fact]
+        public async Task SpikesAsMeasuredDrawTheLenssBladesOnEveryWideStar()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = SpikeOpticsOptions(bake, platesRoot, "optics-measured") with
+            {
+                SpikesByOptics = true, SpikesAsMeasured = true, SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.Lens, 12.0) { Blades = 8 }],
+            };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(options, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var everyStar = options with { OutDir = Path.Combine(_root, "optics-every"), SpikesAsMeasured = false, SpikeShare = (1.0, 1.0) };
+            (await DatasetDegradationExporter.RunAsync(everyStar, cancellationToken: TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            DatasetDegradationExporter.SpikesRow[] Spikes(string outDir) => [.. ReadInjectionRows(outDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!)];
+            var spikes = Spikes(options.OutDir);
+            spikes.ShouldNotBeEmpty();
+            spikes.ShouldAllBe(static s => s.Lines == 4 && Math.Abs(s.AngleDeg - 12.0) < 1e-9);
+            spikes.Length.ShouldBe(Spikes(everyStar.OutDir).Length, "every star that can carry them does");
+            log.Messages.ShouldContain(static m => m.Contains("8 blades", StringComparison.Ordinal));
+
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options with { SpikeShare = (0.1, 0.2) }, cancellationToken: TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { SpikesByOptics = false, SpikeOpticsOverrides = default }, cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        /// <summary>
         /// #2192: <c>BrightMeasured</c> on a scene that carries it: thirty round, isolated, unsaturated stars in every channel.
         /// Off (explicit or default) the export is byte-identical in every file, injections.jsonl included, and no row says
         /// Measured. On, the rows of the measured stars say Measured, a tile moves, and the session log counts the measured stars.

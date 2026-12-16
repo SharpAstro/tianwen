@@ -2061,7 +2061,11 @@ export of the injector; the physics does.
 
 ### R2d: a truly starless background, synthetic fine scales over the plate's coarse ones (the owner's direction, 2026-10-06)
 
-Tracked by #1311. Section 0 argued that the plate need not be starless, because its imperfections would be
+Tracked by #1311, closed 2026-12-16: D1 to D4 are built, D5's arms are read below, and the models since, the shipped one included, train on
+this background. Prediction 4 (the starlet energy at 4 to 16 px on real held-out masters within 5 percent) was never read in that form; the whole
+held-out masters the scorecard reads since took its place.
+
+Section 0 argued that the plate need not be starless, because its imperfections would be
 removal artefacts the net learns to leave. R2c's first check found something else: the plates keep about 29 REAL faint
 stars a tile, the same kind as the injected ones, so the target asks the net to remove a faint star and to keep one
 exactly like it. The owner asked whether there is data enough to make the starless background synthetic, add the stars
@@ -17383,6 +17387,23 @@ gate above was set on (0.764, synth11's 0.760), so only the differences read her
 One candidate is measured: the photo's red, green and blue do not sit on one centre, and ours do. Red stands 0.26 px from green on
 Ophiuchus, 0.18 and 0.20 on the two Small Magellanic Cloud nights and 0.16 on the Running Chicken, where a drawn star reads 0.06 to 0.10,
 which is the measurement's own noise.
+
+**The rays a lens's blades and a telescope's vanes put on a bright star** (#2761; the owner, 2026-12-16: "note that the telephoto also
+has the aperture blades, not quite spikes but still"). Read on the 123 colour masters of the 2026-10-12 store: each bright star's rings, their
+pattern at a fold averaged over up to 60 stars with its phase, since blades and vanes keep their angle through a night. The folds 7, 11, 13
+and 17 are the control (above noise on 9 of 264 readings on the 135 mm lens).
+
+| optics | masters | rays | above noise on | light three top radii out, share of the clip |
+|---|---:|---|---:|---|
+| 135 mm lens (its cards say 130 mm) | 66 | 18, nine blades | 36 | middle half 0.0003 to 0.0014 |
+| 24 to 36 mm lenses | 13 | 8, eight blades | 11 | middle half 0.0018 to 0.0092 |
+| SW Quattro 8 | 3 | 4 | 3 | 10th to 90th percentile 0.018 to 0.055 |
+| no TELESCOP, 138 mm and over | 11 | none | 1 | |
+
+`--spikes-by-optics` drew all of them alike: 0.002 to 0.02 of the clip, on 10 to 20 % of the stars, 18 rays for every lens, and a lens's rays
+on a master that names no telescope at any focal length. Against the middle of what the photos show that is 14 times the 135 mm
+lens's light and a quarter of the Newtonian's. `--spikes-as-measured` draws each at its own light on every star wide enough, gives a lens of 50 mm or less
+eight blades, and calls an unnamed master a lens only up to 135 mm.
 
 **What gives a drawn star away is mostly not the star.** The same classifier with one thing taken out of real and drawn crops alike
 (three seeds, `--saturated-by-level` and `--placement anywhere` on; R22's recipe reads the same within 0.03): as they are 0.907, only the

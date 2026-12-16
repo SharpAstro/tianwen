@@ -1385,7 +1385,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     {
         if (!spikesByOptics)
         {
-            return companions ? "--optics and --spike-share shape --spikes-by-optics; give that too" : null;
+            return companions ? "--optics, --spike-share and --spikes-as-measured shape --spikes-by-optics; give that too" : null;
         }
         if (starSpikes || starSpikeAngle)
         {
@@ -2375,10 +2375,18 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var opticsOpt = new Option<string[]>("--optics")
         {
-            Description = "With --spikes-by-optics (repeatable): session-filter=reflector|lens|none[@angleDeg], the session whose id holds " +
-                          "the filter (as --session matches) takes that kind in place of its TELESCOP's, at that angle where given. " +
+            Description = "With --spikes-by-optics (repeatable): session-filter=reflector|lens[blades]|none[@angleDeg], the session whose id holds " +
+                          "the filter (as --session matches) takes that kind in place of its TELESCOP's, at that angle where given; " +
+                          "lens8 is a lens of eight aperture blades, lens alone of nine. " +
                           "The first filter that names a session wins.",
             AllowMultipleArgumentsPerToken = false,
+        };
+        var spikesAsMeasuredOpt = new Option<bool>("--spikes-as-measured")
+        {
+            Description = "With --spikes-by-optics (#1241): every burnt-out star and giant with a top of 4 px or more carries its optics' rays, as every " +
+                          "such star of the archive's photos does, at the light measured on them: a four-vane spider's strongest, an eight-blade lens's " +
+                          "next, a nine-blade lens's (the Samyang 135) faint. A lens of 50 mm or less has eight blades, a longer one nine, and a master that names no " +
+                          "telescope is a lens up to 135 mm and draws none past it (#2761); --optics says otherwise. Not with --spike-share. Off by default.",
         };
         var spikeShareOpt = new Option<string?>("--spike-share")
         {
@@ -2528,7 +2536,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2892,10 +2900,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var spikesByOptics = parseResult.GetValue(spikesByOpticsOpt);
             var opticsTexts = parseResult.GetValue(opticsOpt) ?? [];
             var spikeShareText = parseResult.GetValue(spikeShareOpt);
+            var spikesAsMeasured = parseResult.GetValue(spikesAsMeasuredOpt);
             if (SpikesByOpticsConflict(spikesByOptics, starSpikes, starSpikeAngle is not null, mode == DatasetDegradationExporter.DegradationMode.Stars,
-                opticsTexts.Length > 0 || spikeShareText is not null) is { } spikesConflict)
+                opticsTexts.Length > 0 || spikeShareText is not null || spikesAsMeasured) is { } spikesConflict)
             {
                 consoleHost.WriteError(spikesConflict);
+                return 1;
+            }
+            if (spikesAsMeasured && spikeShareText is not null)
+            {
+                consoleHost.WriteError("--spikes-as-measured puts the optics' rays on every star wide enough; it takes no --spike-share");
                 return 1;
             }
             var giantsListedBySize = parseResult.GetValue(giantsListedBySizeOpt);
@@ -3201,6 +3215,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BurntCoreStar: burntCoreStar,
                 SpikeOpticsOverrides: opticsOverrides.ToImmutable(),
                 SpikeShare: spikeShare,
+                SpikesAsMeasured: spikesAsMeasured,
                 ContextPx: parseResult.GetValue(contextPxOpt),
                 ContextDown: parseResult.GetValue(contextDownOpt),
                 Catalogue: parseResult.GetValue(catalogueOpt),

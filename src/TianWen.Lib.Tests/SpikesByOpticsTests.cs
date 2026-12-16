@@ -43,6 +43,54 @@ public class SpikesByOpticsTests
         named.Matches("QHYCCD-QHY294C_x_y").ShouldBeFalse();
     }
 
+    /// <summary>#2761: the archive's own cards. The two ZS61 masters of 2024-10-02 name no telescope at 289 mm and draw none; the
+    /// unnamed 130, 24 and 25 mm ones are lenses.</summary>
+    [Theory]
+    [InlineData("", 289, SpikeOptics.None, 9)]
+    [InlineData("", 138, SpikeOptics.None, 9)]
+    [InlineData("", 0, SpikeOptics.None, 9)]
+    [InlineData("", -1, SpikeOptics.None, 9)]
+    [InlineData("", 130, SpikeOptics.Lens, 9)]
+    [InlineData("", 24, SpikeOptics.Lens, 8)]
+    [InlineData("Samyang 135 f/2 ED", 130, SpikeOptics.Lens, 9)]
+    [InlineData("SAMYANG 135mm", 130, SpikeOptics.Lens, 9)]
+    [InlineData("SAMYANG 35mm", 36, SpikeOptics.Lens, 8)]
+    [InlineData("SWQ8", 600, SpikeOptics.Reflector, 9)]
+    [InlineData("WO ZS61", 369, SpikeOptics.None, 9)]
+    [InlineData("SH61 EDPH", 270, SpikeOptics.None, 9)]
+    public void TheMeasuredOpticsReadTheFocalLengthWhereNoTelescopeIsNamed(string telescope, int focalLengthMm, SpikeOptics kind, int blades)
+        => SpikesByOptics.Measured(telescope, focalLengthMm).ShouldBe((kind, blades));
+
+    [Theory]
+    [InlineData("Orion-Wide=lens8", 8, null)]
+    [InlineData("Orion-Wide=LENS9@3.5", 9, 3.5)]
+    [InlineData("Orion-Wide=lens", null, null)]
+    public void AnOverrideGivesALensItsBlades(string text, int? blades, double? angle)
+    {
+        SpikeOpticsOverride.TryParse(text, out var parsed, out var error).ShouldBeTrue(error);
+        parsed.ShouldBe(new SpikeOpticsOverride("Orion-Wide", SpikeOptics.Lens, angle) { Blades = blades });
+    }
+
+    /// <summary>#1241: what the archive's bright stars show, in order: a spider's spikes over an eight-blade lens's rays over a
+    /// nine-blade one's, each within its range three top radii out.</summary>
+    [Fact]
+    public void TheMeasuredLightIsAReflectorsThenAnEightBladeLenssThenANineBladeOnes()
+    {
+        var (spider, eight, nine) = (SpikesByOptics.MeasuredLight(4), SpikesByOptics.MeasuredLight(8), SpikesByOptics.MeasuredLight(18));
+        spider.Max.ShouldBeGreaterThan(eight.Max);
+        eight.Max.ShouldBeGreaterThan(nine.Max);
+        foreach (var range in new[] { spider, eight, nine })
+        {
+            range.Min.ShouldBeGreaterThan(0.0);
+            range.Min.ShouldBeLessThan(range.Max);
+            var draw = new StarSpikeDraw(0.1, 2.5) { LightAt3Top = range };
+            foreach (var (u, light) in new[] { (0.0, range.Min), (1.0, range.Max) })
+            {
+                draw.For(9.0, 0.01, u, 0.5, 0.5).AlongAt(27.0).ShouldBe(light * 0.01, 1e-6 * light);
+            }
+        }
+    }
+
     [Theory]
     [InlineData("no-equals")]
     [InlineData("TestCam=")]
@@ -51,6 +99,11 @@ public class SpikesByOpticsTests
     [InlineData("TestCam=lens@abc")]
     [InlineData("TestCam=none@30")]
     [InlineData("ab=lens")]
+    [InlineData("TestCam=lens4")]
+    [InlineData("TestCam=lens13")]
+    [InlineData("TestCam=lens8x")]
+    [InlineData("TestCam=reflector4")]
+    [InlineData("TestCam=2")]
     public void ABadOverrideIsRefusedWithTheReason(string text)
     {
         SpikeOpticsOverride.TryParse(text, out var parsed, out var error).ShouldBeFalse();

@@ -60,6 +60,10 @@ still takes a colour cast that depends on its place. A stack takes it where the 
 strategy debayers strips (`DebayerRegionIntoAsync`), which supports AHD only, and refuses MHC, MHCHeld and VNG. Nothing uses it unless
 it is chosen.
 
+**Drawn training stars carry the rays their optics make** (#1241, #2761): `dataset degrade --spikes-as-measured` puts a nine-blade lens's 18
+faint rays, an eight-blade lens's 8 or a spider's 4 spikes on every burnt-out star wide enough, at the light read on 123 real masters, and
+none on a refractor whose file names no telescope. `--optics` takes a lens's blades (`lens8`). Exports without it are unchanged.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the

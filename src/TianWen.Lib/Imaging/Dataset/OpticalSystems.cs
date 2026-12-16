@@ -68,6 +68,7 @@ namespace TianWen.Lib.Imaging.Dataset
             new Dictionary<string, OpticalSystem>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Samyang 135 f/2 ED"] = OpticalSystem.CameraLens,
+                ["SAMYANG 35mm"] = OpticalSystem.CameraLens,
                 ["SH61 EDPH"] = OpticalSystem.Refractor,
                 ["WO ZS61"] = OpticalSystem.Refractor,
                 // The RedCat 51 is a petzval, which is still a refractor at this table's grain.

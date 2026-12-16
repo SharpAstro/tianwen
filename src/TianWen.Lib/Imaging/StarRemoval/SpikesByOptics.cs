@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TianWen.Lib.Imaging.Dataset;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
@@ -19,11 +20,15 @@ public enum SpikeOptics
     Lens,
 }
 
-/// <summary>A per-session override of the optics kind, from <c>--optics session-filter=reflector|lens|none[@angleDeg]</c>: the
+/// <summary>A per-session override of the optics kind, from <c>--optics session-filter=reflector|lens[blades]|none[@angleDeg]</c>: the
 /// session whose id holds <paramref name="Filter"/> (matched as <c>--session</c> is) draws spikes of <paramref name="Kind"/>, at
 /// <paramref name="AngleDeg"/> where one is given.</summary>
 public sealed record SpikeOpticsOverride(string Filter, SpikeOptics Kind, double? AngleDeg)
 {
+    /// <summary>The lens's aperture blades, from <c>lens8</c>; null where the text gives none
+    /// (<see cref="SpikesByOptics.DefaultBlades"/>, or the fold the session's stars read).</summary>
+    public int? Blades { get; init; }
+
     /// <summary>Parses <c>filter=kind[@deg]</c>; false with <paramref name="error"/> saying what is wrong.</summary>
     public static bool TryParse(string text, out SpikeOpticsOverride? result, out string? error)
     {
@@ -31,7 +36,7 @@ public sealed record SpikeOpticsOverride(string Filter, SpikeOptics Kind, double
         var eq = text.LastIndexOf('=');
         if (eq <= 0 || eq == text.Length - 1)
         {
-            error = $"'{text}' is not session-filter=reflector|lens|none[@angleDeg]";
+            error = $"'{text}' is not session-filter=reflector|lens[blades]|none[@angleDeg]";
             return false;
         }
         var filter = text[..eq].Trim();
@@ -48,7 +53,19 @@ public sealed record SpikeOpticsOverride(string Filter, SpikeOptics Kind, double
             angle = deg;
             rest = rest[..at].Trim();
         }
-        if (!Enum.TryParse<SpikeOptics>(rest, ignoreCase: true, out var kind) || !Enum.IsDefined(kind))
+        int? blades = null;
+        if (rest.Length > 4 && rest.StartsWith("lens", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!int.TryParse(rest[4..], NumberStyles.None, CultureInfo.InvariantCulture, out var count) || count is < SpikesByOptics.MinBlades or > SpikesByOptics.MaxBlades)
+            {
+                error = $"'{text}': a lens has {SpikesByOptics.MinBlades} to {SpikesByOptics.MaxBlades} blades, as in lens8";
+                return false;
+            }
+            blades = count;
+            rest = rest[..4];
+        }
+        // The names alone: Enum.TryParse takes a number too.
+        if (!rest.All(char.IsLetter) || !Enum.TryParse<SpikeOptics>(rest, ignoreCase: true, out var kind) || !Enum.IsDefined(kind))
         {
             error = $"'{text}': the kind is reflector, lens or none";
             return false;
@@ -63,7 +80,7 @@ public sealed record SpikeOpticsOverride(string Filter, SpikeOptics Kind, double
             error = $"'{text}': the session filter is at least 3 characters, as --session's is";
             return false;
         }
-        result = new SpikeOpticsOverride(filter, kind, angle);
+        result = new SpikeOpticsOverride(filter, kind, angle) { Blades = blades };
         error = null;
         return true;
     }
@@ -125,6 +142,46 @@ public static class SpikesByOptics
 
     /// <summary>The folds (ray counts) the irises of 5 to 12 blades give: 10, 6, 14, 8, 18, 10, 22, 12, listed once, ascending.</summary>
     public static readonly IReadOnlyList<int> IrisFolds = [6, 8, 10, 12, 14, 18, 22];
+
+    /// <summary>The longest focal length, mm, at which a master that names no telescope is a camera lens. The archive's unnamed masters
+    /// at 138 mm and over (two small refractors' 138 to 181, a 250, the ZS61's 289 and 369) show no ray at any fold; those at 24, 25 and
+    /// 36 mm show a lens's (#1241, #2761).</summary>
+    public const int LongestUnnamedLensMm = 135;
+
+    /// <summary>The longest focal length at which a lens has eight blades, as the archive's 24 and 35 mm ones show; a longer one has
+    /// <see cref="DefaultBlades"/>.</summary>
+    public const int LongestEightBladeMm = 50;
+
+    /// <summary>The optics a master's own cards say, by what the archive's stars show: <see cref="KindOf"/>, but a master that names no
+    /// telescope is a lens only at a known focal length of <see cref="LongestUnnamedLensMm"/> or less, and a lens's blades
+    /// follow its focal length.</summary>
+    public static (SpikeOptics Kind, int Blades) Measured(string telescope, int focalLengthMm)
+    {
+        var kind = KindOf(OpticalSystems.Classify(telescope));
+        if (string.IsNullOrWhiteSpace(telescope) && focalLengthMm is <= 0 or > LongestUnnamedLensMm)
+        {
+            kind = SpikeOptics.None;
+        }
+        return (kind, kind == SpikeOptics.Lens && focalLengthMm is > 0 and <= LongestEightBladeMm ? 8 : DefaultBlades);
+    }
+
+    /// <summary>The blade counts an override may give, those <see cref="IrisFolds"/> covers.</summary>
+    public const int MinBlades = 5, MaxBlades = 12;
+
+    /// <summary>
+    /// What the archive's bright stars show (#1241, 2026-12-16): a spike's light three top radii out over the clip, by the fold. Read on
+    /// the 123 colour masters of the 2026-10-12 store, each ring's pattern at a fold averaged over up to 60 stars with its phase, since
+    /// vanes and blades keep their angle through a night, then on the stars with a top of 3.5 px or more, for a ray 1.7 px wide:
+    /// the SW Quattro 8's four spikes 0.018 to 0.055 (10th to 90th percentile; 18 stars, 3 of 3 masters); the 24 to 36 mm lenses' eight
+    /// rays 0.0018 to 0.0092 (middle half; 95 stars, 11 of 13 masters show the fold); the 135 mm lens's eighteen 0.0003 to 0.0014 (middle
+    /// half; 53 stars, 36 of 66 masters, at 3 to 7 degrees on every clear one, and the folds 7, 11, 13 and 17 on 9 of 264 readings).
+    /// </summary>
+    public static (double Min, double Max) MeasuredLight(int fold) => fold switch
+    {
+        StarSpikeDraw.DefaultFold => (0.015, 0.06),
+        8 => (0.0015, 0.015),
+        _ => (0.0002, 0.003),
+    };
 
     /// <summary>The lines for a reading at <paramref name="fold"/> rays.</summary>
     public static int LinesForFold(int fold) => Math.Max(1, fold / 2);

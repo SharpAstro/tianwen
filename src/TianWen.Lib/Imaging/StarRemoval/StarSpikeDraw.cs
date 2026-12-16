@@ -56,8 +56,12 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
     /// <summary>Whether a star whose chance number is <paramref name="u"/> carries spikes.</summary>
     public bool Carries(double u) => Share is not { } share || u < share;
 
-    /// <summary>A spike's light at three top radii over the clip, drawn log-uniform.</summary>
+    /// <summary>A spike's light at three top radii over the clip, drawn log-uniform, unless <see cref="LightAt3Top"/> says otherwise.</summary>
     public const double MinAt3Top = 0.002, MaxAt3Top = 0.02;
+
+    /// <summary>The range this draw takes a spike's light at three top radii from, over the clip
+    /// (<see cref="SpikesByOptics.MeasuredLight"/> where the optics' own is asked for).</summary>
+    public (double Min, double Max) LightAt3Top { get; init; } = (MinAt3Top, MaxAt3Top);
 
     /// <summary>A spike's fall-off along its line, drawn uniform.</summary>
     public const double MinGamma = 0.8, MaxGamma = 2.0;
@@ -76,7 +80,7 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
     /// </summary>
     public DiffractionSpikes For(double topPx, double clipOverPeak, double u0, double u1, double u2, double taperPx = 0.0)
     {
-        var at3 = Math.Exp(Math.Log(MinAt3Top) + ((Math.Log(MaxAt3Top) - Math.Log(MinAt3Top)) * u0));
+        var at3 = Math.Exp(Math.Log(LightAt3Top.Min) + ((Math.Log(LightAt3Top.Max) - Math.Log(LightAt3Top.Min)) * u0));
         var gamma = MinGamma + ((MaxGamma - MinGamma) * u1);
         var width = Math.Max(1.0, PsfFwhmPx * (MinWidthFwhm + ((MaxWidthFwhm - MinWidthFwhm) * u2)));
         var alpha = Math.Max(1.0, topPx);
