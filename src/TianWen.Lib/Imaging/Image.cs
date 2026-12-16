@@ -1419,10 +1419,23 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image, made from <paramref name="source"/> after <see cref="ScaleFloatValuesToUnit"/>, back on the scale
+    /// <paramref name="source"/> came in: a new image in its ADU, or this one where <paramref name="source"/> was on a unit scale
+    /// already. A step writes on its input's scale, so a file and its siblings still compare (#2202).
+    /// </summary>
+    internal Image BackOnTheScaleOf(Image source)
+        => source.IsUnitReferred
+            ? this
+            : MultipliedBy(source.UnitScaleDivisor, imageMeta.Rescale(source.UnitScaleDivisor) with { UnitReferred = false }, unitReferred: false);
+
+    /// <summary>
     /// A new image, every sample multiplied by <paramref name="factor"/> (positive), labelled with <paramref name="meta"/>:
     /// how a model's result comes back onto the scale its input was divided from (<see cref="ModelRangeDivisor"/>).
     /// </summary>
-    internal Image MultipliedBy(float factor, ImageMeta meta)
+    /// <param name="factor">What every sample is multiplied by.</param>
+    /// <param name="meta">The result's metadata, on the result's scale.</param>
+    /// <param name="unitReferred">Whether the result's samples are on a unit scale; null where they are when this image's are.</param>
+    internal Image MultipliedBy(float factor, ImageMeta meta, bool? unitReferred = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(factor);
         var (channelCount, width, height) = Shape;
@@ -1434,7 +1447,7 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
             MultiplyScalar(src, factor, dst);
         }
 
-        return new Image(scaled, BitDepth.Float32, MaxValue * factor, MinValue * factor, pedestal * factor, meta, SamplesAreUnitReferred);
+        return new Image(scaled, BitDepth.Float32, MaxValue * factor, MinValue * factor, pedestal * factor, meta, unitReferred ?? SamplesAreUnitReferred);
     }
 
     /// <summary>

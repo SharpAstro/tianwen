@@ -78,5 +78,9 @@ internal static class UnitScaleFakes
         public string Name => "Test GraXpert";
 
         public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => GuardedCopy(input);
+
+        // Its background is its input again: what a test reads off it is the scale.
+        public async Task<(Image Corrected, Image? Background)> EnhanceAndEstimateBackgroundAsync(Image input, CancellationToken cancellationToken = default)
+            => (await GuardedCopy(input), await GuardedCopy(input));
     }
 }

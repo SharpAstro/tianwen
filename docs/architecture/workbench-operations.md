@@ -35,6 +35,11 @@ takes besides its own, its settings) and everything else reads that.
 
 The rules that bite:
 
+- **A step writes its result on its input's scale** (#2202). A step that needs [0, 1] divides on the way in and multiplies back on the
+  way out: `Image.BackOnTheScaleOf` for an input in ADU (`GradientOperation`, its background too), `Image.ThroughModelRangeAsync` for a
+  unit-referred one with a lifted star, `NarrowbandCombination`'s one scale for several masters. Otherwise a file no longer compares with
+  its siblings. The enhance is the exception: a program whose plates go on to stretches and pictures, so it writes on [0, 1] and says so
+  where its input was in ADU (`EnhanceStart.DividedBy`); so do the combine and the stretch, whose result is a picture's.
 - **A verb's work is its operation's routine.** The verb builds the settings from its options and calls the
   operation; the runner reaches the same method through `IOperation`. `image linear-fit` calls
   `LinearFitOperation.RunAsync`; `image flatten` calls `GradientOperation.ExtractAsync` and writes with

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Devices;
@@ -106,6 +108,68 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         read.ImageMeta.UnitReferred.ShouldBeTrue("the step carries its input's card onto its result");
         read.MaxValue.ShouldBeGreaterThan(2f, "the lifted star is still on the input's scale");
         SkyOf(read).ShouldBe(Sky, Sky * 0.25f, $"the sky stays at {Sky}, not {Sky / LiftedPeak} as when the step divided the frame by its lifted star");
+    }
+
+    /// <summary>
+    /// A master in ADU comes back in ADU, its background too: <c>image flatten</c> gave both on [0, 1] and said nothing, so the file no
+    /// longer compared with its siblings (#2202).
+    /// </summary>
+    /// <param name="backend">The classical fit, or a model.</param>
+    /// <param name="depth">How the file holds its samples.</param>
+    /// <param name="fullScale">The sensor's full scale where the file states one (SATURATE); it is then the divisor, not the peak.</param>
+    [Theory]
+    [InlineData(GradientBackend.Classical, BitDepth.Float32, null)]
+    [InlineData(GradientBackend.Classical, BitDepth.Float32, 65535f)]
+    [InlineData(GradientBackend.Classical, BitDepth.Int16, null)]
+    [InlineData(GradientBackend.Graxpert, BitDepth.Float32, null)]
+    [InlineData(GradientBackend.Graxpert, BitDepth.Float32, 65535f)]
+    public async Task TheGradientStepOnAFileInAduKeepsItsScale(GradientBackend backend, BitDepth depth, float? fullScale)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const float sky = 1200f;
+        const float peak = 30000f;
+        var folder = _folders.Create("adu-flatten-").FullName;
+        var master = Path.Combine(folder, "master.fits");
+        var result = Path.Combine(folder, "flattened.fits");
+        var field = StarField(peak, Meta() with { SensorFullScaleAdu = fullScale }, sky: sky);
+        new Image([field.GetChannelArray(0)], depth, field.MaxValue, field.MinValue, 0f, field.ImageMeta).WriteToFitsFile(master);
+        var flatten = new GradientOperation(new ClassicalBackgroundExtractor(), new GuardedCorrector());
+        var settings = new GradientSettings { Backend = backend };
+
+        var outcome = await flatten.RunAsync(settings, [OperationInput.FromFile(master)], result, output.WriteLine, ct);
+
+        outcome.Failure.ShouldBe(OperationFailure.None, outcome.Message);
+        Image.TryReadFitsFile(master, out var source).ShouldBeTrue();
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        source.ShouldNotBeNull();
+        read.ShouldNotBeNull();
+        output.WriteLine($"peak {source.MaxValue} to {read.MaxValue}, sky {SkyOf(source)} to {SkyOf(read)}, full scale {read.ImageMeta.SensorFullScaleAdu}");
+        source.IsUnitReferred.ShouldBeFalse("premise: the master is in ADU");
+        read.IsUnitReferred.ShouldBeFalse("so is what the step wrote");
+        SkyOf(read).ShouldBe(sky, sky * 0.1f);
+        read.MaxValue.ShouldBe(peak, peak * 0.05f);
+        read.ImageMeta.SensorFullScaleAdu.ShouldBe(source.ImageMeta.SensorFullScaleAdu);
+
+        var (both, _) = await flatten.ExtractAsync(source, settings, keepBackground: true, output.WriteLine, ct);
+        var background = both.ShouldNotBeNull().Background.ShouldNotBeNull();
+        background.IsUnitReferred.ShouldBeFalse("--save-gradient's file is on the same scale");
+        SkyOf(background).ShouldBe(sky, sky * 0.1f);
+    }
+
+    /// <summary>The enhance writes on [0, 1] whatever its input's scale, and says so where that is another one (#2202).</summary>
+    [Theory]
+    [InlineData(30000f, 1200f, true)]
+    [InlineData(0.855f, Sky, false)]
+    public async Task TheEnhanceSaysWhenItsResultIsOnAnotherScaleThanItsInput(float peak, float sky, bool says)
+    {
+        var said = new List<string>();
+        var enhance = new EnhanceOperation(new SharpenPipeline(denoiser: new GuardedDenoiser()));
+
+        var start = enhance.Start(StarField(peak, Meta(), sky: sky), EnhanceOptions.Default);
+        await enhance.ProgramAsync(start, new EnhanceSettings(), stretchedInPipeline: false, recombine: true, said.Add, TestContext.Current.CancellationToken);
+
+        start.Normalised.IsUnitReferred.ShouldBeTrue();
+        said.Any(static line => line.Contains("the input is in ADU", StringComparison.Ordinal)).ShouldBe(says, string.Join(" | ", said));
     }
 
     [Fact]

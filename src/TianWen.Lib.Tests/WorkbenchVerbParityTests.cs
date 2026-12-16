@@ -656,7 +656,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         var operations = await InvokeAsync("operations");
         operations.Exit.ShouldBe(0);
         operations.Said.ShouldContain("crop (version 1)");
-        operations.Said.ShouldContain("gradient (version 2)");
+        operations.Said.ShouldContain("gradient (version 3)");
         operations.Said.ShouldContain("linear-fit (version 1)");
         operations.Said.ShouldContain("\"rejectHigh\":0.92");
 

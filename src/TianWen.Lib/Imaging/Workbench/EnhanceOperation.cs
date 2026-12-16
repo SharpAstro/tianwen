@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text.Json.Serialization.Metadata;
@@ -88,7 +89,11 @@ public sealed record EnhanceSettings
 /// <param name="Normalised">The input on the unit scale, as every enhancer wants it.</param>
 /// <param name="Options">The backend, the tuning and the gradient extractor.</param>
 /// <param name="Capabilities">Which roles serve THIS image under these options.</param>
-public sealed record EnhanceStart(Image Normalised, EnhanceOptions Options, EnhanceCapabilities Capabilities);
+public sealed record EnhanceStart(Image Normalised, EnhanceOptions Options, EnhanceCapabilities Capabilities)
+{
+    /// <summary>What an input in ADU was divided by to stand on [0, 1], the scale the enhance writes on; 1 where it stood there already.</summary>
+    public float DividedBy { get; init; } = 1f;
+}
 
 /// <summary>
 /// The canonical enhance (<see cref="SharpenPipeline"/>, <see cref="LinearEnhanceProgram"/>): with a star remover,
@@ -479,7 +484,10 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         // master that says it is on a unit scale with a star above 1.0 stays so here; SharpenPipeline.ProcessAsync divides
         // it into its models' range, for every route, #2504.)
         var normalised = source.ScaleFloatValuesToUnit();
-        return new EnhanceStart(normalised, options, pipeline.CapabilitiesFor(normalised, options));
+        return new EnhanceStart(normalised, options, pipeline.CapabilitiesFor(normalised, options))
+        {
+            DividedBy = ReferenceEquals(normalised, source) ? 1f : source.UnitScaleDivisor,
+        };
     }
 
     /// <summary>
@@ -497,6 +505,14 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     public async Task<LinearEnhanceProgram> ProgramAsync(EnhanceStart start, EnhanceSettings settings, bool stretchedInPipeline, bool recombine, Action<string>? say,
         CancellationToken cancellationToken)
     {
+        if (start.DividedBy != 1f)
+        {
+            // The enhance is a program, not a step: its plates go on to stretches and pictures, which start from [0, 1]. A single
+            // step (image flatten, deblur, denoise, remove-stars) writes on its input's scale instead (#2202).
+            say?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"the input is in ADU: the result is on a 0 to 1 scale, the input divided by {start.DividedBy:0.###}."));
+        }
+
         var capabilities = start.Capabilities;
         var deblurLive = capabilities.Deblur;
 
