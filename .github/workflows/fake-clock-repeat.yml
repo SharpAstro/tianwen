@@ -53,9 +53,9 @@ jobs:
         run: |
           $nuget = Join-Path $env:RUNNER_TEMP 'nuget-packages'
           "NUGET_PACKAGES=$nuget" >> $env:GITHUB_ENV
-          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet"
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\AppData\Local\Temp", $nuget, "$env:USERPROFILE\.nuget", "$env:ProgramFiles\dotnet" } catch { Write-Warning "Defender took no exclusions (0x800106ba: its service is not running, so there is nothing to exclude): $_" }
           try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on, the exclusions hold: $_" }
-          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusEnabled
+          try { Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusEnabled } catch { Write-Warning "Defender does not answer: $_" }
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
