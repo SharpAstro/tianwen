@@ -17396,7 +17396,7 @@ on the stars with a top of 3.5 px or more whose own pattern is in phase with the
 
 | optics | masters | rays | above noise on | a ray's shape | light three top radii out, share of the clip |
 |---|---:|---|---:|---|---|
-| SW Quattro 8 | 3 | 4 | 3 | a spike of one width, near the star's own | 0.008 to 0.021 (10th to 90th percentile, 18 stars) |
+| SW Quattro 8 | 3 | 4 | 3 | a spike of one width, near the star's own, faded 17-fold from 3 to 7 top radii | 0.008 to 0.021 (10th to 90th percentile, 18 stars) |
 | 24 to 36 mm lenses | 13 | 8, eight blades | 11 | a fan, 16 to 24 degrees | 24 and 25 mm 0.0022 to 0.0068 (middle half, 26 stars); 35 mm 0.011 to 0.023 (2 stars) |
 | 135 mm lens (its cards say 130 mm) | 66 | 18, nine blades | 36 | a fan, about 8 degrees of the 20 between two | 0.0005 to 0.007 (middle half, 37 stars) |
 | no TELESCOP, 138 mm and over | 11 | none | 1 | | |
