@@ -221,7 +221,8 @@ public static class CameraCoolingRamp
             for (var i = 0; i < cameras.Count; i++)
             {
                 // A whole-degree camera takes a new setpoint only every stepsPerSetpoint steps; the others it is held, and polled.
-                if (iteration % stepsPerSetpoint[i] == 0)
+                // A camera that has refused its setpoints MaxRefusedSetpoints times in a row was let go: it is not asked again.
+                if (coolingStates[i].RefusedSetpoints < ICameraDriver.MaxRefusedSetpoints && iteration % stepsPerSetpoint[i] == 0)
                 {
                     coolingStates[i] = await cameras[i].CoolToSetpointAsync(TargetOfCamera(i), thresPower, direction, coolingStates[i], stepC[i], cancellationToken);
                 }

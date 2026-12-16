@@ -183,7 +183,10 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public bool CanGetCCDTemperature { get; } = true;
 
-    public bool CanSetCCDTemperature { get; } = true;
+    public bool CanSetCCDTemperature { get; private set; } = true;
+
+    /// <summary>Test seam: a camera whose sensor temperature cannot be set, as ASCOM answers with NotImplemented.</summary>
+    internal void MakeSetpointNotSettable() => CanSetCCDTemperature = false;
 
     /// <summary>Whether the fake reports a heat-sink temperature; false models a fan-cooled body that gives none (#1842).</summary>
     public bool HasHeatsink { get; set; } = true;

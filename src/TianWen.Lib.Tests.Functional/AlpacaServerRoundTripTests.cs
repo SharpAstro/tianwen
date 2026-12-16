@@ -267,7 +267,7 @@ namespace TianWen.Lib.Tests.Functional
             var client = NewAlpacaClient();
             var ct = TestContext.Current.CancellationToken;
             await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
-            _hub!.TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
             camera.ShouldNotBeNull().MakeSetpointRange(-40, 30);
             await client.PutAsync(_baseUrl, "camera", 0, "setccdtemperature", [new("SetCCDTemperature", "-15")], ct);
 
@@ -277,6 +277,22 @@ namespace TianWen.Lib.Tests.Functional
             refused.ErrorNumber.ShouldBe(0x401, "InvalidValue");
             refused.Message.ShouldContain("takes a setpoint from -40 to 30 °C, not -60 °C");
             (await client.GetDoubleAsync(_baseUrl, "camera", 0, "setccdtemperature", ct)).ShouldBe(-15);
+        }
+
+        /// <summary>A camera whose sensor temperature cannot be set answers a set with NotImplemented, as ASCOM does (#426).</summary>
+        [Fact]
+        public async Task ASetpointOnACameraThatCannotSetItIsNotImplemented()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+            camera.ShouldNotBeNull().MakeSetpointNotSettable();
+
+            var refused = await Should.ThrowAsync<AlpacaException>(async () =>
+                await client.PutAsync(_baseUrl, "camera", 0, "setccdtemperature", [new("SetCCDTemperature", "-15")], ct));
+
+            refused.ErrorNumber.ShouldBe(0x400, "NotImplemented");
         }
 
         [Fact]

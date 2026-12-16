@@ -181,6 +181,23 @@ public class NodeActuationGateTests(ITestOutputHelper outputHelper) : IAsyncLife
         (await camera.GetCoolerOnAsync(ct)).ShouldBeTrue();
     }
 
+    /// <summary>A set the SDK fails is answered in the ninaAPI's envelope, not as a bare 500, and leaves the cooler off.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ANinaCoolToASetpointTheSdkFailsIsAnEnvelopeAndTheCoolerStaysOff()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var controlled = await RunningSessionAsync(owningItsRig: false, ct);
+        var camera = controlled.Session.Setup.Telescopes[0].Camera.Driver.ShouldBeOfType<FakeCameraDriver>();
+        await camera.ConnectAsync(ct);
+        camera.MakeNextSetpointsFail(1);
+
+        var (status, error) = await SendAsync("GET", "/v2/api/equipment/camera/cool?temperature=-10", ct);
+
+        status.ShouldBe(400);
+        error.ShouldContain("Simulated failure of a setpoint");
+        (await camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TheNinaProfileSwitchIsRefusedWhileARunIsGoing()
     {

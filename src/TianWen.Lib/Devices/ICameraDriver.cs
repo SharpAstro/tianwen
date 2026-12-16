@@ -590,6 +590,9 @@ public interface ICameraDriver : IDeviceDriver
     /// </summary>
     (double MinC, double MaxC)? SetpointRangeC => null;
 
+    /// <summary>How many setpoints in a row a camera may fail to take before the cooling ramp gives up on it; one transient is tolerated.</summary>
+    const int MaxRefusedSetpoints = 3;
+
     /// <param name="maxStepC">How far one step moves the setpoint past the sensor's own reading, degrees C (a ramp's rate
     /// ceiling times its step interval); a whole degree, the ramp's step before a ceiling, when not given.</param>
     async ValueTask<CameraCoolingState> CoolToSetpointAsync(SetpointTemp desiredSetpointTemp, double thresPower, SetupointDirection direction, CameraCoolingState coolingState, double maxStepC = 1d, CancellationToken cancellationToken = default)
@@ -638,6 +641,7 @@ public interface ICameraDriver : IDeviceDriver
                 // warm-up 45 s on a warm sensor, which a client's quit waits out.
                 newState = coolingState with
                 {
+                    RefusedSetpoints = 0,
                     IsRamping = false,
                     TargetSetpointReached = true,
                     IsCoolable = true
@@ -658,12 +662,29 @@ public interface ICameraDriver : IDeviceDriver
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // One refused write is not the end of a warm-up: said, and tried again on the next step, until the ramp's cap.
+                    // One refused write is not the end of a warm-up: said, and tried again at the ramp's next setpoint step. A camera
+                    // that refuses MaxRefusedSetpoints in a row is not going to take it: it is let go (not ramping, target not reached) and the
+                    // ramp goes on with the others. Nothing is thrown; a set that works resets the count.
                     // The cooler is not switched on for it, which would drive the sensor to whatever setpoint the camera still holds.
-                    Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C (CCD={CCDTemp:0.00} °C); it is asked again on the next step.",
+                    var refused = coolingState.RefusedSetpoints + 1;
+                    if (refused >= MaxRefusedSetpoints)
+                    {
+                        Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C {Refused} times in a row (CCD={CCDTemp:0.00} °C); giving up on it: {LastError}",
+                            Name, actualSetpointTemp, refused, ccdTemp, ex.Message);
+                        return coolingState with
+                        {
+                            RefusedSetpoints = refused,
+                            IsRamping = false,
+                            ThresholdReachedConsecutiveCounts = 0,
+                            TargetSetpointReached = false,
+                            IsCoolable = true
+                        };
+                    }
+                    Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C (CCD={CCDTemp:0.00} °C); it is asked again at the next setpoint step.",
                         Name, actualSetpointTemp, ccdTemp);
                     return coolingState with
                     {
+                        RefusedSetpoints = refused,
                         IsRamping = true,
                         ThresholdReachedConsecutiveCounts = 0,
                         TargetSetpointReached = false,
@@ -685,6 +706,7 @@ public interface ICameraDriver : IDeviceDriver
 
                 newState = coolingState with
                 {
+                    RefusedSetpoints = 0,
                     IsRamping = true,
                     ThresholdReachedConsecutiveCounts = 0,
                     TargetSetpointReached = !needsFurtherRamping,
@@ -702,6 +724,7 @@ public interface ICameraDriver : IDeviceDriver
             {
                 newState = coolingState with
                 {
+                    RefusedSetpoints = 0,
                     IsRamping = true,
                     ThresholdReachedConsecutiveCounts = coolingState.ThresholdReachedConsecutiveCounts + 1,
                     TargetSetpointReached = targetReached,
@@ -715,6 +738,7 @@ public interface ICameraDriver : IDeviceDriver
             {
                 newState = coolingState with
                 {
+                    RefusedSetpoints = 0,
                     IsRamping = false,
                     TargetSetpointReached = targetReached,
                     IsCoolable = true
@@ -742,7 +766,9 @@ public interface ICameraDriver : IDeviceDriver
 
     }
 }
-public record struct CameraCoolingState(bool IsRamping, int ThresholdReachedConsecutiveCounts, bool? TargetSetpointReached, bool? IsCoolable);
+/// <param name="RefusedSetpoints">How many setpoints in a row the camera has failed to take; a ramp gives up on the camera at
+/// <see cref="ICameraDriver.MaxRefusedSetpoints"/> (#426).</param>
+public record struct CameraCoolingState(bool IsRamping, int ThresholdReachedConsecutiveCounts, bool? TargetSetpointReached, bool? IsCoolable, int RefusedSetpoints = 0);
 
 public enum SetpointTempKind : byte
 {

@@ -64,7 +64,7 @@ quantises exactly as the DAL does, and fake-clock tests cool 20 to -10 and -5 to
 (`ICameraDriver.SetpointRangeC`; ASCOM and Alpaca have no such property and say null), and `CameraSetpointExtensions` is the one place
 that asks: `SetpointRefusal` words the refusal for the driver and for every endpoint, `WithinSetpointRange` keeps the ramp's target and each
 of its steps inside. A warm-up to a heat sink warmer than the warmest setpoint is done at that setpoint; a cool-down below the coldest goes
-to the coldest and reports that it did not get there. A setpoint the camera fails to take is logged and asked again on the next step, and
+to the coldest and reports that it did not get there. A setpoint the camera fails to take is logged and asked again at the next setpoint step (a whole-degree camera's is its hold apart), and a camera that refuses three in a row is let go alone (not ramping, target not reached, one warning naming it and the last error), the others go on and the ramp answers false; a set that works resets the count; and
 a cooler that is off is not switched on before the camera holds its setpoint.
 
 The setting is `SessionConfiguration.CooldownMaxRate` / `WarmupMaxRate` (°C per minute): saved in the session file (an older file
