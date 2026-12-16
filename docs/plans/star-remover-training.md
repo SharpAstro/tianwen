@@ -16194,6 +16194,12 @@ It writes a new root of the same layout, the sidecars the export reads copied:
   about it, light left standing above that sky is lowered by at most a share of what was taken, and the plate is held at
   or under the input (#2433).
 
+**A drizzled store needs a lower bar for the cores (2026-12-17, #2794, #2796).** A source is looked at as a core from 50 times the noise between
+neighbouring pixels. A demosaic smooths that noise and a drizzle does not, so on 23 masters stacked both ways the drizzled one's is 1.5 times the
+demosaiced one's at the median (0.85 to 1.86) with the light the same. M83 stands at 57 demosaiced and 34 drizzled, and its core stayed
+removed. `--core-min-peak 30` puts it back, and Centaurus A's, which October's repair did not find either (50 there, 38 drizzled). Only a catalogued
+galaxy's core is put back whatever the bar, so a lower one protects no star and no nebula.
+
 **What the core step cannot do:**
 - **Only a bright, large core comes back.** `ExtendedCoreMask` asks 50 sky sigma (task 23, NGC 1365) and 16 blocks of
   8 px, so on the training sessions it found M83's core on both rigs and nothing in Virgo (M87 and M49 stay 19 % taken).
