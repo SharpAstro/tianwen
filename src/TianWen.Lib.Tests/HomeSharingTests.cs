@@ -53,7 +53,7 @@ public class HomeSharingTests
         bus.Subscribe<RevokeHostSignal>(s => posted.Add(s));
         bus.Subscribe<IgnoreRefusedAppSignal>(s => posted.Add(s));
         bus.Subscribe<SetLanShareSignal>(s => posted.Add(s));
-        var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+        var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = bus };
         tab.Render(new GuiAppState { HomeCards = cards }, new RectF32(0, 0, renderer.Width, renderer.Height), Now);
         return (tab, posted, bus);
     }

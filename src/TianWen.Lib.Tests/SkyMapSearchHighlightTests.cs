@@ -53,7 +53,7 @@ namespace TianWen.Lib.Tests
             TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB db, int selectedIndex)
         {
             using var renderer = new RgbaImageRenderer(ContentW, ContentH);
-            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
 
             var now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
             var planner = new PlannerState

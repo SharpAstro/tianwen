@@ -478,7 +478,7 @@ namespace TianWen.Lib.Tests
         public void EveryAtlasBodysCreditIsDrawnUnderItsDisc()
         {
             using var renderer = new RgbaImageRenderer(400, 400);
-            var context = new PixelMeasureContext<RgbaImage>(renderer, FontResolver.ResolveSystemFont());
+            var context = new PixelMeasureContext<RgbaImage>(renderer, AppFace.Text);
             var unknown = new ObjectInfoPanel.PanelDisplayOptions(Disc: true);
             foreach (var body in TianWen.Lib.Imaging.Planetary.PlanetTextureAtlas.Layout)
             {

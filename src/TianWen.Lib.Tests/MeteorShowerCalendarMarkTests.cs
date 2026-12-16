@@ -250,7 +250,7 @@ public class MeteorShowerCalendarMarkTests
         // height moves the rows, which a window at the floor would hide.
         var windowHeight = SqueezedWindowHeight(state);
         var renderer = new RgbaImageRenderer((uint)windowWidth, (uint)windowHeight);
-        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont() };
+        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
         state.Calendar.Popover.Open();
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
         void Paint() => popover.Render(state, new RectF32(windowWidth / 2f - 100f, 0f, 200f, 28f),
@@ -388,7 +388,7 @@ public class MeteorShowerCalendarMarkTests
         const int width = 520, height = 520;
         const float dpi = 1.5f;
         var renderer = new RgbaImageRenderer(width, height);
-        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont() };
+        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = dpi, FontPath = AppFace.Text };
         state.Calendar.Popover.Open();
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
         void Paint() => popover.Render(state, new RectF32(width / 2f - 100f, 0f, 200f, 28f * dpi), new RectF32(0f, 0f, width, height), clock);
@@ -429,7 +429,7 @@ public class MeteorShowerCalendarMarkTests
         PlannerState state, float dpi, int windowWidth = 1000, int windowHeight = 700)
     {
         var renderer = new RgbaImageRenderer((uint)windowWidth, (uint)windowHeight);
-        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont() };
+        var popover = new NightCalendarPopover<RgbaImage>(renderer) { DpiScale = dpi, FontPath = AppFace.Text };
         state.Calendar.Popover.Open();
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
         popover.Render(state, new RectF32(windowWidth / 2f - 100f, 0f, 200f, 28f * dpi), new RectF32(0f, 0f, windowWidth, windowHeight), clock);

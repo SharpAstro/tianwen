@@ -13,6 +13,8 @@ the named plans (their file stems): the plan-report workflow passes the plans a 
 that PR renamed cannot leave an issue's link dead, while an error elsewhere in the repository (an issue
 another piece of work opened) reports without failing someone else's PR. The weekly run fails nothing; the
 issues and milestones are the shared view. --markdown is what that workflow writes to the job summary.
+A link to a heading that an open PR ADDS is a warning that names the PR, not an error: the issue was opened ahead of its
+section, and no other PR can mend it (#2705). A heading a PR takes away is added by none, so its links are still errors.
 A read GitHub answers with a server error (HTTP 5xx) is tried again, 3 attempts in all; if it still fails the job says
 that GitHub's API could not be read (not a plan error) and exits 1; the Priority read alone only warns and lists no
 priorities, so the run carries on. A 4xx fails at once.
@@ -98,6 +100,54 @@ def slug(heading):
     return re.sub(r"[^\w\- ]", "", h).replace(" ", "-")
 
 
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+
+
+def added_headings(patch):
+    """The anchors of the headings a diff adds. One it also takes away was there before (moved, not added)."""
+    sides = {"+": set(), "-": set()}
+    for line in (patch or "").split("\n"):
+        m = HEADING.match(line[1:]) if line[:1] in sides else None
+        if m:
+            sides[line[0]].add(slug(m.group(2)))
+    return sides["+"] - sides["-"]
+
+
+def headings_ahead(stems, run=subprocess.run, sleep=time.sleep):
+    """{(plan, anchor): PR number} of the headings that open PRs add to these plans. Read from each PR's own diff, not from
+    the plan at its head: a branch from before a rename still holds the old heading, and did not add it. Asked only when a
+    link is dead. A read that fails leaves the links errors and says so: it must not stop the roadmap page."""
+    paths = {f"docs/plans/{s}.md": s for s in stems}
+    if not paths:
+        return {}
+    found = {}
+    try:
+        for pr in json.loads(gh_text(["pr", "list", "--repo", GH_REPO, "--state", "open", "--limit", "200",
+                                      "--json", "number,files"], run, sleep)):
+            if not any(f["path"] in paths for f in pr["files"]):
+                continue
+            pages = json.loads(gh_text(["api", "--paginate", "--slurp",
+                                        f"repos/{GH_REPO}/pulls/{pr['number']}/files?per_page=100"], run, sleep))
+            for f in (f for page in pages for f in page if f["filename"] in paths):
+                for anchor in added_headings(f.get("patch")):
+                    found.setdefault((paths[f["filename"]], anchor), pr["number"])
+    except GhReadError as error:
+        print(f"warning: the open PRs could not be read ({error.stderr[:200]}); a link to a heading one of them adds is "
+              "listed as dead", file=sys.stderr)
+    return found
+
+
+def anchor_findings(dead, run=subprocess.run, sleep=time.sleep):
+    """One finding per link to a heading that is not in the plan, [(plan, anchor, issue)]: a warning when an open PR adds the
+    heading, an error otherwise."""
+    ahead = headings_ahead(sorted({p for p, _, _ in dead}), run, sleep)
+    return [{"level": "WARN", "kind": "anchor-ahead", "plan": p, "issue": n,
+             "msg": f"links {p}.md#{a}, a heading open PR #{ahead[p, a]} adds"} if (p, a) in ahead
+            else {"level": "ERROR", "kind": "dead-anchor", "plan": p, "issue": n,
+                  "msg": f"links {p}.md#{a}, and that heading does not exist"}
+            for p, a, n in dead]
+
+
 def read_plan(stem):
     text = open(os.path.join(PLANS_DIR, stem + ".md"), encoding="utf-8").read()
     anchors, seen, in_code = set(), {}, False
@@ -105,7 +155,7 @@ def read_plan(stem):
         if line.startswith("```"):
             in_code = not in_code
             continue
-        m = None if in_code else re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        m = None if in_code else HEADING.match(line)
         if m:
             base = slug(m.group(2))
             n = seen.get(base, 0)
@@ -180,6 +230,7 @@ def build():
     def add(level, kind, msg, plan=None, issue=None):
         findings.append({"level": level, "kind": kind, "msg": msg, "plan": plan, "issue": issue})
 
+    dead = []
     per_plan = {s: {"open": [], "closed": [], "unlinked_named": []} for s in stems}
     for i in issues:
         links = plan_links(i["body"])
@@ -188,7 +239,7 @@ def build():
             if p not in plans:
                 add("ERROR", "missing-plan", f"links docs/plans/{p}.md, which does not exist", issue=i["number"])
             elif a and not re.match(r"^L\d+(-L\d+)?$", a) and a not in plans[p]["anchors"]:  # #L12-L30 is a line permalink
-                add("ERROR", "dead-anchor", f"links {p}.md#{a}, and that heading does not exist", plan=p, issue=i["number"])
+                dead.append((p, a, i["number"]))
         if homes:
             per_plan[homes[0]]["open" if i["state"] == "OPEN" else "closed"].append(i["number"])
         if i["state"] != "OPEN":
@@ -198,6 +249,7 @@ def build():
             add("WARN", "milestone", f"links {homes[0]} but is in milestone {ms or '(none)'}", plan=homes[0], issue=i["number"])
         if not links:
             add("INFO", "no-plan", "open issue that links no plan", issue=i["number"])
+    findings += anchor_findings(dead)
 
     for s, p in plans.items():
         if s == "summary":

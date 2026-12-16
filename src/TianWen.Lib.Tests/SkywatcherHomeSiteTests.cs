@@ -185,12 +185,9 @@ public class SkywatcherHomeSiteTests(ITestOutputHelper output)
         }
         board.Steps.ShouldNotBe((0, 0), "premise: the goto took it away from home");
 
+        clock.ExternalTimePump = true;
         var home = driver.FindHomeAsync(ct).AsTask();
-        while (!home.IsCompleted)
-        {
-            clock.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
-        }
+        await clock.PumpUntilCompletedAsync(home, TimeSpan.FromMinutes(10), cancellationToken: ct);
         await home;
 
         board.Steps.ShouldBe((0, 0));

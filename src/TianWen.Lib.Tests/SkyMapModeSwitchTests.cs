@@ -24,7 +24,7 @@ public class SkyMapModeSwitchTests
         RgbaImageRenderer renderer, SkyMapMode mode, float dpiScale = 1f)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
-        var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
         tab.State.Mode = mode;
         var now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
         var planner = new PlannerState

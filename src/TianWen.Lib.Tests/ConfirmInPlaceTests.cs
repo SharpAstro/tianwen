@@ -87,7 +87,7 @@ public class ConfirmInPlaceTests
         var data = new ProfileData(Mount: none, Guider: none,
             OTAs: [new OTAData("Esprit", 1000, Camera: none, Cover: null, Focuser: null, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)]);
         var app = new GuiAppState { ActiveProfile = new Profile(Guid.NewGuid(), "Test", data) };
-        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = dpi, FontPath = AppFace.Text, Bus = bus };
         void Paint() => tab.Render(app, new RectF32(0, 0, Width, Height));
         var subject = new Subject(tab, Paint,
             r => r is HitResult.ButtonHit { Action: "RemoveOta0" }, "equipment-remove-ota-0", bus, () => posts) { Owner = renderer };
@@ -103,7 +103,7 @@ public class ConfirmInPlaceTests
         var slews = new List<SkyMapSlewToObjectSignal>();
         bus.Subscribe<SkyMapSlewToObjectSignal>(slews.Add);
         var now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
-        var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+        var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = bus };
         tab.State.Search.InfoPanel = SkyMapInfoPanelData.FromPosition("Sun", 6.0, 23.0, 45.0, -75.0, now, default) with { Index = CatalogIndex.Sol };
         var planner = new PlannerState { ObjectDb = db, SiteLatitude = 45.0, SiteLongitude = -75.0, SiteTimeZone = TimeSpan.Zero, PlanningDate = now };
         var clock = new FakeTimeProviderWrapper(now);
@@ -125,7 +125,7 @@ public class ConfirmInPlaceTests
         var bus = new SignalBus();
         var posts = 0;
         bus.Subscribe<ConfirmAbortSessionSignal>(_ => posts++);
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = bus };
         var state = new LiveSessionState { IsRunning = true };
         void Paint() => tab.Render(state, new RectF32(0, 0, Width, Height), SystemTimeProvider.Instance);
         var subject = new Subject(tab, Paint,
@@ -243,7 +243,7 @@ public class ConfirmInPlaceTests
     {
         var renderer = new RgbaImageRenderer(Width, Height);
         using var _ = renderer;
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = new SignalBus() };
         var state = new LiveSessionState { IsRunning = true };
         void Paint() => tab.Render(state, new RectF32(0, 0, Width, Height), SystemTimeProvider.Instance);
         bool Asking() => tab.GetRegisteredRegions().Any(r => r.Result is HitResult.ListItemHit { ListId: "live-session-abort-confirm" });

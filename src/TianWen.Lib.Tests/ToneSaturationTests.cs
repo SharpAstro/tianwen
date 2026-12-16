@@ -57,7 +57,7 @@ public class ToneSaturationTests
             Width = renderer.Width;
             Height = renderer.Height;
             DpiScale = dpiScale;
-            FontPath = FontResolver.ResolveSystemFont();
+            FontPath = AppFace.Text;
         }
 
         protected override void RenderImageQuad(IPreviewSource? source, ViewerState state, in DisplayRendition rendition,

@@ -124,7 +124,7 @@ public sealed class MeteorShowerAtlasRadiantTests
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         using var renderer = new RgbaImageRenderer(Size, Size);
-        var tab = new RadiantTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new RadiantTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var night = PeakNight;
         var planner = PlannerAt(db, night);
         LookAtPerseids(tab.State, night);
@@ -327,7 +327,7 @@ public sealed class MeteorShowerAtlasRadiantTests
     private static (byte[] Pixels, RectF32? Label) Capture(ICelestialObjectDB db, DateTimeOffset night, float dpi, bool overlay)
     {
         using var renderer = new RgbaImageRenderer(Size, Size);
-        var tab = new RadiantTestSkyMapTab(renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new RadiantTestSkyMapTab(renderer) { DpiScale = dpi, FontPath = AppFace.Text };
         var planner = PlannerAt(db, night);
         LookAtPerseids(tab.State, night, fov: 20.0);
         tab.State.ShowObjectOverlay = overlay;

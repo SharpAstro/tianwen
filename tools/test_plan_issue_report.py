@@ -132,5 +132,52 @@ class PriorityReadTests(unittest.TestCase):
         self.assertEqual(report.priorities(run=run, sleep=sleep), {5: "high"})
 
 
+class LinksAheadTests(unittest.TestCase):
+    """A link to a heading an open PR adds is a warning that names the PR; one no PR adds stays an error (#2705)."""
+
+    PLAN = "docs/plans/star-remover-training.md"
+    LINK = ("star-remover-training", "r15-a-wider-view", 2702)
+
+    def findings(self, patch, dead=(LINK,), path=PLAN):
+        self.run_gh = FakeGh((0, json.dumps([{"number": 2703, "files": [{"path": path}]}]), ""),
+                             (0, json.dumps([[{"filename": path, "patch": patch}]]), ""))
+        return report.anchor_findings(list(dead), run=self.run_gh, sleep=Sleeps())
+
+    def test_a_heading_an_open_pr_adds_is_a_warning_that_names_the_pr(self):
+        found, = self.findings("@@ -1,2 +1,4 @@\n # Star remover\n+## R15: a wider view\n+\n+Text.")
+        self.assertEqual((found["level"], found["kind"], found["plan"], found["issue"]),
+                         ("WARN", "anchor-ahead", "star-remover-training", 2702))
+        self.assertIn("#2703", found["msg"])
+
+    def test_a_heading_the_pr_takes_away_is_still_an_error(self):
+        found, = self.findings("@@ -1,2 +1,2 @@\n-## R15: a wider view\n+## R15: a wider view, done")
+        self.assertEqual((found["level"], found["kind"]), ("ERROR", "dead-anchor"))
+
+    def test_a_heading_a_branch_from_before_a_rename_still_holds_is_still_an_error(self):
+        found, = self.findings("@@ -1,3 +1,3 @@\n ## R15: a wider view\n-old text\n+new text")
+        self.assertEqual(found["level"], "ERROR")
+
+    def test_a_heading_a_pr_only_moves_is_still_an_error(self):
+        found, = self.findings("@@ -1,2 +1,2 @@\n-## R15: a wider view\n text\n+## R15: a wider view")
+        self.assertEqual(found["level"], "ERROR")
+
+    def test_a_pr_on_another_plan_is_not_read(self):
+        found, = self.findings("+## R15: a wider view", path="docs/plans/denoiser-training.md")
+        self.assertEqual(found["level"], "ERROR")
+        self.assertEqual(len(self.run_gh.calls), 1)
+
+    def test_a_diff_github_leaves_out_is_still_an_error(self):
+        found, = self.findings(None)
+        self.assertEqual(found["level"], "ERROR")
+
+    def test_no_dead_link_asks_github_nothing(self):
+        self.assertEqual(self.findings("", dead=()), [])
+        self.assertEqual(self.run_gh.calls, [])
+
+    def test_open_prs_that_cannot_be_read_leave_the_error_and_do_not_end_the_run(self):
+        found, = report.anchor_findings([self.LINK], run=FakeGh((1, "", HTTP_404)), sleep=Sleeps())
+        self.assertEqual(found["level"], "ERROR")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -35,7 +35,7 @@ public class GuiDropdownWheelTests
     public void TheWheelOverALongEquipmentMenuScrollsItThroughTheRouter(Menu which)
     {
         using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
-        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
         // The menus are drawn only with a profile to show; with none the tab returns before them.
         var appState = new GuiAppState { ActiveProfile = new Profile(Guid.NewGuid(), "Test", ProfileData.Empty) };
         var menu = which is Menu.Profile ? tab.State.ProfileDropdown : tab.State.FilterNameDropdown;

@@ -31,7 +31,7 @@ namespace TianWen.Lib.Tests
             BuildTabWithInfoPanel(TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB db, RgbaImageRenderer renderer)
         {
             const int w = ContentW, h = ContentH;
-            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
 
             var now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
             var planner = new PlannerState

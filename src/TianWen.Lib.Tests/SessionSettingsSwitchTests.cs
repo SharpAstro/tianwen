@@ -226,7 +226,7 @@ public class SessionSettingsSwitchTests
             foreach (var running in new[] { false, true })
             {
                 using var renderer = new RgbaImageRenderer(pageW, pageH);
-                var tab = new SessionTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+                var tab = new SessionTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
                 tab.State.Configuration = SessionTabState.DefaultConfiguration with { UnparkMount = true };
                 tab.State.IsSessionRunning = running;
                 tab.Render(new GuiAppState(), new PlannerState(), new RectF32(0, 0, pageW, pageH));

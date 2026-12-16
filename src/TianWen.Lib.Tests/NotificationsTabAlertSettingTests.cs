@@ -40,7 +40,7 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         var bus = new SignalBus();
         var chosen = new List<DesktopAlertLevel>();
         bus.Subscribe<SetDesktopAlertLevelSignal>(s => chosen.Add(s.Level));
-        var tab = new NotificationsTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+        var tab = new NotificationsTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text, Bus = bus };
         tab.Render(app, view, new RectF32(0, 0, renderer.Width, renderer.Height));
         return new Painted(tab, bus, chosen);
     }
@@ -239,7 +239,7 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
             app.RecordNotification(now, NotificationSeverity.Warning, "Guiding RMS 0.9 arcsec");
             app.RecordNotification(now, NotificationSeverity.Info, "Session started");
             var bus = new SignalBus();
-            var tab = new NotificationsTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+            var tab = new NotificationsTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text, Bus = bus };
 
             tab.Render(app, new ViewContexts().Local, new RectF32(0, 0, renderer.Width, renderer.Height));
 

@@ -38,7 +38,7 @@ public class PlanetaryRecordControlTests
         var posted = new List<object>();
         bus.Subscribe<StartPlanetaryRecordingSignal>(s => posted.Add(s));
         bus.Subscribe<StopPlanetaryRecordingSignal>(s => posted.Add(s));
-        var panel = new Panel(renderer) { DpiScale = scale, FontPath = FontResolver.ResolveSystemFont() };
+        var panel = new Panel(renderer) { DpiScale = scale, FontPath = AppFace.Text };
         panel.Paint(control, recording, capturing, timeLeft, bus);
         return (panel, posted, bus);
     }

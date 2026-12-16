@@ -39,7 +39,7 @@ namespace TianWen.Lib.Tests
             {
                 Width = renderer.Width;
                 Height = renderer.Height;
-                FontPath = FontResolver.ResolveSystemFont();
+                FontPath = AppFace.Text;
             }
 
             protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,

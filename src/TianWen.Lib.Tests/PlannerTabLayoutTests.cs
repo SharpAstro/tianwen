@@ -74,7 +74,7 @@ namespace TianWen.Lib.Tests
             // A real font: the chart's axis labels rasterize glyphs on the CPU renderer (an empty
             // path throws in OpenTypeFont), same as ObservationScheduleVisualizationTests. DPI + font
             // are widget-owned properties now (host-set), not Render arguments.
-            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
             // 22:00 is inside the displayed night, so the elapsed-time shade paints too.
             var time = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero));
             tab.Render(BuildState(), new RectF32(0, 0, renderer.Width, renderer.Height), time);
@@ -108,7 +108,7 @@ namespace TianWen.Lib.Tests
             tab.DetailsRect.Width.ShouldBeGreaterThan(0f);
             tab.PaintedDetailLines.ShouldNotBeEmpty();
 
-            var fontPath = FontResolver.ResolveSystemFont();
+            var fontPath = AppFace.Text;
             var fontSize = GuiTheme.Metrics.BaseFontSize * dpiScale;
             foreach (var line in tab.PaintedDetailLines.Skip(1))
             {
@@ -191,7 +191,7 @@ namespace TianWen.Lib.Tests
             int width, int height, float dpiScale)
         {
             var renderer = new TextCapturingRenderer((uint)width, (uint)height);
-            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
             tab.Render(BuildChartState(), new RectF32(0, 0, renderer.Width, renderer.Height),
                 new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
             return (tab, renderer);
@@ -350,7 +350,7 @@ namespace TianWen.Lib.Tests
             state.HandoffSliders = []; // deliberately short: PinnedCount resolves to 2, sliders stay 0
 
             using var renderer = new RgbaImageRenderer(800, 600);
-            var fontPath = FontResolver.ResolveSystemFont();
+            var fontPath = AppFace.Text;
 
             Should.NotThrow(() => AltitudeChartRenderer.Render(renderer, state, fontPath, 0, 0, 800, 600));
 
@@ -383,7 +383,7 @@ namespace TianWen.Lib.Tests
         public void ADividerHandleIsRegisteredOverTheChartSoAPressGrabsItRatherThanPlacing()
         {
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var state = BuildState();
             state.HandoffSliders = [NightStart + TimeSpan.FromHours(4)];
 
@@ -409,7 +409,7 @@ namespace TianWen.Lib.Tests
         public void SuggestionDropdown_MouseClick_CommitsTheClickedSuggestion()
         {
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var state = BuildState();
             // The dropdown only renders when the search input is active with suggestions present. A null
             // transform makes the commit skip DB resolution and just reset the box (the observable effect).
@@ -475,7 +475,7 @@ namespace TianWen.Lib.Tests
         private static (RGBAColor32 First, RGBAColor32 Second) RenderDropdownRowPixels(int selectedIndex)
         {
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var state = BuildState();
             new TextInputFocus().Focus(state.SearchInput, "M3");
             state.Search = new PlannerSearchInteraction(
@@ -520,7 +520,7 @@ namespace TianWen.Lib.Tests
             CatalogUtils.TryGetCleanedUpCatalogName("M31", out var m31).ShouldBeTrue();
 
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var time = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero));
             tab.Render(BuildState(m31, db), new RectF32(0, 0, 1600, 1000), time);
 
@@ -543,7 +543,7 @@ namespace TianWen.Lib.Tests
             db.TryGetArticle(CatalogIndex.IC1000, out _).ShouldBeFalse("the test needs an object the table does not cover");
 
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var time = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero));
             tab.Render(BuildState(CatalogIndex.IC1000, db), new RectF32(0, 0, 1600, 1000), time);
 
@@ -567,7 +567,7 @@ namespace TianWen.Lib.Tests
             state.WeatherForecast = hours;
 
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var time = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero));
             var content = new RectF32(0, 0, renderer.Width, renderer.Height);
             tab.Render(state, content, time);
@@ -583,7 +583,7 @@ namespace TianWen.Lib.Tests
             // The hour it shows is the one under the pointer.
             using (var probe = new RgbaImageRenderer(1600, 1000))
             {
-                AltitudeChartRenderer.DrawWeatherTooltip(probe, state, FontResolver.ResolveSystemFont(), pointer, cx, cy, cw, ch)
+                AltitudeChartRenderer.DrawWeatherTooltip(probe, state, AppFace.Text, pointer, cx, cy, cw, ch)
                     .ShouldNotBeNull().Time.ShouldBe(midnight);
             }
 
@@ -620,7 +620,7 @@ namespace TianWen.Lib.Tests
             bus.Subscribe<ViewInSkyMapSignal>(sig => posted = sig);
 
             using var renderer = new RgbaImageRenderer(1600, 1000);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text, Bus = bus };
             tab.Render(state, new RectF32(0, 0, renderer.Width, renderer.Height),
                 new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
 
@@ -680,7 +680,7 @@ namespace TianWen.Lib.Tests
 
             // The full text really does not fit there, so the trim is doing the work: the run drawn is cut with an
             // ellipsis and its ink fits the credit's cell, measured at the size it was painted at.
-            var fontPath = FontResolver.ResolveSystemFont();
+            var fontPath = AppFace.Text;
             var paintedSize = ObjectInfoPanel.DesignFontSize * 0.8f * tab.DpiScale;
             renderer.MeasureText(ObjectInfoPanel.CreditLine(in image).AsSpan(), fontPath, paintedSize)
                 .Width.ShouldBeGreaterThan(credit.Width);
@@ -736,7 +736,7 @@ namespace TianWen.Lib.Tests
         {
             db ??= await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
             CatalogUtils.TryGetCleanedUpCatalogName("M31", out var m31).ShouldBeTrue();
-            var tab = new PictureCapturingPlanner(renderer) { DpiScale = dpiScale, InterfaceScale = interfaceScale, FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PictureCapturingPlanner(renderer) { DpiScale = dpiScale, InterfaceScale = interfaceScale, FontPath = AppFace.Text };
             var state = BuildState(index ?? m31, db);
             var time = new FakeTimeProviderWrapper(PictureNow);
             var content = new RectF32(0, 0, renderer.Width, renderer.Height);
@@ -812,7 +812,7 @@ namespace TianWen.Lib.Tests
         public void ShowInAtlasKeepsTheStripsEndWhereNoPictureIsOffered()
         {
             using var renderer = new RgbaImageRenderer(390, 844);
-            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             tab.Render(BuildState(), new RectF32(0, 0, renderer.Width, renderer.Height),
                 new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
 

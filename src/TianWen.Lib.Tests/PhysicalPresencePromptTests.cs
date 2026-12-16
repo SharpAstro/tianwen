@@ -39,7 +39,7 @@ namespace TianWen.Lib.Tests
             return new LiveSessionTab<RgbaImage>(renderer)
             {
                 DpiScale = 1f,
-                FontPath = FontResolver.ResolveSystemFont(),
+                FontPath = AppFace.Text,
                 RemoteRigName = remoteRigName,
             };
         }

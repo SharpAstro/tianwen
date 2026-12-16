@@ -40,7 +40,7 @@ namespace TianWen.Lib.Tests
                 Width = renderer.Width;
                 Height = renderer.Height;
                 DpiScale = 1f;
-                FontPath = FontResolver.ResolveSystemFont();
+                FontPath = AppFace.Text;
             }
 
             protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,
@@ -110,7 +110,7 @@ namespace TianWen.Lib.Tests
             CancellationToken ct)
         {
             var db = await SharedCatalogDB.InitAsync(ct);
-            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             tab.State.ViewDrivenExternally = true;
 
             viewer.SkyBackdrop = tab;

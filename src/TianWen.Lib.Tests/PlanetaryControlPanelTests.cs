@@ -118,7 +118,7 @@ public class PlanetaryControlPanelTests
             _height = height;
             Telemetry = telemetry ?? Rig;
             _renderer = new RgbaImageRenderer((uint)(PlanetaryControlPanel.BaseWidth * scale), (uint)(height * scale));
-            Host = new Host(_renderer) { DpiScale = scale, FontPath = FontResolver.ResolveSystemFont() };
+            Host = new Host(_renderer) { DpiScale = scale, FontPath = AppFace.Text };
             _bus.Subscribe<StartVideoCaptureSignal>(s => Posted.Add(s));
             _bus.Subscribe<StopVideoCaptureSignal>(s => Posted.Add(s));
             _bus.Subscribe<JogFocuserSignal>(s => Posted.Add(s));
@@ -801,7 +801,7 @@ public class PlanetaryControlPanelTests
     public void APressOnThePictureInPictureReachesTheViewAndOwnsTheDragThatFollows(float scale)
     {
         using var renderer = new RgbaImageRenderer((uint)(PlanetaryControlPanel.BaseWidth * scale), (uint)(1100 * scale));
-        var host = new Host(renderer) { DpiScale = scale, FontPath = FontResolver.ResolveSystemFont() };
+        var host = new Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
         var panel = new PlanetaryControlPanel();
         var seen = new List<string>();
         DragCapture? Press(PointerPress press)

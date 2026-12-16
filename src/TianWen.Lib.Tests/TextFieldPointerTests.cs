@@ -61,7 +61,7 @@ public class TextFieldPointerTests
         public Harness()
         {
             _renderer = new RgbaImageRenderer(640, 200);
-            _widget = new FieldWidget(_renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            _widget = new FieldWidget(_renderer) { FontPath = AppFace.Text };
             Field = new TextInputState { Text = Value };
             _widget.Render(Field);
 

@@ -274,15 +274,13 @@ public sealed class OrreryTests(ITestOutputHelper output)
         public void Dispose() => Renderer.Dispose();
     }
 
-    /// <param name="fontPath">The face the tab draws with; the platform's monospace default when null (Consolas on Windows,
-    /// DejaVu Sans Mono on Linux, about a tenth wider).</param>
-    internal static async Task<Rig> RigAsync(System.Threading.CancellationToken cancellationToken, float dpiScale = 1f, string? fontPath = null)
+    internal static async Task<Rig> RigAsync(System.Threading.CancellationToken cancellationToken, float dpiScale = 1f)
     {
         var db = await SharedCatalogDB.InitAsync(cancellationToken);
         var renderer = new RgbaImageRenderer(Width, Height);
         var tab = new SkyMapTab<RgbaImage>(renderer)
         {
-            FontPath = fontPath ?? FontResolver.ResolveSystemFont(),
+            FontPath = AppFace.Text,
             DpiScale = dpiScale,
         };
         var planner = new PlannerState
@@ -1595,18 +1593,15 @@ public sealed class OrreryTests(ITestOutputHelper output)
     /// The speed button always names the speed in force, whole: its long form ("1 week/s") where the strip has room, and its compact
     /// form ("1w/s") where it is short, never a trimmed "1…" (round 2 of #1613: at 1.5x on 900 px the button's floor held its
     /// padding, gap and mark, and the text got 21 to 28 px of its 91). With the strip as full as it gets (the Centre toggle, Pause,
-    /// Now, a long offset), at 1x, 1.25x and 1.5x, in the platform's face and the app's.
+    /// Now, a long offset), at 1x, 1.25x and 1.5x.
     /// </summary>
     [Theory(Timeout = 120_000)]
-    [InlineData(1f, false)]
-    [InlineData(1.25f, false)]
-    [InlineData(1.5f, false)]
-    [InlineData(1f, true)]
-    [InlineData(1.25f, true)]
-    [InlineData(1.5f, true)]
-    public async Task TheSpeedButtonAlwaysNamesItsSpeed(float dpiScale, bool appFace)
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    public async Task TheSpeedButtonAlwaysNamesItsSpeed(float dpiScale)
     {
-        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale, appFace ? AppFace.Text : null);
+        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale);
         Select(rig, CatalogIndex.Saturn);
         rig.Tab.OpenOrrery();
         rig.Render();
@@ -1636,19 +1631,15 @@ public sealed class OrreryTests(ITestOutputHelper output)
     /// <summary>
     /// The comet filter's button always names its step, whole: its long form ("Comets ≤12") where the strip has room, at 1x, and its
     /// compact form ("≤12") where it is short, never trimmed. With the strip as full as it gets (the Centre toggle, Pause, Now, a long
-    /// offset), at 1x, 1.25x and 1.5x, in the platform's face and the app's (the long form at 1x asked of the app's face only); the speed
-    /// keeps its own rule beside it.
+    /// offset), at 1x, 1.25x and 1.5x; the speed keeps its own rule beside it.
     /// </summary>
     [Theory(Timeout = 120_000)]
-    [InlineData(1f, false)]
-    [InlineData(1.25f, false)]
-    [InlineData(1.5f, false)]
-    [InlineData(1f, true)]
-    [InlineData(1.25f, true)]
-    [InlineData(1.5f, true)]
-    public async Task TheCometFilterAlwaysNamesItsStep(float dpiScale, bool appFace)
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    public async Task TheCometFilterAlwaysNamesItsStep(float dpiScale)
     {
-        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale, appFace ? AppFace.Text : null);
+        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale);
         Select(rig, CatalogIndex.Saturn);
         rig.Tab.OpenOrrery();
         rig.Render();
@@ -1664,9 +1655,7 @@ public sealed class OrreryTests(ITestOutputHelper output)
                 .Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && (text.Value == longForm || text.Value == compactForm));
             var shown = rig.Tab.StripShownText(leaf);
             output.WriteLine($"{step.Name}: shows \"{shown}\" in {leaf.Bounds.Width:F0} px");
-            // At 1x the app's face leaves room for the long form. The platform's need not: DejaVu Sans Mono (Linux's) is a tenth wider,
-            // and with the strip this full the long form left "Distances: auto" 100 px of its 102, so the strip goes compact there.
-            if (dpiScale == 1f && appFace)
+            if (dpiScale == 1f)
             {
                 shown.ShouldBe(longForm, "at 1x the strip has room for the long form");
             }
@@ -1684,16 +1673,11 @@ public sealed class OrreryTests(ITestOutputHelper output)
     /// its own content, so none is trimmed: the labels are content-capped Stars that give way only under pressure (#1584).
     /// </summary>
     [Theory(Timeout = 120_000)]
-    [InlineData(1f, false)]
-    [InlineData(1.5f, false)]
-    [InlineData(1f, true)]
-    [InlineData(1.5f, true)]
-    public async Task TheStripFitsWithEveryButtonShowing(float dpiScale, bool appFace)
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheStripFitsWithEveryButtonShowing(float dpiScale)
     {
-        // Measured twice: in the platform's monospace default the other orrery tests draw with, which is a different face on each
-        // OS (Linux's DejaVu Sans Mono is a tenth wider than Windows's Consolas, so the CI leg kept 27 px where this box kept 53),
-        // and in the face the app actually draws with, the same file everywhere.
-        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale, appFace ? AppFace.Text : null);
+        using var rig = await RigAsync(TestContext.Current.CancellationToken, dpiScale);
         Select(rig, CatalogIndex.Saturn);
         rig.Tab.OpenOrrery();
         rig.Render();

@@ -98,7 +98,7 @@ public class StepperEdgeTests
     {
         const int w = 1280, h = 800;
         using var renderer = new RgbaImageRenderer(w, h);
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
         tab.Render(new LiveSessionState { Mode = LiveSessionMode.PolarAlign }, new RectF32(0f, 0f, w, h), SystemTimeProvider.Instance);
 
         var button = Button(tab.GetRegisteredRegions(), action, r => (r.Result, r.X, r.Y, r.Width, r.Height));

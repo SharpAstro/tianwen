@@ -96,7 +96,7 @@ public sealed class SkyMapPinnedHaloTests
 
         const int w = 800, h = 800;
         using var renderer = new RingCapturingRenderer(w, h);
-        var tab = new HaloTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HaloTestSkyMapTab(renderer) { FontPath = AppFace.Text };
 
         var state = new PlannerState
         {
