@@ -117,8 +117,8 @@ public interface IVideoCameraDriver : ICameraDriver
     /// Applies new per-frame controls to a <b>running</b> stream: the live-tuning path for the planetary
     /// tab's exposure / gain steppers and its depth and high-speed switches (a real planetary capture lets you
     /// tweak these on the fly). Takes effect from the next frame; a field left at its default is left as it is.
-    /// A new depth or readout mode may restart the stream inside the driver, as a new window size does. The readout-window <b>size</b> is changed through the standard
-    /// <see cref="ICameraDriver.NumX"/> / <see cref="ICameraDriver.NumY"/> setters, which a streaming driver
+    /// A new depth or readout mode may restart the stream inside the driver, as a new window size does. The readout-window <b>size</b> is
+    /// changed through <see cref="ICameraDriver.SetFrameSize"/>, width and height in one change, which a streaming driver
     /// re-reads per frame (the consumer resizes its frame stream when the yielded frame dimensions change);
     /// the window <b>position</b> through <see cref="JogRoiAsync"/>. No-op when not streaming.
     /// </summary>
