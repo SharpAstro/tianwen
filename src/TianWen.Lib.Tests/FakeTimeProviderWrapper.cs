@@ -63,6 +63,13 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </summary>
     internal Action? BetweenRecordAndInnerTimer { get => _recording.Seam; set => _recording.Seam = value; }
 
+    /// <summary>
+    /// Whether the inner <see cref="FakeTimeProvider"/> timer behind a timer made here is still live (not disposed), which a
+    /// disposed wrapper timer must keep: the inner dispose is what raced a <c>Change</c> into a null callback.
+    /// </summary>
+    internal static bool InnerTimerIsLive(ITimer timer)
+        => timer is RecordingTimeProvider.RecordedTimer { InnerTakesChange: true };
+
     /// <summary>Whether a live one-shot timer is due after <paramref name="atLeast"/> from now (the look of <see cref="WaitForTimerDueAfterAsync"/>).</summary>
     internal bool HasTimerDueAfter(TimeSpan atLeast) => _recording.HasOneShotDueAfter(_fake.GetUtcNow().UtcTicks + atLeast.Ticks);
 
@@ -361,6 +368,13 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         var stalledFor = TimeSpan.Zero;
         while (!isDone() && !cancellationToken.IsCancellationRequested)
         {
+            if (_recording.CallbackFailure is { } failure)
+            {
+                throw new InvalidOperationException(
+                    "A timer callback threw, and FakeTimeProvider fires no timer after that (it never opens its gate again), "
+                    + "so nothing waiting on one can move. The inner exception is the callback's.", failure);
+            }
+
             // Pace to the loop: advance only once it is parked at a SleepAsync waiter; while it is
             // doing CPU work (no waiter) wait for it to re-park rather than racing wall-clock.
             //
@@ -664,7 +678,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// still the inner clock's own; this only wraps its callback, to move the due time on as it fires, and its
     /// <see cref="ITimer.Change"/> and dispose, to keep the record in step.
     /// </summary>
-    private sealed class RecordingTimeProvider(FakeTimeProvider inner) : TimeProvider
+    internal sealed class RecordingTimeProvider(FakeTimeProvider inner) : TimeProvider
     {
         private readonly ConcurrentDictionary<RecordedTimer, byte> _timers = new();
 
@@ -775,12 +789,21 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
         private void Forget(RecordedTimer timer) => _timers.TryRemove(timer, out _);
 
+        private Exception? _callbackFailure;
+
+        /// <summary>
+        /// The first exception a timer callback threw, or null. The inner clock lets it through to whoever advanced it and
+        /// is dead from then on: <c>FakeTimeProvider.WakeWaiters</c> closes its gate before the callbacks and opens it only
+        /// after the last of them returned.
+        /// </summary>
+        public Exception? CallbackFailure => Volatile.Read(ref _callbackFailure);
+
         private long _fires;
 
         /// <summary>How many times a timer made here has fired, periodic ones included.</summary>
         public long Fires => Interlocked.Read(ref _fires);
 
-        private sealed class RecordedTimer(RecordingTimeProvider owner, TimerCallback callback, object? state) : ITimer
+        internal sealed class RecordedTimer(RecordingTimeProvider owner, TimerCallback callback, object? state) : ITimer
         {
 
             private long _nextDue = long.MaxValue;
@@ -807,12 +830,26 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             /// </summary>
             public void Fire()
             {
+                if (IsDisposed)
+                {
+                    // Disposed after the clock chose it, or armed again by a Change the dispose overtook (see Disarm).
+                    return;
+                }
+
                 var period = Volatile.Read(ref _period);
                 var due = NextDue;
                 Volatile.Write(ref _nextDue, period > 0 && due != long.MaxValue ? due + period : long.MaxValue);
                 Interlocked.Increment(ref owner._fires);
                 Interlocked.Increment(ref _fired);
-                callback(state);
+                try
+                {
+                    callback(state);
+                }
+                catch (Exception ex)
+                {
+                    Interlocked.CompareExchange(ref owner._callbackFailure, ex, null);
+                    throw;
+                }
             }
 
             private long _fired;
@@ -865,6 +902,13 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                     }
 
                     var taken = Inner?.Change(dueTime, period) ?? false;
+                    if (IsDisposed)
+                    {
+                        // Disposed while it was armed: whichever of the two came last, this leaves it disarmed.
+                        Disarm();
+                        return false;
+                    }
+
                     if (Interlocked.Read(ref _fired) != firedBefore)
                     {
                         // An advance reached the timer meanwhile; Fire already accounted for it.
@@ -899,18 +943,34 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
             public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
+            /// <summary>
+            /// The inner timer is disarmed and never disposed. Its <c>Change</c> looks whether it is disposed and then reads
+            /// its callback, with no lock, so a dispose on another thread in between queues a waiter with a null callback:
+            /// the advance that reaches it throws a <see cref="NullReferenceException"/> and the clock is dead
+            /// (<see cref="CallbackFailure"/>). <see cref="Arm"/>'s retry makes that likelier than it sounds, since it calls
+            /// <c>Change</c> again exactly when another thread advanced the clock, which is when the timer fires, ends
+            /// what it timed and is disposed. A timer that is only disarmed keeps its callback, and
+            /// <see cref="Fire"/> does nothing once this one is disposed.
+            /// </summary>
+            private void Disarm() => Inner?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+            /// <summary>
+            /// Whether the inner timer still takes a change: a disposed one answers false. A disposed wrapper timer must keep
+            /// this true (see <see cref="Disarm"/>); the unit test reads it because the race it guards is not reproducible on CI.
+            /// </summary>
+            public bool InnerTakesChange => Inner?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan) ?? false;
+
             public void Dispose()
             {
                 Volatile.Write(ref _disposed, 1);
                 owner.Forget(this);
-                Inner?.Dispose();
+                Disarm();
             }
 
             public ValueTask DisposeAsync()
             {
-                Volatile.Write(ref _disposed, 1);
-                owner.Forget(this);
-                return Inner?.DisposeAsync() ?? ValueTask.CompletedTask;
+                Dispose();
+                return ValueTask.CompletedTask;
             }
         }
     }
