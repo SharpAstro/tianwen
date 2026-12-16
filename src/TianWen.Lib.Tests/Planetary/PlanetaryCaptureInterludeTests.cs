@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -63,9 +62,9 @@ public class PlanetaryCaptureInterludeTests(ITestOutputHelper output) : IDisposa
         return claim;
     }
 
-    private static PlanetaryCapture NewCapture(Action<Image>? onFrame = null)
+    private static PlanetaryCapture NewCapture(Action<Image>? onFrame = null, ITimeProvider? clock = null)
     {
-        var capture = new PlanetaryCapture(new FakeTimeProviderWrapper(), NullLogger.Instance,
+        var capture = new PlanetaryCapture(clock ?? new FakeTimeProviderWrapper(), NullLogger.Instance,
             new RollingWindowOptions { FallbackWindowFrames = 10, MaxWindowFrames = 16 }, onFrame);
         capture.ArmFrameGate();
         return capture;
@@ -355,74 +354,146 @@ public class PlanetaryCaptureInterludeTests(ITestOutputHelper output) : IDisposa
         camera.VideoStarts.Length.ShouldBe(1, "the stream was never stopped");
     }
 
-    [Fact(Timeout = 300_000)]
-    public async Task ARecordingAndAnInterludeAskedForAtOnceAreSeenInOneOrder()
+    /// <summary>
+    /// An interlude asked for while a recording is being armed (it holds the claim as "starting", before its writer is made) is
+    /// refused and never runs. Caught by a clock that asks for the interlude from inside the recording's own read of the time,
+    /// which TryStartRecording makes while it holds the claim; with the claim left out of the interlude's refusal, the interlude
+    /// would take the stream and the recording would be armed across it.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AnInterludeAskedForWhileARecordingIsBeingArmedIsRefusedAndTheRecordingKeepsEveryFrame()
     {
-        // Each looked for the other once its own was in place, which leaves both seeing each other (both refused) or a
-        // recording armed for an instant while an interlude went ahead, a frame appended to it before it ended itself (a
-        // one-frame file). Taken through one claim on the stream, exactly one of the two has it and the other is told why.
-        StressTestGate.SkipOnCi();
         var ct = TestContext.Current.CancellationToken;
         var camera = await CameraAsync(ct);
-        // No frame gate: the loop streams freely, so the two meet it wherever it is.
-        await using var capture = new PlanetaryCapture(new FakeTimeProviderWrapper(), NullLogger.Instance,
-            new RollingWindowOptions { FallbackWindowFrames = 10, MaxWindowFrames = 16 });
-        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(1)), ct).ShouldBeTrue();
-        var folder = _folders.Create("twrace");
-        var (recorded, paused) = (0, 0);
-        var random = new Random(1618);
-        for (var i = 0; i < 300; i++)
-        {
-            var path = Path.Combine(folder.FullName, $"race{i}.ser");
-            using var together = new Barrier(2);
-            // A spread of offsets between the two, up to longer than a recording takes to arm (its writer thread starts as it is
-            // made), so the race meets the recording at every point of its arming and each side has the stream first in some.
-            var lead = TimeSpan.FromMicroseconds(random.Next(0, 400));
-            SerRecording? made = null;
-            string? recordRefusal = null;
-            // The interlude's action is held until the recording has its answer, so an interlude that has the stream still has
-            // it then: both answering yes is an overlap, never one finished before the other began.
-            var recordAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var record = Task.Factory.StartNew(() =>
-            {
-                together.SignalAndWait(ct);
-                return capture.TryStartRecording(path, TimeSpan.FromHours(1), out made, out recordRefusal);
-            }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            var pause = Task.Factory.StartNew(() =>
-            {
-                together.SignalAndWait(ct);
-                // Spun, not slept: a sleep's resolution is a millisecond or more, the whole span this sweeps.
-                var from = Stopwatch.GetTimestamp();
-                while (Stopwatch.GetElapsedTime(from) < lead)
-                {
-                    Thread.SpinWait(16);
-                }
-                return capture.InterludeAsync(new PlanetaryInterlude("a test", async stopped => await recordAnswered.Task.WaitAsync(stopped)), ct);
-            }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+        var clock = new ClockThatRunsOnceOnItsSettingThread(new FakeTimeProviderWrapper());
+        await using var capture = NewCapture(clock: clock);
+        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(2)), ct).ShouldBeTrue();
+        await StepAsync(capture, 2, ct);
 
-            var wasRecorded = await record;
-            recordAnswered.SetResult();
-            var answer = await pause;
-            (wasRecorded, answer is null).ShouldNotBe((false, false), $"round {i}: both were refused ({recordRefusal}; {answer})");
-            (wasRecorded, answer is null).ShouldNotBe((true, true), $"round {i}: both had the stream");
-            if (wasRecorded)
+        var ran = false;
+        Task<string?>? interlude = null;
+        clock.Once = () => interlude = capture.InterludeAsync(new PlanetaryInterlude("a filter change", _ =>
+        {
+            ran = true;
+            return ValueTask.CompletedTask;
+        }), ct);
+        var path = Path.Combine(_folders.Create("twint").FullName, "arming.ser");
+        capture.TryStartRecording(path, TimeSpan.FromHours(1), out var recording, out var refusal).ShouldBeTrue(refusal);
+
+        var asked = interlude.ShouldNotBeNull("the clock was read while the recording held the claim");
+        asked.IsCompleted.ShouldBeTrue("refused at once, never queued for the loop");
+        (await asked).ShouldBe("A recording is being made: a filter change would stop the stream it is made from, and put frames from "
+            + "before and after it in one file. Stop the recording, or let it end, first");
+        await StepAsync(capture, 3, ct);
+        ran.ShouldBeFalse();
+        await capture.StopAsync(ct);
+        await recording.Completion.WaitAsync(ct);
+        recording.FramesWritten.ShouldBe(3, "every frame since the recording began");
+        camera.VideoStarts.Length.ShouldBe(1, "the stream was never stopped");
+    }
+
+    /// <summary>
+    /// A recording that looked at the claim, found it free, and is about to take it, while an interlude takes it in between, is
+    /// refused and leaves no file. Caught by the test seam, which asks for the interlude in that gap; with the swap replaced by
+    /// a plain write the recording would overwrite the interlude's claim and be armed across it.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AnInterludeThatTakesTheStreamBetweenARecordingsLookAndItsSwapMakesTheRecordingRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await CameraAsync(ct);
+        await using var capture = NewCapture();
+        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(2)), ct).ShouldBeTrue();
+        await StepAsync(capture, 2, ct);
+
+        Task<string?>? interlude = null;
+        capture.AfterClaimLook = () =>
+        {
+            capture.AfterClaimLook = null;
+            interlude = capture.InterludeAsync(Nothing(), ct);
+        };
+        var path = Path.Combine(_folders.Create("twint").FullName, "between.ser");
+        capture.TryStartRecording(path, TimeSpan.FromHours(1), out var recording, out var refusal).ShouldBeFalse();
+
+        refusal.ShouldBe("The planetary capture stops its stream for a test; record once it streams again");
+        recording.ShouldBeNull();
+        capture.Recording.ShouldBeNull("a refused recording is never the capture's");
+        var taken = interlude.ShouldNotBeNull("the seam ran in the gap");
+        await StepUntilAsync(capture, taken, ct);
+        (await taken).ShouldBeNull("the interlude had the stream");
+        await StepAsync(capture, 2, ct);
+        File.Exists(path).ShouldBeFalse("and no file was written");
+    }
+
+    /// <summary>
+    /// The other way round: a recording that takes the stream between an interlude's look and its swap makes the interlude
+    /// refused, and the recording keeps every later frame. Caught by the test seam; with the swap replaced by a plain write the
+    /// interlude would replace the recording's claim and stop the stream under it.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ARecordingThatTakesTheStreamBetweenAnInterludesLookAndItsSwapMakesTheInterludeRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await CameraAsync(ct);
+        await using var capture = NewCapture();
+        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(2)), ct).ShouldBeTrue();
+        await StepAsync(capture, 2, ct);
+
+        var path = Path.Combine(_folders.Create("twint").FullName, "other.ser");
+        SerRecording? made = null;
+        string? recordRefusal = null;
+        capture.AfterClaimLook = () =>
+        {
+            capture.AfterClaimLook = null;
+            capture.TryStartRecording(path, TimeSpan.FromHours(1), out made, out recordRefusal);
+        };
+        var interlude = capture.InterludeAsync(Nothing(), ct);
+
+        interlude.IsCompleted.ShouldBeTrue("refused at once");
+        (await interlude).ShouldNotBeNull().ShouldStartWith("A recording is being made: a test would stop the stream");
+        var recording = made.ShouldNotBeNull(recordRefusal);
+        await StepAsync(capture, 3, ct);
+        await capture.StopAsync(ct);
+        await recording.Completion.WaitAsync(ct);
+        recording.FramesWritten.ShouldBe(3, "every frame since the recording began");
+        camera.VideoStarts.Length.ShouldBe(1, "the stream was never stopped");
+    }
+
+    /// <summary>A clock whose next read of the time runs one callback, once, and only on the thread that set it.</summary>
+    private sealed class ClockThatRunsOnceOnItsSettingThread(FakeTimeProviderWrapper clock) : ITimeProvider
+    {
+        private Action? _once;
+        private int _thread;
+
+        public Action? Once
+        {
+            set
             {
-                recorded++;
-                answer.ShouldNotBeNull().ShouldStartWith("A recording is being made: a test would stop the stream");
-                capture.StopRecording();
-                await made.ShouldNotBeNull().Completion.WaitAsync(ct);
-            }
-            else
-            {
-                paused++;
-                recordRefusal.ShouldNotBeNull().ShouldEndWith("record once it streams again");
-                File.Exists(path).ShouldBeFalse($"round {i}: a refused recording wrote a file");
+                _thread = Environment.CurrentManagedThreadId;
+                _once = value;
             }
         }
 
-        output.WriteLine($"of 300 rounds, the recording had the stream first in {recorded} and the interlude in {paused}");
-        capture.IsCapturing.ShouldBeTrue();
-        capture.FailureReason.ShouldBeNull();
+        public DateTimeOffset GetUtcNow()
+        {
+            if (_once is { } once && Environment.CurrentManagedThreadId == _thread)
+            {
+                _once = null;
+                once();
+            }
+            return clock.GetUtcNow();
+        }
+
+        public long GetTimestamp() => clock.GetTimestamp();
+
+        public long TimestampFrequency => clock.TimestampFrequency;
+
+        public TimeProvider System => clock.System;
+
+        public ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default) => clock.SleepAsync(duration, cancellationToken);
+
+        public ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => clock.CreateTimer(callback, state, dueTime, period);
     }
 
     [Fact(Timeout = 30_000)]
