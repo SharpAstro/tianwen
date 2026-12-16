@@ -524,20 +524,21 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
         var heldFrame = 0;
         await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24),
-            onIteration: _ =>
+            onIteration: async _ =>
             {
-                var now = ctx.TimeProvider.GetUtcNow();
-                // Once, early in an exposure of the last two minutes before the flip: past its close and past the flip at once.
-                if (heldFrame == 0 && ctx.Session.MeridianFlipUtc is { } flip && flip - now < TimeSpan.FromMinutes(2)
-                    && ctx.Session.CameraStates is [{ State: CameraState.Exposing } camera] && now - camera.ExposureStart < TimeSpan.FromSeconds(15))
+                // Once, in the loop's first exposure: past its close and past the flip at once, however far off that is.
+                // The flip is worked out from the mount, not asked of the session, which says it only once the target is past the meridian:
+                // a runner that kept the loop off the thread pool for 338 s of the clock's time went past all of that, and the test held
+                // nothing and failed (#2805's CI, 2026-12-16).
+                if (heldFrame == 0
+                    && ctx.Session.CameraStates is [{ State: CameraState.Exposing, FrameNumber: > 0 } camera]
+                    && MeridianFlipDecision.TimeUntilFlip(await ctx.Mount.GetHourAngleAsync(ct), ctx.Session.Configuration) is { } untilFlip)
                 {
                     heldFrame = camera.FrameNumber;
-                    var advance = TimeSpan.FromSeconds(Math.Max((flip - now).TotalSeconds, 30) + 10);
                     var asks = 0;
                     ctx.Camera.ReadingOut = () => Interlocked.Increment(ref asks) <= asksWhileReadingOut;
-                    ctx.TimeProvider.Advance(advance);
+                    ctx.TimeProvider.Advance(TimeSpan.FromSeconds(Math.Max(untilFlip.TotalSeconds, 30) + 10));
                 }
-                return ValueTask.CompletedTask;
             },
             progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await loopTask;
