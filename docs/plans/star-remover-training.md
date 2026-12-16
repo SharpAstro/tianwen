@@ -17396,7 +17396,7 @@ on the stars with a top of 3.5 px or more whose own pattern is in phase with the
 
 | optics | masters | rays | above noise on | a ray's shape | light three top radii out, share of the clip |
 |---|---:|---|---:|---|---|
-| SW Quattro 8 | 3 | 4 | 3 | a spike of one width, near the star's own, faded 17-fold from 3 to 7 top radii | 0.008 to 0.021 (10th to 90th percentile, 18 stars) |
+| SW Quattro 8 | 3 | 4 | 3 | a spike of one width, near the star's own | 0.008 to 0.021 (10th to 90th percentile, 18 stars) |
 | 24 to 36 mm lenses | 13 | 8, eight blades | 11 | a fan, 16 to 24 degrees | 24 and 25 mm 0.0022 to 0.0068 (middle half, 26 stars); 35 mm 0.011 to 0.023 (2 stars) |
 | 135 mm lens (its cards say 130 mm) | 66 | 18, nine blades | 36 | a fan, about 8 degrees of the 20 between two | 0.0005 to 0.007 (middle half, 37 stars) |
 | no TELESCOP, 138 mm and over | 11 | none | 1 | | |
@@ -17404,6 +17404,9 @@ on the stars with a top of 3.5 px or more whose own pattern is in phase with the
 **A lens's rays are fans, not lines.** Unrolled round a single bright star (angle across, distance down) the 135 mm lens's eighteen are broad soft
 streaks of one angular width out to 65 px, the Newtonian's four narrow with distance, as lines of one width do. The first version of this
 option drew lines for every optics at lights read for a ray 1.7 px wide (the Newtonian's twice too bright); it was never used for training.
+A Newtonian's spike falls steeper the further out, 17-fold from 3 to 7 top radii; the one power law drawn gives 3 to 11, so the tips of drawn
+spikes are brighter than real ones. Three masters are Newtonian, so it is left so. A lens's fans are drawn 15 to 24 degrees wide (wide lenses)
+and the 135 mm's light 0.0005 to 0.015, the 90th percentile included.
 
 `--spikes-by-optics` drew all of them alike: thin lines at 0.002 to 0.02 of the clip, on 10 to 20 % of the stars, 18 for every lens, and a
 lens's rays on a master that names no telescope at any focal length. `--spikes-as-measured` (`SpikesByOptics.AsMeasured`) draws each at its own

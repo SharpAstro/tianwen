@@ -85,6 +85,25 @@ public sealed class StarlessPlateRepairTests(ITestOutputHelper output) : IDispos
         (outcome.Plate[0, PitY, PitX] - model[PitY, PitX]).ShouldBeGreaterThan(-2 * Noise, "the pit is filled too");
     }
 
+    /// <summary>#2794: a drizzled master's grain puts a galaxy under the finder's bar; the bar can be given, and the galaxy is put back.</summary>
+    [Fact]
+    public void ACoreUnderTheBarIsPutBackWhereTheBarIsLowered()
+    {
+        var (frame, model, catalogue) = Scene();
+        var stands = ExtendedCoreMask.Find(ImageOf(frame)).Cores.ShouldHaveSingleItem().PeakSigma;
+
+        var under = StarlessPlateRepair.Repair(ImageOf(frame), ImageOf(model), solved: true, catalogue, TheGalaxy, coreMinPeakSigma: stands * 1.1);
+        under.Cores.ShouldBe(PlateCoreDecision.NoCore);
+        Restored(under.Plate, frame, model, Cx, Cy).ShouldBe(0.0, 1e-3);
+
+        var over = StarlessPlateRepair.Repair(ImageOf(frame), ImageOf(model), solved: true, catalogue, TheGalaxy, coreMinPeakSigma: stands * 0.9);
+        over.Cores.ShouldBe(PlateCoreDecision.Protected);
+        Restored(over.Plate, frame, model, Cx, Cy).ShouldBe(1.0, 1e-3);
+
+        // Lowering it protects no source without a catalogued galaxy.
+        StarlessPlateRepair.Repair(ImageOf(frame), ImageOf(model), solved: true, catalogue, [], coreMinPeakSigma: stands * 0.9).Cores.ShouldBe(PlateCoreDecision.NoGalaxy);
+    }
+
     [Fact]
     public void WithoutACatalogueOrAZeroPointTheCoresAreLeftAsThePlateHadThem()
     {

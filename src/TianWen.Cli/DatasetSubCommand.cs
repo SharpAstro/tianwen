@@ -1082,6 +1082,18 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "A file of session ids, one a line (an export's session list): repair only their plates, with any --only.",
         };
         var forceOpt = new Option<bool>("--force") { Description = "Repair plates the new root's store already holds again." };
+        var coreMinPeakOpt = new Option<double?>("--core-min-peak")
+        {
+            Description = "How far a galaxy's core must stand over the sky to be looked for, in the noise between neighbouring pixels (default 50). "
+                + "A drizzled master's reads about 1.5 times a demosaiced one's, so the same galaxy stands lower: give 30 for a drizzled store.",
+        };
+        coreMinPeakOpt.Validators.Add(static r =>
+        {
+            if (r.GetValueOrDefault<double?>() is { } bar && !(bar > 0.0 && double.IsFinite(bar)))
+            {
+                r.AddError("--core-min-peak must be a positive number");
+            }
+        });
         var command = new Command("repair-plates",
             "Repair every plate of a starless-plates root against its master into a new root of the same layout: a catalogued galaxy's "
             + "core put back where the master is plate-solved and the catalogue tells its stars from a nucleus (the catalogued stars "
@@ -1090,7 +1102,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             + "as image remove-stars does after its remover. The plate's sidecars are copied beside it. Resumes; create <out>/"
             + DatasetPlateRepair.StopFileName + " to stop before the next plate.")
         {
-            Options = { platesOpt, mastersOpt, outOpt, catalogueOpt, onlyOpt, sessionsFileOpt, forceOpt },
+            Options = { platesOpt, mastersOpt, outOpt, catalogueOpt, onlyOpt, sessionsFileOpt, forceOpt, coreMinPeakOpt },
         };
         command.SetAction(async (parseResult, ct) =>
         {
@@ -1127,7 +1139,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             var result = await DatasetPlateRepair.RunAsync(
                 new DatasetPlateRepair.RunOptions(platesDir, masterDirs, parseResult.Required(outOpt),
-                    CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), [.. stems], parseResult.GetValue(forceOpt)),
+                    CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), [.. stems], parseResult.GetValue(forceOpt), parseResult.GetValue(coreMinPeakOpt)),
                 objectDb, logger, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
             consoleHost.WriteScrollable(
                 $"[repair] {(result.Stopped ? $"STOPPED by {DatasetPlateRepair.StopFileName}: " : "")}repaired {result.Repaired}, skipped {result.Skipped}, no master {result.Missing}, failed {result.Failed}");
