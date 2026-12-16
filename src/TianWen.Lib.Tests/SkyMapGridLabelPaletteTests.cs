@@ -72,7 +72,7 @@ public sealed partial class SkyMapGridLabelPaletteTests
 
         const int w = 900, h = 900;
         using var renderer = new TextCapturingRenderer(w, h);
-        var tab = new GridTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new GridTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var state = new PlannerState
         {
             ObjectDb = db,
@@ -138,7 +138,7 @@ public sealed partial class SkyMapGridLabelPaletteTests
 
         const int w = 900, h = 900;
         using var renderer = new TextCapturingRenderer(w, h);
-        var tab = new GridTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new GridTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var state = new PlannerState
         {
             ObjectDb = db,

@@ -26,7 +26,7 @@ public class OtaHeaderButtonsTests
 
     private static (EquipmentTab<RgbaImage> Tab, GuiAppState App) Rig(RgbaImageRenderer renderer, float dpiScale, Rest state)
     {
-        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
         var ota = new OTAData("Main imaging train", 530, Camera: Camera, Cover: null,
             Focuser: null, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null);
         var connected = state == Rest.Connected;

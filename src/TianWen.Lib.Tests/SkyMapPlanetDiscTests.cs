@@ -84,7 +84,7 @@ public sealed class SkyMapPlanetDiscTests
     {
         var db = await SharedCatalogDB.InitAsync(cancellationToken);
         var renderer = new RgbaImageRenderer(Size, Size);
-        var tab = new DiscTab(renderer) { FontPath = FontResolver.ResolveSystemFont(), DpiScale = dpiScale };
+        var tab = new DiscTab(renderer) { FontPath = AppFace.Text, DpiScale = dpiScale };
         var planner = new PlannerState
         {
             ObjectDb = db, SiteLatitude = 48.0, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = Instant,
@@ -414,7 +414,7 @@ public sealed class SkyMapPlanetDiscTests
         var db = await SharedCatalogDB.InitAsync(ct);
         const int W = 1200, H = 900;
         using var renderer = new RgbaImageRenderer(W, H);
-        var tab = new DiscTab(renderer) { FontPath = FontResolver.ResolveSystemFont(), DpiScale = 1.5f };
+        var tab = new DiscTab(renderer) { FontPath = AppFace.Text, DpiScale = 1.5f };
         var planner = new PlannerState
         {
             ObjectDb = db, SiteLatitude = 48.0, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = Instant,

@@ -42,7 +42,7 @@ public class SidebarTabShortcutTests
         var renderer = new RgbaImageRenderer(400, 600);
         var bar = new TabBar<RgbaImage>(renderer)
         {
-            FontPath = FontResolver.ResolveSystemFont(),
+            FontPath = AppFace.Text,
             Side = TabStripSide.Left,
             Sizing = TabSizing.Uniform,
             CanCloseTabs = false,

@@ -55,7 +55,7 @@ public sealed class KeptLayoutTests
     private static async Task<Rig> NewRigAsync()
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
-        var font = FontResolver.ResolveSystemFont();
+        var font = AppFace.Text;
         var renderer = new RgbaImageRenderer(Width, Height);
         var chrome = new GuiWindowChrome<RgbaImage>(renderer) { FontPath = font, DpiScale = 1.5f };
         chrome.Sidebar.FontPath = font;

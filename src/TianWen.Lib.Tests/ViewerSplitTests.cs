@@ -148,7 +148,7 @@ namespace TianWen.Lib.Tests
 
         private static RecordingViewer NewViewer(ClipRecordingRenderer renderer)
         {
-            var viewer = new RecordingViewer(renderer) { FontPath = FontResolver.ResolveSystemFont() }; // the labels and the planetary choice draw text
+            var viewer = new RecordingViewer(renderer) { FontPath = AppFace.Text }; // the labels and the planetary choice draw text
             // Gives the widget an image to place WITHOUT a source: UploadChannelTexture stamps
             // ImageWidth/ImageHeight, which is what gates RenderImage.
             viewer.UploadChannelTexture(ReadOnlySpan<float>.Empty, 0, 400, 300);

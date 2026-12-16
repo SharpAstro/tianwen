@@ -43,7 +43,7 @@ namespace TianWen.Lib.Tests
         /// </summary>
         private static Harness Build(RgbaImageRenderer renderer, ICelestialObjectDB? db = null)
         {
-            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             var fired = new List<KeyChord>();
             var router = new InputRouter(tab.Ui, new BackgroundTaskTracker(), () => { })
             {

@@ -64,7 +64,7 @@ public sealed class ObjectPicturePanelTests
     private static (PictureCapturingTab Tab, PlannerState Planner, ITimeProvider Clock, RectF32 Content) Atlas(
         ICelestialObjectDB db, RgbaImageRenderer renderer, SkyMapInfoPanelData info, DateTimeOffset now)
     {
-        var tab = new PictureCapturingTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new PictureCapturingTab(renderer) { FontPath = AppFace.Text };
         tab.State.Search.InfoPanel = info;
         var planner = new PlannerState
         {

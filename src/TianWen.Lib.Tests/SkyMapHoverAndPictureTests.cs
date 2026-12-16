@@ -343,7 +343,7 @@ public class SkyMapHoverAndPictureTests
     public void ASmallPointerMoveDoesNotReResolveButAMoveToAnotherObjectDoes()
     {
         using var renderer = new RgbaImageRenderer(200, 200);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var db = new ArticleDb(Nebula, Star, NebulaShape);
         var plannerState = new PlannerState { ObjectDb = db };
         var time = new FakeTimeProviderWrapper(SceneTime);
@@ -375,7 +375,7 @@ public class SkyMapHoverAndPictureTests
     public void ManyMovesInsideTheClockBoundCostExactlyOneResolve()
     {
         using var renderer = new RgbaImageRenderer(200, 200);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var db = new ArticleDb(Nebula, Star, NebulaShape);
         var plannerState = new PlannerState { ObjectDb = db };
         var time = new FakeTimeProviderWrapper(SceneTime);
@@ -616,7 +616,7 @@ public class SkyMapHoverAndPictureTests
     private static (HoverTestSkyMapTab Tab, PlannerState PlannerState, FakeTimeProviderWrapper Time, RectF32 Rect)
         NewNebulaCentredTab(RgbaImageRenderer renderer)
     {
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var plannerState = new PlannerState { ObjectDb = new ArticleDb(Nebula, Star, NebulaShape) };
         tab.State.ShowObjectOverlay = true;
         tab.State.CenterRA = Nebula.RA;
@@ -634,7 +634,7 @@ public class SkyMapHoverAndPictureTests
     public void AZoomReTestsTheHoverTargetAgainstTheNewView()
     {
         using var renderer = new RgbaImageRenderer(200, 200);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var db = new ArticleDb(Nebula, Star, NebulaShape);
         var plannerState = new PlannerState { ObjectDb = db };
         var time = new FakeTimeProviderWrapper(SceneTime);
@@ -670,7 +670,7 @@ public class SkyMapHoverAndPictureTests
     {
         const int size = 400;
         using var renderer = new RgbaImageRenderer(size, size);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var db = new ArticleDb(Nebula, Star, NebulaShape);
         var plannerState = new PlannerState { ObjectDb = db };
         var time = new FakeTimeProviderWrapper(SceneTime);
@@ -715,7 +715,7 @@ public class SkyMapHoverAndPictureTests
     {
         const int size = 400;
         using var renderer = new RgbaImageRenderer(size, size);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var plannerState = new PlannerState { ObjectDb = new ArticleDb(Nebula, Star, NebulaShape) };
         var time = new FakeTimeProviderWrapper(SceneTime);
         var rect = new RectF32(0, 0, size, size);
@@ -756,7 +756,7 @@ public class SkyMapHoverAndPictureTests
     {
         const int size = 400;
         using var renderer = new RgbaImageRenderer(size, size);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
 
         // 60 by 20 arcmin, position angle 0: the major axis runs north-south, which in an
         // equatorial view is screen-vertical. At a 2 degree field on 400 px that is a 100 px
@@ -814,7 +814,7 @@ public class SkyMapHoverAndPictureTests
     public void APressRetiresTheHoverWash()
     {
         using var renderer = new RgbaImageRenderer(200, 200);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var db = new ArticleDb(Nebula, Star, NebulaShape);
         var plannerState = new PlannerState { ObjectDb = db };
         var time = new FakeTimeProviderWrapper(SceneTime);
@@ -866,7 +866,7 @@ public class SkyMapHoverAndPictureTests
     {
         var db = await SharedCatalogDB.InitAsync(ct);
         var at = new DateTimeOffset(2026, 9, 22, 20, 0, 0, TimeSpan.Zero);
-        var tab = new HoverTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new HoverTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         tab.State.Mode = mode;
         tab.State.ShowObjectOverlay = true;
         var planner = new PlannerState

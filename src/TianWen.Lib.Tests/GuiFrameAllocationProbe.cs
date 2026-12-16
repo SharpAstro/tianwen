@@ -64,7 +64,7 @@ public sealed class GuiFrameAllocationProbe(ITestOutputHelper output)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable(Variable) == "1", $"{Variable} is not 1 (a probe that prints what a frame allocates)");
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
-        var font = FontResolver.ResolveSystemFont();
+        var font = AppFace.Text;
         using var renderer = new RgbaImageRenderer(Width, Height);
         var time = new FakeTimeProviderWrapper(Now);
 

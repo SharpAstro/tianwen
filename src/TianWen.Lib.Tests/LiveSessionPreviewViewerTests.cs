@@ -51,7 +51,7 @@ public class LiveSessionPreviewViewerTests
         var tab = new LiveSessionTab<RgbaImage>(renderer)
         {
             DpiScale = 1f,
-            FontPath = FontResolver.ResolveSystemFont(),
+            FontPath = AppFace.Text,
             Bus = bus,
             PreviewView = viewer,
         };

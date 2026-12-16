@@ -37,7 +37,7 @@ public class EquipmentSwitchTests
 
         public Rig(EquipmentActions.DeviceReachability reach, bool pending = false, double? ccd = null, bool coolerOn = false, bool busy = false, float dpi = 1f)
         {
-            Tab = new EquipmentTab<RgbaImage>(Renderer) { DpiScale = dpi, FontPath = FontResolver.ResolveSystemFont(), Bus = Bus };
+            Tab = new EquipmentTab<RgbaImage>(Renderer) { DpiScale = dpi, FontPath = AppFace.Text, Bus = Bus };
             Tab.State.DiscoveredDevices = [Camera];
             Tab.ReachabilityOverride = _ => reach;
             if (pending) Tab.State.PendingTransitions[Camera.DeviceUri] = 0;
@@ -327,7 +327,7 @@ public class EquipmentSwitchTests
                     OTAs: [new OTAData("Main", 1000, Camera: camera, Cover: null, Focuser: null, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)])),
         };
         using var renderer = new RgbaImageRenderer(Width, tallHeight);
-        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = AppFace.Text, Bus = new SignalBus() };
         tab.ReachabilityOverride = _ => EquipmentActions.DeviceReachability.Connected;
         var buffer = new CameraTelemetryBuffer();
         buffer.Add(new CameraTelemetrySample(DateTimeOffset.UnixEpoch, -10.2, null, -10, 50, CoolerOn: true, Busy: false));
@@ -383,7 +383,7 @@ public class EquipmentSwitchTests
         };
 
         using var renderer = new RgbaImageRenderer(Width, tallHeight);
-        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = AppFace.Text, Bus = new SignalBus() };
         tab.ReachabilityOverride = uri => connected.Contains(uri)
             ? EquipmentActions.DeviceReachability.Connected
             : EquipmentActions.DeviceReachability.Disconnected;

@@ -248,7 +248,7 @@ public class NightCalendarTests(ITestOutputHelper output)
             sp.GetRequiredService<ITimeProvider>(), external.AppLogger, TestContext.Current.CancellationToken);
 
         var renderer = new RgbaImageRenderer(1400, 900);
-        var popover = new NightCalendarPopover<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var popover = new NightCalendarPopover<RgbaImage>(renderer) { FontPath = AppFace.Text };
         state.Calendar.Popover.Open();
         return (popover, renderer, state, external.TimeProvider);
     }

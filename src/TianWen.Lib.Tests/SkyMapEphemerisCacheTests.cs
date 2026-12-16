@@ -74,7 +74,7 @@ public sealed class SkyMapEphemerisCacheTests
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         using var renderer = new RgbaImageRenderer(Size, Size);
-        var tab = new CacheTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new CacheTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var state = LiveState(db);
         var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 6, 21, 0, 0, TimeSpan.Zero));
         var content = new RectF32(0, 0, Size, Size);
@@ -100,7 +100,7 @@ public sealed class SkyMapEphemerisCacheTests
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         using var renderer = new RgbaImageRenderer(Size, Size);
-        var tab = new CacheTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new CacheTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var state = LiveState(db);
         var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 6, 21, 0, 0, TimeSpan.Zero));
         var content = new RectF32(0, 0, Size, Size);
@@ -127,7 +127,7 @@ public sealed class SkyMapEphemerisCacheTests
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         using var renderer = new RgbaImageRenderer(Size, Size);
-        var tab = new CacheTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new CacheTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var state = LiveState(db);
         var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 6, 21, 0, 0, TimeSpan.Zero));
         var content = new RectF32(0, 0, Size, Size);

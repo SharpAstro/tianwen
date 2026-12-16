@@ -1,46 +1,49 @@
 using System.IO;
 using System.Linq;
 using Shouldly;
+using TianWen.Lib.IO;
 using TianWen.UI.Abstractions;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The wireframe sweep measures every text in the face the apps draw (<see cref="AppFace.Text"/>), never in the platform's
-/// monospace default, so a run on any OS judges what CI judges (#2560). These guards keep it from drifting back.
+/// Every test of this project measures text in the face the apps draw (<see cref="AppFace.Text"/>), never in the platform's
+/// monospace default, so a run on any OS judges what CI judges (the sweep since #2560, the rest since #2562). These guards keep
+/// it from drifting back.
 /// </summary>
 [Trait("Category", "Invariant")]
 public class SweepMeasuresInTheAppFaceTests
 {
-    private static readonly string[] SweepSources = ["WireframeSweepTests.cs", "SweepViewer.cs", "LayoutRectSweep.cs"];
+    private static readonly string[] PlatformFaceNames = ["ResolveSystemFont", "FontResolver.", "Consolas", "DejaVuSansMono", "DejaVu Sans Mono", "Courier"];
 
-    private static readonly string[] PlatformFaceNames = ["ResolveSystemFont", "FontResolver", "Consolas", "DejaVuSansMono", "DejaVu Sans Mono", "Courier"];
-
+    /// <summary>Every source of the project, not a list of the tests that judge a fit: a new one is written by copying another (#2562).</summary>
     [Fact]
-    public void SweepSourcesNameNoPlatformFace()
+    public void NoTestMeasuresInAPlatformFace()
     {
         var root = ChromeMeasuresThroughTheEngineTests.FindSourceRoot();
         root.ShouldNotBeNull("the source tree was not found by walking up from the test binary; the guard would pass over nothing");
 
-        foreach (var name in SweepSources)
-        {
-            var path = Path.Combine(root, typeof(SweepMeasuresInTheAppFaceTests).Assembly.GetName().Name!, name);
-            File.Exists(path).ShouldBeTrue(path);
+        var folder = Path.Combine(root, typeof(SweepMeasuresInTheAppFaceTests).Assembly.GetName().Name!);
+        var sources = FileEnumeration.EnumerateFiles(folder, ".cs", recursive: true)
+            .Where(path => !Path.GetRelativePath(folder, path).StartsWith("obj", System.StringComparison.Ordinal))
+            .ToArray();
+        sources.Select(path => Path.GetRelativePath(folder, path).Replace('\\', '/')).ShouldContain("Helpers/StretchRenderCases.cs", "the guard does not reach the project's subfolders");
 
-            var code = File.ReadAllLines(path)
-                .Select(StripComment)
-                .Where(l => PlatformFaceNames.Any(n => l.Contains(n, System.StringComparison.OrdinalIgnoreCase)))
-                .ToArray();
+        var found = sources
+            .Where(path => Path.GetFileName(path) != $"{nameof(SweepMeasuresInTheAppFaceTests)}.cs")
+            .SelectMany(path => File.ReadAllLines(path).Select((line, i) => (At: $"{Path.GetFileName(path)}:{i + 1}", Code: StripComment(line))))
+            .Where(l => PlatformFaceNames.Any(n => l.Code.Contains(n, System.StringComparison.OrdinalIgnoreCase)))
+            .Select(l => $"{l.At} {l.Code.Trim()}")
+            .ToArray();
 
-            code.ShouldBeEmpty($"{name} measures in the platform face; use AppFace.Text (#2560)");
-        }
+        found.ShouldBeEmpty("a test measures in the platform's face, which is another one on each OS and none the apps draw; use AppFace.Text (#2560, #2562)");
     }
 
     [Fact]
     public void AppFaceFileIsBesideTheTestBinary()
         => File.Exists(AppFace.Text).ShouldBeTrue(
-            $"{AppFace.Text} is missing: every text would measure as nothing and the sweep would pass");
+            $"{AppFace.Text} is missing: every text would measure as nothing and every fit would pass");
 
     [Fact]
     public void AppFaceIsTheFaceTheAppsBundle()
@@ -59,7 +62,7 @@ public class SweepMeasuresInTheAppFaceTests
         })
         {
             File.Exists(shipped).ShouldBeTrue(shipped);
-            File.ReadAllBytes(shipped).ShouldBe(face, $"{shipped} is not the face the sweep measures in");
+            File.ReadAllBytes(shipped).ShouldBe(face, $"{shipped} is not the face the tests measure in");
         }
     }
 

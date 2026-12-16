@@ -50,7 +50,7 @@ public class AltitudeChartTitleLayoutTests
         // areaX = 0 is the case that hid the bug: with the chart at the left edge, 0 and areaX agree.
         const int areaW = 800, areaH = 600;
         using var renderer = new TextCapturingRenderer((uint)(areaX + areaW), areaH);
-        AltitudeChartRenderer.Render(renderer, BuildState(), FontResolver.ResolveSystemFont(),
+        AltitudeChartRenderer.Render(renderer, BuildState(), AppFace.Text,
             areaX, 0, areaW, areaH);
 
         var (_, rect) = Title(renderer);
@@ -74,7 +74,7 @@ public class AltitudeChartTitleLayoutTests
         // every size a chart is actually drawn at. 2400 is included to cover the size where the
         // old code happened to work, so the reservation is exercised on both sides of it.
         using var renderer = new TextCapturingRenderer(1000, (uint)areaH);
-        AltitudeChartRenderer.Render(renderer, BuildState(), FontResolver.ResolveSystemFont(),
+        AltitudeChartRenderer.Render(renderer, BuildState(), AppFace.Text,
             0, 0, 1000, areaH);
 
         var (_, title) = Title(renderer);
@@ -96,7 +96,7 @@ public class AltitudeChartTitleLayoutTests
         // legend at once. The plot is what has to survive, so the title is not drawn at all.
         const int areaH = 117;
         using var renderer = new TextCapturingRenderer(1000, areaH);
-        AltitudeChartRenderer.Render(renderer, BuildState(), FontResolver.ResolveSystemFont(),
+        AltitudeChartRenderer.Render(renderer, BuildState(), AppFace.Text,
             0, 0, 1000, areaH);
 
         renderer.Texts.ShouldNotContain(t => t.Text.StartsWith("Observation Schedule", StringComparison.Ordinal),
@@ -117,7 +117,7 @@ public class AltitudeChartTitleLayoutTests
         const int areaH = 700;
         using var renderer = new TextCapturingRenderer(1000, areaH);
         var state = BuildState();
-        AltitudeChartRenderer.Render(renderer, state, FontResolver.ResolveSystemFont(), 0, 0, 1000, areaH);
+        AltitudeChartRenderer.Render(renderer, state, AppFace.Text, 0, 0, 1000, areaH);
 
         var layout = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, 1000, areaH);
         var lowestZoneLabelBottom = renderer.Texts

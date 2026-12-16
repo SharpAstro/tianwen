@@ -52,7 +52,7 @@ namespace TianWen.Lib.Tests
                 Width = renderer.Width;
                 Height = renderer.Height;
                 DpiScale = 1f;
-                FontPath = FontResolver.ResolveSystemFont();
+                FontPath = AppFace.Text;
             }
 
             protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,
@@ -458,7 +458,7 @@ namespace TianWen.Lib.Tests
             // Everything SkyBackdropActive wants beyond the solution the frame already carries: a map,
             // a catalogue carrier and a clock.
             var db = await SharedCatalogDB.InitAsync(ct);
-            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
             tab.State.ViewDrivenExternally = true;
             viewer.SkyBackdrop = tab;
             viewer.SkyTimeProvider = new FakeTimeProviderWrapper(
@@ -1014,7 +1014,7 @@ namespace TianWen.Lib.Tests
 
             var db = await SharedCatalogDB.InitAsync(ct);
             var when = new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero);
-            var tab = new MapWithObjectOverlay(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new MapWithObjectOverlay(renderer) { FontPath = AppFace.Text };
             tab.State.ViewDrivenExternally = true;
             // The map's Objects layer, off by default: what draws the markers and labels beside the picture.
             tab.State.ShowObjectOverlay = true;
@@ -1104,7 +1104,7 @@ namespace TianWen.Lib.Tests
 
             var db = await SharedCatalogDB.InitAsync(ct);
             var when = new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero);
-            var tab = new MapWithObjectOverlay(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new MapWithObjectOverlay(renderer) { FontPath = AppFace.Text };
             tab.State.ViewDrivenExternally = true;
             tab.State.ShowObjectOverlay = true;
             viewer.SkyBackdrop = tab;
@@ -1164,7 +1164,7 @@ namespace TianWen.Lib.Tests
 
             var db = await SharedCatalogDB.InitAsync(ct);
             var when = new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero);
-            var tab = new MapWithObjectOverlay(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new MapWithObjectOverlay(renderer) { FontPath = AppFace.Text };
             tab.State.ViewDrivenExternally = true;
             // The map's Objects layer, off by default: what draws the markers and labels beside the picture.
             tab.State.ShowObjectOverlay = true;

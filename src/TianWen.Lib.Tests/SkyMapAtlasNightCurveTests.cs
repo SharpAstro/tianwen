@@ -82,7 +82,7 @@ public sealed class SkyMapAtlasNightCurveTests
     {
         var db = await SharedCatalogDB.InitAsync(cancellationToken);
         var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-        var tab = new CurveTab(renderer) { FontPath = FontResolver.ResolveSystemFont(), DpiScale = dpiScale };
+        var tab = new CurveTab(renderer) { FontPath = AppFace.Text, DpiScale = dpiScale };
         var planner = new PlannerState
         {
             ObjectDb = db,

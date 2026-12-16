@@ -81,7 +81,7 @@ namespace TianWen.Lib.Tests
         {
             // DPI + font are widget-owned properties now (host-set), not Render arguments.
             // A real font: the header/stats/axis labels rasterize glyphs on the CPU renderer.
-            var tab = new GuiderTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+            var tab = new GuiderTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
             var time = new FakeTimeProviderWrapper(SampleStart);
             tab.Render(live, new RectF32(0, 0, renderer.Width, renderer.Height), time);
             return tab;
@@ -167,7 +167,7 @@ namespace TianWen.Lib.Tests
             var tab = new GuiderTab<RgbaImage>(renderer)
             {
                 DpiScale = 1f,
-                FontPath = FontResolver.ResolveSystemFont(),
+                FontPath = AppFace.Text,
                 Bus = bus,
                 GuideLoop = loop,
             };
@@ -256,7 +256,7 @@ namespace TianWen.Lib.Tests
             => new(renderer)
             {
                 DpiScale = dpiScale,
-                FontPath = FontResolver.ResolveSystemFont(),
+                FontPath = AppFace.Text,
                 Bus = bus,
                 GuideLoop = new GuideLoopController(SystemTimeProvider.Instance,
                     Microsoft.Extensions.Logging.Abstractions.NullLogger<LiveViewController>.Instance),

@@ -52,7 +52,7 @@ public sealed class SkyMapObjectOverlayRenderTests
         const int w = 900, h = 900;
         using var renderer = new RgbaImageRenderer(w, h);
         // Font is a widget-owned property now (host-set), not a Render argument.
-        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text };
 
         // A fixed winter night at a mid-northern site so the sky is dark and positions are deterministic.
         var state = new PlannerState
@@ -132,7 +132,7 @@ public sealed class SkyMapObjectOverlayRenderTests
 
         const int w = 900, h = 900;
         using var renderer = new RgbaImageRenderer(w, h);
-        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text };
         var state = new PlannerState
         {
             ObjectDb = db,

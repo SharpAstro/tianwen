@@ -20,7 +20,7 @@ public class PolarSetupSwitchTests
 
     private static LiveSessionTab<RgbaImage> Render(RgbaImageRenderer renderer, LiveSessionState state)
     {
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
         tab.Render(state, new RectF32(0f, 0f, SurfaceW, SurfaceH), SystemTimeProvider.Instance);
         return tab;
     }

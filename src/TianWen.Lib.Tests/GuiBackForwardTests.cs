@@ -278,7 +278,7 @@ public class GuiBackForwardTests
         rig.App.ActiveTab.ShouldBe(GuiTab.SkyMap);
 
         using var renderer = new RgbaImageRenderer(52, 28);
-        var strip = new GuiNavigationStrip<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var strip = new GuiNavigationStrip<RgbaImage>(renderer) { FontPath = AppFace.Text };
         // The handler bound itself to the chrome it was built over, which is how the real chrome hands it to its strip.
         strip.Navigation = rig.Chrome.Navigation.ShouldNotBeNull();
         strip.Render(new RectF32(0, 0, 52, GuiNavigationStrip<RgbaImage>.BaseHeight));

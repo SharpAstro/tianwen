@@ -57,10 +57,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The viewer's own proportional face, for the tests that measure text the way a user sees it. Under
-         TestFonts, not Fonts: BundledFonts looks in Fonts, so a copy there would switch every viewer test
-         off the monospace default at once, which is a change of its own. A monospace face makes every
-         letter one width, so a label column sized to R holds a G there and nowhere a user looks. -->
+    <!-- The apps' own proportional face, which every test here measures text in (AppFace.Text, #2562). Under
+         TestFonts, not Fonts: BundledFonts looks in Fonts, and its own tests ask what it does without one.
+         A monospace face makes every letter one width, so a label column sized to R holds a G there and
+         nowhere a user looks. -->
     <Content Include="..\TianWen.UI.Gui\Fonts\DejaVuSans.ttf" Link="TestFonts\DejaVuSans.ttf"
              CopyToOutputDirectory="PreserveNewest" />
     <!-- The browser build's emoji SUBSET, as data, for WebEmojiSubsetTests: it must carry every glyph the

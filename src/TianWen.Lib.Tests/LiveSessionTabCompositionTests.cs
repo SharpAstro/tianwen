@@ -44,11 +44,11 @@ public class LiveSessionTabCompositionTests
 
     private static (LiveSessionTab<RgbaImage> Tab, StubPlanetaryView View) PlanetaryTab(RgbaImageRenderer renderer)
     {
-        var view = new StubPlanetaryView(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var view = new StubPlanetaryView(renderer) { FontPath = AppFace.Text };
         var tab = new LiveSessionTab<RgbaImage>(renderer)
         {
             DpiScale = 1f,
-            FontPath = FontResolver.ResolveSystemFont(),
+            FontPath = AppFace.Text,
             PlanetaryView = view,
         };
         tab.Render(new LiveSessionState { Mode = LiveSessionMode.Planetary }, new RectF32(0f, 0f, SurfaceW, SurfaceH), SystemTimeProvider.Instance);
@@ -118,8 +118,8 @@ public class LiveSessionTabCompositionTests
         var tab = new LiveSessionTab<RgbaImage>(renderer)
         {
             DpiScale = 1f,
-            FontPath = FontResolver.ResolveSystemFont(),
-            PlanetaryView = new PlanetaryViewer(renderer) { FontPath = FontResolver.ResolveSystemFont() },
+            FontPath = AppFace.Text,
+            PlanetaryView = new PlanetaryViewer(renderer) { FontPath = AppFace.Text },
             PlanetaryCapture = controller,
         };
         tab.Render(new LiveSessionState { Mode = LiveSessionMode.Planetary }, new RectF32(0f, 0f, SurfaceW, SurfaceH), SystemTimeProvider.Instance);
@@ -162,8 +162,8 @@ public class LiveSessionTabCompositionTests
         var tab = new LiveSessionTab<RgbaImage>(renderer)
         {
             DpiScale = 1f,
-            FontPath = FontResolver.ResolveSystemFont(),
-            PlanetaryView = new PanelView(renderer) { FontPath = FontResolver.ResolveSystemFont() },
+            FontPath = AppFace.Text,
+            PlanetaryView = new PanelView(renderer) { FontPath = AppFace.Text },
         };
         var router = new InputRouter(tab.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [tab] };
         void Paint() => tab.Render(state, new RectF32(0f, 0f, SurfaceW, SurfaceH), SystemTimeProvider.Instance);
@@ -202,7 +202,7 @@ public class LiveSessionTabCompositionTests
     public void ThePreviewMountSectionFitsItsRowsAtEveryScale(float dpiScale)
     {
         using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
         var state = new LiveSessionState { Mode = LiveSessionMode.Preview, PreviewOTATelemetry = [PreviewOTATelemetry.Unknown] };
         var area = new RectF32(0f, 0f, SurfaceW, SurfaceH);
         tab.Render(state, area, SystemTimeProvider.Instance);
@@ -225,7 +225,7 @@ public class LiveSessionTabCompositionTests
     public void TheQuitsMessageStaysInsideItsCard(float dpiScale)
     {
         using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
         var dialog = QuitDialog.DevicesConnected(1, aCameraNeedsWarming: true);
         tab.Render(new LiveSessionState { QuitDialog = dialog }, new RectF32(0f, 0f, SurfaceW, SurfaceH), SystemTimeProvider.Instance);
 

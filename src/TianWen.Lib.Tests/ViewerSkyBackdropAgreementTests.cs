@@ -120,7 +120,7 @@ public class ViewerSkyBackdropAgreementTests
         await e2e.OpenAsync(path, ct);
 
         var when = new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero);
-        var tab = new MapWithObjectOverlay(e2e.Renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new MapWithObjectOverlay(e2e.Renderer) { FontPath = AppFace.Text };
         tab.State.ViewDrivenExternally = true;
         tab.State.ShowObjectOverlay = true;
         e2e.Viewer.CelestialObjectDB = new DotNext.Threading.AsyncLazy<ICelestialObjectDB>(db);

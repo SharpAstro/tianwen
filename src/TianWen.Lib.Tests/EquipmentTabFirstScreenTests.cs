@@ -39,7 +39,7 @@ public class EquipmentTabFirstScreenTests
     private static int CreateButtons(GuiAppState appState)
     {
         using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
-        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
         tab.Render(appState, new RectF32(0f, 0f, SurfaceW, SurfaceH));
         return tab.GetRegisteredRegions().Count(static r => r.Result is HitResult.ButtonHit { Action: "CreateProfile" });
     }
