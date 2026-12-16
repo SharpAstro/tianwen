@@ -152,6 +152,12 @@ public sealed record DatasetBuildOptions
     /// states its kernel (the launcher's <c>bake-provenance.json</c> records the argument).</summary>
     public WarpInterpolation WarpInterpolation { get; init; } = WarpInterpolation.Lanczos3Clamped;
 
+    /// <summary>The fewest registered subs a colour session is Bayer-drizzled from, beside a matched dark; under it the session is
+    /// demosaiced and warped. The default is the stacker's own (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>), which answers
+    /// red and blue coverage for a user's stack of unknown dither. Training wants photosites, not interpolated values, so a bake may
+    /// go lower (#1996): October 2026's drizzled pier sides have no hole in red or blue from 13 subs up wherever the side covers.</summary>
+    public int DrizzleMinFrames { get; init; } = DrizzleStrategy.AutoSelectMinFrameCount;
+
     /// <summary>Keep-floor for the quality gate: the maximum fraction of a session's frames the
     /// gate may reject before the severity-ranked floor engages. Dataset building favours purity over
     /// yield (there are 20k+ subs to draw from, so dropping a few good frames to keep clouded ones
@@ -433,5 +439,7 @@ public sealed record DatasetBuildOptions
     /// </summary>
     public string RecipeKey() => string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
-        $"gate:{QualityRejectSigma}/{QualityMaxRejectFraction}|hot:{HotPixelSigma}|warp:{WarpInterpolation}|tiles:{TileSize}/{CellsPerSession}/{SubsPerCell}|cal:{RequireDarkCalibration}/{RequireGainMatch}/{MaxDarkTemperatureDelta?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}|retain:{RetainSessionMasters}");
+        $"gate:{QualityRejectSigma}/{QualityMaxRejectFraction}|hot:{HotPixelSigma}|warp:{WarpInterpolation}|tiles:{TileSize}/{CellsPerSession}/{SubsPerCell}|cal:{RequireDarkCalibration}/{RequireGainMatch}/{MaxDarkTemperatureDelta?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}|retain:{RetainSessionMasters}")
+        // Only where it is not the default, so a store baked before the option keeps its key.
+        + (DrizzleMinFrames == DrizzleStrategy.AutoSelectMinFrameCount ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"|drizzle-min:{DrizzleMinFrames}"));
 }

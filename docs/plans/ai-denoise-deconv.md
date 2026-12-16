@@ -797,7 +797,8 @@ a session: contiguous halves differ systematically in PSF and sky level, and an 
 sides disagree about the *signal* teaches the model to average that disagreement away. Depth is not
 on the row; a consumer conditions on `NoiseMad`, which measures the level per tile and cannot drift.
 **Resolved:** the floor is now per strategy (`SessionRegistrar.MinSubsForHalfMasters(bool)`) --
-`2 × DrizzleStrategy.AutoSelectMinFrameCount` = 120 where R/B coverage has to be answered, and
+`2 × DrizzleStrategy.AutoSelectMinFrameCount` = 120 where R/B coverage has to be answered (twice the bake's own
+`--drizzle-min-frames` since #1996, and 40 at least), and
 `2 × MinFramesPerRejectedHalfMaster` = 40 on the non-drizzled path, where the halves carry a noise
 *level* rather than colour fidelity. The darkscaled bake exports pairs for **45 of 67** sessions
 (13,500 cells), not the ~10 a single drizzle-derived floor would have reached.

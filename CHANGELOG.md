@@ -60,6 +60,10 @@ still takes a colour cast that depends on its place. A stack takes it where the 
 strategy debayers strips (`DebayerRegionIntoAsync`), which supports AHD only, and refuses MHC, MHCHeld and VNG. Nothing uses it unless
 it is chosen.
 
+**A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour
+session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
+star and tints it (#2787). A store baked without the option keeps its sessions' keys.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
