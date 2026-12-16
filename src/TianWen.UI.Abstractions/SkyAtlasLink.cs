@@ -19,6 +19,8 @@ namespace TianWen.UI.Abstractions
     /// <para>A link deliberately carries NO SITE. The equatorial view at a given instant is the same
     /// sky wherever it is opened; only the horizon and altitude overlays are site-dependent, and those
     /// should be the recipient's own. Time is what pins the sky, and time is in the link.</para>
+    /// <para>The site's <c>llms.txt</c> (<c>TianWen.UI.Web/wwwroot</c>) tells agents how to write one of these
+    /// by hand, so a parameter added or changed here is an edit there.</para>
     /// </remarks>
     public static class SkyAtlasLink
     {

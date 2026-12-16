@@ -1,0 +1,38 @@
+# TianWen
+
+> TianWen (天文) is a free, open-source astronomical imaging suite for .NET: it controls cameras, mounts, focusers, filter wheels and guiders, runs unattended imaging sessions on one or several telescopes, plate-solves, and stacks and processes the frames. This site is its observation planner and sky atlas, running in the browser.
+
+- **Package:** `SharpAstro.TianWen`. `SharpAstro.TianWen.Devices.Native` adds the ZWO, QHYCCD, Player One, ToupTek and SVBONY drivers. Up to 10.1 the ids were `TianWen.Lib` and `TianWen.Devices.Native`; the assemblies and the `TianWen.Lib` namespaces kept their names.
+- **Programs:** `tianwen-gui` (desktop), `tianwen` (command line and terminal UI, downloaded as `tianwen-cli`), `tianwen-server` (headless) and `tianwen-fits` (image viewer), for Windows, Linux and macOS on x64 and ARM64, from GitHub Releases. They need no .NET installation.
+- **Licence:** AGPL-3.0-or-later, with an additional permission for linking proprietary vendor SDKs.
+- The planner and atlas are a WebAssembly application drawn on a canvas, so fetching this site's HTML returns an empty shell. Read the documents below instead.
+
+### Linking to the sky atlas
+
+An address can open the atlas on an object or a position, which is the way to show someone where something is:
+
+- `https://sharpastro.github.io/tianwen/?view=sky&object=M42` selects an object. `object` is a designation or name the atlas knows, spelled in full (`object=M4` selects M4, never M42): a catalogue designation (`M42`, `NGC%207293`, `HD%201273`), a common name, a planet, a comet or a meteor shower.
+- `https://sharpastro.github.io/tianwen/?view=sky&ra=83.82&dec=-5.39&fov=2` opens on a position. **`ra` is in degrees, not hours**; `dec` and `fov`, the width of the field, are in degrees too.
+- `&t=2026-12-16T10:00:00Z` draws the sky at that moment, which matters for the Moon, planets and comets.
+- `https://sharpastro.github.io/tianwen/?view=planner` opens the planner.
+
+### The server's API
+
+`tianwen-server` listens on port 1888. `/api/v1/` is its own REST API, with events over a WebSocket at `/api/v1/events`; the same host speaks ASCOM Alpaca for its devices, and `/v2/api/` is compatible with ninaAPI v2. Over the network, reading is open and a command needs control granted on the rig. A command moves real hardware, so ask before sending one.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/README.md): features, installation, and the command-line reference
+- [Native device drivers](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/src/TianWen.Devices.Native/README.md): the vendor SDK package and how to register it
+- [Image viewer user guide](https://sharpastro.github.io/guide/viewer.md): `tianwen-fits`, in the Microsoft Store as Astro Photo Viewer
+- [Hosting API](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/architecture/hosting-api.md): the server's routes and the rules behind them. Long, so search it rather than read it through
+- [Device architecture](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/architecture/device-architecture.md): device addresses, discovery and drivers
+- [Changelog](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/CHANGELOG.md): what each version changed, and what it breaks
+
+## Optional
+
+- [Contributor rules](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/CLAUDE.md): read this before changing TianWen's own code
+- [Image pipeline](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/architecture/image-pipeline.md): how frames are read, owned, scaled and debayered
+- [Known limitations](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/known-limitations.md): problems whose cause is understood
+- [Roadmap](https://sharpastro.github.io/tianwen/roadmap.html): planned work by milestone, as HTML
+- [The libraries TianWen is built on](https://sharpastro.github.io/llms.txt): rendering, UI, fonts, image codecs and camera SDKs

@@ -640,6 +640,19 @@ No page can switch the compiler back on, so two things changed.
   browser judges its load "as expected" and shows no notice: a false alarm there would greet every visitor.
   `SlowBrowserNoticeCaptureProbe` captures the notice at three widths.
 
+## llms.txt, what an agent reads instead of the page (2026-12-16)
+
+The site is one canvas, so a coding agent or a chat assistant that fetches it gets an empty shell. `wwwroot/llms.txt`
+(<https://llmstxt.org>) is what it reads instead: what TianWen is, the package ids, how to link into the atlas, and the
+raw markdown of the documents worth reading. It is written by hand and deploys with the site. `index.html` names it
+twice: with `<link rel="describedby">`, and with a plain link in a `<noscript>`, because a fetcher that turns HTML into
+text drops the first and keeps the second.
+
+- **It repeats the atlas link's parameters for a reader with no source.** `SkyAtlasLink` defines them; a change there is
+  a change here, above all that `ra` is in degrees.
+- The org site's `llms.txt` (`SharpAstro/sharpastro.github.io`) lists the libraries and links this one. A package id
+  or a program renamed here is an edit in both.
+
 ## Related research plans
 
 - [web-tycho2.md](web-tycho2.md): the concrete implementation plan for full Tycho-2 in the atlas
