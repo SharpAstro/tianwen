@@ -15,11 +15,13 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <param name="Beta">The Moffat exponent; low, so the tail is long.</param>
 /// <param name="Table">A MEASURED halo instead of (or beside) the Moffat (<see cref="InjectionPopulation.MeasureSaturated"/>): the
 /// light a real saturated star carries over what its drawn profile draws, as a fraction of its drawn amplitude, at radius
-/// <c>k * </c><see cref="TableStepPx"/> for entry k, read linearly between entries and nothing past the last; empty for none.</param>
+/// <c>k * StepPx</c> for entry k, read linearly between entries and nothing past the last; empty for none.</param>
 /// <param name="Source">What the halo was drawn from, for the record (a rig's key, or a measured star).</param>
-public readonly record struct OuterHalo(double Fraction, double AlphaPx, double Beta, ImmutableArray<float> Table = default, string? Source = null) : IPointProfile
+/// <param name="StepPx">The radius between two entries of <paramref name="Table"/>, pixels, where it is not <see cref="TableStepPx"/>.</param>
+public readonly record struct OuterHalo(double Fraction, double AlphaPx, double Beta, ImmutableArray<float> Table = default, string? Source = null,
+    double StepPx = OuterHalo.TableStepPx) : IPointProfile
 {
-    /// <summary>The radius between two entries of <see cref="Table"/>, pixels.</summary>
+    /// <summary>The radius between two entries of <see cref="Table"/> unless it says another (<see cref="StepPx"/>), pixels.</summary>
     public const double TableStepPx = 1.0;
 
     private bool HasTable => !Table.IsDefaultOrEmpty;
@@ -28,7 +30,7 @@ public readonly record struct OuterHalo(double Fraction, double AlphaPx, double 
 
     private double TableAt(double r)
     {
-        var t = r / TableStepPx;
+        var t = r / StepPx;
         var k = (int)Math.Floor(t);
         if (k >= Table.Length - 1)
         {
@@ -83,7 +85,7 @@ public readonly record struct OuterHalo(double Fraction, double AlphaPx, double 
             {
                 if (Table[k] >= fraction)
                 {
-                    reach = Math.Max(reach, Math.Min(k + 1, Table.Length - 1) * TableStepPx);
+                    reach = Math.Max(reach, Math.Min(k + 1, Table.Length - 1) * StepPx);
                     break;
                 }
             }

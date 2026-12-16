@@ -83,6 +83,7 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.StarBeta), options.StarBeta is not null),
             (nameof(Options.StarBetaDraw), options.StarBetaDraw is not null),
             (nameof(Options.StarBetaFromPhotos), options.StarBetaFromPhotos),
+            (nameof(Options.ColoursFromBright), options.ColoursFromBright),
             (nameof(Options.GiantStars), options.GiantStars is not null),
             (nameof(Options.KeptCores), options.KeptCores),
             (nameof(Options.BurntCores), options.BurntCores is not null),

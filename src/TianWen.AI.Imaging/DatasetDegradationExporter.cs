@@ -487,11 +487,15 @@ namespace TianWen.AI.Imaging
         /// comes near the master's own burnt-out level (<see cref="TianWen.Lib.Imaging.StarRemoval.BurntOutLevel"/>); the others, ordinary
         /// bright stars flagged by their shape, are drawn as unsaturated ones at the amplitude their core shows. It is decided once, before
         /// the pools, the own share, the halo over the plate, the spikes and the giants' relation are read. With <paramref name="SaturatedMeasured"/>
-        /// a measured star's halo also takes no light out of its own burnt-out disc, which punched coloured dots into it. Off by default, so an export
+        /// a measured star's halo also never takes a ring of it down to the sky, only falls outward and fades out at its end
+        /// (coloured dots in the disc, and hard-edged rings round it, without). Off by default, so an export
         /// without it is unchanged. Draws no random number itself, but the pools it changes draw other stars.</param>
         /// <param name="StarBetaFromPhotos">With <paramref name="StarBetaDraw"/> (#1241): a held cell's red, green and blue betas are
         /// one real photo's together (<see cref="TianWen.Lib.Imaging.StarRemoval.StarBetaDraw.Photos"/>), from the colour masters of the
         /// plates store the bake does not hold out (<c>test-sessions.txt</c>). Not with a channel spread. Off by default.</param>
+        /// <param name="ColoursFromBright">Stars mode (#1241): a catalogued star too faint for its colour to be measured, or found only beside a brighter one, takes the channel
+        /// balance of a well measured star of the same master (<see cref="TianWen.Lib.Imaging.StarRemoval.StarColours"/>), at its own light,
+        /// in place of three fits' noise drawn as a colour. Off by default.</param>
         /// <param name="NoiseAsRecorded">Stars mode (#1786): draw at each master's recorded noise level as it is, as every export
         /// before 2026-11-19 did. Without it (the default) the level is the recorded one held to what the session's starless plate
         /// reads (<see cref="StretchedNoise.BoundedByPlate"/>), per channel: the record is read off the master with its stars in,
@@ -794,7 +798,8 @@ namespace TianWen.AI.Imaging
             double? BigStarHaloShare = null,
             bool MeasureZeroPoint = false,
             bool SaturatedByLevel = false,
-            bool StarBetaFromPhotos = false);
+            bool StarBetaFromPhotos = false,
+            bool ColoursFromBright = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

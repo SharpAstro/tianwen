@@ -556,7 +556,7 @@ public static partial class DatasetDegradationExporter
         {
             var heldOut = DatasetSplitWriter.ReadPinned(Path.Combine(bakeRoot, DatasetSplitWriter.TestSessionsFileName)).ToHashSet(StringComparer.Ordinal);
             var betas = ImmutableArray.CreateBuilder<(double Red, double Green, double Blue)>();
-            foreach (var session in sessions.Where(s => !s.Contains("|flip=", StringComparison.Ordinal) && !heldOut.Contains(s)).Order(StringComparer.Ordinal))
+            foreach (var session in sessions.Where(s => !s.Contains("|flip=", StringComparison.Ordinal) && !DatasetSplitWriter.NamesSession(heldOut, s)).Order(StringComparer.Ordinal))
             {
                 if (await StarlessFieldProfile.ReadAsync(StarlessFieldProfile.PathFor(platesDir, DatasetTileExporter.Sanitize(session)), cancellationToken) is { Channels: { Length: 3 } c })
                 {
@@ -812,6 +812,14 @@ public static partial class DatasetDegradationExporter
                         sessionId, reading.Cleared, reading.Flagged, BurntOutLevel.LevelFraction,
                         string.Join(" / ", reading.Levels.Select(l => (l / divisor).ToString("F3", CultureInfo.InvariantCulture))));
                 }
+            }
+            if (options.ColoursFromBright)
+            {
+                // After the burnt-out level, which turns bright stars into plain ones whose colours are measured well.
+                var colours = StarColours.FromWellMeasured(catalogue, channels, new Random(options.Seed ^ 0x3c6ef372));
+                catalogue = colours.Catalogue;
+                logger?.LogInformation("[degrade] {Session}: {Recoloured} stars under {Significance:F0} sigma or beside a brighter one take the colour of one of {Donors} well measured ones",
+                    sessionId, colours.Recoloured, StarColours.WellMeasuredFrom, colours.Donors);
             }
             var starShape = stars.ShapeFor(sessionId);
             if (starShape is not null)

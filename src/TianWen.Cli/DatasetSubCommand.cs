@@ -2247,7 +2247,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "master's own burnt-out level (half of the fifth brightest flagged core). The builder flags by shape, and most of " +
                           "what it flags on some masters are ordinary bright stars, which drawn as burnt out are flat grey discs; they are " +
                           "drawn as unsaturated stars at the amplitude their core shows. The log says how many. With --saturated-measured " +
-                          "a burnt-out star's halo also takes nothing out of its own disc, which left coloured dots in it. Off by default.",
+                          "a burnt-out star's halo also never drops a ring of it to the sky (coloured dots in its disc), only falls outward " +
+                          "and fades out at its end (hard-edged rings round it). Off by default.",
         };
         var noiseAsRecordedOpt = new Option<bool>("--noise-as-recorded")
         {
@@ -2303,6 +2304,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "With --star-beta-draw share,low,high (#1241): a held cell's red, green and blue betas are one real photo's together, " +
                           "one of the five colour masters of the plates store whose green lies nearest the beta drawn from the range, in place " +
                           "of a spread that draws each apart and makes green stars no photo holds. The bake's held-out sessions give none. Off by default.",
+        };
+        var coloursFromBrightOpt = new Option<bool>("--star-colours-from-bright")
+        {
+            Description = "--mode stars (#1241): a catalogued star under 30 sigma, whose three channels were each fitted mostly to noise, or one found " +
+                          "only in what a brighter neighbour's subtraction left, is drawn " +
+                          "in the colour of a well measured star of the same master, at its own light, so no tile holds the tiny pink, red and " +
+                          "green stars that noise made. Off by default.",
         };
         var giantStarsOpt = new Option<string?>("--giant-stars")
         {
@@ -2520,7 +2528,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2721,6 +2729,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             if (parseResult.GetValue(saturatedByLevelOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
             {
                 consoleHost.WriteError("--saturated-by-level draws injected stars; it needs --mode stars");
+                return 1;
+            }
+            if (parseResult.GetValue(coloursFromBrightOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
+            {
+                consoleHost.WriteError("--star-colours-from-bright colours injected stars; it needs --mode stars");
                 return 1;
             }
             if (parseResult.GetValue(noiseAsRecordedOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
@@ -3161,6 +3174,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 StarBeta: starBeta,
                 StarBetaDraw: starBetaDraw,
                 StarBetaFromPhotos: parseResult.GetValue(starBetaFromPhotosOpt),
+                ColoursFromBright: parseResult.GetValue(coloursFromBrightOpt),
                 Say: Say,
                 BrightMeasured: parseResult.GetValue(brightMeasuredOpt),
                 SaturatedByLevel: parseResult.GetValue(saturatedByLevelOpt),

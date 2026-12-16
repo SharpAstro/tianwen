@@ -43,7 +43,9 @@ public static class BurntOutLevel
     /// comes near it unsaturated. Such a star's catalogued amplitude was fitted on its wings alone and is mostly a fifth to two
     /// fifths over what its core shows, so each channel is held to the amplitude at which <paramref name="drawn"/> (the profile the injector draws it with)
     /// peaks at the star's own brightest pixel above <paramref name="plate"/>. <paramref name="absent"/> is the frame's absent
-    /// canvas, which is no sky. A star with no amplitude per channel is left as it is.
+    /// canvas, which is no sky. A star with no amplitude per channel is left as it is. A cleared star the builder fitted with a
+    /// profile of its own counts as one fitted with the field's from here on: its amplitude is now its core's on the drawn profile,
+    /// and the pools draw no star of another model, so it would have left them altogether.
     /// </summary>
     public static BurntOutReading Clear(ImmutableArray<FittedStar> catalogue, Image master, Image plate, IReadOnlyList<StarProfile> drawn, BitMatrix? absent)
     {
@@ -94,7 +96,7 @@ public static class BurntOutLevel
             var s = catalogue[flagged[i]];
             var held = Enumerable.Range(0, channels).Select(c => HeldToCore(s, s.ChannelAmplitudes[c], cores[c][i], plate.GetChannelSpan(c), width, height, drawn[c])).ToImmutableArray();
             var before = s.ChannelAmplitudes.Sum();
-            stars[flagged[i]] = s with { Saturated = false, ChannelAmplitudes = held, Amplitude = before > 0 ? s.Amplitude * held.Sum() / before : s.Amplitude };
+            stars[flagged[i]] = s with { Saturated = false, Model = StarFitModel.Moffat, ChannelAmplitudes = held, Amplitude = before > 0 ? s.Amplitude * held.Sum() / before : s.Amplitude };
             cleared++;
         }
         return new BurntOutReading(cleared > 0 ? stars.ToImmutable() : catalogue, flagged.Length, cleared, levels.MoveToImmutable());

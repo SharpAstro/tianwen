@@ -443,7 +443,7 @@ public sealed class InjectionPopulation
             }
             if (haloOverPlate && keptTables.Count >= MinHaloOverPlateStars)
             {
-                var (keptHalo, fieldHalo) = HaloOverPlate(ownTables, keptTables, channels);
+                var (keptHalo, fieldHalo) = HaloOverPlate(ownTables, keptTables, channels, falling: wholeDisc);
                 // Every measured star carries what the plate kept of it on top of its own table (one whose stamp left the frame
                 // at the wider reach too: the plate's share is the session's, per amplitude), and every other star the
                 // session's whole halo past the core.
@@ -455,7 +455,7 @@ public sealed class InjectionPopulation
                         {
                             OwnProfiles = [.. profiles.Select((profile, c) => profile with
                             {
-                                Outer = profile.Outer with { Table = SumTables(profile.Outer.Table, keptHalo[c]), Source = "measured saturated star, with the plate's share" },
+                                Outer = profile.Outer with { Table = SumTables(profile.Outer.Table, keptHalo[c], profile.Outer.StepPx), Source = "measured saturated star, with the plate's share" },
                             })],
                         };
                     }
@@ -986,10 +986,11 @@ public sealed class InjectionPopulation
     /// is the halo every star that was not measured draws, the median of the stars' own tables plus <c>Kept</c>, coming in from
     /// <see cref="FieldHaloFromPx"/> to <see cref="FieldHaloFullPx"/> px (inside that a saturated star's residual is its clipped
     /// core's, not a halo) and never negative. A halo per amplitude is the optics' and the sky's, so the stars bright enough to
-    /// show it stand for the rest.
+    /// show it stand for the rest. <paramref name="falling"/> levels every rise of <c>Kept</c> into the rings before it, as a star's own
+    /// halo is (<see cref="FineHalo"/>): light that comes back further out is the field's, and was a ring round every star.
     /// </summary>
     internal static (ImmutableArray<float>[] Kept, ImmutableArray<float>[] Field) HaloOverPlate(
-        IReadOnlyList<ImmutableArray<OuterHalo>> ownTables, IReadOnlyList<double[][]> keptTables, int channels)
+        IReadOnlyList<ImmutableArray<OuterHalo>> ownTables, IReadOnlyList<double[][]> keptTables, int channels, bool falling = false)
     {
         const int rings = PlateHaloReachPx + 1;
         var kept = new ImmutableArray<float>[channels];
@@ -1009,18 +1010,26 @@ public sealed class InjectionPopulation
                 keptMedian[k] = StatisticsHelper.MedianFast(column);
                 for (var i = 0; i < column.Length; i++)
                 {
-                    var own = ownTables[i][c].Table;
-                    column[i] = k < own.Length ? own[k] : 0.0;
+                    column[i] = ownTables[i][c].AtRadius(k);
                 }
                 ownMedian[k] = StatisticsHelper.MedianFast(column);
+            }
+            var keptLight = new double[rings];
+            for (var k = MatchToPx + 1; k < rings; k++)
+            {
+                (three[0], three[1], three[2]) = (keptMedian[k - 1], keptMedian[k], keptMedian[Math.Min(rings - 1, k + 1)]);
+                keptLight[k] = Math.Max(0.0, StatisticsHelper.MedianFast(three));
+            }
+            if (falling)
+            {
+                keptLight = FallingFrom(keptLight, MatchToPx + 1);
             }
             var keptRow = new float[rings];
             var fieldRow = new float[rings];
             for (var k = MatchToPx + 1; k < rings; k++)
             {
-                (three[0], three[1], three[2]) = (keptMedian[k - 1], keptMedian[k], keptMedian[Math.Min(rings - 1, k + 1)]);
                 var fade = Math.Min(1.0, (rings - k) / 5.0);
-                keptRow[k] = (float)(Math.Max(0.0, StatisticsHelper.MedianFast(three)) * fade);
+                keptRow[k] = (float)(keptLight[k] * fade);
                 var ramp = Math.Clamp((k - FieldHaloFromPx) / (double)(FieldHaloFullPx - FieldHaloFromPx), 0.0, 1.0);
                 fieldRow[k] = (float)Math.Max(0.0, ramp * (ownMedian[k] + keptRow[k]));
             }
@@ -1030,12 +1039,23 @@ public sealed class InjectionPopulation
         return (kept, fieldHalo);
     }
 
-    // Two halo tables on the same 1 px rings, ring by ring; the longer one's tail is kept.
-    private static ImmutableArray<float> SumTables(ImmutableArray<float> a, ImmutableArray<float> b)
+    // Two halo tables, entry by entry; the longer one's tail is kept. The first may be on finer steps than the second's 1 px
+    // rings (a saturated star's, FineHalo), which are then read between their rings as the renderer reads them.
+    private static ImmutableArray<float> SumTables(ImmutableArray<float> a, ImmutableArray<float> b, double stepPx = OuterHalo.TableStepPx)
     {
         if (a.IsDefaultOrEmpty)
         {
             return b;
+        }
+        if (stepPx != OuterHalo.TableStepPx)
+        {
+            var rings = new OuterHalo(0.0, 0.0, 0.0, b);
+            var fine = new float[Math.Max(a.Length, (int)Math.Round((b.Length - 1) / stepPx) + 1)];
+            for (var i = 0; i < fine.Length; i++)
+            {
+                fine[i] = (i < a.Length ? a[i] : 0f) + (float)rings.AtRadius(i * stepPx);
+            }
+            return [.. fine];
         }
         var sum = new float[Math.Max(a.Length, b.Length)];
         for (var k = 0; k < sum.Length; k++)
@@ -1223,7 +1243,9 @@ public sealed class InjectionPopulation
     /// lies in the star's burnt-out disc, where the photo says only that the star is at least that bright. Read as the star's
     /// light it made the table take away most of a profile that stands many times over the clip, and between two rings, where a
     /// steep profile sags under the straight line the table is read on, it took away all of it: pixels of a channel fell to the
-    /// sky inside a white disc, coloured dots round its middle. There the table only ever adds; the clip cuts the rest.</para>
+    /// sky inside a white disc, coloured dots round its middle. There the table only ever adds; the clip cuts the rest. Just past
+    /// the disc the same sag took the light of a whole ring, so the table is on eighth-pixel steps, and its light only falls
+    /// outward and fades out before the last ring (<see cref="FineHalo"/>).</para>
     /// </summary>
     internal static (ImmutableArray<double> Amplitudes, ImmutableArray<double> Clips, ImmutableArray<OuterHalo> Halo)? MeasureSaturated(
         float[][] planes, float[][]? platePlanes, int width, int height, double cx, double cy, double scale, IReadOnlyList<StarProfile> drawn,
@@ -1281,19 +1303,89 @@ public sealed class InjectionPopulation
                 amplitude = Math.Max(amplitude, MinPeakOverClip * coreAboveSky);
             }
             clips.Add(clippedHere ? cores[c] : double.PositiveInfinity);
+            amplitudes.Add(amplitude);
+            if (wholeDisc)
+            {
+                halos.Add(FineHalo(light, drawn[c], amplitude, clippedHere ? DiscFraction * coreAboveSky : double.PositiveInfinity));
+                continue;
+            }
             var table = new float[rings];
             for (var k = 2; k < rings; k++)
             {
                 table[k] = (float)((light[k] - (amplitude * drawnRing[k])) / amplitude * (k == 2 ? 0.5 : 1.0));
-                if (wholeDisc && clippedHere && light[k] >= DiscFraction * coreAboveSky)
-                {
-                    table[k] = Math.Max(0f, table[k]);
-                }
             }
-            amplitudes.Add(amplitude);
             halos.Add(new OuterHalo(0.0, 0.0, 0.0, [.. table], "measured saturated star"));
         }
         return (amplitudes.MoveToImmutable(), clips.MoveToImmutable(), halos.MoveToImmutable());
+    }
+
+    /// <summary>The steps of a <see cref="FineHalo"/>'s table in one ring: eighths of a pixel, where the points of a field profile's own
+    /// residual table lie (<see cref="RadialCorrection.BinWidth"/>, bins read at their middles), so both bend at the same radii.</summary>
+    private const int FineStepsPerRing = 8;
+
+    /// <summary>A <see cref="FineHalo"/> reads between two rings in logarithms from this ratio of the outer to the inner.</summary>
+    private const double FineLogFrom = 0.25;
+
+    /// <summary>A <see cref="FineHalo"/> fades out over its last this many pixels, as the plate's share does.</summary>
+    private const double FineFadePx = 5.0;
+
+    /// <summary>
+    /// A measured saturated star's halo on eighth-pixel steps (#1241): its own light less its drawn profile at each radius, nothing
+    /// else, so the two add up to that light everywhere and not only on the rings (a correction to what the profile draws as a ring
+    /// median, whether a ratio or added, opened dark rings between them: 0 of 2,880 modelled stars against 341 and 469). The
+    /// light between two rings is read on a straight line in its logarithm, or on a plain one where it falls to under
+    /// <see cref="FineLogFrom"/> of itself in one ring (a ring at next to nothing would pull the logarithm's line down at once, a thin
+    /// dark ring inside whatever light the plate's share adds past it). On 1 px steps the TABLE is read on a straight line, and
+    /// a profile many times over the clip sags so far under its own line between two rings that the sum fell to the sky there.
+    /// Three more things a ring median cannot say: from <paramref name="discLight"/> up the photo says only that the star is at
+    /// least that bright, so nothing is taken out; a halo only falls outward, so a rise past <see cref="MatchToPx"/> px (a
+    /// neighbour, a nebula's edge) is levelled into the rings before it; and it fades out over the last <see cref="FineFadePx"/> px,
+    /// where a table that stopped with light in it drew a hard edge.
+    /// </summary>
+    private static OuterHalo FineHalo(double[] light, StarProfile drawn, double amplitude, double discLight)
+    {
+        var last = light.Length - 1;
+        var falling = FallingFrom(light, MatchToPx);
+        var table = new float[(last * FineStepsPerRing) + 1];
+        for (var i = FineStepsPerRing; i < table.Length; i++)
+        {
+            var r = i / (double)FineStepsPerRing;
+            var k = Math.Min((int)r, last - 1);
+            var f = r - k;
+            var (inner, outer) = (falling[k], falling[k + 1]);
+            var own = inner > 0.0 && outer >= FineLogFrom * inner
+                ? Math.Exp(((1.0 - f) * Math.Log(inner)) + (f * Math.Log(outer)))
+                : ((1.0 - f) * inner) + (f * outer);
+            // In from 1 px to 3, half at 2, where the 1 px table has it too.
+            var share = ((own / amplitude) - drawn.UngainedAt(r)) * Math.Min(1.0, (r - 1.0) / 2.0) * Math.Min(1.0, (last - r) / FineFadePx);
+            table[i] = (float)(own >= discLight ? Math.Max(0.0, share) : share);
+        }
+        return new OuterHalo(0.0, 0.0, 0.0, [.. table], "measured saturated star", 1.0 / FineStepsPerRing);
+    }
+
+    // The values with every rise past an index levelled: the nearest row that never rises from there on (pooled neighbours, each
+    // pool at its mean), so a bump's light is spread over the rings it rose above and no single low ring pulls the rest down.
+    internal static double[] FallingFrom(double[] values, int from)
+    {
+        var pools = new List<(double Sum, int Count)>(values.Length);
+        for (var k = from; k < values.Length; k++)
+        {
+            var pool = (Sum: values[k], Count: 1);
+            while (pools.Count > 0 && pools[^1].Sum / pools[^1].Count < pool.Sum / pool.Count)
+            {
+                pool = (pool.Sum + pools[^1].Sum, pool.Count + pools[^1].Count);
+                pools.RemoveAt(pools.Count - 1);
+            }
+            pools.Add(pool);
+        }
+        var falling = values.AsSpan().ToArray();
+        var at = from;
+        foreach (var (sum, count) in pools)
+        {
+            falling.AsSpan(at, count).Fill(sum / count);
+            at += count;
+        }
+        return falling;
     }
 
     // A star's profiles at the draw's channel factors (R2s2), or as measured where there are none.

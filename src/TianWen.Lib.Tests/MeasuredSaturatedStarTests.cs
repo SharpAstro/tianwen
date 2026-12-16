@@ -146,6 +146,138 @@ public class MeasuredSaturatedStarTests
         worstWhole.ShouldBeGreaterThan(0.95);
     }
 
+    /// <summary>
+    /// #1241: the seven holed stars the whole-disc rule left. Just past the disc a profile many times over the clip sags under the
+    /// straight line a 1 px table is read on, and the sum fell to the sky in a ring. With <c>wholeDisc</c> no pixel within 9 px holds
+    /// less than most of the star's own light there, for a small disc on a steep profile (the model's worst) and a wide one.
+    /// </summary>
+    [Theory]
+    [InlineData(2.0, 2.2, 6.6, false)]
+    [InlineData(4.5, 1.9, 2.9, false)]
+    [InlineData(1.5, 1.879, 5.688, true)]
+    [InlineData(2.0, 1.879, 5.688, true)]
+    [InlineData(3.0, 1.879, 5.688, true)]
+    public void ADrawnBurntOutStarNeverDipsUnderTheStarItWasReadFrom(double disc, double fwhm, double beta, bool onLobstersGreen)
+    {
+        const int size = 101;
+        const double sky = 0.01, clip = 0.95;
+        var drawn = onLobstersGreen ? LobstersGreen : StarProfile.Round(StarProfileFamily.Moffat, fwhm, beta);
+        double Lowest(bool wholeDisc) => new[] { (50.3, 49.8), (50.0, 50.0), (49.55, 50.5), (50.1, 50.3), (50.5, 50.5) }.Min(at =>
+        {
+            var (cx, cy) = at;
+            var (plane, _) = WideStar(size, disc, sky, clip, cx, cy);
+            var render = Redrawn(plane, size, sky, clip, drawn, wholeDisc, cx, cy);
+            return Enumerable.Range(0, size * size)
+                .Where(i => Math.Sqrt((((i % size) - cx) * ((i % size) - cx)) + (((i / size) - cy) * ((i / size) - cy))) < 9.0)
+                .Min(i => (render[i] - sky) / (plane[i] - sky));
+        });
+        Lowest(wholeDisc: true).ShouldBeGreaterThan(0.7);
+        Lowest(wholeDisc: true).ShouldBeGreaterThan(Lowest(wholeDisc: false));
+    }
+
+    /// <summary>#1241: a neighbour 28 px out lifts the star's outer rings, and a halo that stopped at 30 px with that light in it
+    /// was a hard-edged ring. With <c>wholeDisc</c> the light only falls outward past the match, and is gone at the last ring.</summary>
+    [Fact]
+    public void AMeasuredHaloOnlyFallsOutwardAndEndsAtNothing()
+    {
+        const int size = 101;
+        const double sky = 0.01, clip = 0.95;
+        var drawn = StarProfile.Round(StarProfileFamily.Moffat, 1.9, 2.9);
+        var (plane, _) = WideStar(size, 3.0, sky, clip, 50, 50);
+        for (var i = 0; i < plane.Length; i++)
+        {
+            var r = Math.Sqrt((((i % size) - 50) * ((i % size) - 50)) + (((i / size) - 50) * ((i / size) - 50)));
+            plane[i] += (float)(0.05 * Math.Exp(-0.5 * (r - 29) * (r - 29) / 2.0));
+        }
+        (double[] Light, double Rise) Read(bool wholeDisc)
+        {
+            var (amplitudes, _, halo) = InjectionPopulation.MeasureSaturated([plane], null, size, size, 50, 50, 1.0, [drawn], [clip + sky], wholeDisc).ShouldNotBeNull();
+            // From 8 px to the table's last ring, in half pixels.
+            double[] light = [.. Enumerable.Range(16, 45).Select(q => amplitudes[0] * (drawn.UngainedAt(q / 2.0) + halo[0].AtRadius(q / 2.0)))];
+            return (light, light.Zip(light.Skip(1), static (a, b) => b - a).Max());
+        }
+        Read(wholeDisc: false).Rise.ShouldBeGreaterThan(5e-3, "the scene shows the ring");
+        var (falling, rise) = Read(wholeDisc: true);
+        rise.ShouldBeLessThan(5e-4);
+        falling[^1].ShouldBeLessThan(0.02 * clip);
+    }
+
+    /// <summary>#1241: where the star's light stops between two rings the halo falls on a plain line. In logarithms it was gone at once,
+    /// and the plate's share past it left a thin dark ring.</summary>
+    [Fact]
+    public void AHaloThatStopsFallsOnAStraightLineToItsLastLight()
+    {
+        const int size = 101, stop = 12;
+        const double sky = 0.01, clip = 0.95;
+        var drawn = StarProfile.Round(StarProfileFamily.Moffat, 1.9, 2.9);
+        var (plane, _) = WideStar(size, 3.0, sky, clip, 50, 50);
+        for (var i = 0; i < plane.Length; i++)
+        {
+            var r = Math.Sqrt((((i % size) - 50) * ((i % size) - 50)) + (((i / size) - 50) * ((i / size) - 50)));
+            plane[i] = r < stop - 0.5 ? plane[i] : (float)(sky + (r < 31 ? 1e-6 : 0.0));
+        }
+        var (amplitudes, _, halo) = InjectionPopulation.MeasureSaturated([plane], null, size, size, 50, 50, 1.0, [drawn], [clip + sky], wholeDisc: true).ShouldNotBeNull();
+        double At(double r) => amplitudes[0] * (drawn.UngainedAt(r) + halo[0].AtRadius(r));
+        At(stop - 1).ShouldBeGreaterThan(0.01);
+        At(stop - 0.5).ShouldBe(0.5 * At(stop - 1), 0.1 * At(stop - 1));
+    }
+
+    /// <summary>#1241: a field profile whose residual table ends at 22 px, as Running Chicken's green does: past it the profile is next
+    /// to nothing, and a halo corrected by a ratio to it fell to the sky in a hairline ring; on coarser
+    /// steps than its table's it did at the table's bends. Between any two rings the drawn star
+    /// holds most of the light of the fainter one.</summary>
+    [Fact]
+    public void AHaloKeepsItsLightWhereTheProfilesOwnTableEnds()
+    {
+        const int size = 101;
+        const double sky = 0.01, clip = 0.62;
+        var alpha = 2.2 / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / 4.94) - 1.0));
+        ImmutableArray<float> residual = [.. Enumerable.Range(0, 88).Select(static b => (float)(b < 24 ? 0.0 : 2.4e-3 * Math.Exp(-(b - 24) / 12.0)))];
+        var drawn = new StarProfile(StarProfileFamily.Field, 2.2, 4.94, 1.0, 0.0, residual, alpha);
+        var (plane, _) = WideStar(size, 3.0, sky, clip, 50, 50);
+        var (amplitudes, _, halo) = InjectionPopulation.MeasureSaturated([plane], null, size, size, 50, 50, 1.0, [drawn], [clip + sky], wholeDisc: true).ShouldNotBeNull();
+        double At(double r) => drawn.UngainedAt(r) + halo[0].AtRadius(r);
+        for (var q = 16 * 6; q < 16 * 25; q++)
+        {
+            var r = q / 16.0;
+            At(r).ShouldBeGreaterThan(0.6 * Math.Min(At(Math.Floor(r)), At(Math.Floor(r) + 1)), $"at {r} px, amplitude {amplitudes[0]:F1}");
+        }
+    }
+
+    /// <summary>#1241: the nearest row that never rises keeps its light: a bump is levelled over the rings it rose above.</summary>
+    [Fact]
+    public void ARiseIsLevelledIntoTheRingsBeforeIt()
+        => InjectionPopulation.FallingFrom([1, 9, 5, 4, 1, 3, 2, 0], 2).ShouldBe([1, 9, 5, 4, 2, 2, 2, 0]);
+
+    // A star whose light passes the clip at the disc's edge.
+    private static (float[] Plane, double Amplitude) WideStar(int size, double disc, double sky, double clip, double cx, double cy)
+    {
+        var wide = StarProfile.Round(StarProfileFamily.Moffat, 5.0, 2.5);
+        var amplitude = clip / wide.UngainedAt(disc);
+        var plane = new float[size * size];
+        for (var i = 0; i < plane.Length; i++)
+        {
+            plane[i] = (float)Math.Min(clip + sky, sky + (amplitude * wide.PixelMean(i % size, i / size, cx, cy)));
+        }
+        return (plane, amplitude);
+    }
+
+    // The Lobster's green field profile (QHY294C, 2026-08-01), its residual table to 6 px as measured and fading past it: five of the
+    // fifteen stars an export still dotted were drawn on it.
+    private static readonly StarProfile LobstersGreen = new StarProfile(StarProfileFamily.Field, 1.879, 5.688, 1.0, 0.0,
+        [0f, 0f, 0f, 0f, 0f, 0f, -0.0021f, -0.0037f, -0.0037f, -0.0025f, -0.0014f, -0.0004f, 0.0004f, 0.0008f, 0.0009f, 0.001f, 0.001f, 0.0009f,
+            0.0008f, 0.0008f, 0.0007f, 0.0006f, 0.0005f, 0.0005f, .. Enumerable.Range(0, 40).Select(static b => (float)(0.0005 * Math.Exp(-b / 12.0)))],
+        1.879 / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / 5.688) - 1.0)));
+
+    private static float[] Redrawn(float[] plane, int size, double sky, double clip, StarProfile drawn, bool wholeDisc, double cx, double cy)
+    {
+        var (amplitudes, clips, halo) = InjectionPopulation.MeasureSaturated([plane], null, size, size, cx, cy, 1.0, [drawn], [clip + sky], wholeDisc).ShouldNotBeNull();
+        var plate = new float[size * size];
+        Array.Fill(plate, (float)sky);
+        var star = new InjectedStar(cx, cy, amplitudes, [drawn with { Outer = halo[0] }], Saturated: true, clips, Measured: true);
+        return StarInjection.Render([plate], size, size, null, [star], [1e-6], new Random(3)).Planes[0];
+    }
+
     private const double Sky = 0.1, Ceiling = 0.9, StarX = 128.3, StarY = 127.8;
 
     private static readonly StarProfile Truth = StarProfile.Round(StarProfileFamily.Moffat, 2.5, 3.0);

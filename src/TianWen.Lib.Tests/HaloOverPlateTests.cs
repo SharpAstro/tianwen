@@ -130,6 +130,23 @@ public class HaloOverPlateTests
         fieldHalo[0].ShouldAllBe(static v => v >= 0f);
     }
 
+    /// <summary>#1241: light the plates of a session's stars keep AGAIN further out is the field's, not the stars': drawn round every
+    /// star it was a ring. With <c>falling</c> the share only falls outward and keeps its light; without, it is as it was.</summary>
+    [Fact]
+    public void ThePlatesShareOnlyFallsOutwardWhenAsked()
+    {
+        const int rings = InjectionPopulation.PlateHaloReachPx + 1;
+        double[] light = [.. Enumerable.Range(0, rings).Select(static k => (1e-3 * Math.Exp(-k / 6.0)) + (4e-4 * Math.Exp(-0.5 * (k - 24) * (k - 24) / 4.0)))];
+        var own = Enumerable.Repeat(ImmutableArray.Create(new OuterHalo(0, 0, 0, [0f, 0f, 0f])), 9).ToList();
+        var kept = Enumerable.Repeat(new[] { light }, 9).ToList();
+        static float Rise(ImmutableArray<float> row) => row.Skip(InjectionPopulation.MatchToPx + 1).Zip(row.Skip(InjectionPopulation.MatchToPx + 2), static (a, b) => b - a).Max();
+        var asWas = InjectionPopulation.HaloOverPlate(own, kept, 1).Kept[0];
+        var falling = InjectionPopulation.HaloOverPlate(own, kept, 1, falling: true).Kept[0];
+        Rise(asWas).ShouldBeGreaterThan(5e-5f, "the scene shows the ring");
+        Rise(falling).ShouldBeLessThanOrEqualTo(0f);
+        falling.Sum().ShouldBe(asWas.Sum(), 0.02f * asWas.Sum());
+    }
+
     private const double Ceiling = 0.9;
 
     private static readonly StarProfile Truth = StarProfile.Round(StarProfileFamily.Moffat, 2.5, 3.0);

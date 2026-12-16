@@ -2448,11 +2448,12 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// #1241: <c>SaturatedByLevel</c> on a session whose catalogue flags nine stars saturated, six of them the scene's bright ones
-        /// and three places where the master holds no star at all. Off (explicit or default) the export is byte-identical in every
-        /// file. On, the log counts the three, and no drawn saturated star carries a clip level as low as theirs.
+        /// and three places where the master holds no star at all. On, the log counts the three, and no drawn saturated star carries a
+        /// clip level as low as theirs. With only the six true ones flagged, on and off are byte-identical in every file: the option
+        /// moves nothing but a falsely flagged star.
         /// </summary>
         [Fact]
-        public async Task SaturatedByLevelOffChangesNothingAndOnDrawsNoFalselyFlaggedStarAsSaturated()
+        public async Task SaturatedByLevelMovesOnlyFalselyFlaggedStarsAndDrawsNoneAsSaturated()
         {
             var grid = BrightGrid();
             var bake = BuildBakeWithHalves(sharedStars: grid);
@@ -2464,30 +2465,32 @@ namespace TianWen.Lib.Tests
                 // A wing fit past the core, so each is a clipped star to the pool.
                 rows[k] = rows[k] with { Saturated = true, ChannelAmplitudes = [4 * SharedStarAmplitude, 4 * SharedStarAmplitude, 4 * SharedStarAmplitude] };
             }
-            for (var k = 0; k < 3; k++)
-            {
-                rows.Add(rows[0] with { X = grid[k].X + 27f, Y = grid[k].Y + 25f });
-            }
             await StarlessCatalogue.WriteAsync(cataloguePath, rows.ToImmutable(), TestContext.Current.CancellationToken);
 
             var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "level-off"),
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 4, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0);
-            var explicitOff = off with { OutDir = Path.Combine(_root, "level-off-explicit"), SaturatedByLevel = false };
-            var on = off with { OutDir = Path.Combine(_root, "level-on"), SaturatedByLevel = true };
-            var log = new RecordingLogger();
-            foreach (var o in new[] { off, explicitOff })
+            var allTrue = (Off: off with { OutDir = Path.Combine(_root, "level-true-off") }, On: off with { OutDir = Path.Combine(_root, "level-true-on"), SaturatedByLevel = true });
+            foreach (var o in new[] { allTrue.Off, allTrue.On })
             {
                 (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
             }
-            (await DatasetDegradationExporter.RunAsync(on, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
-
-            var files = Directory.GetFiles(off.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(off.OutDir, f)).ToArray();
+            var files = Directory.GetFiles(allTrue.Off.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(allTrue.Off.OutDir, f)).ToArray();
             files.Length.ShouldBeGreaterThan(4);
             foreach (var file in files)
             {
-                File.ReadAllBytes(Path.Combine(explicitOff.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, file)), file);
+                File.ReadAllBytes(Path.Combine(allTrue.On.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(allTrue.Off.OutDir, file)), file);
             }
+
+            for (var k = 0; k < 3; k++)
+            {
+                rows.Add(rows[0] with { X = grid[k].X + 27f, Y = grid[k].Y + 25f });
+            }
+            await StarlessCatalogue.WriteAsync(cataloguePath, rows.ToImmutable(), TestContext.Current.CancellationToken);
+            var on = off with { OutDir = Path.Combine(_root, "level-on"), SaturatedByLevel = true };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
 
             log.Messages.ShouldContain(static m => m.Contains("3 of 9 stars flagged saturated never reach", StringComparison.Ordinal));
             double[] Clips(DatasetDegradationExporter.Options o)
@@ -2517,7 +2520,8 @@ namespace TianWen.Lib.Tests
             await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
                 options with { StarBetaDraw = new StarBetaDraw(1.0, 1.3, 2.0, channelSpread: 3.0) }, logger: null, TestContext.Current.CancellationToken));
 
-            await File.WriteAllTextAsync(Path.Combine(bake, DatasetSplitWriter.TestSessionsFileName), SessionId + "\t# FORCED\n", TestContext.Current.CancellationToken);
+            // Held out under the id it had before its masters carried a FILTER card, which still names it.
+            await File.WriteAllTextAsync(Path.Combine(bake, DatasetSplitWriter.TestSessionsFileName), DatasetSplitWriter.WithoutFilter(SessionId) + "\t# FORCED\n", TestContext.Current.CancellationToken);
             (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
                 .Message.ShouldContain("held-out");
         }
@@ -4077,6 +4081,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.StarBeta), options with { StarBeta = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaFromPhotos), options with { StarBetaFromPhotos = true }),
+                (nameof(DatasetDegradationExporter.Options.ColoursFromBright), options with { ColoursFromBright = true }),
                 (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
                 (nameof(DatasetDegradationExporter.Options.BurntCores), options with { BurntCores = 0.15 }),

@@ -27,7 +27,8 @@ public class BurntOutLevelTests
 
     private static (double X, double Y) PlaceOf(int i) => (40.3 + (40 * (i % 10)), 40.6 + (40 * (i / 10)));
 
-    private static (ImmutableArray<FittedStar> Before, BurntOutReading Reading) Read(IReadOnlyList<Spec> specs, float sky = Sky, int absentFromX = Width)
+    private static (ImmutableArray<FittedStar> Before, BurntOutReading Reading) Read(IReadOnlyList<Spec> specs, float sky = Sky, int absentFromX = Width,
+        StarFitModel model = StarFitModel.Moffat)
     {
         var channels = specs[0].Peak.Length;
         var master = Enumerable.Range(0, channels).Select(static _ => new float[Height, Width]).ToArray();
@@ -54,10 +55,21 @@ public class BurntOutLevelTests
             }
         }
         ImmutableArray<FittedStar> catalogue = [.. specs.Select((s, i) => new FittedStar((float)PlaceOf(i).X, (float)PlaceOf(i).Y, 200f, (float)s.Listed, 1f, sky, 0.001f,
-            StarFitOutcome.Subtracted, s.Flagged, false, float.NaN, float.NaN, false, float.NaN, StarFitModel.Moffat, [.. Enumerable.Repeat((float)s.Listed, channels)]))];
+            StarFitOutcome.Subtracted, s.Flagged, false, float.NaN, float.NaN, false, float.NaN, model, [.. Enumerable.Repeat((float)s.Listed, channels)]))];
         var plateImage = new Image(plate, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
         return (catalogue, BurntOutLevel.Clear(catalogue, new Image(master, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()), plateImage,
             [.. Enumerable.Repeat(Truth, channels)], absentFromX < Width ? plateImage.AbsentPixels() : null));
+    }
+
+    /// <summary>A cleared star the builder fitted with a profile of its own joins the stars the pools draw; flagged it was in one of
+    /// them, and left out of both it would be gone from the field's bright stars.</summary>
+    [Fact]
+    public void AClearedStarWithAProfileOfItsOwnIsStillDrawn()
+    {
+        var (_, reading) = Read([.. Enumerable.Repeat(Mono(3.0, 3.0), 8), .. Enumerable.Repeat(Mono(0.2, 0.28), 4)], model: StarFitModel.Profile);
+        reading.Cleared.ShouldBe(4);
+        reading.Catalogue.Take(8).ShouldAllBe(static s => s.Saturated && s.Model == StarFitModel.Profile);
+        reading.Catalogue.Skip(8).ShouldAllBe(static s => !s.Saturated && s.Model == StarFitModel.Moffat);
     }
 
     [Fact]
