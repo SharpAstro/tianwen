@@ -59,7 +59,7 @@ public sealed class DebayerMhcHeldTests
         }
     }
 
-    /// <summary>The photosites themselves are never touched, and where MHC already lies between its neighbours held is MHC.</summary>
+    /// <summary>The photosites themselves are never touched, and a sky flat in each colour is itself.</summary>
     [Fact]
     public async Task AFlatSkyIsItself()
     {
@@ -77,6 +77,33 @@ public sealed class DebayerMhcHeldTests
             foreach (var v in rgb.GetChannelSpan(c))
             {
                 v.ShouldBe(level, 1e-2f);
+            }
+        }
+    }
+
+    /// <summary>On a gentle slope MHC already lies between its neighbours, and held is MHC to the bit away from the mirrored border.</summary>
+    [Fact]
+    public async Task OnAGentleSlopeHeldIsMhc()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plane = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                plane[y, x] = ((y & 1) != (x & 1) ? 8000f : (y & 1) == 0 ? 3000f : 5000f) + (20f * x) + (12f * y);
+            }
+        }
+        var mhc = await Mosaic(plane, 0).DebayerAsync(DebayerAlgorithm.MHC, cancellationToken: ct);
+        var held = await Mosaic(plane, 0).DebayerAsync(DebayerAlgorithm.MHCHeld, cancellationToken: ct);
+        for (var c = 0; c < 3; c++)
+        {
+            for (var y = 2; y < Size - 2; y++)
+            {
+                for (var x = 2; x < Size - 2; x++)
+                {
+                    held.GetChannelSpan(c)[(y * Size) + x].ShouldBe(mhc.GetChannelSpan(c)[(y * Size) + x]);
+                }
             }
         }
     }

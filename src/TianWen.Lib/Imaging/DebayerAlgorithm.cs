@@ -27,7 +27,8 @@ public enum DebayerAlgorithm
     /// <summary>
     /// <see cref="MHC"/> with every filled-in value kept between the lowest and highest of the photosites of its colour beside it (#2787).
     /// MHC's correction overshoots next to a small bright star and draws a checkerboard of dark pixels round it, 12 percent of the
-    /// star's peak deep on a real frame; held, 0.3 percent, with the star's light within 3 percent and less grain in red and blue.
+    /// star's peak deep on a real frame; held, 0.3 percent, with less grain in red and blue and, over many stars, their light within 3 percent.
+    /// ONE small star in ONE frame still takes a tint from the photosite it lands on, about as much as VNG gives it and more than MHC does.
     /// For still frames: a planetary stream and its master keep <see cref="MHC"/>, whose sharpness at a limb this was not measured on.
     /// After <see cref="Auto"/> so the numbers already written stay put.
     /// </summary>

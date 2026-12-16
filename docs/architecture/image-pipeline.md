@@ -301,7 +301,9 @@ The fragment shader handles all image processing in a single pass per pixel:
    **MHC held (mode 5, `DebayerAlgorithm.MHCHeld`, #2787)** is MHC with each filled-in value kept between the lowest and highest of
    the same-colour photosites beside it, the top end 15 percent of their range higher (`Image.HeldBetween`, `heldBetween` in the
    shader). MHC's correction overshoots beside a small bright star: a checkerboard of dark pixels round it, 12 percent of its peak deep
-   on a real IMX533 frame, 0.3 percent held, with the star's light within 3 percent. It is a choice for stills beside MHC; a SER stream
+   on a real IMX533 frame, 0.3 percent held, with the light of many stars within 3 percent on average. One small star in one frame
+   takes a tint from the photosite it lands on, by every demosaic: against a known answer, with stars about 1.3 px wide, half of them were within
+   58 percent in red held, 53 by VNG and 45 by MHC; a dithered stack averages it out. It is a choice for stills beside MHC; a SER stream
    and `PlanetaryMaster` keep MHC, since what the hold does to a planet's limb and fine detail is not measured.
 
    **VNG's direction thresholds have a floor of 0.01 of FULL SCALE.** The shader's copy is the plain number, which is right because
