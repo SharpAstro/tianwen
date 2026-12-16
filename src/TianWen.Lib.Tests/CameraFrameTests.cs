@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Shouldly;
 using System;
 using System.Threading.Tasks;
@@ -87,5 +88,36 @@ public class CameraFrameTests(ITestOutputHelper output)
 
         Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrame(camera.MaxBinX + 1, frame: null));
         Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrame(0, frame: null));
+    }
+
+    // Width and then height let a stream that reads the settings between the two restart at half of the change (#2760).
+    [Fact]
+    public void AFramesSizeReachesTheCameraInOneCall()
+    {
+        var camera = Substitute.For<ICameraDriver>();
+        camera.CameraXSize.Returns(4000);
+        camera.CameraYSize.Returns(3000);
+        camera.MaxBinX.Returns((short)1);
+        camera.MaxBinY.Returns((short)1);
+        camera.RoiConstraints.Returns(RoiConstraints.ForSensor(4000, 3000));
+
+        camera.SetFrame(1, new RoiRect(8, 6, 640, 320)).ShouldBe(new RoiRect(8, 6, 640, 320));
+
+        camera.Received(1).SetFrameSize(640, 320);
+        camera.DidNotReceiveWithAnyArgs().NumX = default;
+        camera.DidNotReceiveWithAnyArgs().NumY = default;
+    }
+
+    [Fact]
+    public async Task TheFakeTakesBothSidesOfASizeOrNeither()
+    {
+        var camera = await ConnectAsync();
+        camera.SetFrameSize(96, 50);
+        (camera.NumX, camera.NumY).ShouldBe((96, 50));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrameSize(64, camera.CameraYSize + 1));
+        Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrameSize(0, 32));
+
+        (camera.NumX, camera.NumY).ShouldBe((96, 50), "the width is not taken when the height is refused");
     }
 }

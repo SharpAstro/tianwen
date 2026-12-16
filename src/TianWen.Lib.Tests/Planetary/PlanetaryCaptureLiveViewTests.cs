@@ -252,5 +252,34 @@ public class PlanetaryCaptureLiveViewTests
 
         camera.Received().BinX = 1;
         camera.Received().BinY = 1;
+        ShouldHaveSetItsSizeOnce(camera, 640, 320);
+    }
+
+    /// <summary>
+    /// A resize of a running stream reaches the camera as one size (#2760): width and then height let a pass of the stream
+    /// between the two restart it at half of the change.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AResizeWhileStreamingReachesTheCameraAsOneSize()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, _) = Camera();
+        camera.RoiConstraints.Returns(RoiConstraints.ForSensor(4000, 3000));
+        await using var capture = new PlanetaryCapture(new FakeTimeProviderWrapper(), NullLogger.Instance, kind: LiveCaptureKind.LiveView);
+        capture.ArmFrameGate();
+        capture.Start(camera, new VideoCaptureOptions(TimeSpan.FromMilliseconds(5)), ct).ShouldBeTrue();
+        await StepAsync(capture, 1, ct);
+
+        capture.SetRoiSize(320, 200);
+        await StepAsync(capture, 2, ct);
+
+        ShouldHaveSetItsSizeOnce(camera, 320, 200);
+    }
+
+    private static void ShouldHaveSetItsSizeOnce(ICameraDriver camera, int width, int height)
+    {
+        camera.Received(1).SetFrameSize(width, height);
+        camera.DidNotReceiveWithAnyArgs().NumX = default;
+        camera.DidNotReceiveWithAnyArgs().NumY = default;
     }
 }

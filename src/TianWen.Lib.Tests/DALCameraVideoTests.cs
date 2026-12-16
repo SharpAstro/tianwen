@@ -122,7 +122,7 @@ public class DALCameraVideoTests(ITestOutputHelper output)
     /// The stream reads the settings whole, once a pass, so a size that is ONE change to them can never be seen half made
     /// (#2760). Counted, not raced: the pass that falls between two changes is a matter of a few nanoseconds.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ASizeIsOneChangeToTheSettingsSoNoStreamPassSeesHalfOfIt()
     {
         var (camera, _) = await StreamingCameraAsync();
@@ -134,7 +134,7 @@ public class DALCameraVideoTests(ITestOutputHelper output)
         camera.SettingsRevision.ShouldBe(before + 1, "width and height are set in one change");
     }
 
-    [Theory]
+    [Theory(Timeout = 30_000)]
     [InlineData(0, 16)]
     [InlineData(101, 16)]
     [InlineData(32, 0)]
