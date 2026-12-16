@@ -2447,6 +2447,142 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #1241: <c>SaturatedByLevel</c> on a session whose catalogue flags nine stars saturated, six of them the scene's bright ones
+        /// and three places where the master holds no star at all. On, the log counts the three, and no drawn saturated star carries a
+        /// clip level as low as theirs. With only the six true ones flagged, on and off are byte-identical in every file: the option
+        /// moves nothing but a falsely flagged star.
+        /// </summary>
+        [Fact]
+        public async Task SaturatedByLevelMovesOnlyFalselyFlaggedStarsAndDrawsNoneAsSaturated()
+        {
+            var grid = BrightGrid();
+            var bake = BuildBakeWithHalves(sharedStars: grid);
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, sharedStars: grid);
+            var cataloguePath = StarlessCatalogue.PathFor(Path.Combine(platesRoot, "plates"), DatasetTileExporter.Sanitize(SessionId));
+            var rows = (await StarlessCatalogue.ReadAsync(cataloguePath, TestContext.Current.CancellationToken)).ToBuilder();
+            for (var k = 0; k < 6; k++)
+            {
+                // A wing fit past the core, so each is a clipped star to the pool.
+                rows[k] = rows[k] with { Saturated = true, ChannelAmplitudes = [4 * SharedStarAmplitude, 4 * SharedStarAmplitude, 4 * SharedStarAmplitude] };
+            }
+            await StarlessCatalogue.WriteAsync(cataloguePath, rows.ToImmutable(), TestContext.Current.CancellationToken);
+
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "level-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 4, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0);
+            var allTrue = (Off: off with { OutDir = Path.Combine(_root, "level-true-off") }, On: off with { OutDir = Path.Combine(_root, "level-true-on"), SaturatedByLevel = true });
+            foreach (var o in new[] { allTrue.Off, allTrue.On })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+            var files = Directory.GetFiles(allTrue.Off.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(allTrue.Off.OutDir, f)).ToArray();
+            files.Length.ShouldBeGreaterThan(4);
+            foreach (var file in files)
+            {
+                File.ReadAllBytes(Path.Combine(allTrue.On.OutDir, file)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(allTrue.Off.OutDir, file)), file);
+            }
+
+            for (var k = 0; k < 3; k++)
+            {
+                rows.Add(rows[0] with { X = grid[k].X + 27f, Y = grid[k].Y + 25f });
+            }
+            await StarlessCatalogue.WriteAsync(cataloguePath, rows.ToImmutable(), TestContext.Current.CancellationToken);
+            var on = off with { OutDir = Path.Combine(_root, "level-on"), SaturatedByLevel = true };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            log.Messages.ShouldContain(static m => m.Contains("3 of 9 stars flagged saturated never reach", StringComparison.Ordinal));
+            double[] Clips(DatasetDegradationExporter.Options o)
+                => [.. ReadInjectionRows(o.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Saturated).Select(static s => s.ClipLevel.ShouldNotBeNull().Where(double.IsFinite).Max())];
+            var (before, after) = (Clips(off), Clips(on));
+            after.ShouldNotBeEmpty();
+            before.Min().ShouldBeLessThan(0.5 * before.Max(), "without the option a place with no star is drawn as a burnt-out one");
+            after.Min().ShouldBeGreaterThan(0.5 * before.Max());
+        }
+
+        /// <summary>#1241: a catalogue of 60 well measured stars in one colour (red to green to blue 2 : 4 : 1) and 120 faint ones fitted
+        /// to another. With <c>ColoursFromBright</c> every star drawn has the first colour; without it some have the second. Beside the
+        /// lobes, which are second-pass stars drawn as part of their bright one, it is refused.</summary>
+        [Fact]
+        public async Task WithColoursFromBrightEveryDrawnStarHasAWellMeasuredStarsColour()
+        {
+            var grid = BrightGrid();
+            var bake = BuildBakeWithHalves(sharedStars: grid);
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, sharedStars: grid);
+            var cataloguePath = StarlessCatalogue.PathFor(Path.Combine(platesRoot, "plates"), DatasetTileExporter.Sanitize(SessionId));
+            var star = (await StarlessCatalogue.ReadAsync(cataloguePath, TestContext.Current.CancellationToken)).First(static s => !s.Saturated);
+            const float a = SharedStarAmplitude;
+            await StarlessCatalogue.WriteAsync(cataloguePath,
+            [
+                .. Enumerable.Repeat(star with { Significance = 40f, ChannelAmplitudes = [0.2f * a, 0.4f * a, 0.1f * a] }, 60),
+                .. Enumerable.Repeat(star with { Significance = 7f, ChannelAmplitudes = [0.03f * a, 0.001f * a, 0.03f * a] }, 120),
+            ], TestContext.Current.CancellationToken);
+
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "colours-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 4, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot);
+            var on = off with { OutDir = Path.Combine(_root, "colours-on"), ColoursFromBright = true };
+            foreach (var o in new[] { off, on })
+            {
+                (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            }
+            double[] RedToGreen(DatasetDegradationExporter.Options o)
+                => [.. ReadInjectionRows(o.OutDir).SelectMany(static i => i.Stars).Where(static s => !s.Saturated).Select(static s => s.Amplitude[0] / s.Amplitude[1])];
+            RedToGreen(off).ShouldContain(static v => v > 10.0, "the scene draws the faint stars' own colour");
+            RedToGreen(on).ShouldNotBeEmpty();
+            RedToGreen(on).ShouldAllBe(static v => Math.Abs(v - 0.5) < 1e-3);
+
+            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { StarLobes = true }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("lobe");
+        }
+
+        /// <summary>#1241: a held cell's stars carry a photo's betas (the fixture's one master, 2.8 in every channel) and not the
+        /// range's; a photo the bake holds out gives none, and with no photo left, or a spread beside it, the export refuses.</summary>
+        [Fact]
+        public async Task AHeldCellsBetasComeFromThePhotosTheBakeDoesNotHoldOut()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "photo-betas"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot,
+                StarBetaDraw: new StarBetaDraw(1.0, 1.3, 2.0), StarBetaFromPhotos: true);
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var stars = ReadInjectionRows(options.OutDir).SelectMany(static r => r.Stars).ToArray();
+            stars.ShouldNotBeEmpty();
+            stars.SelectMany(static s => s.Beta).ShouldAllBe(static b => Math.Abs(b - FieldBeta) < 1e-9);
+
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { StarBetaDraw = new StarBetaDraw(1.0, 1.3, 2.0, channelSpread: 3.0) }, logger: null, TestContext.Current.CancellationToken));
+
+            // Held out under the id it had before its masters carried a FILTER card, which still names it.
+            await File.WriteAllTextAsync(Path.Combine(bake, DatasetSplitWriter.TestSessionsFileName), DatasetSplitWriter.WithoutFilter(SessionId) + "\t# FORCED\n", TestContext.Current.CancellationToken);
+            (await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("held-out");
+        }
+
+        /// <summary>#1241: the plate holds its builder's repairs at every subtracted site, so stars are placed anywhere on a synthetic
+        /// background only, and there the rows say so.</summary>
+        [Fact]
+        public async Task StarsPlacedAnywhereNeedASyntheticBackground()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "anywhere"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, Placement: InjectionPlacement.Anywhere);
+            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("synthetic background");
+
+            (await DatasetDegradationExporter.RunAsync(options with { SyntheticBackground = true }, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var rows = ReadInjectionRows(options.OutDir);
+            rows.ShouldNotBeEmpty();
+            rows.ShouldAllBe(static r => r.Placement == nameof(InjectionPlacement.Anywhere));
+        }
+
+        /// <summary>
         /// #2192: where a session's pool holds fewer than the minimum measurable stars (the default fixture's channels each
         /// carry their own stars), <c>BrightMeasured</c> says it drew as without the option and every tile is as off.
         /// </summary>
@@ -3977,9 +4113,12 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.SaturatedAtOwnShare), options with { SaturatedAtOwnShare = true }),
                 (nameof(DatasetDegradationExporter.Options.SaturatedMeasured), options with { SaturatedMeasured = true }),
                 (nameof(DatasetDegradationExporter.Options.BrightMeasured), options with { BrightMeasured = true }),
+                (nameof(DatasetDegradationExporter.Options.SaturatedByLevel), options with { SaturatedByLevel = true }),
                 (nameof(DatasetDegradationExporter.Options.HaloOverPlate), options with { HaloOverPlate = true }),
                 (nameof(DatasetDegradationExporter.Options.StarBeta), options with { StarBeta = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
+                (nameof(DatasetDegradationExporter.Options.StarBetaFromPhotos), options with { StarBetaFromPhotos = true }),
+                (nameof(DatasetDegradationExporter.Options.ColoursFromBright), options with { ColoursFromBright = true }),
                 (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
                 (nameof(DatasetDegradationExporter.Options.BurntCores), options with { BurntCores = 0.15 }),

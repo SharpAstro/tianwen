@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -43,6 +44,13 @@ public sealed record StarBeta
 
     /// <summary>Whether <paramref name="beta"/> is one a held star beta takes, [1.1, 20].</summary>
     public static bool IsBeta(double beta) => beta >= 1.1 && beta <= 20.0;
+
+    /// <summary>The three betas one photo's stars were fitted with, each held to what a star beta and a channel's factor take.</summary>
+    public static StarBeta OfPhoto((double Red, double Green, double Blue) betas)
+    {
+        var green = Math.Clamp(betas.Green, 1.1, 20.0);
+        return new StarBeta(green, Math.Clamp(betas.Red / green, 0.25, 4.0), Math.Clamp(betas.Blue / green, 0.25, 4.0));
+    }
 
     /// <summary>
     /// The profiles with every channel's Moffat exponent at <see cref="Beta"/>, an RGB star's red and blue at their factors of it,
@@ -92,6 +100,18 @@ public sealed record StarBetaDraw
     /// </summary>
     public double ChannelSpread { get; }
 
+    /// <summary>
+    /// The betas of real photos, red, green and blue as each was fitted, a held cell takes one photo's three of (#1241); empty, every
+    /// channel is drawn as the range and the spread say. Drawn apart, green's wing came out wider than red's in about half of the
+    /// held cells (green stars), where red's is the widest on most of the archive's colour masters. The beta drawn from the range
+    /// is still where the cell looks, and the photo is one of the <see cref="NearestPhotos"/> whose green lies nearest it, so wide
+    /// wings stay as common as the range makes them: few masters have them, and a photo drawn evenly would be one of those seldom.
+    /// </summary>
+    public ImmutableArray<(double Red, double Green, double Blue)> Photos { get; init; } = [];
+
+    /// <summary>How many photos nearest the drawn beta a held cell draws one of.</summary>
+    public const int NearestPhotos = 5;
+
     /// <summary>The share of cells drawn at a held beta.</summary>
     public double Share { get; }
 
@@ -109,7 +129,8 @@ public sealed record StarBetaDraw
     /// <summary>
     /// One cell's held beta, or null for a cell drawn at its master's own, from a stream of its own so the cell's stars are the
     /// ones it makes without the draw. Two numbers are taken whatever the outcome, so the stream's use does not depend on it,
-    /// and two more after them with a <see cref="ChannelSpread"/> over 1, so a draw without one is the draw R3i made.
+    /// and two more after them with a <see cref="ChannelSpread"/> over 1, so a draw without one is the draw R3i made. With
+    /// <see cref="Photos"/> a held cell takes one number more, after all of those, so the same cells are held.
     /// </summary>
     public StarBeta? DrawCell(Random rng)
     {
@@ -122,6 +143,15 @@ public sealed record StarBetaDraw
             red = Math.Exp(span * ((2.0 * rng.NextDouble()) - 1.0));
             blue = Math.Exp(span * ((2.0 * rng.NextDouble()) - 1.0));
         }
-        return held ? new StarBeta(beta, red, blue) : null;
+        if (!held)
+        {
+            return null;
+        }
+        if (Photos.IsDefaultOrEmpty)
+        {
+            return new StarBeta(beta, red, blue);
+        }
+        var near = Photos.OrderBy(p => Math.Abs(Math.Log(p.Green / beta))).Take(NearestPhotos).ToArray();
+        return StarBeta.OfPhoto(near[rng.Next(near.Length)]);
     }
 }

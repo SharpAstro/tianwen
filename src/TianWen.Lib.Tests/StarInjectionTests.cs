@@ -322,6 +322,39 @@ public class StarInjectionTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// #1241: a field as crowded as the Milky Way's leaves a drawn star only the gaps between its sites, so under <c>Random</c> the
+    /// stars stand in chains (Clark-Evans well under 1, the mean distance to the nearest other star over a random scatter's) and some
+    /// find no place. <c>Anywhere</c> draws the count asked for, as evenly as a random scatter, its faint stars with it.
+    /// </summary>
+    [Fact]
+    public void InACrowdedFieldStarsDrawnAnywhereStandAsARandomScatterAndNotInTheGapsBetweenItsSites()
+    {
+        const int size = 512;
+        var rng = new Random(11);
+        // 1,500 sites on 512 x 512 px, each holding 7.5 px around it: a little over a third of the field is left, as on a Milky Way master.
+        ImmutableArray<FittedStar> catalogue = [.. Enumerable.Range(0, 1500).Select(_ =>
+        {
+            var amplitude = (float)(0.01 + (0.1 * rng.NextDouble()));
+            return new FittedStar((float)(rng.NextDouble() * (size - 1)), (float)(rng.NextDouble() * (size - 1)), (float)(5 * Math.Pow(1 - rng.NextDouble(), -0.8)), amplitude, 1f, 0.1f, 0.001f,
+                StarFitOutcome.Subtracted, false, false, float.NaN, float.NaN, false, float.NaN, StarFitModel.Moffat, [amplitude]);
+        })];
+        var population = InjectionPopulation.Build(catalogue, Image(size, 0.1f), Image(size, 0.1f), 1.0, [(2.5, 3.0)], null, faintFloor: 3.0);
+        InjectionPlan Draw(InjectionPlacement placement)
+            => population.Plan(0, 0, size, 0, placement, StarProfileFamily.Moffat, 0.0, new Random(5), faintRng: new Random(6));
+        static double ClarkEvans(ImmutableArray<InjectedStar> stars)
+        {
+            var mean = stars.Average(s => Math.Sqrt(stars.Where(o => !ReferenceEquals(o, s)).Min(o => ((o.X - s.X) * (o.X - s.X)) + ((o.Y - s.Y) * (o.Y - s.Y)))));
+            return 2 * mean * Math.Sqrt(stars.Length / (double)(size * size));
+        }
+        var (random, anywhere) = (Draw(InjectionPlacement.Random), Draw(InjectionPlacement.Anywhere));
+        anywhere.Placed.ShouldBe(1500);
+        ClarkEvans(random.Stars).ShouldBeLessThan(0.9);
+        ClarkEvans(anywhere.Stars).ShouldBeInRange(0.95, 1.05);
+        anywhere.Faint.ShouldNotBeEmpty();
+        ClarkEvans([.. anywhere.Stars, .. anywhere.Faint]).ShouldBeInRange(0.95, 1.05);
+    }
+
     [Fact]
     public void ADrawHangingOffTheFrameAsksForTheDensityOfItsInFramePart()
     {
@@ -1065,6 +1098,44 @@ public class StarInjectionTests(ITestOutputHelper output)
         Should.Throw<ArgumentOutOfRangeException>(() => new StarBetaDraw(0.3, 2.5, 1.3));
         Should.Throw<ArgumentOutOfRangeException>(() => new StarBetaDraw(0.3, 1.0, 2.5));
         Should.Throw<ArgumentOutOfRangeException>(() => new StarBetaDraw(1.1, 1.3, 2.5));
+    }
+
+    /// <summary>
+    /// #1241: with the photos' own betas a held cell takes one photo's three together, never a mix of two, one of the five nearest
+    /// the beta the range gave; the same cells are held as without them, and wide wings stay as common as the range makes them
+    /// though one photo in twenty has them.
+    /// </summary>
+    [Fact]
+    public void AHeldCellTakesOnePhotosThreeBetasTogetherAndWideWingsStayAsCommon()
+    {
+        // 5 photos with a wide green wing and 95 ordinary ones, each with a red and a blue that name it.
+        ImmutableArray<(double Red, double Green, double Blue)> photos =
+            [.. Enumerable.Range(0, 100).Select(i => i < 5 ? (2.0 + (0.01 * i), 1.4 + (0.05 * i), 1.5 + (0.01 * i)) : (5.0 + (0.01 * i), 2.6 + (0.03 * i), 4.0 + (0.01 * i)))];
+        var range = new StarBetaDraw(0.3, 1.3, 6.0);
+        var fromPhotos = range with { Photos = photos };
+        var (held, wide, asWide) = (0, 0, 0);
+        for (var i = 0; i < 4000; i++)
+        {
+            var (a, b) = (range.DrawCell(new Random(i)), fromPhotos.DrawCell(new Random(i)));
+            (a is null).ShouldBe(b is null, "the photo is drawn after the held test, so the same cells are held");
+            if (a is null || b is null)
+            {
+                continue;
+            }
+            held++;
+            var photo = photos.Single(p => Math.Abs(p.Green - b.Beta) < 1e-9);
+            (b.Beta * b.RedFactor).ShouldBe(photo.Red, 1e-9);
+            (b.Beta * b.BlueFactor).ShouldBe(photo.Blue, 1e-9);
+            photos.OrderBy(p => Math.Abs(Math.Log(p.Green / a.Beta))).Take(StarBetaDraw.NearestPhotos).ShouldContain(photo);
+            wide += b.Beta < 2.0 ? 1 : 0;
+            asWide += a.Beta < 2.0 ? 1 : 0;
+        }
+        held.ShouldBeGreaterThan(1000);
+        (wide / (double)held).ShouldBe(asWide / (double)held, 0.03);
+
+        // Running Chicken's red is close to a Gaussian (23.7) and five times its green: held to what a draw takes.
+        var near = StarBeta.OfPhoto((23.7, 4.94, 23.9));
+        (near.Beta, near.RedFactor, near.BlueFactor).ShouldBe((4.94, 4.0, 4.0));
     }
 
     /// <summary>
