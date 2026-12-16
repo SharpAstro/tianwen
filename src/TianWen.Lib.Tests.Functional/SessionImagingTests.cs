@@ -286,6 +286,8 @@ public class SessionImagingTests(ITestOutputHelper output)
         output.WriteLine($"frames started: {started}; fetches given up: {ctx.Session.FetchesGivenUp}");
         started.ShouldBeGreaterThan(2, "each frame is given up after a few fetches, so later exposures start");
         ctx.Session.ExposureLog.Length.ShouldBe(0, "no picture was ever given");
+        ctx.Session.FetchesGivenUp.ShouldBeGreaterThanOrEqualTo((started - 1) * Session.MaxFailedFetches,
+            "a frame is given up only after MaxFailedFetches fetches, never after the first failed one");
     }
 
     /// <summary>

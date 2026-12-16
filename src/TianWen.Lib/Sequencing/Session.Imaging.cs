@@ -970,6 +970,7 @@ internal partial record Session
                     // A frame whose shutter has closed and that no tick has fetched yet is saved like one about to close (#2706).
                     var closedUnfetched = framePending[i] && remaining <= TimeSpan.Zero;
                     framePending[i] = false;
+                    failedFetches[i] = 0;
                     if (closedUnfetched || await camDriver.GetCameraStateAsync(cancellationToken) is CameraState.Exposing)
                     {
                         if (remaining > longestWait)
