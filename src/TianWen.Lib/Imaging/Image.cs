@@ -664,6 +664,26 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image's planes (shared, not copied) labelled with the peak and the floor they hold, at the cost of a pass over them; this image
+    /// where the labels are right already, or no sample is a number. For a step whose arithmetic can leave its input's range, before its
+    /// result is written: a demosaic lifts a star's edge above every raw sample, and <see cref="DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/>
+    /// keeps the mosaic's labels, since a stack runs it on every frame.
+    /// </summary>
+    public Image WithObservedRange()
+    {
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        var (min, max) = ObservedRange(data);
+        return float.IsNaN(max) || (max == MaxValue && min == MinValue)
+            ? this
+            : new Image(data, BitDepth, max, min, Pedestal, imageMeta, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
     /// A deep copy: every plane duplicated, every label (bit depth, min, max, pedestal, metadata,
     /// unit-referral) carried across unchanged. The one way to get pixels you may mutate without
     /// touching the caller's.

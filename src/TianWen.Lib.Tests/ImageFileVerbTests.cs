@@ -249,6 +249,40 @@ public sealed class ImageFileVerbTests : IDisposable
         wcs.ShouldNotBeNull().CRPix1.ShouldBe(Solution.CRPix1, 1e-9);
     }
 
+    /// <summary>
+    /// A demosaic can lift a star's edge above every raw sample, and the file states the peak it holds: it stated the raw frame's, 65535 on
+    /// a frame whose green reached 89264, and a step that divides by the stated peak then worked above 1.
+    /// </summary>
+    [Theory]
+    [InlineData("VNG")]
+    [InlineData("AHD")]
+    [InlineData("MHC")]
+    [InlineData("mono")]
+    public async Task DebayerStatesThePeakItsFileHolds(string algorithm)
+    {
+        // A saturated star three pixels wide on a dark sky, off the mosaic's own rhythm.
+        var mosaic = new Image([Plane(40, 24, static (x, y) => Math.Abs(x - 20) <= 1 && Math.Abs(y - 12) <= 1 ? 60000f : 1000f + (10 * ((x + y) % 3)))],
+            BitDepth.Int16, 60000f, 1000f, 0f,
+            new ImageMeta { Instrument = "Test camera", SensorType = SensorType.RGGB, BayerOffsetX = 1, BayerOffsetY = 0 });
+        var path = Write(mosaic, "raw.fits");
+        var output = Path.ChangeExtension(path, ".rgb.fits");
+
+        var (exit, _, errors) = await RunAsync("debayer", path, "--algorithm", algorithm, "-o", output);
+
+        exit.ShouldBe(0, string.Join("; ", errors));
+        var colour = Read(output, out _);
+        var (held, floor) = (float.NegativeInfinity, float.PositiveInfinity);
+        for (var c = 0; c < colour.ChannelCount; c++)
+        {
+            foreach (var v in colour.GetChannelSpan(c))
+            {
+                (held, floor) = (MathF.Max(held, v), MathF.Min(floor, v));
+            }
+        }
+        colour.MaxValue.ShouldBe(held, held * 1e-6f);
+        colour.MinValue.ShouldBe(floor, MathF.Abs(floor) * 1e-6f);
+    }
+
     [Fact]
     public async Task DebayerSaysWhyAnImageIsNotAMosaic()
     {
