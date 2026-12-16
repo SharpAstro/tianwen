@@ -90,6 +90,29 @@ namespace TianWen.Lib.Tests
             (rejected % 2).ShouldBe(0);
         }
 
+        /// <summary>#1996: a bake that drizzles shallower sessions splits them at the depth it drizzles from, but never under what a
+        /// rejected half needs, and at the stacker's own minimum nothing moves.</summary>
+        [Theory]
+        [InlineData(DrizzleStrategy.AutoSelectMinFrameCount, 2 * DrizzleStrategy.AutoSelectMinFrameCount)]
+        [InlineData(30, 60)]
+        [InlineData(20, 2 * SessionRegistrar.MinFramesPerRejectedHalfMaster)]
+        [InlineData(13, 2 * SessionRegistrar.MinFramesPerRejectedHalfMaster)]
+        public void ADrizzledHalfFollowsTheBakesDrizzleMinimum(int drizzleMinFrames, int expected)
+        {
+            SessionRegistrar.MinSubsForHalfMasters(drizzled: true, drizzleMinFrames).ShouldBe(expected);
+            SessionRegistrar.MinSubsForHalfMasters(drizzled: false, drizzleMinFrames).ShouldBe(SessionRegistrar.MinSubsForHalfMastersRejected);
+        }
+
+        /// <summary>The minimum is part of what a session's outputs are, and at its default an older store keeps its key.</summary>
+        [Fact]
+        public void TheDrizzleMinimumIsInTheRecipeKeyOnlyWhereItIsSet()
+        {
+            var plain = new DatasetBuildOptions { ArchiveRoots = [], OutputDir = "unused" };
+            plain.DrizzleMinFrames.ShouldBe(DrizzleStrategy.AutoSelectMinFrameCount);
+            plain.RecipeKey().ShouldNotContain("drizzle-min");
+            (plain with { DrizzleMinFrames = 20 }).RecipeKey().ShouldBe(plain.RecipeKey() + "|drizzle-min:20");
+        }
+
         /// <summary>
         /// The per-session drizzle gate, both halves of it. The stacker's own
         /// <see cref="DrizzleStrategy.Evaluate"/> covers sensor pattern, frame count and RAM; the
@@ -128,6 +151,11 @@ namespace TianWen.Lib.Tests
             // The strategy's own gate still applies with a dark present: too few frames to fill the
             // per-Bayer-position R/B coverage, and a mono sensor has no CFA to drizzle at all.
             SessionRegistrar.TryDrizzle(Probe(8, SensorType.RGGB), calibrator, logger, "shallow").ShouldBeFalse();
+            // A bake's own minimum moves the frame count alone: a dark is still needed (#1996).
+            SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), calibrator, logger, "45 at 60").ShouldBeFalse();
+            SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), calibrator, logger, "45 at 20", minFrames: 20).ShouldBeTrue();
+            SessionRegistrar.TryDrizzle(Probe(19, SensorType.RGGB), calibrator, logger, "19 at 20", minFrames: 20).ShouldBeFalse();
+            SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), null, logger, "45 at 20, no dark", minFrames: 20).ShouldBeFalse();
             SessionRegistrar.TryDrizzle(Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.Monochrome),
                 calibrator, logger, "mono").ShouldBeFalse();
         }
