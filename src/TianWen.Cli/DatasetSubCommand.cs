@@ -1085,13 +1085,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var coreMinPeakOpt = new Option<double?>("--core-min-peak")
         {
             Description = "How far a galaxy's core must stand over the sky to be looked for, in the noise between neighbouring pixels (default 50). "
-                + "A drizzled master's reads about 1.5 times a demosaiced one's, so the same galaxy stands lower: give 30 for a drizzled store.",
+                + "A drizzled master's reads about 1.5 times a demosaiced one's, so the same galaxy stands lower: give 30 for a drizzled store. "
+                + "The store is keyed by plate stem and does not record the bar, so into an --out already built at another bar a plate "
+                + "reports skipped and nothing changes: use a new --out, or --force.",
         };
         coreMinPeakOpt.Validators.Add(static r =>
         {
-            if (r.GetValueOrDefault<double?>() is { } bar && !(bar > 0.0 && double.IsFinite(bar)))
+            if (CoreMinPeakError(r.GetValueOrDefault<double?>()) is { } error)
             {
-                r.AddError("--core-min-peak must be a positive number");
+                r.AddError(error);
             }
         });
         var command = new Command("repair-plates",
@@ -1358,6 +1360,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     /// catalogue planes of a Stars-mode draw, so it needs <c>--catalogue</c>, <c>--giant-stars</c> and <c>--mode stars</c>. (On real
     /// pairs the exporter's own <see cref="DatasetDegradationExporter.RealPairsRefusal"/> refuses it.)
     /// </summary>
+    internal static string? CoreMinPeakError(double? bar) =>
+        bar is { } b && !(b > 0.0 && double.IsFinite(b)) ? "--core-min-peak must be a positive number" : null;
+
     internal static string? GiantsListedBySizeConflict(bool giantsListedBySize, bool catalogue, bool giantStars, bool starsMode)
     {
         if (!giantsListedBySize)

@@ -16198,7 +16198,8 @@ It writes a new root of the same layout, the sidecars the export reads copied:
 neighbouring pixels. A demosaic smooths that noise and a drizzle does not, so on 23 masters stacked both ways the drizzled one's is 1.5 times the
 demosaiced one's at the median (0.85 to 1.86) with the light the same. M83 stands at 57 demosaiced and 34 drizzled, and its core stayed
 removed. `--core-min-peak 30` puts it back, and Centaurus A's, which October's repair did not find either (50 there, 38 drizzled). Only a catalogued
-galaxy's core is put back whatever the bar, so a lower one protects no star and no nebula.
+galaxy's core is put back whatever the bar, so a lower one protects no star and no nebula. The store does not record the bar: give 30 into a new
+`--out`, or with `--force`, because a plate already in the `--out` reports skipped whatever bar a re-run gives.
 
 **What the core step cannot do:**
 - **Only a bright, large core comes back.** `ExtendedCoreMask` asks 50 sky sigma (task 23, NGC 1365) and 16 blocks of
@@ -17412,7 +17413,7 @@ streaks of one angular width out to 65 px, the Newtonian's four narrow with dist
 option drew lines for every optics at lights read for a ray 1.7 px wide (the Newtonian's twice too bright); it was never used for training.
 A Newtonian's spike falls steeper the further out, 17-fold from 3 to 7 top radii; the one power law drawn gives 3 to 11, so the tips of drawn
 spikes are brighter than real ones. Three masters are Newtonian, so it is left so. A lens's fans are drawn 15 to 24 degrees wide (wide lenses)
-and the 135 mm's light 0.0005 to 0.015, the 90th percentile included.
+and the 135 mm's light 0.0005 to 0.015 (the measured 90th percentile is 0.016, just above the top drawn).
 
 `--spikes-by-optics` drew all of them alike: thin lines at 0.002 to 0.02 of the clip, on 10 to 20 % of the stars, 18 for every lens, and a
 lens's rays on a master that names no telescope at any focal length. `--spikes-as-measured` (`SpikesByOptics.AsMeasured`) draws each at its own

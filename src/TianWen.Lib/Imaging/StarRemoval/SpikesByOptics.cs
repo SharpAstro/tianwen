@@ -184,7 +184,7 @@ public static class SpikesByOptics
     /// width from the pattern at twice the fold, the light on the stars with a top of 3.5 px or more.
     /// <list type="bullet">
     /// <item>The SW Quattro 8's four spikes: one width all along, near the star's own; 0.008 to 0.021 of the clip (10th to 90th
-    /// percentile of 18 stars, 3 of 3 masters show the fold). They fall as the distance to the 2.4 over the whole ray, steeper outward: 17-fold
+    /// percentile of 18 stars, 3 of 3 masters show the fold). They fall as the distance to the 2.4 power over the whole ray, steeper outward: 17-fold
     /// from 3 to 7 top radii, where the one power drawn gives 3 to 11, so a drawn tip is brighter than a real one.</item>
     /// <item>The 24 to 36 mm lenses' eight rays open by 15.7 (24 and 25 mm) and 23.7 degrees (35 mm), drawn 15 to 24; 0.002 to 0.02 (the 24 and 25 mm's middle half 0.0022 to 0.0068
     /// on 26 stars, the 35 mm's 0.011 to 0.023 on 2; 11 of 13 masters show the fold).</item>

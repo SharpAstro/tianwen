@@ -2458,6 +2458,9 @@ namespace TianWen.Lib.Tests
 
         // A ray's light three top radii out, over the clip of the channel that sets it: the brightest clipped one, a giant's the one furthest
         // over its clip. A giant's share is of the clip less the sky under it, which the row does not hold, so it may read lower.
+        // The 0.999 lower bound for a non-giant holds only while the ray's taper three top radii out is 0.25 or more: StarSpikeDraw.For
+        // divides by max(taper, MinTaperToSolve), and under that the light is the share times the taper over 0.25. The scenes here have
+        // small tops; a fixture with a wider top needs a lower bound, or it fails with a bare range error.
         private static void ShouldCarryLight(string outDir, double faintest, double brightest)
         {
             var read = 0;
