@@ -237,6 +237,7 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   `SessionConfiguration.UnparkMount`, at its first move. Going home is `DeviceOperations.GoHomeAsync`.
 - **Guider calibration slews to HA -0.5h, EAST of the meridian.**
 - The loop waits for `ScheduledObservation.Start - ScheduledStartLeadTime` on the MOUNT clock.
+- **A started exposure's frame is pending until it is fetched, saved or lost**; every fetch is `Session.FetchFrameAsync` (#2706).
 - **Never re-introduce an HA-only meridian flip check** (`MeridianFlipDecision.DecideFlipAction`). Where the pointing
   state is `Computed`, whether a flip happened is read off the image (`MeridianFlipVerification.FromSolves`).
 - **No astro-dark is a fallback, never a throw** (`ObservationScheduler.CalculateNightWindow`).

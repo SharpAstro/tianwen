@@ -77,6 +77,10 @@ stored them as the integers their bit depth named, so nearly every pixel came ou
 **Cancelling a planetary stack stops it at once.** The fit of the planet's limb, tens of seconds on a large disk, did not look at the
 cancellation, so a cancelled stack went on until the fit was done (#1368).
 
+**A session no longer loses a finished frame when it is held up.** After a long settle or a guider recovery, an exposure could have ended
+before the session looked for it, and the next one started over it. The finished frame is fetched first now, and a meridian flip that
+comes before the fetch saves it too, waiting up to 30 s for a camera that is still reading out (#2706).
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
