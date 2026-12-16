@@ -12,6 +12,9 @@ namespace TianWen.Lib.Imaging;
 /// less steep, so the kernel undershoots less and the star comes back a little taller and narrower. A value <c>x</c> above the sky
 /// becomes <c>s (sqrt(1 + 2 x / s) - 1)</c>, a straight line within the noise and a root past <see cref="Scale"/>, and below the sky
 /// the same mirrored. The result is held at or above the lowest of the four pixels round the position.</para>
+/// <para>It is taken only where the 16 pixels round the position span more than <see cref="Scale"/>, that is beside a star; everywhere else
+/// the value is <see cref="WarpInterpolation.Lanczos3Clamped"/>'s to the bit. Noise on a curve has a bias: taken everywhere, the root put the
+/// faint light of M83 1 percent low in a stack of 45 frames.</para>
 /// <para>The scale is <see cref="NoisesPerScale"/> sky noises. It is not critical: 5 to 20 noises read the same on drawn and real
 /// stars.</para>
 /// </remarks>
@@ -77,6 +80,12 @@ internal sealed class RootedPlane
             return _original[y0, x0];
         }
 
+        var original = MemoryMarshal.CreateReadOnlySpan(ref _original[0, 0], _original.Length);
+        if (!IsSteep(original, width, height, x0, y0))
+        {
+            return Image.Lanczos3Value(original, width, height, x, y, Image.LanczosClampingThreshold);
+        }
+
         var rooted = MemoryMarshal.CreateReadOnlySpan(ref _rooted[0, 0], _rooted.Length);
         var value = Image.Lanczos3Value(rooted, width, height, x, y);
         var lowest = float.PositiveInfinity;
@@ -94,6 +103,31 @@ internal sealed class RootedPlane
 
         // A NaN value has no pixel round it and stays NaN: no comparison with it is true.
         return Sky + Unroot(value < lowest && !float.IsPositiveInfinity(lowest) ? lowest : value, Scale);
+    }
+
+    // Whether the 16 pixels round the position span more than the scale. A NaN among them does not count.
+    private bool IsSteep(ReadOnlySpan<float> plane, int width, int height, int x0, int y0)
+    {
+        var (lowest, highest) = (float.PositiveInfinity, float.NegativeInfinity);
+        for (var sy = Math.Max(y0 - 1, 0); sy <= Math.Min(y0 + 2, height - 1); sy++)
+        {
+            var row = plane.Slice(sy * width, width);
+            for (var sx = Math.Max(x0 - 1, 0); sx <= Math.Min(x0 + 2, width - 1); sx++)
+            {
+                var v = row[sx];
+                if (v < lowest)
+                {
+                    lowest = v;
+                }
+
+                if (v > highest)
+                {
+                    highest = v;
+                }
+            }
+        }
+
+        return highest - lowest > Scale;
     }
 
     /// <summary><paramref name="x"/> above the sky, on the root; NaN stays NaN.</summary>

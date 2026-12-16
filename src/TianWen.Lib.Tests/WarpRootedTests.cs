@@ -44,15 +44,21 @@ public sealed class WarpRootedTests
         Math.Abs(rooted.Highest - truth).ShouldBeLessThan(Math.Abs(clamped.Highest - truth));
     }
 
-    /// <summary>An empty sky keeps its level to a hundredth of its noise and its noise to 3 percent.</summary>
+    /// <summary>Away from a star nothing changes: an empty sky and a nebula's slope are today's kernel to the bit.</summary>
     [Fact]
-    public async Task AnEmptySkyKeepsItsLevelAndItsNoise()
+    public async Task SkyAndASmoothSlopeAreTodaysKernelToTheBit()
     {
-        var plane = NoisySky(400);
-        var clamped = Moments(await Shifted(plane, 0.4f, 0.6f, WarpInterpolation.Lanczos3Clamped));
-        var rooted = Moments(await Shifted(plane, 0.4f, 0.6f, WarpInterpolation.Lanczos3Rooted));
-        Math.Abs(rooted.Mean - clamped.Mean).ShouldBeLessThan(0.015 * Noise);
-        rooted.Deviation.ShouldBe(clamped.Deviation, 0.03 * clamped.Deviation);
+        var plane = NoisySky(300);
+        for (var y = 0; y < 300; y++)
+        {
+            for (var x = 0; x < 300; x++)
+            {
+                plane[y, x] += 20f * Math.Max(0, 60 - Math.Abs(x - 150));
+            }
+        }
+
+        var clamped = await Shifted(plane, 0.4f, 0.6f, WarpInterpolation.Lanczos3Clamped);
+        (await Shifted(plane, 0.4f, 0.6f, WarpInterpolation.Lanczos3Rooted)).ShouldBe(clamped);
     }
 
     /// <summary>A whole-pixel shift is the pixel itself, to the bit, and a hole in the frame stays where the kernel alone leaves one.</summary>
@@ -149,21 +155,5 @@ public sealed class WarpRootedTests
         }
 
         return (lowest, highest);
-    }
-
-    private static (double Mean, double Deviation) Moments(float[,] plane)
-    {
-        var (sum, squares, n) = (0.0, 0.0, 0);
-        for (var y = 4; y < plane.GetLength(0) - 4; y++)
-        {
-            for (var x = 4; x < plane.GetLength(1) - 4; x++, n++)
-            {
-                sum += plane[y, x];
-                squares += (double)plane[y, x] * plane[y, x];
-            }
-        }
-
-        var mean = sum / n;
-        return (mean, Math.Sqrt((squares / n) - (mean * mean)));
     }
 }

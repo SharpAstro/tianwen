@@ -48,7 +48,7 @@ public enum WarpInterpolation
     /// counts in both: over a sky of about 3,500 ADU it never acts beside a star under 2 px wide, and the kernel digs there. On 110
     /// such stars of 45 real ASI533MC frames, demosaiced with VNG, the clamp leaves a pixel over 1 percent of the peak under the sky on 36
     /// percent of them and this on none, with the typical peak 2 percent higher and the star 1 percent narrower; one star in ten, between
-    /// two pixels, loses over 1 percent of its peak. Whole still frames only: a strip (<see cref="Image.WarpRegionAsync(System.Numerics.Matrix3x2, PixelRect, int, int, WarpInterpolation, System.Threading.CancellationToken)"/>)
+    /// two pixels, loses over 1 percent of its peak. Away from a star the value is <see cref="Lanczos3Clamped"/>'s to the bit. Whole still frames only: a strip (<see cref="Image.WarpRegionAsync(System.Numerics.Matrix3x2, PixelRect, int, int, WarpInterpolation, System.Threading.CancellationToken)"/>)
     /// would set its own sky, and the planetary fold is not measured with it; both refuse it. Nothing uses it unless it is chosen.</summary>
     Lanczos3Rooted,
 }

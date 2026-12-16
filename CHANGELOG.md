@@ -62,7 +62,7 @@ it is chosen.
 
 **A shift without the dark edge beside sharp stars, on request** (#2444): `--warp-interpolation Lanczos3Rooted` moves each frame on the square
 root of its brightness above the sky. A star under 2 px wide no longer gets a pixel darker than the sky beside it, and its peak comes out nearer
-the truth. The default is unchanged.
+the truth. Away from stars the result is today's to the bit. The default is unchanged.
 
 ## 10.1
 
