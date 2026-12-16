@@ -184,8 +184,8 @@ public class SessionImagingTests(ITestOutputHelper output)
             onIteration: _ =>
             {
                 // Every third frame the clock runs past the close at once, as it does while the loop is held up elsewhere.
-                var frame = ctx.Session.CameraStates[0].FrameNumber;
-                if (frame % 3 == 2 && frame != heldFrom)
+                // None yet until the loop has set its cameras up, which a slow machine reaches after the first step.
+                if (ctx.Session.CameraStates is [{ FrameNumber: var frame }] && frame % 3 == 2 && frame != heldFrom)
                 {
                     heldFrom = frame;
                     ctx.TimeProvider.Advance(TimeSpan.FromSeconds(40));
@@ -223,7 +223,7 @@ public class SessionImagingTests(ITestOutputHelper output)
         };
         await using var ctx = await CreateImagingSessionAsync(observations: observations, cancellationToken: ct);
         // Each frame reads out until the session has given its first fetch up, and not a moment longer.
-        ctx.Camera.ReadingOut = () => ctx.Session.FetchesGivenUp < ctx.Session.CameraStates[0].FrameNumber;
+        ctx.Camera.ReadingOut = () => ctx.Session.CameraStates is [{ FrameNumber: var frame }] && ctx.Session.FetchesGivenUp < frame;
         IMountDriver mount = ctx.Mount;
         await mount.EnsureTrackingAsync(cancellationToken: ct);
         var guider = (FakeGuider)ctx.Session.Setup.Guider.Driver;
