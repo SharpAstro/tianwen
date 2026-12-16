@@ -16,9 +16,11 @@ public partial class Image
     /// </remarks>
     /// <param name="map">An exact map made for this image's size (<see cref="PixelGridMap.For"/>).</param>
     /// <exception cref="InvalidOperationException">A raw colour mosaic: its Bayer pattern would turn with it, and the header's would not.</exception>
+    /// <exception cref="ArgumentException">The map is not exact, or was made for an image of another size than this one (the message names both).</exception>
     public Image Reoriented(in PixelGridMap map)
     {
         ThrowIfMosaicIsTurned();
+        ThrowIfMapIsForAnotherSize(map);
         if (!map.IsExact)
         {
             throw new ArgumentException("Only a flip or a quarter turn puts every pixel on a pixel; another turn resamples (RotatedAsync).", nameof(map));
@@ -56,9 +58,11 @@ public partial class Image
     /// its inner edge comes out as a line of half-lit pixels, as <see cref="Resize"/> says of it.
     /// </remarks>
     /// <exception cref="InvalidOperationException">A raw colour mosaic.</exception>
+    /// <exception cref="ArgumentException">The map was made for an image of another size than this one (the message names both).</exception>
     public async Task<Image> RotatedAsync(PixelGridMap map, CancellationToken cancellationToken = default)
     {
         ThrowIfMosaicIsTurned();
+        ThrowIfMapIsForAnotherSize(map);
         if (map.IsExact)
         {
             return Reoriented(map);
@@ -66,6 +70,20 @@ public partial class Image
 
         var turned = await WarpToReferenceGridAsync(map.ToMatrix3x2(), map.Width, map.Height, WarpInterpolation.Lanczos3Clamped, cancellationToken);
         return new Image(turned.ResidentPlanes(), BitDepth.Float32, MaxValue, MinValue, Pedestal, MetaFor(map), SamplesAreUnitReferred);
+    }
+
+    /// <summary>
+    /// A map made for another size would write outside the new image inside a parallel loop (an <see cref="IndexOutOfRangeException"/>
+    /// in an <see cref="AggregateException"/>) or place pixels wrongly, so it is refused by name here.
+    /// </summary>
+    private void ThrowIfMapIsForAnotherSize(in PixelGridMap map)
+    {
+        if (map.SourceWidth != Width || map.SourceHeight != Height)
+        {
+            throw new ArgumentException(
+                $"The map was made for an image {map.SourceWidth} x {map.SourceHeight}, but this image is {Width} x {Height}. Make it with PixelGridMap.For(image.Width, image.Height, ...).",
+                nameof(map));
+        }
     }
 
     private void ThrowIfMosaicIsTurned()

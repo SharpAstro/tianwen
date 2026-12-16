@@ -167,6 +167,31 @@ public sealed class ImageRotateTests
         => Should.Throw<InvalidOperationException>(() => Make(8, 8, static (x, _) => x, new ImageMeta { SensorType = SensorType.RGGB })
             .Reoriented(PixelGridMap.For(8, 8, ImageFlip.Horizontal, 0))).Message.ShouldContain("Debayer");
 
+    /// <summary>A map states the size it was made for; an image of another size is refused by name, whatever the map would do to its corners.</summary>
+    [Fact]
+    public void ReorientedRefusesAMapMadeForAnotherSize()
+    {
+        var image = Make(6, 4, static (x, y) => x + y);
+
+        var message = Should.Throw<ArgumentException>(() => image.Reoriented(PixelGridMap.For(3, 2, ImageFlip.Horizontal, 90))).Message;
+
+        message.ShouldContain("3 x 2");
+        message.ShouldContain("6 x 4");
+        Should.NotThrow(() => image.Reoriented(PixelGridMap.For(6, 4, ImageFlip.Horizontal, 90)));
+    }
+
+    [Fact]
+    public async Task RotatedAsyncRefusesAMapMadeForAnotherSize()
+    {
+        var image = Make(6, 4, static (x, y) => x + y);
+
+        // A smaller image under a bigger map: no corner leaves the grid, so only the stated size can tell.
+        var message = (await Should.ThrowAsync<ArgumentException>(() => image.RotatedAsync(PixelGridMap.For(12, 8, ImageFlip.None, 33), TestContext.Current.CancellationToken))).Message;
+
+        message.ShouldContain("12 x 8");
+        message.ShouldContain("6 x 4");
+    }
+
     /// <summary>
     /// North up, off a frame whose north points <paramref name="northAt"/> degrees clockwise from up, mirrored or not: afterwards north is up
     /// and east is where the mirror leaves it.

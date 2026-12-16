@@ -12,12 +12,13 @@ namespace TianWen.Lib.Imaging;
 /// </summary>
 /// <remarks>
 /// One map moves the pixels (<see cref="Image.Reoriented"/>, <see cref="Image.RotatedAsync"/>), the plate solution
-/// (<see cref="Astrometry.WCS.ReorientedBy"/>) and what the metadata says in pixels, so the three cannot disagree.
+/// (<see cref="Astrometry.WCS.ReorientedBy"/>) and what the metadata says in pixels, so the three cannot disagree. A map also states the
+/// size of the image it was made for (<see cref="SourceWidth"/>, <see cref="SourceHeight"/>), so an image of another size is refused.
 /// </remarks>
-public readonly record struct PixelGridMap(double M11, double M12, double M21, double M22, double Dx, double Dy, int Width, int Height)
+public readonly record struct PixelGridMap(double M11, double M12, double M21, double M22, double Dx, double Dy, int Width, int Height, int SourceWidth, int SourceHeight)
 {
     /// <summary>The image as it is.</summary>
-    public static PixelGridMap Identity(int width, int height) => new(1, 0, 0, 1, 0, 0, width, height);
+    public static PixelGridMap Identity(int width, int height) => new(1, 0, 0, 1, 0, 0, width, height, width, height);
 
     /// <summary>
     /// A flip, then a turn by <paramref name="clockwiseDegrees"/>, of an image <paramref name="width"/> by <paramref name="height"/>. The
@@ -49,7 +50,7 @@ public readonly record struct PixelGridMap(double M11, double M12, double M21, d
         var (oldX, oldY) = ((width - 1) / 2.0, (height - 1) / 2.0);
         return new PixelGridMap(m11, m12, m21, m22,
             ((newWidth - 1) / 2.0) - ((m11 * oldX) + (m12 * oldY)),
-            ((newHeight - 1) / 2.0) - ((m21 * oldX) + (m22 * oldY)), newWidth, newHeight);
+            ((newHeight - 1) / 2.0) - ((m21 * oldX) + (m22 * oldY)), newWidth, newHeight, width, height);
     }
 
     /// <summary>Whether every pixel lands on a pixel: a flip, a quarter turn, or both.</summary>
