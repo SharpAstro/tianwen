@@ -53,6 +53,10 @@ stack demosaics, that hundredth was a hundredth of one ADU, and red and blue cam
 `--stack-debayer VNG` is less noisy now, and star measuring (VNG by default) moves slightly, so a workbench project runs its
 stack and grade steps again. The viewer and the files it saves are unchanged.
 
+**A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour
+session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
+star and tints it (#2787). A store baked without the option keeps its sessions' keys.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
