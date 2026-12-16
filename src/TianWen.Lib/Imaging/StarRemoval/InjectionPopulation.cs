@@ -18,6 +18,11 @@ public enum InjectionPlacement
     /// <summary>On the subtracted sites themselves: the control that shows whether a net learns the plate's own
     /// artefacts. Run once.</summary>
     AtSite = 1,
+
+    /// <summary>Uniformly at random on present pixels, subtracted sites included (#1241): for a synthetic background, whose fine
+    /// scales hold nothing of the plate's repairs there. Under <see cref="Random"/> a crowded field has only the gaps between its
+    /// sites left, and the stars are drawn into those as chains with voids between them, where a photo's stand evenly.</summary>
+    Anywhere = 2,
 }
 
 /// <summary>One cell's injection: the stars in frame coordinates, how many were asked for and how many were placed; with a
@@ -272,6 +277,7 @@ public sealed class InjectionPopulation
     /// relation to the one the real masters span, where the envelope has masters of this channel count; it draws on the
     /// field profile. The share of the counted sites that are saturated is recorded (<see cref="SaturatedShare"/>), which
     /// <see cref="Plan"/> draws saturated stars at on request.
+    /// <paramref name="wholeDisc"/> keeps a measured saturated star's halo from taking light out of its own burnt-out disc (#1241).
     /// <paramref name="measuredSaturated"/> draws every saturated pool star as the master shows it (<see cref="MeasureSaturated"/>):
     /// a clipped star's catalogued amplitude is a wing fit the clip inflates, and its halo does not scale with it (2026-11-07: per
     /// amplitude, the faintest third of M42's saturated stars carry nine times the brightest third's light at 5 px), so the star is
@@ -283,7 +289,7 @@ public sealed class InjectionPopulation
         ImmutableArray<FittedStar> catalogue, Image master, Image plate, double scale, IReadOnlyList<(double Fwhm, double Beta)> psf, BitMatrix? absent,
         StarlessFieldProfile? field = null, bool lobes = false, StarShapeRow? shape = null, double? faintFloor = null,
         ChannelWingEnvelope? wingEnvelope = null, ImmutableArray<OuterHalo> outerHalo = default,
-        bool measuredSaturated = false, bool haloOverPlate = false, bool measuredBright = false)
+        bool measuredSaturated = false, bool haloOverPlate = false, bool measuredBright = false, bool wholeDisc = false)
     {
         if (haloOverPlate && (!measuredSaturated || !outerHalo.IsDefault))
         {
@@ -378,11 +384,7 @@ public sealed class InjectionPopulation
         var haloOverPlateStars = 0;
         ImmutableArray<float>[]? sessionKeptHalo = null;
         // The round field profiles a measured star is measured against and drawn with.
-        var drawnProfiles = Enumerable.Range(0, channels)
-            .Select(c => field is { } fp
-                ? new StarProfile(StarProfileFamily.Field, fp.Channels[c].Fwhm, fp.Channels[c].Beta, 1.0, 0.0, fp.Channels[c].Table, fp.Channels[c].TableAlpha)
-                : StarProfile.Round(StarProfileFamily.Moffat, psf[c].Fwhm, psf[c].Beta))
-            .ToArray();
+        var drawnProfiles = DrawnProfiles(field, psf);
         if (measuredSaturated)
         {
             // EVERY subtracted saturated star with an amplitude per channel, not only those the builder fitted with the field's
@@ -420,7 +422,7 @@ public sealed class InjectionPopulation
                 }
                 // Measured, and clipped in a channel by its own light: drawn as measured. One the measurement reads as unclipped in
                 // every channel is no saturated star to draw from its pixels, and is asked as before.
-                if (MeasureSaturated(planes, platePlanes, width, height, s.X, s.Y, scale, drawnProfiles, cores) is { } m && m.Clips.Any(double.IsFinite))
+                if (MeasureSaturated(planes, platePlanes, width, height, s.X, s.Y, scale, drawnProfiles, cores, wholeDisc) is { } m && m.Clips.Any(double.IsFinite))
                 {
                     // No lobes of its own: the rows that travel with it lie inside the radii its amplitude and halo were read over,
                     // so their light is part of both. The ring medians carry only a share of a one-sided lobe's light (about a
@@ -589,6 +591,13 @@ public sealed class InjectionPopulation
             BrightMeasured = brightMeasured, BrightFellBack = brightFellBack, BrightSessionFellBack = brightSessionFellBack,
             _saturatedShare = countedSites.Length > 0 ? saturatedSites / (double)countedSites.Length : 0.0 };
     }
+
+    /// <summary>The round profile of each channel the stars are drawn with where nothing shapes them: the plate's own field profile,
+    /// or the Moffat of the master's measured PSF where the plate has none.</summary>
+    public static StarProfile[] DrawnProfiles(StarlessFieldProfile? field, IReadOnlyList<(double Fwhm, double Beta)> psf)
+        => [.. psf.Select((p, c) => field is { } f
+            ? new StarProfile(StarProfileFamily.Field, f.Channels[c].Fwhm, f.Channels[c].Beta, 1.0, 0.0, f.Channels[c].Table, f.Channels[c].TableAlpha)
+            : StarProfile.Round(StarProfileFamily.Moffat, p.Fwhm, p.Beta))];
 
     /// <summary>
     /// Each catalogue row's star when it is a lobe, else -1: a Subtracted second-pass row is given the nearest Subtracted
@@ -775,7 +784,7 @@ public sealed class InjectionPopulation
         var fallbackOwn = false;
         for (var i = 0; i < requested; i++)
         {
-            var at = placement == InjectionPlacement.AtSite ? Jitter(regionSites[i], rng) : RandomPosition(x0, y0, x1, y1, rng);
+            var at = placement == InjectionPlacement.AtSite ? Jitter(regionSites[i], rng) : RandomPosition(x0, y0, x1, y1, rng, placement);
             if (at is not { } p)
             {
                 continue;
@@ -810,7 +819,7 @@ public sealed class InjectionPopulation
         {
             var at = placement == InjectionPlacement.AtSite
                 ? regionSites.Count > 0 ? Jitter(regionSites[rng.Next(regionSites.Count)], rng) : null
-                : RandomPosition(x0, y0, x1, y1, rng);
+                : RandomPosition(x0, y0, x1, y1, rng, placement);
             if (at is { } p)
             {
                 // Either draw falling back makes the plan a fallback one: the extra star's answer never clears an own-share star's.
@@ -830,7 +839,7 @@ public sealed class InjectionPopulation
             {
                 throw new ArgumentNullException(nameof(faintRng), "the faint stars draw from a stream of their own");
             }
-            if (placement != InjectionPlacement.Random)
+            if (placement == InjectionPlacement.AtSite)
             {
                 throw new InvalidOperationException("the faint stars are placed at random; the AtSite control takes the catalogue's sites only");
             }
@@ -838,7 +847,7 @@ public sealed class InjectionPopulation
             var builder = ImmutableArray.CreateBuilder<InjectedStar>(count);
             for (var i = 0; i < count; i++)
             {
-                if (RandomPosition(x0, y0, x1, y1, faintRng) is not { } p)
+                if (RandomPosition(x0, y0, x1, y1, faintRng, placement) is not { } p)
                 {
                     continue;
                 }
@@ -1191,6 +1200,10 @@ public sealed class InjectionPopulation
     /// <summary>A measured star's drawn peak is at least this many times its clip level, so it still clips as the real one did.</summary>
     public const double MinPeakOverClip = 1.2;
 
+    /// <summary>With <c>wholeDisc</c>, a ring of a clipped channel belongs to the star's burnt-out disc where its light is at least
+    /// this fraction of the channel's core above the sky.</summary>
+    public const double DiscFraction = 0.9;
+
     /// <summary>
     /// A saturated star as the master shows it: per channel, the azimuthal median of the master less its starless plate
     /// (<paramref name="platePlanes"/>; null reads the master alone, a test's flat sky) and less what is left from
@@ -1206,10 +1219,15 @@ public sealed class InjectionPopulation
     /// the rest of its light, ring by ring past 2 px (half at 2 px), as a fraction of that amplitude (<see cref="OuterHalo.Table"/>),
     /// negative where the drawn profile is brighter than the star. Null where the stamp leaves the frame or holds a non-finite pixel,
     /// or the match has no finite positive ratio; the star then keeps its catalogued amplitude and draws no halo of its own.
+    /// <para><paramref name="wholeDisc"/> (#1241): a ring of a clipped channel whose light is at the clip (<see cref="DiscFraction"/>)
+    /// lies in the star's burnt-out disc, where the photo says only that the star is at least that bright. Read as the star's
+    /// light it made the table take away most of a profile that stands many times over the clip, and between two rings, where a
+    /// steep profile sags under the straight line the table is read on, it took away all of it: pixels of a channel fell to the
+    /// sky inside a white disc, coloured dots round its middle. There the table only ever adds; the clip cuts the rest.</para>
     /// </summary>
     internal static (ImmutableArray<double> Amplitudes, ImmutableArray<double> Clips, ImmutableArray<OuterHalo> Halo)? MeasureSaturated(
         float[][] planes, float[][]? platePlanes, int width, int height, double cx, double cy, double scale, IReadOnlyList<StarProfile> drawn,
-        ImmutableArray<double> cores)
+        ImmutableArray<double> cores, bool wholeDisc = false)
     {
         if (!StampInFrame(width, height, cx, cy))
         {
@@ -1267,6 +1285,10 @@ public sealed class InjectionPopulation
             for (var k = 2; k < rings; k++)
             {
                 table[k] = (float)((light[k] - (amplitude * drawnRing[k])) / amplitude * (k == 2 ? 0.5 : 1.0));
+                if (wholeDisc && clippedHere && light[k] >= DiscFraction * coreAboveSky)
+                {
+                    table[k] = Math.Max(0f, table[k]);
+                }
             }
             amplitudes.Add(amplitude);
             halos.Add(new OuterHalo(0.0, 0.0, 0.0, [.. table], "measured saturated star"));
@@ -1301,7 +1323,7 @@ public sealed class InjectionPopulation
     private (double X, double Y)? Jitter((double X, double Y) site, Random rng)
         => (site.X + (rng.NextDouble() - 0.5) * 0.5, site.Y + (rng.NextDouble() - 0.5) * 0.5);
 
-    private (double X, double Y)? RandomPosition(int x0, int y0, int x1, int y1, Random rng)
+    private (double X, double Y)? RandomPosition(int x0, int y0, int x1, int y1, Random rng, InjectionPlacement placement)
     {
         var exclusion = ExclusionFwhm * _fieldFwhm;
         for (var t = 0; t < PlacementTries; t++)
@@ -1314,7 +1336,7 @@ public sealed class InjectionPopulation
             {
                 continue;
             }
-            if (_siteGrid.AnyWithin(x, y, exclusion))
+            if (placement != InjectionPlacement.Anywhere && _siteGrid.AnyWithin(x, y, exclusion))
             {
                 continue;
             }
@@ -1414,7 +1436,7 @@ public sealed class InjectionPopulation
     }
 
     // The brightest finite pixel within r of a point.
-    private static double CoreMax(float[] plane, int width, int height, double cx, double cy, double r)
+    internal static double CoreMax(ReadOnlySpan<float> plane, int width, int height, double cx, double cy, double r)
     {
         var best = double.NegativeInfinity;
         var ri = (int)Math.Ceiling(r);

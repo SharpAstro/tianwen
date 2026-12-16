@@ -209,8 +209,9 @@ public static partial class DatasetDegradationExporter
     {
         internal StarsContext(string platesDir, Dictionary<string, DatasetPsfNoiseReport.SessionPsf> psf, ChannelVariation? variation = null,
             Dictionary<string, StarShapeRow>? shapes = null, ChannelWingCut? wingCut = null, ChannelWingEnvelope? wingEnvelope = null,
-            OuterHaloFit? outerHalos = null)
+            OuterHaloFit? outerHalos = null, ImmutableArray<(double Red, double Green, double Blue)> photoBetas = default)
         {
+            PhotoBetas = photoBetas;
             OuterHalos = outerHalos;
             PlatesDir = platesDir;
             Psf = psf;
@@ -245,6 +246,9 @@ public static partial class DatasetDegradationExporter
 
         /// <summary>The channel wing relations the real masters span (<see cref="Options.ClampWingRelations"/>), or null for no clamp.</summary>
         public ChannelWingEnvelope? WingEnvelope { get; }
+
+        /// <summary>The three betas of each colour master a held cell may take (<see cref="Options.StarBetaFromPhotos"/>), or the default array without it.</summary>
+        public ImmutableArray<(double Red, double Green, double Blue)> PhotoBetas { get; }
 
         /// <summary>The wing cut every draw may take (<see cref="Options.ChannelWingCut"/>), or null for none.</summary>
         public ChannelWingCut? WingCut { get; }
@@ -487,6 +491,10 @@ public static partial class DatasetDegradationExporter
                 logger?.LogInformation("[degrade] noise scale: every plate cell carried at {Scale} times the master's noise, as if stacked from 1/{Frames} of its frames",
                     noiseScale, noiseScale * noiseScale);
             }
+            if (options.Placement == InjectionPlacement.Anywhere && !options.SyntheticBackground)
+            {
+                throw new ArgumentException("stars placed anywhere land on the plate's own repairs, which only a synthetic background does not hold; give SyntheticBackground", nameof(options));
+            }
             if (options.FaintStarFloor is { } faintFloor)
             {
                 if (!options.SyntheticBackground)
@@ -494,7 +502,7 @@ public static partial class DatasetDegradationExporter
                     // The plate keeps the stars its builder left under the detection limit; more would count them twice.
                     throw new ArgumentException("the faint stars fill a synthetic background; the plate already holds its own", nameof(options));
                 }
-                if (options.Placement != InjectionPlacement.Random)
+                if (options.Placement == InjectionPlacement.AtSite)
                 {
                     throw new ArgumentException("the faint stars are placed at random, not at the catalogue's sites", nameof(options));
                 }
@@ -524,7 +532,38 @@ public static partial class DatasetDegradationExporter
                     logger?.LogInformation("[degrade] outer halo, {Fit}", outerHalos.InWords(rig));
                 }
             }
-            return new StarsContext(platesDir, psf, variation, shapes, wingCut, wingEnvelope, outerHalos);
+            ImmutableArray<(double Red, double Green, double Blue)> photoBetas = default;
+            if (options.StarBetaFromPhotos)
+            {
+                if (options.StarBetaDraw is not { ChannelSpread: 1.0 })
+                {
+                    throw new ArgumentException("the photos' betas are what a star beta draw's held cells take, in place of a channel spread; give StarBetaDraw without one", nameof(options));
+                }
+                photoBetas = await PhotoBetasAsync(options.BakeRoot, platesDir, psf.Keys, cancellationToken);
+                if (photoBetas.IsEmpty)
+                {
+                    throw new InvalidOperationException($"no colour master outside the held-out sessions has a field profile in {platesDir} to take a star beta from");
+                }
+                logger?.LogInformation("[degrade] star beta draw: a held cell takes its three betas from one of {Photos} colour masters, the held-out ones left out", photoBetas.Length);
+            }
+            return new StarsContext(platesDir, psf, variation, shapes, wingCut, wingEnvelope, outerHalos, photoBetas);
+        }
+
+        // Each colour master's fitted betas, in the sessions' order so a draw is the same on every run. A flip side is its night's
+        // own stars again, and a session the bake holds out gives nothing to a training tile, its wings included.
+        private static async Task<ImmutableArray<(double Red, double Green, double Blue)>> PhotoBetasAsync(
+            string bakeRoot, string platesDir, IEnumerable<string> sessions, CancellationToken cancellationToken)
+        {
+            var heldOut = DatasetSplitWriter.ReadPinned(Path.Combine(bakeRoot, DatasetSplitWriter.TestSessionsFileName)).ToHashSet(StringComparer.Ordinal);
+            var betas = ImmutableArray.CreateBuilder<(double Red, double Green, double Blue)>();
+            foreach (var session in sessions.Where(s => !s.Contains("|flip=", StringComparison.Ordinal) && !heldOut.Contains(s)).Order(StringComparer.Ordinal))
+            {
+                if (await StarlessFieldProfile.ReadAsync(StarlessFieldProfile.PathFor(platesDir, DatasetTileExporter.Sanitize(session)), cancellationToken) is { Channels: { Length: 3 } c })
+                {
+                    betas.Add((c[0].Beta, c[1].Beta, c[2].Beta));
+                }
+            }
+            return betas.ToImmutable();
         }
 
         public string PlatePath(string sessionId) => Path.Combine(PlatesDir, DatasetTileExporter.Sanitize(sessionId) + "_plate.fits");
@@ -691,6 +730,10 @@ public static partial class DatasetDegradationExporter
             var stackedFrames = ReadStackCount(masterPath);
             var strategy = DatasetGradientReport.ReadMasterCards(masterPath).Strategy;
             var sessionOptions = SessionOptions(options, strategy, channels);
+            if (!stars.PhotoBetas.IsDefaultOrEmpty && sessionOptions.StarBetaDraw is { } heldBetas)
+            {
+                sessionOptions = sessionOptions with { StarBetaDraw = heldBetas with { Photos = stars.PhotoBetas } };
+            }
 
             // The plate on its MASTER's scale, and both sides stretched with one set of parameters: the master's own by default
             // (StretchFromMaster), which is what inference stretches the master with (#1776), or the plate's (the target's, H6).
@@ -753,6 +796,23 @@ public static partial class DatasetDegradationExporter
                 throw new InvalidOperationException(
                     $"{sessionId}: the plate has no field profile ({stars.ProfilePath(sessionId)}); give the store its profiles with tianwen dataset starless-plates --profiles-only");
             }
+            if (options.SaturatedByLevel)
+            {
+                // Before anything reads the flag: the pools, the share, the halo, the spikes and the giants' relation all ask it.
+                var reading = BurntOutLevel.Clear(catalogue, master, plate, InjectionPopulation.DrawnProfiles(field, psf), absent);
+                catalogue = reading.Catalogue;
+                if (reading.Levels.IsEmpty)
+                {
+                    logger?.LogWarning("[degrade] {Session}: {Flagged} stars flagged saturated, too few to read the burnt-out level from ({Rank} needed); drawn as without --saturated-by-level",
+                        sessionId, reading.Flagged, BurntOutLevel.LevelRank);
+                }
+                else
+                {
+                    logger?.LogInformation("[degrade] {Session}: {Cleared} of {Flagged} stars flagged saturated never reach {Fraction:P0} of the burnt-out level ({Levels} above the sky); drawn as unsaturated",
+                        sessionId, reading.Cleared, reading.Flagged, BurntOutLevel.LevelFraction,
+                        string.Join(" / ", reading.Levels.Select(l => (l / divisor).ToString("F3", CultureInfo.InvariantCulture))));
+                }
+            }
             var starShape = stars.ShapeFor(sessionId);
             if (starShape is not null)
             {
@@ -762,7 +822,8 @@ public static partial class DatasetDegradationExporter
             }
             var population = InjectionPopulation.Build(catalogue, master, plate, 1.0 / divisor, psf, absent, field, options.StarLobes, starShape,
                 options.FaintStarFloor, stars.WingEnvelope, outerHalo: stars.OuterHaloFor(selected.Count > 0 ? selected[0].Camera : "", channels, logger),
-                measuredSaturated: options.SaturatedMeasured, haloOverPlate: options.HaloOverPlate, measuredBright: options.BrightMeasured);
+                measuredSaturated: options.SaturatedMeasured, haloOverPlate: options.HaloOverPlate, measuredBright: options.BrightMeasured,
+                wholeDisc: options.SaturatedByLevel);
             if (options.BrightMeasured)
             {
                 if (population.BrightSessionFellBack)

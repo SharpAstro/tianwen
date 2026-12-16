@@ -99,6 +99,53 @@ public class MeasuredSaturatedStarTests
         InjectionPopulation.MeasureSaturated([plane], null, size, size, 10, 50, 1.0, [profile], [clip + sky]).ShouldBeNull();
     }
 
+    /// <summary>
+    /// #1241: a star wide enough to burn out to 4 px, drawn on a narrower profile (the Rim Nebula's, whose white disc came out with
+    /// red dots round its middle). Its inner rings are the clip, not its light, and a halo table read from them takes out more than
+    /// the steep profile holds between two rings. With <c>wholeDisc</c> no pixel well inside the disc falls under it, at any
+    /// sub-pixel place; without it some do, so the scene is one that shows the fault.
+    /// </summary>
+    [Fact]
+    public void AMeasuredHaloPunchesNoHoleInTheStarsOwnBurntOutDisc()
+    {
+        const int size = 101;
+        const double sky = 0.01, clip = 0.95, disc = 4.0;
+        var drawn = StarProfile.Round(StarProfileFamily.Moffat, 1.9, 2.9);
+        var wide = StarProfile.Round(StarProfileFamily.Moffat, 5.0, 2.5);
+        // Its light passes the clip at the disc's edge.
+        var amplitude = clip / wide.UngainedAt(disc);
+        var floor = new[] { 1e-6 };
+        var (worstWhole, worstAsWas) = (double.PositiveInfinity, double.PositiveInfinity);
+        foreach (var (dx, dy) in new[] { (0.0, 0.0), (0.3, -0.2), (-0.45, 0.1), (0.5, 0.5), (0.15, 0.4) })
+        {
+            var (cx, cy) = (50 + dx, 50 + dy);
+            var plane = new float[size * size];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    plane[(y * size) + x] = (float)Math.Min(clip + sky, sky + (amplitude * wide.PixelMean(x, y, cx, cy)));
+                }
+            }
+            double Lowest(bool wholeDisc)
+            {
+                var (amplitudes, clips, halo) = InjectionPopulation.MeasureSaturated([plane], null, size, size, cx, cy, 1.0, [drawn], [clip + sky], wholeDisc).ShouldNotBeNull();
+                clips[0].ShouldBe(clip + sky);
+                var plate = new float[size * size];
+                Array.Fill(plate, (float)sky);
+                var star = new InjectedStar(cx, cy, amplitudes, [drawn with { Outer = halo[0] }], Saturated: true, clips, Measured: true);
+                var render = StarInjection.Render([plate], size, size, null, [star], floor, new Random(3)).Planes[0];
+                return Enumerable.Range(0, size * size)
+                    .Where(i => Math.Sqrt((((i % size) - cx) * ((i % size) - cx)) + (((i / size) - cy) * ((i / size) - cy))) < disc - 1.0)
+                    .Min(i => (render[i] - sky) / clip);
+            }
+            worstWhole = Math.Min(worstWhole, Lowest(wholeDisc: true));
+            worstAsWas = Math.Min(worstAsWas, Lowest(wholeDisc: false));
+        }
+        worstAsWas.ShouldBeLessThan(0.8, "the scene shows the fault");
+        worstWhole.ShouldBeGreaterThan(0.95);
+    }
+
     private const double Sky = 0.1, Ceiling = 0.9, StarX = 128.3, StarY = 127.8;
 
     private static readonly StarProfile Truth = StarProfile.Round(StarProfileFamily.Moffat, 2.5, 3.0);

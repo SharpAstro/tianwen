@@ -2097,8 +2097,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var placementOpt = new Option<string>("--placement")
         {
-            Description = "--mode stars: random (default; uniform, at least 3 FWHM from every subtracted site) or at-site " +
-                          "(on the plate's subtracted sites: H3's control, run once).",
+            Description = "--mode stars: random (default; uniform, at least 3 FWHM from every subtracted site), anywhere (#1241, with " +
+                          "--background synthetic: uniform with no distance kept, so a crowded field's stars stand as evenly as the " +
+                          "photo's and are not squeezed into the gaps between its sites) or at-site (on the plate's subtracted sites: " +
+                          "H3's control, run once).",
             DefaultValueFactory = _ => "random",
         };
         var profileOpt = new Option<string>("--profile")
@@ -2239,6 +2241,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "clipped), drawn round with its own radial halo table. Each such star is marked Measured in injections.jsonl. " +
                           "A session where fewer than 20 stars measure draws as without it, and the log says so. Off by default.",
         };
+        var saturatedByLevelOpt = new Option<bool>("--saturated-by-level")
+        {
+            Description = "--mode stars (#1241): a star the plate builder flagged saturated is drawn as one only where its core comes near the " +
+                          "master's own burnt-out level (half of the fifth brightest flagged core). The builder flags by shape, and most of " +
+                          "what it flags on some masters are ordinary bright stars, which drawn as burnt out are flat grey discs; they are " +
+                          "drawn as unsaturated stars at the amplitude their core shows. The log says how many. With --saturated-measured " +
+                          "a burnt-out star's halo also takes nothing out of its own disc, which left coloured dots in it. Off by default.",
+        };
         var noiseAsRecordedOpt = new Option<bool>("--noise-as-recorded")
         {
             Description = "--mode stars (#1786): draw at each master's recorded noise level as it is, as every export before 2026-11-19 " +
@@ -2287,6 +2297,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "From each draw's own stream, so the stars keep their places, brightness and colour; each " +
                           "star's beta is in injections.jsonl (Beta). Not with --star-beta, --channel-relations or --channel-wing-cut. " +
                           "Off by default.",
+        };
+        var starBetaFromPhotosOpt = new Option<bool>("--star-beta-from-photos")
+        {
+            Description = "With --star-beta-draw share,low,high (#1241): a held cell's red, green and blue betas are one real photo's together, " +
+                          "one of the five colour masters of the plates store whose green lies nearest the beta drawn from the range, in place " +
+                          "of a spread that draws each apart and makes green stars no photo holds. The bake's held-out sessions give none. Off by default.",
         };
         var giantStarsOpt = new Option<string?>("--giant-stars")
         {
@@ -2504,7 +2520,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2524,7 +2540,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var placementText = (parseResult.GetValue(placementOpt) ?? "random").Replace("-", "", StringComparison.Ordinal);
             if (!Enum.TryParse<InjectionPlacement>(placementText, ignoreCase: true, out var placement))
             {
-                consoleHost.WriteError($"--placement must be random or at-site, got '{parseResult.GetValue(placementOpt)}'");
+                consoleHost.WriteError($"--placement must be random, anywhere or at-site, got '{parseResult.GetValue(placementOpt)}'");
                 return 1;
             }
             var profileText = parseResult.GetValue(profileOpt) ?? "field";
@@ -2697,6 +2713,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError("--bright-measured draws injected stars; it needs --mode stars");
                 return 1;
             }
+            if (placement == InjectionPlacement.Anywhere && (mode != DatasetDegradationExporter.DegradationMode.Stars || parseResult.GetValue(backgroundOpt) != "synthetic"))
+            {
+                consoleHost.WriteError("--placement anywhere puts stars where the plate was repaired; it needs --mode stars --background synthetic");
+                return 1;
+            }
+            if (parseResult.GetValue(saturatedByLevelOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
+            {
+                consoleHost.WriteError("--saturated-by-level draws injected stars; it needs --mode stars");
+                return 1;
+            }
             if (parseResult.GetValue(noiseAsRecordedOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
             {
                 consoleHost.WriteError("--noise-as-recorded is about a stars export's noise level; it needs --mode stars");
@@ -2766,6 +2792,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     return 1;
                 }
                 starBetaDraw = new StarBetaDraw(share, low, high, channelSpread);
+            }
+            if (parseResult.GetValue(starBetaFromPhotosOpt) && starBetaDraw is not { ChannelSpread: 1.0 })
+            {
+                consoleHost.WriteError("--star-beta-from-photos takes a held cell's betas from a photo; it needs --star-beta-draw share,low,high, with no spread");
+                return 1;
             }
             GiantStarDraw? giantStars = null;
             if (parseResult.GetValue(giantStarsOpt) is { } giantText)
@@ -3022,9 +3053,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     consoleHost.WriteError("--faint-stars fills a synthetic background with the stars its catalogue lacks; it needs --mode stars --background synthetic");
                     return 1;
                 }
-                if (placement != InjectionPlacement.Random)
+                if (placement == InjectionPlacement.AtSite)
                 {
-                    consoleHost.WriteError("--faint-stars places its stars at random; it needs --placement random");
+                    consoleHost.WriteError("--faint-stars places its stars at random; it needs --placement random or anywhere");
                     return 1;
                 }
                 if (!(faintFloor >= LuminosityFunction.MinFloorSigma && faintFloor < LuminosityFunction.FitLowSigma))
@@ -3129,8 +3160,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 NoiseScale: noiseScale,
                 StarBeta: starBeta,
                 StarBetaDraw: starBetaDraw,
+                StarBetaFromPhotos: parseResult.GetValue(starBetaFromPhotosOpt),
                 Say: Say,
                 BrightMeasured: parseResult.GetValue(brightMeasuredOpt),
+                SaturatedByLevel: parseResult.GetValue(saturatedByLevelOpt),
                 RealPairs: realPairs,
                 KeepNucleiPath: parseResult.GetValue(keepNucleiOpt),
                 GiantStars: giantStars,

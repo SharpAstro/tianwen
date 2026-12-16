@@ -17310,6 +17310,59 @@ drawn from), `halo-profiles-newexport.json` and `halo-profiles-synth11ctl.json` 
 (`stats.json`, `cls-halo.json`, `cls-synth11.json`, the logs). Go 0 is kept beside it in `synth-halo-go0` and `reads-go0`,
 which also holds `matched_core.py`. No model was trained.
 
+##### S1d: what made drawn stars look drawn, read off the pictures (2026-12-16)
+
+Tracked by #1241, at the owner's word: "we should still drive to draw as real synth stars as possible". No training runs on it
+until the owner has seen real and drawn stars side by side and said go. Read on 13 sessions (4 held out, 9 of R22's), the same 40
+cells of each exported with the photo's own stars and with R22's recipe, and with each change below. Each change is an option of
+`tianwen dataset degrade --mode stars`, off by default. Without `--saturated-by-level` the export equals the frozen program's to the
+byte (one session, 400 files); the options after it are covered by their tests only.
+
+**Four faults, and what draws without them:**
+
+- **Most stars drawn as burnt out were not.** The plate builder flags a star by its shape (five pixels within 2 % of its peak, or a
+  core lower than its wings say), which is right for a fit and wrong as a statement about brightness. With a photo's burnt-out level
+  read as its fifth brightest flagged core, up to 97 % of a session's flagged stars never reach half of it (705 of 969 on the Running
+  Chicken, 531 of 549 on HD 76358, 1 of 216 on the Small Magellanic Cloud's broadband night). They are ordinary bright stars, a
+  little softer than most, and drawn as burnt out each is a dim grey disc. `--saturated-by-level` (`BurntOutLevel`) decides it once,
+  before the pools, the share, the halo, the spikes and the giants' relation ask, and holds such a star's amplitude to its own core:
+  the catalogue's was fitted on the wings and is mostly a fifth to two fifths too high.
+- **Drawn stars stood in chains with voids between them, in every session.** A drawn star keeps 3 FWHM from every subtracted site, so
+  that no target shows a plate's repair under a star. On a crowded master that leaves only the gaps between the sites. The mean
+  distance to the nearest other star over a random scatter's (Clark-Evans, one finder on both sides) reads 0.98 to 1.10 in the
+  photos and 0.83 to 0.95 in R22's recipe. A synthetic background holds none of the plate's fine scales, so it needs no such
+  distance: `--placement anywhere`, refused on the plate itself, reads 0.97 to 1.06.
+- **A few burnt-out cores had coloured dots in them** (the owner saw one). Inside a burnt-out disc the photo says only that the star
+  is at least that bright; `MeasureSaturated` read those rings as its light, so the halo table took away more than the steep profile
+  holds between two rings, and single pixels of a channel fell to the sky. 5 of 7,988 burnt-out stars in R22's recipe, 12 of 4,146
+  with the two options above, none of 500 in the photos (a hole the disc encloses; one that breaks its edge is not counted). With
+  `--saturated-by-level` a measured halo only ever adds light inside its own disc.
+- **Green stars.** `--star-beta-draw` with a channel spread draws a held cell's red and blue wings apart from green's, so green's is
+  the widest in about half of those cells, where red's is in most of the archive's 123 colour masters (red's light at 5 px is twice
+  green's at the median). `--star-beta-from-photos` keeps the beta drawn from the range, so wide wings stay as common, and takes the
+  three channels' betas together from one of the five masters nearest it, the bake's held-out sessions left out.
+
+**`--bright-measured` (#2192) is right about brightness and wrong about roundness.** Each measured star was drawn back on the starless
+plate in its own place and at another, and read as a training tile is (`MeasuredStarRingProbe`, six sessions): within about 10 % of
+its photo to 3 or 4 px, with the plate holding about 0.1 % of the core or less under it. Further out the gaps are larger in percent,
+on light under 1 % of the core. But it draws every star round: green's elongation on the tiles fell from 0.105 to 0.082 on the
+Running Chicken, whose photo reads 0.105, and the new drawing is rounder than the photo in 10 of the 13 sessions.
+
+**Read and refuted on the way, so nobody reads them again:**
+
+- The halo over the plate is not why measured stars read too bright at 5 to 7 px: the export without it reads the same.
+- Truly burnt-out stars are not drawn too wide. The first read asked the photo's stars to stand alone and not the drawn ones. Asked of
+  both, and each real star paired with drawn ones of its own peak AND its own sky, they match within about 10 % in most bands. A
+  comparison of drawn and real asks every selection rule of both sides, and carries a real-against-real control (0.98 to 1.06 here).
+- A median of per-star ratios is pulled to zero where the light is under its noise; the ratio of the two medians is not.
+
+**None of it moves the star-crop classifier.** On these 13 sessions it tells R22's drawn stars from real at 0.902 +- 0.023 and the
+new ones (both first options on) at 0.914 +- 0.011; on 64 px crops 0.877 +- 0.012 and 0.854 +- 0.012. These tiles are not the ones the
+gate above was set on (0.764, synth11's 0.760), so only the differences read here. What gives a drawn star away is still to be found.
+One candidate is measured: the photo's red, green and blue do not sit on one centre, and ours do. Red stands 0.26 px from green on
+Ophiuchus, 0.18 and 0.20 on the two Small Magellanic Cloud nights and 0.16 on the Running Chicken, where a drawn star reads 0.06 to 0.10,
+which is the measurement's own noise.
+
 #### Synthetics S2: the star population below the catalogue
 
 Tracked by #1737. The injected brightness follows a luminosity function fitted to the real tiles' star counts and
