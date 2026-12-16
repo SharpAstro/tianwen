@@ -2423,6 +2423,10 @@ namespace TianWen.Lib.Tests
             spikes.ShouldAllBe(static s => s.Lines == 4 && Math.Abs(s.AngleDeg - 12.0) < 1e-9);
             spikes.Length.ShouldBe(Spikes(everyStar.OutDir).Length, "every star that can carry them does");
             spikes.ShouldAllBe(static s => s.FanDeg >= 15.0 && s.FanDeg <= 24.0, "a wide lens's rays are fans");
+            // The 8-ray row's fall (1.9 to 3.0) and light reach the exporter: the default's gamma runs 0.8 to 2.0 and its light has no taper raise.
+            spikes.ShouldAllBe(static s => s.Gamma >= 1.9 && s.Gamma <= 3.0, "the lens's measured fall-off");
+            spikes.ShouldAllBe(static s => s.Fraction * Math.Pow(10.0, -0.5 * s.Gamma) <= 0.02 / StarSpikeDraw.MinTaperToSolve,
+                "the light three top radii out is at most the lens's brightest, 0.02 of the clip (over the taper's raise)");
             Spikes(everyStar.OutDir).ShouldAllBe(static s => s.FanDeg == null);
             log.Messages.ShouldContain(static m => m.Contains("8 blades", StringComparison.Ordinal));
 

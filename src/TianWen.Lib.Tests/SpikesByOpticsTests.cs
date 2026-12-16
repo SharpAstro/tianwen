@@ -55,6 +55,7 @@ public class SpikesByOpticsTests
     [InlineData("Samyang 135 f/2 ED", 130, SpikeOptics.Lens, 9)]
     [InlineData("SAMYANG 135mm", 130, SpikeOptics.Lens, 9)]
     [InlineData("SAMYANG 35mm", 36, SpikeOptics.Lens, 8)]
+    [InlineData("SAMYANG 35mm", 0, SpikeOptics.Lens, 8)]
     [InlineData("SWQ8", 600, SpikeOptics.Reflector, 9)]
     [InlineData("WO ZS61", 369, SpikeOptics.None, 9)]
     [InlineData("SH61 EDPH", 270, SpikeOptics.None, 9)]
@@ -74,10 +75,10 @@ public class SpikesByOpticsTests
     /// <summary>#1241: the rays the archive's bright stars show. A spider's spikes keep one width; a lens's open with distance, the 135 mm
     /// lens's eighteen less than a wide lens's eight; each ray's light three top radii out is its range's.</summary>
     [Theory]
-    [InlineData(4, 0.008, 0.021, false)]
-    [InlineData(8, 0.002, 0.02, true)]
-    [InlineData(18, 0.0005, 0.015, true)]
-    public void TheMeasuredRaysHaveTheirOpticsLightAndShape(int fold, double faintest, double brightest, bool opens)
+    [InlineData(4, 0.008, 0.021, false, 1.3, 3.0)]
+    [InlineData(8, 0.002, 0.02, true, 1.9, 3.0)]
+    [InlineData(18, 0.0005, 0.015, true, StarSpikeDraw.MinGamma, StarSpikeDraw.MaxGamma)]
+    public void TheMeasuredRaysHaveTheirOpticsLightAndShape(int fold, double faintest, double brightest, bool opens, double gentlest, double steepest)
     {
         var draw = SpikesByOptics.AsMeasured(new StarSpikeDraw(0.1, 2.5) { LineCount = SpikesByOptics.LinesForFold(fold) });
         foreach (var (u, light) in new[] { (0.0, faintest), (1.0, brightest) })
@@ -86,7 +87,15 @@ public class SpikesByOpticsTests
             ray.AlongAt(27.0).ShouldBe(light * 0.01, 1e-6 * light);
             (ray.FanRad > 0.0).ShouldBe(opens);
             (ray.FanRad * 180.0 / Math.PI).ShouldBeLessThan(360.0 / fold, "a fan is narrower than the gap between two");
-            (ray.AlongAt(27.0) / ray.AlongAt(63.0)).ShouldBeInRange(2.0, 17.0, "it fades outward");
+        }
+        // The fall: one power law u^-gamma, so with the top 9 px the light 3 top radii out over the light 7 out is 5^(gamma / 2) (the
+        // profile is (1 + (u / 9)^2)^(-gamma / 2)). The photos' fade is 1.7 fold near the star and 17 fold far out, which one
+        // exponent meets only approximately: the range brackets the four-vane ray's middle, and a regression of Fall moves these.
+        foreach (var (u1, gamma) in new[] { (0.0, gentlest), (1.0, steepest) })
+        {
+            var ray = draw.For(9.0, 0.01, 0.5, u1, 0.5);
+            ray.Gamma.ShouldBe(gamma, 1e-9);
+            (ray.AlongAt(27.0) / ray.AlongAt(63.0)).ShouldBe(Math.Pow(5.0, 0.5 * gamma), 1e-6 * Math.Pow(5.0, 0.5 * gamma), "it fades outward");
         }
     }
 
