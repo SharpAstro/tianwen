@@ -661,6 +661,7 @@ public static class DatasetBuildRunner
                     session, calibrator, scratchRoot,
                     options.QualityRejectSigma, options.QualityMaxRejectFraction, options.MinSubsPerSession,
                     warpInterpolation: options.WarpInterpolation,
+                    drizzleMinFrames: options.DrizzleMinFrames,
                     hotPixelSigma: options.HotPixelSigma,
                     skipStorePath: skipStorePath,
                     timings: timings,

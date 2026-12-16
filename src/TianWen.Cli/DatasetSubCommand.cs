@@ -13,6 +13,7 @@ using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Grading;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.StarRemoval;
 using TianWen.Lib.IO;
 using TianWen.UI.Abstractions;
@@ -199,6 +200,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "seeing. A store's kernel is in its bake-provenance.json.",
             DefaultValueFactory = _ => WarpInterpolation.Lanczos3Clamped,
         };
+        var drizzleMinFramesOpt = new Option<int>("--drizzle-min-frames")
+        {
+            Description = $"Fewest registered subs a colour session with a matched dark is Bayer-drizzled from (default {DrizzleStrategy.AutoSelectMinFrameCount}, " +
+                          "the stacker's); under it the session is demosaiced and warped, so its tiles hold interpolated values. " +
+                          "Lower it where the sessions dither: no hole in red or blue was found from 13 subs up (#1996). A drizzled " +
+                          "half-master needs as many subs, and 20 at least.",
+            DefaultValueFactory = _ => DrizzleStrategy.AutoSelectMinFrameCount,
+        };
         var softwareOpt = new Option<string>("--software")
         {
             Description = "Case-insensitive wildcard on SWCREATE; only LIGHTS authored by matching " +
@@ -297,7 +306,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 archiveRootOpt, outOpt,
                 minExposureOpt, maxExposureOpt, excludeInstrumeOpt, excludeObjectOpt, excludePathOpt, holdOutOpt, rebuildSessionOpt, splitFromOpt, sessionOpt, parametersOpt, minSubsOpt,
-                tileSizeOpt, cellsOpt, subsPerCellOpt, testFractionOpt, requireDarkOpt, requireGainMatchOpt, maxDarkDeltaTOpt, hotPixelSigmaOpt, warpInterpolationOpt, softwareOpt, discoverOnlyOpt, resumeOpt, fillMissingPsfOpt, forcePsfOpt, remeasureSubsOpt, siteOpt, scratchRootOpt,
+                tileSizeOpt, cellsOpt, subsPerCellOpt, testFractionOpt, requireDarkOpt, requireGainMatchOpt, maxDarkDeltaTOpt, hotPixelSigmaOpt, warpInterpolationOpt, drizzleMinFramesOpt, softwareOpt, discoverOnlyOpt, resumeOpt, fillMissingPsfOpt, forcePsfOpt, remeasureSubsOpt, siteOpt, scratchRootOpt,
                 noStageLightsOpt, noHeaderIndexOpt,
             },
         };
@@ -320,6 +329,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError($"Invalid exposure range [{minExposure}, {maxExposure}] s.");
                 return 1;
             }
+            var drizzleMinFrames = parseResult.GetValue(drizzleMinFramesOpt);
+            if (StackingPipeline.BuildRejector(drizzleMinFrames) is null)
+            {
+                consoleHost.WriteError($"--drizzle-min-frames {drizzleMinFrames} is too few: a stack of so few subs rejects nothing, so a satellite trail stays in.");
+                return 1;
+            }
 
             var options = new DatasetBuildOptions
             {
@@ -339,6 +354,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 MaxDarkTemperatureDelta = parseResult.GetValue(maxDarkDeltaTOpt),
                 HotPixelSigma = parseResult.GetValue(hotPixelSigmaOpt),
                 WarpInterpolation = parseResult.GetValue(warpInterpolationOpt),
+                DrizzleMinFrames = drizzleMinFrames,
                 SoftwareIncludePattern = parseResult.Required(softwareOpt),
                 ScratchRoot = parseResult.Required(scratchRootOpt),
                 StageLights = !parseResult.GetValue(noStageLightsOpt),

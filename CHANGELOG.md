@@ -64,6 +64,10 @@ it is chosen.
 faint rays, an eight-blade lens's 8 or a spider's 4 spikes on every burnt-out star wide enough, at the light read on 123 real masters, and
 none on a refractor whose file names no telescope. `--optics` takes a lens's blades (`lens8`). Exports without it are unchanged.
 
+**A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour
+session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
+star and tints it (#2787). A store baked without the option keeps its sessions' keys.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the

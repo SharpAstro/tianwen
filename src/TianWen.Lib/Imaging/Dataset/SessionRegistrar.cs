@@ -88,8 +88,11 @@ public static class SessionRegistrar
     /// produce shallower pairs, it admits sessions whose whole master is shallower, which is extra
     /// noise-level diversity and is exactly what the conditioning input exists to span.</para>
     /// </summary>
-    public static int MinSubsForHalfMasters(bool drizzled) =>
-        drizzled ? MinSubsForHalfMastersDrizzled : MinSubsForHalfMastersRejected;
+    /// <param name="drizzled">Whether the session's master is drizzled.</param>
+    /// <param name="drizzleMinFrames">The fewest subs a master is drizzled from (<see cref="DatasetBuildOptions.DrizzleMinFrames"/>). A
+    /// drizzled half needs as many, and never fewer than a rejected one: its clip is a rejector too, and its noise has to be a master's.</param>
+    public static int MinSubsForHalfMasters(bool drizzled, int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount) =>
+        drizzled ? 2 * Math.Max(drizzleMinFrames, MinFramesPerRejectedHalfMaster) : MinSubsForHalfMastersRejected;
 
     /// <summary>
     /// Whether this session's master should be Bayer-drizzled. Two independent conditions, and
@@ -110,7 +113,8 @@ public static class SessionRegistrar
     /// be reconstructing information the dark already carries.</item>
     /// </list>
     /// </summary>
-    internal static bool TryDrizzle(IntegrationProbe probe, Calibrator? calibrator, ILogger? logger, string sessionId)
+    internal static bool TryDrizzle(IntegrationProbe probe, Calibrator? calibrator, ILogger? logger, string sessionId,
+        int minFrames = DrizzleStrategy.AutoSelectMinFrameCount)
     {
         if (calibrator?.Dark is null)
         {
@@ -120,7 +124,7 @@ public static class SessionRegistrar
             return false;
         }
 
-        var fit = new DrizzleStrategy().Evaluate(probe, new ResourceBudget());
+        var fit = new DrizzleStrategy(minFrameCount: minFrames).Evaluate(probe, new ResourceBudget());
         if (!fit.CanRun)
         {
             logger?.LogInformation("  [{Session}] not drizzling: {Rationale}", sessionId, fit.Rationale);
@@ -455,7 +459,7 @@ public static class SessionRegistrar
     /// <param name="minSubsForHalfMasters">Registered subs required before the session is also split
     /// into a half-master pair; below it <see cref="RegisteredSession.HalfMasterA"/> and
     /// <see cref="RegisteredSession.HalfMasterB"/> stay null. <see langword="null"/> (the default)
-    /// picks per master strategy via <see cref="MinSubsForHalfMasters(bool)"/>, which is the correct
+    /// picks per master strategy via <see cref="MinSubsForHalfMasters(bool, int)"/>, which is the correct
     /// behaviour: the drizzled floor answers a coverage constraint and the rejected floor answers a
     /// rejection one, so a single number is wrong for one of them. Pass a value only to override
     /// deliberately.</param>
@@ -485,6 +489,8 @@ public static class SessionRegistrar
     /// equals its master bias's median to the ADU, so the rescale only ever moves defective pixels,
     /// which is precisely the population the mask exists for. That is why PixInsight's
     /// CosmeticCorrection runs in addition to dark subtraction rather than instead of it.</param>
+    /// <param name="drizzleMinFrames">The fewest registered subs a colour session with a matched dark is drizzled from
+    /// (<see cref="DatasetBuildOptions.DrizzleMinFrames"/>).</param>
     /// <param name="skipStorePath">Optional <see cref="DatasetSkipStore"/> path. Every way this
     /// method drops a session without throwing appends a record there, so a bake-to-bake comparison
     /// of WHICH sessions failed is a diff rather than a log grep. Null disables it.</param>
@@ -506,6 +512,7 @@ public static class SessionRegistrar
         DebayerAlgorithm debayerAlgorithm = DebayerAlgorithm.VNG,
         WarpInterpolation warpInterpolation = WarpInterpolation.Lanczos3Clamped,
         float hotPixelSigma = 8f,
+        int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount,
         string? skipStorePath = null,
         StageTimings? timings = null,
         ILogger? logger = null,
@@ -803,7 +810,7 @@ public static class SessionRegistrar
                     canvasHeight: canvasH,
                     stagingDir: sessionScratch,
                     sensorType: sensorType);
-                useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id);
+                useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
                 // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
                 // rather than discovered at the frame that fills the disk: the 861-sub session above
                 // spent forty minutes to fail at warped_0572, and the requirement was knowable from
@@ -962,7 +969,7 @@ public static class SessionRegistrar
         var all = Enumerable.Range(0, subsList.Length).ToImmutableArray();
         // Per strategy unless the caller insists: the drizzled floor answers R/B coverage and the
         // rejected one answers rejection strength, so one number would be wrong for one of them.
-        var halfMasterFloor = minSubsForHalfMasters ?? MinSubsForHalfMasters(useDrizzle);
+        var halfMasterFloor = minSubsForHalfMasters ?? MinSubsForHalfMasters(useDrizzle, drizzleMinFrames);
         var (sideOne, sideTwo) = SplitByFieldRotation(subsList);
         var sidesDue = sideOne.Length >= minSubs && sideTwo.Length >= minSubs;
         var integrateStart = StageTimings.Start();
