@@ -151,12 +151,23 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     private bool _wholeDegreeSetpoint;
 
     /// <summary>
-    /// Test seam: the camera takes whole degrees only, truncating toward zero exactly as <c>DALCameraDriver</c> does
-    /// (<c>(int)value</c>), so a test can see a ceiling that a fractional setpoint would silently lose.
+    /// Test seam: the camera takes whole degrees only, rounding to the nearest exactly as <c>DALCameraDriver</c> does, so a
+    /// test can see a ceiling that a fractional setpoint would silently lose.
     /// </summary>
     internal void MakeWholeDegreeSetpoint() => _wholeDegreeSetpoint = true;
 
     public double SetpointResolutionC => _wholeDegreeSetpoint ? 1d : 0d;
+
+    /// <summary>Null, a camera that takes any setpoint, until <see cref="MakeSetpointRange"/> gives it one.</summary>
+    public (double MinC, double MaxC)? SetpointRangeC { get; private set; }
+
+    /// <summary>Test seam: the camera takes setpoints from <paramref name="minC"/> to <paramref name="maxC"/> and refuses the rest, as a native camera does.</summary>
+    internal void MakeSetpointRange(double minC, double maxC) => SetpointRangeC = (minC, maxC);
+
+    private int _setpointsToFail;
+
+    /// <summary>Test seam: the next <paramref name="count"/> setpoints fail as a vendor SDK's set does, and are not taken.</summary>
+    internal void MakeNextSetpointsFail(int count) => _setpointsToFail = count;
 
     /// <summary>Test seam: every setpoint this camera was given, with the sensor's reading when it was given.</summary>
     internal IReadOnlyList<(double SetpointC, double SensorC)> SetpointsGiven => _setpointsGiven;
@@ -1079,9 +1090,18 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask SetSetCCDTemperatureAsync(double value, CancellationToken cancellationToken = default)
     {
+        if (this.SetpointRefusal(value) is { } refusal)
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), value, refusal);
+        }
+        if (_setpointsToFail > 0)
+        {
+            _setpointsToFail--;
+            throw new InvalidOperationException("Simulated failure of a setpoint (test seam).");
+        }
         if (_wholeDegreeSetpoint)
         {
-            value = (int)value;
+            value = Math.Round(value, MidpointRounding.AwayFromZero);
         }
         _setpointTemperature = value;
         _setpointsGiven.Add((value, _ccdTemperature));

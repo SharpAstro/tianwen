@@ -116,6 +116,11 @@ internal static class NinaEquipmentEndpoints
 
             if (temperature.HasValue)
             {
+                // Before the cooler is switched on: one switched on without its setpoint drives to whatever the camera still holds.
+                if (cam.SetpointRefusal(temperature.Value) is { } outside)
+                {
+                    return NinaFail(outside);
+                }
                 await cam.SetSetCCDTemperatureAsync(temperature.Value, ct);
                 await cam.SetCoolerOnAsync(true, ct);
                 await hub.RecordCommandedCoolerAsync(camUri, loggers.CreateLogger(nameof(NinaEquipmentEndpoints)), ct);

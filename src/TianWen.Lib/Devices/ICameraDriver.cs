@@ -574,7 +574,7 @@ public interface ICameraDriver : IDeviceDriver
 
     /// <summary>
     /// The finest setpoint this camera takes, degrees C: 0 for a continuous one (ASCOM, Alpaca, the fake), 1 for a camera
-    /// whose SDK takes whole degrees (every <c>DALCameraDriver</c>), which a fractional setpoint would be truncated for.
+    /// whose SDK takes whole degrees (every <c>DALCameraDriver</c>), which a fractional setpoint is rounded for.
     /// The cooling ramp holds such a camera to its rate ceiling by timing whole-degree steps, never by a fractional setpoint,
     /// and less tightly than a continuous one: its next setpoint is rounded from the sensor's reading, so a sensor half a degree
     /// behind is given one up to 1.5 C past it for a setpoint's hold (up to 3 C/min over that hold at the 2 C/min default).
@@ -582,6 +582,13 @@ public interface ICameraDriver : IDeviceDriver
     /// nothing here detects it (#1921).
     /// </summary>
     double SetpointResolutionC => 0d;
+
+    /// <summary>
+    /// The coldest and the warmest setpoint this camera takes, degrees C, or null where it does not say (ASCOM and Alpaca have
+    /// no such property: their driver refuses a setpoint itself). Asked through
+    /// <see cref="CameraSetpointExtensions"/>, so every caller has the same answer (#426).
+    /// </summary>
+    (double MinC, double MaxC)? SetpointRangeC => null;
 
     /// <param name="maxStepC">How far one step moves the setpoint past the sensor's own reading, degrees C (a ramp's rate
     /// ceiling times its step interval); a whole degree, the ramp's step before a ceiling, when not given.</param>
@@ -611,8 +618,14 @@ public interface ICameraDriver : IDeviceDriver
                 return new CameraCoolingState(false, 0, false, true);
             }
 
+            // A heat sink warmer than the camera's warmest setpoint (a hot night) is warmed to that setpoint and is done there.
+            // A cool-down asked for below its coldest one goes to the coldest and says it did not get there.
+            var askedTemp = setpointTemp;
+            setpointTemp = this.WithinSetpointRange(setpointTemp);
+
             CameraCoolingState newState;
             var needsFurtherRamping = direction.NeedsFurtherRamping(ccdTemp, setpointTemp);
+            var targetReached = !needsFurtherRamping && (direction is SetupointDirection.Up || !direction.NeedsFurtherRamping(ccdTemp, askedTemp));
 
             var warmedUp = desiredSetpointTemp.Kind is SetpointTempKind.Ambient && direction is SetupointDirection.Up
                 && ccdTemp >= setpointTemp - CameraReading.WarmUpToleranceC;
@@ -637,8 +650,26 @@ public interface ICameraDriver : IDeviceDriver
                 && (double.IsNaN(coolerPower) || !await Logger.CatchAsyncIf(CanGetCoolerOn, GetCoolerOnAsync, cancellationToken) || !direction.ThresholdPowerReached(coolerPower, thresPower))
             )
             {
-                var actualSetpointTemp = direction.SetpointTemp(ccdTemp, setpointTemp, maxStepC, SetpointResolutionC >= 1d);
-                await SetSetCCDTemperatureAsync(actualSetpointTemp, cancellationToken);
+                // Kept in the range as well as the target: a sensor above the warmest setpoint is one step under itself still above it.
+                var actualSetpointTemp = this.WithinSetpointRange(direction.SetpointTemp(ccdTemp, setpointTemp, maxStepC, SetpointResolutionC >= 1d));
+                try
+                {
+                    await SetSetCCDTemperatureAsync(actualSetpointTemp, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // One refused write is not the end of a warm-up: said, and tried again on the next step, until the ramp's cap.
+                    // The cooler is not switched on for it, which would drive the sensor to whatever setpoint the camera still holds.
+                    Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C (CCD={CCDTemp:0.00} °C); it is asked again on the next step.",
+                        Name, actualSetpointTemp, ccdTemp);
+                    return coolingState with
+                    {
+                        IsRamping = true,
+                        ThresholdReachedConsecutiveCounts = 0,
+                        TargetSetpointReached = false,
+                        IsCoolable = true
+                    };
+                }
 
                 // turn cooler on if required
                 string coolerPrev;
@@ -673,7 +704,7 @@ public interface ICameraDriver : IDeviceDriver
                 {
                     IsRamping = true,
                     ThresholdReachedConsecutiveCounts = coolingState.ThresholdReachedConsecutiveCounts + 1,
-                    TargetSetpointReached = !needsFurtherRamping,
+                    TargetSetpointReached = targetReached,
                     IsCoolable = true
                 };
 
@@ -685,7 +716,7 @@ public interface ICameraDriver : IDeviceDriver
                 newState = coolingState with
                 {
                     IsRamping = false,
-                    TargetSetpointReached = !needsFurtherRamping,
+                    TargetSetpointReached = targetReached,
                     IsCoolable = true
                 };
 
