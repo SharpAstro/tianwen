@@ -39,6 +39,15 @@ pool) moves no counter. `DALCameraSdkGateTests.ADisconnectDuringSetupEndsTheSegm
 that way and failed five times on Windows CI with "Pumped 00:00:10 of fake time over 2 advances" (#2620); holding the
 segment's thread 150 ms reproduced it 20 times in 20.
 
+**A timer callback that throws kills the fake clock.** `FakeTimeProvider.WakeWaiters` closes a gate before it runs the
+callbacks and opens it only after the last one returned, so after an exception no timer on that clock fires again, while
+the exception goes to whoever called `Advance`, who may log it and carry on. On CI (2026-12-16, tianwen#2781) that read
+as "made no progress for the last 04:00:00", one minute and four fake hours after a frame's writer had logged a
+`NullReferenceException`. The pump now throws at once, with the callback's exception as the inner one. The null came from
+the library too: its timer's `Change` can be overtaken by a `Dispose` on another thread and then queues a waiter with no
+callback. The wrapper's timers are therefore disarmed and never disposed (`RecordedTimer.Disarm`), and a test makes its
+timers on the wrapper, never on a `FakeTimeProvider` that two threads use.
+
 **No test chooses a step: each advance goes to the next instant something waits for** (#1122). That is the
 earliest target of a parked `SleepAsync` or due time of a ONE-SHOT timer made on the clock (a fake camera's
 exposure ending, a slew arriving, a `Task.Delay`), held between a finest step of 100 ms and a coarsest of 5 s
