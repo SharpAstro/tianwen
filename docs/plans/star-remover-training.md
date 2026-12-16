@@ -17391,19 +17391,23 @@ which is the measurement's own noise.
 **The rays a lens's blades and a telescope's vanes put on a bright star** (#2761; the owner, 2026-12-16: "note that the telephoto also
 has the aperture blades, not quite spikes but still"). Read on the 123 colour masters of the 2026-10-12 store: each bright star's rings, their
 pattern at a fold averaged over up to 60 stars with its phase, since blades and vanes keep their angle through a night. The folds 7, 11, 13
-and 17 are the control (above noise on 9 of 264 readings on the 135 mm lens).
+and 17 are the control (above noise on 9 of 264 readings on the 135 mm lens). A ray's width is read from the pattern at twice its fold, its light
+on the stars with a top of 3.5 px or more whose own pattern is in phase with their master's.
 
-| optics | masters | rays | above noise on | light three top radii out, share of the clip |
-|---|---:|---|---:|---|
-| 135 mm lens (its cards say 130 mm) | 66 | 18, nine blades | 36 | middle half 0.0003 to 0.0014 |
-| 24 to 36 mm lenses | 13 | 8, eight blades | 11 | middle half 0.0018 to 0.0092 |
-| SW Quattro 8 | 3 | 4 | 3 | 10th to 90th percentile 0.018 to 0.055 |
-| no TELESCOP, 138 mm and over | 11 | none | 1 | |
+| optics | masters | rays | above noise on | a ray's shape | light three top radii out, share of the clip |
+|---|---:|---|---:|---|---|
+| SW Quattro 8 | 3 | 4 | 3 | a spike of one width, near the star's own | 0.008 to 0.021 (10th to 90th percentile, 18 stars) |
+| 24 to 36 mm lenses | 13 | 8, eight blades | 11 | a fan, 16 to 24 degrees | 24 and 25 mm 0.0022 to 0.0068 (middle half, 26 stars); 35 mm 0.011 to 0.023 (2 stars) |
+| 135 mm lens (its cards say 130 mm) | 66 | 18, nine blades | 36 | a fan, about 8 degrees of the 20 between two | 0.0005 to 0.007 (middle half, 37 stars) |
+| no TELESCOP, 138 mm and over | 11 | none | 1 | | |
 
-`--spikes-by-optics` drew all of them alike: 0.002 to 0.02 of the clip, on 10 to 20 % of the stars, 18 rays for every lens, and a lens's rays
-on a master that names no telescope at any focal length. Against the middle of what the photos show that is 14 times the 135 mm
-lens's light and a quarter of the Newtonian's. `--spikes-as-measured` draws each at its own light on every star wide enough, gives a lens of 50 mm or less
-eight blades, and calls an unnamed master a lens only up to 135 mm.
+**A lens's rays are fans, not lines.** Unrolled round a single bright star (angle across, distance down) the 135 mm lens's eighteen are broad soft
+streaks of one angular width out to 65 px, the Newtonian's four narrow with distance, as lines of one width do. The first version of this
+option drew lines for every optics at lights read for a ray 1.7 px wide (the Newtonian's twice too bright); it was never used for training.
+
+`--spikes-by-optics` drew all of them alike: thin lines at 0.002 to 0.02 of the clip, on 10 to 20 % of the stars, 18 for every lens, and a
+lens's rays on a master that names no telescope at any focal length. `--spikes-as-measured` (`SpikesByOptics.AsMeasured`) draws each at its own
+light and shape on every star wide enough, gives a lens of 50 mm or less eight blades, and calls an unnamed master a lens only up to 135 mm.
 
 **What gives a drawn star away is mostly not the star.** The same classifier with one thing taken out of real and drawn crops alike
 (three seeds, `--saturated-by-level` and `--placement anywhere` on; R22's recipe reads the same within 0.03): as they are 0.907, only the

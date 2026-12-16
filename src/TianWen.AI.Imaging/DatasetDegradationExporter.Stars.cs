@@ -139,9 +139,11 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>A star's diffraction spikes (<see cref="DiffractionSpikes"/>, R14), the same on every channel: the first line's
     /// angle in degrees, the lines through the centre, a line's centre value over the star's peak, its scale and fall-off along
-    /// it, its FWHM across, and where it ends (<see cref="DiffractionSpikes.TaperPx"/>; absent where it runs to the tile's edge).</summary>
+    /// it, its FWHM across, where it ends (<see cref="DiffractionSpikes.TaperPx"/>; absent where it runs to the tile's edge), and how it
+    /// opens (<see cref="DiffractionSpikes.FanRad"/>, degrees; absent for one width all along).</summary>
     public sealed record SpikesRow(double AngleDeg, int Lines, double Fraction, double AlphaPx, double Gamma, double WidthPx,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? TaperPx = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? TaperPx = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? FanDeg = null);
 
     /// <summary>A giant's pedestal (R14, <see cref="GiantStarDraw.Pedestal"/>): its flat level over the star's peak and the radius,
     /// pixels, where it has fallen to half of that.</summary>
@@ -396,6 +398,11 @@ public static partial class DatasetDegradationExporter
             if (options is { SpikesAsMeasured: true, SpikeShare: not null })
             {
                 throw new ArgumentException("SpikesAsMeasured puts the optics' rays on every star wide enough; it takes no spike share", nameof(options));
+            }
+            if (options.SpikesAsMeasured && !options.SpikeOpticsOverrides.IsDefaultOrEmpty
+                && options.SpikeOpticsOverrides.FirstOrDefault(static o => o.Blades is { } blades && !SpikesByOptics.IsMeasured(blades)) is { } unmeasured)
+            {
+                throw new ArgumentException($"SpikesAsMeasured has the rays of lenses of eight and nine blades, not {unmeasured.Blades}", nameof(options));
             }
             if (options.GiantsListedBySize && (!options.Catalogue || options.GiantStars is null))
             {
@@ -1748,7 +1755,8 @@ public static partial class DatasetDegradationExporter
                 s.Profiles.Length > 0 && !s.Profiles[0].Spikes.IsNone
                     ? new SpikesRow(s.Profiles[0].Spikes.AngleRad * 180.0 / Math.PI, s.Profiles[0].Spikes.Lines, s.Profiles[0].Spikes.Fraction,
                         s.Profiles[0].Spikes.AlphaPx, s.Profiles[0].Spikes.Gamma, s.Profiles[0].Spikes.WidthPx,
-                        s.Profiles[0].Spikes.TaperPx > 0.0 ? s.Profiles[0].Spikes.TaperPx : null)
+                        s.Profiles[0].Spikes.TaperPx > 0.0 ? s.Profiles[0].Spikes.TaperPx : null,
+                        s.Profiles[0].Spikes.FanRad > 0.0 ? s.Profiles[0].Spikes.FanRad * 180.0 / Math.PI : null)
                     : null,
                 (ReferenceEquals(s, giant) || ReferenceEquals(s, beside)) && options.GiantStars is { Pedestal: true } && s.Profiles.Length > 0 ? PedestalOf(s.Profiles[0].Outer.Table) : null,
                 TopPx: topFor(s),
@@ -1907,7 +1915,7 @@ public static partial class DatasetDegradationExporter
         logger?.LogInformation("[degrade] {Session}: optics from {From}: {Kind}, {What}, one angle {Angle:F1} deg ({AngleFrom}), carried by {Share:P1} of its saturated stars with a top of {MinTop} px or more and of its giants",
             sessionId, kindFrom, kind, what, angle * 180.0 / Math.PI, angleFrom, share, StarSpikeDraw.MinTopPx);
         var drawnSpikes = new StarSpikeDraw(angle, psfFwhmPx) { LineCount = SpikesByOptics.LinesForFold(fold), Share = share };
-        return options.SpikesAsMeasured ? drawnSpikes with { LightAt3Top = SpikesByOptics.MeasuredLight(fold) } : drawnSpikes;
+        return options.SpikesAsMeasured ? SpikesByOptics.AsMeasured(drawnSpikes) : drawnSpikes;
     }
 
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's

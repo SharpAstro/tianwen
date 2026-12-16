@@ -61,7 +61,7 @@ strategy debayers strips (`DebayerRegionIntoAsync`), which supports AHD only, an
 it is chosen.
 
 **Drawn training stars carry the rays their optics make** (#1241, #2761): `dataset degrade --spikes-as-measured` puts a nine-blade lens's 18
-faint rays, an eight-blade lens's 8 or a spider's 4 spikes on every burnt-out star wide enough, at the light read on 123 real masters, and
+soft fans, an eight-blade lens's 8 or a spider's 4 thin spikes on every burnt-out star wide enough, as read on 123 real masters, and
 none on a refractor whose file names no telescope. `--optics` takes a lens's blades (`lens8`). Exports without it are unchanged.
 
 **A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour

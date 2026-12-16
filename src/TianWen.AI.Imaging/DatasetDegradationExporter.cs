@@ -669,7 +669,7 @@ namespace TianWen.AI.Imaging
         /// uniform in (min, max). Null, <see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.DefaultShare"/> (10 to 20 %).</param>
         /// <param name="SpikesAsMeasured">With <paramref name="SpikesByOptics"/> (#1241): every saturated star and giant with a top of
         /// <see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.MinTopPx"/> or more carries its optics' rays, as every such star of the
-        /// archive does, at the light measured for them (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.MeasuredLight"/>), and
+        /// archive does, shaped as measured (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.AsMeasured"/>: a lens's rays are fans), and
         /// a lens draws its blades' rays (the override's count, else its focal length's) without asking its stars, and a master that names
         /// no telescope is a lens only up to 135 mm (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.Measured"/>). Not with
         /// <paramref name="SpikeShare"/>. False, every export is what it was.</param>

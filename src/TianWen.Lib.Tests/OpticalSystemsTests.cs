@@ -28,7 +28,6 @@ namespace TianWen.Lib.Tests
         [InlineData("swq8", OpticalSystem.Newtonian)]
         [InlineData("SW8", OpticalSystem.Newtonian)]
         // A name nobody entered stays unclassified rather than being guessed at.
-        [InlineData("SAMYANG 35mm", OpticalSystem.CameraLens)]
         [InlineData("SV 545 f4.5", OpticalSystem.Unclassified)]
         [InlineData("Some Unlisted Scope", OpticalSystem.Unclassified)]
         public void Classify_KnowsTheArchiveAndRefusesToGuess(string telescope, OpticalSystem expected)

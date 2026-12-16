@@ -1410,6 +1410,23 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         return starsMode ? null : "--spikes-by-optics draws on injected stars; it needs --mode stars";
     }
 
+    /// <summary>What --spikes-as-measured is not given with, as the message to print: a share, since every star wide enough carries its rays,
+    /// and a lens of a blade count no star of the archive shows. Null when the given set is allowed.</summary>
+    internal static string? SpikesAsMeasuredConflict(bool spikesAsMeasured, bool spikeShare, ImmutableArray<SpikeOpticsOverride> overrides)
+    {
+        if (!spikesAsMeasured)
+        {
+            return null;
+        }
+        if (spikeShare)
+        {
+            return "--spikes-as-measured puts the optics' rays on every star wide enough; it takes no --spike-share";
+        }
+        return overrides.FirstOrDefault(static o => o.Blades is { } blades && !SpikesByOptics.IsMeasured(blades)) is { } unmeasured
+            ? $"--optics {unmeasured.Filter}=lens{unmeasured.Blades}: --spikes-as-measured has the rays of lenses of 8 and 9 blades"
+            : null;
+    }
+
     /// <summary>
     /// The stars arm's flags that cannot be given together (wing cut, channel relations, chromatic width and the wing relation
     /// clamp), as the message to print, or null when the given set is allowed.
@@ -2400,8 +2417,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var spikesAsMeasuredOpt = new Option<bool>("--spikes-as-measured")
         {
             Description = "With --spikes-by-optics (#1241): every burnt-out star and giant with a top of 4 px or more carries its optics' rays, as every " +
-                          "such star of the archive's photos does, at the light measured on them: a four-vane spider's strongest, an eight-blade lens's " +
-                          "next, a nine-blade lens's (the Samyang 135) faint. A lens of 50 mm or less has eight blades, a longer one nine, and a master that names no " +
+                          "such star of the archive's photos does, with the light and shape measured on them: a spider's four thin spikes, a wide lens's eight " +
+                          "broad fans, the Samyang 135's eighteen. A lens of 50 mm or less has eight blades, a longer one nine, and a master that names no " +
                           "telescope is a lens up to 135 mm and draws none past it (#2761); --optics says otherwise. Not with --spike-share. Off by default.",
         };
         var spikeShareOpt = new Option<string?>("--spike-share")
@@ -2923,11 +2940,6 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(spikesConflict);
                 return 1;
             }
-            if (spikesAsMeasured && spikeShareText is not null)
-            {
-                consoleHost.WriteError("--spikes-as-measured puts the optics' rays on every star wide enough; it takes no --spike-share");
-                return 1;
-            }
             var giantsListedBySize = parseResult.GetValue(giantsListedBySizeOpt);
             if (GiantsListedBySizeConflict(giantsListedBySize, parseResult.GetValue(catalogueOpt), giantStars is not null,
                 mode == DatasetDegradationExporter.DegradationMode.Stars) is { } listedConflict)
@@ -2951,6 +2963,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     return 1;
                 }
                 opticsOverrides.Add(parsedOverride);
+            }
+            if (SpikesAsMeasuredConflict(spikesAsMeasured, spikeShareText is not null, opticsOverrides.ToImmutable()) is { } measuredConflict)
+            {
+                consoleHost.WriteError(measuredConflict);
+                return 1;
             }
             (double Min, double Max)? spikeShare = null;
             if (spikeShareText is not null)

@@ -60,11 +60,18 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
     public const double MinAt3Top = 0.002, MaxAt3Top = 0.02;
 
     /// <summary>The range this draw takes a spike's light at three top radii from, over the clip
-    /// (<see cref="SpikesByOptics.MeasuredLight"/> where the optics' own is asked for).</summary>
+    /// (<see cref="SpikesByOptics.AsMeasured"/> where the optics' own is asked for).</summary>
     public (double Min, double Max) LightAt3Top { get; init; } = (MinAt3Top, MaxAt3Top);
 
-    /// <summary>A spike's fall-off along its line, drawn uniform.</summary>
+    /// <summary>A spike's fall-off along its line, drawn uniform, unless <see cref="Fall"/> says otherwise.</summary>
     public const double MinGamma = 0.8, MaxGamma = 2.0;
+
+    /// <summary>The range this draw takes the fall-off from.</summary>
+    public (double Min, double Max) Fall { get; init; } = (MinGamma, MaxGamma);
+
+    /// <summary>The range, degrees of FWHM, this draw takes a ray's opening from (<see cref="DiffractionSpikes.FanRad"/>), by the number
+    /// that draws its width; null, a spider's spike of one width all along.</summary>
+    public (double Min, double Max)? FanDeg { get; init; }
 
     /// <summary>A spike's FWHM across its line, in the session's PSF FWHM, drawn uniform; never under a pixel.</summary>
     public const double MinWidthFwhm = 0.6, MaxWidthFwhm = 1.4;
@@ -81,12 +88,13 @@ public sealed record StarSpikeDraw(double AngleRad, double PsfFwhmPx)
     public DiffractionSpikes For(double topPx, double clipOverPeak, double u0, double u1, double u2, double taperPx = 0.0)
     {
         var at3 = Math.Exp(Math.Log(LightAt3Top.Min) + ((Math.Log(LightAt3Top.Max) - Math.Log(LightAt3Top.Min)) * u0));
-        var gamma = MinGamma + ((MaxGamma - MinGamma) * u1);
+        var gamma = Fall.Min + ((Fall.Max - Fall.Min) * u1);
         var width = Math.Max(1.0, PsfFwhmPx * (MinWidthFwhm + ((MaxWidthFwhm - MinWidthFwhm) * u2)));
         var alpha = Math.Max(1.0, topPx);
         // AlongAt(3 alpha) = Fraction (1 + 9)^(-gamma / 2) = at3 * clipOverPeak.
         var fraction = at3 * clipOverPeak * Math.Pow(10.0, 0.5 * gamma);
-        var spikes = new DiffractionSpikes(AngleRad, LineCount, fraction, alpha, gamma, width, taperPx);
+        var fan = FanDeg is { } open ? (open.Min + ((open.Max - open.Min) * u2)) * Math.PI / 180.0 : 0.0;
+        var spikes = new DiffractionSpikes(AngleRad, LineCount, fraction, alpha, gamma, width, taperPx, fan);
         // With a taper the light three top radii out is the untapered one times the taper there, so the fraction is raised to
         // meet the drawn share, where the taper has left at least MinTaperToSolve of it (a top of about 39 px at the 128 px
         // taper). Under that the divisor stays at MinTaperToSolve, so the raise is at most fourfold and the light there is the

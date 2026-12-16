@@ -71,24 +71,37 @@ public class SpikesByOpticsTests
         parsed.ShouldBe(new SpikeOpticsOverride("Orion-Wide", SpikeOptics.Lens, angle) { Blades = blades });
     }
 
-    /// <summary>#1241: what the archive's bright stars show, in order: a spider's spikes over an eight-blade lens's rays over a
-    /// nine-blade one's, each within its range three top radii out.</summary>
-    [Fact]
-    public void TheMeasuredLightIsAReflectorsThenAnEightBladeLenssThenANineBladeOnes()
+    /// <summary>#1241: the rays the archive's bright stars show. A spider's spikes keep one width; a lens's open with distance, the 135 mm
+    /// lens's eighteen less than a wide lens's eight; each ray's light three top radii out is its range's.</summary>
+    [Theory]
+    [InlineData(4, 0.008, 0.021, false)]
+    [InlineData(8, 0.002, 0.02, true)]
+    [InlineData(18, 0.0005, 0.015, true)]
+    public void TheMeasuredRaysHaveTheirOpticsLightAndShape(int fold, double faintest, double brightest, bool opens)
     {
-        var (spider, eight, nine) = (SpikesByOptics.MeasuredLight(4), SpikesByOptics.MeasuredLight(8), SpikesByOptics.MeasuredLight(18));
-        spider.Max.ShouldBeGreaterThan(eight.Max);
-        eight.Max.ShouldBeGreaterThan(nine.Max);
-        foreach (var range in new[] { spider, eight, nine })
+        var draw = SpikesByOptics.AsMeasured(new StarSpikeDraw(0.1, 2.5) { LineCount = SpikesByOptics.LinesForFold(fold) });
+        foreach (var (u, light) in new[] { (0.0, faintest), (1.0, brightest) })
         {
-            range.Min.ShouldBeGreaterThan(0.0);
-            range.Min.ShouldBeLessThan(range.Max);
-            var draw = new StarSpikeDraw(0.1, 2.5) { LightAt3Top = range };
-            foreach (var (u, light) in new[] { (0.0, range.Min), (1.0, range.Max) })
-            {
-                draw.For(9.0, 0.01, u, 0.5, 0.5).AlongAt(27.0).ShouldBe(light * 0.01, 1e-6 * light);
-            }
+            var ray = draw.For(9.0, 0.01, u, 0.5, 0.5);
+            ray.AlongAt(27.0).ShouldBe(light * 0.01, 1e-6 * light);
+            (ray.FanRad > 0.0).ShouldBe(opens);
+            (ray.FanRad * 180.0 / Math.PI).ShouldBeLessThan(360.0 / fold, "a fan is narrower than the gap between two");
         }
+    }
+
+    /// <summary>A fan's width across grows with the distance along it; with no fan the spikes are what they were, to the bit.</summary>
+    [Fact]
+    public void AFanOpensWithDistanceAndNoneIsTheSpikeAsBefore()
+    {
+        var spike = new DiffractionSpikes(0.0, 2, 0.01, 6.0, 1.2, 2.0);
+        var fan = spike with { FanRad = 0.3 };
+        // Half the ridge's light at half the width: sqrt(2^2 + (0.3 * 40)^2) / 2 = 6.08 px across, 40 px out.
+        fan.At(40.0, 0.5 * Math.Sqrt(4.0 + 144.0)).ShouldBe(0.5 * fan.AlongAt(40.0), 1e-9);
+        fan.At(10.0, 0.5 * Math.Sqrt(4.0 + 9.0)).ShouldBe(0.5 * fan.AlongAt(10.0), 1e-9);
+        fan.AlongAt(40.0).ShouldBe(spike.AlongAt(40.0));
+        fan.PixelMean(40.0, 8.0).ShouldBeGreaterThan(0.1 * fan.AlongAt(40.0));
+        spike.PixelMean(40.0, 8.0).ShouldBe(0.0);
+        (spike with { FanRad = 0.0 }).At(17.0, 1.3).ShouldBe(spike.At(17.0, 1.3));
     }
 
     [Theory]

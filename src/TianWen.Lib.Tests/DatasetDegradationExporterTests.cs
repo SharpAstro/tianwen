@@ -2422,11 +2422,34 @@ namespace TianWen.Lib.Tests
             spikes.ShouldNotBeEmpty();
             spikes.ShouldAllBe(static s => s.Lines == 4 && Math.Abs(s.AngleDeg - 12.0) < 1e-9);
             spikes.Length.ShouldBe(Spikes(everyStar.OutDir).Length, "every star that can carry them does");
+            spikes.ShouldAllBe(static s => s.FanDeg >= 15.0 && s.FanDeg <= 24.0, "a wide lens's rays are fans");
+            Spikes(everyStar.OutDir).ShouldAllBe(static s => s.FanDeg == null);
             log.Messages.ShouldContain(static m => m.Contains("8 blades", StringComparison.Ordinal));
+
+            // With no override the master's own cards decide: one that names no telescope and states no focal length draws none (#2761), though
+            // the default calls it a lens.
+            var byCards = options with { OutDir = Path.Combine(_root, "optics-cards"), SpikeOpticsOverrides = default };
+            (await DatasetDegradationExporter.RunAsync(byCards, cancellationToken: TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            Spikes(byCards.OutDir).ShouldBeEmpty();
 
             await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options with { SpikeShare = (0.1, 0.2) }, cancellationToken: TestContext.Current.CancellationToken));
             await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
                 options with { SpikesByOptics = false, SpikeOpticsOverrides = default }, cancellationToken: TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.Lens, 12.0) { Blades = 6 }] }, cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        /// <summary>#1241: the Samyang 135, named on its master, draws its nine blades' eighteen fans.</summary>
+        [Fact]
+        public async Task SpikesAsMeasuredReadTheLensOffTheMastersCard()
+        {
+            var bake = BuildBakeWithHalves(telescope: "Samyang 135 f/2 ED");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = SpikeOpticsOptions(bake, platesRoot, "optics-samyang") with { SpikesByOptics = true, SpikesAsMeasured = true };
+            (await DatasetDegradationExporter.RunAsync(options, cancellationToken: TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var spikes = ReadInjectionRows(options.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            spikes.ShouldNotBeEmpty();
+            spikes.ShouldAllBe(static s => s.Lines == 9 && s.FanDeg >= 6.5 && s.FanDeg <= 10.0);
         }
 
         /// <summary>

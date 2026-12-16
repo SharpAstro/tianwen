@@ -152,12 +152,19 @@ public static class SpikesByOptics
     /// <see cref="DefaultBlades"/>.</summary>
     public const int LongestEightBladeMm = 50;
 
+    /// <summary>The archive's 35 mm lens as its masters name it. It is asked for here and not entered in <see cref="OpticalSystems"/>,
+    /// which every export reads: those masters would start to draw rays in the recipes of the rounds before.</summary>
+    private const string NamedWideLens = "SAMYANG 35mm";
+
+    /// <summary>Whether a lens of <paramref name="blades"/> blades was measured (<see cref="AsMeasured"/>): eight or nine.</summary>
+    public static bool IsMeasured(int blades) => blades is 8 or DefaultBlades;
+
     /// <summary>The optics a master's own cards say, by what the archive's stars show: <see cref="KindOf"/>, but a master that names no
     /// telescope is a lens only at a known focal length of <see cref="LongestUnnamedLensMm"/> or less, and a lens's blades
     /// follow its focal length.</summary>
     public static (SpikeOptics Kind, int Blades) Measured(string telescope, int focalLengthMm)
     {
-        var kind = KindOf(OpticalSystems.Classify(telescope));
+        var kind = telescope.Trim().Equals(NamedWideLens, StringComparison.OrdinalIgnoreCase) ? SpikeOptics.Lens : KindOf(OpticalSystems.Classify(telescope));
         if (string.IsNullOrWhiteSpace(telescope) && focalLengthMm is <= 0 or > LongestUnnamedLensMm)
         {
             kind = SpikeOptics.None;
@@ -169,18 +176,25 @@ public static class SpikesByOptics
     public const int MinBlades = 5, MaxBlades = 12;
 
     /// <summary>
-    /// What the archive's bright stars show (#1241, 2026-12-16): a spike's light three top radii out over the clip, by the fold. Read on
-    /// the 123 colour masters of the 2026-10-12 store, each ring's pattern at a fold averaged over up to 60 stars with its phase, since
-    /// vanes and blades keep their angle through a night, then on the stars with a top of 3.5 px or more, for a ray 1.7 px wide:
-    /// the SW Quattro 8's four spikes 0.018 to 0.055 (10th to 90th percentile; 18 stars, 3 of 3 masters); the 24 to 36 mm lenses' eight
-    /// rays 0.0018 to 0.0092 (middle half; 95 stars, 11 of 13 masters show the fold); the 135 mm lens's eighteen 0.0003 to 0.0014 (middle
-    /// half; 53 stars, 36 of 66 masters, at 3 to 7 degrees on every clear one, and the folds 7, 11, 13 and 17 on 9 of 264 readings).
+    /// <paramref name="draw"/> with the rays the archive's bright stars show for its fold (#1241, #2761; 2026-12-16): the light three top radii
+    /// out over the clip, how it falls along the ray, and whether the ray opens. Read on the 123 colour masters of the 2026-10-12 store,
+    /// each ring's pattern summed over a master's stars with its phase (vanes and blades keep their angle through a night), the ray's
+    /// width from the pattern at twice the fold, the light on the stars with a top of 3.5 px or more.
+    /// <list type="bullet">
+    /// <item>The SW Quattro 8's four spikes: one width all along, near the star's own; 0.008 to 0.021 of the clip (10th to 90th
+    /// percentile of 18 stars, 3 of 3 masters show the fold).</item>
+    /// <item>The 24 to 36 mm lenses' eight rays open by 16 to 24 degrees; 0.002 to 0.02 (the 24 and 25 mm's middle half 0.0022 to 0.0068
+    /// on 26 stars, the 35 mm's 0.011 to 0.023 on 2; 11 of 13 masters show the fold).</item>
+    /// <item>The 135 mm lens's eighteen open by about 8 degrees, so they fill near half the turn; 0.0005 to 0.015 (middle half 0.0005 to 0.007 of
+    /// 37 stars; 36 of 66 masters show the fold, 7, 11, 13 and 17 on 9 of 264 readings).</item>
+    /// </list>
     /// </summary>
-    public static (double Min, double Max) MeasuredLight(int fold) => fold switch
+    public static StarSpikeDraw AsMeasured(StarSpikeDraw draw) => (2 * draw.LineCount) switch
     {
-        StarSpikeDraw.DefaultFold => (0.015, 0.06),
-        8 => (0.0015, 0.015),
-        _ => (0.0002, 0.003),
+        StarSpikeDraw.DefaultFold => draw with { LightAt3Top = (0.008, 0.021) },
+        8 => draw with { LightAt3Top = (0.002, 0.02), Fall = (1.9, 3.0), FanDeg = (15.0, 24.0) },
+        18 => draw with { LightAt3Top = (0.0005, 0.015), FanDeg = (6.5, 10.0) },
+        _ => throw new ArgumentOutOfRangeException(nameof(draw), draw.LineCount, "no star of the archive shows this many rays"),
     };
 
     /// <summary>The lines for a reading at <paramref name="fold"/> rays.</summary>
