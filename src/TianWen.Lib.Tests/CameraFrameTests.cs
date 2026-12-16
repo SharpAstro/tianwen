@@ -22,7 +22,7 @@ public class CameraFrameTests(ITestOutputHelper output)
         return (ICameraDriver)await hub.ConnectAsync(new FakeDevice(DeviceType.Camera, 1), TestContext.Current.CancellationToken);
     }
 
-    [Theory]
+    [Theory(Timeout = 30_000)]
     [InlineData(1)]
     [InlineData(2)]
     public async Task NoFrameReadsOutTheWholeBinnedSensor(int bin)
@@ -40,7 +40,7 @@ public class CameraFrameTests(ITestOutputHelper output)
 
     // The fake refused both of these until this change: an origin was checked against the pixel pitch in microns, and the
     // whole sensor against a strict bound. DAL's setters had been fixed; the fake's had not.
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task TheWholeSensorAndAnOriginPastTheCornerAreBothFrames()
     {
         var camera = await ConnectAsync();
@@ -52,7 +52,7 @@ public class CameraFrameTests(ITestOutputHelper output)
         Should.Throw<ArgumentOutOfRangeException>(() => camera.StartX = camera.CameraXSize);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task AFrameIsSnappedToTheCamerasStepsAndKeptOnTheSensor()
     {
         var camera = await ConnectAsync();
@@ -66,7 +66,7 @@ public class CameraFrameTests(ITestOutputHelper output)
 
     // The camera's constraints name the UNBINNED sensor at any binning, so only the binned sensor's own extent keeps a
     // frame asked for in unbinned terms, or one near the binned edge, on the sensor at bin 2.
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ABinnedFrameIsKeptOnTheBinnedSensor()
     {
         var camera = await ConnectAsync();
@@ -81,7 +81,7 @@ public class CameraFrameTests(ITestOutputHelper output)
         nearTheEdge.Width.ShouldBe(96);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ACameraIsNotBinnedPastItsMost()
     {
         var camera = await ConnectAsync();
@@ -108,7 +108,7 @@ public class CameraFrameTests(ITestOutputHelper output)
         camera.DidNotReceiveWithAnyArgs().NumY = default;
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task TheFakeTakesBothSidesOfASizeOrNeither()
     {
         var camera = await ConnectAsync();
