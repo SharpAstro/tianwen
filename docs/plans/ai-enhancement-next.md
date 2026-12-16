@@ -208,9 +208,9 @@ already; restating the priority order with current state:
 | `EnhancementWorkflow` + `IEnhancementCommand` + `tianwen image enhance` + `tianwen stack --enhance` | NOT STARTED -- task #21 in current session. SAS Pro pipeline-as-list-of-(command, options) shape. | Original Phase 7 |
 | Runtime self-bootstrap of model files (in-app first-launch download + `tianwen models fetch` sub-command) | NOT STARTED. Critical for shipped binaries. | Original Phase 7 / TODO "Deployment" |
 | Classical (non-AI) fallbacks (`AddTianWenClassicalEnhancers`) | NOT STARTED. Lucy-Richardson deconv, unsharp-mask, bilateral/NLM denoise. No fallback for star removal. | Original Phase 9 / TODO |
-| `IUpscaleEnhancer` (`superres_{2,3,4}x.onnx`) | NOT STARTED. | TODO "image upscale" |
-| `IWalkingNoiseEnhancer` (`deep_denoise_*_AI4_1w.onnx`) | NOT STARTED. Could be a `--walking` flag on denoise. | TODO "image denoise-walking" |
-| `ITrailRemover` (`satelliteRemovalAI4.onnx`) | NOT STARTED. Belongs in stacking pre-rejection per `stacking.md` but standalone verb useful too. | TODO "image remove-trails" |
+| `IUpscaleEnhancer` (`superres_{2,3,4}x.onnx`) | Dropped 2026-09-26: the model is SETI Astro's, whose licence allows it only inside SASpro (closed as #504). | TODO "image upscale" |
+| `IWalkingNoiseEnhancer` (`deep_denoise_*_AI4_1w.onnx`) | Dropped 2026-09-26: the model is SETI Astro's, whose licence allows it only inside SASpro (closed as #503). | TODO "image denoise-walking" |
+| `ITrailRemover` (`satelliteRemovalAI4.onnx`) | Dropped 2026-09-26: the model is SETI Astro's, whose licence allows it only inside SASpro (closed as #505). | TODO "image remove-trails" |
 | `IAberrationCorrector` (`riccardoalberghi/abberation_models`) | NOT STARTED. Separate model repo; needs its own fetcher branch. | TODO "image correct-aberration" |
 | Hexagon NPU INT8 quant (win-arm64) | NOT STARTED. Current DirectML-on-Adreno gives the GPU win for FP32. INT8 quant moves matmuls to the NPU. Swap `Microsoft.ML.OnnxRuntime.DirectML` -> `Microsoft.ML.OnnxRuntime.QNN` when ready. | Original Phase 10 / TODO |
 | Per-chunk SEP-based PSF re-measurement | NOT STARTED. Current `HfdPsfEstimator` returns a whole-image scalar. | Original PLAN "Open questions" |

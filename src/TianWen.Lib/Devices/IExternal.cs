@@ -120,11 +120,12 @@ public interface IExternal
     TimeSpan ImageReadyPollInterval => TimeSpan.FromMilliseconds(50);
 
     /// <summary>
-    /// TODO: Actually ensure that FITS library writes async
+    /// Writes <paramref name="image"/> to <paramref name="fileName"/> as FITS without holding the caller: the whole write,
+    /// which is as much converting samples as it is disk, runs on a thread pool thread. FITS.Lib itself writes
+    /// synchronously, and an asynchronous stream under it would free that thread only while the disk is busy (#548).
     /// </summary>
-    /// <param name="image"></param>
-    /// <param name="fileName"></param>
-    /// <returns></returns>
+    /// <param name="image">The frame to write. The caller keeps it until the returned task has ended.</param>
+    /// <param name="fileName">The file's full path.</param>
     ValueTask WriteFitsFileAsync(Image image, string fileName);
 
     /// <summary>

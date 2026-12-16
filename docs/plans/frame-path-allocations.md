@@ -214,6 +214,6 @@ range. `FramePathAllocationTests.APooledSixteenBitFitsReadAllocatesNoFrameSizedA
 - **Each forced gen2 also ran `Array2DPool`'s trim.** Above 70% memory load that drops entries older
   than 30 s, which at a 60-300 s sub cadence discarded the pooled planes on every sub. With the forced
   collection gone, the trim runs only on natural gen2s.
-- **FITS.Lib's `Header.Simple` stamps the time of writing into the `SIMPLE` card's comment**, so no two
-  writes of the same image are the same file. Harmless, but it defeats byte comparison and dedup; a
-  deterministic comment would restore both. Tracked by #855.
+- **FITS.Lib's `Header.Simple` stamped the time of writing into the `SIMPLE` card's comment**, so no two
+  writes of the same image were the same file. Harmless, but it defeated byte comparison and dedup. Fixed in
+  FITS.Lib on 2026-09-24 ("fix(header): the SIMPLE and XTENSION comments carry no time of writing"), closed as #855.

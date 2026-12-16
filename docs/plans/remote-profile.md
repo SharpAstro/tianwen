@@ -567,6 +567,9 @@ polar-align would have had to invent its own mutual exclusion against sessions a
 
 ### Hosted polar alignment (likely next)
 
+**SHIPPED 2026-09-27 (#978), closed as #395:** `NodeRunKind.Polar`, `/api/v1/polar`. The text below is the design as it was
+written before.
+
 `PolarAlignmentSession` runs *outside* `Session.RunAsync` against a manually-connected mount and is
 driven entirely by the GUI today (`LiveSessionMode.PolarAlign`). Hosting it needs: a lifecycle
 surface on `IHostedSession` (start / abort / state) alongside the session and the flat run; a DTO
@@ -813,7 +816,8 @@ second way to command hardware.
 
 ### Hosted planetary mode
 
-Tracked by #884.
+**SHIPPED from 2026-09-27 (#983), closed as #884:** `NodeRunKind.Planetary`, `/api/v1/planetary`
+(`docs/plans/live-planetary-capture.md`). The text below is the design as it was written before.
 
 The one item where "poll a JPEG" genuinely does not work: planetary is a high-rate video stream
 feeding a CPU-heavy rolling stack. The realistic shape is not "mirror the planetary tab" but "the
