@@ -53,6 +53,11 @@ stack demosaics, that hundredth was a hundredth of one ADU, and red and blue cam
 `--stack-debayer VNG` is less noisy now, and star measuring (VNG by default) moves slightly, so a workbench project runs its
 stack and grade steps again. The viewer and the files it saves are unchanged.
 
+**A shift with fewer dark edges beside sharp stars, on request** (#2444): `--warp-interpolation Lanczos3Rooted` moves each frame on the
+square root of its brightness above the sky. In a stack of 45 frames of M83 by VNG, the stars with a pixel clearly darker than the sky
+beside them fall from 54 to 18 percent in green and from 86 to 34 in blue. Away from stars each frame is moved as today, to the bit. The
+default is unchanged.
+
 **MHC held, a demosaic without the checkerboard round stars** (#2787): the viewer's debayer menu and `--stack-debayer` offer `MHCHeld`
 beside MHC. It keeps each filled-in value between its neighbours of the same colour, so a small bright star no longer wears MHC's ring
 of dark pixels. The light of the stars above 200 sigma on a real IMX533 frame is kept within 3 percent as an average over their places

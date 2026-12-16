@@ -103,7 +103,8 @@ public sealed record IntegrationProbe(
     DiskKind StagingDiskKind = DiskKind.Unknown,
     bool EmitRejectionMap = true,
     bool LiveStacking = false,
-    long FreeRamBytes = 0)
+    long FreeRamBytes = 0,
+    WarpInterpolation Interpolation = WarpInterpolation.Lanczos3Clamped)
 {
     /// <summary>Bytes one frame occupies as float32 in RAM.</summary>
     public long FrameBytes => (long)FrameWidth * FrameHeight * ChannelCount * sizeof(float);
@@ -158,7 +159,8 @@ public sealed record IntegrationProbe(
         SensorType sensorType,
         DiskKind stagingDiskKind = DiskKind.Unknown,
         bool emitRejectionMap = true,
-        bool liveStacking = false)
+        bool liveStacking = false,
+        WarpInterpolation interpolation = WarpInterpolation.Lanczos3Clamped)
     {
         var budget = MemoryBudget.Current;
         var physicalRam = budget.TotalBytes;
@@ -181,7 +183,8 @@ public sealed record IntegrationProbe(
             EmitRejectionMap: emitRejectionMap,
             LiveStacking: liveStacking,
             FreeRamBytes: currentlyFree,
-            SensorType: sensorType);
+            SensorType: sensorType,
+            Interpolation: interpolation);
     }
 }
 

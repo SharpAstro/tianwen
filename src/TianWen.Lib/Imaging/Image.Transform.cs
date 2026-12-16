@@ -150,6 +150,9 @@ public partial class Image
             var dstChannel = output[channel];
             var srcPlane = srcPlanes[channel];
             var inverseTransform = inverses[channel];
+            // Null for every other kernel, and for a plane with no noise to set the root's scale by: the clamped kernel then, today's.
+            var rooted = interpolation == WarpInterpolation.Lanczos3Rooted ? RootedPlane.TryCreate(this, channel, srcPlane) : null;
+            var plainKernel = interpolation == WarpInterpolation.Lanczos3Rooted ? WarpInterpolation.Lanczos3Clamped : interpolation;
             await Parallel.ForAsync(0, refHeight, parallelOptions, async (y, ct) => await Task.Run(() =>
             {
                 // The source plane's flat view and the destination row, both once per ROW: a span
@@ -161,7 +164,7 @@ public partial class Image
                 {
                     var srcPos = Vector2.Transform(new Vector2(x, y), inverseTransform);
                     dstRow[x] = srcPos.X >= 0 && srcPos.X < srcW && srcPos.Y >= 0 && srcPos.Y < srcH
-                        ? Sample(src, srcW, srcH, srcPos.X, srcPos.Y, interpolation)
+                        ? rooted is null ? Sample(src, srcW, srcH, srcPos.X, srcPos.Y, plainKernel) : rooted.Sample(srcW, srcH, srcPos.X, srcPos.Y)
                         : float.NaN;
                 }
                 return ValueTask.CompletedTask;
@@ -229,6 +232,12 @@ public partial class Image
         ChannelShifts shifts,
         CancellationToken cancellationToken = default)
     {
+        // The root's scale and sky are a whole plane's: a caller that holds a strip would give each strip its own, and a seam.
+        if (interpolation == WarpInterpolation.Lanczos3Rooted)
+        {
+            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "Lanczos3Rooted shifts whole frames, which the tile-pipelined strategy does not: choose another, such as --strategy Float16Staged (#2444).");
+        }
+
         var shifted = ChannelCount == 3 && !shifts.IsZero;
         if (canvasRegion.X < 0 || canvasRegion.Y < 0
             || canvasRegion.Right > canvasWidth || canvasRegion.Bottom > canvasHeight
@@ -363,6 +372,9 @@ public partial class Image
         => interpolation switch
         {
             WarpInterpolation.Lanczos3 => Lanczos3Value(plane, width, height, x, y, clampThreshold: 1f),
+            // The rooted kernel is the warp's own, on a plane it has rooted: a fold of taps has no such plane, so it is
+            // refused where it is asked, never read as another kernel.
+            WarpInterpolation.Lanczos3Rooted => throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "Lanczos3Rooted is for still stacks, which warp whole frames (#2444)."),
             WarpInterpolation.Lanczos3Clamped => Lanczos3Value(plane, width, height, x, y, LanczosClampingThreshold),
             _ => SubpixelValue(plane, width, height, x, y),
         };
@@ -655,6 +667,11 @@ public partial class Image
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float AccumulateSample(float[,] plane, float x, float y, WarpInterpolation interpolation)
     {
+        if (interpolation == WarpInterpolation.Lanczos3Rooted)
+        {
+            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "Lanczos3Rooted is for still stacks, which warp whole frames (#2444).");
+        }
+
         if (interpolation == WarpInterpolation.Bilinear)
         {
             return SubpixelValue(plane, x, y);
@@ -684,6 +701,12 @@ public partial class Image
         var outH = weightAccum.GetLength(0);
         var outW = weightAccum.GetLength(1);
         var channels = ChannelCount;
+
+        // Its fold sums the taps itself and would leave the root out without a word.
+        if (interpolation == WarpInterpolation.Lanczos3Rooted)
+        {
+            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "Lanczos3Rooted is for still stacks (#2444).");
+        }
 
         // Residency resolved once per operation, not once per sampled pixel.
         var planes = ResidentPlanes();
