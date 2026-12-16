@@ -79,6 +79,56 @@ public record struct WCS(double CenterRA, double CenterDec)
     public readonly WCS CroppedTo(int cropX, int cropY)
         => this with { CRPix1 = CRPix1 - cropX, CRPix2 = CRPix2 - cropY };
 
+    /// <summary>
+    /// The same solution read against a RESIZED frame: the sky is untouched, and one new pixel is <paramref name="factorX"/> by
+    /// <paramref name="factorY"/> of the old ones (2 and 2 for half the size).
+    /// </summary>
+    /// <remarks>
+    /// <para>The frame's corner is what stays put, not the first pixel's centre: the corner is at (-0.5, -0.5) in the 0-based
+    /// frame on this type, so the reference pixel moves by <c>(p + 0.5) / factor - 0.5</c>. Dividing it plainly would shift the
+    /// sky by up to half a pixel.</para>
+    /// <para>The CD matrix is in degrees per pixel, so each column grows by its axis' factor. A SIP term is a polynomial in
+    /// pixels that answers in pixels, so <c>A[i, j]</c> is scaled by <c>factorX^i * factorY^j / factorX</c>, the inverse terms
+    /// likewise. NaN in means NaN out, as for <see cref="CroppedTo"/>.</para>
+    /// </remarks>
+    public readonly WCS ResizedBy(double factorX, double factorY)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(factorX);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(factorY);
+        return this with
+        {
+            CRPix1 = ((CRPix1 + 0.5) / factorX) - 0.5,
+            CRPix2 = ((CRPix2 + 0.5) / factorY) - 0.5,
+            CD1_1 = CD1_1 * factorX,
+            CD1_2 = CD1_2 * factorY,
+            CD2_1 = CD2_1 * factorX,
+            CD2_2 = CD2_2 * factorY,
+            SipA = Scaled(SipA, factorX),
+            SipB = Scaled(SipB, factorY),
+            SipAP = Scaled(SipAP, factorX),
+            SipBP = Scaled(SipBP, factorY),
+        };
+
+        double[,]? Scaled(double[,]? terms, double own)
+        {
+            if (terms is null)
+            {
+                return null;
+            }
+
+            var scaled = new double[terms.GetLength(0), terms.GetLength(1)];
+            for (var i = 0; i < scaled.GetLength(0); i++)
+            {
+                for (var j = 0; j < scaled.GetLength(1); j++)
+                {
+                    scaled[i, j] = terms[i, j] * Math.Pow(factorX, i) * Math.Pow(factorY, j) / own;
+                }
+            }
+
+            return scaled;
+        }
+    }
+
     /// <summary>Partial derivative ∂RA/∂x in degrees per pixel.</summary>
     public double CD1_1 { get; init; } = double.NaN;
 

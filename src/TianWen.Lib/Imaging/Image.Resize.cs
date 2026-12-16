@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using TianWen.Lib.Geometry;
 
 namespace TianWen.Lib.Imaging;
 
@@ -97,5 +99,162 @@ public partial class Image
         if (float.IsNegativeInfinity(actualMax)) actualMax = MaxValue;
         if (float.IsPositiveInfinity(actualMin)) actualMin = MinValue;
         return new Image(newData, BitDepth, actualMax, actualMin, Pedestal, imageMeta);
+    }
+
+    /// <summary>
+    /// This image at <paramref name="newWidth"/> by <paramref name="newHeight"/> as a picture a person keeps: an axis that
+    /// shrinks is averaged over the source pixels each new pixel covers, and one that grows is interpolated linearly.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>Why not <see cref="BilinearResize"/>.</b> That one samples four neighbours whatever the factor, which is what a
+    /// model's input plate is defined by; at a quarter of the size it reads a quarter of the pixels, so a star between two
+    /// samples is gone and the noise stays what it was. Here every source pixel counts, each by the share of it a new pixel
+    /// covers, so the mean level holds and the noise falls as it does for a bin.</para>
+    /// <para><b>The level is the source's</b>: an average, not a sum. A NaN is a sample that is not there and is left out; a new
+    /// pixel is NaN only where every sample under it is, as <see cref="Downsample"/> does it. An exact zero is a VALUE, since a
+    /// stars plate is zero between its stars; so a stacked master's uncovered ring is cropped off first, or its inner edge comes
+    /// out as a line of half-lit pixels.</para>
+    /// <para><b>What the metadata says of the pixel grid follows it</b>: the pixel size and a declared scale, the lit and the
+    /// shielded section. An origin on a stack's frame and a limb's edge are in pixels this image no longer has, so they are
+    /// dropped. The plate solution is the caller's: <see cref="Astrometry.WCS.ResizedBy"/>.</para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A raw colour mosaic: its neighbours are different colours.</exception>
+    public Image Resize(int newWidth, int newHeight)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(newWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(newHeight);
+        if (IsCfaMosaic)
+        {
+            throw new InvalidOperationException("A raw colour mosaic cannot be resized: averaging its neighbours mixes red, green and blue. Debayer it first.");
+        }
+
+        var (channels, sourceWidth, sourceHeight) = Shape;
+        var (across, down) = (ResizeTaps.For(sourceWidth, newWidth), ResizeTaps.For(sourceHeight, newHeight));
+        var planes = CreateChannelData(channels, newHeight, newWidth);
+        var (max, min) = (float.NegativeInfinity, float.PositiveInfinity);
+        for (var c = 0; c < channels; c++)
+        {
+            var source = Planes[c].Data;
+            var target = planes[c];
+            Parallel.For(0, newHeight, y =>
+            {
+                var rowWeights = down.WeightsOf(y);
+                var firstRow = down.FirstOf(y);
+                var row = MemoryMarshal.CreateSpan(ref target[y, 0], newWidth);
+                for (var x = 0; x < newWidth; x++)
+                {
+                    var columnWeights = across.WeightsOf(x);
+                    var firstColumn = across.FirstOf(x);
+                    var (sum, weight) = (0.0, 0.0);
+                    for (var j = 0; j < rowWeights.Length; j++)
+                    {
+                        var samples = MemoryMarshal.CreateReadOnlySpan(ref source[firstRow + j, firstColumn], columnWeights.Length);
+                        for (var i = 0; i < samples.Length; i++)
+                        {
+                            if (!float.IsNaN(samples[i]))
+                            {
+                                var w = (double)rowWeights[j] * columnWeights[i];
+                                sum += w * samples[i];
+                                weight += w;
+                            }
+                        }
+                    }
+
+                    row[x] = weight > 0 ? (float)(sum / weight) : float.NaN;
+                }
+            });
+
+            foreach (var v in MemoryMarshal.CreateReadOnlySpan(ref target[0, 0], newWidth * newHeight))
+            {
+                // Both comparisons are false for a NaN.
+                if (v > max)
+                {
+                    max = v;
+                }
+                if (v < min)
+                {
+                    min = v;
+                }
+            }
+        }
+
+        var (factorX, factorY) = ((double)sourceWidth / newWidth, (double)sourceHeight / newHeight);
+        var meta = imageMeta with
+        {
+            // The pixel itself is larger or smaller; BinX stays what the camera did, as in Downsample.
+            PixelSizeX = (float)(imageMeta.PixelSizeX * factorX),
+            PixelSizeY = (float)(imageMeta.PixelSizeY * factorY),
+            DeclaredPixelScale = (float)(imageMeta.DeclaredPixelScale * factorX),
+            DataSection = Resized(imageMeta.DataSection),
+            BiasSection = Resized(imageMeta.BiasSection),
+            Alignment = null,
+            LimbEdge = null,
+        };
+        // Averages of integer samples are not integers, so the result is float whatever the source was.
+        return new Image(planes, BitDepth.Float32, float.IsFinite(max) ? max : MaxValue, float.IsFinite(min) ? min : MinValue, Pedestal, meta, SamplesAreUnitReferred);
+
+        // Inward, so a section never claims a pixel that is only partly inside it; none when nothing whole is left.
+        PixelRect? Resized(PixelRect? section)
+        {
+            if (section is not { } rect)
+            {
+                return null;
+            }
+
+            var (left, top) = ((int)Math.Ceiling(rect.X / factorX), (int)Math.Ceiling(rect.Y / factorY));
+            var resized = new PixelRect(left, top, (int)Math.Floor(rect.Right / factorX) - left, (int)Math.Floor(rect.Bottom / factorY) - top);
+            return resized.IsEmpty ? null : resized;
+        }
+    }
+
+    // For one axis of a resize: which source samples each new pixel reads, and how much of each. Every new pixel has the same number of
+    // taps, the unused ones at weight 0, so a row is one slice of one array.
+    private sealed class ResizeTaps
+    {
+        private readonly int[] _first;
+        private readonly float[] _weights;
+        private readonly int _taps;
+
+        private ResizeTaps(int[] first, float[] weights, int taps) => (_first, _weights, _taps) = (first, weights, taps);
+
+        public int FirstOf(int index) => _first[index];
+
+        public ReadOnlySpan<float> WeightsOf(int index) => _weights.AsSpan(index * _taps, _taps);
+
+        public static ResizeTaps For(int source, int target)
+        {
+            var scale = (double)source / target;
+            // Shrinking covers scale source pixels, which start and end anywhere in one: up to that many and one more.
+            var taps = Math.Min(source, scale > 1 ? (int)Math.Ceiling(scale) + 1 : 2);
+            var first = new int[target];
+            var weights = new float[target * taps];
+            for (var i = 0; i < target; i++)
+            {
+                if (scale > 1)
+                {
+                    var (from, to) = (i * scale, Math.Min((i + 1) * scale, source));
+                    first[i] = Math.Min((int)Math.Floor(from), source - taps);
+                    for (var t = 0; t < taps; t++)
+                    {
+                        var pixel = first[i] + t;
+                        weights[(i * taps) + t] = (float)Math.Max(0, Math.Min(to, pixel + 1) - Math.Max(from, pixel));
+                    }
+                }
+                else
+                {
+                    // Pixel centre to pixel centre, the sample place held inside the frame (BilinearResize's convention).
+                    var at = Math.Clamp(((i + 0.5) * scale) - 0.5, 0, source - 1);
+                    first[i] = Math.Min((int)Math.Floor(at), source - taps);
+                    var fraction = (float)(at - first[i]);
+                    weights[i * taps] = 1f - fraction;
+                    if (taps > 1)
+                    {
+                        weights[(i * taps) + 1] = fraction;
+                    }
+                }
+            }
+
+            return new ResizeTaps(first, weights, taps);
+        }
     }
 }

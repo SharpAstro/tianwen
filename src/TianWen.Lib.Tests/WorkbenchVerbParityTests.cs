@@ -93,6 +93,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new FillDigsOperation(),
         new ProtectCoresOperation(),
         new ScnrOperation(),
+        new ResizeOperation(),
         new WhiteBalanceOperation(),
         new StretchOperation(),
         new BlendOperation(),
@@ -307,6 +308,11 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 WorkbenchFixtures.Edit(WhiteBalanceOperation.Id),
                 WorkbenchFixtures.Edit(ScnrOperation.Id, new JsonObject { ["mode"] = "maximum", ["amount"] = 0.5 })),
             WorkbenchFixtures.Picture("red-stretched", red, WorkbenchFixtures.Edit(StretchOperation.Id, new JsonObject { ["background"] = 0.2 })),
+            WorkbenchFixtures.Picture("red-sizes", red,
+                WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["scale"] = 0.7 }),
+                WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["width"] = 300 }),
+                WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["height"] = 201 }),
+                WorkbenchFixtures.Edit(ResizeOperation.Id, new JsonObject { ["bin"] = 2 })),
             WorkbenchFixtures.Picture("blended", onTheStars, WorkbenchFixtures.Edit(BlendOperation.Id, new JsonObject { ["gain"] = 0.8 }, "comet"))), ct);
         var runner = new WorkbenchRunner(Catalog());
 
@@ -327,7 +333,8 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         compared.ShouldBe(
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
-            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id, BlendOperation.Id,
+            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
+            ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, BlendOperation.Id,
         ]);
     }
 

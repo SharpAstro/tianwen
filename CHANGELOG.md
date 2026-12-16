@@ -64,6 +64,16 @@ it is chosen.
 session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
 star and tints it (#2787). A store baked without the option keeps its sessions' keys.
 
+**Five commands for an image as a file**, all under `tianwen image`. `info` prints a FITS file's headers (#513). `histogram` shows how the
+pixel values are spread, as text or as a PNG (#514). `debayer` turns a raw colour frame into a colour image (#510). `resize` makes an image
+smaller, by averaging, or larger, and writes its plate solution to match; it is a workbench step too (#2281). `convert` writes it as FITS,
+TIFF, PNG or JPEG with its pixel values unchanged (#515).
+
+**A PNG, a JPEG or an 8 or 16-bit TIFF saved as FITS keeps its picture.** The reader puts their values on 0 to 1, and the FITS writer then
+stored them as the integers their bit depth named, so nearly every pixel came out 0. They are written as floats now.
+
+**A command's default output for `x.fits.gz` or `x.fit.fz` is named after `x`**: `x_sharpened.fits`, where it was `x.fits_sharpened.fits`.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the

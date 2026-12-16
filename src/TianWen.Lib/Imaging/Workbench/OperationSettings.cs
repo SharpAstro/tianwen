@@ -117,6 +117,22 @@ public sealed record ScnrSettings
     public float Amount { get; set; } = 1f;
 }
 
+/// <summary>The settings of <see cref="ResizeOperation"/>: exactly one of the four says the new size.</summary>
+public sealed record ResizeSettings
+{
+    /// <summary>The new size as a share of the old: 0.5 is half as wide and half as high (<c>--scale</c>).</summary>
+    public double Scale { get; set; }
+
+    /// <summary>The new width in pixels; the height follows (<c>--width</c>).</summary>
+    public int Width { get; set; }
+
+    /// <summary>The new height in pixels; the width follows (<c>--height</c>).</summary>
+    public int Height { get; set; }
+
+    /// <summary>Average every block of this many by this many pixels into one, as a camera bins (<c>--bin</c>).</summary>
+    public int Bin { get; set; }
+}
+
 /// <summary>The settings of <see cref="StretchOperation"/>.</summary>
 public sealed record StretchSettings
 {
@@ -263,6 +279,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(LrgbSettings))]
 [JsonSerializable(typeof(FillDigsSettings))]
 [JsonSerializable(typeof(ScnrSettings))]
+[JsonSerializable(typeof(ResizeSettings))]
 [JsonSerializable(typeof(WhiteBalanceSettings))]
 [JsonSerializable(typeof(ContinuumSettings))]
 [JsonSerializable(typeof(ProtectCoresSettings))]
