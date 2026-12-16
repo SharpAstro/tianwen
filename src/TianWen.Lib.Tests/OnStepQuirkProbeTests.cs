@@ -40,7 +40,7 @@ namespace TianWen.Lib.Tests;
 /// </summary>
 public class OnStepQuirkProbeTests(ITestOutputHelper output)
 {
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task FirstGvpReturnsUnterminatedZero_MeadeAbsorbsIt_OnStepMatchesOnSecondQuery()
     {
         var timeProvider = new FakeTimeProviderWrapper();
@@ -60,28 +60,11 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
             // Meade (absorbs the quirk) to OnStep (clean :GVP#).
             passBudgetMultipliers: [1.0]);
 
-        // Real-time safety cap: without this, a hung probe hangs the whole suite.
-        using var realTimeCts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        realTimeCts.CancelAfter(TimeSpan.FromSeconds(20));
-
-        var probeTask = service.ProbeAllAsync(realTimeCts.Token);
-
-        // Cooperative time pump: advance fake time in 50ms steps, yielding real
-        // time between steps so Parallel.ForEachAsync's pool task can observe
-        // cancellation and progress the reads. Meade needs its full 500ms budget
-        // to time out (the read hangs after consuming the '0'); OnStep finishes
-        // synchronously from its enqueued response. Budget covers both with slack.
-        var pumped = TimeSpan.Zero;
-        var maxPump = TimeSpan.FromSeconds(5);
-        while (!probeTask.IsCompleted && pumped < maxPump)
-        {
-            timeProvider.Advance(TimeSpan.FromMilliseconds(50));
-            pumped += TimeSpan.FromMilliseconds(50);
-            await Task.Delay(5, TestContext.Current.CancellationToken);
-        }
-
-        probeTask.IsCompleted.ShouldBeTrue(
-            $"probe did not complete within {maxPump} fake-time; pumped={pumped}");
+        // Meade needs its full 500 ms budget to time out (the read hangs after consuming the '0'); OnStep finishes
+        // synchronously from its enqueued response. The bound covers both with slack.
+        var ct = TestContext.Current.CancellationToken;
+        var probeTask = service.ProbeAllAsync(ct).AsTask();
+        await timeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: ct);
         await probeTask;
 
         stub.GvpWriteCount.ShouldBe(2,

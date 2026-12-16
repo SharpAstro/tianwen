@@ -9,20 +9,21 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// A source guard: no test sleeps on the fake clock in a loop of its own while it waits for a task that uses the same clock
-/// (<c>while (!task.IsCompleted) { await clock.SleepAsync(...); }</c>). It pumps through
+/// A source guard: no test sleeps on the fake clock, or advances it, in a loop of its own while it waits for a task that uses the same
+/// clock (<c>while (!task.IsCompleted) { await clock.SleepAsync(...); }</c>). It pumps through
 /// <see cref="FakeTimeProviderWrapper.PumpUntilCompletedAsync"/> with <see cref="FakeTimeProviderWrapper.ExternalTimePump"/> on.
 /// <para>
 /// Why: such a loop and the code it waits for both move the clock. Only one thread at a time fires its timers, and an advance made
 /// meanwhile on another returns without firing any, so a session got through 50 minutes of waits in 7 ms while the timer it waited for
-/// had not fired (#2462; <c>docs/architecture/session-test-harness.md</c>).
+/// had not fired (#2462; <c>docs/architecture/session-test-harness.md</c>). An <c>Advance</c> loop chooses its own step too, and with only
+/// a yield between two steps it holds a core until the task is done.
 /// </para>
 /// </summary>
 [Trait("Category", "Invariant")]
 public class OneThreadMovesTheFakeClockTests
 {
-    private static readonly Regex SleepsUntilATaskIsDone = new(
-        @"while\s*\(\s*!\s*\w+\.IsCompleted\b[^{;]*\{[^{}]*\.SleepAsync\s*\(", RegexOptions.NonBacktracking);
+    private static readonly Regex MovesTheClockUntilATaskIsDone = new(
+        @"while\s*\(\s*!\s*\w+\.IsCompleted\b[^{;]*\{[^{}]*\.(?:SleepAsync|Advance)\s*\(", RegexOptions.NonBacktracking);
 
     private static string? FindSourceRoot()
     {
@@ -39,7 +40,7 @@ public class OneThreadMovesTheFakeClockTests
     }
 
     private static string[] HitsIn(string file, string text)
-        => [.. SleepsUntilATaskIsDone.Matches(text).Select(match => $"{file}:{text.AsSpan(0, match.Index).Count('\n') + 1}")];
+        => [.. MovesTheClockUntilATaskIsDone.Matches(text).Select(match => $"{file}:{text.AsSpan(0, match.Index).Count('\n') + 1}")];
 
     [Fact]
     public void NoTestMovesTheClockBesideTheWorkItWaitsFor()
@@ -59,11 +60,12 @@ public class OneThreadMovesTheFakeClockTests
         files.Length.ShouldBeGreaterThan(100, "premise: the test projects were found");
 
         files.SelectMany(file => HitsIn(Path.GetRelativePath(root, file), File.ReadAllText(file))).ShouldBeEmpty(
-            "a loop that sleeps on the fake clock until a task is done moves the clock beside that task. Set ExternalTimePump and use PumpUntilCompletedAsync.");
+            "a loop that sleeps on the fake clock or advances it until a task is done moves the clock beside that task. Set ExternalTimePump and use PumpUntilCompletedAsync.");
     }
 
     [Theory]
     [InlineData("while (!run.IsCompleted && !ct.IsCancellationRequested)\n{\n    await clock.SleepAsync(TimeSpan.FromSeconds(1), ct);\n    await Task.Delay(10, ct);\n}", 1)]
+    [InlineData("while (!home.IsCompleted)\n{\n    clock.Advance(TimeSpan.FromSeconds(1));\n    await Task.Yield();\n}", 1)]
     [InlineData("while (!run.IsCompleted) { await Task.Delay(10, ct); }", 0)]
     [InlineData("while (await focuser.GetIsMovingAsync(ct)) { await clock.SleepAsync(TimeSpan.FromSeconds(1), ct); }", 0)]
     public void TheGuardSeesTheLoopAndNothingElse(string code, int hits) => HitsIn("a.cs", code).Length.ShouldBe(hits);

@@ -50,11 +50,7 @@ public class SkywatcherGotoStartRaceTests(ITestOutputHelper output)
         board.CommandLogSnapshot[before..].ShouldNotContain(c => c.StartsWith(":G") || c.StartsWith(":K"),
             "the poll started no pass of its own");
 
-        while (!gotoPass.IsCompleted)
-        {
-            clock.Advance(TimeSpan.FromMilliseconds(25));
-            await Task.Yield();
-        }
+        await clock.PumpUntilCompletedAsync(gotoPass, TimeSpan.FromMinutes(1), cancellationToken: ct);
         await gotoPass;
         board.CommandLogSnapshot.Count(c => c == ":J1").ShouldBe(1, "one pass started the RA axis");
     }

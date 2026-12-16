@@ -44,7 +44,9 @@ returns at once, the clock moved and no timer fired. A test that sleeps on the c
 two such threads, since without `ExternalTimePump` every `SleepAsync` is an advance. Held up in the middle of one, the test let
 `MoveTelescopeCoversToStateAsync` run through all 1,000 of its 3 s waits, 50 minutes of fake time in 7 ms of real time, before the
 timer that opens the cover had fired, and the move was reported as failed (#2462, reproduced by holding one callback open). So
-the pump is the only thing that advances (`SessionLifecycleTests.PumpedAsync`), and `OneThreadMovesTheFakeClockTests` fails on the loop.
+the pump is the only thing that advances (`SessionLifecycleTests.PumpedAsync`), and `OneThreadMovesTheFakeClockTests` fails on the loop. It fails on a
+loop of `clock.Advance(step)` as well: that one chooses its own step, and with only a `Task.Yield()` between two steps it holds a core
+until the task is done. A wait for a sleeper the test holds no task of is `WaitForFirstWaiterAsync(ct)`.
 
 **A timer callback that throws kills the fake clock.** `FakeTimeProvider.WakeWaiters` closes a gate before it runs the
 callbacks and opens it only after the last one returned, so after an exception no timer on that clock fires again, while

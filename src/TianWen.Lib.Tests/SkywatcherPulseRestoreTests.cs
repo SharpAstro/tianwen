@@ -81,12 +81,13 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
     /// BEFORE it lowers the in-flight count, and <c>IsPulseGuidingAsync</c> checks for a parked
     /// fault BEFORE it reads that count -- so once the hold has failed, the very next poll throws,
     /// whichever side of the decrement it lands on. The loop is only waiting for the hold to get
-    /// there, which under the auto-advancing fake clock costs no wall time.
+    /// there, on a timer and for as long as the fact's timeout lets it: a count of looks ran out on
+    /// a machine too busy to give the hold its turn, and said "no fault".
     /// </remarks>
     private static async Task<SkywatcherDriverException?> DrainForFaultAsync(
         IMountDriver driver, CancellationToken cancellationToken)
     {
-        for (var i = 0; i < 500; i++)
+        while (true)
         {
             try
             {
@@ -99,9 +100,8 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
             {
                 return ex;
             }
-            await Task.Yield();
+            await Task.Delay(1, cancellationToken);
         }
-        return null;
     }
 
     private static int CountRaStepPeriodCommands(FakeSkywatcherSerialDevice serial)
@@ -138,10 +138,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
         // The restore has not gone out yet -- it belongs to the hold, which is parked in its sleep.
         var beforeRelease = CountRaStepPeriodCommands(serial);
 
-        while (clock.WaiterCount == 0)
-        {
-            await Task.Yield();
-        }
+        await clock.WaitForFirstWaiterAsync(cancellationToken);
         clock.Advance(PulseDuration);
 
         // ExternalTimePump parks in a real 1 ms poll, so releasing it costs real time; yields alone
@@ -159,7 +156,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
 
     #region The RA rate restore
 
-    [Theory]
+    [Theory(Timeout = 30_000)]
     [InlineData(FirmwareRefusal)]
     [InlineData(NoAnswer)]
     public async Task AnUnacknowledgedRateRestoreIsAFaultAndNotALogLine(string? response)
@@ -178,7 +175,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
         ex.Data["Command"].ShouldBe(":I1");
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ARestoreThatSucceedsOnARetryIsNotAFault()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -199,7 +196,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
         (CountRaStepPeriodCommands(serial) - before).ShouldBe(3);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task AnEastPulseVerifiesTheRestoreToo()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -216,7 +213,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
 
     #region The axis stops
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task AnUnacknowledgedDecStopIsAFault()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -232,7 +229,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
         ex.Data["Command"].ShouldBe(":K2");
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task AnUnacknowledgedRaStopIsAFaultWhenNotTracking()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -261,10 +258,7 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         await driver.StartPulseGuideAsync(GuideDirection.West, PulseDuration, cts.Token);
 
-        while (clock.WaiterCount == 0)
-        {
-            await Task.Yield();
-        }
+        await clock.WaitForFirstWaiterAsync(cancellationToken);
 
         var beforeRestore = CountRaStepPeriodCommands(serial);
         await cts.CancelAsync();

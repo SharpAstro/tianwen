@@ -238,7 +238,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         service.ResultsFor("OnStep").ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task WithProbeThatTimesOutLogsTimeoutAndReturnsNoMatch()
     {
         var external = new ProbeTestExternal { Ports = ["serial:COM5"] };
@@ -254,8 +254,8 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
             });
         var service = BuildService(external, output, probe);
 
-        var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken);
-        await PumpFakeTimeUntilCompleteAsync(external.TimeProvider, probeTask, TestContext.Current.CancellationToken);
+        var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
+        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
 
         service.ResultsFor("Slow").ShouldBeEmpty();
@@ -279,8 +279,8 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         var next = StubProbe.Sync("Next", baud: 115200, match: (port, _) => new SerialProbeMatch(port, new Uri("Mount://Next/never")));
         var service = BuildService(external, output, StubPinnedPortsProvider.Empty, passBudgetMultipliers: [1.0, 2.0], stuck, next);
 
-        var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken);
-        await PumpFakeTimeUntilCompleteAsync(external.TimeProvider, probeTask, TestContext.Current.CancellationToken);
+        var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
+        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
 
         service.ResultsFor("Stuck").ShouldBeEmpty();
@@ -325,7 +325,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         external.OpenCalls.Count.ShouldBe(2, "pass 1's handle is given up, pass 2 opens the port again");
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task WithRetryBudgetProbeIsRetriedOnTimeout()
     {
         var external = new ProbeTestExternal { Ports = ["serial:COM5"] };
@@ -344,36 +344,12 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
             });
         var service = BuildService(external, output, probe);
 
-        var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken);
-        await PumpFakeTimeUntilCompleteAsync(external.TimeProvider, probeTask, TestContext.Current.CancellationToken);
+        var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
+        await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
 
         attempts.ShouldBe(2);
         service.ResultsFor("Retrier").ShouldHaveSingleItem();
-    }
-
-    /// <summary>
-    /// Advances the fake clock in small steps, yielding real time between steps
-    /// so the probe's thread-pool continuations can observe cancellation and
-    /// make forward progress. Caps at 5 fake-seconds and 10 real-seconds so a
-    /// genuinely hung probe fails the test instead of hanging the whole run.
-    /// </summary>
-    private static async Task PumpFakeTimeUntilCompleteAsync(
-        FakeTimeProviderWrapper timeProvider,
-        ValueTask probeTask,
-        CancellationToken cancellationToken)
-    {
-        using var realCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        realCts.CancelAfter(TimeSpan.FromSeconds(10));
-
-        var pumped = TimeSpan.Zero;
-        var maxPump = TimeSpan.FromSeconds(5);
-        while (!probeTask.IsCompleted && pumped < maxPump && !realCts.IsCancellationRequested)
-        {
-            timeProvider.Advance(TimeSpan.FromMilliseconds(25));
-            pumped += TimeSpan.FromMilliseconds(25);
-            await Task.Delay(2, realCts.Token);
-        }
     }
 
     [Fact]
