@@ -2400,6 +2400,63 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// #1241: with <c>SpikesAsMeasured</c> an eight-blade lens draws eight rays on every saturated star wide enough, where the
+        /// default draws its share and a lens's nine blades; it takes no share, and needs the optics.
+        /// </summary>
+        [Fact]
+        public async Task SpikesAsMeasuredDrawTheLenssBladesOnEveryWideStar()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = SpikeOpticsOptions(bake, platesRoot, "optics-measured") with
+            {
+                SpikesByOptics = true, SpikesAsMeasured = true, SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.Lens, 12.0) { Blades = 8 }],
+            };
+            var log = new RecordingLogger();
+            (await DatasetDegradationExporter.RunAsync(options, log, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var everyStar = options with { OutDir = Path.Combine(_root, "optics-every"), SpikesAsMeasured = false, SpikeShare = (1.0, 1.0) };
+            (await DatasetDegradationExporter.RunAsync(everyStar, cancellationToken: TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            DatasetDegradationExporter.SpikesRow[] Spikes(string outDir) => [.. ReadInjectionRows(outDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!)];
+            var spikes = Spikes(options.OutDir);
+            spikes.ShouldNotBeEmpty();
+            spikes.ShouldAllBe(static s => s.Lines == 4 && Math.Abs(s.AngleDeg - 12.0) < 1e-9);
+            spikes.Length.ShouldBe(Spikes(everyStar.OutDir).Length, "every star that can carry them does");
+            spikes.ShouldAllBe(static s => s.FanDeg >= 15.0 && s.FanDeg <= 24.0, "a wide lens's rays are fans");
+            // The 8-ray row's fall (1.9 to 3.0) and light reach the exporter: the default's gamma runs 0.8 to 2.0 and its light has no taper raise.
+            spikes.ShouldAllBe(static s => s.Gamma >= 1.9 && s.Gamma <= 3.0, "the lens's measured fall-off");
+            spikes.ShouldAllBe(static s => s.Fraction * Math.Pow(10.0, -0.5 * s.Gamma) <= 0.02 / StarSpikeDraw.MinTaperToSolve,
+                "the light three top radii out is at most the lens's brightest, 0.02 of the clip (over the taper's raise)");
+            Spikes(everyStar.OutDir).ShouldAllBe(static s => s.FanDeg == null);
+            log.Messages.ShouldContain(static m => m.Contains("8 blades", StringComparison.Ordinal));
+
+            // With no override the master's own cards decide: one that names no telescope and states no focal length draws none (#2761), though
+            // the default calls it a lens.
+            var byCards = options with { OutDir = Path.Combine(_root, "optics-cards"), SpikeOpticsOverrides = default };
+            (await DatasetDegradationExporter.RunAsync(byCards, cancellationToken: TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            Spikes(byCards.OutDir).ShouldBeEmpty();
+
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(options with { SpikeShare = (0.1, 0.2) }, cancellationToken: TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { SpikesByOptics = false, SpikeOpticsOverrides = default }, cancellationToken: TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { SpikeOpticsOverrides = [new SpikeOpticsOverride("TestCam", SpikeOptics.Lens, 12.0) { Blades = 6 }] }, cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        /// <summary>#1241: the Samyang 135, named on its master, draws its nine blades' eighteen fans.</summary>
+        [Fact]
+        public async Task SpikesAsMeasuredReadTheLensOffTheMastersCard()
+        {
+            var bake = BuildBakeWithHalves(telescope: "Samyang 135 f/2 ED");
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = SpikeOpticsOptions(bake, platesRoot, "optics-samyang") with { SpikesByOptics = true, SpikesAsMeasured = true };
+            (await DatasetDegradationExporter.RunAsync(options, cancellationToken: TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var spikes = ReadInjectionRows(options.OutDir).SelectMany(static i => i.Stars).Where(static s => s.Spikes is not null).Select(static s => s.Spikes!).ToArray();
+            spikes.ShouldNotBeEmpty();
+            spikes.ShouldAllBe(static s => s.Lines == 9 && s.FanDeg >= 6.5 && s.FanDeg <= 10.0);
+        }
+
+        /// <summary>
         /// #2192: <c>BrightMeasured</c> on a scene that carries it: thirty round, isolated, unsaturated stars in every channel.
         /// Off (explicit or default) the export is byte-identical in every file, injections.jsonl included, and no row says
         /// Measured. On, the rows of the measured stars say Measured, a tile moves, and the session log counts the measured stars.
