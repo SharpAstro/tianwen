@@ -490,11 +490,30 @@ public class CameraCoolingRampTests(ITestOutputHelper output)
         camera.MakeNextSetpointsFail(2);
         var givenBefore = camera.SetpointsGiven.Count;
         var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+        var sleeps = new List<TimeSpan>();
+        // What the camera was asked, and when (the clock's slept time so far), seen after each step: a refusal is a new warning, a taken set a new setpoint.
+        var asks = new List<TimeSpan>();
+        var seenWarnings = 0;
+        var seenGiven = givenBefore;
 
         var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(8, SetpointTempKind.Normal), 2.0,
-            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), logger, afterStep: null, onSensorAmbient: null, targets: null, ct);
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock(sleeps), logger,
+            afterStep: (_, _, _) =>
+            {
+                var warnings = cameraLog.Warnings.Count(w => w.Contains("did not take the setpoint"));
+                var given = camera.SetpointsGiven.Count;
+                if (warnings != seenWarnings || given != seenGiven)
+                {
+                    asks.Add(TimeSpan.FromTicks(sleeps.Sum(s => s.Ticks)));
+                    seenWarnings = warnings;
+                    seenGiven = given;
+                }
+                return ValueTask.CompletedTask;
+            }, onSensorAmbient: null, targets: null, ct);
 
         reached.ShouldBeTrue("the third ask is taken");
+        // 2 C/min on whole degrees is a setpoint every 30 s: the two refusals and the taken set come a hold apart, two 15 s steps between each.
+        asks.Take(3).ShouldBe([TimeSpan.Zero, 2 * OneStep, 4 * OneStep], "asked at its setpoint steps, not on every step");
         cameraLog.Warnings.Count(w => w.Contains("did not take the setpoint")).ShouldBe(2, "each refusal is said, in the camera's own log");
         camera.SetpointsGiven.Count.ShouldBeGreaterThan(givenBefore, "a setpoint was taken in the end");
         logger.Warnings.ShouldNotContain(w => w.Contains("safety cap"));

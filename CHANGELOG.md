@@ -110,7 +110,7 @@ ignored a setpoint outside its range without a word, cut fractions off (-9.9 bec
   what a camera takes; null where it does not say, as with ASCOM and Alpaca.
 - Alpaca clients get ASCOM's `InvalidValue`. The ninaAPI's `camera/cool` and the node's cool job are refused before the cooler is switched on.
 - The cooling ramp keeps to the range, so a warm-up on a night hotter than the camera's warmest setpoint ends there. A setpoint the camera
-  fails to take is logged and asked again at the next setpoint step; three refusals in a row let that camera go (one warning, the others go on, the ramp answers false).
+  fails to take is logged and asked again at the next setpoint step; three refusals in a row let that camera go, with one giving-up warning that names the camera and the last error (each refusal before it has a warning of its own); the others go on and the ramp answers false.
 
 ## 10.1
 
