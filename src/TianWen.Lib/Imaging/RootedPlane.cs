@@ -41,7 +41,7 @@ internal sealed class RootedPlane
     public float Scale { get; }
 
     /// <summary>Takes <paramref name="plane"/>, channel <paramref name="channel"/> of <paramref name="image"/>, to its root; null where the
-    /// image has no noise to set the scale by, and the kernel is then plain.</summary>
+    /// image has no noise to set the scale by, and the kernel is then the clamped one (<c>Lanczos3Clamped</c>).</summary>
     public static RootedPlane? TryCreate(Image image, int channel, float[,] plane)
     {
         if (!image.TryEstimateSkyNoise(channel, null, out var noise) || !(noise > 0f) || !float.IsFinite(noise))
