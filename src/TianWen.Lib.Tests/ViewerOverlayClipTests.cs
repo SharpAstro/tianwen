@@ -170,7 +170,7 @@ namespace TianWen.Lib.Tests
                 _renderer = renderer;
                 Width = renderer.Width;
                 Height = renderer.Height;
-                FontPath = BundledFonts.Resolve().Text ?? string.Empty;
+                FontPath = AppFace.Text;
             }
 
             public byte[] Pixels => _renderer.Surface.Pixels;

@@ -76,7 +76,7 @@ public sealed class SkyMapPlanetDetailTests
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         using var renderer = new RgbaImageRenderer(400, 400);
-        var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new SkyMapTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
         var opposition = new DateTimeOffset(2025, 1, 16, 22, 0, 0, TimeSpan.Zero);
         var time = new FakeTimeProviderWrapper(opposition);
         var planner = new PlannerState { ObjectDb = db, SiteLatitude = 48.0, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1) };

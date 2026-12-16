@@ -257,7 +257,7 @@ public sealed class ObservationScheduleVisualizationTests(ITestOutputHelper test
         using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         var background = Rgb("#1a1a2e");
         renderer.Surface.Clear(background);
-        var fontPath = FontResolver.ResolveSystemFont();
+        var fontPath = AppFace.Text;
 
         // --- Twilight zones ---
         DrawTwilightZones(renderer, fontPath, twilight, tStart, tEnd, TimeToX, yMargin, plotH);

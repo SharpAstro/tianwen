@@ -217,7 +217,7 @@ public class BusyButtonAdoptionTests
     {
         var renderer = new RgbaImageRenderer(Width, Height);
         var now = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.Zero);
-        var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        var tab = new SkyMapTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = new SignalBus() };
         tab.State.Search.InfoPanel = SkyMapInfoPanelData.FromPosition(sun ? "Sun" : "Test Object", 6.0, 23.0, 45.0, -75.0, now, default)
             with { Index = sun ? CatalogIndex.Sol : null };
         var planner = new PlannerState { ObjectDb = db, SiteLatitude = 45.0, SiteLongitude = -75.0, SiteTimeZone = TimeSpan.Zero, PlanningDate = now };
@@ -366,7 +366,7 @@ public class BusyButtonAdoptionTests
     private static (EquipmentTab<RgbaImage> Tab, GuiAppState App, FakeTimeProviderWrapper Clock, RgbaImageRenderer Renderer) Equipment()
     {
         var renderer = new RgbaImageRenderer(Width, Height);
-        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = FontResolver.ResolveSystemFont(), Bus = new SignalBus() };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = new SignalBus() };
         var app = new GuiAppState { ActiveProfile = new Profile(Guid.NewGuid(), "Test", ProfileData.Empty) };
         return (tab, app, new FakeTimeProviderWrapper(), renderer);
     }

@@ -22,7 +22,7 @@ public class FlatsCancelButtonTests
     public void CancelIsAButtonTallAtTheDpiScale(float dpiScale)
     {
         using var renderer = new RgbaImageRenderer(1400, 900);
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont() };
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
         var session = Substitute.For<ISessionTelemetry>();
         session.Run.Returns(ReportedRun.Flats);
         var state = new LiveSessionState { Mode = LiveSessionMode.Flats, ActiveSession = session };

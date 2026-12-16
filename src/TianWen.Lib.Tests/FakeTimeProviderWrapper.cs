@@ -156,6 +156,18 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     }
 
     /// <summary>
+    /// <see cref="WaitForFirstWaiterAsync(Task, CancellationToken)"/> for work the test holds no task of (a driver's hold in the
+    /// background): only a waiter or <paramref name="cancellationToken"/>, the fact's timeout, ends the wait.
+    /// </summary>
+    public async Task WaitForFirstWaiterAsync(CancellationToken cancellationToken)
+    {
+        while (WaiterCount == 0)
+        {
+            await Task.Delay(1, cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// Waits until a live one-shot timer is due at least <paramref name="atLeast"/> from now, YIELDING between looks: a
     /// deadline test sets its deadline far past every other timer, waits here until the code under test has made it (a
     /// deadline built on this clock, never on the wall clock), then advances the clock past it ONCE.

@@ -1101,7 +1101,7 @@ public class LightGradingTests
             Width = renderer.Width;
             Height = renderer.Height;
             DpiScale = 1f;
-            FontPath = FontResolver.ResolveSystemFont();
+            FontPath = AppFace.Text;
         }
 
         protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,

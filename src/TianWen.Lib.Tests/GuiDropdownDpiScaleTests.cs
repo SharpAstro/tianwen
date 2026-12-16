@@ -69,7 +69,7 @@ public class GuiDropdownDpiScaleTests
         var tab = new LiveSessionTab<RgbaImage>(renderer)
         {
             DpiScale = dpiScale,
-            FontPath = FontResolver.ResolveSystemFont(),
+            FontPath = AppFace.Text,
         };
         var state = new LiveSessionState();
         state.ModeDropdown.Open(AnchorX * dpiScale, AnchorY * dpiScale, AnchorW * dpiScale,
@@ -88,7 +88,7 @@ public class GuiDropdownDpiScaleTests
         var tab = new EquipmentTab<RgbaImage>(renderer)
         {
             DpiScale = dpiScale,
-            FontPath = FontResolver.ResolveSystemFont(),
+            FontPath = AppFace.Text,
         };
         // The menus are drawn only with a profile to show; with none the tab returns before them.
         var appState = new GuiAppState { ActiveProfile = new Profile(Guid.NewGuid(), "Test", ProfileData.Empty) };

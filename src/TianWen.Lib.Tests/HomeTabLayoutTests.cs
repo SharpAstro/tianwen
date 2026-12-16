@@ -57,7 +57,7 @@ namespace TianWen.Lib.Tests
             var tab = new HomeTab<RgbaImage>(renderer)
             {
                 DpiScale = dpiScale,
-                FontPath = FontResolver.ResolveSystemFont(),
+                FontPath = AppFace.Text,
             };
             var appState = new GuiAppState { HomeCards = cards };
             for (var i = 0; i < frames; i++)
@@ -83,7 +83,7 @@ namespace TianWen.Lib.Tests
             var opened = new System.Collections.Generic.List<GuiTab?>();
             bus.Subscribe<SelectLocalContextSignal>(s => opened.Add(s.OpenTab));
             bus.Subscribe<SelectRemoteRigSignal>(s => opened.Add(s.OpenTab));
-            var tab = new HomeTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+            var tab = new HomeTab<RgbaImage>(renderer) { FontPath = AppFace.Text, Bus = bus };
             tab.Render(new GuiAppState { HomeCards = cards }, new RectF32(0, 0, renderer.Width, renderer.Height), Now);
 
             var card = Cards(tab).Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a == $"HomeRig:{title}");
@@ -296,7 +296,7 @@ namespace TianWen.Lib.Tests
             var bus = new SignalBus();
             var selected = 0;
             bus.Subscribe<SelectLocalContextSignal>(_ => selected++);
-            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text, Bus = bus };
             var cards = ImmutableArray.Create(
                 FullCard("This computer") with { MountLimit = LatchedOnAMountThatCannotBeStopped },
                 Card("Backyard", running: true),
@@ -848,7 +848,7 @@ namespace TianWen.Lib.Tests
             var bus = new SignalBus();
             var chosen = new System.Collections.Generic.List<HomeBoardView>();
             bus.Subscribe<SetHomeBoardViewSignal>(s => chosen.Add(s.View));
-            var tab = new HomeTab<RgbaImage>(renderer) { FontPath = FontResolver.ResolveSystemFont(), Bus = bus };
+            var tab = new HomeTab<RgbaImage>(renderer) { FontPath = AppFace.Text, Bus = bus };
             var appState = new GuiAppState { HomeCards = [Card("A")], HomeBoardView = HomeBoardView.Auto };
             var area = new RectF32(0, 0, renderer.Width, renderer.Height);
             tab.Render(appState, area, Now);

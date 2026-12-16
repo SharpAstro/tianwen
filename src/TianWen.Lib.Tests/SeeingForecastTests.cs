@@ -118,9 +118,9 @@ public class SeeingForecastTests
     public void TheBandDrawsASeeingRowOnlyWhenThereIsAJetWind()
     {
         using var withJet = new TextCapturingRenderer(800, 600);
-        AltitudeChartRenderer.Render(withJet, State(withJet: true), FontResolver.ResolveSystemFont(), 0, 0, 800, 600);
+        AltitudeChartRenderer.Render(withJet, State(withJet: true), AppFace.Text, 0, 0, 800, 600);
         using var withoutJet = new TextCapturingRenderer(800, 600);
-        AltitudeChartRenderer.Render(withoutJet, State(withJet: false), FontResolver.ResolveSystemFont(), 0, 0, 800, 600);
+        AltitudeChartRenderer.Render(withoutJet, State(withJet: false), AppFace.Text, 0, 0, 800, 600);
 
         withJet.Texts.ShouldContain(t => t.Text == "Seeing");
         withJet.Texts.Count(t => t.Text == "2").ShouldBeGreaterThan(0, "each hour draws its class, Poor at 100 km/h");
@@ -140,7 +140,7 @@ public class SeeingForecastTests
         state.WeatherForecast = [.. jetKmh.Select((jet, h) => Hour(NightStart.AddHours(h), jet))];
         using var renderer = new TextCapturingRenderer(1000, 600);
 
-        AltitudeChartRenderer.Render(renderer, state, FontResolver.ResolveSystemFont(), 0, 0, 1000, 600);
+        AltitudeChartRenderer.Render(renderer, state, AppFace.Text, 0, 0, 1000, 600);
 
         foreach (var digit in new[] { "1", "2", "3", "4", "5" })
         {

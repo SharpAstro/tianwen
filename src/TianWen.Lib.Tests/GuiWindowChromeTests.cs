@@ -34,7 +34,7 @@ public class GuiWindowChromeTests
 
     private static Painted Paint(RgbaImageRenderer renderer, uint width, float dpi, bool sessionRunning)
     {
-        var font = FontResolver.ResolveSystemFont();
+        var font = AppFace.Text;
         var chrome = new GuiWindowChrome<RgbaImage>(renderer) { FontPath = font, DpiScale = dpi };
         chrome.Sidebar.FontPath = font;
         chrome.Sidebar.DpiScale = dpi;
@@ -151,7 +151,7 @@ public class GuiWindowChromeTests
 
         public static ClockRig Painted(RgbaImageRenderer renderer, uint width, float dpi, DateTimeOffset at)
         {
-            var font = FontResolver.ResolveSystemFont();
+            var font = AppFace.Text;
             var chrome = new GuiWindowChrome<RgbaImage>(renderer) { FontPath = font, DpiScale = dpi };
             chrome.Sidebar.FontPath = font;
             chrome.Sidebar.DpiScale = dpi;

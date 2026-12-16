@@ -63,7 +63,7 @@ public class PlanetaryControlPanelFitTests
         {
             Scale = scale;
             _renderer = new RgbaImageRenderer((uint)(PlanetaryControlPanel.BaseWidth * scale), (uint)(1200 * scale));
-            Host = new PlanetaryControlPanelTests.Host(_renderer) { DpiScale = scale, FontPath = FontResolver.ResolveSystemFont() };
+            Host = new PlanetaryControlPanelTests.Host(_renderer) { DpiScale = scale, FontPath = AppFace.Text };
         }
 
         public float Scale { get; }

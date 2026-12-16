@@ -41,7 +41,7 @@ namespace TianWen.Lib.Tests
                 Width = renderer.Width;
                 Height = renderer.Height;
                 DpiScale = 1f;
-                FontPath = FontResolver.ResolveSystemFont();
+                FontPath = AppFace.Text;
             }
 
             protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,
@@ -300,9 +300,8 @@ namespace TianWen.Lib.Tests
         /// wide as its own text measures.
         /// </summary>
         /// <remarks>
-        /// Measured in the face the viewer ships, DejaVu Sans. The harness default is the platform's
-        /// MONOSPACE face, where G and R are one width, and this test passed against the R-wide column
-        /// there until it was moved onto the proportional face.
+        /// Measured in the face the viewer ships, DejaVu Sans. In a MONOSPACE face G and R are one width,
+        /// and this test passed against the R-wide column there until it was moved onto the proportional face.
         /// </remarks>
         [Theory]
         [InlineData(1f)]
@@ -359,7 +358,7 @@ namespace TianWen.Lib.Tests
         /// <b>The popover's buttons are one row of one height.</b> Each is a text node, so a height taken
         /// from its own label made "Calibrate" (ascenders) taller than "Auto" and "Reset WB" beside it, and
         /// the row centred the three at three heights (2026-09-18). Measured in the face the viewer ships:
-        /// the harness's monospace default measures every label one height and hides it.
+        /// a monospace face measures every label one height and hides it.
         /// </summary>
         [Theory]
         [InlineData(1f)]
