@@ -74,6 +74,18 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
 
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
+        // A strip is warped alone and would set its own sky and scale for the root: the warp refuses it (#2444), so say so
+        // here, before any frame is read.
+        if (probe.Interpolation == WarpInterpolation.Lanczos3Rooted)
+        {
+            return new StrategyFit(
+                CanRun: false,
+                EstimatedRamBytes: 0,
+                EstimatedDiskBytes: 0,
+                EstimatedDuration: TimeSpan.MaxValue,
+                Rationale: "Lanczos3Rooted shifts whole frames, which a strip does not (#2444)");
+        }
+
         // Memory model: the cache can hold up to N debayered frames (~N x
         // FrameBytes) when there's headroom, but the strategy will function
         // down to (1 in-flight debayered) + (N strips) + (output + rejmap).
