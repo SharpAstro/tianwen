@@ -60,6 +60,7 @@ public partial class Image
             DebayerAlgorithm.VNG => DebayerVNGAsync(scale, cancellationToken),
             DebayerAlgorithm.AHD => DebayerAHDAsync(scale, cancellationToken, logger: logger),
             DebayerAlgorithm.MHC => DebayerMHCAsync(scale, cancellationToken),
+            DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale, cancellationToken, held: true),
             DebayerAlgorithm.None => throw new ArgumentException("Must specify an algorithm", nameof(debayerAlgorithm)),
             _ => throw new NotSupportedException($"Debayer algorithm {debayerAlgorithm} is not supported"),
         };
@@ -186,6 +187,7 @@ public partial class Image
             DebayerAlgorithm.BilinearMono => await DebayerBilinearMonoAsync(s, cancellationToken, destArrays),
             DebayerAlgorithm.AHD => await DebayerAHDAsync(s, cancellationToken, destArrays),
             DebayerAlgorithm.MHC => await DebayerMHCAsync(s, cancellationToken, destArrays),
+            DebayerAlgorithm.MHCHeld => await DebayerMHCAsync(s, cancellationToken, destArrays, held: true),
             _ => throw new NotSupportedException($"DebayerIntoAsync does not support {debayerAlgorithm}"),
         };
     }
@@ -270,9 +272,11 @@ public partial class Image
     /// artifacts, and (unlike AHD) it never manufactures detail on a single noisy planetary frame.
     /// Output values are linear (not clamped to [0, 1]) -- clamping is a display-domain concern handled by
     /// the GPU shader / stretch pipeline, exactly as <see cref="DebayerAHDAsync"/> and <see cref="DebayerVNGAsync"/> do.
+    /// <para>With <paramref name="held"/> (<see cref="DebayerAlgorithm.MHCHeld"/>, the shader's mode 5) each filled-in value is
+    /// then kept between its same-colour neighbours (<see cref="HeldBetween"/>).</para>
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private async Task<Image> DebayerMHCAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null)
+    private async Task<Image> DebayerMHCAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, bool held = false)
     {
         var width = Width;
         var height = Height;
@@ -343,6 +347,22 @@ public partial class Image
                         }
                     }
 
+                    if (held)
+                    {
+                        if (xRed == yRed) // red or blue site: green beside it, the other colour diagonally
+                        {
+                            g = HeldBetween(g, m1[x], p1[x], m0[x - 1], m0[x + 1]);
+                            var across = HeldBetween(xRed ? b : r, m1[x - 1], m1[x + 1], p1[x - 1], p1[x + 1]);
+                            (r, b) = xRed ? (r, across) : (across, b);
+                        }
+                        else
+                        {
+                            var row = HeldBetween(yRed ? r : b, m0[x - 1], m0[x + 1]);
+                            var column = HeldBetween(yRed ? b : r, m1[x], p1[x]);
+                            (r, b) = yRed ? (row, column) : (column, row);
+                        }
+                    }
+
                     dR[x] = r * scale;
                     dG[x] = g * scale;
                     dB[x] = b * scale;
@@ -388,6 +408,24 @@ public partial class Image
                     }
                 }
 
+                if (held)
+                {
+                    if (xRed == yRed)
+                    {
+                        g = HeldBetween(g, AtMirrored(src, width, height, x, y - 1), AtMirrored(src, width, height, x, y + 1),
+                            AtMirrored(src, width, height, x - 1, y), AtMirrored(src, width, height, x + 1, y));
+                        var across = HeldBetween(xRed ? b : r, AtMirrored(src, width, height, x - 1, y - 1), AtMirrored(src, width, height, x + 1, y - 1),
+                            AtMirrored(src, width, height, x - 1, y + 1), AtMirrored(src, width, height, x + 1, y + 1));
+                        (r, b) = xRed ? (r, across) : (across, b);
+                    }
+                    else
+                    {
+                        var row = HeldBetween(yRed ? r : b, AtMirrored(src, width, height, x - 1, y), AtMirrored(src, width, height, x + 1, y));
+                        var column = HeldBetween(yRed ? b : r, AtMirrored(src, width, height, x, y - 1), AtMirrored(src, width, height, x, y + 1));
+                        (r, b) = yRed ? (row, column) : (column, row);
+                    }
+                }
+
                 dR[x] = r * scale;
                 dG[x] = g * scale;
                 dB[x] = b * scale;
@@ -405,6 +443,23 @@ public partial class Image
                 BayerOffsetY = 0
             });
     }
+
+    /// <summary>How far past the highest of its neighbours a held value may go, as a part of their range (#2787): a small star's peak
+    /// falls between photosites and stands above them all. <c>image.frag</c> has the same number.</summary>
+    private const float MhcHoldMargin = 0.15f;
+
+    /// <summary>A filled-in value kept between the photosites of its colour beside it, two in a row or column.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float HeldBetween(float value, float a, float b)
+    {
+        var (low, high) = (MathF.Min(a, b), MathF.Max(a, b));
+        return MathF.Min(MathF.Max(value, low), high + (MhcHoldMargin * (high - low)));
+    }
+
+    /// <summary><inheritdoc cref="HeldBetween(float, float, float)" path="/summary/node()"/> Here four.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float HeldBetween(float value, float a, float b, float c, float d)
+        => HeldBetween(value, MathF.Min(MathF.Min(a, b), MathF.Min(c, d)), MathF.Max(MathF.Max(a, b), MathF.Max(c, d)));
 
     // MHC 5x5 kernels (coefficients identical to SerImaging.DebayerMhc / the GPU shader).
     // Green at a red/blue site (gain alpha = 1/2).

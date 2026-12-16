@@ -943,7 +943,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
 
         // stretchBlend (vec4 at offset 400) -- (lumaBlend, normalizeScale, debayerMode, texelsPerPixel).
         // debayerMode (z) selects the in-shader Bayer demosaic for the RawBayer path: 1 = MHC, 2 = raw
-        // mosaic, 3 = mono, 4 = VNG, else bilinear. Written by ImageRendererBase.GpuDebayerMode.
+        // mosaic, 3 = mono, 4 = VNG, 5 = MHC held, else bilinear. Written by ImageRendererBase.GpuDebayerMode.
         // texelsPerPixel (w) is how many mosaic texels one screen pixel covers; above 1 the shader
         // demosaics at the screen's resolution rather than sampling one demosaic per pixel, which
         // below 100% aliases the CFA-period noise texture into a lattice (image.frag debayerForZoom).

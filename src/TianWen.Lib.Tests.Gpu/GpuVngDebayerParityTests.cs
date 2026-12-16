@@ -67,7 +67,7 @@ public sealed class GpuVngDebayerParityTests(OffscreenGpuFixture gpu, ITestOutpu
         get
         {
             var cases = new TheoryData<int, int, int, int, int>();
-            foreach (var mode in (int[])[1, 0, 4])
+            foreach (var mode in (int[])[1, 0, 4, 5])
             {
                 foreach (var (offsetX, offsetY, w, h) in PhaseRows)
                 {
@@ -185,6 +185,35 @@ public sealed class GpuVngDebayerParityTests(OffscreenGpuFixture gpu, ITestOutpu
         control.Max.ShouldBeGreaterThan(24, "the fixture must be able to tell two demosaics apart");
         mhc.Max.ShouldBeLessThanOrEqualTo(2, "the same linear kernels, differing only by float order");
         mhc.OutlierFraction.ShouldBeLessThan(0.0005, "the two MHC implementations agree byte for byte, border included");
+    }
+
+    /// <summary>#2787: the shader's held MHC is the CPU's to the frame's edge, at every phase, so a saved file is the picture on
+    /// screen. MHC as it is is the control: the fixture must make the hold act.</summary>
+    [Theory]
+    [MemberData(nameof(Phases))]
+    public async Task TheShaderHeldMhcIsTheCpuHeldMhcToTheFramesEdge(int offsetX, int offsetY, int w, int h)
+    {
+        if (!gpu.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available ({gpu.UnavailableReason})");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var mosaic = BuildMosaic(w, h, offsetX, offsetY);
+
+        var cpuRgba = new byte[w * h * 4];
+        var debayered = await BuildRggbImage(mosaic, offsetX, offsetY).DebayerAsync(DebayerAlgorithm.MHCHeld, normalizeToUnit: false, ct);
+        debayered.RenderStretchedRgba(Passthrough, cpuRgba);
+
+        var held = Compare(cpuRgba, await gpu.InvokeAsync(
+            () => RenderMosaic(mosaic, ImageRendererBase<object>.GpuDebayerMode(DebayerAlgorithm.MHCHeld), offsetX, offsetY), ct), "held MHC shader vs CPU");
+        var control = Compare(cpuRgba, await gpu.InvokeAsync(
+            () => RenderMosaic(mosaic, ImageRendererBase<object>.GpuDebayerMode(DebayerAlgorithm.MHC), offsetX, offsetY), ct), "MHC shader vs held MHC CPU (control)");
+
+        control.Max.ShouldBeGreaterThan(8, "the hold must act on this fixture");
+        held.Max.ShouldBeLessThanOrEqualTo(2, "the same kernels and the same hold, differing only by float order");
+        held.OutlierFraction.ShouldBeLessThan(0.0005, "the two agree byte for byte, border included");
     }
 
     /// <summary>

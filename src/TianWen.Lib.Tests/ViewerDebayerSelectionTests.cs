@@ -105,6 +105,7 @@ public class ViewerDebayerSelectionTests
     [InlineData(DebayerAlgorithm.BilinearMono, 3)]
     [InlineData(DebayerAlgorithm.MHC, 1)]
     [InlineData(DebayerAlgorithm.VNG, 4)]
+    [InlineData(DebayerAlgorithm.MHCHeld, 5)]
     public void TheShaderModeNumbersAreTheOnesImageFragSwitchesOn(DebayerAlgorithm algorithm, int mode)
         => ImageRendererBase<object>.GpuDebayerMode(algorithm).ShouldBe(mode);
 
@@ -171,5 +172,6 @@ public class ViewerDebayerSelectionTests
         ((int)DebayerAlgorithm.AHD).ShouldBe(3);
         ((int)DebayerAlgorithm.MHC).ShouldBe(4);
         ((int)DebayerAlgorithm.Auto).ShouldBe(5);
+        ((int)DebayerAlgorithm.MHCHeld).ShouldBe(6);
     }
 }

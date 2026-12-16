@@ -148,6 +148,7 @@ public class VngFlatFieldBiasTests
     [Theory]
     [InlineData(DebayerAlgorithm.VNG)]
     [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
     [InlineData(DebayerAlgorithm.AHD)]
     public async Task InterpolatedGreenIsUnbiasedAtBothRedAndBlueSites(DebayerAlgorithm algorithm)
     {
@@ -170,6 +171,7 @@ public class VngFlatFieldBiasTests
     [Theory]
     [InlineData(DebayerAlgorithm.VNG)]
     [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
     [InlineData(DebayerAlgorithm.AHD)]
     public async Task NoTwoPixelAlternationOnEitherAxisOfAFlatField(DebayerAlgorithm algorithm)
     {
