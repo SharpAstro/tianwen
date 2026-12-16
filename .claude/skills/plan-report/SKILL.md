@@ -58,6 +58,7 @@ read alone only warns and lists no priorities.)
 | Kind | Level | Meaning | Fix |
 |---|---|---|---|
 | `dead-anchor` | ERROR | An issue links `plan.md#anchor`, and no such heading exists. A heading was renamed, or the link was typed. Line permalinks (`#L12-L30`) are exempt. | Edit the issue's **Plan:** line to the current heading's anchor (the tool's `slug()` is GitHub's rule). A heading that carries a status or a date breaks its links whenever that changes: prefer keeping status out of headings. |
+| `anchor-ahead` | WARN | An issue links a heading that does not exist yet and that an open PR adds (the message names the PR). | Nothing: it resolves when that PR merges. If the PR is closed without merging, the link becomes a `dead-anchor`. |
 | `missing-plan` | ERROR | An issue links a plan file that does not exist. | Point it at the right plan, or drop the link. |
 | `milestone-closed` | ERROR | A closed milestone still holds open issues. | Reopen the milestone, or move the issues. |
 | `milestone` | WARN | An issue links plan X but sits in another milestone, or none. | `gh api -X PATCH repos/SharpAstro/tianwen/issues/<n> -F milestone=<X's number>`. An issue serving several plans keeps ONE home milestone, the plan on its **Plan:** line. |

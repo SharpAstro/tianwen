@@ -24,6 +24,8 @@ on:
 permissions:
   contents: read
   issues: read
+  # A link to a heading an open PR adds is a warning, so the open PRs' diffs are read (only when a link is dead).
+  pull-requests: read
 
 jobs:
   plan-report:
