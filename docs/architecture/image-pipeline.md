@@ -301,12 +301,18 @@ The fragment shader handles all image processing in a single pass per pixel:
    **MHC held (mode 5, `DebayerAlgorithm.MHCHeld`, #2787)** is MHC with each filled-in value kept between the lowest and highest of
    the same-colour photosites beside it, the top end 15 percent of their range higher (`Image.HeldBetween`, `heldBetween` in the
    shader). MHC's correction overshoots beside a small bright star: a checkerboard of dark pixels round it, 12 percent of its peak deep
-   on a real IMX533 frame, 0.3 percent held. The star's light is within 3 percent as a **stack average** over the places a star falls on
-   the mosaic (a dithered stack); it is not a per-star bound. One small star (1.7 px FWHM, `DebayerMhcHeldTests`) on one still takes a
+   on a real IMX533 frame, 0.3 percent held. On that frame the light of the stars above 200 sigma was kept at 0.97 / 0.99 / 0.97 of the truth (red, green, blue) as a **stack
+   average** over the places a star falls on the mosaic (a dithered stack); it is not a per-star bound, and not a bound for small stars:
+   the drizzled masters of #2787 (binned to about 1.3 px, a 16-frame average) kept 0.98 / 1.02 / 0.95 on Lobster and 0.92 / 1.02 / 0.99 on Rim. One small star (1.7 px FWHM, `DebayerMhcHeldTests`) on one still takes a
    position-dependent colour cast: centred on a red photosite its red, green and blue light read about 1.46 / 0.89 / 0.44 of the truth
-   (0.44 / 0.89 / 1.46 on a blue one), and the mean over places has green about 6 percent high. Wider stars clip less. Every demosaic here
-   tints such a star: against a known answer (941 stars of a drizzled master laid back on a mosaic, 8 single frames), half of the sharper
-   ones (1.1 to 1.4 px) had red over green off by up to 33 percent by AHD, 45 by MHC, 53 by VNG and 58 held. Holding the colour difference (value minus the same-site green) instead of the raw value might remove the
+   (0.44 / 0.89 / 1.46 on a blue one), and the mean over those places has green about 6 percent high (the synthetic 1.7 px star of
+   `DebayerMhcHeldTests`). Wider stars clip less. Every demosaic here tints a small star, and held is no exception: measured against a
+   known answer (941 stars of a drizzled master laid back on a mosaic, 8 single frames; the error is that of red over green against the
+   known one), the MEDIAN of the sharper half of the stars (about 1.1 to 1.4 px wide, depending on how the width is read) is off by no more
+   than 33 percent with AHD, 45 with MHC, 53 with VNG and 58 held. Plain averaging is 46, so MHC is no better than averaging here, and
+   held has the largest error of the list, above the viewer's default VNG. It is offered for the dark ring, not the colour. The figures
+   come from the reply on issue #2788, not from a tool in the tree. Holding the colour difference (value minus the same-site green)
+   instead of the raw value might remove the
    cast; it is not tried. It is a choice for stills beside MHC, with that cast as its price; a SER stream
    and `PlanetaryMaster` keep MHC, since what the hold does to a planet's limb and fine detail is not measured.
 
