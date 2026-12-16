@@ -29,12 +29,13 @@
         <div class="boot">
             <div class="boot-spinner"></div>
             <div class="boot-text">Loading TianWen...</div>
-            <!-- Also what an agent sees: turning HTML into text drops the link element in the head and keeps this. -->
+            <!-- Also what an agent sees: turning HTML into text drops the link element in the head and keeps this. The link's
+                 text is the whole address, because such a conversion may drop the href too. -->
             <noscript>
                 <div style="max-width: 34em; padding: 0 16px; line-height: 1.5;">
                     TianWen's observation planner and sky atlas run in the browser and need JavaScript and WebAssembly.
                     What TianWen is, how to link to an object in the atlas, and where the documentation is:
-                    <a href="llms.txt" style="color: inherit;">llms.txt</a>
+                    <a href="llms.txt" style="color: inherit;">https://sharpastro.github.io/tianwen/llms.txt</a>
                 </div>
             </noscript>
         </div>
