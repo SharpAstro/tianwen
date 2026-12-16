@@ -102,6 +102,8 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A thread stress test runs off CI** (`StressTestGate.SkipOnCi`) on threads of its own (`LongRunning`).
 - **A wall-clock latency bar is opt-in** (`TIANWEN_TIMING_TESTS=1`, `TimingTestGate`, `TimingCollection`) and never widened.
 - **A test of 30 s or more on CI is `[Trait("Category", "Heavy")]`**, tagged by measurement, never by guess.
+- **A test makes its timers on `FakeTimeProviderWrapper`, never on a `FakeTimeProvider` two threads use** (its timer can
+  be queued with no callback and kill the clock: `session-test-harness.md`).
 - **A shared fixture plus an assertion about a FIRST write is an order dependency**: establish the precondition in the test.
 - **A zero-allocation bound is asserted on the least of several readings** (`AllocationReadings.Least`), never on one.
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).

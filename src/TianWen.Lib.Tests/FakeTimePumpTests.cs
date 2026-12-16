@@ -513,6 +513,24 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// The deterministic guard for the race below, which only the off-CI stress test reproduces: a disposed timer keeps
+        /// its inner timer undisposed (disarmed), so a <c>Change</c> that overtakes the dispose cannot queue a null callback.
+        /// </summary>
+        [Fact(Timeout = 30_000)]
+        public void ADisposedTimerKeepsItsInnerTimerLiveAndDisarmed()
+        {
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            var fired = 0;
+            var timer = time.CreateTimer(_ => fired++, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+
+            timer.Dispose();
+
+            FakeTimeProviderWrapper.InnerTimerIsLive(timer).ShouldBeTrue("a disposed inner timer is what let a Change queue a null callback");
+            time.Advance(TimeSpan.FromMinutes(1));
+            fired.ShouldBe(0, "a disposed timer is disarmed");
+        }
+
+        /// <summary>
         /// A timer changed on one thread and disposed on another must not kill the clock. <c>FakeTimeProvider</c>'s own
         /// timer could be queued there with no callback: the advance that reached it threw a
         /// <see cref="NullReferenceException"/>, and the clock fired nothing ever again. A focuser move armed by the pump's
@@ -530,45 +548,63 @@ namespace TianWen.Lib.Tests
             var timer = time.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             using var start = new Barrier(2);
             using var end = new Barrier(2);
+            // Each thread cancels it when it ends, so one that threw cannot leave the other parked at a barrier.
+            using var bothEnd = new CancellationTokenSource();
+            var ct = bothEnd.Token;
 
             var disposing = Task.Factory.StartNew(() =>
             {
-                for (var round = 0; round < Rounds; round++)
+                try
                 {
-                    start.SignalAndWait();
-                    timer.Dispose();
-                    end.SignalAndWait();
+                    for (var round = 0; round < Rounds; round++)
+                    {
+                        start.SignalAndWait(ct);
+                        timer.Dispose();
+                        end.SignalAndWait(ct);
+                    }
+                }
+                finally
+                {
+                    bothEnd.Cancel();
                 }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
             var changing = Task.Factory.StartNew(() =>
             {
                 var broken = 0;
-                for (var round = 0; round < Rounds; round++)
+                try
                 {
-                    start.SignalAndWait();
-                    timer.Change(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
-                    end.SignalAndWait();
-
-                    try
+                    for (var round = 0; round < Rounds; round++)
                     {
-                        time.Advance(TimeSpan.FromMilliseconds(100));
-                    }
-                    catch (NullReferenceException)
-                    {
-                        // Counted, not thrown: the other thread is at the barrier and would wait there for ever. The clock is dead now.
-                        broken++;
-                        time = new FakeTimeProviderWrapper(now);
-                    }
+                        start.SignalAndWait(ct);
+                        timer.Change(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+                        end.SignalAndWait(ct);
 
-                    timer = time.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                        try
+                        {
+                            time.Advance(TimeSpan.FromMilliseconds(100));
+                        }
+                        catch (NullReferenceException)
+                        {
+                            // Counted, not thrown: the other thread is at the barrier and would wait there for ever. The clock is dead now.
+                            broken++;
+                            time = new FakeTimeProviderWrapper(now);
+                        }
+
+                        timer = time.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                    }
+                }
+                finally
+                {
+                    bothEnd.Cancel();
                 }
 
                 return broken;
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-            await disposing;
+            // The changing task first: when it threw, its exception is the real one and the disposing task only saw the cancel.
             (await changing).ShouldBe(0);
+            await disposing;
 
             var fired = 0;
             using var last = time.CreateTimer(_ => fired++, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);

@@ -63,6 +63,13 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </summary>
     internal Action? BetweenRecordAndInnerTimer { get => _recording.Seam; set => _recording.Seam = value; }
 
+    /// <summary>
+    /// Whether the inner <see cref="FakeTimeProvider"/> timer behind a timer made here is still live (not disposed), which a
+    /// disposed wrapper timer must keep: the inner dispose is what raced a <c>Change</c> into a null callback.
+    /// </summary>
+    internal static bool InnerTimerIsLive(ITimer timer)
+        => timer is RecordingTimeProvider.RecordedTimer { InnerTakesChange: true };
+
     /// <summary>Whether a live one-shot timer is due after <paramref name="atLeast"/> from now (the look of <see cref="WaitForTimerDueAfterAsync"/>).</summary>
     internal bool HasTimerDueAfter(TimeSpan atLeast) => _recording.HasOneShotDueAfter(_fake.GetUtcNow().UtcTicks + atLeast.Ticks);
 
@@ -671,7 +678,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// still the inner clock's own; this only wraps its callback, to move the due time on as it fires, and its
     /// <see cref="ITimer.Change"/> and dispose, to keep the record in step.
     /// </summary>
-    private sealed class RecordingTimeProvider(FakeTimeProvider inner) : TimeProvider
+    internal sealed class RecordingTimeProvider(FakeTimeProvider inner) : TimeProvider
     {
         private readonly ConcurrentDictionary<RecordedTimer, byte> _timers = new();
 
@@ -796,7 +803,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         /// <summary>How many times a timer made here has fired, periodic ones included.</summary>
         public long Fires => Interlocked.Read(ref _fires);
 
-        private sealed class RecordedTimer(RecordingTimeProvider owner, TimerCallback callback, object? state) : ITimer
+        internal sealed class RecordedTimer(RecordingTimeProvider owner, TimerCallback callback, object? state) : ITimer
         {
 
             private long _nextDue = long.MaxValue;
@@ -946,6 +953,12 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             /// <see cref="Fire"/> does nothing once this one is disposed.
             /// </summary>
             private void Disarm() => Inner?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+            /// <summary>
+            /// Whether the inner timer still takes a change: a disposed one answers false. A disposed wrapper timer must keep
+            /// this true (see <see cref="Disarm"/>); the unit test reads it because the race it guards is not reproducible on CI.
+            /// </summary>
+            public bool InnerTakesChange => Inner?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan) ?? false;
 
             public void Dispose()
             {
