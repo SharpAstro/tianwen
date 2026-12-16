@@ -2310,7 +2310,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "--mode stars (#1241): a catalogued star under 30 sigma, whose three channels were each fitted mostly to noise, or one found " +
                           "only in what a brighter neighbour's subtraction left, is drawn " +
                           "in the colour of a well measured star of the same master, at its own light, so no tile holds the tiny pink, red and " +
-                          "green stars that noise made. Off by default.",
+                          "green stars that noise made. Not with --star-lobes, whose lobes are such neighbours. Off by default.",
         };
         var giantStarsOpt = new Option<string?>("--giant-stars")
         {

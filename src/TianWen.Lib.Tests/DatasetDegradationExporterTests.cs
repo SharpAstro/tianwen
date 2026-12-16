@@ -2533,8 +2533,9 @@ namespace TianWen.Lib.Tests
             RedToGreen(on).ShouldNotBeEmpty();
             RedToGreen(on).ShouldAllBe(static v => Math.Abs(v - 0.5) < 1e-3);
 
-            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
-                on with { StarLobes = true }, logger: null, TestContext.Current.CancellationToken));
+            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                on with { StarLobes = true }, logger: null, TestContext.Current.CancellationToken)))
+                .Message.ShouldContain("lobe");
         }
 
         /// <summary>#1241: a held cell's stars carry a photo's betas (the fixture's one master, 2.8 in every channel) and not the
