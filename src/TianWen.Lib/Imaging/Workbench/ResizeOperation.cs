@@ -14,7 +14,7 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// <remarks>
 /// <para><b>One setting says the size</b>, and the picture's proportions are always kept: a share of the old size, a width, a
 /// height, or a bin. A bin averages whole blocks and drops the columns and rows that do not fill one, as a camera does
-/// (<see cref="Image.Downsample"/>); the others put the whole frame on the new grid (<see cref="Image.Resize"/>).</para>
+/// (<see cref="Image.Bin"/>, a float image); the others put the whole frame on the new grid (<see cref="Image.Resize"/>).</para>
 /// <para>The result is on the image's own scale: an average of the pixels, never their sum.</para>
 /// </remarks>
 public sealed class ResizeOperation : Operation<ResizeSettings>

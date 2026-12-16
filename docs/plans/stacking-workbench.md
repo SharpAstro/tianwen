@@ -444,7 +444,7 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 |---|---|---|---|---|
 | Geometry | Crop, auto-crop | `Image.Crop`, `WCS.CroppedTo`, `MasterCrop`, `MasterAutoCrop` (the rectangle solver, in Lib) | `image crop` (a given rectangle, #2244), `image autocrop` (through `CropOperation`, which calls `MasterAutoCrop`) | `tianwen stack` still crops by its own rule: whether it should call `MasterAutoCrop` (#2291, see Crop and auto-crop) |
 | Geometry | Rotate, flip | `Image.TransformAsync` and `WarpToReferenceGridAsync` (a matrix; no named rotate or flip; `Image.Affine` is a per-value line, not geometry) | none | The routine and verb; the WCS carried (#2280) |
-| Geometry | Resample, bin | `Image.Resize` (averages where it shrinks), `Image.Downsample`, `WCS.ResizedBy`, through `ResizeOperation` | `image resize` | |
+| Geometry | Resample, bin | `Image.Resize` (averages where it shrinks), `Image.Bin` (a float block mean), `WCS.ResizedBy`, through `ResizeOperation`; `Image.MetaForGrid` moves DATASEC/BIASSEC onto the new grid, keeps the alignment cards (scaling the drift) and drops the canvas origin | `image resize` | |
 | Geometry | Align to a reference | `FrameRegistration` | `image align` | |
 | Astrometry | Plate solve | the solver | `tianwen solve` | |
 | Background | Gradient | `ClassicalBackgroundExtractor`, the GraXpert backend | `image flatten` | |

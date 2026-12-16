@@ -293,6 +293,29 @@ public sealed class ImageFileVerbTests : IDisposable
         binned.ImageMeta.DataSection.ShouldBe(new PixelRect(2, 1, 16, 10));
     }
 
+    /// <summary>A bin's in-memory peak is the mean's, not the source's; and a resized comet master's alignment cards read back from the written file.</summary>
+    [Fact]
+    public async Task ResizeBinStatesItsOwnPeakAndWritesTheScaledAlignmentCards()
+    {
+        var plane = Plane(40, 24, (x, y) => ((x & 1) == 1 && (y & 1) == 1) ? 103f : 100f);
+        var alignment = new AlignmentProvenance("Comet", CanvasOriginX: 4, CanvasOriginY: 6, ReferenceFrame: "ref.fits", DriftPxPerHour: new System.Numerics.Vector2(4f, 6f));
+        var source = new Image([plane], BitDepth.Int16, 103f, 100f, 0f,
+            new ImageMeta { Instrument = "Test camera", SensorType = SensorType.Monochrome, PixelSizeX = 4f, PixelSizeY = 4f, BinX = 1, BinY = 1, Alignment = alignment });
+
+        var binned = source.Bin(2);
+        binned.MaxValue.ShouldBe(100.75f, 1e-3f);
+        binned.MinValue.ShouldBe(100.75f, 1e-3f);
+
+        var path = Write(source, "comet.fits");
+        (await RunAsync("resize", path, "--bin", "2")).Exit.ShouldBe(0);
+        var read = Read(Path.Combine(Path.GetDirectoryName(path) ?? "", "comet_resized.fits"), out _);
+        var kept = read.ImageMeta.Alignment.ShouldNotBeNull("the alignment cards that are not in pixels survive the file");
+        kept.Basis.ShouldBe("Comet");
+        kept.ReferenceFrame.ShouldBe("ref.fits");
+        kept.CanvasOriginX.ShouldBeNull();
+        kept.DriftPxPerHour.ShouldBe(new System.Numerics.Vector2(2f, 3f));
+    }
+
     [Fact]
     public async Task DebayerMonoIsOneGreyPlane()
     {

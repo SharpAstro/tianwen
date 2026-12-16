@@ -238,7 +238,25 @@ public partial class Image
             planes[c] = binned.Planes[c].Data;
         }
 
-        return new Image(planes, BitDepth.Float32, binned.MaxValue, binned.MinValue, Pedestal, binned.ImageMeta, SamplesAreUnitReferred);
+        // The peak of the mean, as Resize measures it, not the source's.
+        var (max, min) = (float.NegativeInfinity, float.PositiveInfinity);
+        foreach (var plane in planes)
+        {
+            foreach (var v in plane)
+            {
+                // Both comparisons are false for a NaN.
+                if (v > max)
+                {
+                    max = v;
+                }
+                if (v < min)
+                {
+                    min = v;
+                }
+            }
+        }
+
+        return new Image(planes, BitDepth.Float32, float.IsFinite(max) ? max : binned.MaxValue, float.IsFinite(min) ? min : binned.MinValue, Pedestal, binned.ImageMeta, SamplesAreUnitReferred);
     }
 
     // For one axis of a resize: which source samples each new pixel reads, and how much of each. Every new pixel has the same number of
