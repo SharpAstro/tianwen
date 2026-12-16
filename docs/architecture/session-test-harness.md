@@ -39,6 +39,13 @@ pool) moves no counter. `DALCameraSdkGateTests.ADisconnectDuringSetupEndsTheSegm
 that way and failed five times on Windows CI with "Pumped 00:00:10 of fake time over 2 advances" (#2620); holding the
 segment's thread 150 ms reproduced it 20 times in 20.
 
+**One thread moves the fake clock.** Only one thread at a time fires its timers: an `Advance` made on a second thread meanwhile
+returns at once, the clock moved and no timer fired. A test that sleeps on the clock in a loop of its own beside the session makes
+two such threads, since without `ExternalTimePump` every `SleepAsync` is an advance. Held up in the middle of one, the test let
+`MoveTelescopeCoversToStateAsync` run through all 1,000 of its 3 s waits, 50 minutes of fake time in 7 ms of real time, before the
+timer that opens the cover had fired, and the move was reported as failed (#2462, reproduced by holding one callback open). So
+the pump is the only thing that advances (`SessionLifecycleTests.PumpedAsync`), and `OneThreadMovesTheFakeClockTests` fails on the loop.
+
 **A timer callback that throws kills the fake clock.** `FakeTimeProvider.WakeWaiters` closes a gate before it runs the
 callbacks and opens it only after the last one returned, so after an exception no timer on that clock fires again, while
 the exception goes to whoever called `Advance`, who may log it and carry on. On CI (2026-12-16, tianwen#2781) that read
