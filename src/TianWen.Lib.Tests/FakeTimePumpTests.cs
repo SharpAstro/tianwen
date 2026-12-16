@@ -492,5 +492,113 @@ namespace TianWen.Lib.Tests
             time.Advance(due);
             fired.ShouldBe(1);
         }
+
+        /// <summary>
+        /// A timer disposed while it is being armed stays disposed: the arming answers false, and the timer neither fires
+        /// nor shows a due time. The seam disposes it there, deterministically.
+        /// </summary>
+        [Fact(Timeout = 30_000)]
+        public void ATimerDisposedWhileItIsArmedNeverFires()
+        {
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            var fired = 0;
+            var timer = time.CreateTimer(_ => fired++, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            time.BetweenRecordAndInnerTimer = timer.Dispose;
+
+            timer.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)).ShouldBeFalse("it was disposed before it was armed");
+
+            time.HasTimerDueAfter(TimeSpan.Zero).ShouldBeFalse();
+            time.Advance(TimeSpan.FromMinutes(1));
+            fired.ShouldBe(0);
+        }
+
+        /// <summary>
+        /// A timer changed on one thread and disposed on another must not kill the clock. <c>FakeTimeProvider</c>'s own
+        /// timer could be queued there with no callback: the advance that reached it threw a
+        /// <see cref="NullReferenceException"/>, and the clock fired nothing ever again. A focuser move armed by the pump's
+        /// thread while a frame's writer advanced the clock did it once on CI (tianwen#2781, functional shard 1 of 3).
+        /// </summary>
+        [Fact(Timeout = 120_000)]
+        public async Task ATimerChangedAndDisposedAtOnceLeavesTheClockRunning()
+        {
+            StressTestGate.SkipOnCi();
+
+            // Without the fix 19 clocks in 1,000,000 rounds died (win-arm64), so about 6 are expected in this many.
+            const int Rounds = 300_000;
+            var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var time = new FakeTimeProviderWrapper(now);
+            var timer = time.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            using var start = new Barrier(2);
+            using var end = new Barrier(2);
+
+            var disposing = Task.Factory.StartNew(() =>
+            {
+                for (var round = 0; round < Rounds; round++)
+                {
+                    start.SignalAndWait();
+                    timer.Dispose();
+                    end.SignalAndWait();
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            var changing = Task.Factory.StartNew(() =>
+            {
+                var broken = 0;
+                for (var round = 0; round < Rounds; round++)
+                {
+                    start.SignalAndWait();
+                    timer.Change(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+                    end.SignalAndWait();
+
+                    try
+                    {
+                        time.Advance(TimeSpan.FromMilliseconds(100));
+                    }
+                    catch (NullReferenceException)
+                    {
+                        // Counted, not thrown: the other thread is at the barrier and would wait there for ever. The clock is dead now.
+                        broken++;
+                        time = new FakeTimeProviderWrapper(now);
+                    }
+
+                    timer = time.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                }
+
+                return broken;
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            await disposing;
+            (await changing).ShouldBe(0);
+
+            var fired = 0;
+            using var last = time.CreateTimer(_ => fired++, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            time.Advance(TimeSpan.FromSeconds(1));
+            fired.ShouldBe(1, "the clock still fires its timers");
+        }
+
+        /// <summary>
+        /// A timer callback that throws leaves <c>FakeTimeProvider</c> unable to fire another timer, so a loop waiting on one
+        /// never moves again. The exception goes to whoever advanced the clock, which may log it and carry on (a session
+        /// does, for a frame it could not save), so the pump says what happened instead of reporting a stall hours later.
+        /// </summary>
+        [Fact(Timeout = 30_000)]
+        public async Task APumpWhoseClockATimerCallbackKilledSaysSo()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)) { ExternalTimePump = true };
+            using var bad = time.CreateTimer(static _ => throw new NotSupportedException("boom"), null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            Should.Throw<NotSupportedException>(() => time.Advance(TimeSpan.FromSeconds(1)));
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var observed = new StrongBox<long>();
+            var loop = TickingLoopAsync(time, observed, cts.Token);
+
+            var said = await Should.ThrowAsync<InvalidOperationException>(
+                () => time.PumpUntilCompletedAsync(loop, Budget, progress: () => Interlocked.Read(ref observed.Value), cancellationToken: ct));
+            said.InnerException.ShouldBeOfType<NotSupportedException>().Message.ShouldBe("boom");
+
+            await cts.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(() => loop);
+        }
     }
 }
