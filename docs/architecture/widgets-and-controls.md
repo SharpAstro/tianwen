@@ -576,7 +576,7 @@ Every text is measured in the face the apps draw, the bundled DejaVu Sans
 and DejaVu Sans Mono on Linux CI answer differently, so a Windows run could not see the Linux overflow that turned TIA2507's
 CI red four times (#2560). The sweep was first; since #2562 it is every test of `TianWen.Lib.Tests`, the ones that assert no fit
 too, because a new test is written by copying another. `SweepMeasuresInTheAppFaceTests` (Category Invariant) guards it: no source of the project names a
-platform face (`ResolveSystemFont`, `FontResolver`, a Consolas or DejaVu Sans Mono name), the face file sits beside the test binary (a missing face measures every text as nothing and every fit
+platform face (`ResolveSystemFont`, `FontResolver`, a call of `BundledFonts.Resolve()`, a Consolas or DejaVu Sans Mono name; `BundledFontsTests` alone is exempt, by file name, because it tests that resolution), the face file sits beside the test binary (a missing face measures every text as nothing and every fit
 passes), and it is byte for byte the file the Gui and Web apps ship.
 
 ## The FITS viewer widget: partials, one layout root, one slider, the live-preview host, the `?` menu
