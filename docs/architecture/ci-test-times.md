@@ -115,7 +115,12 @@ Linux and 934 on Windows (against 1067 and 1228), and the x64 shards start about
 - **`ExternalPlateSolverProcessTests.ACancelledSolveKillsTheToolAndRethrows` timed out at 60 s on Windows in round 3**,
   the first of its class to start `pwsh` in that process, and printed nothing. The test now waits for the tool's id
   or the solve, whichever comes first, logs every stage and tool line live, and the stand-in starts its child without
-  a cmdlet (module auto-loading is the one first-use cost on its path). The cause is not proven; the log will say.
+  a cmdlet (module auto-loading is the one first-use cost on its path). The log said it (#2195): `ping` wrote
+  to the same output as the stand-in, so now and then the inner process's id landed inside one of ping's lines
+  ("Pinging 127.0.0.1 68352with 32 bytes of data:"), no line was an id, and the test waited for one to its timeout. 1 run
+  in 120 on a quiet machine. The two probe tests wait for the same id and timed out the same way (#2549), with no log to
+  show it. ping has an output of its own since, every test of the class logs, and the class is in
+  `TianWen.Lib.Tests.Functional`, with the other tests that start real processes.
 
 ## Run 42900071837 (round 4) against the before run, classes at 2 s or more
 

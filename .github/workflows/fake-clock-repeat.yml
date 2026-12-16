@@ -86,7 +86,7 @@ jobs:
       - name: Loop the fake-clock tests
         shell: pwsh
         run: |
-          $classes = 'GeminiPowerBoxTests', 'FakeTimePumpTests', 'GeminiDeadlineTests', 'AlpacaDeadlineTests', 'CanonDeadlineTests', 'NodeClientDeadlineTests', 'AdaptiveExposureRampDeadlineTests', 'AlpacaImageDownloadTests', 'ExternalPlateSolverProcessTests'
+          $classes = 'GeminiPowerBoxTests', 'FakeTimePumpTests', 'GeminiDeadlineTests', 'AlpacaDeadlineTests', 'CanonDeadlineTests', 'NodeClientDeadlineTests', 'AdaptiveExposureRampDeadlineTests', 'AlpacaImageDownloadTests'
           $filters = $classes | ForEach-Object { '--filter-class'; "TianWen.Lib.Tests.$_" }
           $n = [int]$env:ITERATIONS
           for ($i = 1; $i -le $n; $i++) {

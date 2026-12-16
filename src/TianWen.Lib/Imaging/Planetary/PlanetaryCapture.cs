@@ -527,8 +527,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
         // Snap the requested size to the camera's real ROI rule (free step-1 default for ASCOM / Alpaca; the fake
         // reports ZWO-style 8 / 2). The whole sensor is a legal size.
         var snapped = camera.RoiConstraints.Snap(new RoiRect(0, 0, width, height));
-        camera.NumX = snapped.Width;
-        camera.NumY = snapped.Height;
+        camera.SetFrameSize(snapped.Width, snapped.Height);
         return (snapped.Width, snapped.Height);
     }
 
@@ -1662,10 +1661,10 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
             if (rw > 0 && rh > 0)
             {
                 // Snapped here, for every host, as the start's window is (ConfigureRoi): a size a host already snapped
-                // snaps to itself, and one a client asked for over the wire must not reach the camera unsnapped.
+                // snaps to itself, and one a client asked for over the wire must not reach the camera unsnapped. Width and
+                // height in one call: the stream is running, and a pass between two writes restarts it at half of the change.
                 var snapped = camera.RoiConstraints.Snap(new RoiRect(0, 0, rw, rh));
-                camera.NumX = snapped.Width;
-                camera.NumY = snapped.Height;
+                camera.SetFrameSize(snapped.Width, snapped.Height);
             }
 
             if (video is not null && (expTicks > 0 || gain >= 0 || depth != 0 || highSpeed >= 0))

@@ -119,6 +119,19 @@ public interface ICameraDriver : IDeviceDriver
     int NumY { get; set; }
 
     /// <summary>
+    /// Sets the subframe's width and height together (in binned pixels): <see cref="NumX"/> and <see cref="NumY"/> in one
+    /// call. A camera that streams reads the size between two frames, so a stream pass that falls between two separate
+    /// writes restarts it at the new width and the OLD height, and then again at the size asked for (#2760). A driver whose
+    /// stream reads the size while it runs overrides this and publishes both at once.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The size does not fit the binned sensor.</exception>
+    void SetFrameSize(int width, int height)
+    {
+        NumX = width;
+        NumY = height;
+    }
+
+    /// <summary>
     /// Returns the width of the camera chip in unbinned pixels or a value smaller than 0 when not initialised.
     /// </summary>
     int CameraXSize { get; }

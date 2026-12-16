@@ -103,9 +103,9 @@ public class DALCameraVideoTests(ITestOutputHelper output)
         await using var frames = camera.CaptureVideoAsync(OneMillisecond, ct).GetAsyncEnumerator(ct);
         (await NextAsync(frames)).Release();
 
-        // The body refuses a new size while it streams (as ZWO's does), so the stream must stop, resize and start.
-        camera.NumX = 32;
-        camera.NumY = 16;
+        // The body refuses a new size while it streams (as ZWO's does), so the stream must stop, resize and start. Once: the
+        // size is one change, where NumX and then NumY let a stream pass between them restart it at 32 x 32 first (#2760).
+        camera.SetFrameSize(32, 16);
         Image frame;
         while ((frame = await NextAsync(frames)).Width != 32)
         {
@@ -116,6 +116,36 @@ public class DALCameraVideoTests(ITestOutputHelper output)
         state.VideoStarts.ShouldBe(2);
         state.VideoStops.ShouldBe(1);
         camera.VideoRoi.Width.ShouldBe(32);
+    }
+
+    /// <summary>
+    /// The stream reads the settings whole, once a pass, so a size that is ONE change to them can never be seen half made
+    /// (#2760). Counted, not raced: the pass that falls between two changes is a matter of a few nanoseconds.
+    /// </summary>
+    [Fact]
+    public async Task ASizeIsOneChangeToTheSettingsSoNoStreamPassSeesHalfOfIt()
+    {
+        var (camera, _) = await StreamingCameraAsync();
+        var before = camera.SettingsRevision;
+
+        camera.SetFrameSize(32, 16);
+
+        (camera.NumX, camera.NumY).ShouldBe((32, 16));
+        camera.SettingsRevision.ShouldBe(before + 1, "width and height are set in one change");
+    }
+
+    [Theory]
+    [InlineData(0, 16)]
+    [InlineData(101, 16)]
+    [InlineData(32, 0)]
+    [InlineData(32, 101)]
+    public async Task ASizeThatDoesNotFitTheSensorChangesNeitherSide(int width, int height)
+    {
+        var (camera, _) = await StreamingCameraAsync(width: 64, height: 32);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => camera.SetFrameSize(width, height));
+
+        (camera.NumX, camera.NumY).ShouldBe((64, 32), "the width is not taken when the height is refused");
     }
 
     [Fact(Timeout = 30_000)]
