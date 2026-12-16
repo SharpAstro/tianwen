@@ -39,6 +39,21 @@ public readonly record struct MasterAutoCropResult(
     bool DeclinedTrimKept = false);
 
 /// <summary>
+/// What counts as a hole in a coverage plane: a block of <paramref name="BlockPx"/> px holding under
+/// <paramref name="UnderFraction"/> of full weight, where that reaches the border.
+/// </summary>
+/// <param name="UnderFraction">The share of full coverage a block has to hold to be kept.</param>
+/// <param name="BlockPx">The block side the plane is read over.</param>
+public readonly record struct CoverageAbsence(double UnderFraction, int BlockPx)
+{
+    /// <summary>
+    /// The stack's rule, half of full weight over 8 px blocks: fine enough that a corner wedge costs little more than itself,
+    /// coarse enough (64 drizzle cells) that a cell's own 10 % scatter averages out.
+    /// </summary>
+    public static CoverageAbsence InsideTheOutline { get; } = new(UnderFraction: 0.5, BlockPx: 8);
+}
+
+/// <summary>
 /// The crop rule: what a refused edge loses, and an optional margin. One rule per kind of consumer,
 /// stated by the caller, never implied.
 /// </summary>
@@ -66,6 +81,22 @@ public sealed record MasterAutoCropRule(CoverageTrimPolicy Policy, double Margin
 
     private static double HeldMargin(double margin) => double.IsNaN(margin) ? 0.0 : Math.Clamp(margin, 0.0, MaxMargin);
 
+    /// <summary>
+    /// What the coverage plane takes off. Null, which is every rule but <see cref="ForStack"/>: all that not every frame
+    /// reached (<see cref="Image.CoverageCropRectangle"/>). Given: holes alone, for a caller that states the outline every
+    /// frame reached and so needs no rim from the plane.
+    /// </summary>
+    /// <remarks>
+    /// The two differ where the plane is a few percent short beside the rim. Measured on the SV605CC Tarantula of
+    /// 2026-10-17: one 16 px block there held 0.927 of full weight (masked warm pixels cluster in that corner), the
+    /// every-frame rule took it for rim, and since a rectangle can remove a block only as a stripe it cost 34 good columns.
+    /// </remarks>
+    public CoverageAbsence? Absence { get; init; }
+
+    /// <summary>The stack's rule, beside the outline it knows: the coverage plane takes off holes alone, and there is no margin.</summary>
+    public static MasterAutoCropRule ForStack { get; } =
+        new(CoverageTrimPolicy.KeepEveryPixel) { Absence = CoverageAbsence.InsideTheOutline };
+
     /// <summary>The viewer's rule: a refused edge is left alone and there is no margin.</summary>
     public static MasterAutoCropRule ForViewing { get; } = new(CoverageTrimPolicy.KeepEveryPixel);
 
@@ -79,8 +110,8 @@ public sealed record MasterAutoCropRule(CoverageTrimPolicy Policy, double Margin
 }
 
 /// <summary>
-/// Finds the area of a stacked master worth keeping, as ONE routine for the viewer and
-/// <c>image autocrop</c>. Runs off the render thread: reading a coverage sidecar decodes a second
+/// Finds the area of a stacked master worth keeping, as ONE routine for the viewer, <c>image autocrop</c> and
+/// <c>tianwen stack</c> (#2291). Runs off the render thread: reading a coverage sidecar decodes a second
 /// full-frame FITS, and the walk measures four edge profiles.
 /// </summary>
 /// <remarks>
@@ -96,6 +127,10 @@ public sealed record MasterAutoCropRule(CoverageTrimPolicy Policy, double Margin
 /// version, and it made the feature silently not apply to the case that needs it most. An ordinary
 /// photograph answers "nothing to trim" on its own: vignetting LOWERS a corner's absolute noise
 /// along with its signal, so the outermost band is never the noisiest part of the profile.</para>
+/// <para><b>The stack states its outline</b>, the rectangle every frame's footprint reaches, which the registration knows
+/// exactly and no file says. With it there is no rim to find: the plane only takes holes out of it
+/// (<see cref="MasterAutoCropRule.ForStack"/>), and without a plane it stands as it is. The edge walk is for a master
+/// nobody can say that of.</para>
 /// <para><b>What the rule touches.</b> The policy applies to the walk's refused edges only; the coverage
 /// plane's rectangle is exact, so it has none. The margin is the caller's explicit request and is applied
 /// on either tier, as <c>image autocrop --margin</c> always did.</para>
@@ -120,7 +155,7 @@ public static class MasterAutoCrop
         {
             try
             {
-                if (TryCoverageRect(image, path, out var exact) && exact.Width > 0 && exact.Height > 0)
+                if (TryCoverageRect(image, path, rule, out var exact) && exact.Width > 0 && exact.Height > 0)
                 {
                     logger?.LogDebug("Auto-crop from the coverage plane: {W}x{H} at ({X},{Y})",
                         exact.Width, exact.Height, exact.X, exact.Y);
@@ -157,6 +192,47 @@ public static class MasterAutoCrop
     }
 
     /// <summary>
+    /// The scan of a caller that knows <paramref name="outline"/>, the rectangle every frame's footprint reaches, and holds
+    /// the coverage plane in memory: <c>tianwen stack</c>. The plane only ever takes something off the outline, which stands
+    /// as it is where there is no plane, where the plane is not on the image's grid, and where nothing would be left of it.
+    /// </summary>
+    /// <remarks>
+    /// The outline is where every frame's OUTLINE reaches, not where its pixels did: a photosite the bad-pixel mask drops
+    /// from every frame leaves a hole the outlines cannot see. Measured on the SV605CC Tarantula of 2026-10-17: the dark
+    /// mask flagged the sensor's warm corner whole, the subs moved only +-9 px all night, and the outline kept a 22 px wedge
+    /// with 197 pixels no frame reached.
+    /// </remarks>
+    public static MasterAutoCropResult Scan(Image image, PixelRect outline, Image? coverage, MasterAutoCropRule rule, ILogger? logger = null)
+    {
+        if (outline.IsEmpty)
+        {
+            return new MasterAutoCropResult(outline, FromCoverage: false, Declined: false) { MarginIgnored = rule.Margin > 0 };
+        }
+
+        var kept = outline;
+        var fromCoverage = false;
+        if (coverage is not null && coverage.Width == image.Width && coverage.Height == image.Height
+            && CoveredRect(image, coverage, rule) is { IsEmpty: false } covered
+            && PixelRect.Intersect(outline, covered) is { IsEmpty: false } clipped)
+        {
+            fromCoverage = true;
+            kept = clipped;
+            if (clipped != outline)
+            {
+                logger?.LogInformation("  [autocrop] {Outline} clipped to {Clipped} where the coverage plane shows absence", outline, clipped);
+            }
+        }
+
+        return WithMargin(image, new MasterAutoCropResult(kept, fromCoverage, Declined: false), rule);
+    }
+
+    /// <summary>What <paramref name="rule"/> keeps of a coverage plane.</summary>
+    private static PixelRect CoveredRect(Image image, Image coverage, MasterAutoCropRule rule)
+        => rule.Absence is { } absence
+            ? image.LargestCoveredRectangle(coverage, absence.UnderFraction, absence.BlockPx)
+            : image.CoverageCropRectangle(coverage);
+
+    /// <summary>
     /// The exact tier on its own: the rectangle the coverage sidecar beside <paramref name="masterPath"/> states for
     /// <paramref name="image"/>. False when the master has no sidecar that says which pixels every frame covered;
     /// true with an empty rectangle when it has one and nothing is covered. One routine for <see cref="Scan"/>
@@ -164,6 +240,9 @@ public static class MasterAutoCrop
     /// fit), so the plane is read, thresholded and released the same way everywhere.
     /// </summary>
     public static bool TryCoverageRect(Image image, string masterPath, out PixelRect rect)
+        => TryCoverageRect(image, masterPath, MasterAutoCropRule.ForViewing, out rect);
+
+    private static bool TryCoverageRect(Image image, string masterPath, MasterAutoCropRule rule, out PixelRect rect)
     {
         rect = PixelRect.Empty;
         if (!IntegrationFitsWriter.TryReadCoverageMap(masterPath, out var coverage))
@@ -173,7 +252,7 @@ public static class MasterAutoCrop
 
         try
         {
-            rect = image.CoverageCropRectangle(coverage);
+            rect = CoveredRect(image, coverage, rule);
             return true;
         }
         finally

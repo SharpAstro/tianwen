@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using nom.tam.fits;
 using nom.tam.util;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.IO;
 using TianWen.Lib.Stat;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -95,6 +97,75 @@ public class MasterAutoCropProbe(ITestOutputHelper output)
         output.WriteLine($"share of canvas kept: p10 {Pct(shares, 0.10):F3} p50 {Pct(shares, 0.50):F3} p90 {Pct(shares, 0.90):F3} min {(shares.Count > 0 ? shares[0] : double.NaN):F3}");
         output.WriteLine($"exact-zero pixels left inside the crop: masters with none {zerosInside.Count(z => z == 0)} of {zerosInside.Count}; p90 {(zerosInside.Count > 0 ? zerosInside[(int)(0.9 * (zerosInside.Count - 1))] : 0)}; max {(zerosInside.Count > 0 ? zerosInside[^1] : 0)}");
         output.WriteLine($"stretch gate: {refusedWhole} refused on the whole frame, {admitted} of them admitted inside the crop");
+    }
+
+    private const string StackVar = "TIANWEN_CROP_STACK_ROOT";
+
+    /// <summary>
+    /// The crop <c>tianwen stack</c> wrote beside each of its masters under <c>TIANWEN_CROP_STACK_ROOT</c>, against what the
+    /// shared routine answers for it (#2291): under the stack's rule, which must give the same rectangle back, and under the
+    /// viewer's, which says what the stack would lose by going without a rule of its own. The written crop is placed by its
+    /// pixels, which are the master's own, so an unsolved master (a comet's) is measured too.
+    /// </summary>
+    [Fact]
+    public void ReportTheStacksOwnCropAgainstTheSharedRoutine()
+    {
+        var root = Environment.GetEnvironmentVariable(StackVar);
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), $"{StackVar} not set");
+
+        var other = 0;
+        foreach (var cropPath in FileEnumeration.EnumerateFiles(root!, ".fits", recursive: true)
+            .Where(static f => f.EndsWith("_autocrop.fits", StringComparison.Ordinal)).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            var path = cropPath[..^"_autocrop.fits".Length] + ".fits";
+            if (!File.Exists(path) || !IntegrationFitsWriter.TryReadCoverageMap(path, out var coverage))
+            {
+                output.WriteLine($"{Path.GetFileName(cropPath)}: no master or no coverage plane beside it");
+                continue;
+            }
+            if (!Image.TryReadFitsFile(path, out var master) || !Image.TryReadFitsFile(cropPath, out var crop) || PlaceOf(crop, master) is not { } written)
+            {
+                output.WriteLine($"{Path.GetFileName(path)}: unreadable, or its crop is not a cut of it");
+                continue;
+            }
+
+            var stack = MasterAutoCrop.Scan(master, written, coverage, MasterAutoCropRule.ForStack).Rect;
+            var viewer = MasterAutoCrop.Scan(master, written, coverage, MasterAutoCropRule.ForViewing).Rect;
+            other += stack == written ? 0 : 1;
+            output.WriteLine($"{Path.GetFileName(path)}: canvas {master.Width}x{master.Height}, written {written}, the stack's rule {(stack == written ? "the same" : stack.ToString())}, "
+                + $"the viewer's {viewer} (left {viewer.Left - written.Left}, top {viewer.Top - written.Top}, right {written.Right - viewer.Right}, bottom {written.Bottom - viewer.Bottom} px less)");
+            coverage.Release();
+            crop.Release();
+            master.Release();
+        }
+
+        Assert.Equal(0, other);
+    }
+
+    /// <summary>Where <paramref name="crop"/> was cut out of <paramref name="master"/>: the one place all its sampled pixels agree.</summary>
+    private static PixelRect? PlaceOf(Image crop, Image master)
+    {
+        const int Samples = 12;
+        var from = crop.GetChannelSpan(0);
+        var full = master.GetChannelSpan(0);
+        for (var top = 0; top <= master.Height - crop.Height; top++)
+        {
+            for (var left = 0; left <= master.Width - crop.Width; left++)
+            {
+                var agrees = true;
+                for (var i = 0; agrees && i < Samples * Samples; i++)
+                {
+                    var x = crop.Width * (1 + (i % Samples)) / (Samples + 2);
+                    var y = crop.Height * (1 + (i / Samples)) / (Samples + 2);
+                    agrees = from[(y * crop.Width) + x].Equals(full[((y + top) * master.Width) + x + left]);
+                }
+                if (agrees)
+                {
+                    return new PixelRect(left, top, crop.Width, crop.Height);
+                }
+            }
+        }
+        return null;
     }
 
     private static double Pct(List<double> sorted, double p)

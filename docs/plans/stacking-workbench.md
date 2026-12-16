@@ -272,15 +272,16 @@ able to set the rectangle by hand.
   and `Image.Crop` are given the same rectangle from one place; that they agree to the pixel is a test.
 - **The rectangle solver is in Lib** (rule 1, and the repo's rule that pure math lives in `TianWen.Lib`): the viewer and
   `image autocrop` (through `CropOperation.TryResolve`) call `MasterAutoCrop` today, and so does the workbench. W10.
-- **`tianwen stack` does not call it yet.** Its autocrop (`MasterPostProcessor`) is the registration intersection (the
-  rectangle every frame's outline covers) clipped by the in-memory coverage (`ClipToCoverage`, `LargestCoveredRectangle` at
-  `AbsenceFraction` 0.5 over 8 px blocks, where absence is a block under half of full weight), and has no edge walk. The
-  solver's coverage tier reads the sidecar's plane over 16 px blocks (on a frame-count plane the block median must reach every
-  frame, minFraction 1.0; 0.95 applies to a drizzle-weight plane only), and its fallback walks noise. The two rules differ: the stack's clip was tuned for a hole inside the rim
-  (the SV605CC Tarantula corner wedge) where the viewer's 0.95 lost 34 good columns. Question for the owner (#2291): should `stack` call the routine?
-  Unifying would change what `stack` writes: its `_autocrop` FITS and display outputs would take the sidecar's rectangle (or the
-  walk's) in place of the intersection, losing or keeping some border columns, and the corner-wedge case would need its
-  threshold carried into the routine as a rule field first. Not changed in this leg.
+- **`tianwen stack` calls it too** (#2291, the owner's decision of 2026-12-17). It alone knows the rectangle every frame's
+  outline covers, from the registration, so it states that outline and the coverage plane in memory
+  (`MasterAutoCrop.Scan(image, outline, coverage, rule)`), and its rule is `MasterAutoCropRule.ForStack`: the plane takes
+  holes out of the outline and nothing else, a hole being an 8 px block under half of full weight
+  (`CoverageAbsence.InsideTheOutline`). It needs no edge walk, which is for a master nobody can say the outline of.
+  **The viewer's rule is not used there**, though it is the same routine: that rule has to find the rim in the plane, so a
+  block a few percent short beside the rim is rim to it. On the SV605CC Tarantula that cost 34 good columns, and on the
+  three 10P/Tempel 2 masters of 2026-12 it would cost 3 rows, 3 rows and 5 columns. No crop changed: for all three the routine gives
+  back the rectangle `stack` had written (`MasterAutoCropProbe`, `TIANWEN_CROP_STACK_ROOT`). So a viewer that crops the
+  full master itself can still come out a few pixels inside the `_autocrop` file beside it.
 - **Guided uses the automatic rectangle** with no handles shown unless asked for, which is the viewer's behaviour and what the
   owner judged enough there.
 - DSN-1 says "cuts where fewer than 90 % of frames overlap". That number is the drawing's. `CoverageCropRectangle` has no such
@@ -838,7 +839,7 @@ until the owner asks.
 
 Done by this flight (#2237): the crop-rectangle solver moved out of `TianWen.UI.Abstractions` into Lib as `MasterAutoCrop`,
 with the viewer and `image autocrop` calling it; `image crop` to four given numbers (#2244) already exists. `tianwen stack`
-does not call the routine yet: whether it should is #2291 (see Crop and auto-crop).
+calls the routine since #2291 (see Crop and auto-crop).
 
 Done since: resample and bin (#2281) is `image resize`, since 2026-12-16. Rotate and flip (#2280) is `image rotate`, which also turns
 north up; saturation, highlight compression and background reduction (#2282) are `image saturate`, `image compress-highlights` and

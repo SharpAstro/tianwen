@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
@@ -8,7 +7,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// Pins <c>MasterPostProcessor.ClipToCoverage</c>: the stack's <c>_autocrop</c> is the frames' outline intersection
+/// Pins <see cref="MasterAutoCrop"/> as <c>tianwen stack</c> asks it (#2291): the <c>_autocrop</c> is the frames' outline intersection
 /// clipped to the master's own coverage plane. On the SV605CC Tarantula of 2026-10-17 the dark mask dropped the sensor's
 /// warm corner from every sub, the subs moved only +-9 px, and the outline crop kept a 22 px wedge no frame reached.
 /// </summary>
@@ -16,7 +15,10 @@ public class AutocropCoverageClipTests
 {
     private const int Size = 256;
     private static readonly PixelRect Geometric = new(4, 4, Size - 8, Size - 8);
-    private static readonly MasterPostProcessor Processor = new(NullLogger.Instance, catalogDb: null);
+
+    /// <summary>The call <c>MasterPostProcessor</c> makes, over a master of even sky.</summary>
+    private static PixelRect StackCrop(Image? coverage)
+        => MasterAutoCrop.Scan(Plane(static (_, _) => 0.25f), Geometric, coverage, MasterAutoCropRule.ForStack).Rect;
 
     [Fact]
     public void AHoleInsideTheOutlinesIsCroppedOut()
@@ -25,7 +27,7 @@ public class AutocropCoverageClipTests
         // scatter about 10 % inside full coverage, and a corner wedge no frame reached sits inside the outline crop.
         var coverage = Plane(static (x, y) => x + y < 28 ? 0f : 40f * (0.9f + (0.2f * (((x * 7) + (y * 13)) % 17) / 16f)));
 
-        var clipped = Processor.ClipToCoverage(Geometric, Plane(static (_, _) => 0.25f), coverage);
+        var clipped = StackCrop(coverage);
 
         clipped.ShouldNotBe(Geometric);
         Geometric.Contains(clipped).ShouldBeTrue("the coverage clip only ever shrinks the outline crop");
@@ -56,16 +58,46 @@ public class AutocropCoverageClipTests
     {
         var coverage = Plane(static (x, y) => x >= Size - 20 && y >= 96 && y < 112 ? 40f * 0.927f : 40f);
 
-        Processor.ClipToCoverage(Geometric, Plane(static (_, _) => 0.25f), coverage).ShouldBe(Geometric);
+        StackCrop(coverage).ShouldBe(Geometric);
+
+        // The rule the viewer crops by, on the same plane: it has no outline to go by, so it takes the block for rim.
+        MasterAutoCrop.Scan(Plane(static (_, _) => 0.25f), Geometric, coverage, MasterAutoCropRule.ForViewing).Rect.Width
+            .ShouldBeLessThan(Geometric.Width - 10);
+    }
+
+    /// <summary>The outline is the rim: a strip one frame of many short lies outside it, and half of full weight would keep it.</summary>
+    [Fact]
+    public void ThePlaneNeverWidensTheOutline()
+    {
+        var narrow = new PixelRect(4, 4, Size - 60, Size - 8);
+
+        MasterAutoCrop.Scan(Plane(static (_, _) => 0.25f), narrow, Plane(static (x, _) => x >= Size - 56 ? 30f : 31f), MasterAutoCropRule.ForStack)
+            .Rect.ShouldBe(narrow);
     }
 
     [Fact]
+    public void APlaneOnAnotherGridOrWithNothingCoveredLeavesTheOutlineCropAlone()
+    {
+        var master = Plane(static (_, _) => 0.25f);
+        var other = new Image([new float[Size, Size / 2]], BitDepth.Float32, maxValue: 31f, minValue: 0f, pedestal: 0f,
+            imageMeta: new ImageMeta { Instrument = "synth", SensorType = SensorType.Monochrome });
+
+        MasterAutoCrop.Scan(master, Geometric, other, MasterAutoCropRule.ForStack).ShouldBe(new MasterAutoCropResult(Geometric, FromCoverage: false, Declined: false));
+        StackCrop(Plane(static (_, _) => float.NaN)).ShouldBe(Geometric);
+    }
+
+    /// <summary>Frames that share no area have no crop, whatever the plane says.</summary>
+    [Fact]
+    public void AnEmptyOutlineStaysEmpty()
+        => MasterAutoCrop.Scan(Plane(static (_, _) => 0.25f), PixelRect.Empty, Plane(static (_, _) => 31f), MasterAutoCropRule.ForStack).Rect.IsEmpty.ShouldBeTrue();
+
+    [Fact]
     public void FullCoverageLeavesTheOutlineCropAlone()
-        => Processor.ClipToCoverage(Geometric, Plane(static (_, _) => 0.25f), Plane(static (_, _) => 31f)).ShouldBe(Geometric);
+        => StackCrop(Plane(static (_, _) => 31f)).ShouldBe(Geometric);
 
     [Fact]
     public void NoCoveragePlaneLeavesTheOutlineCropAlone()
-        => Processor.ClipToCoverage(Geometric, Plane(static (_, _) => 0.25f), coverage: null).ShouldBe(Geometric);
+        => StackCrop(coverage: null).ShouldBe(Geometric);
 
     private static Image Plane(System.Func<int, int, float> valueAt)
     {
