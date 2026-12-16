@@ -156,20 +156,31 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         SkyOf(background).ShouldBe(sky, sky * 0.1f);
     }
 
-    /// <summary>The enhance writes on [0, 1] whatever its input's scale, and says so where that is another one (#2202).</summary>
+    /// <summary>
+    /// The enhance writes on its input's scale, as every single step does (#2804): its models are given [0, 1] whatever the input, and
+    /// an input in ADU comes back in ADU, on its own peak and sky and with its full scale still stated.
+    /// </summary>
     [Theory]
-    [InlineData(30000f, 1200f, true)]
-    [InlineData(0.855f, Sky, false)]
-    public async Task TheEnhanceSaysWhenItsResultIsOnAnotherScaleThanItsInput(float peak, float sky, bool says)
+    [InlineData(30000f, 1200f, false)]
+    [InlineData(0.855f, Sky, true)]
+    public async Task TheEnhanceWritesOnItsInputsScale(float peak, float sky, bool unitReferred)
     {
-        var said = new List<string>();
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-").FullName;
+        var (input, result) = (Path.Combine(folder, "master.fits"), Path.Combine(folder, "enhanced.fits"));
+        var source = StarField(peak, Meta(), sky: sky);
+        source.WriteToFitsFile(input);
         var enhance = new EnhanceOperation(new SharpenPipeline(denoiser: new GuardedDenoiser()));
+        enhance.Start(source, EnhanceOptions.Default).Normalised.IsUnitReferred.ShouldBeTrue("a model is given [0, 1]");
 
-        var start = enhance.Start(StarField(peak, Meta(), sky: sky), EnhanceOptions.Default);
-        await enhance.ProgramAsync(start, new EnhanceSettings(), stretchedInPipeline: false, recombine: true, said.Add, TestContext.Current.CancellationToken);
+        var outcome = await enhance.RunAsync(new EnhanceSettings(), [OperationInput.FromFile(input)], result, output.WriteLine, ct);
 
-        start.Normalised.IsUnitReferred.ShouldBeTrue();
-        said.Any(static line => line.Contains("the input is in ADU", StringComparison.Ordinal)).ShouldBe(says, string.Join(" | ", said));
+        outcome.Succeeded.ShouldBeTrue(outcome.Message);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBe(unitReferred);
+        read.MaxValue.ShouldBe(peak, peak * 0.05f);
+        SkyOf(read).ShouldBe(sky, sky * 0.1f);
+        read.ImageMeta.SensorFullScaleAdu.ShouldBe(source.ImageMeta.SensorFullScaleAdu);
     }
 
     [Fact]

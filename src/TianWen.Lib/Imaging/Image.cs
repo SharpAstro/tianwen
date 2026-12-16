@@ -1443,7 +1443,7 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     /// <paramref name="source"/> came in: a new image in its ADU, or this one where <paramref name="source"/> was on a unit scale
     /// already. A step writes on its input's scale, so a file and its siblings still compare (#2202).
     /// </summary>
-    internal Image BackOnTheScaleOf(Image source)
+    public Image BackOnTheScaleOf(Image source)
         => source.IsUnitReferred
             ? this
             : MultipliedBy(source.UnitScaleDivisor, imageMeta.Rescale(source.UnitScaleDivisor) with { UnitReferred = false }, unitReferred: false);

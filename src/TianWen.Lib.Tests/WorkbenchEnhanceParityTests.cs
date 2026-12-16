@@ -236,6 +236,47 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         plain[0, 100, 100].ShouldNotBe(tuned[0, 100, 100]);
     }
 
+    /// <summary>
+    /// What <c>image sharpen</c> writes of a master in ADU (#2804): a linear result and each linear plate in ADU, a stretched result on
+    /// [0, 1], since it is a picture's. The picture beside a linear result is the same whichever scale its FITS is on.
+    /// </summary>
+    [Theory(Timeout = 600_000)]
+    [InlineData("", "out.fits", false)]
+    [InlineData("--no-recombine", "out_starless.fits", false)]
+    [InlineData("--no-recombine", "out_stars.fits", false)]
+    [InlineData("--dual-stretch", "out.fits", true)]
+    [InlineData("--stretch-mode mtf", "out.fits", true)]
+    public async Task SharpenWritesWhatIsLinearOnItsInputsScaleAndAPictureOnZeroToOne(string options, string file, bool unitReferred)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("sharpen-scale-").FullName;
+        var field = SyntheticStarFieldRenderer.Render(256, 256, defocusSteps: 0, exposureSeconds: 10, skyBackground: 100, readNoise: 5, starCount: 80, seed: 5, noiseSeed: 1);
+        var adu = new Image([field], BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta());
+        adu.IsUnitReferred.ShouldBeFalse("premise: the master is in ADU");
+        var pictures = new List<byte[]>();
+        foreach (var (name, master) in new[] { ("adu", adu), ("unit", adu.ScaleFloatValuesToUnit()) })
+        {
+            var at = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
+            var input = Path.Combine(at, "master.fits");
+            master.WriteToFitsFile(input);
+            var said = new List<string>();
+            var host = Substitute.For<IConsoleHost>();
+            host.When(h => h.WriteError(Arg.Any<string>())).Do(call => said.Add(call.Arg<string>()));
+            var pipeline = new SharpenPipeline(starRemover: new Scaling("Test/Remover", 0.5f), denoiser: new Scaling("Test/Denoiser", 0.8f), gradientCorrector: new ClassicalBackgroundExtractor());
+            var image = new ImageSubCommand(host, pipeline, Substitute.For<IStarRemover>(), Substitute.For<IGradientCorrector>(), Substitute.For<IBackgroundExtractor>(),
+                new MasterPreviewRenderer(catalogDb: null, NullLogger.Instance)).Build();
+
+            var exit = await image.Parse(["sharpen", input, "-o", Path.Combine(at, "out.fits"), "--output-format", "png", .. options.Split(' ', StringSplitOptions.RemoveEmptyEntries)])
+                .InvokeAsync(cancellationToken: ct);
+
+            exit.ShouldBe(0, string.Join(Environment.NewLine, said));
+            WorkbenchFixtures.Read(Path.Combine(at, file)).IsUnitReferred.ShouldBe(unitReferred || name == "unit", $"{file} of the {name} master");
+            pictures.Add(File.ReadAllBytes(Path.Combine(at, Path.ChangeExtension(file, ".png"))));
+        }
+
+        pictures[0].SequenceEqual(pictures[1]).ShouldBeTrue("the picture is drawn from [0, 1] either way");
+    }
+
     // One star field in three planes, green above red and blue, so its stars carry the green excess SCNR takes out.
     // Its colour is stated as balanced and in the pixels (WBAPPLD): the pipeline runs SCNR only on balanced colour,
     // where a neutral star has R = G = B, and passes it over on any other plate, so without the cards the stated mode
@@ -498,8 +539,9 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // (StarXTerminator at tile overlap 0.5, TianWen's own remover at two views), which changes pixels again.
         // Version 4 has version 3's program, step for step; what changed is that an input file's coverage sidecar reaches
         // the denoise's bound (#2652). Version 5 has version 4's program, step for step; what changed is the star split's
-        // hold, floored at the sky where the input is itself a hole (#2701 R1.7).
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(5, "this test pins version 5's program: pin the new one with the new number");
+        // hold, floored at the sky where the input is itself a hole (#2701 R1.7). Version 6 has version 5's program, step for step;
+        // what changed is the scale the result is written on, its input's (#2804).
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(6, "this test pins version 6's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [

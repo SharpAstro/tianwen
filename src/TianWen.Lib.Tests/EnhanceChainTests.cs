@@ -33,11 +33,11 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
     public Task TheChainOfSingleStepsIsTheOneStepEnhance() => ChainIsTheEnhanceAsync(WorkbenchFixtures.Master(seed: 1), adu: false);
 
     /// <summary>
-    /// A master in ADU: every step writes on its input's scale (#2202), so the chain ends in ADU, and the one-step enhance,
-    /// which writes on [0, 1], is the chain divided by what it divided its input by (<see cref="EnhanceStart.DividedBy"/>).
+    /// A master in ADU: every step writes on its input's scale (#2202) and so does the one-step enhance (#2804), so the two are the
+    /// same image in ADU, with no factor between them.
     /// </summary>
     [Fact(Timeout = 600_000)]
-    public Task TheChainOnAnAduMasterKeepsItsScaleAndIsTheEnhanceTimesWhatItDividedBy()
+    public Task TheChainOnAnAduMasterIsTheOneStepEnhanceInAdu()
     {
         var unit = WorkbenchFixtures.Master(seed: 1);
         var adu = unit.MultipliedBy(30000f, unit.ImageMeta with { UnitReferred = false }, unitReferred: false);
@@ -58,8 +58,7 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
         var enhance = new EnhanceOperation(pipeline);
         var settings = new EnhanceSettings();
         EnhanceOperation.TryOptions(settings, out var options, out var refusal).ShouldBeTrue(refusal);
-        var enhanceStart = enhance.Start(master, options);
-        var program = await enhance.ProgramAsync(enhanceStart, settings, stretchedInPipeline: false, recombine: true, output.WriteLine, ct);
+        var program = await enhance.ProgramAsync(enhance.Start(master, options), settings, stretchedInPipeline: false, recombine: true, output.WriteLine, ct);
 
         var (chain, why) = EnhanceChain.ImagesFor(program, settings, master, "chain", new ProjectImage { Path = masterPath });
 
@@ -92,14 +91,12 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
         chained.Shape.ShouldBe(oneStep.Shape);
         var a = oneStep.GetChannelSpan(0);
         var b = chained.GetChannelSpan(0);
-        // The enhance is on [0, 1]; a chain keeps its input's scale, so on ADU it is the enhance times what the enhance divided by.
-        var factor = adu ? enhanceStart.DividedBy : 1f;
-        adu.ShouldBe(factor != 1f, "premise: the enhance divided an ADU input and left a unit one");
-        chained.IsUnitReferred.ShouldBe(!adu, "the chain's result is on its input's scale");
+        oneStep.IsUnitReferred.ShouldBe(!adu, "the enhance's result is on its input's scale");
+        chained.IsUnitReferred.ShouldBe(!adu, "and so is the chain's");
         var worst = 0f;
         for (var i = 0; i < a.Length; i++)
         {
-            worst = MathF.Max(worst, MathF.Abs(a[i] * factor - b[i]));
+            worst = MathF.Max(worst, MathF.Abs(a[i] - b[i]));
         }
 
         output.WriteLine($"largest difference {worst:E2} on a peak of {chained.MaxValue:F4}");

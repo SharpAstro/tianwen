@@ -1501,22 +1501,26 @@ internal sealed partial class ImageSubCommand(
             }
 
 
+            // A linear result goes back on the input's scale, as the enhance step and every single step write theirs (#2804). A
+            // stretched one is a picture's and stays on [0, 1], and so does every picture drawn from a linear one.
+            var platesScale = dualStretch ? null : src;
+            var finalScale = dualStretch || combinedModeExplicit ? null : src;
             if (noRecombine)
             {
                 // Per-plate output: derive each path from the explicit output (if
                 // any) or from the input. Skip plates that weren't produced.
                 var basePath = outputPath ?? StripExtension(input);
-                await WritePlateAsync(result.Starless, basePath, "_starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.StarsOnly, basePath, "_stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.SharpenedStars, basePath, "_sharpened-stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.DeconvolvedStarless, basePath, "_deconvolved-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.DenoisedStarless, basePath, "_denoised-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.Starless, platesScale, basePath, "_starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.StarsOnly, platesScale, basePath, "_stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.SharpenedStars, platesScale, basePath, "_sharpened-stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.DeconvolvedStarless, platesScale, basePath, "_deconvolved-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.DenoisedStarless, platesScale, basePath, "_denoised-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
             }
             else if (result.Final is { } finalImage)
             {
                 var dst = EnsureFitsExtension(outputPath ?? DefaultOut(input, "_sharpened"));
                 // The operation's cards, as a step writes them: SWMODIFY and what served each step of the program.
-                finalImage.WriteToFitsFile(dst, wcs, enhance.HeaderOf(enhanceOptions, program));
+                WriteOnTheScaleOf(finalScale, finalImage, dst, wcs, enhance.HeaderOf(enhanceOptions, program));
                 consoleHost.WriteScrollable($"[sharpen] wrote {dst}");
                 // For dual-stretch: composite is already in stretched [0, 1]
                 // space (per-plate MTF + screen recombine), so MasterPreviewRenderer
@@ -2390,16 +2394,30 @@ internal sealed partial class ImageSubCommand(
     /// <c>--no-recombine</c>. Companion dispatch is delegated to
     /// <see cref="WriteCompanionAsync"/>.
     /// </summary>
-    private async Task WritePlateAsync(Image? plate, string basePath, string suffix, WCS? wcs, ImageMeta sensorMeta, ImageOutputFormat format, float peakNits, bool gamutToBt2020, CancellationToken ct)
+    private async Task WritePlateAsync(Image? plate, Image? onTheScaleOf, string basePath, string suffix, WCS? wcs, ImageMeta sensorMeta, ImageOutputFormat format, float peakNits, bool gamutToBt2020, CancellationToken ct)
     {
         if (plate is null) return;
         var path = basePath.EndsWith(".fits", StringComparison.OrdinalIgnoreCase)
             ? StripExtension(basePath) + suffix + ".fits"
             : basePath + suffix + ".fits";
-        plate.WriteToFitsFile(path, wcs, SharpenPipeline.SwModifyHeader());
+        WriteOnTheScaleOf(onTheScaleOf, plate, path, wcs, SharpenPipeline.SwModifyHeader());
         consoleHost.WriteScrollable($"[sharpen] wrote {path}");
         await WriteCompanionAsync(plate, path, format, sensorMeta, wcs, "sharpen",
             useStretchedPng: false, peakNits: peakNits, gamutToBt2020: gamutToBt2020, ct: ct);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="image"/>, on [0, 1], to a FITS on the scale <paramref name="source"/> came in, or as it is where that is
+    /// null (a stretched image). The image itself is left as it is, for the picture drawn from it.
+    /// </summary>
+    private static void WriteOnTheScaleOf(Image? source, Image image, string path, WCS? wcs, Dictionary<string, (object Value, string Comment)> header)
+    {
+        var written = source is null ? image : image.BackOnTheScaleOf(source);
+        written.WriteToFitsFile(path, wcs, header);
+        if (!ReferenceEquals(written, image))
+        {
+            written.Release();
+        }
     }
 
     /// <summary>File extension (with leading dot) for the chosen companion format.</summary>

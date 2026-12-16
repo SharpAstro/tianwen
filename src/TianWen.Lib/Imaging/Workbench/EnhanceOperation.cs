@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text.Json.Serialization.Metadata;
@@ -89,16 +88,13 @@ public sealed record EnhanceSettings
 /// <param name="Normalised">The input on the unit scale, as every enhancer wants it.</param>
 /// <param name="Options">The backend, the tuning and the gradient extractor.</param>
 /// <param name="Capabilities">Which roles serve THIS image under these options.</param>
-public sealed record EnhanceStart(Image Normalised, EnhanceOptions Options, EnhanceCapabilities Capabilities)
-{
-    /// <summary>What an input in ADU was divided by to stand on [0, 1], the scale the enhance writes on; 1 where it stood there already.</summary>
-    public float DividedBy { get; init; } = 1f;
-}
+public sealed record EnhanceStart(Image Normalised, EnhanceOptions Options, EnhanceCapabilities Capabilities);
 
 /// <summary>
 /// The canonical enhance (<see cref="SharpenPipeline"/>, <see cref="LinearEnhanceProgram"/>): with a star remover,
 /// deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, recombine; without one, whole-frame
-/// deblur, gradient correction and denoise. Linear in, linear out. <c>image sharpen</c> calls <see cref="Start"/> and
+/// deblur, gradient correction and denoise. Linear in, linear out, on the input's scale: the models work on [0, 1] (RC-Astro
+/// clips there), and the result is multiplied back (#2804). <c>image sharpen</c> calls <see cref="Start"/> and
 /// <see cref="ProgramAsync"/>, and adds only its own stretches after them.
 /// </summary>
 /// <remarks>
@@ -125,10 +121,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// #2652): the input's coverage plane (a file's sidecar, or a crop derived in memory cutting its source's) goes to the
     /// denoise, whose bound then reads each pixel's noise from it, so a thin-covered border comes out otherwise. Version 5
     /// (2026-12-12, #2701 R1.7): the star removal's hold is floored at the sky where the input is itself a hole
-    /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer copied into the plate.</remarks>
+    /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer copied into the plate.
+    /// Version 6 (2026-12-17, #2804): the result is on its input's scale, where an input in ADU came back on [0, 1].</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 5,
+        Version: 6,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,
@@ -408,7 +405,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             return OperationOutcome.Failed("the enhance gave no image");
         }
 
-        final.WriteToFitsFile(outputPath, wcs, HeaderOf(options, program));
+        var written = final.BackOnTheScaleOf(source);
+        written.WriteToFitsFile(outputPath, wcs, HeaderOf(options, program));
+        if (!ReferenceEquals(written, final))
+        {
+            written.Release();
+        }
         final.Release();
         say?.Invoke($"wrote {outputPath}");
         return OperationOutcome.Done;
@@ -484,10 +486,7 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         // master that says it is on a unit scale with a star above 1.0 stays so here; SharpenPipeline.ProcessAsync divides
         // it into its models' range, for every route, #2504.)
         var normalised = source.ScaleFloatValuesToUnit();
-        return new EnhanceStart(normalised, options, pipeline.CapabilitiesFor(normalised, options))
-        {
-            DividedBy = ReferenceEquals(normalised, source) ? 1f : source.UnitScaleDivisor,
-        };
+        return new EnhanceStart(normalised, options, pipeline.CapabilitiesFor(normalised, options));
     }
 
     /// <summary>
@@ -505,14 +504,6 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     public async Task<LinearEnhanceProgram> ProgramAsync(EnhanceStart start, EnhanceSettings settings, bool stretchedInPipeline, bool recombine, Action<string>? say,
         CancellationToken cancellationToken)
     {
-        if (start.DividedBy != 1f)
-        {
-            // The enhance is a program, not a step: its plates go on to stretches and pictures, which start from [0, 1]. A single
-            // step (image flatten, deblur, denoise, remove-stars) writes on its input's scale instead (#2202).
-            say?.Invoke(string.Create(CultureInfo.InvariantCulture,
-                $"the input is in ADU: the result is on a 0 to 1 scale, the input divided by {start.DividedBy:0.###}."));
-        }
-
         var capabilities = start.Capabilities;
         var deblurLive = capabilities.Deblur;
 
