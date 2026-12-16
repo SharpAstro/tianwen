@@ -18,7 +18,7 @@ public sealed class ImageOnUnitScaleOfTests
         var unit = WorkbenchFixtures.Master(seed: 1);
         var source = unit.MultipliedBy(30000f, unit.ImageMeta with { UnitReferred = false }, unitReferred: false);
         source.IsUnitReferred.ShouldBeFalse("premise: the source is in ADU");
-        // A result whose peak moved: a step that took the sky down and left the stars where they were is not the source's peak.
+        // A result whose peak moved: here every sample scaled by 0.4, so its peak is not the source's peak.
         var result = source.MultipliedBy(0.4f, source.ImageMeta.Rescale(0.4f) with { UnitReferred = false }, unitReferred: false);
         var divisor = source.UnitScaleDivisor;
         divisor.ShouldBeGreaterThan(1f, "premise: an ADU source has a divisor above 1");
@@ -27,6 +27,8 @@ public sealed class ImageOnUnitScaleOfTests
         var shown = result.OnUnitScaleOf(source);
 
         shown.ShouldNotBeSameAs(result);
+        // The flag itself, not IsUnitReferred: a peak at or under 2 reads as unit-referred with no card, so only the flag pins the argument.
+        shown.SamplesAreUnitReferred.ShouldBeTrue("the copy's samples are labelled as on a unit scale");
         shown.IsUnitReferred.ShouldBeTrue("the copy is on a unit scale");
         shown.Shape.ShouldBe(result.Shape);
         var expected = result.GetChannelSpan(0);
