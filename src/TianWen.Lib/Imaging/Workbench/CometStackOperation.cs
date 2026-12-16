@@ -119,7 +119,7 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
     /// settings give other pixels again.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 3, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 4, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),

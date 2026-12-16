@@ -160,7 +160,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
 
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 1, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 2, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

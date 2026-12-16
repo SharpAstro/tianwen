@@ -47,6 +47,12 @@ cache and integration code; both are now `StagedStrategy.Float16` and `StagedStr
 classes stay as `[Obsolete]` forwarders with their old constructors, so a consumer still compiles; they will go in
 the next major release.
 
+**VNG treats a frame in ADU as it treats the same frame on [0, 1]** (#2785). It averages every direction in which red or
+blue differ by less than a hundredth of full scale, so that noise does not pick the direction; on a frame in ADU, which is what a
+stack demosaics, that hundredth was a hundredth of one ADU, and red and blue came out 19 percent noisier. A stack with
+`--stack-debayer VNG` is less noisy now, and star measuring (VNG by default) moves slightly, so a workbench project runs its
+stack and grade steps again. The viewer and the files it saves are unchanged.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
