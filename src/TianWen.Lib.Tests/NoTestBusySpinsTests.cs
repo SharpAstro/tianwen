@@ -26,7 +26,8 @@ public class NoTestBusySpinsTests
     private static string[] HitsIn(string file, string text)
     {
         var code = NoWallClockDeadlineTests.BlankComments(text);
-        return [.. Spin.Matches(code).Select(match => $"{file}:{code.AsSpan(0, match.Index).Count('\n') + 1}")];
+        // SpinWait.SpinUntil names two of the words: one hit per line, not per word.
+        return [.. Spin.Matches(code).Select(match => $"{file}:{code.AsSpan(0, match.Index).Count('\n') + 1}").Distinct()];
     }
 
     [Fact]
