@@ -86,6 +86,12 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </summary>
     private static readonly TimeSpan SettleBound = TimeSpan.FromMilliseconds(2);
 
+    /// <summary>
+    /// How long the pump waits for its <c>clockHeld</c> to let go, in real time, before it fails the test: far above any
+    /// delay of a busy machine, since what it waits for needs no clock, so only a driver that is stuck runs it out.
+    /// </summary>
+    private static readonly TimeSpan ClockHeldBound = TimeSpan.FromSeconds(20);
+
     /// <summary>The least wall-clock time between two advances (see the dwell in <see cref="PumpUntilCompletedAsync"/>).</summary>
     private static readonly TimeSpan MinimumDwell = TimeSpan.FromMilliseconds(1);
 
@@ -302,6 +308,10 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <param name="progress">Monotonic counter of the DRIVEN loop's own progress -- for a session
     ///   loop, <c>Session.ImagingLoopTicks</c>. Pass it wherever one exists; without it the cap is
     ///   back to measuring the thread pool.</param>
+    /// <param name="clockHeld">True while the clock must not move: a device owes work that takes no fake time, and every
+    ///   advance meanwhile would be charged to it. A test that guides a SkyWatcher mount passes
+    ///   <see cref="PulseOnAPumpedClock"/>'s <c>HasAPulseToAttendTo</c> (#2330). What it waits for must never itself wait on
+    ///   this clock, or the pump fails the test after <see cref="ClockHeldBound"/>.</param>
     /// <param name="finestStep">The finest step, <see cref="DefaultFinestStep"/> unless given.</param>
     /// <param name="coarsestStep">The coarsest step, <see cref="DefaultCoarsestStep"/> unless given.</param>
     /// <param name="cancellationToken">Cancelled by the test's <c>[Fact(Timeout)]</c>, which bounds
@@ -319,8 +329,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         Func<long>? progress = null,
         TimeSpan? finestStep = null,
         TimeSpan? coarsestStep = null,
+        Func<bool>? clockHeld = null,
         CancellationToken cancellationToken = default)
-        => PumpCoreAsync(() => loopTask.IsCompleted, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken);
+        => PumpCoreAsync(() => loopTask.IsCompleted, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, clockHeld: clockHeld);
 
     /// <summary>
     /// The same cooperative pump as <see cref="PumpUntilCompletedAsync"/> for a loop that never completes
@@ -336,6 +347,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <paramref name="advance"/> is how the clock is moved when the caller must not let the pump do it inline: a timer
     /// an advance fires can run the code under test on the advancing thread, and that code may block there (a test that
     /// holds a session at an event). It is given the step and returns when the clock has moved; null advances inline.
+    /// <paramref name="clockHeld"/> is as on <see cref="PumpUntilCompletedAsync"/>.
     /// </summary>
     public Task<TimeSpan> PumpUntilAsync(
         Func<bool> condition,
@@ -346,8 +358,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         TimeSpan? coarsestStep = null,
         CancellationToken cancellationToken = default,
         TimeSpan? settleBound = null,
-        Func<TimeSpan, Task>? advance = null)
-        => PumpCoreAsync(condition, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, settleBound, advance);
+        Func<TimeSpan, Task>? advance = null,
+        Func<bool>? clockHeld = null)
+        => PumpCoreAsync(condition, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, settleBound, advance, clockHeld);
 
     private async Task<TimeSpan> PumpCoreAsync(
         Func<bool> isDone,
@@ -358,7 +371,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         TimeSpan? coarsestStep = null,
         CancellationToken cancellationToken = default,
         TimeSpan? settleBound = null,
-        Func<TimeSpan, Task>? advance = null)
+        Func<TimeSpan, Task>? advance = null,
+        Func<bool>? clockHeld = null)
     {
         var settle = settleBound ?? SettleBound;
         var finest = finestStep ?? DefaultFinestStep;
@@ -405,6 +419,21 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // loop was overtaken by a hundred advances before it ran once (FakeTimePumpTests' healthy loop saw no
             // tick, #1017's shape). Bounded short: other tests' work shares the pool.
             await WaitUntilAsync(() => ThreadPool.PendingWorkItemCount == 0 || isDone(), SettleBound, cancellationToken);
+
+            if (isDone() || cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            // And not while a device owes work that takes no fake time. The waits above cannot say so: the pulse's caller
+            // is parked, the pool may be quiet, and the mount's thread has only to lose its processor between the end of
+            // its sleep and the stop for the axis to run through every step taken meanwhile (#2330).
+            if (clockHeld is not null && !await WaitUntilAsync(() => !clockHeld() || isDone(), ClockHeldBound, cancellationToken)
+                && !cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"The clock was held for {ClockHeldBound} of real time, {pumped} into the run: the device it "
+                    + "waits for is stuck, or waits on this clock itself.");
+            }
 
             if (isDone() || cancellationToken.IsCancellationRequested)
             {

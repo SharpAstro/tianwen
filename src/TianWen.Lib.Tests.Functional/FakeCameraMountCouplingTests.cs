@@ -56,7 +56,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
                 .SetMinimumLevel(LogLevel.Debug)
                 .AddFilter("FakeDevice", LogLevel.Information)
                 .AddProvider(new XUnitLoggerProvider(output, false)))
-            .AddSingleton<IDeviceHub, DeviceHub>()
+            .AddSingleton<IDeviceHub>(provider => ClockPerDevice.Hub(provider, external.TimeProvider))
             .BuildServiceProvider();
     }
 
@@ -94,12 +94,16 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         var waitedBefore = timeProvider.ReParkWaited;
         var bound = settleBound ?? GuideSettleBound;
         var pumped = await timeProvider.PumpUntilAsync(done, maxFakeTime, onIteration,
-            progress: () => guider.GuideFrameCount, cancellationToken: ct, settleBound: bound);
+            progress: () => guider.GuideFrameCount, cancellationToken: ct, settleBound: bound, clockHeld: PulsesOf(guider));
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"Pump: {pumped.TotalSeconds:F1} s fake in {wall.Elapsed.TotalSeconds:F1} s wall, re-park bound {bound.TotalMilliseconds} ms, " +
             $"{timeProvider.ReParkWaitsRunOut - runOutBefore} run out, {(timeProvider.ReParkWaited - waitedBefore).TotalSeconds:F1} s in re-park waits");
         return pumped;
     }
+
+    /// <summary>The clock waits for the guided mount's pulses: what a pump of these tests passes as <c>clockHeld</c> (#2330).</summary>
+    private static Func<bool> PulsesOf(BuiltInGuiderDriver guider)
+        => guider.MountDriver.ShouldNotBeNull("the guider is linked to its mount before its clock is pumped").HasAPulseToAttendTo;
 
     /// <summary>
     /// How long, in real time, each advance waits for the guide loop to park at its next <c>SleepAsync</c> (#1910).
@@ -652,7 +656,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         // before the finally runs ForceState(Idle). The [Fact(Timeout)] is the hard backstop.
         var failTask = guider.GuideLoopTask.ShouldNotBeNull("the second GuideAsync must start a background acquisition loop");
         await timeProvider.PumpUntilCompletedAsync(failTask, TimeSpan.FromMinutes(10),
-            progress: () => guider.GuideFrameCount, cancellationToken: ct);
+            progress: () => guider.GuideFrameCount, clockHeld: PulsesOf(guider), cancellationToken: ct);
         await failTask; // surface any unexpected exception and guarantee the finally (state -> Idle) has run
 
         guidingError.ShouldNotBeNull("starting to guide on a starless field must fail loudly, not flatline");

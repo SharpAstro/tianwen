@@ -51,6 +51,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     // instead. This mirrors the ASCOM contract: Slewing is False during a PulseGuide; the
     // separate IsPulseGuiding property carries pulse-guide motion.
     private int _pulseGuideInFlight;
+
+    /// <summary>How many guide pulses are in flight, from before the first write until after the stop. For tests that drive the clock (#2330).</summary>
+    internal int PulsesInFlight => Volatile.Read(ref _pulseGuideInFlight);
     // RA pulses issued while the mount was NOT tracking run the axis in constant-speed mode for the pulse's
     // duration -- the same status signature as sidereal tracking. IsTrackingAsync masks those, or a
     // stopped mount reads as tracking for as long as a guider keeps correcting it (a session that has just

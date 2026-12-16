@@ -233,12 +233,13 @@ the test advanced meanwhile: a calibration's 750 ms Dec pulse ran for several ti
 reproduced on demand by holding the driver's thread 40 ms in that gap, and gone with the same hold in place once
 the order was turned round).
 
-**What that does not close.** The END of a hold has the same shape and no such remedy: the stop is sent by the
-code that runs after the timer, and a thread held up there sends it late. On a pumped clock a 40 ms hold before
-the Dec `:K2` fails the same test the same way, because the caller's own wait for the pulse (a poll every 50 ms)
-is something parked, and the pump goes on advancing the clock for it. Closing that needs the pump to know that a
-released sleeper has not finished its work (#2081, #2412), or the caller to wait for the pulse's end itself and not
-for the clock, which changes a real guide loop's timing and is not done here.
+**The end of a hold is the test clock's to answer, not the driver's.** The stop is sent by the code that runs after
+the timer, so a thread held up there sends it late. On a real mount that is the delay itself, a few milliseconds, as
+with any pulse a computer times. On a pumped clock a 40 ms delay was several pulse lengths, because the caller's own
+wait for the pulse (a poll every 50 ms) is something parked and the pump went on for it. The owner's decision
+(2026-12-17): the driver and a real guide loop's timing stay as they are, and the tests' clock stands still while a
+pulse has a command to send (`clockHeld`, `docs/architecture/session-test-harness.md`, "A guide pulse on a pumped
+clock").
 
 | Pulse | Start | Hold, then end |
 |-------|-------|----------------|

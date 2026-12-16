@@ -315,6 +315,35 @@ declined the load), together with the question the measure leg left open: whethe
 the one-frame 26" RA excursion. Until it runs, the fix rests on the re-park timing above and the unloaded repeat, not on a
 loaded result.
 
+## A guide pulse on a pumped clock (#2330)
+
+A SkyWatcher board has no "pulse for N ms": the driver starts the axis, sleeps the pulse's length on the clock, and
+sends the stop. The pump sees only that something is parked, and the pulse's caller parks a wait of its own (90 % of the
+pulse, then a poll every 50 ms). So where the driver's thread lost its processor between the end of its sleep and the
+stop, the pump moved the clock on for the caller, and the axis ran for all of that fake time. Forty milliseconds of a
+busy machine became several pulse lengths. `GuiderCalibrationOnFakeGuideCameraTests` lost its star that way, once on CI;
+with every driver held up 40 ms as a sleep ends, each pulse moves the star 4 to 7 px where about 1 px is meant, and the
+test fails. One of `FakeCameraMountCouplingTests` (the misaligned mount guided by camera pulses) fails under the same delay. The
+node's own pump (`NodeGuidingTests`) does not need this: it sleeps on a timer between steps, and its tests pass with it.
+
+**A test that guides a SkyWatcher mount on a pumped clock does two things:**
+
+1. It registers the hub as `ClockPerDevice.Hub(provider, clock)`, so each device has a `DeviceClock` of its own over the
+   test's one clock. A driver asks for its clock once, as it is made.
+2. It passes the mount's `HasAPulseToAttendTo` as the pump's `clockHeld`.
+
+The clock then stands still while more pulses are in flight (`PulsesInFlight`, from before the first write until the
+stop is acknowledged) than the mount has sleeps the clock has not reached. That covers both ends of a pulse, and an RA
+and Dec pair. It is told by the clock and not by which sleeps have returned, since the moment between the two is the one
+that matters. Nothing is timed: what the pump waits for needs no fake time, and only a driver that is stuck runs out its
+20 s of real time, which fails the test with a message.
+
+**A longer `settleBound` is not this.** It makes an advance wait for a released sleep to park again, and a pulse's last
+one never does, so every pulse would pay the whole bound, and a delay longer than the bound would still get through.
+
+To see a guide test on a busy machine, give `ClockPerDevice.Hub` a `wakesLate`: every device's thread is then held up by
+that much real time as each of its sleeps ends.
+
 ## The fake camera is busy until its picture is in place (#2525)
 
 **A fake camera that reads `Idle` has its picture, and a picture is stored only for the exposure it was
