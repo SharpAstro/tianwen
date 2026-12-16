@@ -1449,6 +1449,23 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
             : MultipliedBy(source.UnitScaleDivisor, imageMeta.Rescale(source.UnitScaleDivisor) with { UnitReferred = false }, unitReferred: false);
 
     /// <summary>
+    /// This image, a step's result made from <paramref name="source"/>, drawn from [0, 1] the way <paramref name="source"/> would be:
+    /// every sample divided by <paramref name="source"/>'s <see cref="UnitScaleDivisor"/> (not by this image's own peak, which a
+    /// step moves), as a new image; this one where <paramref name="source"/> is on a unit scale already.
+    /// </summary>
+    /// <param name="source">The image this one was made from.</param>
+    public Image OnUnitScaleOf(Image source)
+    {
+        if (source.IsUnitReferred)
+        {
+            return this;
+        }
+
+        var inverse = 1f / source.UnitScaleDivisor;
+        return MultipliedBy(inverse, RescaleMeta(inverse), unitReferred: true);
+    }
+
+    /// <summary>
     /// A new image, every sample multiplied by <paramref name="factor"/> (positive), labelled with <paramref name="meta"/>:
     /// how a model's result comes back onto the scale its input was divided from (<see cref="ModelRangeDivisor"/>).
     /// </summary>

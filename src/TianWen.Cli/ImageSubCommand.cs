@@ -1739,13 +1739,17 @@ internal sealed partial class ImageSubCommand(
             var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
             OperationOutput.Write(flattened, dst, wcs);
             consoleHost.WriteScrollable($"[flatten] wrote {dst}");
-            // A picture is drawn from [0, 1]; the FITS above is on its input's scale.
-            var shown = flattened.ScaleFloatValuesToUnit();
-            await WriteCompanionAsync(shown, dst, format, src.ImageMeta, wcs, "flatten",
-                useStretchedPng: false, peakNits: peakNits, gamutToBt2020: gamutToBt2020, ct: ct);
-            if (!ReferenceEquals(shown, flattened))
+            // A picture is drawn from [0, 1] by the divisor its INPUT is put on [0, 1] by; the FITS above is on its input's
+            // scale. The copy is made only for a picture: the default (none) writes nothing and must not pay a pass over the plate.
+            if (format != ImageOutputFormat.None)
             {
-                shown.Release();
+                var shown = flattened.OnUnitScaleOf(src);
+                await WriteCompanionAsync(shown, dst, format, src.ImageMeta, wcs, "flatten",
+                    useStretchedPng: false, peakNits: peakNits, gamutToBt2020: gamutToBt2020, ct: ct);
+                if (!ReferenceEquals(shown, flattened))
+                {
+                    shown.Release();
+                }
             }
             if (saveGradient)
             {

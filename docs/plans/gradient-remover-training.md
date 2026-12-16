@@ -387,7 +387,7 @@ What the verdicts and the owner's notes point at, each tracked:
   globally (a gain on the AHD path, a sky offset on drizzle), so frames whose gradients differ leave a step where
   one drops out (#1163). Astro Pixel Processor and PixInsight normalise locally; we do not yet.
 - **The retained masters' scale** (#1167): AHD masters are kept on an ADU-like scale and drizzled ones on [0, 1],
-  undocumented, and `image flatten` hands an AHD master back on [0, 1].
+  undocumented. (`image flatten` hands an ADU master back in ADU, done by #2202.)
 - **Left for the model, not filed:** a residue both methods leave, the corner glow the owner saw in the QHY178M
   Helix's upper right (amplifier glow the darks did not take), and the Leo Triplet's diagonal bands. A degree-2
   surface cannot follow a corner; a learned one should, and the golden set will say whether it does.

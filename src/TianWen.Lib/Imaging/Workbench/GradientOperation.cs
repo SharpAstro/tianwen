@@ -38,7 +38,7 @@ public sealed class GradientOperation(
 
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the background stage the enhance runs, the gradient and then, on a
-    /// colour frame, the sky levelled in the pixels, so a chain of single steps is the enhance; the same settings give other
+    /// colour frame, the sky levelled in the pixels, so a chain of single steps is the enhance (the one-step enhance's, on the input's scale); the same settings give other
     /// pixels on a colour frame. Version 3 (2026-12-17, #2202): an input in ADU comes back in ADU, where it came back on [0, 1];
     /// one on a unit scale is as it was.</remarks>
     public override OperationDescription Description { get; } = new(
