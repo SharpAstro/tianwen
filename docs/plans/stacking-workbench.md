@@ -444,7 +444,7 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 |---|---|---|---|---|
 | Geometry | Crop, auto-crop | `Image.Crop`, `WCS.CroppedTo`, `MasterCrop`, `MasterAutoCrop` (the rectangle solver, in Lib) | `image crop` (a given rectangle, #2244), `image autocrop` (through `CropOperation`, which calls `MasterAutoCrop`) | `tianwen stack` still crops by its own rule: whether it should call `MasterAutoCrop` (#2291, see Crop and auto-crop) |
 | Geometry | Rotate, flip | `Image.TransformAsync` and `WarpToReferenceGridAsync` (a matrix; no named rotate or flip; `Image.Affine` is a per-value line, not geometry) | none | The routine and verb; the WCS carried (#2280) |
-| Geometry | Resample, bin | `Image.BilinearResize` (WCS passed through unscaled), `Image.Downsample` | none | The verbs; the WCS scaled (#2281) |
+| Geometry | Resample, bin | `Image.Resize` (averages where it shrinks), `Image.Bin` (a float block mean), `WCS.ResizedBy`, through `ResizeOperation`; `Image.MetaForGrid` moves DATASEC/BIASSEC onto the new grid, keeps the alignment cards (scaling the drift) and drops the canvas origin | `image resize` | |
 | Geometry | Align to a reference | `FrameRegistration` | `image align` | |
 | Astrometry | Plate solve | the solver | `tianwen solve` | |
 | Background | Gradient | `ClassicalBackgroundExtractor`, the GraXpert backend | `image flatten` | |
@@ -841,7 +841,8 @@ with the viewer and `image autocrop` calling it; `image crop` to four given numb
 does not call the routine yet: whether it should is #2291 (see Crop and auto-crop).
 
 Still to fly, each as a Lib routine with a verb and tests, one small PR each, none needing the app: rotate and flip (#2280),
-resample and bin (#2281), and the colour and tone operations that are `Image` methods with no verb (#2282 to #2285). SCNR
+and the colour and tone operations that are `Image` methods with no verb (#2282 to #2285). Resample and bin (#2281) is
+`image resize`, the `resize` operation, since 2026-12-16. SCNR
 went first, as the enhance retrofit's step (`image scnr`, 2026-11-26); saturation, highlight compression and background
 reduction are what is left of #2282.
 

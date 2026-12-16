@@ -1217,14 +1217,7 @@ public partial class Image
         // refers to camera hardware binning, not this software downsample. A DECLARED scale scales
         // too: GetImageDim prefers it, so leaving it alone reported the un-downsampled scale for any
         // frame that stated one (NaN stays NaN).
-        var newMeta = imageMeta with
-        {
-            PixelSizeX = imageMeta.PixelSizeX * factor,
-            PixelSizeY = imageMeta.PixelSizeY * factor,
-            DeclaredPixelScale = imageMeta.DeclaredPixelScale * factor,
-            // Its origin is in the full-size pixels of its stack's frame, which this scale no longer is: none rather than a wrong one (#2568).
-            Alignment = null,
-        };
+        var newMeta = MetaForGrid(factor, factor);
 
         return new Image(dst, bitDepth, MaxValue, MinValue, pedestal, newMeta);
     }

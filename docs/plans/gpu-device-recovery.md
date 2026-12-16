@@ -1,7 +1,8 @@
 # GPU device loss: the 2026-09-22 wedge, what the desktop must check, and in-process recovery
 
 Status: **DONE by respawn** (the recovery: P7 of `hardware-in-the-server.md`, #937, replaces a window whose device
-cannot draw again with a fresh process, so recreating the device in-process is now optional; see "The respawn");
+cannot draw again with a fresh process; see "The respawn". Recreating the device in-process is **DROPPED**, the owner's decision of
+2026-12-16, #366);
 **FOUND** (the mechanism: a Windows GPU timeout reset, LiveKernelEvent 141); **OPEN** (which submission runs past
 the 2 s watchdog).
 
@@ -86,8 +87,8 @@ expectation, not a measurement.
    and after two recoveries within a second the host's `OnRenderDegraded` (the GUI switches to
    Notifications, resets the atlas zoom, records a warning).
 2. **A device that stays dead cannot be brought back in-process.** This was the open item, and since
-   P7 (#937) a respawn answers it (see "The respawn"). What follows is now an OPTIONAL improvement on
-   that: a window that rebuilds its device keeps its tab, zoom and open panels, where a successor starts
+   P7 (#937) a respawn answers it (see "The respawn"). What follows was an improvement on that, dropped on
+   2026-12-16 (#366) and kept here for what it would take: a window that rebuilds its device keeps its tab, zoom and open panels, where a successor starts
    from its profile. It is not impossible: the same `VkDevice` cannot recover from `DEVICE_LOST`, but a
    new one can be created, and everything device-owned rebuilt. What it takes:
    - SdlVulkan.Renderer: destroy and recreate the device behind `VulkanContext` (pipelines, the

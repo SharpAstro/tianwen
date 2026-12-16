@@ -1045,7 +1045,9 @@ public partial class Image
         // The container the samples go into: the caller's, or the conventional one for this image's
         // own depth, which is what this writer produced before storage was expressible. Everything
         // below goes through it, so BITPIX, BSCALE and BZERO cannot disagree with the bytes.
-        var sampleStorage = storage ?? FitsSampleStorage.Conventional(bitDepth);
+        // An importer that put integer samples on [0, 1] keeps the file's depth (SamplesAreUnitReferred), and stored at that depth
+        // they would be 0 and 1 with nothing between: a 16-bit PNG saved as FITS came out all but black (#515). Those are floats.
+        var sampleStorage = storage ?? FitsSampleStorage.Conventional(SamplesAreUnitReferred ? BitDepth.Float32 : bitDepth);
         var storedDepth = sampleStorage.Depth;
 
         var dataIsInt = storedDepth switch

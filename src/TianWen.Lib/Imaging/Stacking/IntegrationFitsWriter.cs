@@ -851,6 +851,18 @@ public sealed record AlignmentProvenance(
             CanvasOriginY = CanvasOriginY is { } oy ? oy + cropY : null,
         };
 
+    /// <summary>The same provenance for the image resampled so each new pixel is <paramref name="factorX"/> by
+    /// <paramref name="factorY"/> of this one's: the drift (canvas px/hr) shrinks with the pixel, and the origin, which is in
+    /// pixels of the reference frame the new grid no longer sits on, is dropped. The basis, body, rate source and reference
+    /// frame are not in pixels and stay (#2281).</summary>
+    public AlignmentProvenance ForScale(double factorX, double factorY)
+        => this with
+        {
+            DriftPxPerHour = DriftPxPerHour is { } drift ? new Vector2((float)(drift.X / factorX), (float)(drift.Y / factorY)) : null,
+            CanvasOriginX = null,
+            CanvasOriginY = null,
+        };
+
     /// <summary>
     /// Adds this provenance's header cards to <paramref name="extras"/>: the ONE place they are written, so
     /// <see cref="FromHeader"/> reads back exactly what the integration writer and a crop write.

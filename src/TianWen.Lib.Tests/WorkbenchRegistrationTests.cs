@@ -32,7 +32,7 @@ public sealed class WorkbenchRegistrationTests
             AddLineOperation.Id, AddStarsOperation.Id, AlignOperation.Id, BlendOperation.Id, CalibrateOperation.Id, CombineOperation.Id, CometStackOperation.Id, ContinuumOperation.Id, CropOperation.Id,
             DeblurOperation.Id, DenoiseOperation.Id, DenoiseColourOperation.Id, EnhanceOperation.Id, FillDigsOperation.Id, GradeOperation.Id, GradientOperation.Id,
             LinearFitOperation.Id, LrgbOperation.Id, LuminanceOperation.Id, MatchPsfOperation.Id, PlanetaryComposeOperation.Id,
-            PlanetarySharpenOperation.Id, PlanetaryStackOperation.Id, ProtectCoresOperation.Id, RemoveStarsOperation.Id, ScnrOperation.Id,
+            PlanetarySharpenOperation.Id, PlanetaryStackOperation.Id, ProtectCoresOperation.Id, RemoveStarsOperation.Id, ResizeOperation.Id, ScnrOperation.Id,
             SolveOperation.Id, StackOperation.Id, StretchOperation.Id, WhiteBalanceOperation.Id,
         ]);
         provider.GetServices<IOperation>().Count().ShouldBe(catalog.All.Count, "the catalog holds every operation registered, each once");

@@ -58,11 +58,11 @@ public class MasterAlignmentTests(ITestOutputHelper output)
 
     /// <summary>
     /// A plate warped onto the reference grid sits where the reference sits, not where its own stack's frame said (#2568): the aligned
-    /// plate carries the reference's origin (none when the reference has none), a plain warp states none, and a Downsample states none
-    /// while keeping the scaled pixel size, so the stale origin of the first review round cannot come back with every test green.
+    /// plate carries the reference's origin (none when the reference has none), a plain warp states none, and a Downsample keeps the scale-free cards
+    /// and drops the origin while keeping the scaled pixel size, so the stale origin of the first review round cannot come back with every test green.
     /// </summary>
     [Fact]
-    public async Task AnAlignedPlateSaysWhereTheReferenceSitsAndAWarpOrDownsampleSaysNothing()
+    public async Task AnAlignedPlateSaysWhereTheReferenceSitsAndAWarpSaysNoneWhileADownsampleKeepsTheScaleFreeCards()
     {
         var ct = TestContext.Current.CancellationToken;
         var referenceAt = new AlignmentProvenance("Comet", CanvasOriginX: 7, CanvasOriginY: 9, ReferenceFrame: "ref.fits");
@@ -89,7 +89,10 @@ public class MasterAlignmentTests(ITestOutputHelper output)
 
         var meta = movingWithCard.ImageMeta with { PixelSizeX = 4f, PixelSizeY = 4f };
         var small = new Image([movingWithCard.GetChannelArray(0)], BitDepth.Float32, 65535f, 0f, 0f, meta).Downsample(2);
-        small.ImageMeta.Alignment.ShouldBeNull("the origin is in full-size pixels, which a downsample no longer is");
+        var kept = small.ImageMeta.Alignment.ShouldNotBeNull();
+        kept.CanvasOriginX.ShouldBeNull("the origin is in full-size pixels, which a downsample no longer is");
+        kept.Basis.ShouldBe("Comet", "what the master was registered on is not in pixels");
+        kept.ReferenceFrame.ShouldBe("ref.fits");
         small.ImageMeta.PixelSizeX.ShouldBe(8f, 1e-4f);
     }
 
