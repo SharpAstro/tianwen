@@ -231,7 +231,7 @@ public sealed class StarlessPlateRepairTests(ITestOutputHelper output) : IDispos
         // A plate with no master is counted and left alone.
         ImageOf(model).WriteToFitsFile(Path.Combine(plates, "Orphan" + DatasetPlateRepair.PlateSuffix));
         var outRoot = Path.Combine(root, "repaired");
-        var options = new DatasetPlateRepair.RunOptions(plates, [masters], outRoot);
+        var options = new DatasetPlateRepair.RunOptions(plates, [masters], outRoot, CoreMinPeakSigma: 30.0);
 
         var first = await DatasetPlateRepair.RunAsync(options, embedded: null, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -244,6 +244,9 @@ public sealed class StarlessPlateRepairTests(ITestOutputHelper output) : IDispos
         var store = File.ReadAllText(Path.Combine(outRoot, "stats", DatasetPlateRepair.StoreFileName));
         store.ShouldContain($"\"Stem\":\"{Stem}\"");
         store.ShouldContain("\"Cores\":\"NoSolution\"", customMessage: "a master written with no WCS is unsolved");
+
+        File.ReadAllText(Path.Combine(outRoot, "stats", DatasetPlateRepair.ProvenanceFileName))
+            .ShouldContain("\"CoreMinPeakSigma\":30", customMessage: "the run's provenance line carries the core bar the options gave");
 
         var second = await DatasetPlateRepair.RunAsync(options, embedded: null, cancellationToken: TestContext.Current.CancellationToken);
         second.ShouldBe(new DatasetPlateRepair.RunResult(Repaired: 0, Skipped: 1, Missing: 1, Failed: 0, Stopped: false));

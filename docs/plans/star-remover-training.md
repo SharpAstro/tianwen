@@ -16198,7 +16198,7 @@ It writes a new root of the same layout, the sidecars the export reads copied:
 neighbouring pixels. A demosaic smooths that noise and a drizzle does not, so on 23 masters stacked both ways the drizzled one's is 1.5 times the
 demosaiced one's at the median (0.85 to 1.86) with the light the same. M83 stands at 57 demosaiced and 34 drizzled, and its core stayed
 removed. `--core-min-peak 30` puts it back, and Centaurus A's, which October's repair did not find either (50 there, 38 drizzled). Only a catalogued
-galaxy's core is put back whatever the bar, so a lower one protects no star and no nebula. The store does not record the bar: give 30 into a new
+galaxy's core is put back whatever the bar, so a lower one protects no star and no nebula. The resume skips by plate stem and does not look at the bar (the run's provenance line records it): give 30 into a new
 `--out`, or with `--force`, because a plate already in the `--out` reports skipped whatever bar a re-run gives.
 
 **What the core step cannot do:**

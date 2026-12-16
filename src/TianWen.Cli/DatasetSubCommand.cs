@@ -1086,7 +1086,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "How far a galaxy's core must stand over the sky to be looked for, in the noise between neighbouring pixels (default 50). "
                 + "A drizzled master's reads about 1.5 times a demosaiced one's, so the same galaxy stands lower: give 30 for a drizzled store. "
-                + "The store is keyed by plate stem and does not record the bar, so into an --out already built at another bar a plate "
+                + "The resume skips by plate stem and does not look at the bar, so into an --out already built at another bar a plate "
                 + "reports skipped and nothing changes: use a new --out, or --force.",
         };
         coreMinPeakOpt.Validators.Add(static r =>
@@ -1356,13 +1356,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     }
 
     /// <summary>
-    /// #2739: why <c>--giants-listed-by-size</c> cannot go as given, or null: it lists the giants of <c>--giant-stars</c> in the
-    /// catalogue planes of a Stars-mode draw, so it needs <c>--catalogue</c>, <c>--giant-stars</c> and <c>--mode stars</c>. (On real
-    /// pairs the exporter's own <see cref="DatasetDegradationExporter.RealPairsRefusal"/> refuses it.)
+    /// #2796: why <c>--core-min-peak</c> cannot go as given, or null: a bar is a positive, finite number of noise units.
     /// </summary>
     internal static string? CoreMinPeakError(double? bar) =>
         bar is { } b && !(b > 0.0 && double.IsFinite(b)) ? "--core-min-peak must be a positive number" : null;
 
+    /// <summary>
+    /// #2739: why <c>--giants-listed-by-size</c> cannot go as given, or null: it lists the giants of <c>--giant-stars</c> in the
+    /// catalogue planes of a Stars-mode draw, so it needs <c>--catalogue</c>, <c>--giant-stars</c> and <c>--mode stars</c>. (On real
+    /// pairs the exporter's own <see cref="DatasetDegradationExporter.RealPairsRefusal"/> refuses it.)
+    /// </summary>
     internal static string? GiantsListedBySizeConflict(bool giantsListedBySize, bool catalogue, bool giantStars, bool starsMode)
     {
         if (!giantsListedBySize)
