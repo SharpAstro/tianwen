@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 
@@ -94,7 +95,8 @@ public static class PlanetaryChannelAlignment
     /// four, for the demosaic to follow. The colours are read by their limbs under <paramref name="limb"/> (<see cref="LimbOptionsFor"/>),
     /// else by correlation. The green planes are shared with <paramref name="stacked"/>, the moved ones are new.
     /// </summary>
-    public static (Image Aligned, PlanetaryChannelAlignmentResult? Result) Align(Image stacked, PlanetaryFrameLayout layout, LimbFitOptions? limb = null)
+    public static (Image Aligned, PlanetaryChannelAlignmentResult? Result) Align(Image stacked, PlanetaryFrameLayout layout, LimbFitOptions? limb = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stacked);
         var split = layout == PlanetaryFrameLayout.SplitCfa && stacked.ChannelCount == 4;
@@ -116,7 +118,7 @@ public static class PlanetaryChannelAlignment
 
         // A ringed fit starts from the rings' reach, never the bright area, which is the rings' as much as the globe's (S2).
         var limbStart = limb is { Rings: not null } ringed ? PlanetaryLimbFit.StartRinged(stacked.GetChannelSpan(1), stacked.Width, stacked.Height, ringed) : disk;
-        var (red, blue, greenCheck, reading) = (limb is { } options && limbStart is { } start ? ByLimb(stacked, start, step, phases, options) : null)
+        var (red, blue, greenCheck, reading) = (limb is { } options && limbStart is { } start ? ByLimb(stacked, start, step, phases, options, cancellationToken) : null)
             ?? ByCorrelation(stacked, disk, step, phases);
 
         string? refusal = null;
@@ -172,11 +174,12 @@ public static class PlanetaryChannelAlignment
     // sub-planes unconverged), green's first and every other colour lit from the side green's found, so the phase model cannot
     // differ by colour; the other colours are fitted at once. A plane's centre in mosaic pixels is step times its own plus its
     // photosite. Null when any fit fails, for the correlation to read instead.
-    private static Readings? ByLimb(Image stacked, (double X, double Y, double Radius) disk, int step, (int X, int Y)[] phases, LimbFitOptions options)
+    private static Readings? ByLimb(Image stacked, (double X, double Y, double Radius) disk, int step, (int X, int Y)[] phases, LimbFitOptions options,
+        CancellationToken cancellationToken)
     {
         var (width, height) = (stacked.Width, stacked.Height);
         LimbFit? FitPlane(int channel, LimbFitOptions lighting)
-            => PlanetaryLimbFit.Fit(stacked.GetChannelSpan(channel), width, height, disk.X, disk.Y, disk.Radius, lighting);
+            => PlanetaryLimbFit.Fit(stacked.GetChannelSpan(channel), width, height, disk.X, disk.Y, disk.Radius, lighting, cancellationToken);
         if (FitPlane(1, options) is not { Converged: true } green)
         {
             return null;

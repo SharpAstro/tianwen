@@ -174,7 +174,7 @@ public static class PlanetaryBestStack
                 ? await PlanetaryColourBalance.CameraColourAsync(result.Master.ImageMeta.Instrument, cancellationToken).ConfigureAwait(false)
                 : null;
             var (balance, howBalanced) = options.ColourSaturation is { } saturation
-                ? PlanetaryColourBalance.For(result.Master, options.Planet, result.Epoch, saturation, camera)
+                ? PlanetaryColourBalance.For(result.Master, options.Planet, result.Epoch, saturation, camera, cancellationToken: cancellationToken)
                 : (null, "colours left as captured");
             if (balance is not null && camera is null && options.CameraMatrix)
             {

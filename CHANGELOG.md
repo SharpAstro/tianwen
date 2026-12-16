@@ -74,6 +74,9 @@ stored them as the integers their bit depth named, so nearly every pixel came ou
 
 **A command's default output for `x.fits.gz` or `x.fit.fz` is named after `x`**: `x_sharpened.fits`, where it was `x.fits_sharpened.fits`.
 
+**Cancelling a planetary stack stops it at once.** The fit of the planet's limb, tens of seconds on a large disk, did not look at the
+cancellation, so a cancelled stack went on until the fit was done (#1368).
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the

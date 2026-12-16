@@ -517,7 +517,7 @@ public sealed class LuckyImagingStacker
         PlanetaryChannelAlignmentResult? alignment = null;
         if (options.AlignChannels)
         {
-            (master, alignment) = PlanetaryChannelAlignment.Align(master, PlanetaryFrameLayout.Rgb, LimbOptionsFor(master, options, ctx.Derotator?.Epoch.Utc));
+            (master, alignment) = PlanetaryChannelAlignment.Align(master, PlanetaryFrameLayout.Rgb, LimbOptionsFor(master, options, ctx.Derotator?.Epoch.Utc), cancellationToken);
         }
         var cropped = PixelRect.Empty;
         if (coverage is { } reached)
@@ -888,7 +888,7 @@ public sealed class LuckyImagingStacker
         FrameDerotator fitted;
         try
         {
-            fitted = FrameDerotator.Create(stream, steady?.Stack ?? reference, referenceIndex, derotation, options.AlignTileSize, options.WhitenedCorrelation);
+            fitted = FrameDerotator.Create(stream, steady?.Stack ?? reference, referenceIndex, derotation, options.AlignTileSize, options.WhitenedCorrelation, cancellationToken);
         }
         finally
         {
@@ -1071,7 +1071,7 @@ public sealed class LuckyImagingStacker
         PlanetaryChannelAlignmentResult? alignment = null;
         if (options.AlignChannels)
         {
-            (stacked, alignment) = PlanetaryChannelAlignment.Align(stacked, layout, LimbOptionsFor(stacked, options, epoch));
+            (stacked, alignment) = PlanetaryChannelAlignment.Align(stacked, layout, LimbOptionsFor(stacked, options, epoch), cancellationToken);
         }
 
         var gridWidth = stacked.Width;
