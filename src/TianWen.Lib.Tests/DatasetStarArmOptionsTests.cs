@@ -1,5 +1,6 @@
 using Shouldly;
 using TianWen.Cli;
+using TianWen.Lib.Imaging.StarRemoval;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -41,9 +42,19 @@ public class DatasetStarArmOptionsTests
         DatasetSubCommand.SpikesByOpticsConflict(true, starSpikes: true, false, true, false).ShouldNotBeNull().ShouldContain("--star-spikes");
         DatasetSubCommand.SpikesByOpticsConflict(true, false, starSpikeAngle: true, true, false).ShouldNotBeNull().ShouldContain("--star-spike-angle");
         DatasetSubCommand.SpikesByOpticsConflict(true, false, false, starsMode: false, false).ShouldNotBeNull().ShouldContain("--mode stars");
-        DatasetSubCommand.SpikesByOpticsConflict(false, false, false, true, companions: true).ShouldNotBeNull().ShouldContain("--optics and --spike-share");
+        DatasetSubCommand.SpikesByOpticsConflict(false, false, false, true, companions: true).ShouldNotBeNull().ShouldContain("--optics, --spike-share and --spikes-as-measured");
         // The stars arm's own spike flags are still allowed with each other, and with nothing of the optics' kind.
         DatasetSubCommand.SpikesByOpticsConflict(false, starSpikes: true, starSpikeAngle: true, true, false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void SpikesAsMeasuredTakesNoShareAndOnlyTheBladesMeasured()
+    {
+        SpikeOpticsOverride Lens(int? blades) => new("Orion-Wide", SpikeOptics.Lens, null) { Blades = blades };
+        DatasetSubCommand.SpikesAsMeasuredConflict(false, spikeShare: true, [Lens(6)]).ShouldBeNull();
+        DatasetSubCommand.SpikesAsMeasuredConflict(true, spikeShare: false, [Lens(8), Lens(9), Lens(null)]).ShouldBeNull();
+        DatasetSubCommand.SpikesAsMeasuredConflict(true, spikeShare: true, []).ShouldNotBeNull().ShouldContain("--spike-share");
+        DatasetSubCommand.SpikesAsMeasuredConflict(true, spikeShare: false, [Lens(8), Lens(6)]).ShouldNotBeNull().ShouldContain("lens6");
     }
 
     [Fact]

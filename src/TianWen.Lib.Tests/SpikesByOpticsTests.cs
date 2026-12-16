@@ -43,6 +43,77 @@ public class SpikesByOpticsTests
         named.Matches("QHYCCD-QHY294C_x_y").ShouldBeFalse();
     }
 
+    /// <summary>#2761: the archive's own cards. The two ZS61 masters of 2024-10-02 name no telescope at 289 mm and draw none; the
+    /// unnamed 130, 24 and 25 mm ones are lenses.</summary>
+    [Theory]
+    [InlineData("", 289, SpikeOptics.None, 9)]
+    [InlineData("", 138, SpikeOptics.None, 9)]
+    [InlineData("", 0, SpikeOptics.None, 9)]
+    [InlineData("", -1, SpikeOptics.None, 9)]
+    [InlineData("", 130, SpikeOptics.Lens, 9)]
+    [InlineData("", 24, SpikeOptics.Lens, 8)]
+    [InlineData("Samyang 135 f/2 ED", 130, SpikeOptics.Lens, 9)]
+    [InlineData("SAMYANG 135mm", 130, SpikeOptics.Lens, 9)]
+    [InlineData("SAMYANG 35mm", 36, SpikeOptics.Lens, 8)]
+    [InlineData("SAMYANG 35mm", 0, SpikeOptics.Lens, 8)]
+    [InlineData("SWQ8", 600, SpikeOptics.Reflector, 9)]
+    [InlineData("WO ZS61", 369, SpikeOptics.None, 9)]
+    [InlineData("SH61 EDPH", 270, SpikeOptics.None, 9)]
+    public void TheMeasuredOpticsReadTheFocalLengthWhereNoTelescopeIsNamed(string telescope, int focalLengthMm, SpikeOptics kind, int blades)
+        => SpikesByOptics.Measured(telescope, focalLengthMm).ShouldBe((kind, blades));
+
+    [Theory]
+    [InlineData("Orion-Wide=lens8", 8, null)]
+    [InlineData("Orion-Wide=LENS9@3.5", 9, 3.5)]
+    [InlineData("Orion-Wide=lens", null, null)]
+    public void AnOverrideGivesALensItsBlades(string text, int? blades, double? angle)
+    {
+        SpikeOpticsOverride.TryParse(text, out var parsed, out var error).ShouldBeTrue(error);
+        parsed.ShouldBe(new SpikeOpticsOverride("Orion-Wide", SpikeOptics.Lens, angle) { Blades = blades });
+    }
+
+    /// <summary>#1241: the rays the archive's bright stars show. A spider's spikes keep one width; a lens's open with distance, the 135 mm
+    /// lens's eighteen less than a wide lens's eight; each ray's light three top radii out is its range's.</summary>
+    [Theory]
+    [InlineData(4, 0.008, 0.021, false, 1.3, 3.0)]
+    [InlineData(8, 0.002, 0.02, true, 1.9, 3.0)]
+    [InlineData(18, 0.0005, 0.015, true, StarSpikeDraw.MinGamma, StarSpikeDraw.MaxGamma)]
+    public void TheMeasuredRaysHaveTheirOpticsLightAndShape(int fold, double faintest, double brightest, bool opens, double gentlest, double steepest)
+    {
+        var draw = SpikesByOptics.AsMeasured(new StarSpikeDraw(0.1, 2.5) { LineCount = SpikesByOptics.LinesForFold(fold) });
+        foreach (var (u, light) in new[] { (0.0, faintest), (1.0, brightest) })
+        {
+            var ray = draw.For(9.0, 0.01, u, 0.5, 0.5);
+            ray.AlongAt(27.0).ShouldBe(light * 0.01, 1e-6 * light);
+            (ray.FanRad > 0.0).ShouldBe(opens);
+            (ray.FanRad * 180.0 / Math.PI).ShouldBeLessThan(360.0 / fold, "a fan is narrower than the gap between two");
+        }
+        // The fall: one power law u^-gamma, so with the top 9 px the light 3 top radii out over the light 7 out is 5^(gamma / 2) (the
+        // profile is (1 + (u / 9)^2)^(-gamma / 2)). The photos' fade is 1.7 fold near the star and 17 fold far out, which one
+        // exponent meets only approximately: the range brackets the four-vane ray's middle, and a regression of Fall moves these.
+        foreach (var (u1, gamma) in new[] { (0.0, gentlest), (1.0, steepest) })
+        {
+            var ray = draw.For(9.0, 0.01, 0.5, u1, 0.5);
+            ray.Gamma.ShouldBe(gamma, 1e-9);
+            (ray.AlongAt(27.0) / ray.AlongAt(63.0)).ShouldBe(Math.Pow(5.0, 0.5 * gamma), 1e-6 * Math.Pow(5.0, 0.5 * gamma), "it fades outward");
+        }
+    }
+
+    /// <summary>A fan's width across grows with the distance along it; with no fan the spikes are what they were, to the bit.</summary>
+    [Fact]
+    public void AFanOpensWithDistanceAndNoneIsTheSpikeAsBefore()
+    {
+        var spike = new DiffractionSpikes(0.0, 2, 0.01, 6.0, 1.2, 2.0);
+        var fan = spike with { FanRad = 0.3 };
+        // Half the ridge's light at half the width: sqrt(2^2 + (0.3 * 40)^2) / 2 = 6.08 px across, 40 px out.
+        fan.At(40.0, 0.5 * Math.Sqrt(4.0 + 144.0)).ShouldBe(0.5 * fan.AlongAt(40.0), 1e-9);
+        fan.At(10.0, 0.5 * Math.Sqrt(4.0 + 9.0)).ShouldBe(0.5 * fan.AlongAt(10.0), 1e-9);
+        fan.AlongAt(40.0).ShouldBe(spike.AlongAt(40.0));
+        fan.PixelMean(40.0, 8.0).ShouldBeGreaterThan(0.1 * fan.AlongAt(40.0));
+        spike.PixelMean(40.0, 8.0).ShouldBe(0.0);
+        (spike with { FanRad = 0.0 }).At(17.0, 1.3).ShouldBe(spike.At(17.0, 1.3));
+    }
+
     [Theory]
     [InlineData("no-equals")]
     [InlineData("TestCam=")]
@@ -51,6 +122,11 @@ public class SpikesByOpticsTests
     [InlineData("TestCam=lens@abc")]
     [InlineData("TestCam=none@30")]
     [InlineData("ab=lens")]
+    [InlineData("TestCam=lens4")]
+    [InlineData("TestCam=lens13")]
+    [InlineData("TestCam=lens8x")]
+    [InlineData("TestCam=reflector4")]
+    [InlineData("TestCam=2")]
     public void ABadOverrideIsRefusedWithTheReason(string text)
     {
         SpikeOpticsOverride.TryParse(text, out var parsed, out var error).ShouldBeFalse();

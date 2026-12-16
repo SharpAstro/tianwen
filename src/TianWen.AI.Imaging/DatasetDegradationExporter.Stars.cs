@@ -139,9 +139,11 @@ public static partial class DatasetDegradationExporter
 
     /// <summary>A star's diffraction spikes (<see cref="DiffractionSpikes"/>, R14), the same on every channel: the first line's
     /// angle in degrees, the lines through the centre, a line's centre value over the star's peak, its scale and fall-off along
-    /// it, its FWHM across, and where it ends (<see cref="DiffractionSpikes.TaperPx"/>; absent where it runs to the tile's edge).</summary>
+    /// it, its FWHM across, where it ends (<see cref="DiffractionSpikes.TaperPx"/>; absent where it runs to the tile's edge), and how it
+    /// opens (<see cref="DiffractionSpikes.FanRad"/>, degrees; absent for one width all along).</summary>
     public sealed record SpikesRow(double AngleDeg, int Lines, double Fraction, double AlphaPx, double Gamma, double WidthPx,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? TaperPx = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? TaperPx = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? FanDeg = null);
 
     /// <summary>A giant's pedestal (R14, <see cref="GiantStarDraw.Pedestal"/>): its flat level over the star's peak and the radius,
     /// pixels, where it has fallen to half of that.</summary>
@@ -389,9 +391,18 @@ public static partial class DatasetDegradationExporter
                     throw new ArgumentOutOfRangeException(nameof(options), spikeShare, "a spike share is 0 < min <= max <= 1");
                 }
             }
-            else if (options.SpikeShare is not null || !options.SpikeOpticsOverrides.IsDefaultOrEmpty)
+            else if (options.SpikeShare is not null || options.SpikesAsMeasured || !options.SpikeOpticsOverrides.IsDefaultOrEmpty)
             {
-                throw new ArgumentException("the optics overrides and the spike share shape SpikesByOptics; give it too", nameof(options));
+                throw new ArgumentException("the optics overrides, the spike share and SpikesAsMeasured shape SpikesByOptics; give it too", nameof(options));
+            }
+            if (options is { SpikesAsMeasured: true, SpikeShare: not null })
+            {
+                throw new ArgumentException("SpikesAsMeasured puts the optics' rays on every star wide enough; it takes no spike share", nameof(options));
+            }
+            if (options.SpikesAsMeasured && !options.SpikeOpticsOverrides.IsDefaultOrEmpty
+                && options.SpikeOpticsOverrides.FirstOrDefault(static o => o.Blades is { } blades && !SpikesByOptics.IsMeasured(blades)) is { } unmeasured)
+            {
+                throw new ArgumentException($"SpikesAsMeasured has the rays of lenses of eight and nine blades, not {unmeasured.Blades}", nameof(options));
             }
             if (options.GiantsListedBySize && (!options.Catalogue || options.GiantStars is null))
             {
@@ -1744,7 +1755,8 @@ public static partial class DatasetDegradationExporter
                 s.Profiles.Length > 0 && !s.Profiles[0].Spikes.IsNone
                     ? new SpikesRow(s.Profiles[0].Spikes.AngleRad * 180.0 / Math.PI, s.Profiles[0].Spikes.Lines, s.Profiles[0].Spikes.Fraction,
                         s.Profiles[0].Spikes.AlphaPx, s.Profiles[0].Spikes.Gamma, s.Profiles[0].Spikes.WidthPx,
-                        s.Profiles[0].Spikes.TaperPx > 0.0 ? s.Profiles[0].Spikes.TaperPx : null)
+                        s.Profiles[0].Spikes.TaperPx > 0.0 ? s.Profiles[0].Spikes.TaperPx : null,
+                        s.Profiles[0].Spikes.FanRad > 0.0 ? s.Profiles[0].Spikes.FanRad * 180.0 / Math.PI : null)
                     : null,
                 (ReferenceEquals(s, giant) || ReferenceEquals(s, beside)) && options.GiantStars is { Pedestal: true } && s.Profiles.Length > 0 ? PedestalOf(s.Profiles[0].Outer.Table) : null,
                 TopPx: topFor(s),
@@ -1840,13 +1852,16 @@ public static partial class DatasetDegradationExporter
             given = options.SpikeOpticsOverrides.FirstOrDefault(o => o.Matches(sessionId));
         }
         var system = OpticalSystems.Classify(telescope);
-        var kind = given?.Kind ?? SpikesByOptics.KindOf(system);
+        var measured = SpikesByOptics.Measured(telescope, master.ImageMeta.FocalLength);
+        var kind = given?.Kind ?? (options.SpikesAsMeasured ? measured.Kind : SpikesByOptics.KindOf(system));
         var kindFrom = given is not null
             ? $"the option {given.Filter}={given.Kind}"
-            : $"TELESCOP '{telescope}' ({system.Label})";
+            : options.SpikesAsMeasured
+                ? $"TELESCOP '{telescope}' ({measured.Kind}, classified {system.Label}) at {master.ImageMeta.FocalLength} mm"
+                : $"TELESCOP '{telescope}' ({system.Label})";
         // The share and the angle's number, both taken whatever the kind, from the session's own stream.
         var stream = SpikesByOptics.SessionStream(DrawSeed(options.Seed, "spikes-by-optics:" + sessionId, 0, 0, 0));
-        var share = SpikesByOptics.DrawShare(stream, options.SpikeShare ?? SpikesByOptics.DefaultShare);
+        var share = SpikesByOptics.DrawShare(stream, options.SpikesAsMeasured ? (1.0, 1.0) : options.SpikeShare ?? SpikesByOptics.DefaultShare);
         if (kind == SpikeOptics.None)
         {
             logger?.LogInformation("[degrade] {Session}: optics {From} draw no spikes", sessionId, kindFrom);
@@ -1870,11 +1885,17 @@ public static partial class DatasetDegradationExporter
         }
         else
         {
-            reading = StarSpikeDraw.MeasureBestFold(planes, master.Width, master.Height, absent, brightest, SpikesByOptics.IrisFolds);
-            fold = reading?.Fold ?? SpikesByOptics.RaysForBlades(SpikesByOptics.DefaultBlades);
-            what = reading is null
-                ? $"iris rays, {fold} of them (the default {SpikesByOptics.DefaultBlades} blades: no iris fold read)"
-                : $"iris rays, {fold} of them (read from its stars)";
+            // A given blade count, or the one the archive's stars show for the focal length; a few stars' own reading is weaker.
+            int? blades = given?.Blades ?? (options.SpikesAsMeasured ? measured.Blades : null);
+            reading = blades is { } count
+                ? StarSpikeDraw.Measure(planes, master.Width, master.Height, absent, brightest, SpikesByOptics.RaysForBlades(count))
+                : StarSpikeDraw.MeasureBestFold(planes, master.Width, master.Height, absent, brightest, SpikesByOptics.IrisFolds);
+            fold = reading?.Fold ?? SpikesByOptics.RaysForBlades(blades ?? SpikesByOptics.DefaultBlades);
+            what = blades is { } bladeCount
+                ? $"iris rays, {fold} of them ({bladeCount} blades)"
+                : reading is null
+                    ? $"iris rays, {fold} of them (the default {SpikesByOptics.DefaultBlades} blades: no iris fold read)"
+                    : $"iris rays, {fold} of them (read from its stars)";
         }
         var drawn = SpikesByOptics.DrawAngleRad(stream, fold);
         double angle;
@@ -1893,7 +1914,8 @@ public static partial class DatasetDegradationExporter
         }
         logger?.LogInformation("[degrade] {Session}: optics from {From}: {Kind}, {What}, one angle {Angle:F1} deg ({AngleFrom}), carried by {Share:P1} of its saturated stars with a top of {MinTop} px or more and of its giants",
             sessionId, kindFrom, kind, what, angle * 180.0 / Math.PI, angleFrom, share, StarSpikeDraw.MinTopPx);
-        return new StarSpikeDraw(angle, psfFwhmPx) { LineCount = SpikesByOptics.LinesForFold(fold), Share = share };
+        var drawnSpikes = new StarSpikeDraw(angle, psfFwhmPx) { LineCount = SpikesByOptics.LinesForFold(fold), Share = share };
+        return options.SpikesAsMeasured ? SpikesByOptics.AsMeasured(drawnSpikes) : drawnSpikes;
     }
 
     /// <summary>#2292: one draw's giant star (<see cref="GiantStarDraw.Draw"/>) in the colour and at the clip levels of the master's

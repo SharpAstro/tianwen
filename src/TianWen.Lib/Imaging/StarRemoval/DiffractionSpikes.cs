@@ -21,7 +21,9 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <param name="TaperPx">Where a spike ends, pixels along its line: it fades as a squared cosine from
 /// <see cref="TaperStart"/> of this to nothing at it, so a star drawn no farther than this (a drawn saturated star stops at
 /// <see cref="StarInjection.MaxRadiusPx"/>) does not cut its spikes off with an edge. 0, the default, never ends them.</param>
-public readonly record struct DiffractionSpikes(double AngleRad, int Lines, double Fraction, double AlphaPx, double Gamma, double WidthPx, double TaperPx = 0.0) : IPointProfile
+/// <param name="FanRad">How a ray opens with distance, radians of FWHM: a camera lens's blades give fans (#2761), whose width at
+/// <c>u</c> is this times <c>u</c>, added in quadrature to <see cref="WidthPx"/>. 0, the default, is a spider's spike: the same width all along.</param>
+public readonly record struct DiffractionSpikes(double AngleRad, int Lines, double Fraction, double AlphaPx, double Gamma, double WidthPx, double TaperPx = 0.0, double FanRad = 0.0) : IPointProfile
 {
     /// <summary>How far across a line, in its widths, a pixel can lie and still get light from it.</summary>
     private const double AcrossReachWidths = 2.5;
@@ -102,9 +104,14 @@ public readonly record struct DiffractionSpikes(double AngleRad, int Lines, doub
             {
                 (_sin[line], _cos[line]) = Math.SinCos(spikes.AngleRad + (line * Math.PI / spikes.Lines));
             }
-            _k = 4.0 * Math.Log(2.0) / (spikes.WidthPx * spikes.WidthPx);
+            _k = FourLn2 / (spikes.WidthPx * spikes.WidthPx);
             _near = (AcrossReachWidths * spikes.WidthPx) + 1.0;
         }
+
+        private static readonly double FourLn2 = 4.0 * Math.Log(2.0);
+
+        // A fan's FWHM at u along it, squared.
+        private double AcrossSquared(double u) => (_spikes.WidthPx * _spikes.WidthPx) + (_spikes.FanRad * _spikes.FanRad * u * u);
 
         /// <inheritdoc cref="DiffractionSpikes.At"/>
         public double At(double dx, double dy)
@@ -114,7 +121,7 @@ public readonly record struct DiffractionSpikes(double AngleRad, int Lines, doub
             {
                 var u = (dx * _cos[line]) + (dy * _sin[line]);
                 var v = (-dx * _sin[line]) + (dy * _cos[line]);
-                sum += _spikes.AlongAt(u) * Math.Exp(-_k * v * v);
+                sum += _spikes.AlongAt(u) * Math.Exp(-(_spikes.FanRad > 0.0 ? FourLn2 / AcrossSquared(u) : _k) * v * v);
             }
             return sum;
         }
@@ -124,7 +131,8 @@ public readonly record struct DiffractionSpikes(double AngleRad, int Lines, doub
         {
             for (var line = 0; line < _sin.Length; line++)
             {
-                if (Math.Abs((-dx * _sin[line]) + (dy * _cos[line])) <= _near)
+                var near = _spikes.FanRad > 0.0 ? (AcrossReachWidths * Math.Sqrt(AcrossSquared((dx * _cos[line]) + (dy * _sin[line])))) + 1.0 : _near;
+                if (Math.Abs((-dx * _sin[line]) + (dy * _cos[line])) <= near)
                 {
                     return PixelQuadrature.Mean(this, dx, dy, threePoints: true);
                 }

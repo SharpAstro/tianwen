@@ -667,6 +667,12 @@ namespace TianWen.AI.Imaging
         /// whose filter is a substring of the session id wins.</param>
         /// <param name="SpikeShare">With <paramref name="SpikesByOptics"/>: each session's share of stars that carry spikes, drawn once
         /// uniform in (min, max). Null, <see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.DefaultShare"/> (10 to 20 %).</param>
+        /// <param name="SpikesAsMeasured">With <paramref name="SpikesByOptics"/> (#1241): every saturated star and giant with a top of
+        /// <see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.MinTopPx"/> or more carries its optics' rays, as every such star of the
+        /// archive does, shaped as measured (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.AsMeasured"/>: a lens's rays are fans), and
+        /// a lens draws its blades' rays (the override's count, else its focal length's) without asking its stars, and a master that names
+        /// no telescope is a lens only up to 135 mm (<see cref="TianWen.Lib.Imaging.StarRemoval.SpikesByOptics.Measured"/>). Not with
+        /// <paramref name="SpikeShare"/>. False, every export is what it was.</param>
         /// <param name="GiantsListedBySize">#2739, <c>--mode stars</c> with <paramref name="Catalogue"/> and <paramref name="GiantStars"/>: a
         /// drawn giant is listed in its draw's catalogue at the V a real star of its clipped top size has on its session
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.ClippedTopMagnitude"/>, a per-session fit of top size against V on the master's
@@ -791,6 +797,7 @@ namespace TianWen.AI.Imaging
             bool SpikesByOptics = false,
             ImmutableArray<TianWen.Lib.Imaging.StarRemoval.SpikeOpticsOverride> SpikeOpticsOverrides = default,
             (double Min, double Max)? SpikeShare = null,
+            bool SpikesAsMeasured = false,
             bool GiantsListedBySize = false,
             bool BurntCoreStar = false,
             string? BigStarPlates = null,
