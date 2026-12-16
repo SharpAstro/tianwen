@@ -298,6 +298,12 @@ The fragment shader handles all image processing in a single pass per pixel:
    paths, and `GpuDebayerMode` still answers MHC for a viewer state persisted before it was
    withdrawn).
 
+   **MHC held (mode 5, `DebayerAlgorithm.MHCHeld`, #2787)** is MHC with each filled-in value kept between the lowest and highest of
+   the same-colour photosites beside it, the top end 15 percent of their range higher (`Image.HeldBetween`, `heldBetween` in the
+   shader). MHC's correction overshoots beside a small bright star: a checkerboard of dark pixels round it, 12 percent of its peak deep
+   on a real IMX533 frame, 0.3 percent held, with the star's light within 3 percent. It is a choice for stills beside MHC; a SER stream
+   and `PlanetaryMaster` keep MHC, since what the hold does to a planet's limb and fine detail is not measured.
+
    **VNG's direction thresholds have a floor of 0.01 of FULL SCALE.** The shader's copy is the plain number, which is right because
    its texture is always `[0, 1]`; the CPU's (`Image.VngNoiseFloor`) is multiplied by the frame's own `UnitScaleDivisor`, so a
    calibrated frame in ADU, which is what the stacker and a dataset bake hand it, picks the directions the same frame on `[0, 1]` does.

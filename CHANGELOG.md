@@ -53,6 +53,10 @@ stack demosaics, that hundredth was a hundredth of one ADU, and red and blue cam
 `--stack-debayer VNG` is less noisy now, and star measuring (VNG by default) moves slightly, so a workbench project runs its
 stack and grade steps again. The viewer and the files it saves are unchanged.
 
+**MHC held, a demosaic without the checkerboard round stars** (#2787): the viewer's debayer menu and `--stack-debayer` offer
+`MHCHeld` beside MHC. It keeps each filled-in value between its neighbours of the same colour, so a small bright star no longer wears
+MHC's ring of dark pixels. Nothing uses it unless it is chosen.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the

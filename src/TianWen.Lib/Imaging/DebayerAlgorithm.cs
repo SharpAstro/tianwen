@@ -23,4 +23,14 @@ public enum DebayerAlgorithm
     /// Resolution: <see cref="DebayerAlgorithmExtensions.ResolveAuto"/>.
     /// </summary>
     Auto,
+
+    /// <summary>
+    /// <see cref="MHC"/> with every filled-in value kept between the lowest and highest of the photosites of its colour beside it (#2787).
+    /// MHC's correction overshoots next to a small bright star and draws a checkerboard of dark pixels round it, 12 percent of the
+    /// star's peak deep on a real frame; held, 0.3 percent, with the star's light within 3 percent and less grain in red and blue.
+    /// For still frames: a planetary stream and its master keep <see cref="MHC"/>, whose sharpness at a limb this was not measured on.
+    /// After <see cref="Auto"/> so the numbers already written stay put.
+    /// </summary>
+    [Description("Malvar-He-Cutler, held between its neighbours")]
+    MHCHeld,
 }
