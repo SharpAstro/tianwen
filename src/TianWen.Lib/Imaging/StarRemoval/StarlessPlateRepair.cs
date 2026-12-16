@@ -106,9 +106,10 @@ public static class StarlessPlateRepair
     /// <param name="objectDb">The object catalogue (the embedded Tycho-2 and the deep sky), or null: without it no galaxy is
     /// known and the cores are left as the plate had them.</param>
     /// <param name="say">Takes a line on what was read and done.</param>
+    /// <param name="coreMinPeakSigma">As <see cref="Repair"/>.</param>
     /// <param name="cancellationToken">Ends the catalogue reads.</param>
     public static async Task<Outcome> RepairAsync(Image master, WCS? wcs, Image plate, CoreCatalogueChoice catalogue, ICelestialObjectDB? objectDb,
-        Action<string>? say, CancellationToken cancellationToken = default)
+        Action<string>? say, double? coreMinPeakSigma = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(master);
         IReadOnlyList<FrameStar>? stars = null;
@@ -131,7 +132,7 @@ public static class StarlessPlateRepair
             {
                 say?.Invoke("no object catalogue, so no galaxy is known and the plate's cores are left as they were");
             }
-            return Repair(master, plate, solved: true, stars, galaxies);
+            return Repair(master, plate, solved: true, stars, galaxies, coreMinPeakSigma);
         }
         say?.Invoke("the master carries no plate solution, so the plate's cores are left as they were (without the catalogue, "
             + "protection would put the stars inside a bright core back too)");
@@ -148,8 +149,12 @@ public static class StarlessPlateRepair
     /// <param name="solved">Whether the master carries a plate solution the catalogues were placed through.</param>
     /// <param name="catalogStars">The catalogued stars on the frame, or null where no catalogue answered.</param>
     /// <param name="galaxies">The catalogued galaxies on the frame, or null where no object catalogue was read.</param>
+    /// <param name="coreMinPeakSigma">The peak a source needs, in per-pixel sky sigmas, to be looked at as a core
+    /// (<see cref="ExtendedCoreMask.Options.MinPeakSigma"/>, its default where null). That sigma is read between neighbouring pixels, so
+    /// a drizzled master's, whose grain is not smoothed by a demosaic, is about 1.5 times a demosaiced one's and the same galaxy stands
+    /// that much lower: M83 at 57 demosaiced and 34 drizzled (#2794). Only a catalogued galaxy's core is put back, whatever the bar.</param>
     public static Outcome Repair(Image master, Image plate, bool solved, IReadOnlyList<FrameStar>? catalogStars,
-        IReadOnlyList<GalaxyNuclei.Candidate>? galaxies)
+        IReadOnlyList<GalaxyNuclei.Candidate>? galaxies, double? coreMinPeakSigma = null)
     {
         ArgumentNullException.ThrowIfNull(master);
         ArgumentNullException.ThrowIfNull(plate);
@@ -165,7 +170,8 @@ public static class StarlessPlateRepair
         }
         else
         {
-            var mask = ExtendedCoreMask.Find(master, ExtendedCoreMask.Options.Default, catalogStars);
+            var finder = coreMinPeakSigma is { } bar ? ExtendedCoreMask.Options.Default with { MinPeakSigma = bar } : ExtendedCoreMask.Options.Default;
+            var mask = ExtendedCoreMask.Find(master, finder, catalogStars);
             coreCount = mask.Cores.Length;
             peaks = mask.StarsLeftOut?.Peaks ?? 0;
             var kept = mask.Keeping(core => HoldsGalaxy(core, galaxies));

@@ -66,7 +66,8 @@ none on a refractor whose file names no telescope. `--optics` takes a lens's bla
 
 **A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour
 session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
-star and tints it (#2787). A store baked without the option keeps its sessions' keys.
+star and tints it (#2787). A store baked without the option keeps its sessions' keys. `dataset repair-plates
+--core-min-peak 30` then finds a galaxy's core on the drizzled masters, whose noise stands higher (#2796).
 
 **Five commands for an image as a file**, all under `tianwen image`. `info` prints a FITS file's headers (#513). `histogram` shows how the
 pixel values are spread, as text or as a PNG (#514). `debayer` turns a raw colour frame into a colour image (#510). `resize` makes an image
