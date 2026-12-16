@@ -863,6 +863,18 @@ public sealed record AlignmentProvenance(
             CanvasOriginY = null,
         };
 
+    /// <summary>The same provenance for the image flipped or turned by <paramref name="map"/>: the drift turns with the pixels, and
+    /// the origin, an offset along the reference frame's own axes, is dropped (#2280).</summary>
+    public AlignmentProvenance ForReorientation(in PixelGridMap map)
+        => this with
+        {
+            DriftPxPerHour = DriftPxPerHour is { } drift
+                ? new Vector2((float)((map.M11 * drift.X) + (map.M12 * drift.Y)), (float)((map.M21 * drift.X) + (map.M22 * drift.Y)))
+                : null,
+            CanvasOriginX = null,
+            CanvasOriginY = null,
+        };
+
     /// <summary>
     /// Adds this provenance's header cards to <paramref name="extras"/>: the ONE place they are written, so
     /// <see cref="FromHeader"/> reads back exactly what the integration writer and a crop write.

@@ -140,7 +140,8 @@ public partial class Image
 
     /// <summary>
     /// Colour saturation: pushes each channel away from its per-pixel luminance by
-    /// <paramref name="boost"/> (<c>out = L + (in - L) * boost</c>), clamped to [0, 1]. Whole-image and
+    /// <paramref name="boost"/> (<c>out = L + (in - L) * boost</c>), clamped to [0, 1], or to the image's own peak where that
+    /// is above 1 (a deblurred star's, <see cref="ImageMeta.UnitReferred"/>). Whole-image and
     /// unmasked -- compose with <see cref="LuminanceRangeMask"/> + <see cref="BlendThroughMask"/> for a
     /// masked saturation that leaves the background and star cores alone. A no-op copy for &lt;3-channel
     /// (mono) images.
@@ -155,6 +156,7 @@ public partial class Image
         }
 
         var (wr, wg, wb) = lumaWeights ?? DefaultLumaWeights;
+        var top = MathF.Max(1f, MaxValue);
         var dst = CreateChannelData(ChannelCount, Height, Width);
         var r = GetChannelSpan(0);
         var g = GetChannelSpan(1);
@@ -165,14 +167,48 @@ public partial class Image
         for (var i = 0; i < rDst.Length; i++)
         {
             var l = wr * r[i] + wg * g[i] + wb * b[i];
-            rDst[i] = Clamp01(l + (r[i] - l) * boost);
-            gDst[i] = Clamp01(l + (g[i] - l) * boost);
-            bDst[i] = Clamp01(l + (b[i] - l) * boost);
+            rDst[i] = ClampTo(l + (r[i] - l) * boost, top);
+            gDst[i] = ClampTo(l + (g[i] - l) * boost, top);
+            bDst[i] = ClampTo(l + (b[i] - l) * boost, top);
         }
         for (var c = 3; c < ChannelCount; c++)
         {
             GetChannelSpan(c).CopyTo(MemoryMarshal.CreateSpan(ref dst[c][0, 0], dst[c].Length));
         }
+        return new Image(dst, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
+    }
+
+    /// <summary>
+    /// <see cref="Saturate"/> where there is signal: the sky at and below <paramref name="background"/> and the star cores keep their
+    /// colour, through the mask the display's finish uses (<see cref="ApplyFinish"/>, <see cref="FinishMask"/>), so a saved image has
+    /// the colour the viewer's Tone popover shows. A no-op copy for a mono image.
+    /// </summary>
+    /// <param name="boost">Saturation multiplier. 1 = unchanged, &gt;1 more saturated, &lt;1 desaturated.</param>
+    /// <param name="background">The stretched sky's level, in [0, 1) (<see cref="EstimateBackgroundPeak"/>).</param>
+    /// <param name="lumaWeights">Luminance weights; defaults to Rec.709.</param>
+    public Image SaturateSignal(float boost, float background, (float R, float G, float B)? lumaWeights = null)
+    {
+        var dst = CopyChannelData();
+        if (ChannelCount >= 3)
+        {
+            var weights = lumaWeights ?? DefaultLumaWeights;
+            var top = MathF.Max(1f, MaxValue);
+            var r = MemoryMarshal.CreateSpan(ref dst[0][0, 0], dst[0].Length);
+            var g = MemoryMarshal.CreateSpan(ref dst[1][0, 0], dst[1].Length);
+            var b = MemoryMarshal.CreateSpan(ref dst[2][0, 0], dst[2].Length);
+            for (var i = 0; i < r.Length; i++)
+            {
+                // A pixel one colour is missing from has no luminance to move about; it stays as it is.
+                if (float.IsNaN(r[i] + g[i] + b[i]))
+                {
+                    continue;
+                }
+
+                ApplyFinish(ref r[i], ref g[i], ref b[i], contrast: 0f, boost, background, weights);
+                (r[i], g[i], b[i]) = (MathF.Min(r[i], top), MathF.Min(g[i], top), MathF.Min(b[i], top));
+            }
+        }
+
         return new Image(dst, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
     }
 
@@ -275,7 +311,9 @@ public partial class Image
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;
+    private static float Clamp01(float v) => ClampTo(v, 1f);
+
+    private static float ClampTo(float v, float top) => v < 0f ? 0f : v > top ? top : v;
 
     /// <summary>
     /// Separable Gaussian blur on a row-major <c>float[]</c> (edge-clamped both axes). A plain flat-raster

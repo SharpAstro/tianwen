@@ -136,6 +136,100 @@ public record struct WCS(double CenterRA, double CenterDec)
         }
     }
 
+    /// <summary>
+    /// The same solution read against the frame flipped or turned by <paramref name="map"/>: the sky is untouched, and every pixel's sky
+    /// moves with it.
+    /// </summary>
+    /// <remarks>
+    /// The reference pixel goes where the map puts it. The CD matrix answers from a pixel offset, and a new offset is the old one turned,
+    /// so it is multiplied by the map's inverse. A SIP polynomial takes a pixel offset and gives one, so its argument is turned back and its
+    /// answer turned; a turned monomial is a sum of monomials of the same degree, so the order stays. NaN in means NaN out, as for
+    /// <see cref="CroppedTo"/>.
+    /// </remarks>
+    public readonly WCS ReorientedBy(in Imaging.PixelGridMap map)
+    {
+        var determinant = (map.M11 * map.M22) - (map.M12 * map.M21);
+        var (i11, i12, i21, i22) = (map.M22 / determinant, -map.M12 / determinant, -map.M21 / determinant, map.M11 / determinant);
+        var (x, y) = map.Apply(CRPix1, CRPix2);
+        var (a, b) = Turned(SipA, SipB, map);
+        var (ap, bp) = Turned(SipAP, SipBP, map);
+        return this with
+        {
+            CRPix1 = x,
+            CRPix2 = y,
+            CD1_1 = (CD1_1 * i11) + (CD1_2 * i21),
+            CD1_2 = (CD1_1 * i12) + (CD1_2 * i22),
+            CD2_1 = (CD2_1 * i11) + (CD2_2 * i21),
+            CD2_2 = (CD2_1 * i12) + (CD2_2 * i22),
+            SipA = a,
+            SipB = b,
+            SipAP = ap,
+            SipBP = bp,
+        };
+
+        (double[,]?, double[,]?) Turned(double[,]? forX, double[,]? forY, in Imaging.PixelGridMap map)
+        {
+            if (forX is null || forY is null)
+            {
+                return (null, null);
+            }
+
+            // The two terms of one point share their degree, not always their array's size.
+            var size = Math.Max(Math.Max(forX.GetLength(0), forX.GetLength(1)), Math.Max(forY.GetLength(0), forY.GetLength(1)));
+            var (px, py) = (Substituted(forX, size), Substituted(forY, size));
+            var (newX, newY) = (new double[size, size], new double[size, size]);
+            for (var i = 0; i < size; i++)
+            {
+                for (var j = 0; j < size; j++)
+                {
+                    newX[i, j] = (map.M11 * px[i, j]) + (map.M12 * py[i, j]);
+                    newY[i, j] = (map.M21 * px[i, j]) + (map.M22 * py[i, j]);
+                }
+            }
+
+            return (newX, newY);
+        }
+
+        // The polynomial in the new offsets (u, v), where the old ones are (i11 u + i12 v, i21 u + i22 v).
+        double[,] Substituted(double[,] terms, int size)
+        {
+            var result = new double[size, size];
+            for (var i = 0; i < terms.GetLength(0); i++)
+            {
+                for (var j = 0; j < terms.GetLength(1); j++)
+                {
+                    // Past the array's own degree a term is skipped by every reader (i + j > order), so it is not one to carry.
+                    if (terms[i, j] == 0 || i + j >= size)
+                    {
+                        continue;
+                    }
+
+                    for (var p = 0; p <= i; p++)
+                    {
+                        for (var q = 0; q <= j; q++)
+                        {
+                            result[p + q, i - p + j - q] += terms[i, j] * Choose(i, p) * Choose(j, q)
+                                * Math.Pow(i11, p) * Math.Pow(i12, i - p) * Math.Pow(i21, q) * Math.Pow(i22, j - q);
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        static double Choose(int n, int k)
+        {
+            var ways = 1.0;
+            for (var i = 1; i <= k; i++)
+            {
+                ways = ways * (n - k + i) / i;
+            }
+
+            return ways;
+        }
+    }
+
     /// <summary>Partial derivative ∂RA/∂x in degrees per pixel.</summary>
     public double CD1_1 { get; init; } = double.NaN;
 

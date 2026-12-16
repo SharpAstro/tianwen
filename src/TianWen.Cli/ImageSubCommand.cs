@@ -183,6 +183,11 @@ internal sealed partial class ImageSubCommand(
                 BuildHistogramCommand(),
                 BuildDebayerCommand(),
                 BuildResizeCommand(),
+                BuildRotateCommand(),
+                BuildSaturateCommand(),
+                BuildCompressHighlightsCommand(),
+                BuildReduceBackgroundCommand(),
+                BuildMixCommand(),
                 BuildConvertCommand(),
                 // A mono colour composition's steps, one verb each (ImageSubCommand.Steps.cs), and the recipe that runs them.
                 BuildAlignCommand(),

@@ -260,6 +260,35 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
+    // -------- tianwen image rotate -------------------------------------
+
+    private Command BuildRotateCommand()
+    {
+        var inputArg = new Argument<string>("input") { Description = "A FITS image. Autocrop a stacked master first (image autocrop) unless you turn it by a multiple of 90 degrees: its empty edge would come out as a line of half-lit pixels." };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_rotated.fits." };
+        var angleOpt = new Option<double>("--angle") { Description = "How far to turn, in degrees clockwise; a negative number turns the other way. Multiples of 90 keep every pixel as it was; another angle resamples and leaves empty corners." };
+        var flipOpt = new Option<ImageFlip>("--flip") { Description = "Mirror the image before it is turned: horizontal swaps left and right, vertical swaps top and bottom." };
+        var northUpOpt = new Option<bool>("--north-up") { Description = "Turn the image so north is up, in place of --angle. It needs a plate solution (tianwen solve)." };
+        var cmd = new Command("rotate", "Turn or mirror an image, or turn it so north is up, and write its plate solution to match.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt, angleOpt, flipOpt, northUpOpt },
+        };
+        var rotate = new RotateOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            var settings = new RotateSettings
+            {
+                Angle = parseResult.GetValue(angleOpt),
+                Flip = parseResult.GetValue(flipOpt),
+                NorthUp = parseResult.GetValue(northUpOpt),
+            };
+            return await RunStepAsync("rotate", rotate, settings, [input], StepOutput(input, "_rotated", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
     // -------- tianwen image convert ------------------------------------
 
     private Command BuildConvertCommand()
