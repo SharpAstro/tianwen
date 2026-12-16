@@ -283,6 +283,68 @@ public sealed class ImageFileVerbTests : IDisposable
         colour.MinValue.ShouldBe(floor, MathF.Abs(floor) * 1e-6f);
     }
 
+    /// <summary>
+    /// <c>image flatten</c> on a three-plane master in ADU writes the flattened file and the <c>--save-gradient</c> file in ADU, on the input's
+    /// own peak and sky (#2202); the picture copy is made only when a format is asked for.
+    /// </summary>
+    [Fact]
+    public async Task FlattenOnAColourMasterInAduWritesTheFlattenedAndTheGradientFilesInAdu()
+    {
+        const int width = 128, height = 96;
+        const float peak = 30000f;
+        float[] skies = [1200f, 1300f, 1400f];
+        var rng = new Random(7);
+        var planes = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            planes[c] = Plane(width, height, (x, y) =>
+            {
+                var star = Math.Abs(x - 64) <= 1 && Math.Abs(y - 48) <= 1 ? peak - skies[c] : 0f;
+                return skies[c] + (skies[c] * 0.03f * (float)(rng.NextDouble() - 0.5)) + star;
+            });
+        }
+        var master = new Image(planes, BitDepth.Float32, peak, skies.Min() * 0.9f, 0f,
+            new ImageMeta { Instrument = "Test camera", SensorType = SensorType.Color, PixelSizeX = 4f, PixelSizeY = 4f, BinX = 1, BinY = 1 });
+        var path = Write(master, "master.fits");
+        var plain = Path.ChangeExtension(path, null) + "_flattened.fits";
+        var gradient = Path.ChangeExtension(path, null) + "_flattened_gradient.fits";
+
+        var (exit, _, errors) = await RunAsync("flatten", path, "--backend", "classical", "--save-gradient");
+
+        exit.ShouldBe(0, string.Join("; ", errors));
+        File.Exists(Path.ChangeExtension(plain, ".png")).ShouldBeFalse("no picture is written unless a format is asked for");
+        File.Exists(Path.ChangeExtension(gradient, ".png")).ShouldBeFalse("nor one of the gradient");
+        AssertInAdu(plain, "flattened");
+        AssertInAdu(gradient, "gradient");
+
+        var (exitPng, _, errorsPng) = await RunAsync("flatten", path, "--backend", "classical", "--save-gradient", "--output-format", "png");
+
+        exitPng.ShouldBe(0, string.Join("; ", errorsPng));
+        File.Exists(Path.ChangeExtension(plain, ".png")).ShouldBeTrue("the picture is written when a format is asked for");
+        AssertInAdu(plain, "flattened, after a picture was asked for");
+        AssertInAdu(gradient, "gradient, after a picture was asked for");
+
+        void AssertInAdu(string file, string what)
+        {
+            var flattened = what.StartsWith("flattened", StringComparison.Ordinal);
+            var read = Read(file, out _);
+            read.ChannelCount.ShouldBe(3, what);
+            read.IsUnitReferred.ShouldBeFalse($"{what} stays in ADU like its input");
+            for (var c = 0; c < 3; c++)
+            {
+                var span = read.GetChannelSpan(c).ToArray();
+                Array.Sort(span);
+                // The flattened colour frame has its sky levelled across the planes (SkyLevelled, to the brightest), the gradient keeps each plane's own.
+                var expected = flattened ? skies.Max() : skies[c];
+                span[span.Length / 2].ShouldBe(expected, expected * 0.1f, $"{what}: plane {c}'s sky is on the input's scale");
+            }
+            if (flattened)
+            {
+                read.MaxValue.ShouldBe(peak, peak * 0.1f, $"{what}: the peak is the input's");
+            }
+        }
+    }
+
     [Fact]
     public async Task DebayerSaysWhyAnImageIsNotAMosaic()
     {
