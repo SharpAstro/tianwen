@@ -8,6 +8,9 @@
          show twice next to the tab label. Boot-time fallback; each view sets "Astro - <view>". -->
     <title>Astro - Planner</title>
     <base href="/" />
+    <!-- For agents, who get an empty shell from this page: what it is, how to link into the atlas and where
+         the documentation is (https://llmstxt.org). Relative, so it follows the base href pages.yml rewrites. -->
+    <link rel="describedby" href="llms.txt" />
     <!-- Publish-time fingerprinting (OverrideHtmlAssetPlaceholders): the preload id, the importmap
          element, and the #[.{fingerprint}] marker below are rewritten to the hashed asset names.
          Without them the published page 404s on _framework/blazor.webassembly.js (only the
