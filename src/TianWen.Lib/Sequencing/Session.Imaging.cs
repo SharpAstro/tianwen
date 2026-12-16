@@ -364,6 +364,9 @@ internal partial record Session
         return null;
     }
 
+    /// <summary>Failed fetches of an idle camera's ready picture after which its frame is given up as lost (#2706).</summary>
+    internal const int MaxFailedFetches = 3;
+
     internal async ValueTask<ImageLoopNextAction> ImagingLoopAsync(ScheduledObservation observation, double hourAngleAtSlewTime, PointingState pierSideAtSlewTime = PointingState.Unknown, CancellationToken cancellationToken = default)
     {
         var guider = Setup.Guider;
@@ -475,6 +478,9 @@ internal partial record Session
         var expTicks = new int[scopes];
         // An exposure started whose frame is neither fetched, saved nor given up: the next one would clear it in the camera (#2706).
         var framePending = new bool[scopes];
+        // Fetches in a row that found the camera idle with a picture it said was ready but could not give: past MaxFailedFetches the
+        // frame is lost, so a bad frame costs one frame and not the night.
+        var failedFetches = new int[scopes];
         var tickCount = 0;
 
         var imageWriteQueue = new Queue<QueuedImageWrite>();
@@ -780,6 +786,7 @@ internal partial record Session
                     {
                         imageFetchSuccess[1 << i] = true;
                         framePending[i] = false;
+                        failedFetches[i] = 0;
                         _cameraStates[i] = _cameraStates[i] with { State = Devices.CameraState.Download };
 
                         _logger.LogInformation("Camera #{CameraNumber} {CameraName} finished {ExposureStartTime} exposure of frame #{FrameNo}",
@@ -843,6 +850,16 @@ internal partial record Session
                         var state = await camDriver.GetCameraStateAsync(cancellationToken);
                         framePending[i] = state is CameraState.Exposing or CameraState.Reading or CameraState.Download
                             || await CatchAsync(camDriver.GetImageReadyAsync, cancellationToken);
+                        if (framePending[i] && state is CameraState.Idle && ++failedFetches[i] >= MaxFailedFetches)
+                        {
+                            _logger.LogError("Camera #{CameraNumber} {CameraName} is idle with a picture it cannot give after {Fetches} fetches: frame #{FrameNo} is lost and the next exposure starts",
+                                i + 1, camDriver.Name, failedFetches[i], frameNo);
+                            framePending[i] = false;
+                        }
+                        if (!framePending[i])
+                        {
+                            failedFetches[i] = 0;
+                        }
                         _logger.LogError("Failed fetching camera #{CameraNumber)} {CameraName} {ExposureStartTime} exposure of frame #{FrameNo}, camera state: {CameraState}",
                             i + 1, camDriver.Name, frameExpTime, frameNo, state);
                     }

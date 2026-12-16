@@ -61,7 +61,7 @@ zero exposures. **Never re-introduce an HA-only flip check**; gate on the *desti
 that reads `Idle`, and fetches when the tick countdown runs out. The ticker drops the ticks a late pass missed, so after a hold-up (a
 settle, a guider recovery) a shutter can have closed with the countdown still running, and `StartExposureAsync` clears the picture in the
 camera. `framePending` keeps the next exposure back until the fetch, and the flip saves a pending frame like one about to close. Every
-fetch goes through `FetchFrameAsync`: a camera reads `Download` until its picture is in place, so it is asked until then (a fifth of a
+fetch of the imaging loop's frames goes through `FetchFrameAsync` (the focus, flat and obstruction captures fetch their own); a camera idle with a ready picture it cannot give loses that frame after `MaxFailedFetches` (3) fetches in a row, so a bad frame costs one frame and not the night: a camera reads `Download` until its picture is in place, so it is asked until then (a fifth of a
 tick in the loop, which asks again on the next tick; 30 s before a flip, which cannot), and the state is read BEFORE the picture, or a
 readout that ends in between is given up as an idle camera with nothing. Pinned by `GivenALoopHeldPastAShutterClose...` and
 `GivenASlowReadout...` (`SessionImagingTests`) and `GivenAClosedFrameNotYetFetched...` (`SessionObservationLoopTests`); the fake camera's

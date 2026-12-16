@@ -74,8 +74,9 @@ stored them as the integers their bit depth named, so nearly every pixel came ou
 
 **A command's default output for `x.fits.gz` or `x.fit.fz` is named after `x`**: `x_sharpened.fits`, where it was `x.fits_sharpened.fits`.
 
-**Cancelling a planetary stack stops it at once.** The fit of the planet's limb, tens of seconds on a large disk, did not look at the
-cancellation, so a cancelled stack went on until the fit was done (#1368).
+**Cancelling a planetary stack stops the fits inside stacking and de-rotation.** The fit of the planet's limb, tens of seconds on a large
+disk, did not look at the cancellation, so a cancelled stack went on until the fit was done. The final sharpening's own fit still runs to
+the end (#1368).
 
 **A session no longer loses a finished frame when it is held up.** After a long settle or a guider recovery, an exposure could have ended
 before the session looked for it, and the next one started over it. The finished frame is fetched first now, and a meridian flip that

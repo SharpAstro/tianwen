@@ -676,10 +676,13 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
             lock (_lock)
             {
-                return _lastImageData;
+                return WithholdsPicture ? null : _lastImageData;
             }
         }
     }
+
+    /// <summary>Test seam: the picture reads as absent while <see cref="GetImageReadyAsync"/> still says it is ready, as a driver whose frame cannot be turned into an image.</summary>
+    internal volatile bool WithholdsPicture;
 
     public void ReleaseImageData()
     {
