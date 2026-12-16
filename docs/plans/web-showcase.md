@@ -644,8 +644,9 @@ No page can switch the compiler back on, so two things changed.
 
 The site is one canvas, so a coding agent or a chat assistant that fetches it gets an empty shell. `wwwroot/llms.txt`
 (<https://llmstxt.org>) is what it reads instead: what TianWen is, the package ids, how to link into the atlas, and the
-raw markdown of the documents worth reading. `index.html` names it with `<link rel="describedby">`. It is written by
-hand and deploys with the site.
+raw markdown of the documents worth reading. It is written by hand and deploys with the site. `index.html` names it
+twice: with `<link rel="describedby">`, and with a plain link in a `<noscript>`, because a fetcher that turns HTML into
+text drops the first and keeps the second.
 
 - **It repeats the atlas link's parameters for a reader with no source.** `SkyAtlasLink` defines them; a change there is
   a change here, above all that `ra` is in degrees.
