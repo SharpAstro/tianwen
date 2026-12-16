@@ -367,7 +367,23 @@ vec3 debayerBilinear(vec2 uv) {
 // Image.DebayerMHCAsync and SharpAstro.Ser SerImaging.DebayerMhc -- same 5x5 kernels, each
 // summing to 8 (x0.125 = unity gain, no brightness shift). Clamped to [0,1] to match the CPU
 // display reference. Bilinear-class cost, far fewer edge zipper / false-colour artifacts.
-vec3 debayerMhc(vec2 uv) {
+//
+// held (mode 5, DebayerAlgorithm.MHCHeld): each filled-in value is then kept between the lowest and
+// highest of the same-colour photosites beside it, all of them fetched already. Image.HeldBetween is
+// the CPU mirror, MHC_HOLD_MARGIN its MhcHoldMargin.
+const float MHC_HOLD_MARGIN = 0.15;
+
+float heldBetween(float v, float a, float b) {
+    float lo = min(a, b);
+    float hi = max(a, b);
+    return min(max(v, lo), hi + MHC_HOLD_MARGIN * (hi - lo));
+}
+
+float heldBetween4(float v, float a, float b, float c, float d) {
+    return heldBetween(v, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+}
+
+vec3 debayerMhc(vec2 uv, bool held) {
     vec2 texSize = ubo.imageSize;
     // Nearest fetch, so no -0.5: see debayerBilinear.
     ivec2 px = ivec2(floor(uv * texSize));
@@ -402,6 +418,13 @@ vec3 debayerMhc(vec2 uv) {
     float hG = (5.0 * c + 4.0 * (w + e) - diag + 0.5 * (nn + ss) - (ww + ee)) * 0.125;
     // Red/blue at a green site, same-colour neighbours in the same COLUMN.
     float vG = (5.0 * c + 4.0 * (n + s) - diag + 0.5 * (ww + ee) - (nn + ss)) * 0.125;
+
+    if (held) {
+        gAtRB  = heldBetween4(gAtRB, n, s, w, e);
+        diagRB = heldBetween4(diagRB, nw, ne, sw, se);
+        hG = heldBetween(hG, w, e);
+        vG = heldBetween(vG, n, s);
+    }
 
     float rr, gg, bb;
     if (bx == 0 && by == 0) {          // red site
@@ -631,9 +654,9 @@ vec3 debayerSuperpixel(vec2 uv) {
     return vec3(r, g, b);
 }
 
-// The colour demosaic the mode asks for: 1 = MHC, 4 = VNG, else bilinear (fallback).
+// The colour demosaic the mode asks for: 1 = MHC, 4 = VNG, 5 = MHC held, else bilinear (fallback).
 vec3 debayerColour(vec2 uv, int dm) {
-    return (dm == 1) ? debayerMhc(uv)
+    return (dm == 1 || dm == 5) ? debayerMhc(uv, dm == 5)
          : (dm == 4) ? debayerVng(uv)
          : debayerBilinear(uv);
 }
@@ -679,7 +702,7 @@ void main() {
 
     int src = ubo.imgSource;
     // RawBayer demosaic mode (stretchBlend.z): 0 = bilinear colour, 1 = MHC colour, 2 = raw mosaic,
-    // 3 = mono, 4 = VNG colour.
+    // 3 = mono, 4 = VNG colour, 5 = MHC colour held between its neighbours.
     int dm = (src == 2) ? int(ubo.stretchBlend.z) : -1;
     // Raw passthrough and mono both yield a single grey value -> route them through the mono stretch
     // path so they render as true greyscale (the per-channel colour stretch would tint an equal RGB triple).

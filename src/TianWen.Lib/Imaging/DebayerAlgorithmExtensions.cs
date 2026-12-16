@@ -7,6 +7,7 @@ public static class DebayerAlgorithmExtensions
         public string DisplayName => algorithm switch
         {
             DebayerAlgorithm.BilinearMono => "Mono",
+            DebayerAlgorithm.MHCHeld => "MHC held",
             _ => algorithm.ToString(),
         };
 

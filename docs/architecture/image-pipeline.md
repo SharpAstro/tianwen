@@ -298,6 +298,17 @@ The fragment shader handles all image processing in a single pass per pixel:
    paths, and `GpuDebayerMode` still answers MHC for a viewer state persisted before it was
    withdrawn).
 
+   **MHC held (mode 5, `DebayerAlgorithm.MHCHeld`, #2787)** is MHC with each filled-in value kept between the lowest and highest of
+   the same-colour photosites beside it, the top end 15 percent of their range higher (`Image.HeldBetween`, `heldBetween` in the
+   shader). MHC's correction overshoots beside a small bright star: a checkerboard of dark pixels round it, 12 percent of its peak deep
+   on a real IMX533 frame, 0.3 percent held. The star's light is within 3 percent as a **stack average** over the places a star falls on
+   the mosaic (a dithered stack); it is not a per-star bound. One small star (1.7 px FWHM, `DebayerMhcHeldTests`) on one still takes a
+   position-dependent colour cast: centred on a red photosite its red, green and blue light read about 1.46 / 0.89 / 0.44 of the truth
+   (0.44 / 0.89 / 1.46 on a blue one), and the mean over places has green about 6 percent high. Wider stars clip less and the size on
+   real data is unmeasured. Holding the colour difference (value minus the same-site green) instead of the raw value might remove the
+   cast; it is not tried. It is a choice for stills beside MHC, with that cast as its price; a SER stream
+   and `PlanetaryMaster` keep MHC, since what the hold does to a planet's limb and fine detail is not measured.
+
    **VNG's direction thresholds have a floor of 0.01 of FULL SCALE.** The shader's copy is the plain number, which is right because
    its texture is always `[0, 1]`; the CPU's (`Image.VngNoiseFloor`) is multiplied by the frame's own `UnitScaleDivisor`, so a
    calibrated frame in ADU, which is what the stacker and a dataset bake hand it, picks the directions the same frame on `[0, 1]` does.

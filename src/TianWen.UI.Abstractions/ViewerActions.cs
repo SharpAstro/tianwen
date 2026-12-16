@@ -162,7 +162,7 @@ public static class ViewerActions
     // than for one. It is a UI intent, not a GPU mode: the upload path and the save path both resolve
     // it through DebayerAlgorithmExtensions.ResolveAuto before anything acts on it.
     internal static readonly DebayerAlgorithm[] DebayerAlgorithms =
-        [DebayerAlgorithm.Auto, DebayerAlgorithm.None, DebayerAlgorithm.BilinearMono, DebayerAlgorithm.MHC, DebayerAlgorithm.VNG];
+        [DebayerAlgorithm.Auto, DebayerAlgorithm.None, DebayerAlgorithm.BilinearMono, DebayerAlgorithm.MHC, DebayerAlgorithm.MHCHeld, DebayerAlgorithm.VNG];
 
     /// <summary>
     /// What a viewer demosaics with when nobody has chosen: <see cref="DebayerAlgorithm.Auto"/>, which

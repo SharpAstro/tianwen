@@ -162,6 +162,7 @@ namespace TianWen.UI.Abstractions
             DebayerAlgorithm.None => 2,         // raw mosaic, no demosaic
             DebayerAlgorithm.BilinearMono => 3, // monochrome
             DebayerAlgorithm.VNG => 4,          // VNG colour
+            DebayerAlgorithm.MHCHeld => 5,      // MHC colour, held between its neighbours
             // Auto is a UI intent with no shader branch, and reaching here means a producer forgot to
             // call ResolveAuto. Throwing rather than falling through to MHC on purpose: silently
             // rendering as MHC is the exact failure this whole area exists to prevent, and it would
