@@ -3000,6 +3000,8 @@ public sealed partial class StackingPipeline(
         {
             IncludeSuspectedCloud = includeSuspectedCloud,
             ExcludedFolder = Path.Combine(dataRoot, WorkdirName),
+            // A map an earlier run left under the output folder is that run's product, dropped below, not a map of this capture.
+            UncountedMapFolder = outputDir,
             Progress = progress is null ? null : (read, total) => progress.Report(new Workbench.CaptureReadProgress(read, total)),
         };
         var kinds = FrameReassignment.LookupOf(reassigned);

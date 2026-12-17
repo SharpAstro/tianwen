@@ -90,7 +90,11 @@ public sealed class FitsFolderFrameSource : IFrameSource
     /// project's own folder (<c>workdir</c>) holds masters and results, which a scan of the capture must not take as lights.</summary>
     public string? ExcludedFolder { get; init; }
 
-    /// <summary>Map sidecars (<see cref="IntegrationFitsWriter.IsMapSidecarPath"/>) the most recent enumeration left out before the header read.</summary>
+    /// <summary>A folder whose map sidecars are left out like any other but not counted in <see cref="MapSidecarsSkipped"/>: the
+    /// stacker's output folder, whose files the scan drops after the read as earlier runs' products, never as maps of this capture.</summary>
+    public string? UncountedMapFolder { get; init; }
+
+    /// <summary>Map sidecars (<see cref="IntegrationFitsWriter.IsMapSidecarPath"/>) the most recent enumeration left out before the header read, those under <see cref="UncountedMapFolder"/> apart.</summary>
     public int MapSidecarsSkipped => _mapSidecarsSkipped;
 
     /// <summary>FITS files the most recent enumeration left out because they are under <see cref="ExcludedFolder"/>.</summary>
@@ -113,6 +117,9 @@ public sealed class FitsFolderFrameSource : IFrameSource
         // a folder it cannot read instead of aborting a multi-hour walk; see its remarks.
         var excludedFolder = ExcludedFolder is null ? null : Path.GetFullPath(ExcludedFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var excludedWithSeparator = excludedFolder is null ? null : excludedFolder + Path.DirectorySeparatorChar;
+        var uncountedMapsWithSeparator = UncountedMapFolder is null
+            ? null
+            : Path.GetFullPath(UncountedMapFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var stamps = FileEnumeration.EnumerateFileStamps(_folder, FitsExtensions, _recursive)
             .OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -139,7 +146,10 @@ public sealed class FitsFolderFrameSource : IFrameSource
             // frame. Named before the read: since FITS.Lib 7.1 a .fits.gz one reads, which inflates it whole.
             if (IntegrationFitsWriter.IsMapSidecarPath(stamp.Path))
             {
-                _mapSidecarsSkipped++;
+                if (uncountedMapsWithSeparator is null || !Path.GetFullPath(stamp.Path).StartsWith(uncountedMapsWithSeparator, PathComparison))
+                {
+                    _mapSidecarsSkipped++;
+                }
                 continue;
             }
             // A suspicion, not a rejection (#1977): counted apart, and let through when asked.
