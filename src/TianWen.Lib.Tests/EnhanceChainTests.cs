@@ -44,6 +44,19 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
         return ChainIsTheEnhanceAsync(adu, adu: true);
     }
 
+    /// <summary>
+    /// A deblurred master on a unit scale with highlights above 1.0 (#2504): the pipeline divides it by its peak for the models and the
+    /// enhance multiplies the result back by that, as the single steps do, so the chain and the one-step enhance agree here too (#2804).
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public Task TheChainOnALiftedUnitReferredMasterIsTheOneStepEnhance()
+    {
+        var unit = WorkbenchFixtures.Master(seed: 1);
+        var lifted = unit.MultipliedBy(3f, unit.ImageMeta with { UnitReferred = true }, unitReferred: true);
+        lifted.MaxValue.ShouldBeGreaterThan(1.5f, "premise: a highlight stands above 1.0 on a unit scale");
+        return ChainIsTheEnhanceAsync(lifted, adu: false);
+    }
+
     private async Task ChainIsTheEnhanceAsync(Image master, bool adu)
     {
         var ct = TestContext.Current.CancellationToken;

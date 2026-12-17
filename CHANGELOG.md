@@ -102,7 +102,7 @@ comes before the fetch saves it too, waiting up to 30 s for a camera that is sti
 **`image flatten` and `image sharpen` keep their input's scale.** A master in ADU (an older one, another program's, a 16-bit file) came
 back on a 0 to 1 scale, `flatten`'s `--save-gradient` background too, and nothing said so. They are in ADU now, as `deblur`, `denoise` and
 `remove-stars` write theirs, and a workbench's gradient and enhance steps run again once. A stretched result (`sharpen --dual-stretch`,
-`--stretch-mode`) is a picture's and stays on 0 to 1. A master `tianwen stack` writes is on 0 to 1 already and does not change (#2202, #2804).
+`--stretch-mode`) is a picture's and stays on 0 to 1. The node's enhance endpoint and a deblurred master with a lifted star keep their input's scale too. A master `tianwen stack` writes is on 0 to 1 already and does not change (#2202, #2804).
 
 ## 10.1
 

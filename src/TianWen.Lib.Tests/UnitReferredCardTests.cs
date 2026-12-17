@@ -183,6 +183,52 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         read.ImageMeta.SensorFullScaleAdu.ShouldBe(source.ImageMeta.SensorFullScaleAdu);
     }
 
+
+    /// <summary>
+    /// A deblurred master that says it is on a unit scale with a star above 1.0 (#2504): the pipeline divides it by its peak for the
+    /// models, and the enhance multiplies the result back, so the lifted star is still there and the sky is where it was (#2804).
+    /// </summary>
+    [Fact]
+    public async Task TheEnhanceKeepsTheScaleOfALiftedUnitReferredMaster()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-lifted-").FullName;
+        var (input, result) = (Path.Combine(folder, "deblurred.fits"), Path.Combine(folder, "enhanced.fits"));
+        StarField(LiftedPeak, Meta() with { UnitReferred = true }).WriteToFitsFile(input);
+        var enhance = new EnhanceOperation(new SharpenPipeline(denoiser: new GuardedDenoiser()));
+
+        var outcome = await enhance.RunAsync(new EnhanceSettings(), [OperationInput.FromFile(input)], result, output.WriteLine, ct);
+
+        outcome.Succeeded.ShouldBeTrue(outcome.Message);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBeTrue();
+        read.MaxValue.ShouldBeGreaterThan(2f, "the lifted star is still on the input's scale, not divided by its peak");
+        SkyOf(read).ShouldBe(Sky, Sky * 0.25f, $"the sky stays at {Sky}, not {Sky / LiftedPeak}");
+    }
+
+    /// <summary>The node's enhance endpoint writes on its input's scale too (#2804): an input in ADU comes back in ADU.</summary>
+    [Fact]
+    public async Task TheNodesEnhanceWritesOnItsInputsScale()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-hosted-").FullName;
+        var (input, result) = (Path.Combine(folder, "master.fits"), Path.Combine(folder, "enhanced.fits"));
+        StarField(30000f, Meta(), sky: 1200f).WriteToFitsFile(input);
+        var enhancer = new TianWen.Hosting.HostedImageEnhancer(new SharpenPipeline(denoiser: new GuardedDenoiser()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TianWen.Hosting.HostedImageEnhancer>.Instance);
+        var done = new TaskCompletionSource<TianWen.Hosting.EnhanceJobCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        enhancer.Completed += (_, e) => done.TrySetResult(e);
+
+        enhancer.TryStart(new TianWen.Hosting.Dto.EnhanceRequestDto { InputPath = input, OutputPath = result }, EnhanceOptions.Default, ct).ShouldBeTrue();
+        var completed = await done.Task.WaitAsync(ct);
+
+        completed.Succeeded.ShouldBeTrue(completed.Error);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBeFalse();
+        read.MaxValue.ShouldBe(30000f, 1500f);
+        SkyOf(read).ShouldBe(1200f, 120f);
+    }
+
     [Fact]
     public async Task ACropOfADeblurredFileKeepsTheCard()
     {

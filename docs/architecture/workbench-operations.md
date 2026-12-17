@@ -39,7 +39,9 @@ The rules that bite:
   way out: `Image.BackOnTheScaleOf` for an input in ADU (`GradientOperation`, its background too), `Image.ThroughModelRangeAsync` for a
   unit-referred one with a lifted star, `NarrowbandCombination`'s one scale for several masters. Otherwise a file no longer compares with
   its siblings. The enhance does the same (#2804, the owner's decision of 2026-12-17): its models work on [0, 1], where RC-Astro clips,
-  and its linear result is multiplied back. Only what is a picture's stays on [0, 1]: the stretch, a stretched enhance, the combine.
+  and its linear result is multiplied back: by its input's ADU divisor, or, for a unit-referred input with a lifted star, by the peak
+  the pipeline divided it by (`SharpenResult.ModelRangeDivisor`, `Image.BackOnTheScaleOfAnEnhanceOf`; never inside `BackOnTheScaleOf`, whose
+  other callers did not divide). The step, `image sharpen` and the node's enhance endpoint all do it. Only what is a picture's stays on [0, 1]: the stretch, a stretched enhance, the combine.
 - **A verb's work is its operation's routine.** The verb builds the settings from its options and calls the
   operation; the runner reaches the same method through `IOperation`. `image linear-fit` calls
   `LinearFitOperation.RunAsync`; `image flatten` calls `GradientOperation.ExtractAsync` and writes with

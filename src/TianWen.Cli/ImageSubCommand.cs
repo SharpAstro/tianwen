@@ -133,8 +133,8 @@ public enum PngPqGamut { Srgb, Bt2020 }
 /// <c>services.AddRcAstroAi()</c> (RC-Astro where licensed, TianWen's own models otherwise). Input is normalised to <c>[0, 1]</c>
 /// via <see cref="Image.ScaleFloatValuesToUnit"/> before inference
 /// (the enhancers validate the range and would otherwise reject the call);
-/// output is written at <c>BitDepth.Float32</c> in the same normalised
-/// range. WCS headers from the input round-trip into every output file
+/// a linear enhance result is written at <c>BitDepth.Float32</c> on the input's scale
+/// (multiplied back after the models), a stretched one on [0, 1]. WCS headers from the input round-trip into every output file
 /// so downstream plate-solve / stacking calls still use the same
 /// astrometric solution.
 ///
@@ -1003,7 +1003,7 @@ internal sealed partial class ImageSubCommand(
             Description = "An SPCC white balance for this input, as 'R,G,B' (the triple `image render` prints with '(SPCC)'). Put into the linear data before the enhance when the filter is broadband, as `stack --enhance` does; ignored for a line-selective filter. It wins over a balance the input states in its own WB cards, and a log line names both triples when it does.",
         };
 
-        var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel. The result is on a 0 to 1 scale, whatever the input's.")
+        var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel. A linear result and the --no-recombine plates are on the input's scale; a stretched result (--dual-stretch, --stretch-mode) is on 0 to 1.")
         {
             Arguments = { inputArg },
             Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt },
@@ -1510,17 +1510,17 @@ internal sealed partial class ImageSubCommand(
                 // Per-plate output: derive each path from the explicit output (if
                 // any) or from the input. Skip plates that weren't produced.
                 var basePath = outputPath ?? StripExtension(input);
-                await WritePlateAsync(result.Starless, platesScale, basePath, "_starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.StarsOnly, platesScale, basePath, "_stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.SharpenedStars, platesScale, basePath, "_sharpened-stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.DeconvolvedStarless, platesScale, basePath, "_deconvolved-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.DenoisedStarless, platesScale, basePath, "_denoised-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.Starless, platesScale, result.ModelRangeDivisor, basePath, "_starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.StarsOnly, platesScale, result.ModelRangeDivisor, basePath, "_stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.SharpenedStars, platesScale, result.ModelRangeDivisor, basePath, "_sharpened-stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.DeconvolvedStarless, platesScale, result.ModelRangeDivisor, basePath, "_deconvolved-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                await WritePlateAsync(result.DenoisedStarless, platesScale, result.ModelRangeDivisor, basePath, "_denoised-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
             }
             else if (result.Final is { } finalImage)
             {
                 var dst = EnsureFitsExtension(outputPath ?? DefaultOut(input, "_sharpened"));
                 // The operation's cards, as a step writes them: SWMODIFY and what served each step of the program.
-                WriteOnTheScaleOf(finalScale, finalImage, dst, wcs, enhance.HeaderOf(enhanceOptions, program));
+                WriteOnTheScaleOf(finalScale, result.ModelRangeDivisor, finalImage, dst, wcs, enhance.HeaderOf(enhanceOptions, program));
                 consoleHost.WriteScrollable($"[sharpen] wrote {dst}");
                 // For dual-stretch: composite is already in stretched [0, 1]
                 // space (per-plate MTF + screen recombine), so MasterPreviewRenderer
@@ -2394,13 +2394,13 @@ internal sealed partial class ImageSubCommand(
     /// <c>--no-recombine</c>. Companion dispatch is delegated to
     /// <see cref="WriteCompanionAsync"/>.
     /// </summary>
-    private async Task WritePlateAsync(Image? plate, Image? onTheScaleOf, string basePath, string suffix, WCS? wcs, ImageMeta sensorMeta, ImageOutputFormat format, float peakNits, bool gamutToBt2020, CancellationToken ct)
+    private async Task WritePlateAsync(Image? plate, Image? onTheScaleOf, float modelRangeDivisor, string basePath, string suffix, WCS? wcs, ImageMeta sensorMeta, ImageOutputFormat format, float peakNits, bool gamutToBt2020, CancellationToken ct)
     {
         if (plate is null) return;
         var path = basePath.EndsWith(".fits", StringComparison.OrdinalIgnoreCase)
             ? StripExtension(basePath) + suffix + ".fits"
             : basePath + suffix + ".fits";
-        WriteOnTheScaleOf(onTheScaleOf, plate, path, wcs, SharpenPipeline.SwModifyHeader());
+        WriteOnTheScaleOf(onTheScaleOf, modelRangeDivisor, plate, path, wcs, SharpenPipeline.SwModifyHeader());
         consoleHost.WriteScrollable($"[sharpen] wrote {path}");
         await WriteCompanionAsync(plate, path, format, sensorMeta, wcs, "sharpen",
             useStretchedPng: false, peakNits: peakNits, gamutToBt2020: gamutToBt2020, ct: ct);
@@ -2410,9 +2410,9 @@ internal sealed partial class ImageSubCommand(
     /// Writes <paramref name="image"/>, on [0, 1], to a FITS on the scale <paramref name="source"/> came in, or as it is where that is
     /// null (a stretched image). The image itself is left as it is, for the picture drawn from it.
     /// </summary>
-    private static void WriteOnTheScaleOf(Image? source, Image image, string path, WCS? wcs, Dictionary<string, (object Value, string Comment)> header)
+    private static void WriteOnTheScaleOf(Image? source, float modelRangeDivisor, Image image, string path, WCS? wcs, Dictionary<string, (object Value, string Comment)> header)
     {
-        var written = source is null ? image : image.BackOnTheScaleOf(source);
+        var written = source is null ? image : image.BackOnTheScaleOfAnEnhanceOf(source, modelRangeDivisor);
         written.WriteToFitsFile(path, wcs, header);
         if (!ReferenceEquals(written, image))
         {

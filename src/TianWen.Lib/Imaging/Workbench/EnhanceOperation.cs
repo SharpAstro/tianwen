@@ -405,7 +405,7 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             return OperationOutcome.Failed("the enhance gave no image");
         }
 
-        var written = final.BackOnTheScaleOf(source);
+        var written = final.BackOnTheScaleOfAnEnhanceOf(source, result.ModelRangeDivisor);
         written.WriteToFitsFile(outputPath, wcs, HeaderOf(options, program));
         if (!ReferenceEquals(written, final))
         {
