@@ -277,24 +277,58 @@ public class StarMarkOverlayTests
         var ct = TestContext.Current.CancellationToken;
         var (db, stars) = await CataloguedAsync(ct);
         await using var e2e = ViewerE2E.Start(1f);
-        await e2e.OpenAsync(WriteFrame(e2e, "failed.fits", stars.Select(static s => (s.X, s.Y)), wcs: null), ct);
+        // A SOLVED frame, and a catalogue whose read throws.
+        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(static _ => Task.FromException<ICelestialObjectDB>(new InvalidOperationException("the catalogue cannot be read")));
+        await e2e.OpenAsync(WriteFrame(e2e, "failed.fits", stars.Select(static s => (s.X, s.Y)), Solution), ct);
         e2e.Key(InputKey.S);
-        var unsolved = await MarksAsync(e2e, ct);
+        await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Marks is { WhyNoCatalogue: { } why } && why.Contains("failed") && !e2e.State.IsFindingStarMarks, "the failed catalogue read to be noted", ct);
 
         var document = e2e.Controller.Document.ShouldNotBeNull();
-        document.NoteStarCatalogueFailed();
         var failed = document.Findings.Marks.ShouldNotBeNull();
-        failed.Found.Length.ShouldBe(unsolved.Found.Length, "the stars found stay on show");
-        failed.WhyNoCatalogue.ShouldNotBeNull().ShouldContain("failed");
+        failed.Found.Length.ShouldBeGreaterThanOrEqualTo(stars.Length, "the stars found stay on show");
+        failed.Catalogued.ShouldBe(0);
         StarMarkLegend.Words(failed, measured: 1, looking: false, default).Catalogue.ShouldBe(failed.WhyNoCatalogue, "not 'yet', for ever");
+        e2e.State.StatusMessage.ShouldNotBeNull().ShouldContain("Reading the star catalogue failed");
+        failed.Wcs.ShouldBe(document.Findings.Wcs, "the failure is of the solution that was asked");
+
+        // The same solution is not asked again, though the catalogue now reads.
+        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(db);
+        for (var i = 0; i < 5; i++)
+        {
+            e2e.Frame();
+            e2e.State.IsFindingStarMarks.ShouldBeFalse("a solution already asked is not asked again");
+        }
+        document.Findings.Marks.ShouldBeSameAs(failed);
 
         // A solution that lands later is looked up again.
-        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(db);
+        var later = new WCS(3.79, 24.12) { CRPix1 = FrameW / 2.0, CRPix2 = FrameH / 2.0, CD1_1 = -5.0 / 3600.0, CD1_2 = 0.0, CD2_1 = 0.0, CD2_2 = -5.0 / 3600.0 };
         var solver = Substitute.For<IPlateSolverFactory>();
         solver.SolveFileAsync(Arg.Any<string>(), Arg.Any<ImageDim?>(), Arg.Any<float>(), Arg.Any<WCS?>(), Arg.Any<double?>(), Arg.Any<CancellationToken>())
-            .ReturnsForAnyArgs(Task.FromResult(new PlateSolveResult(Solution, TimeSpan.Zero)));
+            .ReturnsForAnyArgs(Task.FromResult(new PlateSolveResult(later, TimeSpan.Zero)));
         (await document.PlateSolveAsync(solver, ct)).ShouldBeTrue();
-        await e2e.PumpUntilAsync(() => document.Findings.Marks is { WhyNoCatalogue: null }, "the catalogue to be looked up", ct);
+        await e2e.PumpUntilAsync(() => document.Findings.Marks is { WhyNoCatalogue: null } && !e2e.State.IsFindingStarMarks, "the catalogue to be looked up", ct);
+    }
+
+    /// <summary>A solution that lands between a failed read and its note was never asked: the failure is of the one that was.</summary>
+    [Fact]
+    public async Task AFailureIsNotedForTheSolutionThatWasAskedNotTheOneThatLandedSince()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await e2e.OpenAsync(WriteFrame(e2e, "asked.fits", [(100f, 100f), (200f, 150f), (300f, 200f)], wcs: null), ct);
+        e2e.Key(InputKey.S);
+        await MarksAsync(e2e, ct);
+        var document = e2e.Controller.Document.ShouldNotBeNull();
+
+        var other = new WCS(3.79, 24.3) { CRPix1 = FrameW / 2.0, CRPix2 = FrameH / 2.0, CD1_1 = -5.0 / 3600.0, CD1_2 = 0.0, CD2_1 = 0.0, CD2_2 = -5.0 / 3600.0 };
+        var solver = Substitute.For<IPlateSolverFactory>();
+        solver.SolveFileAsync(Arg.Any<string>(), Arg.Any<ImageDim?>(), Arg.Any<float>(), Arg.Any<WCS?>(), Arg.Any<double?>(), Arg.Any<CancellationToken>())
+            .ReturnsForAnyArgs(Task.FromResult(new PlateSolveResult(other, TimeSpan.Zero)));
+        (await document.PlateSolveAsync(solver, ct)).ShouldBeTrue();
+
+        document.NoteStarCatalogueFailed(asked: null);
+        document.Findings.Marks.ShouldNotBeNull().Wcs.ShouldBeNull("stamped with the solution the failed run asked for");
+        document.Findings.Marks.Wcs.ShouldNotBe(document.Findings.Wcs, "so the solution that landed since is still looked up");
     }
 
     /// <summary>Where there is no room for every mark, the brightest are drawn and the legend says so; zoomed in, all are.</summary>

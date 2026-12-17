@@ -1459,11 +1459,13 @@ public sealed class AstroImageDocument : IPreviewSource
     /// Records that reading the catalogue failed, so the legend says so beside the status line and not "yet" for ever: the
     /// run is not asked again for this solution. Does nothing before the frame's own stars are found.
     /// </summary>
-    public void NoteStarCatalogueFailed()
+    /// <param name="asked">The solution the failed run asked for, not the one on the frame when this is called: a solution that
+    /// landed meanwhile was never asked and is still looked up.</param>
+    public void NoteStarCatalogueFailed(WCS? asked)
     {
         if (Findings.Marks is { } marks)
         {
-            UpdateFindings(static (known, failed) => known with { Marks = failed }, StarMarks.OfFrame(marks.Found, Findings.Wcs, "No catalogue stars: reading the catalogue failed"));
+            UpdateFindings(static (known, failed) => known with { Marks = failed }, StarMarks.OfFrame(marks.Found, asked, "No catalogue stars: reading the catalogue failed"));
         }
     }
 

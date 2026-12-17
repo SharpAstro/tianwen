@@ -239,6 +239,28 @@ public class ViewerReadsTheSourceTests
     }
 
     /// <summary>
+    /// The S button is on for a frame whose measuring detector ran and found no star (the overlay finds its own, so that is where it
+    /// helps most), off until the detector has run, and its tooltip says "measured" until the overlay has looked (#2206).
+    /// </summary>
+    [Fact]
+    public void The_stars_button_is_on_for_a_frame_measured_to_have_no_stars_and_off_before_it_is_measured()
+    {
+        using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
+        var viewer = new ViewerE2E.Surface(renderer, new SignalBus());
+        var state = NewState();
+
+        var unmeasured = LiveSource(channels: 1);
+        viewer.Render(unmeasured, state);
+        viewer.TryGetPaintedToolbarRect(ToolbarAction.Stars, out _).ShouldBeFalse("no detector has run, so there is nothing to mark yet");
+
+        var empty = LiveSource(channels: 1);
+        empty.Findings = FrameFindings.None.WithStars(new StarList([]));
+        viewer.Render(empty, state);
+        viewer.TryGetPaintedToolbarRect(ToolbarAction.Stars, out _).ShouldBeTrue("the detector found none, and the overlay looks for its own");
+        viewer.ToolbarTooltipForTest(ToolbarAction.Stars, state).ShouldNotBeNull().ShouldContain("measured in this frame until the overlay has looked");
+    }
+
+    /// <summary>
     /// A new frame drops the previous frame's findings: a solve describes the exposure it came from, and a grid
     /// over the next one would be drawn where that frame is not.
     /// </summary>
