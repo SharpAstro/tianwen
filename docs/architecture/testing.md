@@ -62,7 +62,7 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
 - **No test busy-spins** (#2803; `NoTestBusySpinsTests`): no `SpinWait`, `SpinUntil` or `SpinOnce` in a test project. A reader or a
   sweep that spins to win a race holds a core while it waits and finds the fault only by luck. Use a clock that notes the order
   (`SleepReportingTimeProvider` in the lens-hold test) or a seam that stops the code at the known point (`AfterClaimLook` in the
-  recording against interlude test), so the order is fixed and the test fails every time. The guard fails the build of the PR on one.
+  recording against interlude test), so the order is fixed and the test fails every time. The guard fails the PR's check on one.
 - **A test class that calls `GuiTheme.Apply`, `ToggleNight` or `CycleTheme` is `[Collection(ThemeCollection.Name)]`** (#2169): the
   theme is process-static and its `State` and `PaletteGeneration` feed the sprite keys, Night tints and palette colours of every
   render test, and a `[Collection]` alone does not stop other collections running beside it, so `ThemeCollection` is defined with
