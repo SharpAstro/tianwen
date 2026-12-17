@@ -652,6 +652,9 @@ namespace TianWen.AI.Imaging
         /// <param name="ReflectionWideColour">R14, with <paramref name="ReflectionNebulae"/>: the nebula's colour drawn from blue
         /// through neutral to brown (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.WideColour"/>) instead of the
         /// Pleiades' blue alone.</param>
+        /// <param name="ReflectionThroughPsf">With <paramref name="ReflectionNebulae"/>: the nebula blurred by the width of the
+        /// session's own stars, as the photo is (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.PsfFwhmPx"/>). False,
+        /// its detail goes down to single pixels, as every export before drew it.</param>
         /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
         /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
         /// read. Null, measured per session.</param>
@@ -806,7 +809,8 @@ namespace TianWen.AI.Imaging
             bool MeasureZeroPoint = false,
             bool SaturatedByLevel = false,
             bool StarBetaFromPhotos = false,
-            bool ColoursFromBright = false);
+            bool ColoursFromBright = false,
+            bool ReflectionThroughPsf = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

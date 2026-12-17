@@ -364,9 +364,9 @@ public static partial class DatasetDegradationExporter
                     throw new ArgumentOutOfRangeException(nameof(options), galaxyShare, "the share of cells with a galaxy is in (0, 1]");
                 }
             }
-            if ((options.ReflectionOffset is not null || options.ReflectionWideColour) && options.ReflectionNebulae is null)
+            if ((options.ReflectionOffset is not null || options.ReflectionWideColour || options.ReflectionThroughPsf) && options.ReflectionNebulae is null)
             {
-                throw new ArgumentException("the offset and the wide colour shape the reflection nebulae; give ReflectionNebulae too", nameof(options));
+                throw new ArgumentException("the offset, the wide colour and the blur shape the reflection nebulae; give ReflectionNebulae too", nameof(options));
             }
             if (options.ReflectionOffset is { } reflectionOffset && !ReflectionNebulae.IsOffset(reflectionOffset))
             {
@@ -967,14 +967,16 @@ public static partial class DatasetDegradationExporter
                 {
                     OffsetScales = options.ReflectionOffset ?? (0.0, 0.0),
                     WideColour = options.ReflectionWideColour,
+                    PsfFwhmPx = options.ReflectionThroughPsf ? synthetic.Fwhm : null,
                 }
                 : null;
             if (reflections is not null)
             {
-                logger?.LogInformation("[degrade] {Session}: reflection nebulae in {Share:P0} of the cells, {MinLevel} to {MaxLevel} sigma {At} px from the star{Offset}{Colour}",
+                logger?.LogInformation("[degrade] {Session}: reflection nebulae in {Share:P0} of the cells, {MinLevel} to {MaxLevel} sigma {At} px from the star{Offset}{Colour}{Blur}",
                     sessionId, reflections.Share, ReflectionNebulae.MinLevelSigma, ReflectionNebulae.MaxLevelSigma, ReflectionNebulae.ReferenceRadiusPx,
                     reflections.OffsetScales.Max > 0.0 ? string.Create(CultureInfo.InvariantCulture, $", lit from {reflections.OffsetScales.Min} to {reflections.OffsetScales.Max} scales away") : "",
-                    reflections.WideColour ? ", coloured blue to brown" : "");
+                    reflections.WideColour ? ", coloured blue to brown" : "",
+                    reflections.PsfFwhmPx is { } blur ? string.Create(CultureInfo.InvariantCulture, $", blurred by the stars' {blur:F2} px") : "");
             }
             // R14: the session's diffraction spikes, at the angle its own brightest saturated stars show; none where they show none.
             StarSpikeDraw? spikeDraw = null;

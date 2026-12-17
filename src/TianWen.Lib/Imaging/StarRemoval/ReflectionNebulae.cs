@@ -108,6 +108,16 @@ public sealed class ReflectionNebulae
     /// the stream either way.</summary>
     public bool WideColour { get; init; }
 
+    /// <summary>
+    /// The width of a star in the photo the cell comes from (FWHM, pixels): the nebula's texture is then blurred by it, as the
+    /// telescope and the air blur everything in a photo. Null, the default, draws it unblurred, as every export before did: its
+    /// detail then goes down to single pixels, finer than any photo's, and at a star's own size it looks like stars (#2794:
+    /// StarXTerminator leaves 51 % of the stars planted on it and about 30 % of those on the Lagoon; the Lagoon's log
+    /// brightness has this texture's index, 3.1, over 23 to 64 px and 4.0 under that, where the blur takes it). The same
+    /// numbers of the stream, the same place and level.
+    /// </summary>
+    public double? PsfFwhmPx { get; init; }
+
     /// <summary>The wide colour's ranges, red and green over blue: from the Pleiades' blue through neutral to a dust-reddened
     /// brown.</summary>
     public static readonly (double Min, double Max) WideRedOverBlue = (0.25, 1.6), WideGreenOverBlue = (0.5, 1.3);
@@ -170,7 +180,7 @@ public sealed class ReflectionNebulae
             return null;
         }
         ImmutableArray<double> colour = channels == 3 ? [redOverBlue, greenOverBlue, 1.0] : [.. Enumerable.Repeat(1.0, channels)];
-        var texture = Texture(size, centre, contrast, angle, ratio, rng, at);
+        var texture = Texture(size, centre, contrast, angle, ratio, rng, at, PsfFwhmPx);
         // Where the light falls from: the star, or with R14's offset a place that far from it, the illumination then taken over
         // its mean on the star's reference ring, so the ring still holds the drawn level. In the tile's coordinates, as the star.
         var light = offset is { } o ? (X: centre.X + (o.Distance * Math.Cos(o.Angle)), Y: centre.Y + (o.Distance * Math.Sin(o.Angle))) : centre;
@@ -258,10 +268,11 @@ public sealed class ReflectionNebulae
     /// three either way, and the drawn level is then the level the ring holds. With <paramref name="tile"/> (R15's context) the
     /// square of <paramref name="size"/> is wider than the cell's tile and the centre is in the tile's coordinates: the field is
     /// the tile's own grid's (so the tile holds the texture a cell drawn alone holds, and past it the field repeats at its period)
-    /// and the ring is read over the tile.
+    /// and the ring is read over the tile. With <paramref name="psfFwhmPx"/> the light is blurred by a Gaussian of that width
+    /// (<see cref="PsfFwhmPx"/>), the texture going on past the cell so its edge is blurred as its middle is.
     /// </summary>
     internal static float[] Texture(int size, (double X, double Y) centre, double contrast, double angleRad, double ratio, Random rng,
-        TileInDraw? tile = null)
+        TileInDraw? tile = null, double? psfFwhmPx = null)
     {
         var at = tile ?? TileInDraw.Whole(size);
         var n = SyntheticBackground.TextureGridFor(at.TileSize);
@@ -269,15 +280,37 @@ public sealed class ReflectionNebulae
         var (cos, sin) = (Math.Cos(angleRad), Math.Sin(angleRad));
         var texture = new float[size * size];
         var (ringSum, ringCount) = (0.0, 0);
+        double Light(double dx, double dy)
+        {
+            var u = (((cos * dx) + (sin * dy)) / ratio) + (n / 2.0);
+            var v = (-(sin * dx) + (cos * dy)) + (n / 2.0);
+            return Math.Exp(contrast * Bilinear(field, n, u, v));
+        }
+        // The blurred texture, drawn this much wider than the cell on every side, so no edge of the blur reaches it.
+        var margin = 0;
+        float[]? blurred = null;
+        if (psfFwhmPx is { } fwhm)
+        {
+            var sigma = fwhm * FwhmToSigma;
+            margin = (int)Math.Ceiling(4.0 * sigma) + 1;
+            var wide = size + (2 * margin);
+            var sharp = new float[wide * wide];
+            for (var y = 0; y < wide; y++)
+            {
+                for (var x = 0; x < wide; x++)
+                {
+                    sharp[(y * wide) + x] = (float)Light(x - margin - at.OffsetX - centre.X, y - margin - at.OffsetY - centre.Y);
+                }
+            }
+            blurred = Image.SeparableGaussianBlur(sharp, wide, wide, (float)sigma);
+        }
         for (var y = 0; y < size; y++)
         {
             var dy = y - at.OffsetY - centre.Y;
             for (var x = 0; x < size; x++)
             {
                 var dx = x - at.OffsetX - centre.X;
-                var u = (((cos * dx) + (sin * dy)) / ratio) + (n / 2.0);
-                var v = (-(sin * dx) + (cos * dy)) + (n / 2.0);
-                var t = Math.Exp(contrast * Bilinear(field, n, u, v));
+                var t = blurred is null ? Light(dx, dy) : blurred[((y + margin) * (size + (2 * margin))) + x + margin];
                 texture[(y * size) + x] = (float)t;
                 if (Math.Abs(Math.Sqrt((dx * dx) + (dy * dy)) - ReferenceRadiusPx) < ReferenceRingHalfWidthPx && at.Holds(x, y))
                 {
@@ -292,6 +325,9 @@ public sealed class ReflectionNebulae
         }
         return texture;
     }
+
+    // A Gaussian's sigma over its full width at half maximum.
+    private const double FwhmToSigma = 0.42466090014400953;
 
     private static double Bilinear(double[] field, int n, double u, double v)
     {
