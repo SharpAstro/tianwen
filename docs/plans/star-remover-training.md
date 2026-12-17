@@ -15807,6 +15807,47 @@ draw of the cell a giant at its centre (`GiantStarDraw.Draw`'s `standAt`). `--gi
   moved each nebula's level but not its look.
 - **R12** (#2687) trains it on R11 arm b's data, at 10 % of the synthetic cells, with the nucleus cells at their own share.
 
+#### A painted nebula blurred as the photo is (2026-12-18)
+
+Tracked by #2794. `dataset degrade --reflection-through-psf` (`ReflectionNebulae.PsfFwhmPx`) blurs the nebula above by the width
+of the session's own stars. Off by default, and an export without it is the one it was (32 cells made again, every target equal).
+
+**Why.** The nebula was added to the cell unblurred, so its detail went down to single pixels, finer than a telescope can show. Its
+log brightness has index 3.05 at every size (it is drawn at 3.1); the Lagoon's has 3.07 over 23 to 64 px and 4.03 over 6 to 23 px.
+The index was right and the blur was missing. It is a small correction: StarXTerminator leaves 58 +- 4 % of the stars planted on
+the blurred nebulae and 61 +- 4 % on the unblurred ones (19 tiles).
+
+#### What makes a faint star on bright ground hard, for StarXTerminator and for us (2026-12-18)
+
+The question was why StarXTerminator (the judge, never a training answer) leaves a quarter of the faint stars on our own training
+tiles when it leaves 4 % of those planted on the Lagoon. **Our tiles are not harder than real photos; that Lagoon is easier than
+most.** Real star stamps, 20 to 50 of the spot's noise, on ground at 0.4 to 0.7 of the stretch, everything fed the same way:
+
+| Ground | Stars | StarXTerminator leaves |
+|---|---|---|
+| The two Lagoon masters of July 2026, nebula only | 235 | 29 % |
+| **14 other real masters with bright nebula, each with its own stars** | 3,479 | **64 %** |
+| Our 136 tiles with bright ground | 2,608 | 29 % |
+| of these: ground that looks real / painted nebulae / drawn galaxies | 762 / 678 / 1,168 | 26 / 56 / 15 % |
+
+Two things decide it, and each was changed on its own to see:
+
+- **The star's light over how much the ground varies at a star's size.** One curve holds for all three kinds of tile. Under 1.5 it is
+  the real masters' curve too (77 and 61 % left against our 83 and 59 %); over 1.5 the real masters are harder than our tiles.
+- **The clear stars near it.** 20 and 40 more clear stars within 50 px take our tiles from 42 to 30 and 17 %. With a tenth of its
+  stars kept the Lagoon goes from 33 to 59 %, with none to 91 %. The July masters hold about 25 such stars round a spot, the 14
+  others 2 to 18 (one 48, and there it leaves 9 %).
+
+**Our model does not use the stars nearby.** On the painted nebulae 25 more clear stars take StarXTerminator from 56 to 35 %; the
+shipped model stays at 45 %. So its lead over us on the July Lagoon is at least partly that, and it is the first thing a change to
+the model should go after.
+
+Our drawn stars are as hard as real ones on every ground (30 and 30 %, 46 and 45 %), so they are not the cause.
+
+**Comparing the judge with our tiles**, three traps: mark a file for `rc-astro` `ROWORDER = TOP-DOWN` (#2820); leave other stars in
+the picture; and compare like ground with like (more than half of the planted test's "bright nebula" spots are Milky Way star cloud,
+where it leaves none, and both of its masters are rich fields).
+
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
 R12 (#2687; scripts in `retrain/r12/`, its scoring in `retrain/r12/score/`, the guards in `retrain/r12/guards/`). The
@@ -15885,6 +15926,7 @@ synthetic galaxies, #2697), 400 of 400 tiles and all 200 / 160 / 160 rows of its
 | `--giant-on-plain` | a giant of the share stands on the faintest ground among its tries, its whole halo taken with nothing round it to keep | investigator 2's first proposal |
 | `--reflection-offset min,max` | the nebula lit from a place min to max of its scales from its star, its level still the drawn one on the star's 40 px ring | the same |
 | `--reflection-wide-colour` | the nebula's red and green over blue from 0.25 to 1.6 and 0.5 to 1.3, blue through neutral to brown | the same |
+| `--reflection-through-psf` (#2794, 2026-12-18) | the nebula blurred by the width of the session's own stars | [below](#a-painted-nebula-blurred-as-the-photo-is-2026-12-18) |
 
 How the pieces work:
 - **Spikes go into the star's profile** (`StarProfile.Spikes`, a `DiffractionSpikes`). Every way a star is drawn draws them,

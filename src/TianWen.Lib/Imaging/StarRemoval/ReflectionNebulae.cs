@@ -111,10 +111,8 @@ public sealed class ReflectionNebulae
     /// <summary>
     /// The width of a star in the photo the cell comes from (FWHM, pixels): the nebula's texture is then blurred by it, as the
     /// telescope and the air blur everything in a photo. Null, the default, draws it unblurred, as every export before did: its
-    /// detail then goes down to single pixels, finer than any photo's, and at a star's own size it looks like stars (#2794:
-    /// StarXTerminator leaves 51 % of the stars planted on it and about 30 % of those on the Lagoon; the Lagoon's log
-    /// brightness has this texture's index, 3.1, over 23 to 64 px and 4.0 under that, where the blur takes it). The same
-    /// numbers of the stream, the same place and level.
+    /// detail then goes down to single pixels, finer than any photo's (#2794: the Lagoon's log brightness has this texture's index, 3.1,
+    /// over 23 to 64 px and 4.0 under that, where the blur takes it). The same numbers of the stream, the same place and level.
     /// </summary>
     public double? PsfFwhmPx { get; init; }
 

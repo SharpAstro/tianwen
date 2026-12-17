@@ -2462,8 +2462,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var reflectionThroughPsfOpt = new Option<bool>("--reflection-through-psf")
         {
             Description = "With --reflection-nebulae (#2794): the nebula blurred by the width of the session's own stars, as the telescope and " +
-                          "the air blur everything in a photo. Off: its detail goes down to single pixels, finer than any photo's, where it " +
-                          "looks like stars.",
+                          "the air blur everything in a photo. Off: its detail goes down to single pixels, finer than any photo's.",
         };
         var giantAureoleOpt = new Option<string?>("--giant-aureole")
         {
