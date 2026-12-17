@@ -120,6 +120,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </remarks>
     private async ValueTask<bool> WaitUntilAsync(Func<bool> done, TimeSpan bound, Task? ends, CancellationToken cancellationToken, bool countsBoundWakes = false)
     {
+        WaitUntilCalls++;
         var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
         while (true)
         {
@@ -136,6 +137,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 return false;
             }
 
+            WaitUntilPasses++;
             if (await WaitForAnyAsync(left, change, ends, cancellationToken) && countsBoundWakes)
             {
                 ReParkBoundWakes++;
@@ -151,6 +153,16 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// Only a timer that ran out counts: a wait ended by a cancelled pump token (which cancels the timer too) is not a bound wake.
     /// </summary>
     public int ReParkBoundWakes { get; private set; }
+
+    /// <summary>
+    /// How many waits the pump began, and how many times they went to sleep between looks (one pass of the wait loop each).
+    /// A wait sleeps until a park change, the end of the driven loop or its timer, so it needs about two passes: a count of
+    /// passes far above the count of waits is a wait that did not sleep, a spin (#2081). A test asserts on the two counts, never on a time.
+    /// </summary>
+    public int WaitUntilCalls { get; private set; }
+
+    /// <inheritdoc cref="WaitUntilCalls"/>
+    public int WaitUntilPasses { get; private set; }
 
     /// <summary>
     /// Waits until the thread pool has no queued work, <paramref name="isDone"/> holds or <see cref="SettleBound"/> has passed.
@@ -204,6 +216,13 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </summary>
     private static async Task<bool> WaitForAnyAsync(TimeSpan look, Task? change, Task? ends, CancellationToken cancellationToken)
     {
+        // A loop that has ended wakes nothing any more: its task is done at every look, so waiting on it again would return
+        // at once, every pass, and the wait would spin to its bound instead of sleeping.
+        if (ends is { IsCompleted: true })
+        {
+            ends = null;
+        }
+
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var timer = HighResolutionWait.CoarseDelayAsync(look, stop.Token);
         var first = (change, ends) switch
@@ -478,7 +497,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// holds a session at an event). It is given the step and returns when the clock has moved; null advances inline.
     /// <paramref name="clockHeld"/> is as on <see cref="PumpUntilCompletedAsync"/>. <paramref name="ends"/>, when given, is a task
     /// whose end wakes every wait of the pump (the driven loop's own task, as <see cref="PumpUntilCompletedAsync"/> passes it), so
-    /// a <paramref name="condition"/> that flips when the loop ends need not be waited for to a bound.
+    /// a <paramref name="condition"/> that flips when the loop ends need not be waited for to a bound. An <paramref name="ends"/> that has
+    /// already ended is not waited on again (it would be a task that is done at every look): the waits then sleep on the park
+    /// change and their timer alone.
     /// </summary>
     public Task<TimeSpan> PumpUntilAsync(
         Func<bool> condition,
