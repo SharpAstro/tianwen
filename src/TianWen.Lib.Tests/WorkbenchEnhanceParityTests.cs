@@ -253,8 +253,28 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         var field = SyntheticStarFieldRenderer.Render(256, 256, defocusSteps: 0, exposureSeconds: 10, skyBackground: 100, readNoise: 5, starCount: 80, seed: 5, noiseSeed: 1);
         var adu = new Image([field], BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta());
         adu.IsUnitReferred.ShouldBeFalse("premise: the master is in ADU");
+        // A deblurred master that says it is on a unit scale with its stars lifted above 1.0 (#2504): the pipeline divides it by its
+        // peak for the models, and the verb must multiply that back for the final and for each plate, not write them on [0, 1].
+        const float liftedPeak = 2.5f;
+        var fieldPeak = 0f;
+        foreach (var value in field)
+        {
+            fieldPeak = MathF.Max(fieldPeak, value);
+        }
+
+        var liftedPlane = new float[field.GetLength(0), field.GetLength(1)];
+        for (var y = 0; y < liftedPlane.GetLength(0); y++)
+        {
+            for (var x = 0; x < liftedPlane.GetLength(1); x++)
+            {
+                liftedPlane[y, x] = field[y, x] / fieldPeak * liftedPeak;
+            }
+        }
+
+        var lifted = new Image([liftedPlane], BitDepth.Float32, liftedPeak, 0f, 0f, new ImageMeta { UnitReferred = true });
+        lifted.IsUnitReferred.ShouldBeTrue("premise: the lifted master says it is on a unit scale");
         var pictures = new List<byte[]>();
-        foreach (var (name, master) in new[] { ("adu", adu), ("unit", adu.ScaleFloatValuesToUnit()) })
+        foreach (var (name, master) in new[] { ("adu", adu), ("unit", adu.ScaleFloatValuesToUnit()), ("lifted", lifted) })
         {
             var at = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
             var input = Path.Combine(at, "master.fits");
@@ -270,8 +290,17 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
                 .InvokeAsync(cancellationToken: ct);
 
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-            WorkbenchFixtures.Read(Path.Combine(at, file)).IsUnitReferred.ShouldBe(unitReferred || name == "unit", $"{file} of the {name} master");
-            pictures.Add(File.ReadAllBytes(Path.Combine(at, Path.ChangeExtension(file, ".png"))));
+            var written = WorkbenchFixtures.Read(Path.Combine(at, file));
+            written.IsUnitReferred.ShouldBe(unitReferred || name != "adu", $"{file} of the {name} master");
+            if (name == "lifted" && !unitReferred)
+            {
+                written.MaxValue.ShouldBeGreaterThan(1.5f, $"{file} of the lifted master is on its input's scale, not divided by its peak");
+            }
+
+            if (name != "lifted")
+            {
+                pictures.Add(File.ReadAllBytes(Path.Combine(at, Path.ChangeExtension(file, ".png"))));
+            }
         }
 
         pictures[0].SequenceEqual(pictures[1]).ShouldBeTrue("the picture is drawn from [0, 1] either way");

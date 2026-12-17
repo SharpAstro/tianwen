@@ -349,8 +349,8 @@ public sealed class SharpenPipeline(
             // is the stated SATURATE where that stands above the peak, and the writer must multiply back by what was divided.
             modelRangeDivisor = declared.ModelInputDivisor;
             logger?.LogInformation(
-                "SharpenPipeline: the input says it is on a unit scale, with highlights up to {Peak}; divided by its peak for the models, which take [0, 1].",
-                declared.MaxValue);
+                "SharpenPipeline: the input says it is on a unit scale, with highlights up to {Peak}; divided by {Divisor} (the sensor full scale where it stands above the peak, else the peak) for the models, which take [0, 1].",
+                declared.MaxValue, modelRangeDivisor);
         }
 
         // A raw CFA mosaic is debayered ONCE, here, before any step sees it -- every enhancer in
