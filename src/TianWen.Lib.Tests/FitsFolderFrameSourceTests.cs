@@ -297,6 +297,25 @@ public class FitsFolderFrameSourceTests : IDisposable
         source.MapSidecarsSkipped.ShouldBe(2);
     }
 
+    /// <summary>PR #2818: the archive scan leaves a map sidecar out by name and carries the count, so a dataset run can log it.</summary>
+    [Fact]
+    public async Task TheArchiveScanCarriesTheMapSidecarCount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var dir = CreateTempDir();
+        WriteFits(dir, "light_01.fits", MakeSynthetic(FrameType.Light, 30f));
+        var master = Path.Combine(dir, "master_L.fits");
+        WriteFits(dir, "master_L.fits", MakeSynthetic(FrameType.Light, 30f));
+        WriteFits(dir, Path.GetFileName(IntegrationFitsWriter.RejectionPathFor(master)), MakeSynthetic(FrameType.Light, 30f));
+
+        var scan = await TianWen.Lib.Imaging.Dataset.SessionDiscovery.ScanAsync(
+            new TianWen.Lib.Imaging.Dataset.DatasetBuildOptions { ArchiveRoots = [dir], OutputDir = CreateTempDir(), UseHeaderIndex = false },
+            cancellationToken: ct);
+
+        scan.MapSidecarsSkipped.ShouldBe(1);
+        scan.Frames.Select(f => Path.GetFileName(f.Frame.Path)).ShouldBe(new[] { "light_01.fits", "master_L.fits" }, ignoreOrder: true);
+    }
+
     private static async Task<System.Collections.Generic.List<FrameInfo>> CollectAsync(System.Collections.Generic.IAsyncEnumerable<FrameInfo> source, CancellationToken ct)
     {
         var list = new System.Collections.Generic.List<FrameInfo>();

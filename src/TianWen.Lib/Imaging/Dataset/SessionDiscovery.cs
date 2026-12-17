@@ -65,10 +65,11 @@ public static class SessionDiscovery
 
     /// <summary>
     /// Every frame one scan of the archive roots found, with the root it was found under, and what the
-    /// sources applied on the way (sidecar filters, frames rejected at capture).
+    /// sources applied on the way (sidecar filters, frames rejected at capture, map sidecars left out by name).
     /// </summary>
     public sealed record ArchiveScan(
-        ImmutableArray<(FrameInfo Frame, string Root)> Frames, FrameMetaSidecarStats Sidecar, int RejectedAtCapture);
+        ImmutableArray<(FrameInfo Frame, string Root)> Frames, FrameMetaSidecarStats Sidecar, int RejectedAtCapture,
+        int MapSidecarsSkipped = 0);
 
     /// <summary>
     /// The one header-only scan of every archive root, for the build, its discovery listing and the
@@ -90,6 +91,7 @@ public static class SessionDiscovery
         var sidecar = FrameMetaSidecarStats.Empty;
         var rejectedAtCapture = 0;
         var suspectedCloud = 0;
+        var mapSidecars = 0;
         foreach (var root in options.ArchiveRoots)
         {
             // Headers remembered from the last scan of this root: an unchanged file is parsed from its
@@ -106,6 +108,7 @@ public static class SessionDiscovery
             sidecar = sidecar.Add(source.SidecarStats);
             rejectedAtCapture += source.RejectedAtCapture;
             suspectedCloud += source.SuspectedCloudSkipped;
+            mapSidecars += source.MapSidecarsSkipped;
             index?.Save(logger);
             var fromIndex = index is null ? "" : $" ({index.Hits} from the header index, {index.Misses} read)";
             progress?.Report($"[{progressTag}] scanned {root}: {frames.Count} FITS headers so far{fromIndex}");
@@ -127,7 +130,11 @@ public static class SessionDiscovery
                 "{Count} frame(s) skipped: named '{Prefix}...', which is how N.I.N.A. and this archive mark a frame rejected at capture",
                 rejectedAtCapture, CaptureRejection.RejectedPrefix);
         }
-        return new ArchiveScan(frames.ToImmutable(), sidecar, rejectedAtCapture);
+        if (mapSidecars > 0)
+        {
+            logger?.LogInformation("{Count} map sidecar(s) left out by name: a rejection, standard-error or similar map an earlier stack wrote, not a frame", mapSidecars);
+        }
+        return new ArchiveScan(frames.ToImmutable(), sidecar, rejectedAtCapture, mapSidecars);
     }
 
     /// <summary>Enumerates all archive roots (header-only reads) and groups into sessions.</summary>

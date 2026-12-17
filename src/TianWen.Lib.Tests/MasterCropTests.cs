@@ -212,7 +212,7 @@ public class MasterCropTests : IDisposable
         (standardError[0, 0, 0] / (origin * 1e-5f)).ShouldBe(1f, 0.02f, "the standard error is stored as its logarithm, so it reads back to a ratio");
 
         // The rejection map's own card is this map's average, not the uncropped one's (0.4 was written above). The
-        // sidecar is gzipped, so its header is read with the data and not by seeking past it.
+        // sidecar's whole HDU is read, and only its header is asserted on.
         using var rejectionFile = Image.OpenFitsHeader(IntegrationFitsWriter.ExistingSidecarPath(IntegrationFitsWriter.RejectionPathFor(output))!);
         rejectionFile.ReadFirstImageHdu()!.Header.GetDoubleValue("REJ_RATE", -1).ShouldBeInRange(0.2, 0.3);
     }
