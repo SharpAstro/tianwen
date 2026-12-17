@@ -36,7 +36,7 @@ def same(a, b):
 
 def command(cache, out, steps, min_improve, *extra):
     return [sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic", "--loss", "l2",
-            "--upsample", "--cond-map", "--base", "8", "--batch", "2", "--schedule", "plateau", "--val-every", "5",
+            "--upsample", "--cond-map", "--base", "8", "--batch", "1", "--schedule", "plateau", "--val-every", "5",
             "--patience", "100000", "--max-decays", "1", "--min-improve", str(min_improve), "--gate-every", "0", "--seed", "0",
             "--checkpoint-every", "10", "--resume", "--steps", str(steps), "--out", out, *extra]
 
@@ -61,9 +61,9 @@ def build_cache(root, cache):
         with open(os.path.join(root, name), "w", encoding="utf-8") as fh:
             fh.write("".join(s + "\n" for s in part))
     return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
-                           "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
-                           "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "16",
-                           "--val-cells-per-session", "16"], cwd=HERE)
+                       "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
+                       "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "16",
+                       "--val-cells-per-session", "16"], cwd=HERE)
 
 
 class Helpers(unittest.TestCase):
@@ -222,8 +222,8 @@ class EndToEnd(unittest.TestCase):
 
     def test_a_schedule_that_reads_no_held_out_objective_refuses_it(self):
         refused = run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.cache, "--synthetic",
-                                  "--loss", "l2", "--upsample", "--cond-map", "--base", "8", "--batch", "2", "--schedule", "cosine",
-                                  "--steps", "10", "--gate-every", "0", "--seed", "0", "--out", "cosine.pt", "--save-best"], cwd=HERE)
+                              "--loss", "l2", "--upsample", "--cond-map", "--base", "8", "--batch", "1", "--schedule", "cosine",
+                              "--steps", "10", "--gate-every", "0", "--seed", "0", "--out", "cosine.pt", "--save-best"], cwd=HERE)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("--save-best needs --schedule plateau", refused.stdout + refused.stderr)
         self.assertFalse(os.path.exists(self.path("cosine.pt")))

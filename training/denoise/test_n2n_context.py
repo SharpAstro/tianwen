@@ -72,16 +72,16 @@ def build_export(root, sessions=COLOUR, mono=(), draws=2, context=True, drop=Non
 
 def prepare(root, cache, *extra):
     return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
-                           "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
-                           "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "4",
-                           "--val-cells-per-session", "4", *extra], cwd=HERE)
+                       "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
+                       "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "4",
+                       "--val-cells-per-session", "4", *extra], cwd=HERE)
 
 
 def train(cache, out, steps, *extra):
     return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic",
-                           "--loss", "l2", "--upsample", "--cond-map", *NET, "--batch", "2", "--schedule", "plateau",
-                           "--val-every", "2", "--patience", "100000", "--max-decays", "1", "--gate-every", "0", "--seed", "0",
-                           "--steps", str(steps), "--log-every", "1", "--out", out, *extra], cwd=HERE)
+                       "--loss", "l2", "--upsample", "--cond-map", *NET, "--batch", "2", "--schedule", "plateau",
+                       "--val-every", "2", "--patience", "100000", "--max-decays", "1", "--gate-every", "0", "--seed", "0",
+                       "--steps", str(steps), "--log-every", "1", "--out", out, *extra], cwd=HERE)
 
 
 def read_meta(cache):
@@ -474,7 +474,7 @@ class Trainer(unittest.TestCase):
 
     def test_without_cond_map_or_with_the_gate_it_is_refused(self):
         done = run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["ctx"],
-                               "--synthetic", "--context", "--steps", "1"], cwd=HERE)
+                           "--synthetic", "--context", "--steps", "1"], cwd=HERE)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("it needs --cond-map", done.stderr)
         done = train(self.caches["ctx"], "gated.pt", 1, "--context", "--gate-every", "5")
@@ -599,7 +599,7 @@ class Export(unittest.TestCase):
         torch.save(weak, os.path.join(cls.cache, "strong.pt"))
         for name in ("plain.pt", "ctx.pt", "strong.pt"):
             runs.append(run_script([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cls.cache, "--ckpt",
-                                        name, "--eval", cls.cache, "--out", cls.out, "--tiles", "3"], cwd=HERE))
+                                    name, "--eval", cls.cache, "--out", cls.out, "--tiles", "3"], cwd=HERE))
         cls.runs = runs
 
     @classmethod
@@ -706,7 +706,8 @@ class Export(unittest.TestCase):
 
     def test_only_the_scripts_that_handle_context_call_load_model_directly(self):
         # Every other script feeds (x, plane) by hand and must go through load_plain_model.
-        allowed = {"n2n_smoke.py", "n2n_export.py", "n2n_operator_export.py", "test_n2n_context.py", "test_n2n_catalogue.py"}
+        allowed = {"n2n_smoke.py", "n2n_export.py", "n2n_operator_export.py", "test_n2n_context.py", "test_n2n_catalogue.py",
+                   "test_n2n_functional.py"}
         training = os.path.dirname(HERE)
         offenders = []
         for root, dirs, files in os.walk(training):

@@ -60,9 +60,9 @@ def build_export(root):
 
 def prepare(root, cache, *extra, lists=("train.txt", "val.txt")):
     return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
-                           "--cache", cache, "--train-from-list", os.path.join(root, lists[0]),
-                           "--val-from-list", os.path.join(root, lists[1]), "--cells-per-session", "4",
-                           "--val-cells-per-session", "4", *extra], cwd=HERE)
+                       "--cache", cache, "--train-from-list", os.path.join(root, lists[0]),
+                       "--val-from-list", os.path.join(root, lists[1]), "--cells-per-session", "4",
+                       "--val-cells-per-session", "4", *extra], cwd=HERE)
 
 
 MONO_LISTS = ("train-mono.txt", "val-mono.txt")

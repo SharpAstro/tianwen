@@ -626,7 +626,10 @@ def undershoot_term(pred, x, y, plane, floor, reach, blur_px, keep=None, border=
     z = star_layer_sigmas(x, y, plane)
     zb = _blur(z, _gauss_kernel(1.0, z.device)) / 0.282
     star = (zb >= floor).float()
-    near = torch.nn.functional.max_pool2d(star, kernel_size=2 * reach + 1, stride=1, padding=reach)
+    # The square as its rows and then its columns: the same maximum, and 50 reads a pixel where the square takes 625 (a third
+    # of a small CPU step went here).
+    near = torch.nn.functional.max_pool2d(star, kernel_size=(2 * reach + 1, 1), stride=1, padding=(reach, 0))
+    near = torch.nn.functional.max_pool2d(near, kernel_size=(1, 2 * reach + 1), stride=1, padding=(0, reach))
     sigma = (plane.float().unsqueeze(1) / PLANE_SCALE).clamp_min(1e-12)
     d = torch.relu(_blur(y - pred, _gauss_kernel(blur_px, pred.device)) / sigma)
     # Squared to UNDERSHOOT_HUBER sigmas and linear past it (2 h d - h^2), so a galaxy's body taken hundreds of sigmas deep

@@ -27,8 +27,7 @@ class GateAndPlateau(unittest.TestCase):
     def test_a_held_out_probe_after_a_gate_still_scores(self):
         # Fifteen steps, a held-out probe and a gate at 5, 10 and 15: the probe at 10 is the first after a gate.
         out = os.path.join(self.tmp.name, "both.pt")
-        done = run_script(command(self.cache, out, 15, 0, "--gate-every", "5"),
-                              cwd=HERE)
+        done = run_script(command(self.cache, out, 15, 0, "--gate-every", "5"), cwd=HERE)
         log = done.stdout + done.stderr
         self.assertEqual(0, done.returncode, log)
         self.assertNotIn("not callable", log)

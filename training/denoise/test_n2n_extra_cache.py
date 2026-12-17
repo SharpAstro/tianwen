@@ -260,8 +260,8 @@ class CompactCache(unittest.TestCase):
                     fh.write(session + "\n")
             here = os.path.dirname(os.path.abspath(__file__))
             done = run_script([sys.executable, os.path.join(here, "n2n_smoke.py"), "--prepare", "--compact", "--root", root, "--cache", cache,
-                                   "--train-from-list", os.path.join(root, "train.txt"), "--val-from-list", os.path.join(root, "val.txt"),
-                                   "--cells-per-session", "16", "--val-cells-per-session", "16"], cwd=here)
+                               "--train-from-list", os.path.join(root, "train.txt"), "--val-from-list", os.path.join(root, "val.txt"),
+                               "--cells-per-session", "16", "--val-cells-per-session", "16"], cwd=here)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             meta = json.load(open(os.path.join(cache, "meta.json"), encoding="utf-8"))
             self.assertEqual((meta["slots"], meta["draws"], meta["train_cells"], meta["val_cells"]), (2, 1, 1, 1))

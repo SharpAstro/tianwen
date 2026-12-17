@@ -93,16 +93,16 @@ def build_export(root, sessions=COLOUR, mono=(), draws=2, catalogue=True, drop=N
 
 def prepare(root, cache, *extra):
     return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
-                           "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
-                           "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "4",
-                           "--val-cells-per-session", "4", *extra], cwd=HERE)
+                       "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
+                       "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "4",
+                       "--val-cells-per-session", "4", *extra], cwd=HERE)
 
 
 def train(cache, out, steps, *extra):
     return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic",
-                           "--loss", "l2", "--upsample", "--cond-map", *NET, "--batch", "2", "--schedule", "plateau",
-                           "--val-every", "2", "--patience", "100000", "--max-decays", "1", "--gate-every", "0", "--seed", "0",
-                           "--steps", str(steps), "--log-every", "1", "--out", out, *extra], cwd=HERE)
+                       "--loss", "l2", "--upsample", "--cond-map", *NET, "--batch", "2", "--schedule", "plateau",
+                       "--val-every", "2", "--patience", "100000", "--max-decays", "1", "--gate-every", "0", "--seed", "0",
+                       "--steps", str(steps), "--log-every", "1", "--out", out, *extra], cwd=HERE)
 
 
 def read_meta(cache):
@@ -414,7 +414,7 @@ class Trainer(unittest.TestCase):
 
     def test_without_cond_map_or_with_the_gate_or_a_stray_share_it_is_refused(self):
         done = run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["cat"],
-                               "--synthetic", "--catalogue", "--steps", "1"], cwd=HERE)
+                           "--synthetic", "--catalogue", "--steps", "1"], cwd=HERE)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("it needs --cond-map", done.stderr)
         self.assertIn("--gate-every 0", train(self.caches["cat"], "gated.pt", 1, "--catalogue", "--gate-every", "5").stderr)
@@ -630,7 +630,7 @@ class Export(unittest.TestCase):
         for cache, name in ((cls.cache, "plain.pt"), (cls.cache, "zero.pt"), (cls.cache, "strong.pt"),
                             (cls.both, "both_strong.pt")):
             runs.append(run_script([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cache, "--ckpt",
-                                        name, "--eval", cache, "--out", cls.out, "--tiles", "4"], cwd=HERE))
+                                    name, "--eval", cache, "--out", cls.out, "--tiles", "4"], cwd=HERE))
         cls.runs = runs
 
     @classmethod

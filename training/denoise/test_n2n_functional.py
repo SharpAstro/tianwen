@@ -38,7 +38,7 @@ ROUND = ("--synthetic --loss l2 --upsample --cond-map --band-loss 3 --band-scale
          "--grey-share 0.33 --schedule cosine --steps 30000 --lr 5e-5 --ground-weight 3 --ground-sigma 5 "
          "--undershoot-weight 3e-5 --coarse-loss 3 --steps 6000")
 CATALOGUE = "--catalogue --catalogue-blank 0.2 --catalogue-lr 1e-3"
-SMALL = "--base 8 --max-ch 32 --log-every 1 --checkpoint-every 2"
+SMALL = "--base 8 --max-ch 32 --batch 4 --log-every 1 --checkpoint-every 2"
 
 # The teacher's mask leaves this out of cell 1 (rows, columns), and nothing out of cell 0. Not square and off the diagonal,
 # so a mask read with its axes swapped, or against the other cell, leaves out other pixels. SPOT is in its middle, further
