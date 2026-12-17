@@ -868,10 +868,10 @@ public partial class Image
     /// a gap left a strip along two edges covered by 30 of the 31 (0.968, inside 0.95), the crop kept it,
     /// and the enhanced master showed the seam. Every frame reaching a region is also the rule the
     /// dataset's tiles are already cut by (the all-frames <c>StatsRect</c>) and the one the stack's own
-    /// <c>_autocrop</c> starts from (the registration intersection). The stack then clips that rectangle by
-    /// its in-memory coverage at half weight over 8 px blocks, which this routine does not do, so the two
-    /// rectangles agree on the every-frame rule and can still differ at a hole inside the rim
-    /// (<c>docs/plans/stacking-workbench.md</c>, W10, and the open question #2291).</para>
+    /// <c>_autocrop</c> starts from (the registration intersection). The stack knows that rectangle exactly and
+    /// takes only holes out of it, at half weight over 8 px blocks (<see cref="Stacking.MasterAutoCropRule.ForStack"/>),
+    /// so the two agree on the every-frame rule and can still differ by a few pixels
+    /// (<c>docs/plans/stacking-workbench.md</c>, "Crop and auto-crop", #2291).</para>
     /// <para><b>The test is each block's MEDIAN count, never its mean.</b> A count falls by one at
     /// scattered single pixels all over a fully covered interior, wherever a frame's hot-pixel mask or a
     /// rejected sample left that frame out, so a block's mean there reads just under the full count and a
