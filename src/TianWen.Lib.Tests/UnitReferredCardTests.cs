@@ -161,14 +161,15 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     /// an input in ADU comes back in ADU, on its own peak and sky and with its full scale still stated.
     /// </summary>
     [Theory]
-    [InlineData(30000f, 1200f, false)]
-    [InlineData(0.855f, Sky, true)]
-    public async Task TheEnhanceWritesOnItsInputsScale(float peak, float sky, bool unitReferred)
+    [InlineData(30000f, 1200f, false, null)]
+    [InlineData(30000f, 1200f, false, 65535f)]
+    [InlineData(0.855f, Sky, true, null)]
+    public async Task TheEnhanceWritesOnItsInputsScale(float peak, float sky, bool unitReferred, float? fullScale)
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("unitref-enhance-").FullName;
         var (input, result) = (Path.Combine(folder, "master.fits"), Path.Combine(folder, "enhanced.fits"));
-        var source = StarField(peak, Meta(), sky: sky);
+        var source = StarField(peak, Meta() with { SensorFullScaleAdu = fullScale }, sky: sky);
         source.WriteToFitsFile(input);
         var enhance = new EnhanceOperation(new SharpenPipeline(denoiser: new GuardedDenoiser()));
         enhance.Start(source, EnhanceOptions.Default).Normalised.IsUnitReferred.ShouldBeTrue("a model is given [0, 1]");
@@ -180,7 +181,78 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         read.ShouldNotBeNull().IsUnitReferred.ShouldBe(unitReferred);
         read.MaxValue.ShouldBe(peak, peak * 0.05f);
         SkyOf(read).ShouldBe(sky, sky * 0.1f);
-        read.ImageMeta.SensorFullScaleAdu.ShouldBe(source.ImageMeta.SensorFullScaleAdu);
+        read.ImageMeta.SensorFullScaleAdu.ShouldBe(fullScale, "the sensor's full scale is still stated where the input stated one");
+    }
+
+
+    /// <summary>
+    /// A lifted unit-referred master that states a sensor full scale above its peak (SATURATE 4, peak 2.995): the models are given it
+    /// divided by the full scale, so the result must be multiplied back by that, not by the peak (the reported divisor is the one applied).
+    /// </summary>
+    [Fact]
+    public async Task TheEnhanceMultipliesBackByTheDivisorItApplied()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const float fullScale = 4f;
+        var source = StarField(LiftedPeak, Meta() with { UnitReferred = true, SensorFullScaleAdu = fullScale });
+        var pipeline = new SharpenPipeline(denoiser: new GuardedDenoiser());
+
+        var result = await pipeline.ProcessAsync(new SharpenRequest(source, [new DenoiseFrameStep()]), EnhanceOptions.Default, cancellationToken: ct);
+
+        result.ModelRangeDivisor.ShouldBe(fullScale, "the pipeline divided by the stated full scale, which stands above the peak");
+        var written = result.Final.ShouldNotBeNull().BackOnTheScaleOfAnEnhanceOf(source, result.ModelRangeDivisor);
+        written.MaxValue.ShouldBe(LiftedPeak, LiftedPeak * 0.1f, "the lifted star is where it was");
+        SkyOf(written).ShouldBe(Sky, Sky * 0.25f);
+    }
+
+    /// <summary>
+    /// <c>image sharpen</c> writes its final and its plates through one method: a lifted unit-referred master comes back with its star
+    /// still above 1.0 and its sky where it was (#2804), and an ADU master in ADU.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ImageSharpenWritesALiftedMasterOnItsInputsScale(bool lifted)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-sharpen-cli-").FullName;
+        var path = Path.Combine(folder, "sharpened.fits");
+        var (peak, sky) = lifted ? (LiftedPeak, Sky) : (30000f, 1200f);
+        var source = StarField(peak, lifted ? Meta() with { UnitReferred = true } : Meta(), sky: sky);
+        var pipeline = new SharpenPipeline(denoiser: new GuardedDenoiser());
+        // As `image sharpen` does: the input goes onto the unit scale first (EnhanceOperation.Start), the original is what the writer reads.
+        var normalised = new EnhanceOperation(pipeline).Start(source, EnhanceOptions.Default).Normalised;
+        var result = await pipeline.ProcessAsync(new SharpenRequest(normalised, [new DenoiseFrameStep()]), EnhanceOptions.Default, cancellationToken: ct);
+
+        TianWen.Cli.ImageSubCommand.WriteOnTheScaleOf(source, result.ModelRangeDivisor, result.Final.ShouldNotBeNull(), path, null, []);
+
+        Image.TryReadFitsFile(path, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBe(lifted);
+        read.MaxValue.ShouldBe(peak, peak * 0.1f);
+        SkyOf(read).ShouldBe(sky, sky * 0.25f);
+    }
+
+    /// <summary>The node's enhance endpoint keeps a lifted unit-referred master's star above 1.0 too (#2804).</summary>
+    [Fact]
+    public async Task TheNodesEnhanceKeepsTheScaleOfALiftedUnitReferredMaster()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-hosted-lifted-").FullName;
+        var (input, result) = (Path.Combine(folder, "deblurred.fits"), Path.Combine(folder, "enhanced.fits"));
+        StarField(LiftedPeak, Meta() with { UnitReferred = true }).WriteToFitsFile(input);
+        var enhancer = new TianWen.Hosting.HostedImageEnhancer(new SharpenPipeline(denoiser: new GuardedDenoiser()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TianWen.Hosting.HostedImageEnhancer>.Instance);
+        var done = new TaskCompletionSource<TianWen.Hosting.EnhanceJobCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        enhancer.Completed += (_, e) => done.TrySetResult(e);
+
+        enhancer.TryStart(new TianWen.Hosting.Dto.EnhanceRequestDto { InputPath = input, OutputPath = result }, EnhanceOptions.Default, ct).ShouldBeTrue();
+        var completed = await done.Task.WaitAsync(ct);
+
+        completed.Succeeded.ShouldBeTrue(completed.Error);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBeTrue();
+        read.MaxValue.ShouldBeGreaterThan(2f, "the lifted star is still on the input's scale");
+        SkyOf(read).ShouldBe(Sky, Sky * 0.25f);
     }
 
 
