@@ -336,8 +336,10 @@ public sealed class SharpenPipeline(
 
         // Every model takes [0, 1]: GraXpert's background model and TianWen's ONNX denoiser, deconvolvers and star remover
         // refuse a peak above 1.5. A deblurred master that says it is on a unit scale with a star above 1.0 (#2504) is
-        // divided by its peak here, once, for every route (the enhance step, image sharpen, the viewer, the node's enhance
-        // endpoint), as such a file was before it could say its scale; the pipeline's result is on [0, 1] and SharpenResult.ModelRangeDivisor says what it was divided by, for the writer to multiply back. Any other image is as it
+        // divided here, once, by ModelInputDivisor (the sensor full scale where it stands above the peak, else the peak), for every
+        // route (the enhance step, image sharpen, the viewer, the node's enhance endpoint), as such a file was before it could say
+        // its scale. The pipeline's result is on [0, 1] and SharpenResult.ModelRangeDivisor says what it was divided by, for the
+        // writer to multiply back. Any other image is as it
         // came. OWNERSHIP as the debayer below: the divided copy is pipeline-owned and becomes the working source, and the
         // image it was made from stays the caller's (or is the sanitiser's copy of it).
         var modelRangeDivisor = source.ModelRangeDivisor;

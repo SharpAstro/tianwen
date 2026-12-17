@@ -1510,11 +1510,19 @@ internal sealed partial class ImageSubCommand(
                 // Per-plate output: derive each path from the explicit output (if
                 // any) or from the input. Skip plates that weren't produced.
                 var basePath = outputPath ?? StripExtension(input);
-                await WritePlateAsync(result.Starless, platesScale, result.ModelRangeDivisor, basePath, "_starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.StarsOnly, platesScale, result.ModelRangeDivisor, basePath, "_stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.SharpenedStars, platesScale, result.ModelRangeDivisor, basePath, "_sharpened-stars", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.DeconvolvedStarless, platesScale, result.ModelRangeDivisor, basePath, "_deconvolved-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
-                await WritePlateAsync(result.DenoisedStarless, platesScale, result.ModelRangeDivisor, basePath, "_denoised-starless", wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                // One loop, so the scale and divisor arguments of the five plates cannot drift apart.
+                (Image? Plate, string Suffix)[] plates =
+                [
+                    (result.Starless, "_starless"),
+                    (result.StarsOnly, "_stars"),
+                    (result.SharpenedStars, "_sharpened-stars"),
+                    (result.DeconvolvedStarless, "_deconvolved-starless"),
+                    (result.DenoisedStarless, "_denoised-starless"),
+                ];
+                foreach (var (plate, suffix) in plates)
+                {
+                    await WritePlateAsync(plate, platesScale, result.ModelRangeDivisor, basePath, suffix, wcs, src.ImageMeta, format, pngPqPeakNits, gamutToBt2020, ct);
+                }
             }
             else if (result.Final is { } finalImage)
             {

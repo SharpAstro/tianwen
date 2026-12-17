@@ -294,7 +294,9 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
             written.IsUnitReferred.ShouldBe(unitReferred || name != "adu", $"{file} of the {name} master");
             if (name == "lifted" && !unitReferred)
             {
-                written.MaxValue.ShouldBeGreaterThan(1.5f, $"{file} of the lifted master is on its input's scale, not divided by its peak");
+                // The stand-in remover halves what it is given: the master (peak 2.5) goes in at 1.0, so an unmultiplied plate peaks
+                // near 0.5 and the final near 0.9, and a plate multiplied back by 2.5 peaks near 1.25 and the final near 2.25.
+                written.MaxValue.ShouldBeGreaterThan(1.0f, $"{file} of the lifted master is on its input's scale, not divided by its peak");
             }
 
             if (name != "lifted")
