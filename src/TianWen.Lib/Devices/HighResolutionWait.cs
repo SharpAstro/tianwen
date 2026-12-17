@@ -53,7 +53,7 @@ internal static partial class HighResolutionWait
     {
         if (!Applies(duration) || cancellationToken.IsCancellationRequested)
         {
-            return (Task.Delay(duration, cancellationToken), WaitPrimitive.NotApplicable);
+            return (CoarseDelayAsync(duration, cancellationToken), WaitPrimitive.NotApplicable);
         }
 
         var timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, CreateWaitableTimerHighResolution, TimerAllAccess);
@@ -63,11 +63,19 @@ internal static partial class HighResolutionWait
         {
             // Older Windows refuses the flag: an ordinary delay, a tick long at worst.
             timer.Dispose();
-            return (Task.Delay(duration, cancellationToken), WaitPrimitive.DelayFallback);
+            return (CoarseDelayAsync(duration, cancellationToken), WaitPrimitive.DelayFallback);
         }
 
         return (WaitAsync(timer, cancellationToken), WaitPrimitive.HighResolution);
     }
+
+    /// <summary>A wait on the ordinary timer: <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</summary>
+    internal static Task CoarseDelayAsync(TimeSpan duration, CancellationToken cancellationToken)
+        => CoarseDelayAsync(duration, TimeProvider.System, cancellationToken);
+
+    /// <inheritdoc cref="CoarseDelayAsync(TimeSpan, CancellationToken)"/>
+    internal static Task CoarseDelayAsync(TimeSpan duration, TimeProvider timeProvider, CancellationToken cancellationToken)
+        => Task.Delay(duration, timeProvider, cancellationToken);
 
     /// <summary>
     /// Waits for the armed <paramref name="timer"/>, then unregisters the wait and closes the timer, in that order and on every
