@@ -1386,6 +1386,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     }
 
     /// <summary>
+    /// #2794: why <c>--reflection-offset</c>, <c>--reflection-wide-colour</c> or <c>--reflection-through-psf</c> cannot go as given, or
+    /// null: each shapes the nebulae of <c>--reflection-nebulae</c>, so each needs it.
+    /// </summary>
+    internal static string? ReflectionShapeConflict(bool offset, bool wideColour, bool throughPsf, bool reflectionNebulae)
+        => (offset || wideColour || throughPsf) && !reflectionNebulae
+            ? "--reflection-offset, --reflection-wide-colour and --reflection-through-psf shape the nebulae of --reflection-nebulae; give that too"
+            : null;
+
+    /// <summary>
     /// #2739: why <c>--burnt-core-star</c> cannot go as given, or null: it puts a giant-shaped star beside each burnt core, spiked by
     /// the optics and listed by its size, so it needs <c>--mode stars</c>, <c>--burnt-cores</c>, <c>--giant-stars</c>,
     /// <c>--spikes-by-optics</c>, <c>--catalogue</c> and <c>--giants-listed-by-size</c>. (On real pairs the exporter's own
@@ -3027,9 +3036,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var reflectionWideColour = parseResult.GetValue(reflectionWideColourOpt);
             var reflectionNebulae = parseResult.GetValue(reflectionNebulaeOpt);
             var reflectionThroughPsf = parseResult.GetValue(reflectionThroughPsfOpt);
-            if ((reflectionOffset is not null || reflectionWideColour || reflectionThroughPsf) && reflectionNebulae is null)
+            if (ReflectionShapeConflict(reflectionOffset is not null, reflectionWideColour, reflectionThroughPsf, reflectionNebulae is not null) is { } reflectionShapeError)
             {
-                consoleHost.WriteError("--reflection-offset, --reflection-wide-colour and --reflection-through-psf shape the nebulae of --reflection-nebulae; give that too");
+                consoleHost.WriteError(reflectionShapeError);
                 return 1;
             }
             if (giantStars is { Share: 0.0 } && reflectionNebulae is null)
