@@ -6,6 +6,7 @@ using System.CommandLine;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using TianWen.AI.Imaging;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
@@ -537,6 +538,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 BuildStarShapesCommand(),
                 BuildBrightCellsCommand(),
                 BuildDrawCensusCommand(),
+                BuildCheckTrainingCommand(),
                 BuildGalaxyNucleiCommand(),
                 BuildNoiseCheckCommand(),
                 BuildNoisePlanesCommand(),
@@ -3303,6 +3305,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
 
+            // What made the data stands beside it, so that a check can tell its recipe from another's (TrainingDataCheck.ReadOptions).
+            await JsonLinesFile.AppendAsync(Path.Combine(options.OutDir, DegradeCommandFileName),
+                JsonSerializer.Serialize([.. parseResult.Tokens.Select(static t => t.Value)], DatasetCommandJsonContext.Default.StringArray) + "\n", ct);
+
             DatasetDegradationExporter.RunResult result;
             try
             {
@@ -3327,7 +3333,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
             }
 
-            return result.Failed > 0 && result.Sessions.Length == 0 ? 2 : 0;
+            // An export that lost a session is not the data that was asked for, however many others it holds: a chain that went on over a 0
+            // trained on it (R14, 15 hours).
+            if (result.Failed > 0)
+            {
+                consoleHost.WriteError($"{result.Failed} of {result.Failed + result.Sessions.Length + result.Skipped} sessions FAILED and are not in {options.OutDir}; the log says why. Run it again once that is put right: the finished ones are kept.");
+                return 2;
+            }
+            return 0;
         });
 
         return command;
