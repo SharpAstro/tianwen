@@ -82,6 +82,17 @@ public class DatasetStarArmOptionsTests
     }
 
     [Fact]
+    public void TheReflectionShapingOptionsNeedReflectionNebulae()
+    {
+        DatasetSubCommand.ReflectionShapeConflict(false, false, false, false).ShouldBeNull();
+        DatasetSubCommand.ReflectionShapeConflict(true, true, true, true).ShouldBeNull();
+        DatasetSubCommand.ReflectionShapeConflict(true, false, false, false).ShouldNotBeNull().ShouldContain("--reflection-nebulae");
+        DatasetSubCommand.ReflectionShapeConflict(false, true, false, false).ShouldNotBeNull().ShouldContain("--reflection-nebulae");
+        DatasetSubCommand.ReflectionShapeConflict(false, false, true, false).ShouldNotBeNull().ShouldContain("--reflection-through-psf");
+        DatasetSubCommand.ReflectionShapeConflict(false, false, true, true).ShouldBeNull();
+    }
+
+    [Fact]
     public void GiantsListedBySizeNeedsTheCatalogueTheGiantsAndStarsMode()
     {
         DatasetSubCommand.GiantsListedBySizeConflict(giantsListedBySize: false, catalogue: false, giantStars: false, starsMode: false).ShouldBeNull();

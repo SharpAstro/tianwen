@@ -1386,6 +1386,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     }
 
     /// <summary>
+    /// #2794: why <c>--reflection-offset</c>, <c>--reflection-wide-colour</c> or <c>--reflection-through-psf</c> cannot go as given, or
+    /// null: each shapes the nebulae of <c>--reflection-nebulae</c>, so each needs it.
+    /// </summary>
+    internal static string? ReflectionShapeConflict(bool offset, bool wideColour, bool throughPsf, bool reflectionNebulae)
+        => (offset || wideColour || throughPsf) && !reflectionNebulae
+            ? "--reflection-offset, --reflection-wide-colour and --reflection-through-psf shape the nebulae of --reflection-nebulae; give that too"
+            : null;
+
+    /// <summary>
     /// #2739: why <c>--burnt-core-star</c> cannot go as given, or null: it puts a giant-shaped star beside each burnt core, spiked by
     /// the optics and listed by its size, so it needs <c>--mode stars</c>, <c>--burnt-cores</c>, <c>--giant-stars</c>,
     /// <c>--spikes-by-optics</c>, <c>--catalogue</c> and <c>--giants-listed-by-size</c>. (On real pairs the exporter's own
@@ -2459,6 +2468,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "With --reflection-nebulae (R14): the nebula's red and green over blue drawn from 0.25 to 1.6 and 0.5 to 1.3, " +
                           "blue through neutral to brown, so blue round a star does not mean keep it.",
         };
+        var reflectionThroughPsfOpt = new Option<bool>("--reflection-through-psf")
+        {
+            Description = "With --reflection-nebulae (#2794): the nebula blurred by the width of the session's own stars, as the telescope and " +
+                          "the air blur everything in a photo. Off: its detail goes down to single pixels, finer than any photo's.",
+        };
         var giantAureoleOpt = new Option<string?>("--giant-aureole")
         {
             Description = "With --giant-stars (R11): betaMin,betaMax,at3Min,at3Max: the giant's far wing, its Moffat exponent drawn uniform " +
@@ -2591,7 +2605,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -3021,9 +3035,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             var reflectionWideColour = parseResult.GetValue(reflectionWideColourOpt);
             var reflectionNebulae = parseResult.GetValue(reflectionNebulaeOpt);
-            if ((reflectionOffset is not null || reflectionWideColour) && reflectionNebulae is null)
+            var reflectionThroughPsf = parseResult.GetValue(reflectionThroughPsfOpt);
+            if (ReflectionShapeConflict(reflectionOffset is not null, reflectionWideColour, reflectionThroughPsf, reflectionNebulae is not null) is { } reflectionShapeError)
             {
-                consoleHost.WriteError("--reflection-offset and --reflection-wide-colour shape the nebulae of --reflection-nebulae; give that too");
+                consoleHost.WriteError(reflectionShapeError);
                 return 1;
             }
             if (giantStars is { Share: 0.0 } && reflectionNebulae is null)
@@ -3264,6 +3279,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 StarSpikes: starSpikes,
                 ReflectionOffset: reflectionOffset,
                 ReflectionWideColour: reflectionWideColour,
+                ReflectionThroughPsf: reflectionThroughPsf,
                 StarSpikeAngleDeg: starSpikeAngle,
                 SpikesByOptics: spikesByOptics,
                 GiantsListedBySize: giantsListedBySize,

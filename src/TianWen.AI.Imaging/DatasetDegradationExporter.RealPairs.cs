@@ -90,6 +90,7 @@ public static partial class DatasetDegradationExporter
             (nameof(Options.ReflectionNebulae), options.ReflectionNebulae is not null),
             (nameof(Options.ReflectionOffset), options.ReflectionOffset is not null),
             (nameof(Options.ReflectionWideColour), options.ReflectionWideColour),
+            (nameof(Options.ReflectionThroughPsf), options.ReflectionThroughPsf),
             (nameof(Options.StarSpikes), options.StarSpikes),
             (nameof(Options.SpikesByOptics), options.SpikesByOptics),
             (nameof(Options.GiantsListedBySize), options.GiantsListedBySize),
