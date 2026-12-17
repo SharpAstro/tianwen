@@ -29,9 +29,11 @@ public static class FitsHduExtensions
         /// hold no data (the empty primary of a compressed file, and the placeholder FITS.Lib
         /// writes in front of a table) or hold something other than an image (a catalogue table).
         /// Returns null at end of file.</summary>
-        /// <remarks>Reading forward is cheap: on a seekable stream an image HDU's pixels are
+        /// <remarks>Reading forward is cheap on a seekable stream: an image HDU's pixels are
         /// skipped rather than read, and a tile-compressed one defers its tiles the same way, so
-        /// the walk costs one header parse per HDU passed over.</remarks>
+        /// the walk costs one header parse per HDU passed over. On a stream that cannot seek (a
+        /// gzip one) the pixels are read past instead, inflated and discarded: no array is
+        /// allocated, but the decode is paid in full.</remarks>
         public BasicHDU? ReadFirstImageHdu() => FindFirstImageHdu(fits, headerOnly: false);
 
         /// <summary>As <see cref="ReadFirstImageHdu"/>, but skipping the data block of every HDU

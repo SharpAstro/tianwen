@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.IO;
 
 namespace TianWen.Lib.Imaging.Calibration;
@@ -44,6 +45,7 @@ public sealed class FitsFolderFrameSource : IFrameSource
     private int _rejectedAtCapture;
     private int _suspectedCloudSkipped;
     private int _excludedSkipped;
+    private int _mapSidecarsSkipped;
 
     /// <param name="folder">Folder to scan. Must exist.</param>
     /// <param name="recursive">If true, descend into subdirectories. Default false.</param>
@@ -88,6 +90,9 @@ public sealed class FitsFolderFrameSource : IFrameSource
     /// project's own folder (<c>workdir</c>) holds masters and results, which a scan of the capture must not take as lights.</summary>
     public string? ExcludedFolder { get; init; }
 
+    /// <summary>Map sidecars (<see cref="IntegrationFitsWriter.IsMapSidecarPath"/>) the most recent enumeration left out before the header read.</summary>
+    public int MapSidecarsSkipped => _mapSidecarsSkipped;
+
     /// <summary>FITS files the most recent enumeration left out because they are under <see cref="ExcludedFolder"/>.</summary>
     public int ExcludedSkipped => _excludedSkipped;
 
@@ -128,6 +133,13 @@ public sealed class FitsFolderFrameSource : IFrameSource
             if (CaptureRejection.IsRejectedAtCapture(stamp.Path))
             {
                 _rejectedAtCapture++;
+                continue;
+            }
+            // A map beside a master (rejection, coverage, bad pixel, saturation, standard error) is no
+            // frame. Named before the read: since FITS.Lib 7.1 a .fits.gz one reads, which inflates it whole.
+            if (IntegrationFitsWriter.IsMapSidecarPath(stamp.Path))
+            {
+                _mapSidecarsSkipped++;
                 continue;
             }
             // A suspicion, not a rejection (#1977): counted apart, and let through when asked.

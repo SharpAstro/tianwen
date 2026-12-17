@@ -46,8 +46,10 @@ repo README, which never mentioned it.
 header-only read could not pass over a gzipped file's pixels: the scan took the error for a bad file and left every `.fits.gz`
 light out without a word. TianWen takes SharpAstro.FITS 7.1, which reads past them (FITS.Lib#15), and `tianwen image info`
 no longer allocates a gzipped file's pixel array to show its headers (the pixels are still inflated and discarded, so a
-scan costs a full decode of each `.fits.gz` light: measured on a 6248 x 4176 16-bit light, a header-only read takes 0.13 ms
-plain and 176 ms gzipped, about 1370 times as long, least of 5 readings).
+scan costs a full decode of each `.fits.gz` light: measured on a 6248 x 4176 16-bit light, a header-only read takes 176 ms
+gzipped against a fraction of a millisecond plain, over a thousand times as long, least of 5 readings). The scan leaves a
+master's map sidecars (rejection, coverage, bad pixel, saturation, standard error) out by name before the read, so a
+retained master's `.fits.gz` maps are not inflated on every scan.
 
 **One staged strategy** (#2735): `Float16StagedStrategy` and `FootprintStagedStrategy` repeated the same staging,
 cache and integration code; both are now `StagedStrategy.Float16` and `StagedStrategy.Footprint`. The two old public

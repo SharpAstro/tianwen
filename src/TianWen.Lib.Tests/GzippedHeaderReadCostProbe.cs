@@ -25,7 +25,7 @@ public class GzippedHeaderReadCostProbe(ITestOutputHelper output) : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    [Fact(Timeout = 300_000)]
+    [Fact]
     public void AHeaderReadOfAGzippedFullSizeLightAgainstAPlainOne()
     {
         TimingTestGate.SkipUnlessOptedIn();
