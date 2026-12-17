@@ -344,6 +344,10 @@ one never does, so every pulse would pay the whole bound, and a delay longer tha
 To see a guide test on a busy machine, give `ClockPerDevice.Hub` a `wakesLate`: every device's thread is then held up by
 that much real time as each of its sleeps ends.
 
+A serial probe owes the same. Its budget runs from before it takes the port, so on a busy runner the clock spent all of it before
+the first query was sent. `OnStepQuirkProbeTests` moves the clock only while a read waits for the silent device (#2807's CI,
+2026-12-17).
+
 ## The fake camera is busy until its picture is in place (#2525)
 
 **A fake camera that reads `Idle` has its picture, and a picture is stored only for the exposure it was

@@ -36,15 +36,22 @@ namespace TianWen.Lib.Tests;
 ///
 /// Deterministic time: the <see cref="FakeTimeProviderWrapper"/> is plumbed into
 /// <see cref="SerialProbeService"/>, so the per-probe budget CTS fires only when
-/// the test pump advances fake time.
+/// the test pump advances fake time, and the pump advances only while a read waits for
+/// a device that says nothing (<c>clockHeld</c>). A budget runs from before the probe takes
+/// the port, so on a busy runner the clock once spent all of it before the first query was
+/// sent: the probe was cancelled unsent and the count was 1 (#2807's CI, 2026-12-17).
 /// </summary>
 public class OnStepQuirkProbeTests(ITestOutputHelper output)
 {
-    [Fact(Timeout = 30_000)]
-    public async Task FirstGvpReturnsUnterminatedZero_MeadeAbsorbsIt_OnStepMatchesOnSecondQuery()
+    /// <param name="portLateMs">How long, in real time, each probe waits for its turn on the port, as on a runner too busy to run it: longer than the 50 ms
+    /// the pump gives anything before it moves the clock on.</param>
+    [Theory(Timeout = 30_000)]
+    [InlineData(0)]
+    [InlineData(80)]
+    public async Task FirstGvpReturnsUnterminatedZero_MeadeAbsorbsIt_OnStepMatchesOnSecondQuery(int portLateMs)
     {
         var timeProvider = new FakeTimeProviderWrapper();
-        var stub = new QuirkyOnStepStubConnection(Encoding.ASCII);
+        var stub = new QuirkyOnStepStubConnection(Encoding.ASCII, TimeSpan.FromMilliseconds(portLateMs));
         var external = new SingleStubExternal(timeProvider, "serial:COM5", stub);
 
         var factory = LoggerFactory.Create(b => b.AddProvider(new XUnitLoggerProvider(output, false)));
@@ -64,7 +71,8 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
         // synchronously from its enqueued response. The bound covers both with slack.
         var ct = TestContext.Current.CancellationToken;
         var probeTask = service.ProbeAllAsync(ct).AsTask();
-        await timeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: ct);
+        await timeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500),
+            clockHeld: () => !stub.AReadIsWaiting, cancellationToken: ct);
         await probeTask;
 
         stub.GvpWriteCount.ShouldBe(2,
@@ -140,12 +148,18 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
         // ConcurrentQueue because DiscardInBuffer must record the drained count and clear in one step,
         // and a reply must be enqueued whole; test code, never on a render thread.
         private readonly Lock _rxLock = new();
+        private readonly TimeSpan _portLate;
         private int _gvpWriteCount;
+        private int _readsWaiting;
 
-        public QuirkyOnStepStubConnection(Encoding encoding)
+        public QuirkyOnStepStubConnection(Encoding encoding, TimeSpan portLate)
         {
             _encoding = encoding;
+            _portLate = portLate;
         }
+
+        /// <summary>Whether a read waits for a byte the device is not sending: the only thing here that time can end.</summary>
+        public bool AReadIsWaiting => Volatile.Read(ref _readsWaiting) > 0;
 
         public int GvpWriteCount => Volatile.Read(ref _gvpWriteCount);
         public int DiscardCalls { get; private set; }
@@ -156,8 +170,30 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
         public bool LogVerbose { get; set; }
         public string? VerboseTag { get; set; }
 
-        public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken)
-            => _sem.AcquireLockAsync(cancellationToken);
+        public async ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken)
+        {
+            if (_portLate > TimeSpan.Zero)
+            {
+                // The thread pool's delay, which no token ends.
+                await Task.Delay(_portLate, CancellationToken.None);
+            }
+            return await _sem.AcquireLockAsync(cancellationToken);
+        }
+
+        /// <summary>Waits for a late byte from another thread (there are none in this test) or the budget. Polling in real time is fine:
+        /// a cancellation on the fake clock still fires through the linked token.</summary>
+        private async Task WaitForAByteAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _readsWaiting);
+            try
+            {
+                await Task.Delay(1, cancellationToken);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _readsWaiting);
+            }
+        }
 
         public ValueTask<bool> TryCloseAsync() => ValueTask.FromResult(Close());
 
@@ -234,11 +270,7 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
                         message.Span[read++] = b;
                         continue;
                     }
-                    // Buffer empty: wait for either a late enqueue from another
-                    // thread (there are none in this test) or cancellation. 1ms
-                    // real-time polling is fine because cancellation on the fake
-                    // clock still fires through the linked ct.
-                    await Task.Delay(1, cancellationToken);
+                    await WaitForAByteAsync(cancellationToken);
                 }
                 return -1;
             }
@@ -260,7 +292,7 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
                         message.Span[read++] = b;
                         continue;
                     }
-                    await Task.Delay(1, cancellationToken);
+                    await WaitForAByteAsync(cancellationToken);
                 }
                 return true;
             }
