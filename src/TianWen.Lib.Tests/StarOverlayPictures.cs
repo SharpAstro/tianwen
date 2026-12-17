@@ -15,9 +15,10 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// Pictures of the viewer with the star overlay on (#2206), for someone to look at: each frame named by
 /// <c>TIANWEN_STAR_OVERLAY_FRAMES</c> (paths, <c>;</c> between them), written into <c>TIANWEN_STAR_OVERLAY_OUT</c>, wide and narrow,
-/// fitted and at 1:1, dark and Night. Skipped without both.
+/// fitted and at 1:1, dark and Night. Skipped without both. In <see cref="ThemeCollection"/>, which runs alone as the Viewer
+/// collection does, since it switches the process-wide theme to Night (#2169).
 /// </summary>
-[Collection("Viewer")]
+[Collection(ThemeCollection.Name)]
 public class StarOverlayPictures
 {
     [Fact]

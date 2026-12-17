@@ -313,7 +313,15 @@ public class StarMarkOverlayTests
 
         StarInfoPanel.Lines(in star, wcs: null).ShouldBe(["Centroid  x 10.00   y 20.00", "12 times the noise. Not measured: no size or flux"]);
     }
+}
 
+/// <summary>
+/// The star overlay's colours in every palette (#2206). Apart from <see cref="StarMarkOverlayTests"/> because it switches the
+/// process-wide theme, which only <see cref="ThemeCollection"/> may do (#2169).
+/// </summary>
+[Collection(ThemeCollection.Name)]
+public class StarMarkPaletteTests
+{
     /// <summary>The two marks against a picture's dark sky and the legend's, in every palette: 3 to 1, as a mark must have.</summary>
     [Fact]
     public void TheMarksStandOutFromTheSkyAndNightsHaveNoBlue()
