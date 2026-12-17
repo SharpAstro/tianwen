@@ -529,7 +529,9 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
                 // Once, in the loop's first exposure: past its close and past the flip at once, however far off that is.
                 // The flip is worked out from the mount, not asked of the session, which says it only once the target is past the meridian:
                 // a runner that kept the loop off the thread pool for 338 s of the clock's time went past all of that, and the test held
-                // nothing and failed (#2805's CI, 2026-12-16).
+                // nothing and failed (#2805's CI, 2026-12-16: run 49930311799, job 153895437071, test-windows functional 2/3 on 292fe7882:
+                // its log has "Waiting for exposure on camera #1 to finish (-308s remaining)" for exposure #4, a 30 s one, so 338 s). The hold still needs the mount's hour angle short of the earliest flip point when the loop is first seen
+                // exposing, so a loop starved for more than about ten minutes of fake time would fail the premise.
                 if (heldFrame == 0
                     && ctx.Session.CameraStates is [{ State: CameraState.Exposing, FrameNumber: > 0 } camera]
                     && MeridianFlipDecision.TimeUntilFlip(await ctx.Mount.GetHourAngleAsync(ct), ctx.Session.Configuration) is { } untilFlip)
