@@ -221,6 +221,9 @@ public sealed class StandaloneViewerHost<TSurface>
         _controller.TryApplyPendingEnhance(_appToken);
         _controller.TryApplyPendingCrop();
 
+        // Look for what the star overlay shows, while it is on.
+        _controller.TickStarMarks(_appToken);
+
         // Start, cancel, report or finish the best stack of the SER on screen; a finished run asks for its sharpened master.
         _controller.TickAutoStack(_appToken);
 
@@ -318,6 +321,7 @@ public sealed class StandaloneViewerHost<TSurface>
             _viewer.RequestFullFrameDamage();
         }
         var wanted = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
+            || _controller.StarMarksWantFrame
             || _state.NeedsRedraw || _controller.TextureUploadWantsFrame || _state.RequestedFilePath is not null
             || _controller.IsLoadPending || _state.PendingMark is { Rename.IsCompleted: true };
         // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.

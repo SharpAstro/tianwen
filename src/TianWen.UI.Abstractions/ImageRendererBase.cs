@@ -1320,9 +1320,9 @@ namespace TianWen.UI.Abstractions
                 RenderGridLabels(state, wcs);
             }
 
-            if (state.ShowStarOverlay && findings.Stars is { Count: > 0 } stars)
+            if (state.ShowStarOverlay)
             {
-                RenderStarOverlay(state, stars);
+                RenderStarOverlay(state, findings);
             }
 
             // The rung asks for the catalog it needs; one-shot, off-thread, and a no-op at every rung
@@ -1445,6 +1445,7 @@ namespace TianWen.UI.Abstractions
             // The selected object's own panel, floating over the picture like the atlas's -- above the
             // sky's controls (a click resolves at every rung of the ladder, sky backdrop included) and
             // below only the dropdowns and the tooltip.
+            RenderStarLegend(state, findings);
             RenderSelectionPanel(state);
             RenderStarPanel(state);
 

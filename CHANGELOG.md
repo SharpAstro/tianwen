@@ -113,6 +113,12 @@ the end (#1368).
 before the session looked for it, and the next one started over it. The finished frame is fetched first now, and a meridian flip that
 comes before the fetch saves it too, waiting up to 30 s for a camera that is still reading out (#2706).
 
+**The FITS viewer's star overlay (`S`) shows every star of the frame, and the catalogue's** (#2206). It drew only the stars a frame is
+measured by, a few of a rich field's. Now a red ring marks each star found, and on a solved frame green ticks mark each star the
+Tycho-2 catalogue has there, as nova.astrometry.net does; a star that is both has both. A legend says which mark is which and how many
+there are, or that the frame has no plate solution. A click on either mark shows what is known of the star. HFD, FWHM and the grade are
+measured as before.
+
 **`image flatten` and `image sharpen` keep their input's scale.** A master in ADU (an older one, another program's, a 16-bit file) came
 back on a 0 to 1 scale, `flatten`'s `--save-gradient` background too, and nothing said so. They are in ADU now, as `deblur`, `denoise` and
 `remove-stars` write theirs, and a workbench's gradient and enhance steps run again once. A stretched result (`sharpen --dual-stretch`,

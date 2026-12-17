@@ -24,6 +24,13 @@ namespace TianWen.Lib.Imaging;
 /// <param name="MedianFwhm">Median FWHM of <paramref name="Stars"/>, in pixels; NaN with no stars.</param>
 public sealed record FrameFindings(WCS? Wcs, StarList? Stars, float MedianHfd, float MedianFwhm)
 {
+    /// <summary>
+    /// What the star overlay shows (#2206): every star found and every star the catalogue puts here. Null until it was asked for,
+    /// since it takes seconds and only the overlay reads it; placed by the solution it names (<see cref="StarMarks.Wcs"/>), so
+    /// marks that name another than <see cref="Wcs"/> are owed a new look at the catalogue.
+    /// </summary>
+    public StarMarks? Marks { get; init; }
+
     /// <summary>Nothing known beyond the pixels.</summary>
     public static readonly FrameFindings None = new FrameFindings(null, null, float.NaN, float.NaN);
 

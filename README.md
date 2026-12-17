@@ -297,7 +297,7 @@ Needs a Vulkan loader; see [Runtime prerequisites](#runtime-prerequisites).
 | Key | Action |
 |-----|--------|
 | T | Cycle stretch mode (none / per-channel / luma) |
-| S | Toggle star overlay |
+| S | Toggle star overlay: a red ring round every star found, green ticks about every star of the Tycho-2 catalogue |
 | C | Cycle channel display |
 | D | Cycle debayer algorithm |
 | V | Toggle histogram overlay |

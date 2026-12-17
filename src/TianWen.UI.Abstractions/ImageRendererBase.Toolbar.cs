@@ -1012,7 +1012,8 @@ namespace TianWen.UI.Abstractions
             // rather than nothing. As the ladder's top rung this had nowhere to be said, so the press
             // was simply ignored; dim with a tooltip is the same refusal made legible.
             ToolbarAction.SkyBackdrop => Findings.Wcs is { HasCDMatrix: true },
-            ToolbarAction.Stars => Findings.Stars is { Count: > 0 },
+            // As TickStarMarks asks: the overlay finds its own stars, so a frame whose measuring detector found none is where it helps most.
+            ToolbarAction.Stars => Findings.Stars is not null,
             // The document's own action: SPCC and the grey world run on its image and its star mask.
             ToolbarAction.ColorCalibrate => document?.Findings.Stars is { Count: >= 5, StarMask: not null }
                 && IsColour(document),
@@ -1827,7 +1828,7 @@ namespace TianWen.UI.Abstractions
                 "Sky behind the frame: on -- Y hides it (the palette picks its layers; F refits)",
             ToolbarAction.SkyBackdrop =>
                 "Draw the sky this frame was taken from behind it, at its solved place (Y)",
-            ToolbarAction.Stars => "Detect stars and show HFD / FWHM (S)",
+            ToolbarAction.Stars => "Mark the stars in this frame and the catalogue's (S). The number is the stars measured in this frame until the overlay has looked, then how many it found.",
             // A calibration that has RUN reports what it measured. This is the whole answer to "did
             // SPCC do anything, and can I trust it": the triple, the survivor count and the white
             // reference, which is the one number a PixInsight user can line up against their own.
@@ -2298,6 +2299,8 @@ namespace TianWen.UI.Abstractions
                 // has run there is no number, and the WORD standing where a count will be is what marks
                 // it as not-yet-run -- which is why this drops the "..." that Objects keeps: the context
                 // ladder has no count to switch to, so there the ellipsis is the only such signal.
+                // The overlay's own count once it has looked (#2206), so the button and the legend say one number.
+                ToolbarAction.Stars when Findings.Marks is { } marks => $"{marks.Found.Length}",
                 ToolbarAction.Stars when Findings.Stars is null => "Stars",
                 ToolbarAction.Stars when Findings.Stars is { } s => $"{s.Count}",
                 // The mark says WHAT this button is, so the label is free to say only the state --

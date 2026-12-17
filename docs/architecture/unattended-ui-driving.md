@@ -219,6 +219,10 @@ toggle are painted when a test asks (`Surface.PaintsHistogram`), from a display 
 viewer builds its own, so a test reads and presses the toggle where it is drawn. The GPU side has its own tests and the live inspector above. The file dialog and the plate
 solver are substitutes, because one waits on a human and the other on a catalogue.
 
+**A picture of the viewer with a real frame behind it, no window:** set `e2e.Viewer.PaintsPicture` and the harness paints the stretched
+picture and the overlays' rings on its CPU surface; `StarOverlayPictures` is the worked example. A raw mosaic shows undemosaiced, since the
+demosaic is the shader's.
+
 ## Moved from CLAUDE.md, 2026-11-15
 
 The text `CLAUDE.md` carried until 2026-11-15, where this document did not already hold it; `CLAUDE.md` keeps one line

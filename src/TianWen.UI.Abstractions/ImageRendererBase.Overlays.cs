@@ -370,41 +370,6 @@ namespace TianWen.UI.Abstractions
         }
 
         // -----------------------------------------------------------------------
-        // Star Overlay
-        // -----------------------------------------------------------------------
-
-        private void RenderStarOverlay(ViewerState state, StarList stars)
-        {
-            // Geometry from the single layout pass -- consistent with the rendered image by construction.
-            var area = _layout.ImageArea;
-            var layout = CurrentViewportLayout(state);
-
-            var clipLeft = area.X;
-            var clipTop = area.Y;
-            var clipRight = area.X + area.Width;
-            var clipBottom = area.Y + area.Height;
-
-            foreach (var star in stars)
-            {
-                // A centroid is in the same frame a WCS answers in, so it takes the same mapping.
-                var (sx, sy) = WcsAnnotationLayer.ImageToScreen(star.XCentroid, star.YCentroid, layout);
-                var cx = (float)sx;
-                var cy = (float)sy;
-                var radius = MathF.Max(star.HFD * 0.5f * state.Zoom, 6f);
-
-                if (cx + radius < clipLeft || cx - radius > clipRight ||
-                    cy + radius < clipTop || cy - radius > clipBottom)
-                {
-                    continue;
-                }
-
-                var alpha = MathF.Min(1.0f, 0.3f + state.Zoom * 0.7f);
-                DrawEllipseOverlay(cx, cy, radius, radius, 0f,
-                    new RGBAColor32(0, (byte)(0.8f * 255), (byte)(0.2f * 255), (byte)(alpha * 255)), 1.5f);
-            }
-        }
-
-        // -----------------------------------------------------------------------
         // Object Overlays
         // -----------------------------------------------------------------------
 

@@ -633,6 +633,50 @@ channel-sized** (`ComputePostStretchBackground` indexes `[0]`; an empty array cr
   what it did. Measured at 26.4 px of travel across ten buttons. **This is NOT the damage tracker** --
   per-swapchain-image damage is a real flicker mechanism (P15's tooltip) and the wrong suspect here.
 
+## The star overlay: stars found, and the catalogue's (#2206)
+
+`S` marks stars in two ways, the owner's choice of 2026-12-17 ("how nova does it, green and red"): a **red ring** round each star
+found in the frame, **green ticks** about each star the catalogue puts there. A star that is both has both. The shape says which and the
+colour repeats it, so the marks are told apart without seeing red and green, and in the Night palette, whose two marks hold no blue.
+
+| What | Where |
+|---|---|
+| The marks of a frame | `FrameFindings.Marks` (`StarMarks`): found, catalogued and not found, the solution they were placed by, why there is no catalogue |
+| Finding the frame's stars | `FrameStarFinder`: the star remover's `PointSourceFinder` over the luminance, in tiles |
+| When it runs | `ViewerController.TickStarMarks`, once the overlay is on and the measured stars are in; never on the render thread |
+| Drawing, clicking | `ImageRendererBase.StarMarks.cs`; the details panel is `StarInfoPanel` |
+| The legend | `StarMarkLegend`, one declared tree: the marks, the counts, what is missing and why |
+
+- **`FrameFindings.Stars` is something else**: the stars a frame is MEASURED by. `FindStarsAsync` leaves out every star whose size cannot
+  be trusted, which is right for HFD and the grade and wrong for "what is in this picture": 2,786 against 18,782 on the 10P/Tempel 2
+  star master. Nothing measured reads the marks.
+- **The catalogue is Tycho-2, never an installed ASTAP database**: the marks of one frame are the same on every computer, and an ordinary
+  frame shows what Tycho-2 has, so a star with ticks alone means something.
+- **A star's two marks are drawn together or not at all.** A fitted view of a rich field has no room for every mark. The most
+  significant stars are drawn and the legend says how many; a star that lost only its ring would read as "not found".
+- **Catalogue entries at one place are one star** (`StarMarks.WithCatalogue`). The catalogue lists a bright star once per designation
+  (#2808), and before the copies were merged the overlay called 47 stars "not found", down from magnitude 6.4, every one of them in the picture.
+- **A lone bright pixel is no star.** An uncalibrated light has about a thousand hot ones, which `FindStarsAsync` counts as stars (#2809).
+- **A mosaic is searched through a running 2 by 2 mean**, which has no colour pattern. Its last row and column have no whole square and
+  are absent; averaged by halves they read as a line of stars.
+- A source with no controller behind it (the live preview) shows its measured stars as rings, and its legend says "measured".
+- **What is drawn is what is clickable, from one pass.** `RenderStarOverlay` records each mark it draws (`DrawnStarMarks`, replaced whole
+  each frame and tied to the `StarMarks` it drew); `FindStarMarkAt` reads that and never works out the cap again. A star left out for want
+  of room is not under the pointer, so a click on bare sky clears the selection and reaches the object behind it. A ring is hit inside its
+  radius, a catalogue's ticks out to their far ends (`radius + 6.5 dpi`).
+- **`OfFrame` is a frame's stars with no catalogue**: it clears each star's catalogue link, so a solution whose catalogue cannot be read
+  leaves no tick and no "matched" count from the one before. The legend says "No Tycho-2 catalogue stars on this frame" for a solved frame
+  the catalogue has none on (never "all of them found"), says so when the read failed (`FindStarMarksAsync` notes its own failure, stamped with the solution it asked; a later solution asks
+  again), and never names ASTAP on a host with no catalogue.
+- **The S button works on any frame the measuring detector ran on** (`Findings.Stars is not null`, as `TickStarMarks` asks), including one
+  that found no star: the deeper finder helps most there. Its number is the measured count until the overlay has looked, then the found count.
+- **The legend's swatches are the picture's marks** (`DrawFoundMark`, `DrawCatalogueMark`), drawn from the fill rect's middle at the layout's
+  `Scale`, never the DPI's.
+
+The tests are `StarMarksTests` and `StarMarkOverlayTests`. `StarOverlayPictures` writes the viewer's pictures of any frame
+(`TIANWEN_STAR_OVERLAY_FRAMES`, `TIANWEN_STAR_OVERLAY_OUT`): look at them after a change, the duplicate catalogue entries and a legend
+that ran over the info strip were both found that way.
+
 ## Rules in full (moved from CLAUDE.md, 2026-10-09)
 
 CLAUDE.md keeps one line per rule for the four UI sections below; this is their full text as it stood, moved verbatim.
