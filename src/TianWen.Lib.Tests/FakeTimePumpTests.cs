@@ -103,6 +103,49 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A re-park wait ends on the park change, not at its bound. Every wait of the pump has a bound timer, so a lost
+        /// wake-up (the change task taken after the look, say) would cost only wall time and pass any test that looks at the
+        /// result alone. Here the bound is ten seconds and the loop re-parks at once after every advance, so a wait that ran
+        /// to its bound shows up as a counted run-out (<see cref="FakeTimeProviderWrapper.ReParkWaitsRunOut"/>), never as a time bar (#2081).
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AReParkWaitEndsOnTheParkNotAtItsBound()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            var bound = TimeSpan.FromSeconds(3);
+            const int Sleeps = 5;
+            var sleeps = 0L;
+            var loop = Task.Run(async () =>
+            {
+                while (Interlocked.Read(ref sleeps) < Sleeps)
+                {
+                    await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
+                    Interlocked.Increment(ref sleeps);
+                    // Re-parks after the pump has looked and found the count short, so the pump is asleep on the park
+                    // change when the park happens: only its signal ends that wait before the bound does.
+                    await Task.Delay(20, ct);
+                }
+            }, CancellationToken.None);
+
+            await time.PumpUntilAsync(
+                () => Interlocked.Read(ref sleeps) >= Sleeps,
+                TimeSpan.FromHours(1),
+                progress: () => Interlocked.Read(ref sleeps),
+                cancellationToken: ct,
+                settleBound: bound);
+            await loop;
+
+            // Counted, never timed: a wait that missed its signal sleeps to its bound timer, and that wake is counted. It is
+            // not a run-out: the timer's look finds the loop parked and holds.
+            time.ReParkBoundWakes.ShouldBe(0, "every re-park wait ends on the loop's park, none on its bound timer");
+            time.ReParkWaitsRunOut.ShouldBe(0, "the loop parks again within moments, so no re-park wait may run to its bound");
+        }
+
+        /// <summary>
         /// The same loop, the same budget, the same runner -- only now the pump can see it moving, so
         /// the budget resets on progress and the loop is allowed to finish. Fake time spent will
         /// exceed <see cref="Budget"/> several times over, which is the point.

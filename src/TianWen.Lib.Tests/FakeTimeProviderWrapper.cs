@@ -118,7 +118,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// CPU, since a woken wait there runs about 5 ms after its timer fires and the tests' own work fills the cores anyway
     /// (<c>docs/architecture/session-test-harness.md</c>).
     /// </remarks>
-    private async ValueTask<bool> WaitUntilAsync(Func<bool> done, TimeSpan bound, Task? ends, CancellationToken cancellationToken)
+    private async ValueTask<bool> WaitUntilAsync(Func<bool> done, TimeSpan bound, Task? ends, CancellationToken cancellationToken, bool countsBoundWakes = false)
     {
         var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
         while (true)
@@ -136,9 +136,20 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 return false;
             }
 
-            await WaitForAnyAsync(left, change, ends, cancellationToken);
+            if (await WaitForAnyAsync(left, change, ends, cancellationToken) && countsBoundWakes)
+            {
+                ReParkBoundWakes++;
+            }
         }
     }
+
+    /// <summary>
+    /// How many re-park waits of this provider's pumps were woken by their bound timer instead of a park change or the end of
+    /// the loop. A wait that lost its wake-up (the change task taken after the look, a park that never signals) still
+    /// returns true when the timer fires and the look then finds the loop parked, so it is neither a
+    /// <see cref="ReParkWaitsRunOut"/> nor a failure; this counts it, so a test can assert on a count and never on a time.
+    /// </summary>
+    public int ReParkBoundWakes { get; private set; }
 
     /// <summary>
     /// Waits until the thread pool has no queued work, <paramref name="isDone"/> holds or <see cref="SettleBound"/> has passed.
@@ -190,7 +201,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// under the resolution <see cref="WindowsTimerResolution"/> holds up): the high-resolution timer measured no better here,
     /// since what a woken wait waits for on a busy machine is a thread, not the timer (#2081).
     /// </summary>
-    private static async Task WaitForAnyAsync(TimeSpan look, Task? change, Task? ends, CancellationToken cancellationToken)
+    private static async Task<bool> WaitForAnyAsync(TimeSpan look, Task? change, Task? ends, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var timer = HighResolutionWait.CoarseDelayAsync(look, stop.Token);
@@ -201,8 +212,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             (null, { } e) => Task.WhenAny(e, timer),
             ({ } c, { } e) => Task.WhenAny(c, e, timer),
         };
-        await first;
+        var timerEnded = await first == timer;
         await stop.CancelAsync();
+        return timerEnded;
     }
 
     /// <summary>Ended when a <see cref="SleepAsync"/> parks or leaves its park, and replaced by the next (<see cref="SignalParksChanged"/>).</summary>
@@ -287,7 +299,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     }
 
     /// <summary>
-    /// Waits until a live one-shot timer is due at least <paramref name="atLeast"/> from now, YIELDING between looks: a
+    /// Waits until a live one-shot timer is due at least <paramref name="atLeast"/> from now, ASLEEP between looks (it awaits the recording's next change, never yields or polls): a
     /// deadline test sets its deadline far past every other timer, waits here until the code under test has made it (a
     /// deadline built on this clock, never on the wall clock), then advances the clock past it ONCE.
     /// </summary>
@@ -586,7 +598,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // released two parks of which one ends without parking (one axis's pulse wait while the other's runs on),
             // which a guide loop does every few seconds of fake time (#1910): the count never climbs back.
             var reParkStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
-            if (!await WaitUntilAsync(() => WaiterCount >= waitersBefore || isDone(), settle, ends, cancellationToken))
+            if (!await WaitUntilAsync(() => WaiterCount >= waitersBefore || isDone(), settle, ends, cancellationToken, countsBoundWakes: true))
             {
                 ReParkWaitsRunOut++;
             }
