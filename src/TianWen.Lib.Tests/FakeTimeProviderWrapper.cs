@@ -148,6 +148,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// the loop. A wait that lost its wake-up (the change task taken after the look, a park that never signals) still
     /// returns true when the timer fires and the look then finds the loop parked, so it is neither a
     /// <see cref="ReParkWaitsRunOut"/> nor a failure; this counts it, so a test can assert on a count and never on a time.
+    /// Only a timer that ran out counts: a wait ended by a cancelled pump token (which cancels the timer too) is not a bound wake.
     /// </summary>
     public int ReParkBoundWakes { get; private set; }
 
@@ -212,9 +213,11 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             (null, { } e) => Task.WhenAny(e, timer),
             ({ } c, { } e) => Task.WhenAny(c, e, timer),
         };
-        var timerEnded = await first == timer;
+        var winner = await first;
+        // The timer RAN OUT, not merely finished: a cancelled pump token cancels it, and WhenAny then returns it too.
+        var timerRanOut = winner == timer && timer.IsCompletedSuccessfully;
         await stop.CancelAsync();
-        return timerEnded;
+        return timerRanOut;
     }
 
     /// <summary>Ended when a <see cref="SleepAsync"/> parks or leaves its park, and replaced by the next (<see cref="SignalParksChanged"/>).</summary>
@@ -473,7 +476,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <paramref name="advance"/> is how the clock is moved when the caller must not let the pump do it inline: a timer
     /// an advance fires can run the code under test on the advancing thread, and that code may block there (a test that
     /// holds a session at an event). It is given the step and returns when the clock has moved; null advances inline.
-    /// <paramref name="clockHeld"/> is as on <see cref="PumpUntilCompletedAsync"/>.
+    /// <paramref name="clockHeld"/> is as on <see cref="PumpUntilCompletedAsync"/>. <paramref name="ends"/>, when given, is a task
+    /// whose end wakes every wait of the pump (the driven loop's own task, as <see cref="PumpUntilCompletedAsync"/> passes it), so
+    /// a <paramref name="condition"/> that flips when the loop ends need not be waited for to a bound.
     /// </summary>
     public Task<TimeSpan> PumpUntilAsync(
         Func<bool> condition,
@@ -485,8 +490,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         CancellationToken cancellationToken = default,
         TimeSpan? settleBound = null,
         Func<TimeSpan, Task>? advance = null,
-        Func<bool>? clockHeld = null)
-        => PumpCoreAsync(condition, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, settleBound, advance, clockHeld);
+        Func<bool>? clockHeld = null,
+        Task? ends = null)
+        => PumpCoreAsync(condition, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, settleBound, advance, clockHeld, ends);
 
     private async Task<TimeSpan> PumpCoreAsync(
         Func<bool> isDone,

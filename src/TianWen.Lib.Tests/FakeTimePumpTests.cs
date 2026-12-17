@@ -103,10 +103,12 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
-        /// A re-park wait ends on the park change, not at its bound. Every wait of the pump has a bound timer, so a lost
-        /// wake-up (the change task taken after the look, say) would cost only wall time and pass any test that looks at the
-        /// result alone. Here the bound is ten seconds and the loop re-parks at once after every advance, so a wait that ran
-        /// to its bound shows up as a counted run-out (<see cref="FakeTimeProviderWrapper.ReParkWaitsRunOut"/>), never as a time bar (#2081).
+        /// A re-park wait ends on the loop's park, not at its bound. The bound is 3 s and the loop sleeps five times. A wait
+        /// that is woken by its bound timer instead of a signal still returns true (the timer's look finds the loop parked),
+        /// so it passes any test that looks at the result alone; it is counted in
+        /// <see cref="FakeTimeProviderWrapper.ReParkBoundWakes"/>, which must be 0. Each re-park is held until the pump has
+        /// reached its re-park wait (<c>onIteration</c>), so only a park signal ends that wait; the last wait ends on the
+        /// loop's end, which <c>ends</c> signals (#2081).
         /// </summary>
         [Fact(Timeout = 60_000)]
         public async Task AReParkWaitEndsOnTheParkNotAtItsBound()
@@ -119,24 +121,33 @@ namespace TianWen.Lib.Tests
             var bound = TimeSpan.FromSeconds(3);
             const int Sleeps = 5;
             var sleeps = 0L;
+            var pumpAtReParkWait = Enumerable.Range(0, Sleeps)
+                .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+                .ToArray();
             var loop = Task.Run(async () =>
             {
-                while (Interlocked.Read(ref sleeps) < Sleeps)
+                for (var i = 0; i < Sleeps; i++)
                 {
                     await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
                     Interlocked.Increment(ref sleeps);
-                    // Re-parks after the pump has looked and found the count short, so the pump is asleep on the park
-                    // change when the park happens: only its signal ends that wait before the bound does.
-                    await Task.Delay(20, ct);
+                    // Re-parks (or ends) only once the pump is at its re-park wait: the loop's pool hop lags the pump's
+                    // synchronous run into taking the change, so the pump is normally asleep when the park happens.
+                    await pumpAtReParkWait[i].Task.WaitAsync(ct);
                 }
             }, CancellationToken.None);
 
             await time.PumpUntilAsync(
                 () => Interlocked.Read(ref sleeps) >= Sleeps,
                 TimeSpan.FromHours(1),
+                onIteration: iteration =>
+                {
+                    pumpAtReParkWait[iteration - 1].TrySetResult();
+                    return ValueTask.CompletedTask;
+                },
                 progress: () => Interlocked.Read(ref sleeps),
                 cancellationToken: ct,
-                settleBound: bound);
+                settleBound: bound,
+                ends: loop);
             await loop;
 
             // Counted, never timed: a wait that missed its signal sleeps to its bound timer, and that wake is counted. It is
