@@ -130,6 +130,32 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     }
 
     /// <summary>
+    /// Waits, on a real 1 ms delay and never by spinning, until <paramref name="held"/> lets go or <paramref name="isDone"/>
+    /// holds, for at most <see cref="ClockHeldBound"/> of real time (a <c>CancelAfter</c> on the system clock). What it waits
+    /// for is another thread that the machine has not scheduled yet, so a spin here would compete with it. Returns whether
+    /// the hold ended; false on the deadline or a cancelled <paramref name="cancellationToken"/>.
+    /// </summary>
+    private static async ValueTask<bool> WaitWhileHeldAsync(Func<bool> held, Func<bool> isDone, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(ClockHeldBound);
+        try
+        {
+            // The pump raises the Windows timer resolution for its whole run, so this is about 1 ms, not 15.
+            while (held() && !isDone())
+            {
+                await Task.Delay(1, deadline.Token);
+            }
+
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Number of <see cref="SleepAsync"/> calls currently parked inside the
     /// <see cref="ExternalTimePump"/> wait loop. The external pump should wait
     /// for this to become &gt; 0 before advancing fake time on the first
@@ -428,7 +454,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // And not while a device owes work that takes no fake time. The waits above cannot say so: the pulse's caller
             // is parked, the pool may be quiet, and the mount's thread has only to lose its processor between the end of
             // its sleep and the stop for the axis to run through every step taken meanwhile (#2330).
-            if (clockHeld is not null && !await WaitUntilAsync(() => !clockHeld() || isDone(), ClockHeldBound, cancellationToken)
+            if (clockHeld is not null && clockHeld() && !isDone()
+                && !await WaitWhileHeldAsync(clockHeld, isDone, cancellationToken)
                 && !cancellationToken.IsCancellationRequested)
             {
                 throw new TimeoutException($"The clock was held for {ClockHeldBound} of real time, {pumped} into the run: the device it "
@@ -658,7 +685,16 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// (<c>DeviceOwnershipTests.AFinishedRunGivesTheRigBack</c>, 6 of 9 runs in isolation). A sleep
     /// that ignores its token is not a faster fake; it is a different contract.
     /// </summary>
-    public async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
+    public ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
+        => SleepAsync(duration, cancellationToken, parked: null);
+
+    /// <summary>
+    /// <see cref="SleepAsync(TimeSpan, CancellationToken)"/>, telling <paramref name="parked"/> the park's own target (UTC
+    /// ticks) once the park is one the pump steps to and before the sleep counts as a waiter. A caller that must know the
+    /// instant it waits for (<see cref="DeviceClock"/>) takes it from here and not from a read of its own, which the pump
+    /// could advance between (#2330). Not called without <see cref="ExternalTimePump"/>, where the sleep advances the clock itself.
+    /// </summary>
+    internal async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken, Action<long>? parked)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -681,6 +717,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             var id = Interlocked.Increment(ref _nextParkId);
             var park = new Park(target.UtcTicks);
             _parkedSleeps[id] = park;
+            parked?.Invoke(park.Target);
             Interlocked.Increment(ref _waiterCount);
             try
             {

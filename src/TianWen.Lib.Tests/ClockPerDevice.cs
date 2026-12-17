@@ -67,10 +67,14 @@ internal sealed class DeviceClock(FakeTimeProviderWrapper clock, TimeSpan wakesL
     public async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
     {
         var id = Interlocked.Increment(ref _nextSleep);
-        _sleepsUntil[id] = (clock.GetUtcNow() + duration).UtcTicks;
+        void Park(long until) => _sleepsUntil[id] = until;
         try
         {
-            await clock.SleepAsync(duration, cancellationToken);
+            // The instant counted is the park's own, told once the park is one the pump steps to: a read of the clock here
+            // would be one the pump can advance past before the park is made, and the sleep would count as over while it is
+            // still parked (#2330).
+            await clock.SleepAsync(duration, cancellationToken, parked: Park);
+
             if (wakesLate > TimeSpan.Zero)
             {
                 await Task.Delay(wakesLate, cancellationToken);

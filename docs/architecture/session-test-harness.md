@@ -342,11 +342,23 @@ that matters. Nothing is timed: what the pump waits for needs no fake time, and 
 one never does, so every pulse would pay the whole bound, and a delay longer than the bound would still get through.
 
 To see a guide test on a busy machine, give `ClockPerDevice.Hub` a `wakesLate`: every device's thread is then held up by
-that much real time as each of its sleeps ends.
+that much real time as each of its sleeps ends. It is a real wait at the end of every sleep of every device (exposures, polls
+and pulses), so it costs wall time in proportion to the sleeps: the calibration theory's 40 ms case (`driversWakeLateMs` 40)
+took 5.5 s on Windows CI against 2.8 s for the 0 case, and 2.6 s on Linux against 0.9 s. The theory is in the Functional
+project, where that is affordable; keep a `wakesLate` out of any test that has many sleeps and no need of one.
+
+The pump waits on `clockHeld` with a 1 ms real delay bounded by the 20 s, never by yielding in a loop: what it waits for is a
+thread the machine has not scheduled yet, and a spin competes with it. A test that must free that thread does so after a few
+asks of `clockHeld` (three in `ClockPerDeviceTests`), a count of delays and not of yields.
+
+`DeviceClock.Asleep` counts a sleep at the park's own target, which `FakeTimeProviderWrapper.SleepAsync(..., parked)` tells
+once the park is one the pump steps to. A read of the clock before the park would be one the pump could advance past, and the
+sleep would count as over while its thread was still parked.
 
 A serial probe owes the same. Its budget runs from before it takes the port, so on a busy runner the clock spent all of it before
 the first query was sent. `OnStepQuirkProbeTests` moves the clock only while a read waits for the silent device (#2807's CI,
-2026-12-17).
+2026-12-17); its late-port case parks the port on a `TaskCompletionSource` that the pump's fourth `clockHeld` ask releases,
+with no real delay.
 
 ## The fake camera is busy until its picture is in place (#2525)
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ public class ClockPerDeviceTests(ITestOutputHelper output)
 {
     private static readonly DateTimeOffset Start = new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Pulse = TimeSpan.FromMilliseconds(750);
+    private const int AsksBeforeTheThreadRuns = 3;
 
     private static FakeDevice SkyWatcher(int id) => new FakeDevice(DeviceType.Mount, id, new NameValueCollection
     {
@@ -60,8 +62,9 @@ public class ClockPerDeviceTests(ITestOutputHelper output)
         await time.PumpUntilCompletedAsync(Task.WhenAll(pulse, caller), TimeSpan.FromMinutes(1), clockHeld: () =>
         {
             var held = Volatile.Read(ref inFlight) > device.Asleep;
-            // The thread gets its processor back once the pump has asked many times over, never after a wait of its own.
-            if (held && time.GetUtcNow() >= Start + Pulse && ++askedWhileOwed == 200)
+            // The thread gets its processor back once the pump has asked a few times over (each ask is one tick of the pump's
+            // real timer, not a spin), never after a wait of its own.
+            if (held && time.GetUtcNow() >= Start + Pulse && ++askedWhileOwed == AsksBeforeTheThreadRuns)
             {
                 threadRuns.TrySetResult();
             }
@@ -69,7 +72,7 @@ public class ClockPerDeviceTests(ITestOutputHelper output)
         }, finestStep: TimeSpan.FromMilliseconds(50), cancellationToken: ct); // the default, 100 ms, steps over the pulse's end
 
         (stoppedAt - Start).TotalMilliseconds.ShouldBe(Pulse.TotalMilliseconds);
-        askedWhileOwed.ShouldBeGreaterThanOrEqualTo(200);
+        askedWhileOwed.ShouldBeGreaterThanOrEqualTo(AsksBeforeTheThreadRuns);
     }
 
     /// <summary>A sleep whose time is up is over, although its thread has not run: the moment the pump must not miss.</summary>
@@ -87,6 +90,48 @@ public class ClockPerDeviceTests(ITestOutputHelper output)
         time.Advance(TimeSpan.FromMilliseconds(1));
         device.Asleep.ShouldBe(0);
         await sleep;
+    }
+
+    /// <summary>
+    /// The instant a device counts as its sleep's is the park's own, told once the pump can already step to it and before
+    /// the sleep counts as a waiter: a read of the clock before the park is one the pump can advance past (#2330).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ASleepTellsItsParkTargetOnceThePumpCanSeeItAndBeforeItCountsAsAWaiter()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProviderWrapper(Start) { ExternalTimePump = true };
+        var told = new List<long>();
+        var parksSeenWhenTold = -1;
+        var waitersWhenTold = -1;
+
+        var sleep = time.SleepAsync(Pulse, ct, parked: target =>
+        {
+            told.Add(target);
+            parksSeenWhenTold = time.ParksAnAdvanceToWouldRelease(Start + Pulse).Length;
+            waitersWhenTold = time.WaiterCount;
+        });
+
+        told.ShouldBe([(Start + Pulse).UtcTicks]);
+        parksSeenWhenTold.ShouldBe(1, "the pump would step to this park, and release it");
+        waitersWhenTold.ShouldBe(0, "the park is made before the sleep counts as a waiter");
+        time.WaiterCount.ShouldBe(1);
+
+        time.Advance(Pulse);
+        await sleep;
+    }
+
+    /// <summary>Without a pump the sleep advances the clock itself and there is no park to tell.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ASleepWithNoPumpTellsNoParkTarget()
+    {
+        var time = new FakeTimeProviderWrapper(Start);
+        var told = 0;
+
+        await time.SleepAsync(Pulse, TestContext.Current.CancellationToken, parked: _ => told++);
+
+        told.ShouldBe(0);
+        time.GetUtcNow().ShouldBe(Start + Pulse);
     }
 
     [Fact(Timeout = 30_000)]
