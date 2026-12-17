@@ -15821,32 +15821,34 @@ the blurred nebulae and 61 +- 4 % on the unblurred ones (19 tiles).
 
 The question was why StarXTerminator (the judge, never a training answer) leaves a quarter of the faint stars on our own training
 tiles when it leaves 4 % of those planted on the Lagoon. **Our tiles are not harder than real photos; that Lagoon is easier than
-most.** Real star stamps, 20 to 50 of the spot's noise, on ground at 0.4 to 0.7 of the stretch, everything fed the same way:
+most.** Stars of 20 to 50 of the spot's grain on ground at 0.4 to 0.7 of the stretch, every picture holding its own stars:
 
-| Ground | Stars | StarXTerminator leaves |
-|---|---|---|
-| The two Lagoon masters of July 2026, nebula only | 235 | 29 % |
-| **14 other real masters with bright nebula, each with its own stars** | 3,479 | **64 %** |
-| Our 136 tiles with bright ground | 2,608 | 29 % |
-| of these: ground that looks real / painted nebulae / drawn galaxies | 762 / 678 / 1,168 | 26 / 56 / 15 % |
+| Ground | Stars | StarXTerminator leaves | The shipped model leaves |
+|---|---|---|---|
+| Our 136 tiles with bright ground | 4,152 | 20 % | 27 % |
+| of these: looks real / painted nebula / drawn galaxy | 464 / 1,553 / 2,135 | 23 / 32 / 11 % | 30 / 36 / 20 % |
+| **14 real masters with bright nebula**, as 256 px cut-outs | 2,009 | **46 %** | |
+| the same, whole | 2,009 | **39 %** | **48 %** |
+| the same masters' dark sky, whole | 1,647 | 24 % | 42 % |
 
-Two things decide it, and each was changed on its own to see:
+By the star's light over how much the ground varies at a star's size, the tiles and the real cut-outs agree where most of the hard
+stars are (under 1: 54 and 57 % left; 1 to 1.5: 45 and 40 %); over 1.5 the real masters are the harder ones. They differ much
+from one to the next: StarXTerminator leaves 6 to 26 % on the six ASI533 masters and
+44 to 75 % on the eight of other cameras. Why is not known yet.
 
-- **The star's light over how much the ground varies at a star's size.** One curve holds for all three kinds of tile. Under 1.5 it is
-  the real masters' curve too (77 and 61 % left against our 83 and 59 %); over 1.5 the real masters are harder than our tiles.
-- **The clear stars near it.** 20 and 40 more clear stars within 50 px take our tiles from 42 to 30 and 17 %. With a tenth of its
-  stars kept the Lagoon goes from 33 to 59 %, with none to 91 %. The July masters hold about 25 such stars round a spot, the 14
-  others 2 to 18 (one 48, and there it leaves 9 %).
-
-**Our model does not use the stars nearby.** On the painted nebulae 25 more clear stars take StarXTerminator from 56 to 35 %; the
-shipped model stays at 45 %. So its lead over us on the July Lagoon is at least partly that, and it is the first thing a change to
-the model should go after.
+**The clear stars nearby help StarXTerminator.** The same star stamps on our tiles with 20 and 40 more clear stars within 50 px go
+from 42 to 30 and 17 % left; on the Lagoon with a tenth of its stars kept from 33 to 59 %, with none to 91 %. On the painted
+nebulae 25 more take it from 56 to 35 % and leave the shipped model at 45 %. (These figures compare with each other only: the
+stamps are the Lagoon's stars, not the tile's own.)
 
 Our drawn stars are as hard as real ones on every ground (30 and 30 %, 46 and 45 %), so they are not the cause.
 
-**Comparing the judge with our tiles**, three traps: mark a file for `rc-astro` `ROWORDER = TOP-DOWN` (#2820); leave other stars in
-the picture; and compare like ground with like (more than half of the planted test's "bright nebula" spots are Milky Way star cloud,
-where it leaves none, and both of its masters are rich fields).
+**What this asks of the scoring.** The planted test's two Lagoon masters are rich fields, and more than half of its "bright nebula"
+spots are Milky Way star cloud. These 14 masters belong beside it.
+
+**Comparing the judge with our tiles**, the traps met: mark a file for `rc-astro` `ROWORDER = TOP-DOWN` (#2820); leave other stars in
+the picture; compare like ground with like; and plant a star in linear light, since one copied out of a stretched photo has a
+flattened top, and the judge leaves it.
 
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
