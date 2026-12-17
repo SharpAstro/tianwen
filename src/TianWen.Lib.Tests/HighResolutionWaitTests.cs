@@ -224,7 +224,7 @@ public class HighResolutionWaitTests
     [Fact(Timeout = 30_000)]
     public async Task OffWindowsEveryWaitAndEveryTimerTakesTheOrdinaryPath()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "other systems' waits are already fine-grained: this pins that they stay on the BCL's");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "other systems' timers are good to about a millisecond: this pins that they stay on the BCL's");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var (wait, primitive) = SystemTimeProvider.ArmSleep(TimeSpan.FromHours(1), cts.Token);
