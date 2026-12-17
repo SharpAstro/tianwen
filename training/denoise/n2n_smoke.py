@@ -373,6 +373,9 @@ def check_cache_sizes(cache, meta):
     reads every row after the gap from the wrong place."""
     for name, (shape, _) in cache_blocks(cache, meta).items():
         path, want = os.path.join(cache, name), int(np.prod(shape, dtype=np.int64)) * 2
+        if not os.path.exists(path):
+            raise SystemExit(f"{path} is missing: meta.json names it, and the whole cache is checked and stamped, whether or "
+                             f"this run opens the file. Prepare the cache again")
         if os.path.getsize(path) != want:
             raise SystemExit(f"{path} is {os.path.getsize(path)} bytes and {shape[0]} cells are {want}: rows are missing or "
                              f"left over, so every row after them is another cell's. Prepare the cache again")

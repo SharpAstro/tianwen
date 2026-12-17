@@ -67,6 +67,36 @@ class Mix(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "not the same cells"):
                 self.mix(a, other, os.path.join(tmp, "no"))
 
+    def edit_meta(self, path, change):
+        p = os.path.join(path, "meta.json")
+        with open(p, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        change(meta)
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh)
+
+    def test_a_count_of_one_export_does_not_refuse_the_mix_but_a_missing_stamp_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = (os.path.join(tmp, n) for n in ("a", "b"))
+            build_cache(a, 1)
+            build_cache(b, 2)
+            self.edit_meta(a, lambda m: m.update(psf01_labels=3))
+            self.edit_meta(b, lambda m: m.update(psf01_labels=5))
+            self.mix(a, b, os.path.join(tmp, "ok"))
+            self.edit_meta(b, lambda m: m.pop("row_stamp"))
+            with self.assertRaisesRegex(SystemExit, "does not"):
+                self.mix(a, b, os.path.join(tmp, "no"))
+
+    def test_a_file_the_meta_names_but_the_cache_lacks_is_said_plainly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = os.path.join(tmp, "a")
+            build_cache(a, 1)
+            os.remove(os.path.join(a, "sigma.f16"))
+            with open(os.path.join(a, "meta.json"), encoding="utf-8") as fh:
+                meta = json.load(fh)
+            with self.assertRaisesRegex(SystemExit, "is missing"):
+                S.check_cache_rows(a, meta)
+
 
 if __name__ == "__main__":
     unittest.main()

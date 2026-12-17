@@ -14,6 +14,9 @@ import numpy as np
 
 SHARED = ["stars.json", "stars.npy", "empty.npy", "sigma_has.npy"]
 BLOCK = 64  # cells a write
+# The meta.json fields that define the cells and the layout of their files; the other fields are counts of one export.
+DEFINING = ["cells", "slots", "draws", "channels", "keys", "sigma_planes", "context_px", "context_down", "context_draws",
+            "catalogue_version", "catalogue_draws"]
 
 
 def verify(out, n):
@@ -39,11 +42,18 @@ def verify(out, n):
 
 def mixed_meta(a, b, pick):
     """The mix's meta.json: the one the two sources share, with each cell's row stamps (n2n_smoke.check_cache_rows) from the
-    source the cell is taken from, whole as the cell is. Sources whose metadata differ in anything else are refused."""
+    source the cell is taken from, whole as the cell is. Sources that differ in a field that defines the cells (DEFINING) are
+    refused; per-export counts (psf01_labels, kernel_labels, stretch_proved, ...) may differ, and the mix keeps a's."""
     metas = [json.load(open(f"{r}/meta.json", encoding="utf-8")) for r in (a, b)]
     sa, sb = (m.pop("row_stamp", None) for m in metas)
-    if metas[0] != metas[1] or (sa is None) != (sb is None) or sorted(sa or ()) != sorted(sb or ()):
-        raise SystemExit("meta.json differs between the two caches: they are not the same cells")
+    for k in DEFINING:
+        if metas[0].get(k) != metas[1].get(k):
+            raise SystemExit(f"meta.json field {k} differs between the two caches: they are not the same cells")
+    if (sa is None) != (sb is None):
+        raise SystemExit("one cache carries row stamps and the other does not (prepared before them): stamp it with "
+                         "n2n_smoke.stamp_rows, or prepare it again, then mix")
+    if sorted(sa or ()) != sorted(sb or ()):
+        raise SystemExit(f"the two caches are stamped for different files ({sorted(sa)} and {sorted(sb)}): they are not the same cells")
     if sa is not None:
         metas[0]["row_stamp"] = {f: [sb[f][i] if p else sa[f][i] for i, p in enumerate(pick)] for f in sa}
     return metas[0]
