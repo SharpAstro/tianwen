@@ -114,7 +114,8 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - Every test project carries `xunit.runner.json` AND copies it to the output. Diagnose a slow suite from one TRX, not reruns;
   what a test allocates from `TIANWEN_TEST_COST_FILE` (`docs/architecture/ci-test-times.md`).
 - **Drive a session loop with `FakeTimeProviderWrapper.PumpUntilCompletedAsync` and its progress probe**; never choose a
-  step, never `SleepAsync(subExposure)` in a pump loop.
+  step, never `SleepAsync(subExposure)` in a pump loop. **A test that guides a SkyWatcher mount also passes `clockHeld`**,
+  over a `ClockPerDevice` hub (#2330).
 - **A change under `training/` runs `python training/run_tests.py`** (CI's `test-training`, CPU only, required by `gate`). A check in
   `test_n2n_functional.py` is also given its fault and must see it; a tiny run goes through `script_run.run_script`, not a new process.
 - `TianWen.Lib.Tests.Simulators` is opt-in (`SimulatorGate`; `TIANWEN_ALPACA_SIM`, `TIANWEN_ASCOM_CI`) and skips, never

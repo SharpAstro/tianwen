@@ -315,6 +315,52 @@ declined the load), together with the question the measure leg left open: whethe
 the one-frame 26" RA excursion. Until it runs, the fix rests on the re-park timing above and the unloaded repeat, not on a
 loaded result.
 
+## A guide pulse on a pumped clock (#2330)
+
+A SkyWatcher board has no "pulse for N ms": the driver starts the axis, sleeps the pulse's length on the clock, and
+sends the stop. The pump sees only that something is parked, and the pulse's caller parks a wait of its own (90 % of the
+pulse, then a poll every 50 ms). So where the driver's thread lost its processor between the end of its sleep and the
+stop, the pump moved the clock on for the caller, and the axis ran for all of that fake time. Forty milliseconds of a
+busy machine became several pulse lengths. `GuiderCalibrationOnFakeGuideCameraTests` lost its star that way, once on CI;
+with every driver held up 40 ms as a sleep ends, each pulse moves the star 4 to 7 px where about 1 px is meant, and the
+test fails. One of `FakeCameraMountCouplingTests` (the misaligned mount guided by camera pulses) fails under the same delay. The
+node's own pump (`NodeGuidingTests`) does not need this: it sleeps on a timer between steps, and its tests pass with it.
+
+**A test that guides a SkyWatcher mount on a pumped clock does two things:**
+
+1. It registers the hub as `ClockPerDevice.Hub(provider, clock)`, so each device has a `DeviceClock` of its own over the
+   test's one clock. A driver asks for its clock once, as it is made.
+2. It passes the mount's `HasAPulseToAttendTo` as the pump's `clockHeld`.
+
+The clock then stands still while more pulses are in flight (`PulsesInFlight`, from before the first write until the
+stop is acknowledged) than the mount has sleeps the clock has not reached. That covers both ends of a pulse, and an RA
+and Dec pair. It is told by the clock and not by which sleeps have returned, since the moment between the two is the one
+that matters. Nothing is timed: what the pump waits for needs no fake time, and only a driver that is stuck runs out its
+20 s of real time, which fails the test with a message.
+
+**A longer `settleBound` is not this.** It makes an advance wait for a released sleep to park again, and a pulse's last
+one never does, so every pulse would pay the whole bound, and a delay longer than the bound would still get through.
+
+To see a guide test on a busy machine, give `ClockPerDevice.Hub` a `wakesLate`: every device's thread is then held up by
+that much real time as each of its sleeps ends. It is a real wait at the end of every sleep of every device (exposures, polls
+and pulses), so it costs wall time in proportion to the sleeps: the calibration theory's 40 ms case (`driversWakeLateMs` 40)
+took 5.5 s on Windows CI against 2.8 s for the 0 case, and 2.6 s on Linux against 0.9 s. The theory is in the Functional
+project, where that is affordable; keep a `wakesLate` out of any test that has many sleeps and no need of one.
+
+The pump waits on `clockHeld` with a `Task.Delay(1)` bounded by the 20 s (about 11 ms each on Windows even with the timer resolution raised, #1122), never by
+yielding in a loop: what it waits for is a thread the machine has not scheduled yet, and a spin competes with it. A test that
+must free that thread does so after a few asks of `clockHeld` (three in `ClockPerDeviceTests`), a count of asks, not of yields;
+the first two asks come back to back (the pump's initial look and the loop's first look), so three asks are two delays.
+
+`DeviceClock.Asleep` counts a sleep at the park's own target, which `FakeTimeProviderWrapper.SleepAsync(..., parked)` tells
+once the park is one the pump steps to. A read of the clock before the park would be one the pump could advance past, and the
+sleep would count as over while its thread was still parked.
+
+A serial probe owes the same. Its budget runs from before it takes the port, so on a busy runner the clock spent all of it before
+the first query was sent. `OnStepQuirkProbeTests` moves the clock only while a read waits for the silent device (#2807's CI,
+2026-12-17); its late-port case parks the port on a `TaskCompletionSource` that the pump's fourth `clockHeld` ask releases,
+with no real delay.
+
 ## The fake camera is busy until its picture is in place (#2525)
 
 **A fake camera that reads `Idle` has its picture, and a picture is stored only for the exposure it was

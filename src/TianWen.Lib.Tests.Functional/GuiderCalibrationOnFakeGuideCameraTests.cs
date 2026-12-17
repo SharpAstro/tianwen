@@ -26,15 +26,15 @@ public class GuiderCalibrationOnFakeGuideCameraTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Exposure = TimeSpan.FromMilliseconds(100);
 
-    private async Task<(BuiltInGuiderDriver Guider, ICameraDriver Camera)> RigAsync(
-        FakeTimeProviderWrapper clock, CancellationToken ct)
+    private async Task<(BuiltInGuiderDriver Guider, ICameraDriver Camera, IMountDriver Mount)> RigAsync(
+        FakeTimeProviderWrapper clock, CancellationToken ct, TimeSpan driversWakeLate = default)
     {
         var external = new FakeExternal(output, clock);
         var sp = new ServiceCollection()
             .AddSingleton<IExternal>(external)
             .AddSingleton<ITimeProvider>(external.TimeProvider)
             .AddLogging(b => b.SetMinimumLevel(LogLevel.Information).AddProvider(new XUnitLoggerProvider(output, false)))
-            .AddSingleton<IDeviceHub, DeviceHub>()
+            .AddSingleton<IDeviceHub>(services => ClockPerDevice.Hub(services, clock, driversWakeLate))
             .BuildServiceProvider();
         var hub = sp.GetRequiredService<IDeviceHub>();
 
@@ -57,14 +57,14 @@ public class GuiderCalibrationOnFakeGuideCameraTests(ITestOutputHelper output)
         var guider = new BuiltInGuiderDriver(new BuiltInGuiderDevice(new Uri("guider://BuiltInGuiderDevice/builtin?pulseGuideSource=Mount#Built-in Guider")), sp);
         guider.LinkDevices(mount, camera);
 
-        return (guider, camera);
+        return (guider, camera, mount);
     }
 
     /// <summary>The pick the Guider tab's click and the node's tests make, as a list: every candidate the frame offers, in its own ranking.</summary>
     private async Task<((double X, double Y)[] Stars, int Width, int Height)> CandidatesAsync(CancellationToken ct)
     {
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero)) { ExternalTimePump = true };
-        var (_, camera) = await RigAsync(clock, ct);
+        var (_, camera, _) = await RigAsync(clock, ct);
         var capture = Task.Run(async () => await BuiltInGuiderDriver.CaptureGuideFrameAsync(camera, Exposure, clock, TimeSpan.FromMilliseconds(10), ct), ct);
         // No progress probe here, deliberately: this is ONE exposure of 100 ms through the static capture, which publishes
         // no frame and has no counter of its own, so the minute of fake time bounds the run itself (600 times its length).
@@ -90,9 +90,17 @@ public class GuiderCalibrationOnFakeGuideCameraTests(ITestOutputHelper output)
     /// longer fits the frame, so the tracker lost it ("the star was lost during the Dec (North) measurement sweep after 8 of
     /// 12 pulses"), and the retry then looked for it at the place it was last seen. The sweep now stops while the star can
     /// still be measured, and the rate is the displacement over the pulses it sent.
+    /// <para>
+    /// It failed once more on CI (#2330), for the test's own reason: the mount's thread lost its processor between the end
+    /// of a pulse and its stop, the pump moved the clock on meanwhile, and the star was carried 7 px by a 1 px pulse. The
+    /// late case holds every driver's thread up at that point, each time, and the calibration has to come out the same.
+    /// </para>
     /// </summary>
-    [Fact(Timeout = 120_000)]
-    public async Task ACalibrationOnTheStarNearestAnEdgeStopsItsSweepBeforeTheStarLeavesTheFrame()
+    /// <param name="driversWakeLateMs">Real time each driver's thread is held up as a sleep of its ends.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(0)]
+    [InlineData(40)]
+    public async Task ACalibrationOnTheStarNearestAnEdgeStopsItsSweepBeforeTheStarLeavesTheFrame(int driversWakeLateMs)
     {
         var ct = TestContext.Current.CancellationToken;
         var (candidates, width, height) = await CandidatesAsync(ct);
@@ -101,14 +109,14 @@ public class GuiderCalibrationOnFakeGuideCameraTests(ITestOutputHelper output)
         output.WriteLine($"calibrating on the candidate nearest an edge: ({x:F1}, {y:F1}) in a {width} x {height} frame");
 
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero)) { ExternalTimePump = true };
-        var (guider, _) = await RigAsync(clock, ct);
+        var (guider, _, mount) = await RigAsync(clock, ct, TimeSpan.FromMilliseconds(driversWakeLateMs));
         // The cooperative pump (never a wall-clock loop of its own): it advances only once the calibration is parked at a
         // sleep, so the exposures and pulses see the same fake time the node's tests do.
         var calibration = Task.Run(async () => await guider.CalibrateAsync(new GuideStartOptions((x, y), Exposure), ct), ct);
         // The probe is the calibration's own progress: every frame it measures is published through LastGuideFrameNumber, so
         // the budget bounds a STALL of the calibration, not the whole run, and a slow runner only takes longer.
         await clock.PumpUntilCompletedAsync(calibration, TimeSpan.FromMinutes(30),
-            progress: () => guider.LastGuideFrameNumber, cancellationToken: ct);
+            progress: () => guider.LastGuideFrameNumber, clockHeld: mount.HasAPulseToAttendTo, cancellationToken: ct);
         var summary = await calibration;
         summary.ShouldNotBeNull($"calibration on ({x:F1}, {y:F1}) failed: {guider.LastCalibrationFailure}");
     }
