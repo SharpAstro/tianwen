@@ -52,12 +52,20 @@ may only echo what was set). Not checked against a real driver: trying a fractio
 #1921.
 
 **A camera that takes whole degrees only is held by time, not by a fraction.** Every vendor SDK behind `DALCameraDriver`
-takes a whole-degree target and truncates a fractional one toward zero, which undoes half a step AWAY from zero (a cool-down
-stalls at 0 °C, a warm-up never leaves it, and above 0 °C the sensor moves a degree a step whatever the rate). So such a
+takes a whole-degree target. The driver truncated a fractional one toward zero, which undid half a step AWAY from zero (a cool-down
+stalled at 0 °C, a warm-up never left it, and above 0 °C the sensor moved a degree a step whatever the rate); it rounds to the nearest
+since #426, which still turns a fractional step into a whole one. So such a
 camera says `ICameraDriver.SetpointResolutionC` (1), and `CameraCoolingRamp` keeps its whole-degree step but holds each setpoint
 for 1 °C / rate minutes, a whole number of step intervals rounded up (2 °C/min: two 15 s steps), still polling every step. The
 setpoint is rounded to the sensor's side of a half degree, never a bare `(int)`. `FakeCameraDriver.MakeWholeDegreeSetpoint`
 quantises exactly as the DAL does, and fake-clock tests cool 20 to -10 and -5 to -10 and warm -10 to 20 and 5 to 20.
+
+**A setpoint outside the camera's range is refused in words, and the ramp never asks for one (#426).** A camera says what it takes
+(`ICameraDriver.SetpointRangeC`; ASCOM and Alpaca have no such property and say null), and `CameraSetpointExtensions` is the one place
+that asks: `SetpointRefusal` words the refusal for the driver and for every endpoint, `WithinSetpointRange` keeps the ramp's target and each
+of its steps inside. A warm-up to a heat sink warmer than the warmest setpoint is done at that setpoint; a cool-down below the coldest goes
+to the coldest and reports that it did not get there. A setpoint the camera fails to take is logged and asked again at the next setpoint step (a whole-degree camera's is its hold apart), and a camera that refuses three in a row is let go alone (not ramping, target not reached, one giving-up warning naming it and the last error; each refusal before it has a warning of its own), the others go on and the ramp answers false; a set that works resets the count; and
+a cooler that is off is not switched on before the camera holds its setpoint.
 
 The setting is `SessionConfiguration.CooldownMaxRate` / `WarmupMaxRate` (°C per minute): saved in the session file (an older file
 with ramp seconds loads with the default rates, as does a rate of 0 or less), on the node's session config wire, in the cool

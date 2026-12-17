@@ -15,7 +15,7 @@ public static class CoolDirectionEx
     /// <paramref name="setpointTemp"/>. A whole-degree step (the default) lands on a whole degree as it always has; a
     /// fractional one, which a rate ceiling asks for of a camera that takes a fraction, is kept as it is. A camera that
     /// takes only whole degrees (<paramref name="wholeDegreeCamera"/>) is always given a whole one, rounded to the sensor's
-    /// side of a half degree, so it moves toward the target and the SDK's truncation has nothing to undo; the ramp holds
+    /// side of a half degree, so it moves toward the target and the driver's rounding has nothing to change; the ramp holds
     /// each such setpoint for as long as the rate ceiling asks.
     /// </summary>
     public static double SetpointTemp(this SetupointDirection direction, double ccdTemp, double setpointTemp, double maxStepC = 1d, bool wholeDegreeCamera = false)

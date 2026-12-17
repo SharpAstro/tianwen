@@ -838,6 +838,13 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
         _ => null,
     };
 
+    /// <summary>
+    /// Test seam: run in <see cref="TryClaimStream"/> after the claim was looked at and found free, and before the swap that
+    /// takes it, the one gap a second claimant can use. It clears itself first, since the other claimant goes through the same
+    /// place.
+    /// </summary>
+    internal Action? AfterClaimLook { get; set; }
+
     // Takes the stream's one claim for `claimant`, a recording being made or an interlude, unless what holds it refuses
     // (`refusalFor`): the one place the two are put in order. Retried only when the claim changed between its read and the swap.
     private bool TryClaimStream(StreamUse claimant, Func<StreamUse?, string?> refusalFor, [NotNullWhen(false)] out string? refusal)
@@ -850,6 +857,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
                 refusal = busy;
                 return false;
             }
+            AfterClaimLook?.Invoke();
             if (Interlocked.CompareExchange(ref _streamUse, claimant, use) == use)
             {
                 refusal = null;

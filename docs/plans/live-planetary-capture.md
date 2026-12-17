@@ -1354,7 +1354,9 @@ recording; the panel's FILTER section, below), #1340 (whose sequence calls both)
   and the other is told why, synchronously; a recording is the loop's to append to only once it holds the claim, so a refused one
   ends with no frame and no file. Each looked for the other once its own was in place before (review of #1618's node side), which left
   a window of a few instructions where a recording could be armed for an instant beside an interlude; 1,800 racing rounds never met it,
-  and the claim leaves none. An action's failure is its caller's, thrown once the stream is back as it was, and the capture goes on.
+  and the claim leaves none. The claim is pinned on CI by the interleavings known to matter, on the test's own thread (#2803): an
+  internal seam (`AfterClaimLook`) runs between the look and the swap, and a clock that asks for the interlude while a recording is
+  being armed; no racing sweep is kept. An action's failure is its caller's, thrown once the stream is back as it was, and the capture goes on.
   `MeasuredFps` leaves out the time the stream stood stopped.
 - **On the reader's path**: one iterator for the capture, its awaits on the reader's context as the loop's are, so a frame allocates
   nothing more; the rate once the stream is back is the body's, the ring (and its planes, `RingPlaneShelf`) the same unless the
