@@ -742,6 +742,10 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
         CanFastReadout = _deviceInfo.TryGetControlRange(CMOSControlType.HighSpeedMode, out _, out _);
 
+        SetpointRangeC = isCoolerCam && _deviceInfo.TryGetControlRange(CMOSControlType.TargetTemperature, out var coldest, out var warmest)
+            ? (coldest, warmest)
+            : null;
+
         // min max offset and gain
         if (_deviceInfo.TryGetControlRange(CMOSControlType.BlackLevel, out var offsetMin, out var offsetMax))
         {
@@ -1047,18 +1051,34 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     /// <summary>The vendor SDKs take a whole-degree target temperature.</summary>
     public double SetpointResolutionC => 1d;
 
+    /// <summary>What the SDK says it takes, read as the camera is opened; null where it names no range.</summary>
+    public (double MinC, double MaxC)? SetpointRangeC { get; private set; }
+
+    /// <summary>
+    /// Sets the cooler's target, rounded to the nearest whole degree (half a degree away from zero), which is all the vendor SDKs
+    /// take. It throws where it cannot: each of these used to be dropped without a word, so a caller believed the camera was cooling (#426).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The camera does not take this temperature (<see cref="SetpointRangeC"/>).</exception>
     public ValueTask SetSetCCDTemperatureAsync(double value, CancellationToken cancellationToken = default)
     {
-        // TODO exception
         using var sdk = EnterSdk();
-        if (sdk.Entered
-            && CanSetCCDTemperature
-            && _deviceInfo.TryGetControlRange(CMOSControlType.TargetTemperature, out var min, out var max)
-            && value >= min
-            && value <= max
-        )
+        if (!sdk.Entered)
         {
-            _deviceInfo.SetControlValue(CMOSControlType.TargetTemperature, (int)value);
+            throw NotConnectedException();
+        }
+        else if (!CanSetCCDTemperature)
+        {
+            throw OperationalException(CMOSErrorCode.GeneralError, "Cooler set CCD temp is not supported");
+        }
+        else if (this.SetpointRefusal(value) is { } refusal)
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), value, refusal);
+        }
+
+        var wholeDegrees = (int)Math.Round(value, MidpointRounding.AwayFromZero);
+        if (_deviceInfo.SetControlValue(CMOSControlType.TargetTemperature, wholeDegrees) is var code and not CMOSErrorCode.Success)
+        {
+            throw OperationalException(code, $"Failed to set the cooler's target to {wholeDegrees} °C, with error code {code}");
         }
         return ValueTask.CompletedTask;
     }

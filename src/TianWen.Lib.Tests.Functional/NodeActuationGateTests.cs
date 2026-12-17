@@ -159,6 +159,45 @@ public class NodeActuationGateTests(ITestOutputHelper outputHelper) : IAsyncLife
         status.ShouldNotBe(409);
     }
 
+    /// <summary>
+    /// A setpoint outside the camera's range is refused with the range, and the cooler is not switched on for it: it was answered
+    /// "Cooling to -60" with the setpoint dropped and the cooler driving to whatever the camera still held (#426).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ANinaCoolToASetpointTheCameraDoesNotTakeIsRefusedAndTheCoolerStaysOff()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var controlled = await RunningSessionAsync(owningItsRig: false, ct);
+        var camera = controlled.Session.Setup.Telescopes[0].Camera.Driver.ShouldBeOfType<FakeCameraDriver>();
+        await camera.ConnectAsync(ct);
+        camera.MakeSetpointRange(-40, 30);
+
+        var (status, error) = await SendAsync("GET", "/v2/api/equipment/camera/cool?temperature=-60", ct);
+
+        status.ShouldBe(400);
+        error.ShouldContain("takes a setpoint from -40 to 30 °C, not -60 °C");
+        (await camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
+        (await SendAsync("GET", "/v2/api/equipment/camera/cool?temperature=-10", ct)).Status.ShouldBe(200);
+        (await camera.GetCoolerOnAsync(ct)).ShouldBeTrue();
+    }
+
+    /// <summary>A set the SDK fails is answered in the ninaAPI's envelope, not as a bare 500, and leaves the cooler off.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ANinaCoolToASetpointTheSdkFailsIsAnEnvelopeAndTheCoolerStaysOff()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var controlled = await RunningSessionAsync(owningItsRig: false, ct);
+        var camera = controlled.Session.Setup.Telescopes[0].Camera.Driver.ShouldBeOfType<FakeCameraDriver>();
+        await camera.ConnectAsync(ct);
+        camera.MakeNextSetpointsFail(1);
+
+        var (status, error) = await SendAsync("GET", "/v2/api/equipment/camera/cool?temperature=-10", ct);
+
+        status.ShouldBe(400);
+        error.ShouldContain("Simulated failure of a setpoint");
+        (await camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TheNinaProfileSwitchIsRefusedWhileARunIsGoing()
     {

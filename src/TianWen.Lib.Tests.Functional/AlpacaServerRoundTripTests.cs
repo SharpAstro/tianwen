@@ -12,6 +12,7 @@ using TianWen.Hosting.Api.Alpaca;
 using TianWen.Hosting.Extensions;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Alpaca;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Extensions;
 using Xunit;
 
@@ -257,6 +258,41 @@ namespace TianWen.Lib.Tests.Functional
             await client.PutAsync(_baseUrl, "camera", 0, "cooleron", [new("CoolerOn", "false")], ct);
             _hub.TryGetCoolerIntent(camera, out var off).ShouldBeTrue();
             off.ShouldBe(CoolerIntent.Off);
+        }
+
+        /// <summary>ASCOM answers a setpoint outside the camera's range with InvalidValue; it was answered as if it had been taken (#426).</summary>
+        [Fact]
+        public async Task ASetpointTheCameraDoesNotTakeIsAnInvalidValueAndTheOldOneStays()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+            camera.ShouldNotBeNull().MakeSetpointRange(-40, 30);
+            await client.PutAsync(_baseUrl, "camera", 0, "setccdtemperature", [new("SetCCDTemperature", "-15")], ct);
+
+            var refused = await Should.ThrowAsync<AlpacaException>(async () =>
+                await client.PutAsync(_baseUrl, "camera", 0, "setccdtemperature", [new("SetCCDTemperature", "-60")], ct));
+
+            refused.ErrorNumber.ShouldBe(0x401, "InvalidValue");
+            refused.Message.ShouldContain("takes a setpoint from -40 to 30 °C, not -60 °C");
+            (await client.GetDoubleAsync(_baseUrl, "camera", 0, "setccdtemperature", ct)).ShouldBe(-15);
+        }
+
+        /// <summary>A camera whose sensor temperature cannot be set answers a set with NotImplemented, as ASCOM does (#426).</summary>
+        [Fact]
+        public async Task ASetpointOnACameraThatCannotSetItIsNotImplemented()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+            camera.ShouldNotBeNull().MakeSetpointNotSettable();
+
+            var refused = await Should.ThrowAsync<AlpacaException>(async () =>
+                await client.PutAsync(_baseUrl, "camera", 0, "setccdtemperature", [new("SetCCDTemperature", "-15")], ct));
+
+            refused.ErrorNumber.ShouldBe(0x400, "NotImplemented");
         }
 
         [Fact]

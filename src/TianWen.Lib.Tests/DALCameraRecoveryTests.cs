@@ -337,7 +337,7 @@ internal static class ScriptedDalCamera
     internal static async Task<(TestDalCameraDriver Camera, FakeCmosState State, FakeTimeProviderWrapper Time)> ConnectAsync(
         ITestOutputHelper output, bool canReset = false, IReadOnlyList<PixelDataFormat>? formats = null, bool canStream = false,
         BayerPattern bayerPattern = BayerPattern.Monochrome, bool hasHighSpeed = false, int bandwidthMax = 0, ILoggerProvider? logTo = null,
-        IReadOnlyList<string>? readoutModes = null, string? uriReadoutMode = null)
+        IReadOnlyList<string>? readoutModes = null, string? uriReadoutMode = null, Action<FakeCmosState>? beforeConnect = null)
     {
         var time = new FakeTimeProviderWrapper();
         var external = new FakeExternal(output, time);
@@ -353,6 +353,7 @@ internal static class ScriptedDalCamera
             BandwidthMax = bandwidthMax,
             ReadoutModes = readoutModes ?? [],
         };
+        beforeConnect?.Invoke(state);
         // A log the test reads takes the driver's lines from Debug up; with none, its loggers write nowhere.
         var camera = new TestDalCameraDriver(device, logTo is null ? external.BuildServiceProvider() : external.BuildServiceProvider(logTo, LogLevel.Debug), state);
         await camera.ConnectAsync(TestContext.Current.CancellationToken);
@@ -593,6 +594,12 @@ internal sealed class FakeCmosState(string serial)
 
     /// <summary>Called inside every control write, on the calling thread, so a test can hold a stream's pass there.</summary>
     public Action<CMOSControlType>? OnSetControl { get; set; }
+
+    /// <summary>What a set of the cooler's target answers; anything but success leaves the target as it was.</summary>
+    public CMOSErrorCode TargetTemperatureAnswer { get; set; } = CMOSErrorCode.Success;
+
+    /// <summary>The range the SDK names for the cooler's target; null where it names none.</summary>
+    public (int Min, int Max)? TargetTemperatureRange { get; set; } = (-40, 30);
 
     /// <summary>Called inside a control read, on the reader's thread: a test holds a call inside the SDK with it.</summary>
     public Action<CMOSControlType>? OnGetControl { get; set; }
@@ -1087,7 +1094,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
             CMOSControlType.Exposure => (1, int.MaxValue),
             CMOSControlType.Gain => (0, 100),
             CMOSControlType.BlackLevel => (0, 100),
-            CMOSControlType.TargetTemperature => (-40, 30),
+            CMOSControlType.TargetTemperature when state.TargetTemperatureRange is { } range => range,
             CMOSControlType.HighSpeedMode when state.HasHighSpeed => (0, 1),
             CMOSControlType.BandwidthOverload when state.BandwidthMax > 0 => (40, state.BandwidthMax),
             _ => (0, 0),
@@ -1110,6 +1117,10 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
         using var call = state.EnterCall(generation);
         state.NoteUse();
         state.OnSetControl?.Invoke(controlType);
+        if (controlType is CMOSControlType.TargetTemperature && state.TargetTemperatureAnswer is not CMOSErrorCode.Success and var refused)
+        {
+            return refused;
+        }
         state.Controls[controlType] = value;
         return CMOSErrorCode.Success;
     }
