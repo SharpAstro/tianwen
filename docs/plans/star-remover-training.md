@@ -349,6 +349,64 @@ populations are train-specific (96 of the 172 flat-fielded masters are the ASI53
 Samyang 135), users bring optics the archive never saw, and only a held-out train says whether the remover
 learned stars or this archive's stars.
 
+### Nothing trains before its finished tiles are checked (2026-12-17, #2813)
+
+**In plain words.** The model learns to take whatever an input holds and its answer does not. So the finished tiles say what it will learn,
+whichever of some sixty options made them. Every option had its own tests and they all passed while R25's tiles asked for half as much light
+again as the shipped model's and for the glow round every bright core; two models trained on them ate Orion and the Helix.
+
+**The rule: a round's data passes `dataset check-training` before its first training step, a cache made from it as well as the export.**
+
+```
+tianwen dataset check-training <export or cache> --reference <the data of a model known to be good> \
+    --sessions-file <the round's list> --held-out <bake>/test-sessions.txt --masters <the stacks it was cut from> \
+    --command <its degrade command> --reference-command <the reference's>
+```
+
+It ends with 0 (may be trained on), 1 (must not be) or 2 (could not be read), and says in plain words what is wrong
+(`TrainingDataCheck`). The reference is the shipped model's data until another model ships: its drawn stars' tiles for drawn ones, its real photos'
+for real ones. It reads:
+
+- **broken tiles**: missing, cut short, not a number (#2276), outside 0 to 1 (#1867), empty, or with a square of exact zeros;
+- **sessions and cells**: a listed session with no tile, one nobody listed, a session with under half the cells it has in the reference;
+- **held-out nights** that are trained on. One the reference was trained on too is said and not failed: eta Carinae 2025-01-14, a forced test
+  night, is in the shipped model's data;
+- **the light to take** per tile, **the share of tiles a giant fills**, and **the glow asked away round the answers' bright cores**: at most 1.2
+  times the reference's each;
+- **holes and spots in the answers** under bright removed stars;
+- **blank star catalogue planes**;
+- **grain that repeats every second pixel** (`PixelPatternGrain`), in the tiles and in the stacks: a drawn-star tile carries noise of its own,
+  so a bad stack does not show in it;
+- **the options that differ from the reference's**, named and not judged. The degrade verb leaves its command in its export
+  (`degrade-commands.jsonl`) for this. R25 was compared with R18's recipe, which hid three changes of about eleven.
+
+**Where the limit comes from.** Every cell of the exports on disk, the shipped model's (R22's drawn half, 777 cells) as the reference:
+
+| data | light to take | tiles a giant fills | glow round bright cores | its model | verdict |
+|---|---|---|---|---|---|
+| the shipped model's | 0.0204 | 6.0 % | 0.0090 | shipped | passes |
+| R16, R17, R24m | 0.97 to 1.00 times | 0.95 to 0.97 | 0.96 to 0.98 | kept its nebulae | passes |
+| R25 with its giants cut down | 1.10 | 0.78 | 1.18 | nearly clean, one seed | passes |
+| R25 without `--burnt-core-star` | 1.23 | 1.38 | 1.41 | not trained | fails |
+| R18, the first with `--burnt-core-star` | 1.22 | 1.63 | 1.76 | failed its guards | fails |
+| R25 | 1.48 | 1.95 | 2.44 | ate Orion and the Helix | fails |
+
+**Every cell is read, never a sample.** A few tiles carry these numbers: 220 of the reference's 757 cached cells read its glow as 0.0054 where all of
+them read 0.0085 (the prototype's own code). An export takes 8 to 15 s once its files are in memory and up to two minutes from a cold disk.
+
+**What it found in the data we had.** The real-photo cells the shipped model was trained on fail against its drawn ones: their answers are dug, the
+middle bright star's by 0.16 of the spread round it against 0.05, and eta Carinae 2025-01-14's 40 of 579 cells carry the sensor's colour grid in the
+photo and in the answer alike (0.74 against a bar of 0.15; its drizzled stack has it too). Both are open. The Lagoon 2025-05-25's second half, whose
+stack reads 0.35, never reached a tile with its grid: it is in no real-photo set, and a drawn-star tile draws its own noise.
+
+**The path itself has a functional test**, `TrainingDataPathTests`: eight made-up lights of lambda Centauri's field are stacked and solved, the stack gets
+its plate, the plate is repaired, and the shipped recipe's own command line draws the stars. The tests read the tiles, then do it again with a giant
+beside every bright core and with dug answers, and the check must stop both. `TrainingDataCheckTests` puts every other fault in by hand, one at a time.
+`dataset degrade` ends with 2 when a session failed; it ended with 0, and R14 lost 15 hours to it.
+
+**What it does not see:** an answer that kept a mottle (#2203), black pits at sharp nebula edges (#2288), a star listed twice (#2808), a master
+baked again after its plate was made, and whatever the reference itself gets wrong.
+
 ### The export's and the scoring's time (2026-12-09)
 
 Measured in #2688. R12's export of the 138 training sessions took 3 h 22 min, and 84 % of it was the cell loop at 371 ms

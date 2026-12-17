@@ -69,6 +69,11 @@ on its place. A stack takes it where the strategy debayers whole frames; the til
 soft fans, an eight-blade lens's 8 or a spider's 4 thin spikes on every burnt-out star wide enough, as read on 123 real masters, and
 none on a refractor whose file names no telescope. `--optics` takes a lens's blades (`lens8`). Exports without it are unchanged.
 
+**Training data is checked before anything trains on it** (#2813): `tianwen dataset check-training` reads a star remover's finished tiles and
+holds what they ask the model to take against the data of a model known to be good. It says in plain words what is wrong and ends with 1 when
+they must not be trained on. `dataset degrade` now ends with 2 when any session failed, where it ended with 0 as long as one had not, and
+leaves its command in the export.
+
 **A training store may drizzle shallower sessions** (#1996): `dataset build --drizzle-min-frames` sets the fewest subs a colour
 session with a matched dark is Bayer-drizzled from, 60 by default as before. Under it a session is demosaiced, which takes light from a
 star and tints it (#2787). A store baked without the option keeps its sessions' keys. `dataset repair-plates

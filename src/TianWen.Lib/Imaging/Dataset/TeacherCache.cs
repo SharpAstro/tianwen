@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using TianWen.Lib.Imaging.StarRemoval;
 
 namespace TianWen.Lib.Imaging.Dataset;
 
@@ -20,9 +21,13 @@ public sealed class TeacherCache : IDisposable
 {
     private const int Tile = 256;
     private readonly FileStream? _tiles;
+    private readonly FileStream? _catalogue;
 
-    private TeacherCache(string folder, int cells, int draws, int slots, int channels, int trainCells, TeacherCacheKey[] keys, FileStream? tiles)
+    private TeacherCache(string folder, int cells, int draws, int slots, int channels, int trainCells, TeacherCacheKey[] keys, FileStream? tiles,
+        FileStream? catalogue, int catalogueDraws)
     {
+        _catalogue = catalogue;
+        CatalogueDraws = catalogueDraws;
         Folder = folder;
         Cells = cells;
         Draws = draws;
@@ -46,6 +51,9 @@ public sealed class TeacherCache : IDisposable
     public int TrainCells { get; }
 
     public TeacherCacheKey[] Keys { get; }
+
+    /// <summary>The draws each cell has star catalogue planes for, or 0 where the cache holds none (or was opened without its tiles).</summary>
+    public int CatalogueDraws { get; }
 
     /// <summary>The cache's cells in their order as one SHA-256 (lower-case hex), see <see cref="KeysDigest"/>.</summary>
     public string KeysSha256 => KeysDigest(Keys);
@@ -71,12 +79,19 @@ public sealed class TeacherCache : IDisposable
         {
             throw new InvalidDataException($"{folder}: meta.json states {cells} cells but lists {keys.Length} keys");
         }
-        FileStream? tiles = null;
+        FileStream? tiles = null, catalogue = null;
+        var catalogueDraws = 0;
         if (withTiles)
         {
             tiles = new FileStream(Path.Combine(folder, "tiles.f16"), FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
+            var cataloguePath = Path.Combine(folder, "catalogue.f16");
+            if (root.TryGetProperty("catalogue_draws", out var cd) && cd.ValueKind == JsonValueKind.Number && File.Exists(cataloguePath))
+            {
+                catalogueDraws = cd.GetInt32();
+                catalogue = new FileStream(cataloguePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
+            }
         }
-        return new TeacherCache(folder, cells, draws, slots, channels, train, keys, tiles);
+        return new TeacherCache(folder, cells, draws, slots, channels, train, keys, tiles, catalogue, catalogueDraws);
     }
 
     /// <summary>One slot of one cell, <c>[channel, row, column]</c>, read by its offset (slot 0 is the target, slot 1 the input).</summary>
@@ -90,11 +105,39 @@ public sealed class TeacherCache : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(cell), $"cell {cell} slot {slot} of {Cells} cells and {Slots} slots");
         }
-        var values = Channels * Tile * Tile;
+        return ReadAt(_tiles, (long)cell * Slots + slot, Channels * Tile * Tile);
+    }
+
+    /// <summary>One draw's star catalogue planes (<see cref="CataloguePlanes.Channels"/> of them), or null where the cache holds none for it.</summary>
+    public Half[]? ReadCatalogue(int cell, int draw)
+    {
+        if (_catalogue is null || (uint)draw >= (uint)CatalogueDraws)
+        {
+            return null;
+        }
+        if ((uint)cell >= (uint)Cells)
+        {
+            throw new ArgumentOutOfRangeException(nameof(cell), $"cell {cell} of {Cells}");
+        }
+        return ReadAt(_catalogue, (long)cell * CatalogueDraws + draw, CataloguePlanes.Channels * Tile * Tile);
+    }
+
+    // By offset and never through the stream's own position, so that cells can be read from several threads.
+    private static Half[] ReadAt(FileStream file, long index, int values)
+    {
         var half = new Half[values];
         var bytes = MemoryMarshal.AsBytes(half.AsSpan());
-        _tiles.Seek(((long)cell * Slots + slot) * values * 2L, SeekOrigin.Begin);
-        _tiles.ReadExactly(bytes);
+        var offset = index * values * 2L;
+        while (bytes.Length > 0)
+        {
+            var read = RandomAccess.Read(file.SafeFileHandle, bytes, offset);
+            if (read <= 0)
+            {
+                throw new EndOfStreamException($"{file.Name} ends at {file.Length:N0} bytes, inside block {index}");
+            }
+            offset += read;
+            bytes = bytes[read..];
+        }
         if (!BitConverter.IsLittleEndian)
         {
             for (var j = 0; j < half.Length; j++)
@@ -151,5 +194,9 @@ public sealed class TeacherCache : IDisposable
         return sb.Append(']').ToString();
     }
 
-    public void Dispose() => _tiles?.Dispose();
+    public void Dispose()
+    {
+        _tiles?.Dispose();
+        _catalogue?.Dispose();
+    }
 }
