@@ -15827,14 +15827,14 @@ most.** Stars of 20 to 50 of the spot's grain on ground at 0.4 to 0.7 of the str
 |---|---|---|---|
 | Our 136 tiles with bright ground | 4,152 | 20 % | 27 % |
 | of these: looks real / painted nebula / drawn galaxy | 464 / 1,553 / 2,135 | 23 / 32 / 11 % | 30 / 36 / 20 % |
-| **14 real masters with bright nebula**, as 256 px cut-outs | 2,009 | **46 %** | |
-| the same, whole | 2,009 | **39 %** | **48 %** |
-| the same masters' dark sky, whole | 1,647 | 24 % | 42 % |
+| **10 real masters with bright nebula**, a night each, as 256 px cut-outs | 1,293 | **46 %** | |
+| the same, whole | 1,293 | **40 %** | **51 %** |
+| the same masters' dark sky, whole | 1,167 | 25 % | 46 % |
 
 By the star's light over how much the ground varies at a star's size, the tiles and the real cut-outs agree where most of the hard
-stars are (under 1: 54 and 57 % left; 1 to 1.5: 45 and 40 %); over 1.5 the real masters are the harder ones. They differ much
-from one to the next: StarXTerminator leaves 6 to 26 % on the six ASI533 masters and
-44 to 75 % on the eight of other cameras. Why is not known yet.
+stars are (under 1: 54 and 56 % left; 1 to 1.5: 45 and 39 %); over 1.5 the real masters are the harder ones. They differ much
+from one to the next: StarXTerminator leaves 5 to 15 % on the four ASI533 masters and
+44 to 68 % on the six of other cameras. Why is not known yet.
 
 **The clear stars nearby help StarXTerminator.** The same star stamps on our tiles with 20 and 40 more clear stars within 50 px go
 from 42 to 30 and 17 % left; on the Lagoon with a tenth of its stars kept from 33 to 59 %, with none to 91 %. On the painted
@@ -15844,7 +15844,7 @@ stamps are the Lagoon's stars, not the tile's own.)
 Our drawn stars are as hard as real ones on every ground (30 and 30 %, 46 and 45 %), so they are not the cause.
 
 **What this asks of the scoring.** The planted test's two Lagoon masters are rich fields, and more than half of its "bright nebula"
-spots are Milky Way star cloud. These 14 masters belong beside it.
+spots are Milky Way star cloud. These 10 masters belong beside it.
 
 **Comparing the judge with our tiles**, the traps met: mark a file for `rc-astro` `ROWORDER = TOP-DOWN` (#2820); leave other stars in
 the picture; compare like ground with like; and plant a star in linear light, since one copied out of a stretched photo has a
