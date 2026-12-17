@@ -327,7 +327,8 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
   shipped catalogue model needs a blank share above 0 (callers with no plate solution run it on blank planes).
 - **Nothing trains a star remover before `dataset check-training` has passed its data**, export and cache alike, against the shipped model's
   (#2813; `docs/plans/star-remover-training.md`, "Nothing trains before its finished tiles are checked").
-- RC-Astro is driven through its CLI's NDJSON protocol, never ORT. A vendor's weights are read where the vendor put them.
+- RC-Astro is driven through its CLI's NDJSON protocol, never ORT; it gets its plate marked `TOP-DOWN`, and an answer that is upside
+  down is refused (`RcAstroRowAgreement`). A vendor's weights are read where the vendor put them.
   **Never make a shipped capability depend on a script only a checkout can run.**
 - **Mono colour composition:** each step is one verb on one routine; `image combine` is `ColourComposition.RunAsync`
   calling those routines and nothing between. A step writes on its input's scale. Stars are never denoised.

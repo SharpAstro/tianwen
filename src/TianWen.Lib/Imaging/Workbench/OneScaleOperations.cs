@@ -107,9 +107,11 @@ public sealed class DeblurOperation(IImageDeblurrer? deblurrer = null) : JointOp
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-11-26, #2504): the result says it is on a unit scale (<c>UNITREF</c>,
     /// <see cref="ImageMeta.UnitReferred"/>), so a star the deblur lifted past 2.0 no longer makes every reader take the
-    /// file for ADU. A version 1 result, which every step after it divided by its lifted star, runs again.</remarks>
+    /// file for ADU. A version 1 result, which every step after it divided by its lifted star, runs again. Version 3 (2026-12-17,
+    /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such a photo.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 2, Title: "Deblur", Verb: "image deblur", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 3, Title: "Deblur", Verb: "image deblur", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("headroom", "The brightest input pixel goes to the deblurrer at 1/headroom of its ceiling, so no sharpened star clips.",
@@ -207,9 +209,11 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the one denoise, the enhance's gated passes
     /// (<see cref="NarrowbandCombination.DenoisePassesAsync"/>, up to three, each kept while it takes enough off the coarse sky
     /// noise) where it ran one pass, so the same settings give other pixels. Version 3 (2026-12-07, #2652): each member's coverage
-    /// plane reaches the denoise, as it does the sharpen's, so a master's thin border is held to its own noise.</remarks>
+    /// plane reaches the denoise, as it does the sharpen's, so a master's thin border is held to its own noise. Version 4 (2026-12-17,
+    /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such a photo.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 3, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 4, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise).") { Label = "Strength", Everyday = true },
@@ -343,9 +347,11 @@ public sealed class DenoiseColourOperation(IDenoiseEnhancer? denoiser = null) : 
     public const string Blue = "blue";
 
     /// <inheritdoc/>
-    /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the gated passes, as the single denoise.</remarks>
+    /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the gated passes, as the single denoise. Version 3 (2026-12-17,
+    /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such a photo.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 2, Title: "Denoise as colour", Verb: "image denoise --colour", OperationOutputKind.Stored,
+        Id, Version: 3, Title: "Denoise as colour", Verb: "image denoise --colour", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("green", "The green plane."),
@@ -485,9 +491,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
     /// settings give other pixels again. Version 4 (2026-12-12, #2701 R1.7): the hold is floored at the sky where the input is
     /// itself a hole (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a master's own hole at a clipped core is no
-    /// longer copied into the plate; the same settings give other pixels on such a master.</remarks>
+    /// longer copied into the plate; the same settings give other pixels on such a master. Version 5 (2026-12-17,
+    /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such a photo.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 4, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 5, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "

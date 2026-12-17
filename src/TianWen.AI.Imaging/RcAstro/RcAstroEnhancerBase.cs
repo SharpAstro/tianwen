@@ -23,6 +23,10 @@ namespace TianWen.AI.Imaging.RcAstro
     /// <see cref="Image.WriteToFitsFile(string, Astrometry.WCS?)"/> emits
     /// BITPIX=-32 verbatim and RC-Astro normalises internally and returns
     /// [0, 1] 32F, so no rescaling is needed on read-back.
+    /// <para>The CLI turns a plate over when its <c>ROWORDER</c> card says <c>BOTTOM-UP</c> or is missing, and always answers
+    /// <c>TOP-DOWN</c> (2.6.9, all three products). So the plate is always handed over as <c>TOP-DOWN</c>, its planes as they lie in
+    /// memory, the result gets the photo's own order back, and an answer that came back upside down all the same is refused
+    /// (<see cref="RcAstroRowAgreement"/>, #2820).</para>
     /// </remarks>
     public abstract class RcAstroEnhancerBase(IRcAstroCli cli, ILogger? logger)
     {
@@ -93,7 +97,8 @@ namespace TianWen.AI.Imaging.RcAstro
                 var unit = input.ScaleFloatValuesToUnit();
                 var (low, span) = RangeMap(unit);
                 var mapped = span == 1.0 && low == 0.0 ? unit : unit.Affine(1.0 / span, -low / span);
-                mapped.WriteToFitsFile(inputPath);
+                // TOP-DOWN whatever the photo's own card says: it is the one order the CLI hands back as it came.
+                mapped.WithRowOrder(RowOrder.TopDown).WriteToFitsFile(inputPath);
 
                 var progress = new Progress<RcAstroProgress>(p =>
                 {
@@ -116,13 +121,23 @@ namespace TianWen.AI.Imaging.RcAstro
                 logger?.LogInformation("RC-Astro {Product} completed on {Device} in {Ms}ms ({W}x{H}x{C})",
                     ProductKey, result.Device ?? "?", sw.ElapsedMilliseconds, width, height, channels);
 
+                var agreement = RcAstroRowAgreement.Read(mapped, enhanced);
+                if (agreement.IsUpsideDown)
+                {
+                    enhanced.Release();
+                    throw new RcAstroCliException(
+                        $"RC-Astro '{ProductKey}' gave its result back upside down, so it was not used: its grain follows the photo's in {agreement.AsWritten:P0} "
+                        + $"of the pixels read as it stands and in {agreement.Flipped:P0} with its rows turned over.");
+                }
+
+                var rowOrder = input.ImageMeta.RowOrder;
                 if (span == 1.0 && low == 0.0)
                 {
-                    return enhanced;
+                    return enhanced.WithRowOrder(rowOrder);
                 }
                 logger?.LogDebug("RC-Astro {Product}: plate outside [0, 1] mapped in from [{Low}, {High}] and back",
                     ProductKey, low, low + span);
-                var back = enhanced.Affine(span, low);
+                var back = enhanced.Affine(span, low, enhanced.ImageMeta with { RowOrder = rowOrder });
                 enhanced.Release();
                 return back;
             }
