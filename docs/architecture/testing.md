@@ -118,7 +118,8 @@ sign stopped `n2n_smoke.py --help`, which argparse formats only when asked for.
   whose tree its PR tested skip it as they skip the .NET suites.
 - **The CPU only, here and there.** Two runs of one seed agree to the bit on a CPU, and most of these tests compare runs to the
   bit. The job installs `training/requirements.txt` with torch's CUDA build read as the CPU build of the same version, so there
-  is one list of pins.
+  is one list of pins. `run_tests.py` also gives every test a made-up settings file (`training/README.md`, "Running"), so none
+  needs this machine's or can reach a folder it names.
 - **`test_n2n_functional.py` is the trainer from end to end**, through a star remover round's own command line: a made-up export,
   `--prepare`, a few steps with the catalogue, a teacher's cache, its mask, the grey share and `--init-from`, a stop and a
   resume, the ONNX export and one tile through it. What it holds: the cache is the export to the bit; a pixel under the mask

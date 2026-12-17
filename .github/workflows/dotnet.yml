@@ -168,7 +168,7 @@ jobs:
   # build and no LFS; the CPU only, as the tests themselves insist. The pins are training/requirements.txt's, with torch's
   # CUDA build read as its CPU build of the same version. docs/architecture/testing.md, "The trainer's tests".
   test-training:
-    timeout-minutes: 15
+    timeout-minutes: 15   # healthy 2m26s: 34 s of it the packages, 1m43s the tests
     needs: plan
     if: ${{ needs.plan.outputs.training == 'true' && needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' }}
     runs-on: ubuntu-latest
