@@ -347,9 +347,10 @@ and pulses), so it costs wall time in proportion to the sleeps: the calibration 
 took 5.5 s on Windows CI against 2.8 s for the 0 case, and 2.6 s on Linux against 0.9 s. The theory is in the Functional
 project, where that is affordable; keep a `wakesLate` out of any test that has many sleeps and no need of one.
 
-The pump waits on `clockHeld` with a 1 ms real delay bounded by the 20 s, never by yielding in a loop: what it waits for is a
-thread the machine has not scheduled yet, and a spin competes with it. A test that must free that thread does so after a few
-asks of `clockHeld` (three in `ClockPerDeviceTests`), a count of delays and not of yields.
+The pump waits on `clockHeld` with a `Task.Delay(1)` bounded by the 20 s (about 11 ms each on Windows even with the timer resolution raised, #1122), never by
+yielding in a loop: what it waits for is a thread the machine has not scheduled yet, and a spin competes with it. A test that
+must free that thread does so after a few asks of `clockHeld` (three in `ClockPerDeviceTests`), a count of asks, not of yields;
+the first two asks come back to back (the pump's initial look and the loop's first look), so three asks are two delays.
 
 `DeviceClock.Asleep` counts a sleep at the park's own target, which `FakeTimeProviderWrapper.SleepAsync(..., parked)` tells
 once the park is one the pump steps to. A read of the clock before the park would be one the pump could advance past, and the

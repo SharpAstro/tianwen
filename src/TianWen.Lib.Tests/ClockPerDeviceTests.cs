@@ -62,8 +62,8 @@ public class ClockPerDeviceTests(ITestOutputHelper output)
         await time.PumpUntilCompletedAsync(Task.WhenAll(pulse, caller), TimeSpan.FromMinutes(1), clockHeld: () =>
         {
             var held = Volatile.Read(ref inFlight) > device.Asleep;
-            // The thread gets its processor back once the pump has asked a few times over (each ask is one tick of the pump's
-            // real timer, not a spin), never after a wait of its own.
+            // The thread gets its processor back once the pump has asked a few times over (the first two asks come back to back,
+            // so 3 asks are 2 of the pump's real timer delays, never a spin), never after a wait of its own.
             if (held && time.GetUtcNow() >= Start + Pulse && ++askedWhileOwed == AsksBeforeTheThreadRuns)
             {
                 threadRuns.TrySetResult();

@@ -130,7 +130,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     }
 
     /// <summary>
-    /// Waits, on a real 1 ms delay and never by spinning, until <paramref name="held"/> lets go or <paramref name="isDone"/>
+    /// Waits, on a real 1 ms <c>Task.Delay</c> (about 11 ms on Windows) and never by spinning, until <paramref name="held"/> lets go or <paramref name="isDone"/>
     /// holds, for at most <see cref="ClockHeldBound"/> of real time (a <c>CancelAfter</c> on the system clock). What it waits
     /// for is another thread that the machine has not scheduled yet, so a spin here would compete with it. Returns whether
     /// the hold ended; false on the deadline or a cancelled <paramref name="cancellationToken"/>.
@@ -141,7 +141,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         deadline.CancelAfter(ClockHeldBound);
         try
         {
-            // The pump raises the Windows timer resolution for its whole run, so this is about 1 ms, not 15.
+            // A 1 ms Task.Delay is about 11 ms on Windows even with the timer resolution raised (#1122, see WaitUntilAsync);
+            // that is fine here: a hold costs a few such delays, and a timer wait leaves the thread being waited for its core.
             while (held() && !isDone())
             {
                 await Task.Delay(1, deadline.Token);
