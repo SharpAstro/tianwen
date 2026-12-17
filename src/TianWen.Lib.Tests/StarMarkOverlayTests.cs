@@ -309,7 +309,7 @@ public class StarMarkOverlayTests
         await e2e.PumpUntilAsync(() => document.Findings.Marks is { WhyNoCatalogue: null } && !e2e.State.IsFindingStarMarks, "the catalogue to be looked up", ct);
     }
 
-    /// <summary>A solution that lands between a failed read and its note was never asked: the failure is of the one that was.</summary>
+    /// <summary>A solution that lands while the catalogue read is pending was never asked: the failure is of the one that was.</summary>
     [Fact(Timeout = 120_000)]
     public async Task AFailureIsNotedForTheSolutionThatWasAskedNotTheOneThatLandedSince()
     {

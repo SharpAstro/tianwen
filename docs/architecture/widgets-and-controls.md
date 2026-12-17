@@ -666,7 +666,7 @@ colour repeats it, so the marks are told apart without seeing red and green, and
   radius, a catalogue's ticks out to their far ends (`radius + 6.5 dpi`).
 - **`OfFrame` is a frame's stars with no catalogue**: it clears each star's catalogue link, so a solution whose catalogue cannot be read
   leaves no tick and no "matched" count from the one before. The legend says "No Tycho-2 catalogue stars on this frame" for a solved frame
-  the catalogue has none on (never "all of them found"), says so when the read failed (`NoteStarCatalogueFailed`; a later solution asks
+  the catalogue has none on (never "all of them found"), says so when the read failed (`FindStarMarksAsync` notes its own failure, stamped with the solution it asked; a later solution asks
   again), and never names ASTAP on a host with no catalogue.
 - **The S button works on any frame the measuring detector ran on** (`Findings.Stars is not null`, as `TickStarMarks` asks), including one
   that found no star: the deeper finder helps most there. Its number is the measured count until the overlay has looked, then the found count.
