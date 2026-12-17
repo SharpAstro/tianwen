@@ -71,10 +71,12 @@ internal static partial class HighResolutionWait
     }
 
     /// <summary>
-    /// A wait on the ordinary timer, <see cref="Task.Delay(TimeSpan, CancellationToken)"/>, rounded UP to whole milliseconds so it is
-    /// never over before it was asked. <c>Task.Delay</c> drops the fraction (<c>(long)TotalMilliseconds</c> in .NET's <c>Task.cs</c>;
-    /// its documentation does not say so): under one millisecond the wait was over before it began, and 10.7 ms waited 10 (#2081).
-    /// How LATE it ends is the timer's: about a millisecond on Linux, a timer tick on Windows unless the resolution is raised.
+    /// A wait on the ordinary timer, <see cref="Task.Delay(TimeSpan, CancellationToken)"/>, rounded UP to whole milliseconds, so the
+    /// timer is never asked for less than the wait. <c>Task.Delay</c> drops the fraction (<c>(long)TotalMilliseconds</c> in .NET's
+    /// <c>Task.cs</c>; its documentation does not say so): a wait under one millisecond was over before it began, which a loop of
+    /// such waits turns into a spin, and 10.7 ms waited 10 (#2081). The timer itself still counts whole milliseconds on a
+    /// millisecond clock, so a wait can end up to a millisecond either side of what it asked (a 1 ms <c>Task.Delay</c> has been
+    /// seen to end almost at once), and later still on Windows unless the timer resolution is raised.
     /// </summary>
     internal static Task CoarseDelayAsync(TimeSpan duration, CancellationToken cancellationToken)
         => CoarseDelayAsync(duration, TimeProvider.System, cancellationToken);

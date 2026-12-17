@@ -112,17 +112,17 @@ public class HighResolutionWaitTests
     }
 
     /// <summary>
-    /// A wait on the ordinary timer (off Windows, and past <see cref="HighResolutionWait.PreciseUpTo"/> everywhere) never ends before
-    /// it was asked. <see cref="Task.Delay(TimeSpan, CancellationToken)"/> drops the fraction of a millisecond, so under one the wait
-    /// was over before it began and 10.7 ms waited 10 (#2081). Read on a fake clock, so this is the wait's arithmetic and not how a
-    /// loaded machine times it.
+    /// A wait on the ordinary timer (off Windows, and past <see cref="HighResolutionWait.PreciseUpTo"/> everywhere) asks the timer for
+    /// no less than the wait. <see cref="Task.Delay(TimeSpan, CancellationToken)"/> drops the fraction of a millisecond, so under one
+    /// the wait was over before it began and 10.7 ms waited 10 (#2081). Read on a fake clock, whose timers fire exactly when due, so
+    /// this is the wait's arithmetic and not how a machine times it (the runtime timer counts whole milliseconds, and can end one early).
     /// </summary>
     [Theory(Timeout = 30_000)]
     [InlineData(1L)]
     [InlineData(5_000L)]
     [InlineData(107_000L)]
     [InlineData(10_000L)]
-    public async Task AnOrdinaryWaitIsNeverOverBeforeItWasAsked(long ticks)
+    public async Task AnOrdinaryWaitIsNotCutShortByAFractionOfAMillisecond(long ticks)
     {
         var clock = new FakeTimeProviderWrapper();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
