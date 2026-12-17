@@ -40,6 +40,10 @@ internal sealed partial class DeviceOperations
         }
 
         var target = CameraCoolingRamp.TargetOf(request.SetpointC);
+        if (camera.SetpointRefusal(target) is { } outside)
+        {
+            return ResponseEnvelope<JobDto>.Fail(outside);
+        }
         var ramp = request.MaxRateCPerMinute ?? new SessionConfiguration().CooldownMaxRate;
         return Start(CoolJob, uri, name, $"Cooling {name} to {target:F0} °C", async (step, ct) =>
         {

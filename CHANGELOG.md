@@ -109,6 +109,14 @@ scale, its `--save-gradient` background too, and nothing said so. Both are in AD
 theirs, and a workbench's gradient steps run again once. `image sharpen` still writes on 0 to 1, and says so when its input was in ADU
 (#2202).
 
+**A cooling setpoint a camera cannot take is refused, not dropped** (#426). A native camera (ZWO, QHY, ToupTek and the others)
+ignored a setpoint outside its range without a word, cut fractions off (-9.9 became -9) and never looked at the vendor SDK's answer.
+- `SetSetCCDTemperatureAsync` throws now, with the range in the message, and rounds to the nearest degree. `ICameraDriver.SetpointRangeC` says
+  what a camera takes; null where it does not say, as with ASCOM and Alpaca.
+- Alpaca clients get ASCOM's `InvalidValue`. The ninaAPI's `camera/cool` and the node's cool job are refused before the cooler is switched on.
+- The cooling ramp keeps to the range, so a warm-up on a night hotter than the camera's warmest setpoint ends there. A setpoint the camera
+  fails to take is logged and asked again at the next setpoint step; three refusals in a row let that camera go, with one giving-up warning that names the camera and the last error (each refusal before it has a warning of its own); the others go on and the ramp answers false.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
