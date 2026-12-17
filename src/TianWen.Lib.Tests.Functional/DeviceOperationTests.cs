@@ -3,6 +3,7 @@ using Shouldly;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Hosting;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
@@ -65,6 +66,22 @@ public class DeviceOperationTests(ITestOutputHelper outputHelper) : IAsyncLifeti
         new Uri(job.DeviceUri.ShouldNotBeNull()).DeviceKey.ShouldBe(device.DeviceUri.DeviceKey);
         (await UntilEndedAsync(job.Id, ct)).State.ShouldBe(JobState.Succeeded);
         Hub.IsConnected(device.DeviceUri).ShouldBeTrue();
+    }
+
+    /// <summary>The node refuses a setpoint the camera does not take before it starts a job for it, in the camera's own range (#426).</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACoolToASetpointTheCameraDoesNotTakeStartsNoJob()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var device = new FakeDevice(DeviceType.Camera, 1);
+        var camera = (await Hub.ConnectAsync(device, ct)).ShouldBeOfType<FakeCameraDriver>();
+        camera.MakeSetpointRange(-40, 30);
+
+        var refused = _node.App.Services.GetRequiredService<DeviceOperations>().Cool(new CoolRequestDto { DeviceUri = device.DeviceUri.ToString(), SetpointC = -60 });
+
+        refused.Success.ShouldBeFalse();
+        refused.Error.ShouldNotBeNull().ShouldContain("takes a setpoint from -40 to 30 °C, not -60 °C");
+        (await camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
     }
 
     [Fact(Timeout = 60_000)]

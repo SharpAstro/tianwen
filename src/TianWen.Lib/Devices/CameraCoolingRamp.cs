@@ -134,6 +134,11 @@ public static class CameraCoolingRamp
             var camera = cameras[c];
             var cameraTarget = TargetOfCamera(c);
             anyNotNormal |= cameraTarget.Kind is not SetpointTempKind.Normal;
+            if (cameraTarget.Kind is SetpointTempKind.Normal && camera.SetpointRefusal(cameraTarget.TempC) is { } outside)
+            {
+                // Each step keeps to the range by itself (CoolToSetpointAsync); said once here, not on every step.
+                logger.LogWarning("Cooling: {Refusal}; the ramp goes to {Nearest:0.#} °C.", outside, camera.WithinSetpointRange(cameraTarget.TempC));
+            }
             var ccdTemp = await logger.CatchAsync(camera.GetCCDTemperatureAsync, cancellationToken, double.NaN);
             if (double.IsNaN(ccdTemp))
             {
@@ -216,7 +221,8 @@ public static class CameraCoolingRamp
             for (var i = 0; i < cameras.Count; i++)
             {
                 // A whole-degree camera takes a new setpoint only every stepsPerSetpoint steps; the others it is held, and polled.
-                if (iteration % stepsPerSetpoint[i] == 0)
+                // A camera that has refused its setpoints MaxRefusedSetpoints times in a row was let go: it is not asked again.
+                if (coolingStates[i].RefusedSetpoints < ICameraDriver.MaxRefusedSetpoints && iteration % stepsPerSetpoint[i] == 0)
                 {
                     coolingStates[i] = await cameras[i].CoolToSetpointAsync(TargetOfCamera(i), thresPower, direction, coolingStates[i], stepC[i], cancellationToken);
                 }

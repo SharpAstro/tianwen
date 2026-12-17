@@ -162,6 +162,19 @@ namespace TianWen.Hosting.Api.Alpaca
                 ? speed
                 : throw new AlpacaFault(AlpacaError.InvalidValue, $"TrackingRate {driveRate} is not an ASCOM DriveRates value (Sidereal 0, Lunar 1, Solar 2, King 3)");
 
+        // ASCOM's two answers to a setpoint a camera will not take: the property is not implemented on one that cannot be set, and
+        // the value is invalid where it is outside the camera's range (#426).
+        private static ValueTask SetSetpointAsync(ICameraDriver camera, double setpointC, CancellationToken cancellationToken)
+        {
+            if (!camera.CanSetCCDTemperature)
+            {
+                throw new AlpacaFault(AlpacaError.NotImplemented, $"{camera.Name} cannot set its sensor temperature");
+            }
+            return camera.SetpointRefusal(setpointC) is { } refusal
+                ? throw new AlpacaFault(AlpacaError.InvalidValue, refusal)
+                : camera.SetSetCCDTemperatureAsync(setpointC, cancellationToken);
+        }
+
         private static int[] ToWireDriveRates(IReadOnlyList<TrackingSpeed> speeds)
         {
             var driveRates = new List<int>(speeds.Count);
@@ -295,7 +308,7 @@ namespace TianWen.Hosting.Api.Alpaca
                 Do<ICameraDriver>((c, p, ct) => c.SetCoolerOnAsync(p.Bool("CoolerOn"), ct)))),
             new("setccdtemperature", AlpacaMember.GetSet(
                 Double<ICameraDriver>((c, ct) => c.GetSetCCDTemperatureAsync(ct)),
-                Do<ICameraDriver>((c, p, ct) => c.SetSetCCDTemperatureAsync(p.Double("SetCCDTemperature"), ct)))),
+                Do<ICameraDriver>((c, p, ct) => SetSetpointAsync(c, p.Double("SetCCDTemperature"), ct)))),
 
             new("binx", AlpacaMember.GetSet(
                 Sync<ICameraDriver>(c => AlpacaValue.Of(c.BinX)),
