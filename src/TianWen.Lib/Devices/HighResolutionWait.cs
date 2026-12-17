@@ -19,8 +19,9 @@ namespace TianWen.Lib.Devices;
 /// later), waited on by the thread pool's wait thread (<see cref="ThreadPool.UnsafeRegisterWaitForSingleObject(WaitHandle, WaitOrTimerCallback, object?, int, bool)"/>)
 /// and completed through a <see cref="TaskCompletionSource"/>, so no thread is blocked and nothing changes for the rest of the
 /// process. It is the async twin of TianWen.DAL's blocking <c>PreciseWait</c>, kept here because Lib must not need a DAL that
-/// has it. Where the timer cannot be made, and on every other system, whose waits are already fine-grained, it is
-/// <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</para>
+/// has it. Where the timer cannot be made, and on every other system, whose timer is good to about a millisecond, it is the
+/// ordinary timer, <see cref="CoarseDelayAsync(TimeSpan, CancellationToken)"/>: <c>Task.Delay</c>, rounded up to whole milliseconds
+/// because <c>Task.Delay</c> drops the fraction and would end the wait early (#2081).</para>
 /// <para><b>Only up to <see cref="PreciseUpTo"/>.</b> The tick's error is absolute: a 1 s guide pulse a tick long moves the mount
 /// as far wrong as a 50 ms one, so the threshold covers the whole guide-pulse range (<c>GuideLoop.MaxPulseMs</c>, 2 s) rather
 /// than only the waits where the tick is a large fraction. Past it the waits are polls, settles and timeouts, where 16 ms is
@@ -39,7 +40,7 @@ internal static partial class HighResolutionWait
         => OperatingSystem.IsWindows() && duration > TimeSpan.Zero && duration <= PreciseUpTo;
 
     /// <summary>
-    /// Waits <paramref name="duration"/>, precisely where <see cref="Applies"/>, else as <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.
+    /// Waits <paramref name="duration"/>, precisely where <see cref="Applies"/>, else on the ordinary timer (<see cref="CoarseDelayAsync(TimeSpan, CancellationToken)"/>).
     /// A cancelled token ends it with an <see cref="OperationCanceledException"/> and releases the timer.
     /// </summary>
     internal static Task DelayAsync(TimeSpan duration, CancellationToken cancellationToken)
@@ -53,7 +54,7 @@ internal static partial class HighResolutionWait
     {
         if (!Applies(duration) || cancellationToken.IsCancellationRequested)
         {
-            return (Task.Delay(duration, cancellationToken), WaitPrimitive.NotApplicable);
+            return (CoarseDelayAsync(duration, cancellationToken), WaitPrimitive.NotApplicable);
         }
 
         var timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, CreateWaitableTimerHighResolution, TimerAllAccess);
@@ -63,10 +64,34 @@ internal static partial class HighResolutionWait
         {
             // Older Windows refuses the flag: an ordinary delay, a tick long at worst.
             timer.Dispose();
-            return (Task.Delay(duration, cancellationToken), WaitPrimitive.DelayFallback);
+            return (CoarseDelayAsync(duration, cancellationToken), WaitPrimitive.DelayFallback);
         }
 
         return (WaitAsync(timer, cancellationToken), WaitPrimitive.HighResolution);
+    }
+
+    /// <summary>
+    /// A wait on the ordinary timer, <see cref="Task.Delay(TimeSpan, CancellationToken)"/>, rounded UP to whole milliseconds, so the
+    /// timer is never asked for less than the wait. <c>Task.Delay</c> drops the fraction (<c>(long)TotalMilliseconds</c> in .NET's
+    /// <c>Task.cs</c>; its documentation does not say so): a wait under one millisecond was over before it began, which a loop of
+    /// such waits turns into a spin, and 10.7 ms waited 10 (#2081). The timer itself still counts whole milliseconds on a
+    /// millisecond clock, so a wait can end up to a millisecond either side of what it asked (a 1 ms <c>Task.Delay</c> has been
+    /// seen to end almost at once), and later still on Windows unless the timer resolution is raised.
+    /// </summary>
+    internal static Task CoarseDelayAsync(TimeSpan duration, CancellationToken cancellationToken)
+        => CoarseDelayAsync(duration, TimeProvider.System, cancellationToken);
+
+    /// <inheritdoc cref="CoarseDelayAsync(TimeSpan, CancellationToken)"/>
+    /// <param name="duration">How long to wait at least.</param>
+    /// <param name="timeProvider">Whose clock the wait is on: <see cref="TimeProvider.System"/>, or a test's fake one.</param>
+    /// <param name="cancellationToken">Ends the wait cancelled.</param>
+    internal static Task CoarseDelayAsync(TimeSpan duration, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        // A part of a millisecond makes a whole one more. Zero, a negative and the infinite duration are whole already, and are
+        // left for Task.Delay to take as it does.
+        var past = duration.Ticks % TimeSpan.TicksPerMillisecond;
+        var whole = past > 0 ? duration + TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - past) : duration;
+        return Task.Delay(whole, timeProvider, cancellationToken);
     }
 
     /// <summary>
@@ -117,7 +142,7 @@ internal static partial class HighResolutionWait
         /// <summary>A <c>CREATE_WAITABLE_TIMER_HIGH_RESOLUTION</c> timer was made, set and waited on.</summary>
         HighResolution,
 
-        /// <summary>The wait is one the timer serves but it could not be made or set (Windows before 10 1803), so <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</summary>
+        /// <summary>The wait is one the timer serves but it could not be made or set (Windows before 10 1803), so the ordinary timer (<see cref="CoarseDelayAsync(TimeSpan, CancellationToken)"/>).</summary>
         DelayFallback,
     }
 

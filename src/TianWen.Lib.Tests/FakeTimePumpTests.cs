@@ -103,6 +103,99 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A re-park wait ends on the loop's park, not at its bound. The bound is 3 s and the loop sleeps five times. A wait
+        /// that is woken by its bound timer instead of a signal still returns true (the timer's look finds the loop parked),
+        /// so it passes any test that looks at the result alone; it is counted in
+        /// <see cref="FakeTimeProviderWrapper.ReParkBoundWakes"/>, which must be 0. Each re-park is held until the gate
+        /// that <c>onIteration</c> releases right before the pump's re-park wait (the pump is normally asleep in it by
+        /// then, though a gate is released early when iterations run ahead), so only a park signal ends that wait; the
+        /// last wait ends on the loop's end, which <c>ends</c> signals (#2081).
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AReParkWaitEndsOnTheParkNotAtItsBound()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            var bound = TimeSpan.FromSeconds(3);
+            const int Sleeps = 5;
+            var sleeps = 0L;
+            var pumpAtReParkWait = Enumerable.Range(0, Sleeps)
+                .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+                .ToArray();
+            var loop = Task.Run(async () =>
+            {
+                for (var i = 0; i < Sleeps; i++)
+                {
+                    await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
+                    Interlocked.Increment(ref sleeps);
+                    // Re-parks (or ends) only after onIteration released this gate, right before the pump's re-park wait:
+                    // the loop's pool hop lags the pump's synchronous run into taking the change, so the pump is normally
+                    // asleep when the park happens.
+                    await pumpAtReParkWait[i].Task.WaitAsync(ct);
+                }
+            }, CancellationToken.None);
+
+            await time.PumpUntilAsync(
+                () => Interlocked.Read(ref sleeps) >= Sleeps,
+                TimeSpan.FromHours(1),
+                onIteration: iteration =>
+                {
+                    // An advance that released nothing (the loop slow to its first park) puts iterations one ahead of the
+                    // sleeps: release every gate up to this one, capped at the last (TrySetResult is idempotent). Such a
+                    // step only lets one re-park come early, and never fails the test.
+                    for (var i = 0; i < Math.Min(iteration, Sleeps); i++)
+                    {
+                        pumpAtReParkWait[i].TrySetResult();
+                    }
+                    return ValueTask.CompletedTask;
+                },
+                progress: () => Interlocked.Read(ref sleeps),
+                cancellationToken: ct,
+                settleBound: bound,
+                ends: loop);
+            await loop;
+
+            // Counted, never timed: a wait that missed its signal sleeps to its bound timer, and that wake is counted. It is
+            // not a run-out: the timer's look finds the loop parked and holds.
+            time.ReParkBoundWakes.ShouldBe(0, "every re-park wait ends on the loop's park, none on its bound timer");
+            time.ReParkWaitsRunOut.ShouldBe(0, "the loop parks again within moments, so no re-park wait may run to its bound");
+        }
+
+        /// <summary>
+        /// An <c>ends</c> task that has already ended is not waited on again: with a condition that stays false, a wait that
+        /// kept waiting on the done task would return at once on every pass and spin to its bound (#2081). The waits are counted
+        /// instead of timed: a sleeping wait needs about two passes (the timer, then the bound check), a spinning one thousands.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AnEndsThatHasEndedIsNotSpunOn()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            var iterations = 0;
+
+            await time.PumpUntilAsync(
+                () => Volatile.Read(ref iterations) >= 2,
+                TimeSpan.FromHours(1),
+                onIteration: iteration =>
+                {
+                    Volatile.Write(ref iterations, iteration);
+                    return ValueTask.CompletedTask;
+                },
+                cancellationToken: ct,
+                ends: Task.CompletedTask);
+
+            time.WaitUntilCalls.ShouldBeGreaterThan(0);
+            time.WaitUntilPasses.ShouldBeLessThanOrEqualTo(time.WaitUntilCalls * 3,
+                "a wait whose loop has ended sleeps on its change and its timer; passes far above the waits are a spin");
+        }
+
+        /// <summary>
         /// The same loop, the same budget, the same runner -- only now the pump can see it moving, so
         /// the budget resets on progress and the loop is allowed to finish. Fake time spent will
         /// exceed <see cref="Budget"/> several times over, which is the point.

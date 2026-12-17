@@ -111,6 +111,35 @@ public class HighResolutionWaitTests
         await Should.ThrowAsync<OperationCanceledException>(wait);
     }
 
+    /// <summary>
+    /// A wait on the ordinary timer (off Windows, and past <see cref="HighResolutionWait.PreciseUpTo"/> everywhere) asks the timer for
+    /// no less than the wait. <see cref="Task.Delay(TimeSpan, CancellationToken)"/> drops the fraction of a millisecond, so under one
+    /// the wait was over before it began and 10.7 ms waited 10 (#2081). Read on a fake clock, whose timers fire exactly when due, so
+    /// this is the wait's arithmetic and not how a machine times it (the runtime timer counts whole milliseconds, and can end one early).
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(1L)]
+    [InlineData(5_000L)]
+    [InlineData(107_000L)]
+    [InlineData(10_000L)]
+    public async Task AnOrdinaryWaitIsNotCutShortByAFractionOfAMillisecond(long ticks)
+    {
+        var clock = new FakeTimeProviderWrapper();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var duration = TimeSpan.FromTicks(ticks);
+
+        var wait = HighResolutionWait.CoarseDelayAsync(duration, clock.System, cts.Token);
+        wait.IsCompleted.ShouldBeFalse("nothing has passed yet");
+
+        clock.Advance(duration - TimeSpan.FromTicks(1));
+        wait.IsCompleted.ShouldBeFalse("a tick short of what was asked");
+
+        // Over by the next whole millisecond, which is what the ordinary timer counts in.
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        wait.IsCompletedSuccessfully.ShouldBeTrue("the ordinary timer ends within a millisecond past what was asked");
+        await wait;
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task AWaitWhoseTokenIsAlreadyCancelledTakesTheOrdinaryPathAndIsCancelled()
     {
@@ -195,7 +224,7 @@ public class HighResolutionWaitTests
     [Fact(Timeout = 30_000)]
     public async Task OffWindowsEveryWaitAndEveryTimerTakesTheOrdinaryPath()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "other systems' waits are already fine-grained: this pins that they stay on the BCL's");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "other systems' timers are good to about a millisecond: this pins that they stay on the BCL's");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var (wait, primitive) = SystemTimeProvider.ArmSleep(TimeSpan.FromHours(1), cts.Token);

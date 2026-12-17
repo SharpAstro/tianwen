@@ -65,16 +65,36 @@ POLL and never sets the step: the fake mount's axis timer fires every 100 ms all
 tens of thousands of advances per fake hour. Its callback still fires once per period inside the advance, and a
 `PeriodicTimer` coalesces by design.
 
-**An advance is cheap because nothing in it sleeps on a timer.** A parked sleep is released by the advance that
-reaches it (`Advance` releases every due park) and the pump waits by YIELDING: a 1 ms `Task.Delay` measured about
-11 ms on a win-arm64 laptop even with `WindowsTimerResolution` held, a parked sleep polled with one, and the pump
-paid two per advance, about 22 ms. What replaced those delays, and why each is there:
+**The pump sleeps between its looks, and wakes on what it waits for** (#2081). A parked sleep is released by the
+advance that reaches it (`Advance` releases every due park), and no wait of the pump polls a parked sleep. Each wait
+looks at its condition and, while it does not hold, sleeps until a sleep parks or leaves its park, the driven loop
+ends, or the wait's bound runs out, and looks again. The waits, and why each is there:
 - after an advance, the released sleeps leave their parks before the clock moves on, so a poll reads the instant
   it was released at;
-- before an advance, the pool's queued work is picked up, so what a timer woke (the imaging loop's tick) runs;
+- before an advance, the pool's queued work is picked up, so what a timer woke (the imaging loop's tick) runs. The
+  pool raises no event, so this wait gives the queue one turn and then looks again each millisecond, for 2 ms at most;
 - a 1 ms minimum dwell per advance, because nothing observable says a loop just started, or still being
   compiled, has reached its first wait: without it a healthy `PeriodicTimer` loop was overtaken by a whole
   budget of advances, in 18 ms, before it ticked once. The old delays were that dwell by accident.
+
+**Until #2081 the pump waited by YIELDING** (#1122): a 1 ms `Task.Delay` measured about 11 ms on a win-arm64 laptop
+even with `WindowsTimerResolution` held, a parked sleep polled with one, and the pump paid two per advance, about
+22 ms. A yield loop puts itself back on the pool's queue each time it runs, so it is never asleep and held a core for
+as long as it waited. Measured on CI before the change (an experiment branch, never merged: the whole functional suite
+twice per wait on GitHub's runners, medians):
+
+| | Linux run / CPU | Windows run / CPU |
+|---|---:|---:|
+| yield | 547 s / 1998 s | 672 s / 2356 s |
+| sleep (this pump) | 524 s / 1588 s | 732 s / 2382 s |
+
+The Windows cost is nearly all `SessionImagingTests` (150 s to 516 s, each test 3 to 7 times slower). On the Windows
+runner a woken wait runs about 5 ms after its timer fires: a 1 ms pause cost 6.1 ms there, against 1.2 ms on Linux.
+The high-resolution timer (`HighResolutionWait`) measured no better (6.6 ms), so the pump sleeps on the ordinary
+timer, rounded up to whole milliseconds (`HighResolutionWait.CoarseDelayAsync`; `Task.Delay` drops the fraction, so a
+wait under 1 ms would end at once). The tests' own work fills the Windows runner's cores, so no CPU was saved there
+either. One wait per advance, with the dwell first, was slower again on Windows (951 s, and one test ran out of its
+2 minutes). The owner chose the sleep at that cost over a pump that spins.
 
 Measured on the 52 pumped session tests (`SessionPhase`, `SessionImaging`, `SessionObservationLoop`,
 `SessionFilter`, `SessionScoutAndProbe`), win-arm64, against the fixed-step pump the day before: **4m06 to
