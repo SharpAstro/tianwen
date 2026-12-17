@@ -358,7 +358,7 @@ public sealed partial class StackingPipeline(
             (scan.IntegrationsSkipped, scan.RejectionMapsSkipped, scan.IntegrationsKept, scan.MastersSkipped);
         if (rejectionMapSkipped > 0)
         {
-            logger.LogInformation("[scan] ignored {Count} rejection map(s)", rejectionMapSkipped);
+            logger.LogInformation("[scan] ignored {Count} map sidecar(s) (rejection, coverage, bad pixel, saturation, standard error)", rejectionMapSkipped);
         }
         if (masterSkipped > 0)
         {
@@ -2985,7 +2985,7 @@ public sealed partial class StackingPipeline(
     /// The frames a stack takes from <paramref name="dataRoot"/>, read recursively: every FITS under it less anything
     /// under <paramref name="outputDir"/>, anything under the capture's own project folder (<c>&lt;dataRoot&gt;/</c><see cref="WorkdirName"/>,
     /// counted in <see cref="FrameScan.WorkdirSkipped"/>; a <c>workdir</c> deeper down is read like any other folder), a
-    /// rejection or coverage map, a foreign master calibration frame, and an integration (ours, or another tool's such as Astro
+    /// map sidecar (rejection, coverage, bad pixel, saturation, standard error), a foreign master calibration frame, and an integration (ours, or another tool's such as Astro
     /// Pixel Processor's composites) or any other TianWen product unless <paramref name="includeIntegrations"/>. A file named in
     /// <paramref name="reassigned"/> takes the kind the person set over what its cards and folder say. The one scan a stack and
     /// a comet's track request share (<see cref="CometTrackFetch.RequestForAsync"/>), so a track is asked for the night the
@@ -3000,6 +3000,8 @@ public sealed partial class StackingPipeline(
         {
             IncludeSuspectedCloud = includeSuspectedCloud,
             ExcludedFolder = Path.Combine(dataRoot, WorkdirName),
+            // A map an earlier run left under the output folder is that run's product, dropped below, not a map of this capture.
+            UncountedMapFolder = outputDir,
             Progress = progress is null ? null : (read, total) => progress.Report(new Workbench.CaptureReadProgress(read, total)),
         };
         var kinds = FrameReassignment.LookupOf(reassigned);
@@ -3011,7 +3013,6 @@ public sealed partial class StackingPipeline(
             ? null
             : Path.GetFullPath(outputDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var integrationSkipped = 0;
-        var rejectionMapSkipped = 0;
         var integrationKept = 0;
         var masterSkipped = 0;
         await foreach (var frame in source.EnumerateAsync(ct))
@@ -3022,19 +3023,9 @@ public sealed partial class StackingPipeline(
             {
                 continue;
             }
-            // Rejection maps carry STACK_N too but are per-pixel
-            // rejection-fraction images, not sky data -- always drop them
-            // regardless of IncludeIntegrations. Filename suffix is the
-            // canonical IntegrationFitsWriter marker; check both bare and
-            // .gz variants since FitsFolderFrameSource accepts both.
-            if (frame.Path.EndsWith(IntegrationFitsWriter.RejectionMapSuffix, StringComparison.OrdinalIgnoreCase) ||
-                frame.Path.EndsWith(IntegrationFitsWriter.RejectionMapSuffix + ".gz", StringComparison.OrdinalIgnoreCase) ||
-                frame.Path.EndsWith(IntegrationFitsWriter.CoverageMapSuffix, StringComparison.OrdinalIgnoreCase) ||
-                frame.Path.EndsWith(IntegrationFitsWriter.CoverageMapSuffix + ".gz", StringComparison.OrdinalIgnoreCase))
-            {
-                rejectionMapSkipped++;
-                continue;
-            }
+            // Map sidecars (rejection, coverage, bad pixel, saturation, standard error) never reach here:
+            // FitsFolderFrameSource leaves them out by name before the header read and counts them in
+            // MapSidecarsSkipped, which is the one count this scan reports.
             // A foreign MASTER calibration frame (IMAGETYP=MASTERDARK / MASTERFLAT /
             // MASTERBIAS) now parses to its underlying FrameType (Dark / Flat / Bias)
             // so the dataset builder can ingest it directly -- but the stacker builds
@@ -3086,7 +3077,7 @@ public sealed partial class StackingPipeline(
             allFrames.Add(frame);
         }
 
-        return new FrameScan(allFrames, integrationSkipped, rejectionMapSkipped, integrationKept, masterSkipped, source.SuspectedCloudSkipped, source.ExcludedSkipped);
+        return new FrameScan(allFrames, integrationSkipped, source.MapSidecarsSkipped, integrationKept, masterSkipped, source.SuspectedCloudSkipped, source.ExcludedSkipped);
     }
 
     /// <summary>

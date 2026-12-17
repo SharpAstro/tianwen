@@ -23,9 +23,8 @@ public static class FitsHeaderListing
     {
         using var fits = Image.OpenFitsHeader(path);
         var parts = ImmutableArray.CreateBuilder<FitsHeaderPart>();
-        // A gzip stream only goes forward, and FITS.Lib's header-only read asks it to seek, which it refuses: its samples are read past.
-        var forwardOnly = Image.IsGzipped(path);
-        while ((forwardOnly ? fits.ReadHDU() : fits.ReadHDUHeaderOnly()) is { } hdu)
+        // A gzipped file's pixels are passed over too: FITS.Lib 7.1 reads past them on a stream that only goes forward (FITS.Lib#15).
+        while (fits.ReadHDUHeaderOnly() is { } hdu)
         {
             var cards = ImmutableArray.CreateBuilder<string>();
             var cursor = hdu.Header.GetCursor();

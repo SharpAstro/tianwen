@@ -665,8 +665,11 @@ first HDU that carries an image, and **every reader of an image file uses them**
   `.gz` test.** Handed FITS.Lib's own `BufferedFile`, a gzipped file reads back as an EMPTY HDU list
   rather than throwing, so every reader answered "unreadable" for one, silently, until the first
   compressed sidecar was written (2026-09-21). The opener uses a plain `FileStream` for a compressed
-  file. **And a gzip stream cannot seek**, so `ReadFirstImageHduHeaderOnly` throws over one: skipping
-  a data block is a seek. Read the whole HDU there, or arrange not to need the peek.
+  file. **And a gzip stream cannot seek**, but since FITS.Lib 7.1 `ReadFirstImageHduHeaderOnly` does
+  not throw over one: it skips the data block by reading past it (`BufferedDataStream.Seek`, non-seekable
+  branch). The cost is that every pixel byte of a `.fits.gz` is still inflated and thrown away; only the
+  array allocation is saved. A header-only scan over gzipped files is therefore a full decode of each, where
+  a plain file costs one 64 KB read, and `FitsHeaderIndex` never caches a gzipped header.
 
 - **A tile-compressed (`.fz`) image can never be in HDU 0.** It is a binary table, which is only
   legal as an extension, so an fpack file always opens with an empty primary (`NAXIS = 0`) and

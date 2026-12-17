@@ -74,4 +74,26 @@ public class FitsPathDispatchTests : IDisposable
         fromGzipped.Height.ShouldBe(H);
         fromGzipped.GetChannelSpan(0).SequenceEqual(fromPlain.GetChannelSpan(0)).ShouldBeTrue("the same pixels as the uncompressed file");
     }
+
+    /// <summary>
+    /// The archive scan reads a gzipped light's header as it does a plain one's. It reads headers alone, and FITS.Lib 7.0's
+    /// header-only read asked a gzip stream where it was before it skipped the pixels: the stream refused, the scan's catch took
+    /// that for a bad file, and every <c>.fits.gz</c> light was left out without a word (FITS.Lib#15, fixed in 7.1).
+    /// </summary>
+    [Fact]
+    public void TheArchiveScanReadsAGzippedLightsHeaderAsAPlainOnes()
+    {
+        var folder = _temp.Create("fits-gz-scan").FullName;
+        var plain = Path.Combine(folder, "light.fits");
+        var gzipped = Path.Combine(folder, "light.fits" + Image.GzipSuffix);
+        var image = new Image([new float[H, W]], BitDepth.Float32, maxValue: 1f, minValue: 0f, pedestal: 0f,
+            new ImageMeta { SensorType = SensorType.Monochrome, ExposureStartTime = new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero) });
+        image.WriteToFitsFile(plain);
+        image.WriteToFitsFile(gzipped);
+
+        Image.TryReadFitsHeader(plain, out var fromPlain).ShouldBeTrue("premise: the plain light's header reads");
+        Image.TryReadFitsHeader(gzipped, out var fromGzipped).ShouldBeTrue("the gzipped light is found, not left out as unreadable");
+        (fromGzipped.Width, fromGzipped.Height).ShouldBe((fromPlain.Width, fromPlain.Height));
+        FitsHeaderListing.Read(gzipped).ShouldHaveSingleItem().Holds.ShouldBe(FitsHeaderListing.Read(plain).ShouldHaveSingleItem().Holds);
+    }
 }

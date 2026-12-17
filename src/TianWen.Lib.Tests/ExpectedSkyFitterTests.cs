@@ -105,6 +105,20 @@ public class ExpectedSkyFitterTests(ITestOutputHelper output) : IDisposable
         => new(0, 0, -2, 0, 0, airmass, false, 0, -20, 0.5, 90, 0, 0, 0);
 
     [Fact(Timeout = 120_000)]
+    public async Task AMapSidecarIsLeftOutByNameAsNoLight()
+    {
+        var folder = WriteRig("sky-map", gain: 100, perNight: 20, withRejectedAndTwilight: false);
+        // Written as a light with a good sky: only its name says it is a map, so a fit that read it would measure it.
+        WriteLight(Path.Combine(folder, "master_L.rejection.fits"), MetaFor(NightTime(10, 5), 100, 0.5, -60), new Random(7));
+
+        var result = await ExpectedSkyFitter.FitAsync([folder], logger: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.FilesSeen.ShouldBe(41);
+        result.NotLights.ShouldBe(1);
+        result.Measured.ShouldBe(40);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task TheFitRecoversTheAirmassLawAndLeavesOutARejectedNameAndATwilightFrame()
     {
         var folder = WriteRig("sky-a", gain: 100, perNight: 20, withRejectedAndTwilight: true);

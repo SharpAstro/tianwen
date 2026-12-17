@@ -235,8 +235,7 @@ namespace TianWen.Lib.Tests
 
             // The count is in the header, which is what makes a map legible without decoding it --
             // the all-blue-flagged incident is one card, not a pixel inspection.
-            // The whole HDU, not a header-only peek: skipping the data block needs a seek and a
-            // gzip stream has none, which is the same constraint the coverage reader works around.
+            // The whole HDU is read here; only its header is asserted on.
             using var fits = Image.OpenFits(sidecar);
             var header = fits.ReadFirstImageHdu()?.Header;
             header.ShouldNotBeNull();

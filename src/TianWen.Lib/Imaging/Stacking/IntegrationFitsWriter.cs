@@ -593,7 +593,7 @@ public static class IntegrationFitsWriter
         // which is how every store before that holds them.
         //
         // The ORDER is what keeps this cheap. The card check below cannot skip the data block of a
-        // compressed file (a gzip stream does not seek), so asking it about a rejection FRACTION
+        // compressed file (a gzip stream does not seek; FITS.Lib reads past it), so asking it about a rejection FRACTION
         // that happens to be compressed costs a full decode to learn it is not coverage. Looking
         // where coverage actually lives first means that only happens for a master that has no
         // coverage sidecar at all.
@@ -665,12 +665,10 @@ public static class IntegrationFitsWriter
         try
         {
             using var fitsFile = Image.OpenFitsHeader(path);
-            // Header-only where the data block can be SKIPPED, which needs a seek, which a gzip
-            // stream does not have: there the whole HDU is read for one card. The caller's order
-            // is what keeps that off the common path.
-            var kind = (Image.IsGzipped(path)
-                    ? fitsFile.ReadFirstImageHdu()
-                    : fitsFile.ReadFirstImageHduHeaderOnly())
+            // Header-only: FITS.Lib 7.1 skips a gzip stream's data block by reading past it, so a
+            // compressed file is still inflated in full but its pixel array is never allocated. The
+            // caller's order is what keeps that off the common path.
+            var kind = fitsFile.ReadFirstImageHduHeaderOnly()
                 ?.Header?.GetStringValue(MapKindCard);
             return string.Equals(kind?.Trim(), CoverageMapKind, StringComparison.OrdinalIgnoreCase);
         }

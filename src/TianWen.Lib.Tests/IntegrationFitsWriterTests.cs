@@ -181,8 +181,7 @@ public class IntegrationFitsWriterTests : IDisposable
         rejectionPath.ShouldNotBeNull();
         using (var fits = Image.OpenFits(rejectionPath))
         {
-            // The whole HDU, since a header-only peek would have to seek past the data block and
-            // a gzip stream cannot.
+            // The whole HDU; only its header is asserted on.
             var hdu = fits.ReadFirstImageHdu();
             hdu.ShouldNotBeNull();
             hdu.Header.GetStringValue("SWMODIFY").ShouldBeNull();
