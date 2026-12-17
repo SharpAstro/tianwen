@@ -16,9 +16,9 @@ public class AutocropCoverageClipTests
     private const int Size = 256;
     private static readonly PixelRect Geometric = new(4, 4, Size - 8, Size - 8);
 
-    /// <summary>The call <c>MasterPostProcessor</c> makes, over a master of even sky.</summary>
+    /// <summary>The crop step <c>MasterPostProcessor</c> runs, over a master of even sky: the product's own choice of rule.</summary>
     private static PixelRect StackCrop(Image? coverage)
-        => MasterAutoCrop.Scan(Plane(static (_, _) => 0.25f), Geometric, coverage, MasterAutoCropRule.ForStack).Rect;
+        => MasterPostProcessor.StackCrop(Plane(static (_, _) => 0.25f), Geometric, coverage);
 
     [Fact]
     public void AHoleInsideTheOutlinesIsCroppedOut()
@@ -98,6 +98,25 @@ public class AutocropCoverageClipTests
     [Fact]
     public void NoCoveragePlaneLeavesTheOutlineCropAlone()
         => StackCrop(coverage: null).ShouldBe(Geometric);
+
+    /// <summary>The post-processor crops by the stack's rule: the viewer's would bring the 34-column loss back.</summary>
+    [Fact]
+    public void ThePostProcessorCropsByTheStacksRule()
+    {
+        var coverage = Plane(static (x, y) => x >= Size - 20 && y >= 96 && y < 112 ? 40f * 0.927f : 40f);
+
+        MasterPostProcessor.StackCrop(Plane(static (_, _) => 0.25f), Geometric, coverage).ShouldBe(Geometric);
+    }
+
+    /// <summary>Holes alone only make sense beside an outline, so the overloads that take none refuse such a rule.</summary>
+    [Fact]
+    public void ARuleThatNeedsAnOutlineIsRefusedByTheOverloadsWithNone()
+    {
+        var master = Plane(static (_, _) => 0.25f);
+
+        Should.Throw<System.ArgumentException>(() => MasterAutoCrop.Scan(master, "no-such-master.fits", MasterAutoCropRule.ForStack));
+        Should.Throw<System.ArgumentException>(() => MasterAutoCrop.Scan(master, filePath: null, MasterAutoCropRule.ForStack));
+    }
 
     private static Image Plane(System.Func<int, int, float> valueAt)
     {

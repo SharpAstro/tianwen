@@ -37,6 +37,10 @@ internal readonly record struct MasterWriteResult(IntegrationResult Result, WCS?
 /// </summary>
 internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? catalogDb, SharpenPipeline? sharpenPipeline = null, IProgress<EnhanceProgress>? enhanceProgress = null)
 {
+    /// <summary>The crop step of <see cref="WriteMasterAsync"/>: the stack's own rule, beside the outline the registration states.</summary>
+    internal static PixelRect StackCrop(Image master, PixelRect outline, Image? coverage, ILogger? logger = null)
+        => MasterAutoCrop.Scan(master, outline, coverage, MasterAutoCropRule.ForStack, logger).Rect;
+
     /// <summary>
     /// Writes <paramref name="result"/>'s master FITS to <paramref name="masterPath"/>
     /// (with WCS if plate-solve succeeds), plus a sibling <c>_autocrop.fits</c>
@@ -49,10 +53,6 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     /// <c>[0, 1]</c> by its observed peak (a new image; <paramref name="result"/>'s
     /// own master is never modified), and its focal length and MaxValue backfilled.
     /// </summary>
-    /// <summary>The crop step of <see cref="WriteMasterAsync"/>: the stack's own rule, beside the outline the registration states.</summary>
-    internal static PixelRect StackCrop(Image master, PixelRect outline, Image? coverage, ILogger? logger = null)
-        => MasterAutoCrop.Scan(master, outline, coverage, MasterAutoCropRule.ForStack, logger).Rect;
-
     public async Task<MasterWriteResult> WriteMasterAsync(
         IntegrationResult result,
         string masterPath,

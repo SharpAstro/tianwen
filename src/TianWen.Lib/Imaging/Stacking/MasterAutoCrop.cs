@@ -255,7 +255,6 @@ public static class MasterAutoCrop
 
     private static bool TryCoverageRect(Image image, string masterPath, MasterAutoCropRule rule, out PixelRect rect)
     {
-        RequireNoAbsence(rule);
         rect = PixelRect.Empty;
         if (!IntegrationFitsWriter.TryReadCoverageMap(masterPath, out var coverage))
         {
