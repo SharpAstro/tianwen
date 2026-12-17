@@ -38,7 +38,9 @@ public sealed record StarMarks(
 
     /// <summary>The stars of a frame alone, before or without a catalogue.</summary>
     public static StarMarks OfFrame(ImmutableArray<StarMark> found, WCS? wcs, string whyNoCatalogue)
-        => new StarMarks(found, ImmutableArray<FrameStar>.Empty, wcs, whyNoCatalogue);
+        => new StarMarks(
+            // What an earlier solution's catalogue said of these stars is dropped: with no catalogue none of them is one.
+            [.. found.Select(static star => star with { Catalogue = null })], ImmutableArray<FrameStar>.Empty, wcs, whyNoCatalogue);
 
     /// <summary>
     /// Puts each star of <paramref name="catalogue"/> on the nearest found star within <paramref name="fwhm"/> pixels (never

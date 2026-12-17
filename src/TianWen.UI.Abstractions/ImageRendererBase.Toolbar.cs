@@ -1012,7 +1012,8 @@ namespace TianWen.UI.Abstractions
             // rather than nothing. As the ladder's top rung this had nowhere to be said, so the press
             // was simply ignored; dim with a tooltip is the same refusal made legible.
             ToolbarAction.SkyBackdrop => Findings.Wcs is { HasCDMatrix: true },
-            ToolbarAction.Stars => Findings.Stars is { Count: > 0 },
+            // As TickStarMarks asks: the overlay finds its own stars, so a frame whose measuring detector found none is where it helps most.
+            ToolbarAction.Stars => Findings.Stars is not null,
             // The document's own action: SPCC and the grey world run on its image and its star mask.
             ToolbarAction.ColorCalibrate => document?.Findings.Stars is { Count: >= 5, StarMask: not null }
                 && IsColour(document),
@@ -1827,7 +1828,7 @@ namespace TianWen.UI.Abstractions
                 "Sky behind the frame: on -- Y hides it (the palette picks its layers; F refits)",
             ToolbarAction.SkyBackdrop =>
                 "Draw the sky this frame was taken from behind it, at its solved place (Y)",
-            ToolbarAction.Stars => "Mark the stars in this frame and the catalogue's (S). The number is how many were found.",
+            ToolbarAction.Stars => "Mark the stars in this frame and the catalogue's (S). The number is the stars measured in this frame until the overlay has looked, then how many it found.",
             // A calibration that has RUN reports what it measured. This is the whole answer to "did
             // SPCC do anything, and can I trust it": the triple, the survivor count and the white
             // reference, which is the one number a PixInsight user can line up against their own.

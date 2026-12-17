@@ -169,6 +169,42 @@ public class StarMarkOverlayTests
         var found = e2e.State.SelectedStar.ShouldNotBeNull();
         StarInfoPanel.TitleOf(in found).ShouldBe(StarInfoPanel.Title);
         StarInfoPanel.Lines(in found, Solution, marks).ShouldContain(FormattableString.Invariant($"Tycho-2 star of magnitude {both.Magnitude:F2}"));
+
+        // A tap on a visible tick, out beside the ring's place, is a tap on the mark too.
+        var (tickX, tickY) = ScreenOf(e2e, missing.X, missing.Y);
+        e2e.Click(tickX - radius - (4f * dpi), tickY);
+        var viaTick = e2e.State.SelectedStar.ShouldNotBeNull("a tick can be clicked, not only the centre");
+        StarInfoPanel.TitleOf(in viaTick).ShouldBe(StarInfoPanel.CatalogueTitle);
+    }
+
+    /// <summary>What is drawn is what is clickable: a star left out for want of room is not under the pointer, and bare sky clears the selection.</summary>
+    [Fact]
+    public async Task AStarLeftOutOfACrowdedViewCannotBeClicked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f, width: 900, height: 420);
+        var stars = from row in Enumerable.Range(0, 24) from column in Enumerable.Range(0, 32) select (X: 14f + (column * 14f), Y: 14f + (row * 14f));
+        await e2e.OpenAsync(WriteFrame(e2e, "crowd-click.fits", stars, wcs: null), ct);
+        e2e.Key(InputKey.S);
+        var marks = await MarksAsync(e2e, ct);
+        e2e.Frame();
+
+        var drawn = e2e.Viewer.StarMarksDrawn;
+        drawn.LeftSomeOut.ShouldBeTrue("premise: some stars have no mark");
+        // The ones past what was drawn, in the order the overlay draws (the whole frame is in view). A click on one lands where a drawn
+        // neighbour's mark would also reach unless it is far from them all, so take the undrawn star farthest from every drawn one.
+        var shown = marks.Found.Take(drawn.FoundShown).ToArray();
+        // A press on the legend, the star's panel (both floated left) or the toolbar is theirs, never the picture's, so keep to the right and below the bar.
+        var undrawn = marks.Found.Skip(drawn.FoundShown)
+            .Where(s => ScreenOf(e2e, s.X, s.Y) is var at && at.X >= 450f && at.Y >= 60f)
+            .OrderByDescending(s => shown.Min(d => ((d.X - s.X) * (d.X - s.X)) + ((d.Y - s.Y) * (d.Y - s.Y))))
+            .First();
+
+        Tap(e2e, marks.Found[0].X, marks.Found[0].Y);
+        e2e.State.SelectedStar.ShouldNotBeNull("premise: a star that is drawn can be clicked");
+
+        Tap(e2e, undrawn.X, undrawn.Y);
+        e2e.State.SelectedStar.ShouldBeNull("a star with no mark is not selected, and the click on bare sky clears the selection");
     }
 
     private static void Tap(ViewerE2E e2e, float imageX, float imageY)
@@ -204,6 +240,61 @@ public class StarMarkOverlayTests
         var solved = e2e.Controller.Document.ShouldNotBeNull().Findings.Marks.ShouldNotBeNull();
         solved.Found.Select(static m => (m.X, m.Y)).ShouldBe(unsolved.Found.Select(static m => (m.X, m.Y)), "the stars found before are kept");
         stars.ShouldAllBe(s => solved.Found.Any(m => m.Catalogue == s));
+    }
+
+    /// <summary>A new plate solution whose catalogue cannot be read leaves no star claiming a catalogue entry of the old one.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANewSolutionWithNoCatalogueReadDropsTheOldMatches()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (db, stars) = await CataloguedAsync(ct);
+        await using var e2e = ViewerE2E.Start(1f);
+        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(db);
+        await e2e.OpenAsync(WriteFrame(e2e, "resolved.fits", stars.Select(static s => (s.X, s.Y)), Solution), ct);
+        e2e.Key(InputKey.S);
+        var first = await MarksAsync(e2e, ct);
+        first.Matched.ShouldBeGreaterThan(0, "premise: the first solution's catalogue matched stars");
+
+        // The host has no catalogue to read for the next solution.
+        e2e.Controller.CelestialObjectDB = null;
+        var other = new WCS(3.79, 24.3) { CRPix1 = FrameW / 2.0, CRPix2 = FrameH / 2.0, CD1_1 = -5.0 / 3600.0, CD1_2 = 0.0, CD2_1 = 0.0, CD2_2 = -5.0 / 3600.0 };
+        var solver = Substitute.For<IPlateSolverFactory>();
+        solver.SolveFileAsync(Arg.Any<string>(), Arg.Any<ImageDim?>(), Arg.Any<float>(), Arg.Any<WCS?>(), Arg.Any<double?>(), Arg.Any<CancellationToken>())
+            .ReturnsForAnyArgs(Task.FromResult(new PlateSolveResult(other, TimeSpan.Zero)));
+        (await e2e.Controller.Document.ShouldNotBeNull().PlateSolveAsync(solver, ct)).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Marks is { WhyNoCatalogue: not null } && !e2e.State.IsFindingStarMarks, "the new solution's look", ct);
+
+        var second = e2e.Controller.Document.ShouldNotBeNull().Findings.Marks.ShouldNotBeNull();
+        second.Found.ShouldAllBe(static star => star.Catalogue == null, "no star keeps a catalogue entry of the earlier solution");
+        (second.Matched, second.Catalogued).ShouldBe((0, 0));
+        second.WhyNoCatalogue.ShouldNotBeNull().ShouldNotContain("ASTAP", Case.Insensitive, "the overlay never asks ASTAP, so its wording does not name it");
+    }
+
+    /// <summary>A catalogue read that fails says it failed, keeps the stars found, and is asked again when another solution lands.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AFailedCatalogueReadSaysSoAndTheNextSolutionAsksAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (db, stars) = await CataloguedAsync(ct);
+        await using var e2e = ViewerE2E.Start(1f);
+        await e2e.OpenAsync(WriteFrame(e2e, "failed.fits", stars.Select(static s => (s.X, s.Y)), wcs: null), ct);
+        e2e.Key(InputKey.S);
+        var unsolved = await MarksAsync(e2e, ct);
+
+        var document = e2e.Controller.Document.ShouldNotBeNull();
+        document.NoteStarCatalogueFailed();
+        var failed = document.Findings.Marks.ShouldNotBeNull();
+        failed.Found.Length.ShouldBe(unsolved.Found.Length, "the stars found stay on show");
+        failed.WhyNoCatalogue.ShouldNotBeNull().ShouldContain("failed");
+        StarMarkLegend.Words(failed, measured: 1, looking: false, default).Catalogue.ShouldBe(failed.WhyNoCatalogue, "not 'yet', for ever");
+
+        // A solution that lands later is looked up again.
+        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(db);
+        var solver = Substitute.For<IPlateSolverFactory>();
+        solver.SolveFileAsync(Arg.Any<string>(), Arg.Any<ImageDim?>(), Arg.Any<float>(), Arg.Any<WCS?>(), Arg.Any<double?>(), Arg.Any<CancellationToken>())
+            .ReturnsForAnyArgs(Task.FromResult(new PlateSolveResult(Solution, TimeSpan.Zero)));
+        (await document.PlateSolveAsync(solver, ct)).ShouldBeTrue();
+        await e2e.PumpUntilAsync(() => document.Findings.Marks is { WhyNoCatalogue: null }, "the catalogue to be looked up", ct);
     }
 
     /// <summary>Where there is no room for every mark, the brightest are drawn and the legend says so; zoomed in, all are.</summary>
@@ -304,6 +395,8 @@ public class StarMarkOverlayTests
         StarMarkLegend.Words(found, measured: 1, looking: false, default).ShouldBe(("Found in this frame: 2", "No catalogue stars: this frame has no plate solution", null));
         StarMarkLegend.Words(found.WithCatalogue([new FrameStar(1f, 1f, 8f), new FrameStar(40f, 40f, 9f)], Solution, 3f), measured: 1, looking: false, default)
             .ShouldBe(("Found in this frame: 2", "In the Tycho-2 catalogue: 2, 1 of them found", null));
+        StarMarkLegend.Words(found.WithCatalogue([], Solution, 3f), measured: 1, looking: false, default)
+            .ShouldBe(("Found in this frame: 2", "No Tycho-2 catalogue stars on this frame", null), "none, not 'all of them found'");
     }
 
     [Fact]

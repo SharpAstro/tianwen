@@ -153,6 +153,17 @@ public class StarMarksTests
     }
 
     [Fact]
+    public void AFrameWithNoCatalogueKeepsNoCatalogueLinkFromAnEarlierSolution()
+    {
+        var solved = Marks((10f, 10f, 50f)).WithCatalogue([new FrameStar(10f, 10f, 8f)], Anywhere, Fwhm);
+
+        var without = StarMarks.OfFrame(solved.Found, Anywhere, "No catalogue stars: no catalogue");
+
+        without.Found[0].Catalogue.ShouldBeNull();
+        (without.Matched, without.Catalogued).ShouldBe((0, 0));
+    }
+
+    [Fact]
     public void WhatTheCatalogueSaysAtAPlaceIsTheNearestStars()
     {
         var marks = Marks((10f, 10f, 50f), (30f, 30f, 8f)).WithCatalogue([new FrameStar(10.5f, 10f, 8f), new FrameStar(80f, 80f, 6f)], Anywhere, Fwhm);

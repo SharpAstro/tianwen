@@ -1408,6 +1408,7 @@ public sealed class ViewerController(
             {
                 // What was known before the run stays on show: the measured stars, or the found ones where the catalogue failed.
                 logger.LogWarning(ex, "Star overlay: looking for the frame's stars failed");
+                document.NoteStarCatalogueFailed();
                 state.StatusMessage = document.Findings.Marks is null
                     ? "Finding the frame's stars failed; the overlay shows the measured ones"
                     : "Reading the star catalogue failed; the overlay shows the frame's stars alone";

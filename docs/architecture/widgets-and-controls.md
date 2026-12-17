@@ -660,6 +660,18 @@ colour repeats it, so the marks are told apart without seeing red and green, and
 - **A mosaic is searched through a running 2 by 2 mean**, which has no colour pattern. Its last row and column have no whole square and
   are absent; averaged by halves they read as a line of stars.
 - A source with no controller behind it (the live preview) shows its measured stars as rings, and its legend says "measured".
+- **What is drawn is what is clickable, from one pass.** `RenderStarOverlay` records each mark it draws (`DrawnStarMarks`, replaced whole
+  each frame and tied to the `StarMarks` it drew); `FindStarMarkAt` reads that and never works out the cap again. A star left out for want
+  of room is not under the pointer, so a click on bare sky clears the selection and reaches the object behind it. A ring is hit inside its
+  radius, a catalogue's ticks out to their far ends (`radius + 6.5 dpi`).
+- **`OfFrame` is a frame's stars with no catalogue**: it clears each star's catalogue link, so a solution whose catalogue cannot be read
+  leaves no tick and no "matched" count from the one before. The legend says "No Tycho-2 catalogue stars on this frame" for a solved frame
+  the catalogue has none on (never "all of them found"), says so when the read failed (`NoteStarCatalogueFailed`; a later solution asks
+  again), and never names ASTAP on a host with no catalogue.
+- **The S button works on any frame the measuring detector ran on** (`Findings.Stars is not null`, as `TickStarMarks` asks), including one
+  that found no star: the deeper finder helps most there. Its number is the measured count until the overlay has looked, then the found count.
+- **The legend's swatches are the picture's marks** (`DrawFoundMark`, `DrawCatalogueMark`), drawn from the fill rect's middle at the layout's
+  `Scale`, never the DPI's.
 
 The tests are `StarMarksTests` and `StarMarkOverlayTests`. `StarOverlayPictures` writes the viewer's pictures of any frame
 (`TIANWEN_STAR_OVERLAY_FRAMES`, `TIANWEN_STAR_OVERLAY_OUT`): look at them after a change, the duplicate catalogue entries and a legend

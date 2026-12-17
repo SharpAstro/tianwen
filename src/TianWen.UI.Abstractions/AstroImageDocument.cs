@@ -1439,12 +1439,32 @@ public sealed class AstroImageDocument : IPreviewSource
         else
         {
             var db = catalogue is null ? null : await catalogue(cancellationToken).ConfigureAwait(false);
-            var (stars, why) = await CatalogFrameStars.ReadAsync(solution, UnstretchedImage.Width, UnstretchedImage.Height, installed: null, db, cancellationToken).ConfigureAwait(false);
-            marks = stars is null
-                ? StarMarks.OfFrame(marks.Found, wcs, $"No catalogue stars: {why}")
-                : marks.WithCatalogue(stars.Stars, solution, Findings.MedianFwhm);
+            if (db is null)
+            {
+                // Said for a person: the reader's own wording names the ASTAP database, which the overlay never asks.
+                marks = StarMarks.OfFrame(marks.Found, wcs, "No catalogue stars: this computer has no star catalogue");
+            }
+            else
+            {
+                var (stars, why) = await CatalogFrameStars.ReadAsync(solution, UnstretchedImage.Width, UnstretchedImage.Height, installed: null, db, cancellationToken).ConfigureAwait(false);
+                marks = stars is null
+                    ? StarMarks.OfFrame(marks.Found, wcs, $"No catalogue stars: {why}")
+                    : marks.WithCatalogue(stars.Stars, solution, Findings.MedianFwhm);
+            }
         }
         UpdateFindings(static (known, found) => known with { Marks = found }, marks);
+    }
+
+    /// <summary>
+    /// Records that reading the catalogue failed, so the legend says so beside the status line and not "yet" for ever: the
+    /// run is not asked again for this solution. Does nothing before the frame's own stars are found.
+    /// </summary>
+    public void NoteStarCatalogueFailed()
+    {
+        if (Findings.Marks is { } marks)
+        {
+            UpdateFindings(static (known, failed) => known with { Marks = failed }, StarMarks.OfFrame(marks.Found, Findings.Wcs, "No catalogue stars: reading the catalogue failed"));
+        }
     }
 
     private async Task DetectStarsPinnedAsync(Action<Image, StarList>? whileResident, CancellationToken cancellationToken)

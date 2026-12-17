@@ -25,6 +25,18 @@ namespace TianWen.UI.Abstractions
         internal StarMarkCount StarMarksDrawn => _starMarkCount;
 
         /// <summary>
+        /// One thing a click can land on: where it is in the image, how far from there a click still lands on it (in design pixels on
+        /// screen), and the star it selects (a tick of a found star selects the found star, not the catalogue's place).
+        /// </summary>
+        private readonly record struct DrawnStarMark(float HitX, float HitY, float ReachPx, float X, float Y, float Significance);
+
+        /// <summary>What a frame drew of the marks, and of which marks: the one source of what a click on the overlay can land on.</summary>
+        private sealed record DrawnStarMarks(StarMarks From, ImmutableArray<DrawnStarMark> Marks);
+
+        /// <summary>The marks the last frame drew, replaced whole by each frame, so the input thread reads a finished set.</summary>
+        private DrawnStarMarks? _drawnStarMarks;
+
+        /// <summary>
         /// The star overlay (#2206): a ring round every star found in the frame, ticks about every star the catalogue puts on it.
         /// Until the finder has run, and for a source with no document (a live preview), the rings are the measured stars.
         /// </summary>
@@ -36,6 +48,7 @@ namespace TianWen.UI.Abstractions
         private void RenderStarOverlay(ViewerState state, FrameFindings findings)
         {
             _starMarkCount = default;
+            _drawnStarMarks = null;
             // Geometry from the single layout pass -- consistent with the rendered image by construction.
             var area = _layout.ImageArea;
             var layout = CurrentViewportLayout(state);
@@ -53,14 +66,18 @@ namespace TianWen.UI.Abstractions
                     var own = MathF.Max(star.HFD * 0.5f * state.Zoom, 6f);
                     if (InView(area, (float)sx, (float)sy, own))
                     {
-                        DrawFoundMark((float)sx, (float)sy, own);
+                        DrawFoundMark((float)sx, (float)sy, own, StarMarkStroke, onPicture: true);
                     }
                 }
                 return;
             }
 
             var radius = StarMarkRadius(findings, state.Zoom, dpi);
-            var room = Math.Max(1, (int)(area.Width * area.Height / (StarMarkCellPx * StarMarkCellPx * dpi * dpi)));
+            var room = StarMarkRoom(area, dpi);
+            // The marks drawn are the marks a click can land on: recorded here as they are drawn, never counted again beside this.
+            // A ring is hit inside its radius; ticks reach out to their far ends.
+            var tickReachPx = radius + (6.5f * dpi);
+            var drawn = ImmutableArray.CreateBuilder<DrawnStarMark>();
             var (foundInView, foundShown) = (0, 0);
             foreach (var star in marks.Found.AsSpan())
             {
@@ -80,8 +97,10 @@ namespace TianWen.UI.Abstractions
                     // Where the plate solution puts it, not where it was found: the two apart is the solution's own error, on show.
                     var (kx, ky) = WcsAnnotationLayer.ImageToScreen(known.X, known.Y, layout);
                     DrawCatalogueMark((float)kx, (float)ky, radius, dpi);
+                    drawn.Add(new DrawnStarMark(known.X, known.Y, tickReachPx, star.X, star.Y, star.Significance));
                 }
-                DrawFoundMark((float)sx, (float)sy, radius);
+                DrawFoundMark((float)sx, (float)sy, radius, StarMarkStroke, onPicture: true);
+                drawn.Add(new DrawnStarMark(star.X, star.Y, radius, star.X, star.Y, star.Significance));
             }
 
             var (missingInView, missingShown) = (0, 0);
@@ -97,24 +116,48 @@ namespace TianWen.UI.Abstractions
                 {
                     missingShown++;
                     DrawCatalogueMark((float)sx, (float)sy, radius, dpi);
+                    drawn.Add(new DrawnStarMark(star.X, star.Y, tickReachPx, star.X, star.Y, float.NaN));
                 }
             }
             _starMarkCount = new StarMarkCount(foundInView, foundShown, missingInView, missingShown);
+            _drawnStarMarks = new DrawnStarMarks(marks, drawn.ToImmutable());
         }
 
         /// <summary>A mark's ring on screen: about the star's half-flux circle, and never too small to see.</summary>
         private static float StarMarkRadius(FrameFindings findings, float zoom, float dpi)
             => MathF.Max(float.IsFinite(findings.MedianHfd) ? findings.MedianHfd * 0.75f * zoom : 0f, 5f * dpi);
 
+        /// <summary>How many marks of each kind the image area has room for; the drawing and the hit test both ask it.</summary>
+        private static int StarMarkRoom(in RectF32 area, float dpi)
+            => Math.Max(1, (int)(area.Width * area.Height / (StarMarkCellPx * StarMarkCellPx * dpi * dpi)));
+
         private static bool InView(in RectF32 area, float x, float y, float radius)
             => x + radius >= area.X && x - radius <= area.X + area.Width && y + radius >= area.Y && y - radius <= area.Y + area.Height;
 
-        private void DrawFoundMark(float x, float y, float radius)
-            => DrawEllipseOverlay(x, y, radius, radius, 0f, StarMarkLegend.FoundColor, StarMarkStroke);
-
-        /// <summary>Four ticks outside the ring's place, so a star that has both shows both and stays in view between them.</summary>
-        private void DrawCatalogueMark(float x, float y, float radius, float dpi)
+        /// <summary>
+        /// The ring round a found star, for the picture and the legend's swatch alike: the one place its colour and shape are drawn.
+        /// <paramref name="stroke"/> is in the unit of the target (design pixels for the picture's overlay call, device pixels for the renderer).
+        /// </summary>
+        private void DrawFoundMark(float x, float y, float radius, float stroke, bool onPicture)
         {
+            if (onPicture)
+            {
+                DrawEllipseOverlay(x, y, radius, radius, 0f, StarMarkLegend.FoundColor, stroke);
+            }
+            else
+            {
+                // On the renderer, not through the overlay's own call: that one draws on the picture.
+                Renderer.DrawEllipse((x, y), (radius, 0f), (0f, radius), StarMarkLegend.FoundColor, stroke);
+            }
+        }
+
+        /// <summary>
+        /// Four ticks outside the ring's place, so a star that has both shows both and stays in view between them.
+        /// <paramref name="unit"/> is what a design pixel is on the target: the picture's DPI scale, the legend's own scale.
+        /// </summary>
+        private void DrawCatalogueMark(float x, float y, float radius, float unit)
+        {
+            var dpi = unit;
             var color = StarMarkLegend.CatalogueColor;
             var thick = MathF.Max(1f, MathF.Round(StarMarkStroke * dpi));
             var length = 5f * dpi;
@@ -143,15 +186,17 @@ namespace TianWen.UI.Abstractions
                 drawFill: (fill, rect) =>
                 {
                     var (x, y) = (rect.X + (rect.Width * 0.5f), rect.Y + (rect.Height * 0.5f));
-                    var radius = rect.Height * 0.2f;
+                    // The same marks as the picture's, at the layout's own scale (the fill rect is in the units RenderLayout was given
+                    // Scale for, not the DPI's): a ring, and ticks that end inside the swatch, both from its middle.
+                    var unit = Scale.ToSurface(1f);
+                    var radius = MathF.Max(2f * unit, (MathF.Min(rect.Width, rect.Height) * 0.5f) - (6.5f * unit));
                     switch (fill.Key)
                     {
                         case StarMarkLegend.FoundFillKey:
-                            // On the renderer, not through the overlay's own call: that one draws on the picture.
-                            Renderer.DrawEllipse((x, y), (radius * 1.4f, 0f), (0f, radius * 1.4f), StarMarkLegend.FoundColor, StarMarkStroke * DpiScale);
+                            DrawFoundMark(x, y, radius, StarMarkStroke * unit, onPicture: false);
                             break;
                         case StarMarkLegend.CatalogueFillKey:
-                            DrawCatalogueMark(x, y, radius * 0.6f, DpiScale * 0.8f);
+                            DrawCatalogueMark(x, y, radius, unit);
                             break;
                     }
                 });
@@ -163,35 +208,28 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private ImagedStar? FindStarMarkAt(ViewerState state, double x, double y)
         {
-            if (Findings.Marks is not { } marks || state.Zoom <= 0f)
+            // What is drawn is what is clickable: the marks the last frame drew, taken from that frame and never worked out again here.
+            // A set drawn from other marks (a frame since replaced) answers nothing.
+            if (_drawnStarMarks is not { } shown || !ReferenceEquals(shown.From, Findings.Marks) || state.Zoom <= 0f)
             {
                 return null;
             }
 
-            var reach = StarMarkRadius(Findings, state.Zoom, DpiScale) / state.Zoom;
-            (float X, float Y, float Significance)? best = null;
-            var bestSq = reach * reach;
-            foreach (var star in marks.Found.AsSpan())
+            DrawnStarMark? best = null;
+            var bestSq = float.PositiveInfinity;
+            foreach (var mark in shown.Marks.AsSpan())
             {
-                Take(star.X, star.Y, star.Significance);
-            }
-            foreach (var star in marks.CatalogueOnly.AsSpan())
-            {
-                Take(star.X, star.Y, float.NaN);
+                var (dx, dy) = ((float)x - mark.HitX, (float)y - mark.HitY);
+                var sq = (dx * dx) + (dy * dy);
+                var reach = mark.ReachPx / state.Zoom;
+                if (sq <= reach * reach && sq <= bestSq)
+                {
+                    (best, bestSq) = (mark, sq);
+                }
             }
             return best is { } hit
                 ? new ImagedStar(HFD: float.NaN, StarFWHM: float.NaN, SNR: hit.Significance, Flux: float.NaN, XCentroid: hit.X, YCentroid: hit.Y, Ellipticity: float.NaN)
                 : null;
-
-            void Take(float starX, float starY, float significance)
-            {
-                var (dx, dy) = ((float)x - starX, (float)y - starY);
-                var sq = (dx * dx) + (dy * dy);
-                if (sq <= bestSq)
-                {
-                    (best, bestSq) = ((starX, starY, significance), sq);
-                }
-            }
         }
     }
 }

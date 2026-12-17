@@ -55,7 +55,9 @@ public static class StarMarkLegend
 
         var catalogue = looking && marks.WhyNoCatalogue is not null
             ? "Looking up the catalogue..."
-            : marks.WhyNoCatalogue ?? (marks.Matched == marks.Catalogued
+            : marks.WhyNoCatalogue ?? (marks.Catalogued == 0
+                ? "No Tycho-2 catalogue stars on this frame"
+                : marks.Matched == marks.Catalogued
                 ? string.Create(inv, $"In the Tycho-2 catalogue: {marks.Catalogued:N0}, all of them found")
                 : string.Create(inv, $"In the Tycho-2 catalogue: {marks.Catalogued:N0}, {marks.Matched:N0} of them found"));
         var note = count.LeftSomeOut
