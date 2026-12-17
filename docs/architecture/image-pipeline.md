@@ -493,7 +493,7 @@ remover refuse a peak above 1.5. A declared image above 1.0 reaches one divided 
 the gradient step divides it into the model and multiplies the result back, so it writes on its input's scale; the
 enhance pipeline takes it in divided, once, at `SharpenPipeline.ProcessAsync` (`ScaleFloatValuesIntoModelRange`), so
 every route gets it (the enhance step, `image sharpen`, the viewer, the node's enhance endpoint), as such a file was
-before #2504, and the result is on `[0, 1]`. `deblur` and `combine` went to version 2 with this. Inside the pipeline a
+before #2504, and the result (`SharpenResult`) is on `[0, 1]`: the writers of a linear result (the enhance step, `image sharpen` and its plates, the node's endpoint) multiply it back by `SharpenResult.ModelRangeDivisor` (`Image.BackOnTheScaleOfAnEnhanceOf`), so the files are on the input's scale (#2804). `deblur` and `combine` went to version 2 with this. Inside the pipeline a
 deblur that lifts a star declares its result in turn, and every model after it (the gradient, the star remover, the
 denoiser) takes that frame through `Image.ThroughModelRangeAsync` or the one-scale routine and hands it back on the frame's
 scale (#2533), so an enhance with a deblur can end above 1.0, labelled with the peak it holds.

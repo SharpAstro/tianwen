@@ -2410,7 +2410,7 @@ internal sealed partial class ImageSubCommand(
     /// Writes <paramref name="image"/>, on [0, 1], to a FITS on the scale <paramref name="source"/> came in, or as it is where that is
     /// null (a stretched image). The image itself is left as it is, for the picture drawn from it.
     /// </summary>
-    private static void WriteOnTheScaleOf(Image? source, float modelRangeDivisor, Image image, string path, WCS? wcs, Dictionary<string, (object Value, string Comment)> header)
+    internal static void WriteOnTheScaleOf(Image? source, float modelRangeDivisor, Image image, string path, WCS? wcs, Dictionary<string, (object Value, string Comment)> header)
     {
         var written = source is null ? image : image.BackOnTheScaleOfAnEnhanceOf(source, modelRangeDivisor);
         written.WriteToFitsFile(path, wcs, header);

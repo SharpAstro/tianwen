@@ -345,6 +345,9 @@ public sealed class SharpenPipeline(
         {
             var declared = source;
             source = declared.ScaleFloatValuesIntoModelRange();
+            // Report the divisor that was applied, not the peak: ScaleFloatValuesIntoModelRange divides by ModelInputDivisor, which
+            // is the stated SATURATE where that stands above the peak, and the writer must multiply back by what was divided.
+            modelRangeDivisor = declared.ModelInputDivisor;
             logger?.LogInformation(
                 "SharpenPipeline: the input says it is on a unit scale, with highlights up to {Peak}; divided by its peak for the models, which take [0, 1].",
                 declared.MaxValue);
