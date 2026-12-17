@@ -107,27 +107,113 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     public TimeSpan ReParkWaited { get; private set; }
 
     /// <summary>
-    /// Waits until <paramref name="done"/> holds or <paramref name="bound"/> has passed, YIELDING between looks, never
-    /// sleeping on a timer: a 1 ms <c>Task.Delay</c> is about 11 ms on Windows even with the timer resolution raised,
-    /// and two of them per advance were most of what a pumped run cost (#1122: 22 ms of a 22 ms advance, measured).
-    /// Returns whether it held.
+    /// Waits until <paramref name="done"/> holds or <paramref name="bound"/> has passed, ASLEEP between looks: it looks again
+    /// when a sleep parks or leaves its park (<see cref="NextParkChange"/>, which is what every <paramref name="done"/> the pump
+    /// passes here reads), when <paramref name="ends"/> ends, or when the bound runs out. Returns whether it held.
     /// </summary>
-    private static async ValueTask<bool> WaitUntilAsync(Func<bool> done, TimeSpan bound, CancellationToken cancellationToken)
+    /// <remarks>
+    /// It used to YIELD between looks (#1122), because a 1 ms <c>Task.Delay</c> was about 11 ms on Windows; a yield loop is
+    /// never asleep, and held a core for as long as it waited (#2081). Measured on CI before the change, the whole functional
+    /// suite twice per wait: on Linux this is 4% faster and takes 20% less CPU; on Windows it is 9% slower and takes the same
+    /// CPU, since a woken wait there runs about 5 ms after its timer fires and the tests' own work fills the cores anyway
+    /// (<c>docs/architecture/session-test-harness.md</c>).
+    /// </remarks>
+    private async ValueTask<bool> WaitUntilAsync(Func<bool> done, TimeSpan bound, Task? ends, CancellationToken cancellationToken)
     {
         var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
-        while (!done())
+        while (true)
         {
-            if (cancellationToken.IsCancellationRequested
-                || global::System.Diagnostics.Stopwatch.GetElapsedTime(start) >= bound)
+            // Taken BEFORE the look: a park that changes between the look and the wait has already ended this task.
+            var change = NextParkChange;
+            if (done())
+            {
+                return true;
+            }
+
+            var left = bound - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
+            if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
             {
                 return false;
             }
 
-            await Task.Yield();
+            await WaitForAnyAsync(left, change, ends, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Waits until the thread pool has no queued work, <paramref name="isDone"/> holds or <see cref="SettleBound"/> has passed.
+    /// The pool raises no event, so this gives the queue one turn (a single <c>Task.Yield</c>, which puts the rest of this wait
+    /// at the back of the pool's queue) and then looks again each millisecond.
+    /// </summary>
+    private static async ValueTask WaitForQuietPoolAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    {
+        var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        var gaveTurn = false;
+        while (ThreadPool.PendingWorkItemCount != 0 && !isDone())
+        {
+            var left = SettleBound - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
+            if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            if (!gaveTurn)
+            {
+                gaveTurn = true;
+                await Task.Yield();
+            }
+            else
+            {
+                await WaitForAnyAsync(left < LookAgain ? left : LookAgain, change: null, ends, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>How often <see cref="WaitForQuietPoolAsync"/> looks at the pool's queue again.</summary>
+    private static readonly TimeSpan LookAgain = TimeSpan.FromMilliseconds(1);
+
+    /// <summary>Sleeps until <see cref="MinimumDwell"/> has passed since <paramref name="advancedAt"/>, or until <paramref name="ends"/> ends.</summary>
+    private static async ValueTask DwellAsync(long advancedAt, Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    {
+        var left = MinimumDwell - global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt);
+        if (isDone() || left <= TimeSpan.Zero || cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
 
-        return true;
+        await WaitForAnyAsync(left, change: null, ends, cancellationToken);
     }
+
+    /// <summary>
+    /// Waits for <paramref name="change"/>, <paramref name="ends"/> or a timer of <paramref name="look"/>, whichever is first, and
+    /// cancels the timer if it was not. The timer is the ordinary one (<see cref="HighResolutionWait.CoarseDelayAsync(TimeSpan, CancellationToken)"/>,
+    /// under the resolution <see cref="WindowsTimerResolution"/> holds up): the high-resolution timer measured no better here,
+    /// since what a woken wait waits for on a busy machine is a thread, not the timer (#2081).
+    /// </summary>
+    private static async Task WaitForAnyAsync(TimeSpan look, Task? change, Task? ends, CancellationToken cancellationToken)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var timer = HighResolutionWait.CoarseDelayAsync(look, stop.Token);
+        var first = (change, ends) switch
+        {
+            (null, null) => Task.WhenAny(timer),
+            ({ } c, null) => Task.WhenAny(c, timer),
+            (null, { } e) => Task.WhenAny(e, timer),
+            ({ } c, { } e) => Task.WhenAny(c, e, timer),
+        };
+        await first;
+        await stop.CancelAsync();
+    }
+
+    /// <summary>Ended when a <see cref="SleepAsync"/> parks or leaves its park, and replaced by the next (<see cref="SignalParksChanged"/>).</summary>
+    private TaskCompletionSource _parksChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>What a wait of the pump takes before it looks: ends at the next park or leave.</summary>
+    private Task NextParkChange => Volatile.Read(ref _parksChanged).Task;
+
+    /// <summary>Ends the current <see cref="NextParkChange"/> and starts the next.</summary>
+    private void SignalParksChanged()
+        => Interlocked.Exchange(ref _parksChanged, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
     /// <summary>
     /// Waits, on a real 1 ms <c>Task.Delay</c> (about 11 ms on Windows) and never by spinning, until <paramref name="held"/> lets go or <paramref name="isDone"/>
@@ -358,7 +444,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         TimeSpan? coarsestStep = null,
         Func<bool>? clockHeld = null,
         CancellationToken cancellationToken = default)
-        => PumpCoreAsync(() => loopTask.IsCompleted, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, clockHeld: clockHeld);
+        => PumpCoreAsync(() => loopTask.IsCompleted, maxFakeTime, onIteration, progress, finestStep, coarsestStep, cancellationToken, clockHeld: clockHeld,
+            ends: loopTask);
 
     /// <summary>
     /// The same cooperative pump as <see cref="PumpUntilCompletedAsync"/> for a loop that never completes
@@ -399,7 +486,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         CancellationToken cancellationToken = default,
         TimeSpan? settleBound = null,
         Func<TimeSpan, Task>? advance = null,
-        Func<bool>? clockHeld = null)
+        Func<bool>? clockHeld = null,
+        Task? ends = null)
     {
         var settle = settleBound ?? SettleBound;
         var finest = finestStep ?? DefaultFinestStep;
@@ -407,11 +495,10 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(finest, TimeSpan.Zero, nameof(finestStep));
         ArgumentOutOfRangeException.ThrowIfLessThan(coarsest, finest, nameof(coarsestStep));
 
-        // The pump no longer waits on a timer (#1122: it yields, and a parked sleep is released by the
-        // advance that reaches it), but the code under test may, and the parked sleeps keep a 50 ms
-        // backstop. Before #1122 every wait here asked for 1 ms and got the Windows scheduling quantum,
-        // ~15.7 ms, and holding the resolution up took the functional suite from 3m05 to 1m20. Treat
-        // it as removing a floor, never as a fix for a slow test.
+        // The pump's waits sleep on a timer between looks (#2081), the code under test may too, and the parked sleeps
+        // keep a 50 ms backstop. Before #1122 every wait here asked for 1 ms and got the Windows scheduling quantum,
+        // ~15.7 ms, and holding the resolution up took the functional suite from 3m05 to 1m20. Treat it as removing a
+        // floor, never as a fix for a slow test.
         using var _ = WindowsTimerResolution.Raise();
 
         var pumped = TimeSpan.Zero;
@@ -438,14 +525,14 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // instead of failing with a diagnosis. Waiting a short while and then advancing anyway
             // costs the paced case nothing (a waiter appears at once) and keeps the loop live for the
             // phases that have no waiter at all.
-            await WaitUntilAsync(() => WaiterCount > 0 || isDone(), PacingBound, cancellationToken);
+            await WaitUntilAsync(() => WaiterCount > 0 || isDone(), PacingBound, ends, cancellationToken);
 
             // And until the pool has no queued work. What a timer woke (the imaging loop's PeriodicTimer), and a loop
             // just started with Task.Run, are parked on nothing the pump can see, and a parked device keeps the waiter
             // count above zero regardless. The old pump's 11 ms delays let such work run by accident; without this a
             // loop was overtaken by a hundred advances before it ran once (FakeTimePumpTests' healthy loop saw no
             // tick, #1017's shape). Bounded short: other tests' work shares the pool.
-            await WaitUntilAsync(() => ThreadPool.PendingWorkItemCount == 0 || isDone(), SettleBound, cancellationToken);
+            await WaitForQuietPoolAsync(isDone, ends, cancellationToken);
 
             if (isDone() || cancellationToken.IsCancellationRequested)
             {
@@ -486,7 +573,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // due by now, and the clock does not move on until each has left its park. The waiter pacing above
             // cannot do this, since a parked device keeps the count above zero, and a step that lands exactly on a
             // 100 ms poll is worth nothing if the poll then reads the time of the step after it.
-            await WaitUntilAsync(() => !HasReleasedParks() || isDone(), PacingBound, cancellationToken);
+            await WaitUntilAsync(() => !HasReleasedParks() || isDone(), PacingBound, ends, cancellationToken);
 
             if (onIteration is not null)
             {
@@ -499,18 +586,19 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // released two parks of which one ends without parking (one axis's pulse wait while the other's runs on),
             // which a guide loop does every few seconds of fake time (#1910): the count never climbs back.
             var reParkStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
-            if (!await WaitUntilAsync(() => WaiterCount >= waitersBefore || isDone(), settle, cancellationToken))
+            if (!await WaitUntilAsync(() => WaiterCount >= waitersBefore || isDone(), settle, ends, cancellationToken))
             {
                 ReParkWaitsRunOut++;
             }
             ReParkWaited += global::System.Diagnostics.Stopwatch.GetElapsedTime(reParkStart);
 
-            // And never less than a short dwell per advance, yielding. Nothing the pump can observe says that a loop
+            // And never less than a short dwell per advance, asleep. Nothing the pump can observe says that a loop
             // just started, or still being compiled, has reached its first wait: measured, a healthy loop on a
             // PeriodicTimer was overtaken by all hundred advances of a budget, in 18 ms, before it ticked once. The old
             // pump's two 11 ms delays were this dwell by accident; this is it on purpose, at a twentieth of the cost.
-            await WaitUntilAsync(() => isDone()
-                || global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt) >= MinimumDwell, MinimumDwell, cancellationToken);
+            // Without it the clock outruns the loop: a wait that ended at once in its place (#2081's experiment, off
+            // Windows) failed FakeTimePumpTests' WithAProgressProbeTheSameLoopIsAllowedToFinish.
+            await DwellAsync(advancedAt, isDone, ends, cancellationToken);
 
             // Charge the budget only while the loop is NOT moving. The probe is read AFTER the wait
             // above, so a loop whose continuation merely had to wait its turn on the pool counts as
@@ -720,6 +808,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             _parkedSleeps[id] = park;
             parked?.Invoke(park.Target);
             Interlocked.Increment(ref _waiterCount);
+            SignalParksChanged();
             try
             {
                 while (_fake.GetUtcNow() < target)
@@ -732,6 +821,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             {
                 Interlocked.Decrement(ref _waiterCount);
                 _parkedSleeps.TryRemove(id, out _);
+                SignalParksChanged();
             }
         }
         else
