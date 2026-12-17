@@ -664,6 +664,28 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image's planes (shared, not copied, and not turned over) labelled with <paramref name="rowOrder"/>; this image where it
+    /// says so already. The label is what a FITS file's <c>ROWORDER</c> card says: which way up the rows in memory are meant, never
+    /// an instruction to move them.
+    /// </summary>
+    /// <remarks>A view, not a second owner: do not release both it and the original.</remarks>
+    public Image WithRowOrder(RowOrder rowOrder)
+    {
+        if (imageMeta.RowOrder == rowOrder)
+        {
+            return this;
+        }
+
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        return new Image(data, BitDepth, MaxValue, MinValue, Pedestal, imageMeta with { RowOrder = rowOrder }, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
     /// This image's planes (shared, not copied) labelled with the peak and the floor they hold, at the cost of a pass over them; this image
     /// where the labels are right already, or no sample is a number. For a step whose arithmetic can leave its input's range, before its
     /// result is written: a demosaic lifts a star's edge above every raw sample, and <see cref="DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/>

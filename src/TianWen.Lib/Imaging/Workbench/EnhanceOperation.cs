@@ -122,10 +122,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// denoise, whose bound then reads each pixel's noise from it, so a thin-covered border comes out otherwise. Version 5
     /// (2026-12-12, #2701 R1.7): the star removal's hold is floored at the sky where the input is itself a hole
     /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer copied into the plate.
-    /// Version 6 (2026-12-17, #2804): the result is on its input's scale, where an input in ADU came back on [0, 1].</remarks>
+    /// Version 6 (2026-12-17, #2804): the result is on its input's scale, where an input in ADU came back on [0, 1]. Version 7 (2026-12-17,
+    /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such a photo.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 6,
+        Version: 7,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,

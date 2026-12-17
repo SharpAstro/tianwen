@@ -100,6 +100,34 @@ already inside the range is written as it is. **A plate outside it is mapped in 
 output on THAT scale, so an aligned master that rings below zero at its border came back as a starless red with
 its sky at 0.031 where the plate's was 0.009. Pinned by `RcAstroRangeMapTests`.
 
+### The result is the same way up as the photo
+
+**The plate is always handed over marked `TOP-DOWN`, and the result gets the photo's own row order back** (2026-12-17,
+#2820). The CLI (2.6.9, all three products) turns a plate over when its `ROWORDER` card says `BOTTOM-UP` or is missing,
+and always answers `TOP-DOWN`. The wrapper used to write the photo's own card, so a photo marked `BOTTOM-UP` came back
+upside down under its old label, and whatever combined it with the photo (the star layer, the core protection, the dig
+fill) worked on the wrong pixels. The planes go over as they lie in memory; the card only keeps the CLI from turning
+them, and a photo that says `TOP-DOWN` already is written byte for byte as before. Whoever calls `rc-astro` by hand, in a
+script, owes it the same card.
+
+**An answer that is upside down all the same is refused** (`RcAstroRowAgreement`, an `RcAstroCliException`): a later CLI
+may change its rule, and nothing else would notice. It reads the photo's grain: the share of neighbouring pixels that step
+the same way in photo and answer, with the answer as it stands and with its rows turned over. It refuses when the
+turned-over reading wins by 0.10 or more, over at least 1,024 pairs.
+
+| Photo and answer | As it stands | Rows turned over |
+|---|---|---|
+| StarXTerminator, 14 photos | 0.85 to 0.99 | 0.50 |
+| StarXTerminator, a 512 px crop of the Lagoon's star cloud | 0.74 | 0.50 |
+| BlurXTerminator, 3 photos, its defaults and `--sn 1 --ss 0.7` | 0.95 to 0.99 | 0.50 |
+| NoiseXTerminator, 3 photos, `--dn 0.5` | 0.97 to 0.99 | 0.50 |
+| NoiseXTerminator, 3 photos, `--dn 1` | 0.66 to 0.75 | 0.50 |
+
+It takes about 30 ms on a 26 Mpx colour photo. The picture itself is a poor witness: compared by coarse blocks, the
+Helix Nebula agrees with its photo at 0.9997 as it stands and at 0.977 turned over, and on that crop neither order
+wins clearly. A flat frame, one that is the same upside down, one with blank margins and one too small to judge are
+never refused. Pinned by `RcAstroRowOrderTests`.
+
 ## BlurX clips a sharpened star at the ceiling
 
 BlurX's output stops at 1, and sharpening lifts a star's peak above its input: on LDN 1622's green master the

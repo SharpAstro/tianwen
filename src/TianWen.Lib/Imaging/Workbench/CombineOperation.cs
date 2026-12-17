@@ -46,10 +46,12 @@ public sealed class CombineOperation(
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
     /// settings give other pixels. Version 5 (2026-12-12, #2701 R1.7): its star split's hold is floored at the sky where a
     /// master is itself a hole (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer
-    /// copied into the starless plate; the same settings give other pixels on such a master.</remarks>
+    /// copied into the starless plate; the same settings give other pixels on such a master. Version 6 (2026-12-17,
+    /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such a photo.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 5,
+        Version: 6,
         Title: "Combine",
         Verb: "image combine",
         OperationOutputKind.Stored,

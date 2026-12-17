@@ -117,9 +117,11 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// (<see cref="StackingPipeline.CometLayerExclusions"/>), so the same settings give other pixels. Version 3
     /// (2026-12-03): its per-frame star removal runs StarXTerminator at its largest tile overlap, 0.5
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
-    /// settings give other pixels again.</remarks>
+    /// settings give other pixels again. Version 5 (2026-12-17,
+    /// #2820): a light marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
+    /// other pixels on such lights.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 4, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 5, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
