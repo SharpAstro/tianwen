@@ -933,7 +933,7 @@ per rule and points here.
   vote** (`BadPixelAccumulator.WeakOutlierSigma`): a pixel 2 sigma warm in every sub is a defect a per-sub test never
   sees, but a frame votes only where the photosite stands ALONE (`StandsAlone`, its immediate neighbours of every
   colour), or a faint star that barely moves is masked. **The autocrop is clipped where the coverage plane shows
-  absence** (`MasterPostProcessor.ClipToCoverage`).
+  absence** (`MasterAutoCrop.Scan` under `MasterAutoCropRule.ForStack`, #2291).
 - **A master flat repairs what is not the light path, while its frames are in hand** (`FlatDefects`, inside
   `MasterFrameBuilder.BuildFlatMaster`): a group of photosites over 10% off its own colour's 7x7 neighbourhood takes its
   neighbours' median when it CHANGED across the run (`TransientSwing`, from `MinFramesForTime` frames) or MOVES light (a
