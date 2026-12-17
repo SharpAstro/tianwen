@@ -100,6 +100,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A test that drives a real GPU goes in `TianWen.Lib.Tests.Gpu`**, `[Collection(GpuCollection.Name)]`, its fixture from
   `OffscreenGpuFixtureBase`.
 - **A thread stress test runs off CI** (`StressTestGate.SkipOnCi`) on threads of its own (`LongRunning`).
+- **No test busy-spins** (no `SpinWait`, `SpinUntil`, `SpinOnce`): fix the order with a clock that notes it or a seam (`NoTestBusySpinsTests`).
 - **A wall-clock latency bar is opt-in** (`TIANWEN_TIMING_TESTS=1`, `TimingTestGate`, `TimingCollection`) and never widened.
 - **A test of 30 s or more on CI is `[Trait("Category", "Heavy")]`**, tagged by measurement, never by guess.
 - **A test makes its timers on `FakeTimeProviderWrapper`, never on a `FakeTimeProvider` two threads use** (its timer can
