@@ -4,7 +4,9 @@
     python -I mix_caches.py --verify <out> [--cells 40]    Q1: the mix read back against its named sources; exit 1 on a miss
 
 The two caches must be prepared from exports that differ only in a draw (the same cells in the same order, the same
-star tables and noise-plane flags); R3u's are synth22 (channel spread 3) and synth23 (spread 2). A cell's tiles and noise
+star tables and noise-plane flags, and the same stretch: black-point and well-covered settings); R3u's are synth22
+(channel spread 3) and synth23 (spread 2). A cache that carries context or catalogue files is refused, since only
+tiles.f16 and sigma.f16 are mixed. A cell's tiles and noise
 planes are copied byte for byte from the one source its draw names, so every cell of the mix is a cell an export made.
 Writes tiles.f16, sigma.f16, the files the two share, and mix.json (the seed, the sources and each cell's source).
 Glue only: nothing is computed from the pixels. A stop file <out>/mix.stop ends the copy between blocks.
