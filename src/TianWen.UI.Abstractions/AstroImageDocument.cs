@@ -1438,35 +1438,32 @@ public sealed class AstroImageDocument : IPreviewSource
         }
         else
         {
-            var db = catalogue is null ? null : await catalogue(cancellationToken).ConfigureAwait(false);
-            if (db is null)
+            try
             {
-                // Said for a person: the reader's own wording names the ASTAP database, which the overlay never asks.
-                marks = StarMarks.OfFrame(marks.Found, wcs, "No catalogue stars: this computer has no star catalogue");
+                var db = catalogue is null ? null : await catalogue(cancellationToken).ConfigureAwait(false);
+                if (db is null)
+                {
+                    // Said for a person: the reader's own wording names the ASTAP database, which the overlay never asks.
+                    marks = StarMarks.OfFrame(marks.Found, wcs, "No catalogue stars: this computer has no star catalogue");
+                }
+                else
+                {
+                    var (stars, why) = await CatalogFrameStars.ReadAsync(solution, UnstretchedImage.Width, UnstretchedImage.Height, installed: null, db, cancellationToken).ConfigureAwait(false);
+                    marks = stars is null
+                        ? StarMarks.OfFrame(marks.Found, wcs, $"No catalogue stars: {why}")
+                        : marks.WithCatalogue(stars.Stars, solution, Findings.MedianFwhm);
+                }
             }
-            else
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
-                var (stars, why) = await CatalogFrameStars.ReadAsync(solution, UnstretchedImage.Width, UnstretchedImage.Height, installed: null, db, cancellationToken).ConfigureAwait(false);
-                marks = stars is null
-                    ? StarMarks.OfFrame(marks.Found, wcs, $"No catalogue stars: {why}")
-                    : marks.WithCatalogue(stars.Stars, solution, Findings.MedianFwhm);
+                // Recorded here, with the solution this run asked (read above): so the legend says the read failed and not "yet" for
+                // ever, this solution is not asked again, and one that landed meanwhile still is. The caller is told too.
+                UpdateFindings(static (known, failed) => known with { Marks = failed },
+                    StarMarks.OfFrame(marks.Found, wcs, "No catalogue stars: reading the catalogue failed"));
+                throw;
             }
         }
         UpdateFindings(static (known, found) => known with { Marks = found }, marks);
-    }
-
-    /// <summary>
-    /// Records that reading the catalogue failed, so the legend says so beside the status line and not "yet" for ever: the
-    /// run is not asked again for this solution. Does nothing before the frame's own stars are found.
-    /// </summary>
-    /// <param name="asked">The solution the failed run asked for, not the one on the frame when this is called: a solution that
-    /// landed meanwhile was never asked and is still looked up.</param>
-    public void NoteStarCatalogueFailed(WCS? asked)
-    {
-        if (Findings.Marks is { } marks)
-        {
-            UpdateFindings(static (known, failed) => known with { Marks = failed }, StarMarks.OfFrame(marks.Found, asked, "No catalogue stars: reading the catalogue failed"));
-        }
     }
 
     private async Task DetectStarsPinnedAsync(Action<Image, StarList>? whileResident, CancellationToken cancellationToken)

@@ -310,25 +310,52 @@ public class StarMarkOverlayTests
     }
 
     /// <summary>A solution that lands between a failed read and its note was never asked: the failure is of the one that was.</summary>
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task AFailureIsNotedForTheSolutionThatWasAskedNotTheOneThatLandedSince()
     {
         var ct = TestContext.Current.CancellationToken;
+        var (db, stars) = await CataloguedAsync(ct);
         await using var e2e = ViewerE2E.Start(1f);
-        await e2e.OpenAsync(WriteFrame(e2e, "asked.fits", [(100f, 100f), (200f, 150f), (300f, 200f)], wcs: null), ct);
+        // The star detection awaits the catalogue of a solved frame, so the frame is measured with none; the overlay's read comes after.
+        await e2e.OpenAsync(WriteFrame(e2e, "asked.fits", stars.Select(static s => (s.X, s.Y)), Solution), ct);
+        await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Stars is not null, "the frame's stars to be measured", ct, untilTimeout: true);
+        // A catalogue read that stays pending until the test lets it fail.
+        var gate = new TaskCompletionSource<ICelestialObjectDB>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asking = false;
+        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(_ =>
+        {
+            Volatile.Write(ref asking, true);
+            return gate.Task;
+        });
         e2e.Key(InputKey.S);
-        await MarksAsync(e2e, ct);
+        // The run has decided which solution it asks when it reaches the catalogue.
+        await e2e.PumpUntilAsync(() => Volatile.Read(ref asking) && e2e.Controller.Document?.Findings.Marks is not null, "the run to wait on the catalogue", ct, untilTimeout: true);
         var document = e2e.Controller.Document.ShouldNotBeNull();
+        e2e.State.IsFindingStarMarks.ShouldBeTrue("the run is still waiting on the catalogue");
+        // The solution as the frame carries it (read back from the file's header, so not bit-equal to the one written).
+        var asked = document.Findings.Wcs.ShouldNotBeNull();
 
+        // A different solution lands while the run is pending.
         var other = new WCS(3.79, 24.3) { CRPix1 = FrameW / 2.0, CRPix2 = FrameH / 2.0, CD1_1 = -5.0 / 3600.0, CD1_2 = 0.0, CD2_1 = 0.0, CD2_2 = -5.0 / 3600.0 };
         var solver = Substitute.For<IPlateSolverFactory>();
         solver.SolveFileAsync(Arg.Any<string>(), Arg.Any<ImageDim?>(), Arg.Any<float>(), Arg.Any<WCS?>(), Arg.Any<double?>(), Arg.Any<CancellationToken>())
             .ReturnsForAnyArgs(Task.FromResult(new PlateSolveResult(other, TimeSpan.Zero)));
         (await document.PlateSolveAsync(solver, ct)).ShouldBeTrue();
 
-        document.NoteStarCatalogueFailed(asked: null);
-        document.Findings.Marks.ShouldNotBeNull().Wcs.ShouldBeNull("stamped with the solution the failed run asked for");
-        document.Findings.Marks.Wcs.ShouldNotBe(document.Findings.Wcs, "so the solution that landed since is still looked up");
+        // The look for the later solution starts as soon as the failure is noted: it waits on a second gate, so the failure stays
+        // on view and is not overwritten by that look's own outcome.
+        var later = new TaskCompletionSource<ICelestialObjectDB>(TaskCreationOptions.RunContinuationsAsynchronously);
+        e2e.Controller.CelestialObjectDB = new AsyncLazy<ICelestialObjectDB>(_ => later.Task);
+        gate.SetException(new InvalidOperationException("the catalogue cannot be read"));
+        await e2e.PumpUntilAsync(() => document.Findings.Marks is { WhyNoCatalogue: { } why } && why.Contains("failed"), "the failed read to be noted", ct, untilTimeout: true);
+
+        var failed = document.Findings.Marks.ShouldNotBeNull();
+        failed.Wcs.ShouldBe(asked, "stamped with the solution the failed run asked for");
+        failed.Wcs.ShouldNotBe(document.Findings.Wcs, "so the solution that landed since is still looked up");
+
+        later.SetResult(db);
+        await e2e.PumpUntilAsync(() => document.Findings.Marks is { WhyNoCatalogue: null } && !e2e.State.IsFindingStarMarks, "the later solution to be looked up", ct, untilTimeout: true);
+        document.Findings.Marks.ShouldNotBeNull().Wcs.ShouldBe(document.Findings.Wcs, "the later solution is the one looked up");
     }
 
     /// <summary>Where there is no room for every mark, the brightest are drawn and the legend says so; zoomed in, all are.</summary>
