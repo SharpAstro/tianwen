@@ -75,7 +75,7 @@ internal sealed partial class DatasetSubCommand
                 consoleHost.WriteScrollable(wrong == 0 ? $"{data} may be trained on." : $"{data} must NOT be trained on: {wrong} things are wrong with it.");
                 return wrong == 0 ? 0 : 1;
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException)
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
                 consoleHost.WriteError(ex.Message);
                 return 2;

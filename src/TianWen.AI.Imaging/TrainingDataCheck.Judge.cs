@@ -22,6 +22,10 @@ public static partial class TrainingDataCheck
     /// </remarks>
     public const double Limit = 1.2;
 
+    /// <summary>The least light a set may ask for, times the reference's: under it stars are missing from the inputs, and the model learns to leave
+    /// them. The exports of good models read 0.97 at least; nothing lower was ever trained, so this is a margin and not a measured bar.</summary>
+    public const double LeastLight = 0.8;
+
     /// <summary>How many more of the bright stars than the reference's may have a hole, or a spot, in the answer under them: a share.</summary>
     public const double OffAnswerMargin = 0.05;
 
@@ -63,8 +67,8 @@ public static partial class TrainingDataCheck
         AddRows(data, reference, around, Say);
 
         var light = data.Light / reference.Light;
-        Say("light to take", !(light <= Limit),
-            $"a tile asks for {data.Light:F4} of light on average, {light:F2} times the reference's {reference.Light:F4} (at most {Limit:F2} times).{(light <= Limit ? "" : " The model is taught to take too much." + Most(data, static s => s.Light))}");
+        Say("light to take", !(light is >= LeastLight and <= Limit),
+            $"a tile asks for {data.Light:F4} of light on average, {light:F2} times the reference's {reference.Light:F4} (between {LeastLight:F2} and {Limit:F2} times).{(light is >= LeastLight and <= Limit ? "" : light < LeastLight ? " Stars are missing from the inputs: the model is taught to leave them." : " The model is taught to take too much." + Most(data, static s => s.Light))}");
         var heavy = data.HeavyShare / Math.Max(reference.HeavyShare, 0.01);
         Say("giants", !(heavy <= Limit),
             $"{data.HeavyShare:P1} of the tiles ask for more than {HeavyDraw} of light, against the reference's {reference.HeavyShare:P1} (at most {Limit:F2} times).{(heavy <= Limit ? "" : " A few tile-filling stars will outweigh all the others in the loss.")}");
@@ -132,7 +136,9 @@ public static partial class TrainingDataCheck
     {
         if (data.Stars == 0 || reference.Stars == 0)
         {
-            say(what, false, $"not read: {data.Stars} bright stars to take here, {reference.Stars} in the reference.");
+            // No star to take where the reference has some is data that teaches nothing, not data with no hole in it.
+            var none = data.Stars == 0 && reference.Stars > 0;
+            say(what, none, $"not read: {data.Stars} bright stars to take here, {reference.Stars} in the reference.{(none ? " The model is shown no bright star to take." : "")}");
             return;
         }
         var fails = share > of + OffAnswerMargin || side * (data.UnderStars - reference.UnderStars) > UnderStarsMargin;
@@ -174,8 +180,9 @@ public static partial class TrainingDataCheck
             .Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.SessionId} ({of(s):F4})"))) + ".";
 
     // Where the data is read from and written to, and how the work was shared out: not what is drawn.
-    private static readonly ImmutableHashSet<string> NotTheRecipe =
-        ["--bake", "--plates", "--out", "-o", "--session", "--sessions", "--force", "--cells-at-once", "--psf-store", "--keep-nuclei", "--extra-cells", "--measure", "--catalogue"];
+    internal static readonly ImmutableHashSet<string> NotTheRecipe =
+        ["--bake", "--plates", "--out", "-o", "--session", "--sessions", "--force", "--cells-at-once", "--psf-store", "--keep-nuclei", "--extra-cells",
+            "--measure-shape", "--measure-injection", "--measure-zero-point", "--catalogue"];
 
     /// <summary>
     /// The options of the degrade commands in <paramref name="path"/> by name, each with its values: a text file of one command
@@ -214,14 +221,27 @@ public static partial class TrainingDataCheck
         var bytes = System.Text.Encoding.UTF8.GetBytes(text);
         for (var at = 0; at < bytes.Length;)
         {
-            var reader = new Utf8JsonReader(bytes.AsSpan(at));
-            using var list = JsonDocument.ParseValue(ref reader);
-            at += (int)reader.BytesConsumed;
+            using var list = NextList(bytes, ref at);
             while (at < bytes.Length && char.IsWhiteSpace((char)bytes[at]))
             {
                 at++;
             }
             yield return [.. list.RootElement.EnumerateArray().Select(static a => a.GetString() ?? "")];
+        }
+    }
+
+    private static JsonDocument NextList(byte[] bytes, ref int at)
+    {
+        var reader = new Utf8JsonReader(bytes.AsSpan(at));
+        try
+        {
+            var list = JsonDocument.ParseValue(ref reader);
+            at += (int)reader.BytesConsumed;
+            return list;
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"a command's list of arguments cannot be read: {ex.Message}", ex);
         }
     }
 

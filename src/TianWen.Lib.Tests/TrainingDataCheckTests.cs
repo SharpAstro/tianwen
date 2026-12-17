@@ -41,6 +41,9 @@ public sealed class TrainingDataCheckTests : IDisposable
         /// <summary>The height of a pixel grid in the input, in its noise.</summary>
         public float Grid { get; init; }
 
+        /// <summary>No star is drawn at all: the input is the answer.</summary>
+        public bool Starless { get; init; }
+
         /// <summary>The share of draws whose catalogue planes are blank, in tenths.</summary>
         public int Blank { get; init; }
     }
@@ -78,7 +81,7 @@ public sealed class TrainingDataCheckTests : IDisposable
                 for (var d = 0; d < 4; d++, made++)
                 {
                     var input = answer.Select(static p => (float[])[.. p]).ToArray();
-                    foreach (var (x, y) in stars)
+                    foreach (var (x, y) in draw.Starless ? [] : stars)
                     {
                         Add(input, x, y, static (r, _) => 0.6f * MathF.Exp(-(r * r) / (2 * 2f * 2f)));
                     }
@@ -158,6 +161,7 @@ public sealed class TrainingDataCheckTests : IDisposable
     [InlineData("glow", "glow round bright cores", "light to take")]
     [InlineData("giants", "light to take", "giants", "glow round bright cores")]
     [InlineData("grid", "grain")]
+    [InlineData("starless", "light to take", "holes in the answers", "spots in the answers")]
     [InlineData("blank", "star catalogue")]
     public async Task AFaultIsStoppedAndNamed(string fault, params string[] wrong)
     {
@@ -168,6 +172,7 @@ public sealed class TrainingDataCheckTests : IDisposable
             "glow" => new Draw { Glow = 0.1f },
             "giants" => new Draw { Giants = 3 },
             "grid" => new Draw { Grid = 3f },
+            "starless" => new Draw { Starless = true },
             _ => new Draw { Blank = 3 },
         };
         (await WrongAsync(Export("spoilt", spoilt), Export("good", new Draw()))).ShouldBe(wrong, ignoreOrder: true);
@@ -342,10 +347,38 @@ public sealed class TrainingDataCheckTests : IDisposable
     public void AnExportMadeByTwoRecipesIsRefused()
     {
         var path = Path.Combine(_folders.Create("mixed-").FullName, "degrade-commands.jsonl");
-        File.WriteAllText(path, "[\"degrade\",\"--draws\",\"4\",\"--session\",\"a\"]\n[\"degrade\",\"--draws\",\"4\",\"--session\",\"b\"]\n");
+        File.WriteAllText(path, "[\"degrade\",\"--draws\",\"4\",\"--session\",\"a\"]\n[\"degrade\",\"--draws\",\"4\",\"--measure-shape\",\"--session\",\"b\"]\n");
         TrainingDataCheck.ReadOptions(path).ShouldBe(new Dictionary<string, string> { ["--draws"] = "4" });
         File.AppendAllText(path, "[\"degrade\",\"--draws\",\"4\",\"--burnt-core-star\"]\n");
         Should.Throw<InvalidDataException>(() => TrainingDataCheck.ReadOptions(path)).Message.ShouldContain("--burnt-core-star");
+    }
+
+    /// <summary>An option left out of the recipe under a name the verb does not have is not left out (<c>--measure</c> was listed for
+    /// <c>--measure-shape</c>).</summary>
+    [Fact]
+    public void WhatIsLeftOutOfTheRecipeIsWhatTheDegradeVerbCallsIt()
+    {
+        var degrade = new DatasetSubCommand(Substitute.For<IConsoleHost>()).Build().Subcommands.Single(static c => c.Name == "degrade");
+        var names = degrade.Options.SelectMany(static o => o.Aliases.Append(o.Name)).ToHashSet(StringComparer.Ordinal);
+        TrainingDataCheck.NotTheRecipe.Except(names).ShouldBeEmpty();
+    }
+
+    /// <summary>Data that cannot be read ends with 2 and says so: 1 would claim that it was read and found wrong.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("tiles-manifest.jsonl", "not json", "not a tile's")]
+    [InlineData("meta.json", "{}", "not a prepared cache's")]
+    [InlineData("meta.json", """{"cells": 0, "draws": 8, "slots": 8, "train_cells": 0, "keys": []}""", "states 8 draws")]
+    public async Task DataThatCannotBeReadEndsWithTwo(string file, string text, string words)
+    {
+        var good = Export("good", new Draw(), nights: [Nights[0]], cells: 1);
+        var folder = _folders.Create("unread-").FullName;
+        File.WriteAllText(Path.Combine(folder, file), text);
+        File.WriteAllBytes(Path.Combine(folder, "tiles.f16"), []);
+
+        var (exit, said) = await RunAsync("check-training", folder, "--reference", good);
+
+        exit.ShouldBe(2);
+        said.ShouldHaveSingleItem().ShouldContain(words);
     }
 
     private static async Task<(int Exit, List<string> Said)> RunAsync(params string[] arguments)
@@ -353,6 +386,7 @@ public sealed class TrainingDataCheckTests : IDisposable
         var said = new List<string>();
         var host = Substitute.For<IConsoleHost>();
         host.When(static h => h.WriteScrollable(Arg.Any<string>(), Arg.Any<bool>())).Do(call => said.Add(call.Arg<string>()));
+        host.When(static h => h.WriteError(Arg.Any<string>())).Do(call => said.Add(call.Arg<string>()));
         return (await new DatasetSubCommand(host).Build().Parse(arguments).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken), said);
     }
 }

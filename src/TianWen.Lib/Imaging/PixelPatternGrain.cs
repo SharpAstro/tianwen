@@ -8,8 +8,8 @@ namespace TianWen.Lib.Imaging;
 /// <summary>
 /// Whether a frame's grain repeats every second pixel: a Bayer grid a stack kept (a drizzle of few frames). The grain is each pixel
 /// less the mean of its four neighbours, over 64 px blocks and clipped at four of its own sigma so that no star decides; the reading is
-/// how strongly it agrees with the grain two pixels along and two down, over its variance. Noise that repeats nothing reads a little
-/// under zero, and a one-pixel grid reads near one.
+/// how strongly it agrees with the grain two pixels along and two down, over its variance. White noise reads 0.05 (two
+/// such differences share one neighbour), noise a stack has smoothed reads a little under zero, and a one-pixel grid near one.
 /// </summary>
 /// <remarks>
 /// Measured on the 38 drizzled stacks of 2026-12: the Lagoon 2025-05-25's second half (15 frames) reads +0.33 in red, the other 37
@@ -53,8 +53,7 @@ public static class PixelPatternGrain
             grain[i] -= (float)mean;
             size[i] = MathF.Abs(grain[i]);
         }
-        Array.Sort(size);
-        var sigma = size[size.Length / 2] * 1.4826f;
+        var sigma = StatisticsHelper.NthSmallest(size, size.Length / 2) * 1.4826f;
         if (!(sigma > 0))
         {
             return null;

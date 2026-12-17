@@ -372,7 +372,8 @@ for real ones. It reads:
 - **held-out nights** that are trained on. One the reference was trained on too is said and not failed: eta Carinae 2025-01-14, a forced test
   night, is in the shipped model's data;
 - **the light to take** per tile, **the share of tiles a giant fills**, and **the glow asked away round the answers' bright cores**: at most 1.2
-  times the reference's each;
+  times the reference's each. Under 0.8 times its light, or with no bright star to take at all, stars are missing from the inputs and the model would
+  learn to leave them;
 - **holes and spots in the answers** under bright removed stars;
 - **blank star catalogue planes**;
 - **grain that repeats every second pixel** (`PixelPatternGrain`), in the tiles and in the stacks: a drawn-star tile carries noise of its own,
@@ -396,7 +397,7 @@ them read 0.0085 (the prototype's own code). An export takes 8 to 15 s once its 
 
 **What it found in the data we had.** The real-photo cells the shipped model was trained on fail against its drawn ones: their answers are dug, the
 middle bright star's by 0.16 of the spread round it against 0.05, and eta Carinae 2025-01-14's 40 of 579 cells carry the sensor's colour grid in the
-photo and in the answer alike (0.74 against a bar of 0.15; its drizzled stack has it too). Both are open. The Lagoon 2025-05-25's second half, whose
+photo and in the answer alike (0.74 against a bar of 0.15; its drizzled stack has it too). Both are open: the grid in #2815, the dug answers in #2207. The Lagoon 2025-05-25's second half, whose
 stack reads 0.35, never reached a tile with its grid: it is in no real-photo set, and a drawn-star tile draws its own noise.
 
 **The path itself has a functional test**, `TrainingDataPathTests`: eight made-up lights of lambda Centauri's field are stacked and solved, the stack gets

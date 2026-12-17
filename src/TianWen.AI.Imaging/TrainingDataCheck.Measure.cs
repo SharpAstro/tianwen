@@ -96,7 +96,7 @@ public static partial class TrainingDataCheck
     /// <exception cref="InvalidDataException">The folder is neither, or holds no cell.</exception>
     public static async Task<Measures> MeasureAsync(string folder, CancellationToken cancellationToken = default)
     {
-        using var cache = File.Exists(Path.Combine(folder, "meta.json")) ? TeacherCache.Open(folder) : null;
+        using var cache = OpenCache(folder);
         var cells = cache is not null ? CacheCells(cache) : await ExportCellsAsync(folder, cancellationToken);
         if (cells.Length == 0)
         {
@@ -111,6 +111,30 @@ public static partial class TrainingDataCheck
                 return ValueTask.CompletedTask;
             });
         return Sum(folder, readings, cells.Max(static c => c.Inputs));
+    }
+
+    // Null where the folder is no cache; one whose meta cannot be one is data that cannot be read, never data that was found wrong.
+    private static TeacherCache? OpenCache(string folder)
+    {
+        if (!File.Exists(Path.Combine(folder, "meta.json")))
+        {
+            return null;
+        }
+        TeacherCache cache;
+        try
+        {
+            cache = TeacherCache.Open(folder);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException($"{folder}'s meta.json is not a prepared cache's: {ex.Message}", ex);
+        }
+        if (cache.Draws < cache.Slots)
+        {
+            return cache;
+        }
+        cache.Dispose();
+        throw new InvalidDataException($"{folder}'s meta.json states {cache.Draws} draws, and its {cache.Slots} slots hold {cache.Slots - 1} beside the answer");
     }
 
     private static Measures Sum(string folder, CellReading[] readings, int fullest)
@@ -181,8 +205,19 @@ public static partial class TrainingDataCheck
             {
                 continue;
             }
-            var row = JsonSerializer.Deserialize(line, DatasetDegradationJsonContext.Default.TileManifestRow)
-                ?? throw new InvalidDataException($"{manifest} holds a row that is not a tile's");
+            DatasetTileExporter.TileManifestRow? row;
+            try
+            {
+                row = JsonSerializer.Deserialize(line, DatasetDegradationJsonContext.Default.TileManifestRow);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException($"{manifest} holds a row that is not a tile's: {ex.Message}", ex);
+            }
+            if (row is null)
+            {
+                throw new InvalidDataException($"{manifest} holds an empty row");
+            }
             var key = (row.SessionId, row.CellX, row.CellY);
             if (!cells.TryGetValue(key, out var frames))
             {
@@ -299,8 +334,7 @@ public static partial class TrainingDataCheck
                 {
                     round[i] = taken[ring[i]];
                 }
-                Array.Sort(round);
-                reading.CoreGlow.Add(round[round.Length / 2]);
+                reading.CoreGlow.Add(StatisticsHelper.NthSmallest(round, round.Length / 2));
             }
             ReadUnderStars(answer, taken, width, reading.UnderStars);
         }
