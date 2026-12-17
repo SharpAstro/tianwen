@@ -13,6 +13,7 @@ import unittest
 import numpy as np
 
 import n2n_smoke as S
+from script_run import run_script
 
 KEYS = [["a", 0, 0], ["a", 1, 0], ["b", 0, 0], ["b", 1, 0], ["b", 2, 0], ["c", 0, 0], ["v", 0, 0]]
 META = {"cells": 7, "train_cells": 6, "keys": KEYS}
@@ -74,9 +75,8 @@ class OversampleTests(unittest.TestCase):
         self.assertEqual(S.read_session_list(session_file("x|y|z", "w")), ["x|y|z", "w"])
 
     def test_the_option_is_on_the_command_line_and_off_by_default(self):
-        import subprocess
         import sys
-        out = subprocess.run([sys.executable, S.__file__, "--help"], capture_output=True, text=True, check=True).stdout
+        out = run_script([sys.executable, S.__file__, "--help"], check=True).stdout
         self.assertIn("--oversample-sessions", out)
         self.assertIn("--oversample-factor", out)
         self.assertIn("--oversample-cells", out)

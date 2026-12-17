@@ -9,7 +9,6 @@ Needs torch (CPU is enough), skipped without it.
 """
 import argparse
 import os
-import subprocess
 import tempfile
 import unittest
 import warnings
@@ -17,6 +16,7 @@ import warnings
 import numpy as np
 
 import n2n_smoke as S
+from script_run import run_script
 
 try:
     import torch
@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - a machine with no torch wheel
 
 if torch is not None:
     # Outside the try above: with torch present, a missing or broken helper module is a failure, never a skip.
-    from test_n2n_save_best import ENV, HERE, build_cache, command, same, weights
+    from test_n2n_save_best import HERE, build_cache, command, same, weights
 
 SIZE = 24
 
@@ -150,7 +150,7 @@ class EndToEnd(unittest.TestCase):
         cls.root.cleanup()
 
     def train(self, out, steps, *extra, ok=True):
-        done = subprocess.run(command(self.cache, out, steps, 0, *extra), capture_output=True, text=True, cwd=HERE, env=ENV)
+        done = run_script(command(self.cache, out, steps, 0, *extra), cwd=HERE)
         if ok:
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done

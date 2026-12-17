@@ -9,7 +9,9 @@
 #
 # onnxruntime is the CPU build: it only checks the exported graph against torch, and the .NET side
 # runs DirectML, which this package has nothing to do with. matplotlib is not needed; no script here
-# imports it (the figures in the run records were drawn with PIL).
+# imports it (the figures in the run records were drawn with PIL). astropy is for star-removal/, whose scripts read FITS.
+#
+# CI's test-training job installs these same pins with cu126 read as cpu, PyTorch's build without CUDA.
 --extra-index-url https://download.pytorch.org/whl/cu126
 torch==2.13.0+cu126
 numpy==2.5.2
@@ -17,3 +19,4 @@ scipy==1.18.0
 pillow==12.3.0
 onnx==1.22.0
 onnxruntime==1.28.0
+astropy==8.0.1

@@ -595,3 +595,20 @@ a job it depends on did not succeed). The annotation carries the job id (`test-f
 
 A second occurrence: comment on #2493 with the run id and job id, and file it upstream with GitHub as a hosted runner
 that stopped reporting after its last step.
+
+## The trainer's tests (`test-training`)
+
+Run only for a change under `training/` or to `dotnet.yml` (`docs/architecture/testing.md`, "The trainer's tests"). Two runs of
+the PR that added the job, four files at once on the runner's four cores:
+
+| | first (49940959919, red) | second (49943796260) |
+|---|---:|---:|
+| the packages | 39 s | 34 s |
+| the tests | 2m19s | 1m43s |
+| the job | 3m09s | 2m26s |
+
+The first run's slowest files were `test_n2n_functional` (129 s) and `test_n2n_save_best` (121 s), 59 s and 68 s in the second.
+A profile on one thread gave the cause: a third of a step of the first was one 25 px square maximum filter, about 1 s a call, now
+taken as its rows and then its columns (the same values in a fifth of the time or less), and both ran batches twice the size their
+checks need. Before either run, the four slowest files had lost about half their time on a workstation by not starting a new Python
+for every tiny run (`script_run.py`).

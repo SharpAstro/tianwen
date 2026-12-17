@@ -13,6 +13,7 @@ import unittest
 import numpy as np
 
 import n2n_smoke as S
+from script_run import run_script
 
 try:
     import torch
@@ -55,9 +56,8 @@ class FingerprintTests(unittest.TestCase):
         self.assertNotEqual(a, S.resume_fingerprint(args(speckle_weight=1.0, speckle_sigma=50.0), META))
 
     def test_the_option_is_on_the_command_line_and_off_by_default(self):
-        import subprocess
         import sys
-        out = subprocess.run([sys.executable, S.__file__, "--help"], capture_output=True, text=True, check=True).stdout
+        out = run_script([sys.executable, S.__file__, "--help"], check=True).stdout
         self.assertIn("--speckle-weight", out)
         self.assertIn("--speckle-sigma", out)
         self.assertEqual(S.resume_fingerprint(args(), META), S.resume_fingerprint(args(speckle_weight=0.0), META))
