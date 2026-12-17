@@ -66,7 +66,7 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact]
-    public async Task TheDeblurStepWritesTheCardAndIsVersionTwo()
+    public async Task TheDeblurStepWritesTheCardAndIsVersionThree()
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("unitref-deblur-").FullName;
@@ -78,7 +78,8 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         var outcome = await deblur.RunJointAsync(new DeblurSettings(), [OperationInput.FromFile(master)], [new StepOutputs(result)], output.WriteLine, ct);
 
         outcome.Failure.ShouldBe(OperationFailure.None, outcome.Message);
-        deblur.Description.Version.ShouldBe(2, "a version 1 result, which every reader took for ADU, runs again");
+        deblur.Description.Version.ShouldBe(3, "a version 1 result, which every reader took for ADU, runs again; "
+            + "version 3: a BOTTOM-UP photo no longer comes back upside down (#2820)");
         Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
         read.ShouldNotBeNull();
         read.MaxValue.ShouldBeGreaterThan(2f, "premise: the lifted star stands above where the peak alone says unit scale");
@@ -337,11 +338,12 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact]
-    public void TheCombineIsVersionFive()
-        => new CombineOperation().Description.Version.ShouldBe(5,
+    public void TheCombineIsVersionSix()
+        => new CombineOperation().Description.Version.ShouldBe(6,
             "version 2: a combine with deblur keeps its masters' scale; version 3: its colour denoise runs the gated passes; "
             + "version 4: its star removal runs StarXTerminator at tile overlap 0.5 and TianWen's remover at two views; "
-            + "version 5: its star split's hold is floored at the sky where a master is itself a hole (#2701)");
+            + "version 5: its star split's hold is floored at the sky where a master is itself a hole (#2701); "
+            + "version 6: a BOTTOM-UP photo no longer comes back from an RC-Astro tool upside down (#2820)");
 
     [Fact]
     public void ScaleFloatValuesIntoModelRangeDividesADeclaredImageByItsPeakAndLeavesAnyOther()
