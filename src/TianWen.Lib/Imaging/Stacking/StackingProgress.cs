@@ -163,7 +163,7 @@ public sealed record StackingProgress(
 /// <param name="ProductsSkipped">TianWen products dropped: STACK_N masters plus
 /// SWCREATE-stamped derived outputs (sharpen / enhance). Zero unless such files
 /// sat alongside the inputs; always 0 when IncludeIntegrations is set.</param>
-/// <param name="RejectionMapsSkipped">Per-pixel <c>.rejection.fits</c> maps dropped.</param>
+/// <param name="RejectionMapsSkipped">Map sidecars dropped: rejection, coverage, bad pixel, saturation and standard error maps.</param>
 /// <param name="ProductsKept">TianWen products kept as input under
 /// IncludeIntegrations (two-stage mosaic re-stacking).</param>
 public sealed record ScanSummary(

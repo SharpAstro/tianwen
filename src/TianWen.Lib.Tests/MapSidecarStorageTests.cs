@@ -235,7 +235,7 @@ namespace TianWen.Lib.Tests
 
             // The count is in the header, which is what makes a map legible without decoding it --
             // the all-blue-flagged incident is one card, not a pixel inspection.
-            // The whole HDU: the map itself is read back next, so there is no header-only shortcut to take.
+            // The whole HDU is read here; only its header is asserted on.
             using var fits = Image.OpenFits(sidecar);
             var header = fits.ReadFirstImageHdu()?.Header;
             header.ShouldNotBeNull();

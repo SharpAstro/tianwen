@@ -252,6 +252,20 @@ public sealed class CaptureDetectionTests : IDisposable
         detected.Files.Select(file => file.Place).ShouldBe(["light_0.fits"]);
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task AMapSidecarInTheFolderIsReportedAsIgnoredByTheScan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = NewCapture();
+        Write(folder, "light_0", FrameType.Light, 60, 300, stars: true);
+        Write(folder, "master_L.rejection", FrameType.Light, 60, 300, stars: true);
+
+        var scan = await StackingPipeline.ScanFramesAsync(folder, outputDir: null, includeIntegrations: false, includeSuspectedCloud: false, reassigned: default, ct);
+
+        scan.Frames.Select(frame => Path.GetFileName(frame.Path)).ShouldBe(["light_0.fits"]);
+        scan.RejectionMapsSkipped.ShouldBe(1);
+    }
+
     [Theory(Timeout = 60_000)]
     [InlineData("")]
     [InlineData("/")]

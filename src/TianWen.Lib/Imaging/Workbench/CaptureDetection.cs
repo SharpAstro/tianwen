@@ -418,7 +418,7 @@ public static class CaptureDetection
 
         if (scan.RejectionMapsSkipped > 0)
         {
-            notes.Add($"left out {scan.RejectionMapsSkipped} rejection or coverage map(s)");
+            notes.Add($"left out {scan.RejectionMapsSkipped} map sidecar(s) (rejection, coverage, bad pixel, saturation, standard error)");
         }
 
         if (scan.MastersSkipped > 0)

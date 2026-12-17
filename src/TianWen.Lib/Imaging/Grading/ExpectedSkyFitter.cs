@@ -72,6 +72,12 @@ public static class ExpectedSkyFitter
             await Task.Yield();
             try
             {
+                // A map beside a master is no light; named before the read, which for a .fits.gz one inflates it whole.
+                if (Stacking.IntegrationFitsWriter.IsMapSidecarPath(path))
+                {
+                    Interlocked.Increment(ref notLights);
+                    return;
+                }
                 if (CaptureRejection.IsRejectedAtCapture(path) || CaptureRejection.IsSuspectedCloud(path))
                 {
                     Interlocked.Increment(ref rejected);

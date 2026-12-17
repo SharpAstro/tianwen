@@ -421,7 +421,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
 
         if (scan.RejectionMapsSkipped > 0)
         {
-            summary += $", ignored {scan.RejectionMapsSkipped} rejection map(s)";
+            summary += $", ignored {scan.RejectionMapsSkipped} map sidecar(s)";
         }
 
         if (scan.SuspectedCloudSkipped > 0)
