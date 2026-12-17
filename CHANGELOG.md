@@ -104,6 +104,14 @@ back on a 0 to 1 scale, `flatten`'s `--save-gradient` background too, and nothin
 `remove-stars` write theirs, and a workbench's gradient and enhance steps run again once. A stretched result (`sharpen --dual-stretch`,
 `--stretch-mode`) is a picture's and stays on 0 to 1. The node's enhance endpoint and a deblurred master with a lifted star keep their input's scale too. A master `tianwen stack` writes is on 0 to 1 already and does not change (#2202, #2804).
 
+**A cooling setpoint a camera cannot take is refused, not dropped** (#426). A native camera (ZWO, QHY, ToupTek and the others)
+ignored a setpoint outside its range without a word, cut fractions off (-9.9 became -9) and never looked at the vendor SDK's answer.
+- `SetSetCCDTemperatureAsync` throws now, with the range in the message, and rounds to the nearest degree. `ICameraDriver.SetpointRangeC` says
+  what a camera takes; null where it does not say, as with ASCOM and Alpaca.
+- Alpaca clients get ASCOM's `InvalidValue`. The ninaAPI's `camera/cool` and the node's cool job are refused before the cooler is switched on.
+- The cooling ramp keeps to the range, so a warm-up on a night hotter than the camera's warmest setpoint ends there. A setpoint the camera
+  fails to take is logged and asked again at the next setpoint step; three refusals in a row let that camera go, with one giving-up warning that names the camera and the last error (each refusal before it has a warning of its own); the others go on and the ramp answers false.
+
 ## 10.1
 
 Additive, so a minor. It gathers what landed on `main` since 10.0 into a release, mainly so the
