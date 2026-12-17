@@ -51,6 +51,11 @@ gzipped against a fraction of a millisecond plain, over a thousand times as long
 master's map sidecars (rejection, coverage, bad pixel, saturation, standard error) out by name before the read, so a
 retained master's `.fits.gz` maps are not inflated on every scan.
 
+**An image of 2 GB or more in one channel is opened and saved.** FITS.Lib counted the bytes of a channel in an `int`: one of
+2 GB or more (a 30,000 x 40,000 float image is 4.8 GB) was read only in part, the rest left zero, and written short. TianWen
+takes SharpAstro.FITS 7.3, which reads and writes such a channel whole, in pieces of 1 GB (FITS.Lib#17, FITS.Lib#19), and
+writes a FITS file to a stream that cannot read, which threw before.
+
 **One staged strategy** (#2735): `Float16StagedStrategy` and `FootprintStagedStrategy` repeated the same staging,
 cache and integration code; both are now `StagedStrategy.Float16` and `StagedStrategy.Footprint`. The two old public
 classes stay as `[Obsolete]` forwarders with their old constructors, so a consumer still compiles; they will go in
