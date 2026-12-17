@@ -156,20 +156,149 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         SkyOf(background).ShouldBe(sky, sky * 0.1f);
     }
 
-    /// <summary>The enhance writes on [0, 1] whatever its input's scale, and says so where that is another one (#2202).</summary>
+    /// <summary>
+    /// The enhance writes on its input's scale, as every single step does (#2804): its models are given [0, 1] whatever the input, and
+    /// an input in ADU comes back in ADU, on its own peak and sky and with its full scale still stated.
+    /// </summary>
     [Theory]
-    [InlineData(30000f, 1200f, true)]
-    [InlineData(0.855f, Sky, false)]
-    public async Task TheEnhanceSaysWhenItsResultIsOnAnotherScaleThanItsInput(float peak, float sky, bool says)
+    [InlineData(30000f, 1200f, false, null)]
+    [InlineData(30000f, 1200f, false, 65535f)]
+    [InlineData(0.855f, Sky, true, null)]
+    public async Task TheEnhanceWritesOnItsInputsScale(float peak, float sky, bool unitReferred, float? fullScale)
     {
-        var said = new List<string>();
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-").FullName;
+        var (input, result) = (Path.Combine(folder, "master.fits"), Path.Combine(folder, "enhanced.fits"));
+        var source = StarField(peak, Meta() with { SensorFullScaleAdu = fullScale }, sky: sky);
+        source.WriteToFitsFile(input);
+        var enhance = new EnhanceOperation(new SharpenPipeline(denoiser: new GuardedDenoiser()));
+        enhance.Start(source, EnhanceOptions.Default).Normalised.IsUnitReferred.ShouldBeTrue("a model is given [0, 1]");
+
+        var outcome = await enhance.RunAsync(new EnhanceSettings(), [OperationInput.FromFile(input)], result, output.WriteLine, ct);
+
+        outcome.Succeeded.ShouldBeTrue(outcome.Message);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBe(unitReferred);
+        read.MaxValue.ShouldBe(peak, peak * 0.05f);
+        SkyOf(read).ShouldBe(sky, sky * 0.1f);
+        read.ImageMeta.SensorFullScaleAdu.ShouldBe(fullScale, "the sensor's full scale is still stated where the input stated one");
+    }
+
+
+    /// <summary>
+    /// A lifted unit-referred master that states a sensor full scale above its peak (SATURATE 4, peak 2.995): the models are given it
+    /// divided by the full scale, so the result must be multiplied back by that, not by the peak (the reported divisor is the one applied).
+    /// </summary>
+    [Fact]
+    public async Task TheEnhanceMultipliesBackByTheDivisorItApplied()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const float fullScale = 4f;
+        var source = StarField(LiftedPeak, Meta() with { UnitReferred = true, SensorFullScaleAdu = fullScale });
+        var pipeline = new SharpenPipeline(denoiser: new GuardedDenoiser());
+
+        var result = await pipeline.ProcessAsync(new SharpenRequest(source, [new DenoiseFrameStep()]), EnhanceOptions.Default, cancellationToken: ct);
+
+        result.ModelRangeDivisor.ShouldBe(fullScale, "the pipeline divided by the stated full scale, which stands above the peak");
+        var written = result.Final.ShouldNotBeNull().BackOnTheScaleOfAnEnhanceOf(source, result.ModelRangeDivisor);
+        written.MaxValue.ShouldBe(LiftedPeak, LiftedPeak * 0.1f, "the lifted star is where it was");
+        SkyOf(written).ShouldBe(Sky, Sky * 0.25f);
+    }
+
+    /// <summary>
+    /// <c>image sharpen</c> writes its final and its plates through one method: a lifted unit-referred master comes back with its star
+    /// still above 1.0 and its sky where it was (#2804), and an ADU master in ADU.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ImageSharpenWritesALiftedMasterOnItsInputsScale(bool lifted)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-sharpen-cli-").FullName;
+        var path = Path.Combine(folder, "sharpened.fits");
+        var (peak, sky) = lifted ? (LiftedPeak, Sky) : (30000f, 1200f);
+        var source = StarField(peak, lifted ? Meta() with { UnitReferred = true } : Meta(), sky: sky);
+        var pipeline = new SharpenPipeline(denoiser: new GuardedDenoiser());
+        // As `image sharpen` does: the input goes onto the unit scale first (EnhanceOperation.Start), the original is what the writer reads.
+        var normalised = new EnhanceOperation(pipeline).Start(source, EnhanceOptions.Default).Normalised;
+        var result = await pipeline.ProcessAsync(new SharpenRequest(normalised, [new DenoiseFrameStep()]), EnhanceOptions.Default, cancellationToken: ct);
+
+        TianWen.Cli.ImageSubCommand.WriteOnTheScaleOf(source, result.ModelRangeDivisor, result.Final.ShouldNotBeNull(), path, null, []);
+
+        Image.TryReadFitsFile(path, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBe(lifted);
+        read.MaxValue.ShouldBe(peak, peak * 0.1f);
+        SkyOf(read).ShouldBe(sky, sky * 0.25f);
+    }
+
+    /// <summary>The node's enhance endpoint keeps a lifted unit-referred master's star above 1.0 too (#2804).</summary>
+    [Fact]
+    public async Task TheNodesEnhanceKeepsTheScaleOfALiftedUnitReferredMaster()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-hosted-lifted-").FullName;
+        var (input, result) = (Path.Combine(folder, "deblurred.fits"), Path.Combine(folder, "enhanced.fits"));
+        StarField(LiftedPeak, Meta() with { UnitReferred = true }).WriteToFitsFile(input);
+        var enhancer = new TianWen.Hosting.HostedImageEnhancer(new SharpenPipeline(denoiser: new GuardedDenoiser()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TianWen.Hosting.HostedImageEnhancer>.Instance);
+        var done = new TaskCompletionSource<TianWen.Hosting.EnhanceJobCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        enhancer.Completed += (_, e) => done.TrySetResult(e);
+
+        enhancer.TryStart(new TianWen.Hosting.Dto.EnhanceRequestDto { InputPath = input, OutputPath = result }, EnhanceOptions.Default, ct).ShouldBeTrue();
+        var completed = await done.Task.WaitAsync(ct);
+
+        completed.Succeeded.ShouldBeTrue(completed.Error);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBeTrue();
+        read.MaxValue.ShouldBeGreaterThan(2f, "the lifted star is still on the input's scale");
+        SkyOf(read).ShouldBe(Sky, Sky * 0.25f);
+    }
+
+
+    /// <summary>
+    /// A deblurred master that says it is on a unit scale with a star above 1.0 (#2504): the pipeline divides it by its peak for the
+    /// models, and the enhance multiplies the result back, so the lifted star is still there and the sky is where it was (#2804).
+    /// </summary>
+    [Fact]
+    public async Task TheEnhanceKeepsTheScaleOfALiftedUnitReferredMaster()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-lifted-").FullName;
+        var (input, result) = (Path.Combine(folder, "deblurred.fits"), Path.Combine(folder, "enhanced.fits"));
+        StarField(LiftedPeak, Meta() with { UnitReferred = true }).WriteToFitsFile(input);
         var enhance = new EnhanceOperation(new SharpenPipeline(denoiser: new GuardedDenoiser()));
 
-        var start = enhance.Start(StarField(peak, Meta(), sky: sky), EnhanceOptions.Default);
-        await enhance.ProgramAsync(start, new EnhanceSettings(), stretchedInPipeline: false, recombine: true, said.Add, TestContext.Current.CancellationToken);
+        var outcome = await enhance.RunAsync(new EnhanceSettings(), [OperationInput.FromFile(input)], result, output.WriteLine, ct);
 
-        start.Normalised.IsUnitReferred.ShouldBeTrue();
-        said.Any(static line => line.Contains("the input is in ADU", StringComparison.Ordinal)).ShouldBe(says, string.Join(" | ", said));
+        outcome.Succeeded.ShouldBeTrue(outcome.Message);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBeTrue();
+        read.MaxValue.ShouldBeGreaterThan(2f, "the lifted star is still on the input's scale, not divided by its peak");
+        SkyOf(read).ShouldBe(Sky, Sky * 0.25f, $"the sky stays at {Sky}, not {Sky / LiftedPeak}");
+    }
+
+    /// <summary>The node's enhance endpoint writes on its input's scale too (#2804): an input in ADU comes back in ADU.</summary>
+    [Fact]
+    public async Task TheNodesEnhanceWritesOnItsInputsScale()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("unitref-enhance-hosted-").FullName;
+        var (input, result) = (Path.Combine(folder, "master.fits"), Path.Combine(folder, "enhanced.fits"));
+        StarField(30000f, Meta(), sky: 1200f).WriteToFitsFile(input);
+        var enhancer = new TianWen.Hosting.HostedImageEnhancer(new SharpenPipeline(denoiser: new GuardedDenoiser()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TianWen.Hosting.HostedImageEnhancer>.Instance);
+        var done = new TaskCompletionSource<TianWen.Hosting.EnhanceJobCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        enhancer.Completed += (_, e) => done.TrySetResult(e);
+
+        enhancer.TryStart(new TianWen.Hosting.Dto.EnhanceRequestDto { InputPath = input, OutputPath = result }, EnhanceOptions.Default, ct).ShouldBeTrue();
+        var completed = await done.Task.WaitAsync(ct);
+
+        completed.Succeeded.ShouldBeTrue(completed.Error);
+        Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
+        read.ShouldNotBeNull().IsUnitReferred.ShouldBeFalse();
+        read.MaxValue.ShouldBe(30000f, 1500f);
+        SkyOf(read).ShouldBe(1200f, 120f);
     }
 
     [Fact]
