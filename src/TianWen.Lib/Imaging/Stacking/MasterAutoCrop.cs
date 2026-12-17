@@ -141,8 +141,11 @@ public static class MasterAutoCrop
 
     /// <summary>Scans <paramref name="image"/> (the master at <paramref name="filePath"/>, which names the
     /// sidecar) and applies <paramref name="rule"/>.</summary>
+    /// <exception cref="ArgumentException"><paramref name="rule"/> states an <see cref="MasterAutoCropRule.Absence"/>: holes alone
+    /// only make sense beside an outline, so such a rule goes to the overload that takes one.</exception>
     public static MasterAutoCropResult Scan(Image image, string? filePath, MasterAutoCropRule rule, ILogger? logger = null)
     {
+        RequireNoAbsence(rule);
         var union = image.LargestCoveredRectangle();
         if (union.Width <= 0 || union.Height <= 0)
         {
@@ -242,8 +245,17 @@ public static class MasterAutoCrop
     public static bool TryCoverageRect(Image image, string masterPath, out PixelRect rect)
         => TryCoverageRect(image, masterPath, MasterAutoCropRule.ForViewing, out rect);
 
+    private static void RequireNoAbsence(MasterAutoCropRule rule)
+    {
+        if (rule.Absence is not null)
+        {
+            throw new ArgumentException("A rule that takes holes alone from the coverage plane needs the outline it is beside: use the overload that takes one.", nameof(rule));
+        }
+    }
+
     private static bool TryCoverageRect(Image image, string masterPath, MasterAutoCropRule rule, out PixelRect rect)
     {
+        RequireNoAbsence(rule);
         rect = PixelRect.Empty;
         if (!IntegrationFitsWriter.TryReadCoverageMap(masterPath, out var coverage))
         {

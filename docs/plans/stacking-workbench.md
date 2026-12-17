@@ -443,7 +443,7 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 
 | Group | Operation | Routine | Verb | Missing |
 |---|---|---|---|---|
-| Geometry | Crop, auto-crop | `Image.Crop`, `WCS.CroppedTo`, `MasterCrop`, `MasterAutoCrop` (the rectangle solver, in Lib) | `image crop` (a given rectangle, #2244), `image autocrop` (through `CropOperation`, which calls `MasterAutoCrop`) | `tianwen stack` still crops by its own rule: whether it should call `MasterAutoCrop` (#2291, see Crop and auto-crop) |
+| Geometry | Crop, auto-crop | `Image.Crop`, `WCS.CroppedTo`, `MasterCrop`, `MasterAutoCrop` (the rectangle solver, in Lib) | `image crop` (a given rectangle, #2244), `image autocrop` (through `CropOperation`, which calls `MasterAutoCrop`) | `tianwen stack` (through `MasterAutoCrop` under `MasterAutoCropRule.ForStack`, #2291, see Crop and auto-crop) |
 | Geometry | Rotate, flip | `PixelGridMap` (the one map), `Image.RotatedAsync` (exact for a flip and a quarter turn, else the stacker's resampler), `WCS.ReorientedBy`, through `RotateOperation` | `image rotate` (`--angle`, `--flip`, `--north-up`) | |
 | Geometry | Resample, bin | `Image.Resize` (averages where it shrinks), `Image.Bin` (a float block mean), `WCS.ResizedBy`, through `ResizeOperation`; `Image.MetaForGrid` moves DATASEC/BIASSEC onto the new grid, keeps the alignment cards (scaling the drift) and drops the canvas origin | `image resize` | |
 | Geometry | Align to a reference | `FrameRegistration` | `image align` | |

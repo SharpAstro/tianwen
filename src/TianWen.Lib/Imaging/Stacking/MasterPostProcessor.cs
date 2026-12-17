@@ -49,6 +49,10 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     /// <c>[0, 1]</c> by its observed peak (a new image; <paramref name="result"/>'s
     /// own master is never modified), and its focal length and MaxValue backfilled.
     /// </summary>
+    /// <summary>The crop step of <see cref="WriteMasterAsync"/>: the stack's own rule, beside the outline the registration states.</summary>
+    internal static PixelRect StackCrop(Image master, PixelRect outline, Image? coverage, ILogger? logger = null)
+        => MasterAutoCrop.Scan(master, outline, coverage, MasterAutoCropRule.ForStack, logger).Rect;
+
     public async Task<MasterWriteResult> WriteMasterAsync(
         IntegrationResult result,
         string masterPath,
@@ -103,7 +107,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         }
 
         // The registration's intersection, less the holes the coverage plane shows in it: the one auto-crop routine (#2291).
-        autocropRect = MasterAutoCrop.Scan(master, autocropRect, result.Coverage, MasterAutoCropRule.ForStack, logger).Rect;
+        autocropRect = StackCrop(master, autocropRect, result.Coverage, logger);
 
         // Pre-compute the cropped master once -- reused for the autocrop
         // FITS at the end.

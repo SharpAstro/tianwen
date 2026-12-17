@@ -34,7 +34,7 @@ public class MasterAutoCropProbe(ITestOutputHelper output)
     {
         var root = Environment.GetEnvironmentVariable(RootVar);
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), $"{RootVar} not set");
-        var mastersDir = Path.Combine(root!, "session-masters");
+        var mastersDir = Path.Combine(root ?? throw new InvalidOperationException($"{RootVar} was set but empty"), "session-masters");
         Assert.SkipUnless(Directory.Exists(mastersDir), $"no session-masters at {mastersDir}");
 
         var maxMasters = int.TryParse(Environment.GetEnvironmentVariable(MaxVar), out var m) ? m : 0;
@@ -112,9 +112,10 @@ public class MasterAutoCropProbe(ITestOutputHelper output)
     {
         var root = Environment.GetEnvironmentVariable(StackVar);
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), $"{StackVar} not set");
+        var stackRoot = root ?? throw new InvalidOperationException($"{StackVar} was set but empty");
 
         var other = 0;
-        foreach (var cropPath in FileEnumeration.EnumerateFiles(root!, ".fits", recursive: true)
+        foreach (var cropPath in FileEnumeration.EnumerateFiles(stackRoot, ".fits", recursive: true)
             .Where(static f => f.EndsWith("_autocrop.fits", StringComparison.Ordinal)).OrderBy(f => f, StringComparer.Ordinal))
         {
             var path = cropPath[..^"_autocrop.fits".Length] + ".fits";
