@@ -18,23 +18,45 @@ namespace TianWen.UI.Abstractions;
 /// </remarks>
 public static class StarInfoPanel
 {
-    /// <summary>The panel's title row.</summary>
+    /// <summary>The panel's title row for a star found in the frame.</summary>
     public const string Title = "Detected star";
+
+    /// <summary>The title for a star only the catalogue puts here (#2206): nothing was found in the frame at its place.</summary>
+    public const string CatalogueTitle = "Catalogue star, not found in this frame";
+
+    /// <summary>The title of <paramref name="star"/>'s panel: a star with no height above the noise is the catalogue's alone.</summary>
+    public static string TitleOf(in ImagedStar star) => float.IsNaN(star.SNR) ? CatalogueTitle : Title;
 
     /// <summary>
     /// The measurement rows under the title, each a pair of values so the panel stays as narrow as the
-    /// object panel. The RA/Dec row is present only when <paramref name="wcs"/> can place the centroid.
+    /// object panel. The RA/Dec row is present only when <paramref name="wcs"/> can place the centroid. A star the overlay
+    /// found and nothing measured (its HFD is NaN) says so in place of the measurements. <paramref name="marks"/> says which star
+    /// of the catalogue it is.
     /// </summary>
-    public static string[] Lines(in ImagedStar star, WCS? wcs)
+    public static string[] Lines(in ImagedStar star, WCS? wcs, StarMarks? marks = null, float fwhm = float.NaN)
     {
         var inv = CultureInfo.InvariantCulture;
-        var lines = new System.Collections.Generic.List<string>(5)
+        var lines = new System.Collections.Generic.List<string>(6)
         {
             string.Create(inv, $"Centroid  x {star.XCentroid:F2}   y {star.YCentroid:F2}"),
-            string.Create(inv, $"HFD {star.HFD:F2} px   FWHM {star.StarFWHM:F2} px"),
-            string.Create(inv, $"SNR {star.SNR:F1}   Ellipticity {star.Ellipticity:F2}"),
-            string.Create(inv, $"Flux {star.Flux:F0}   Background {star.LocalBackground:F1}"),
         };
+        if (!float.IsNaN(star.HFD))
+        {
+            lines.Add(string.Create(inv, $"HFD {star.HFD:F2} px   FWHM {star.StarFWHM:F2} px"));
+            lines.Add(string.Create(inv, $"SNR {star.SNR:F1}   Ellipticity {star.Ellipticity:F2}"));
+            lines.Add(string.Create(inv, $"Flux {star.Flux:F0}   Background {star.LocalBackground:F1}"));
+        }
+        else if (!float.IsNaN(star.SNR))
+        {
+            lines.Add(string.Create(inv, $"{star.SNR:F0} times the noise. Not measured: no size or flux"));
+        }
+
+        if (marks is { WhyNoCatalogue: null } known)
+        {
+            lines.Add(known.CatalogueAt(star.XCentroid, star.YCentroid, fwhm) is { } entry
+                ? float.IsNaN(entry.Magnitude) ? "Tycho-2 star, no magnitude" : string.Create(inv, $"Tycho-2 star of magnitude {entry.Magnitude:F2}")
+                : "Not in the Tycho-2 catalogue");
+        }
 
         if (wcs is { } w && w.PixelToSky(star.XCentroid, star.YCentroid) is var (ra, dec))
         {
@@ -50,13 +72,13 @@ public static class StarInfoPanel
     /// rows. Its width is declared and its height is the engine's measurement of the rows, so there is no
     /// box to sum by hand; the host floats it with <see cref="Layout.Builder.Anchored"/>.
     /// </summary>
-    public static Layout.Node Build(string[] lines, in ObjectInfoPanel.PanelPalette palette, in ObjectInfoPanel.PanelActions actions)
+    public static Layout.Node Build(string[] lines, in ObjectInfoPanel.PanelPalette palette, in ObjectInfoPanel.PanelActions actions, string titleText = Title)
     {
         const float dFont = ObjectInfoPanel.DesignFontSize;
         var rows = new Layout.Node[lines.Length + 1];
 
         var title = Layout.Builder
-            .Text(Title, dFont * 1.1f, palette.Text, TextAlign.Near, TextAlign.Near)
+            .Text(titleText, dFont * 1.1f, palette.Text, TextAlign.Near, TextAlign.Near)
             .WStar();
         rows[0] = (ObjectInfoPanel.BuildCloseButton(in actions, in palette) is { } close
                 ? Layout.Builder.HStack(title, close.WFixed(ObjectInfoPanel.DesignCloseSize))

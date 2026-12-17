@@ -434,6 +434,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   `Image.FillInteriorHolesInPlace` is the only hole filler.
 - Read the catalogue through `ImageRendererBase.LoadedCatalog`. **The docked info strip reports; settings live in
   toolbar popovers.** A popover is a `Layout.Builder.Popover` node plus a `PopoverState`.
+- **The star overlay shows `FrameFindings.Marks` (found and catalogued), never `Stars`, which is what a frame is measured by**
+  (#2206, `widgets-and-controls.md`).
 - **A light's grade is judged in one place, `LightGrading.Verdict`** (Lib); a reject is the `BAD_<CAUSE>_` rename;
   `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`.
 - **Stretch: wire a new stage into BOTH `image.frag` and the CPU kernel `StretchedPixel`** (`StretchTests_NewPipeline`).

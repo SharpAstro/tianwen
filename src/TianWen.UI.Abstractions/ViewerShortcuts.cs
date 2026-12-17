@@ -123,7 +123,7 @@ public static class ViewerShortcuts
         // that does something to the WHOLE PANE rather than to the picture, and a reader who has
         // not pressed it has no way to know the viewer can do it at all.
         new("Y", "The sky this frame was taken from, drawn behind it", InputKey.Y, Button: ToolbarAction.SkyBackdrop),
-        new("S", "Detected stars", InputKey.S, Button: ToolbarAction.Stars),
+        new("S", "Stars found, and the catalogue's", InputKey.S, Button: ToolbarAction.Stars),
         // Pressed: the scan is tens of milliseconds and the host runs it off the render thread.
         new("Shift+C", "Crop to the area every sub covered / show all", InputKey.C, InputModifier.Shift,
             ToolbarAction.AutoCrop, ViewerShortcutRoute.Press),

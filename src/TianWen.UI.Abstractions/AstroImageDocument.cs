@@ -14,6 +14,7 @@ using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.ColorCalibration;
+using TianWen.Lib.Imaging.StarRemoval;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Stat;
 
@@ -1394,6 +1395,56 @@ public sealed class AstroImageDocument : IPreviewSource
             // No raster to rebuild them from: a float master over the budget goes back to its file instead.
             ReleasePlanesAfterLoad();
         }
+    }
+
+    /// <summary>
+    /// Finds what the star overlay shows (<see cref="FrameFindings.Marks"/>): the frame's stars first, recorded at once, then the
+    /// catalogue's on it. Stars found before are kept, so a plate solution that lands later costs only the catalogue.
+    /// A background task: the finder takes seconds on a full frame.
+    /// </summary>
+    /// <param name="catalogue">Gives the embedded catalogue, asked only for a solved frame; null where the host has none. Never an
+    /// installed ASTAP database: the marks of one frame are the same on every computer, and what Tycho-2 has is what an
+    /// ordinary frame shows, so a star marked by the catalogue alone means something.</param>
+    /// <param name="whenFound">Called once the frame's own stars are recorded, before the catalogue is read.</param>
+    public async Task FindStarMarksAsync(Func<CancellationToken, Task<ICelestialObjectDB?>>? catalogue, Action? whenFound = null, CancellationToken cancellationToken = default)
+    {
+        var findings = Findings;
+        if (findings.Marks is not { } marks)
+        {
+            var pin = await EnsurePlanesAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                marks = StarMarks.OfFrame(FrameStarFinder.Find(UnstretchedImage, findings.MedianFwhm, cancellationToken: cancellationToken),
+                    wcs: null, "No catalogue stars yet");
+            }
+            finally
+            {
+                pin.Dispose();
+            }
+
+            // Given back as a detection gives them back.
+            if (!UnstretchedImage.TryEvictFloatPlanes())
+            {
+                ReleasePlanesAfterLoad();
+            }
+            UpdateFindings(static (known, found) => known with { Marks = found }, marks);
+            whenFound?.Invoke();
+        }
+
+        var wcs = Findings.Wcs;
+        if (wcs is not { } solution || !CatalogFrameStars.IsSolved(solution))
+        {
+            marks = StarMarks.OfFrame(marks.Found, wcs, "No catalogue stars: this frame has no plate solution");
+        }
+        else
+        {
+            var db = catalogue is null ? null : await catalogue(cancellationToken).ConfigureAwait(false);
+            var (stars, why) = await CatalogFrameStars.ReadAsync(solution, UnstretchedImage.Width, UnstretchedImage.Height, installed: null, db, cancellationToken).ConfigureAwait(false);
+            marks = stars is null
+                ? StarMarks.OfFrame(marks.Found, wcs, $"No catalogue stars: {why}")
+                : marks.WithCatalogue(stars.Stars, solution, Findings.MedianFwhm);
+        }
+        UpdateFindings(static (known, found) => known with { Marks = found }, marks);
     }
 
     private async Task DetectStarsPinnedAsync(Action<Image, StarList>? whileResident, CancellationToken cancellationToken)

@@ -492,8 +492,14 @@ public sealed class ViewerState
     /// </summary>
     public (float R, float G, float B)? ManualWhiteBalanceBeforeCalibration { get; set; }
 
-    /// <summary>Whether detected star circles are visible.</summary>
+    /// <summary>Whether the star overlay is on: a ring round every star found, ticks about every catalogued one (#2206).</summary>
     public bool ShowStarOverlay { get; set; }
+
+    /// <summary>
+    /// Whether the frame's stars are being looked for right now (<see cref="ViewerController.TickStarMarks"/>), which the overlay's
+    /// legend says. The controller's to set: a host with no controller behind it looks for none, and its legend says nothing of it.
+    /// </summary>
+    public bool IsFindingStarMarks { get; set; }
 
     /// <summary>Whether the histogram overlay is visible in the upper-right corner.</summary>
     public bool ShowHistogram { get; set; } = true;

@@ -397,7 +397,59 @@ internal sealed class ViewerE2E : IAsyncDisposable
         protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,
             in DisplayRendition rendition, WCS? wcs,
             float left, float top, float right, float bottom, uint projW, uint projH,
-            RenditionSlot slot, bool sampleBeforeChannels) { }
+            RenditionSlot slot, bool sampleBeforeChannels)
+        {
+            if (PaintsPicture && source is AstroImageDocument document)
+            {
+                PaintPicture(document.UnstretchedImage, in rendition, left, top, right, bottom);
+            }
+        }
+
+        /// <summary>
+        /// Paint the picture behind the chrome, and the overlays' ellipses on it: for a capture someone looks at. Off by default;
+        /// a test needs neither, and the picture is read from the document's planes, which must be at hand.
+        /// </summary>
+        internal bool PaintsPicture { get; set; }
+
+        private (Image Image, StretchUniforms Stretch, byte[] Rgba)? _picture;
+
+        // Each screen pixel takes the mean of the image's pixels under it, so a fitted frame keeps its faint stars.
+        private void PaintPicture(Image image, in DisplayRendition rendition, float left, float top, float right, float bottom)
+        {
+            if (_picture is not { } kept || !ReferenceEquals(kept.Image, image) || kept.Stretch != rendition.Stretch)
+            {
+                var rgba = new byte[image.Width * image.Height * 4];
+                image.RenderStretchedRgba(rendition.Stretch, rgba, rendition.CurvesBoost, rendition.CurvesMode, rendition.CurveSpan,
+                    hdrAmount: rendition.HdrAmount, hdrKnee: rendition.HdrKnee);
+                _picture = kept = (image, rendition.Stretch, rgba);
+            }
+
+            var surface = Renderer.Surface;
+            var scale = (right - left) / image.Width;
+            var area = ImageAreaRect;
+            for (var y = (int)MathF.Max(MathF.Max(top, area.Y), 0f); y < MathF.Min(MathF.Min(bottom, area.Y + area.Height), surface.Height); y++)
+            {
+                for (var x = (int)MathF.Max(MathF.Max(left, area.X), 0f); x < MathF.Min(MathF.Min(right, area.X + area.Width), surface.Width); x++)
+                {
+                    var (x0, y0) = (Math.Clamp((int)((x - left) / scale), 0, image.Width - 1), Math.Clamp((int)((y - top) / scale), 0, image.Height - 1));
+                    var (x1, y1) = (Math.Clamp((int)((x + 1 - left) / scale), x0 + 1, image.Width), Math.Clamp((int)((y + 1 - top) / scale), y0 + 1, image.Height));
+                    var to = ((y * surface.Width) + x) * 4;
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var sum = 0;
+                        for (var iy = y0; iy < y1; iy++)
+                        {
+                            for (var ix = x0; ix < x1; ix++)
+                            {
+                                sum += kept.Rgba[(((iy * image.Width) + ix) * 4) + c];
+                            }
+                        }
+                        surface.Pixels[to + c] = (byte)(sum / ((x1 - x0) * (y1 - y0)));
+                    }
+                    surface.Pixels[to + 3] = byte.MaxValue;
+                }
+            }
+        }
 
         protected override void RenderHistogramQuad(StretchUniforms stretch, HistogramDisplay histogram,
             ViewerState state, float left, float top, float right, float bottom, uint projW, uint projH) { }
@@ -410,7 +462,13 @@ internal sealed class ViewerE2E : IAsyncDisposable
 
         protected override void DrawEllipseOverlay(float cx, float cy, float semiMajor, float semiMinor,
             float rotationRad, RGBAColor32 color, float thickness)
-            => Ellipses.Add(new DrawnEllipse(cx, cy, semiMajor, semiMinor, rotationRad));
+        {
+            Ellipses.Add(new DrawnEllipse(cx, cy, semiMajor, semiMinor, rotationRad));
+            if (PaintsPicture)
+            {
+                Renderer.DrawEllipse((cx, cy), (semiMajor, 0f), (0f, semiMinor), color, MathF.Max(1f, thickness));
+            }
+        }
 
         protected override void DrawCrossOverlay(float cx, float cy, float armLength, RGBAColor32 color) { }
 

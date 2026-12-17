@@ -21,7 +21,8 @@ namespace TianWen.UI.Abstractions
             }
 
             var palette = SelectionPanelPalette;
-            var lines = StarInfoPanel.Lines(in star, Findings.Wcs);
+            var findings = Findings;
+            var lines = StarInfoPanel.Lines(in star, findings.Wcs, findings.Marks, findings.MedianFwhm);
 
             var actions = new ObjectInfoPanel.PanelActions(
                 Close: () =>
@@ -35,7 +36,7 @@ namespace TianWen.UI.Abstractions
             RenderLayout(
                 Layout.Builder.Overlay(
                     Layout.Builder.Spacer(),
-                    Layout.Builder.Anchored(StarInfoPanel.Build(lines, in palette, in actions),
+                    Layout.Builder.Anchored(StarInfoPanel.Build(lines, in palette, in actions, StarInfoPanel.TitleOf(in star)),
                         Layout.DockSide.Bottom, offsetAlong: 12f, margin: 12f)),
                 _layout.ImageArea, scale: Scale);
         }

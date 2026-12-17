@@ -71,6 +71,12 @@ public sealed class ViewerController(
 
     private CancellationTokenSource? _starDetectionCts;
 
+    // What the star overlay shows, looked for while it is on (TickStarMarks): the run, its end, and what it was run for, which is
+    // asked once and not again every frame after a run that failed.
+    private Task? _starMarksTask;
+    private CancellationTokenSource? _starMarksCts;
+    private (AstroImageDocument Document, TianWen.Lib.Astrometry.WCS? Wcs)? _starMarksAskedFor;
+
     // Per-RUN enhance cancellation, so pressing the button while it computes stops THAT run. It used
     // to be started on the app token alone, which meant the only way to stop an enhance was to quit.
     private CancellationTokenSource? _enhanceCts;
@@ -338,6 +344,7 @@ public sealed class ViewerController(
         state.StatusMessage = $"Loading {Path.GetFileName(requestedPath)}...";
 
         // Cancel any in-progress star detection from previous image
+        _starMarksCts?.Cancel();
         _starDetectionCts?.Cancel();
         _starDetectionCts?.Dispose();
         _starDetectionCts = null;
@@ -1338,6 +1345,90 @@ public sealed class ViewerController(
             }
         }, sdCts.Token);
     }
+
+    /// <summary>
+    /// Looks for the stars the overlay shows while it is on (#2206): the frame's, then the catalogue's, off the render thread.
+    /// Call from the frame loop. Nothing is looked for with the overlay off, nor before the measured stars are in, whose
+    /// size the finder takes. A document that left the screen has its run ended; a plate solution that lands later is looked
+    /// up in the catalogue with the stars already found.
+    /// </summary>
+    public void TickStarMarks(CancellationToken appToken)
+    {
+        var document = Document;
+        if (_starMarksTask is { IsCompleted: false } && !ReferenceEquals(_starMarksAskedFor?.Document, document))
+        {
+            _starMarksCts?.Cancel();
+        }
+
+        if (_starMarksTask is { IsCompleted: true })
+        {
+            _starMarksTask = null;
+            _starMarksCts?.Dispose();
+            _starMarksCts = null;
+        }
+
+        if (_starMarksTask is null && !ReferenceEquals(_starMarksAskedFor?.Document, document))
+        {
+            // What was asked of a document that left is forgotten, or this would hold its planes.
+            _starMarksAskedFor = null;
+        }
+
+        if (!state.ShowStarOverlay || document is null || _starMarksTask is not null)
+        {
+            return;
+        }
+
+        var findings = document.Findings;
+        if (findings.Stars is null || _starMarksAskedFor == (document, findings.Wcs) || (findings.Marks is { } marks && marks.Wcs == findings.Wcs))
+        {
+            return;
+        }
+
+        _starMarksAskedFor = (document, findings.Wcs);
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(appToken);
+        _starMarksCts = cts;
+        state.IsFindingStarMarks = true;
+        _starMarksTask = Task.Run(async () =>
+        {
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                await document.FindStarMarksAsync(CatalogueForMarksAsync, whenFound: () => state.NeedsRedraw = true, cts.Token).ConfigureAwait(false);
+                if (document.Findings.Marks is { } found)
+                {
+                    logger.LogInformation("Star overlay: {Found} stars found, {Catalogued} in the catalogue, {Matched} of them found, in {Duration:F1}s",
+                        found.Found.Length, found.Catalogued, found.Matched, sw.Elapsed.TotalSeconds);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                logger.LogDebug("Star overlay: the look for stars was ended");
+            }
+            catch (Exception ex)
+            {
+                // What was known before the run stays on show: the measured stars, or the found ones where the catalogue failed.
+                logger.LogWarning(ex, "Star overlay: looking for the frame's stars failed");
+                state.StatusMessage = document.Findings.Marks is null
+                    ? "Finding the frame's stars failed; the overlay shows the measured ones"
+                    : "Reading the star catalogue failed; the overlay shows the frame's stars alone";
+            }
+            finally
+            {
+                state.IsFindingStarMarks = false;
+                state.NeedsRedraw = true;
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Whether a look for the overlay's stars has ended and no frame has shown it yet. The run asks for its redraw itself, but one that
+    /// ends while a frame is being drawn has that cleared with the frame's own (<see cref="ViewerState.NeedsRedraw"/>), and the legend
+    /// went on saying it was looking. <see cref="TickStarMarks"/> retires the run in the frame this asks for.
+    /// </summary>
+    public bool StarMarksWantFrame => _starMarksTask is { IsCompleted: true };
+
+    private async Task<TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB?> CatalogueForMarksAsync(CancellationToken cancellationToken)
+        => CelestialObjectDB is { } lazy ? await lazy.WithCancellation(cancellationToken) : null;
 
     /// <summary>
     /// Forgets the enhance toggle and anything retained for it. Called when the displayed image is
@@ -2731,6 +2822,7 @@ public sealed class ViewerController(
                 logger.LogWarning(ex, "The clear-sky references could not be written");
             }
         }
+        _starMarksCts?.Cancel();
         _starDetectionCts?.Cancel();
         _starDetectionCts?.Dispose();
 

@@ -676,11 +676,12 @@ namespace TianWen.UI.Abstractions
         /// The detected star a tap at (<paramref name="px"/>, <paramref name="py"/>) lands in, or null.
         /// Only while the star overlay is on ("what is drawn is what is clickable"), and measured in
         /// IMAGE pixels off the star's own HFD (<see cref="StarList.NearestAt"/>), never screen pixels,
-        /// so the answer does not change with the zoom and has no magnitude cutoff (#709).
+        /// so the answer does not change with the zoom and has no magnitude cutoff (#709). A mark of a star nothing measured
+        /// (#2206) answers after them, within its ring.
         /// </summary>
         private ImagedStar? FindDetectedStarAt(ViewerState state, float px, float py)
         {
-            if (!state.ShowStarOverlay || Findings.Stars is not { Count: > 0 } stars)
+            if (!state.ShowStarOverlay)
             {
                 return null;
             }
@@ -692,7 +693,7 @@ namespace TianWen.UI.Abstractions
             }
 
             var (x, y) = WcsAnnotationLayer.ScreenToImage(px, py, layout);
-            return stars.NearestAt(x, y);
+            return Findings.Stars is { Count: > 0 } stars && stars.NearestAt(x, y) is { } measured ? measured : FindStarMarkAt(state, x, y);
         }
 
         /// <summary>
