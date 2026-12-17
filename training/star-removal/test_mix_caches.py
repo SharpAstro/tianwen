@@ -87,6 +87,20 @@ class Mix(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "does not"):
                 self.mix(a, b, os.path.join(tmp, "no"))
 
+    def test_a_source_with_context_files_or_another_stretch_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = (os.path.join(tmp, n) for n in ("a", "b"))
+            build_cache(a, 1)
+            build_cache(b, 2)
+            self.edit_meta(b, lambda m: m.update(stretch_black_point_sigma=2.5))
+            with self.assertRaisesRegex(SystemExit, "stretch_black_point_sigma differs"):
+                self.mix(a, b, os.path.join(tmp, "no"))
+            self.edit_meta(a, lambda m: m.update(context_px=512, context_down=2, context_draws=1))
+            self.edit_meta(b, lambda m: m.update(context_px=512, context_down=2, context_draws=1))
+            self.edit_meta(b, lambda m: m.pop("stretch_black_point_sigma", None))
+            with self.assertRaisesRegex(SystemExit, "mixes tiles.f16 and sigma.f16 only"):
+                self.mix(a, b, os.path.join(tmp, "no2"))
+
     def test_a_file_the_meta_names_but_the_cache_lacks_is_said_plainly(self):
         with tempfile.TemporaryDirectory() as tmp:
             a = os.path.join(tmp, "a")

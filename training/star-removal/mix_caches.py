@@ -14,9 +14,14 @@ import numpy as np
 
 SHARED = ["stars.json", "stars.npy", "empty.npy", "sigma_has.npy"]
 BLOCK = 64  # cells a write
-# The meta.json fields that define the cells and the layout of their files; the other fields are counts of one export.
+# The meta.json fields that define the cells and the layout of their files, and the stretch the cells were exported under
+# (n2n_smoke BLACK_POINT_KEY, BLACK_POINT_QUANTILE_KEY, WELL_COVERED_KEY: one label per cache, so two stretches never share
+# one); the other fields are counts of one export.
 DEFINING = ["cells", "slots", "draws", "channels", "keys", "sigma_planes", "context_px", "context_down", "context_draws",
-            "catalogue_version", "catalogue_draws"]
+            "catalogue_version", "catalogue_draws", "stretch_black_point_sigma", "stretch_black_point_quantile",
+            "stretch_well_covered"]
+# A source naming these carries files this tool does not mix (it writes tiles.f16 and sigma.f16 only).
+NOT_MIXED = ["context_px", "catalogue_version"]
 
 
 def verify(out, n):
@@ -45,6 +50,11 @@ def mixed_meta(a, b, pick):
     source the cell is taken from, whole as the cell is. Sources that differ in a field that defines the cells (DEFINING) are
     refused; per-export counts (psf01_labels, kernel_labels, stretch_proved, ...) may differ, and the mix keeps a's."""
     metas = [json.load(open(f"{r}/meta.json", encoding="utf-8")) for r in (a, b)]
+    for r, m in zip((a, b), metas):
+        for k in NOT_MIXED:
+            if m.get(k):
+                raise SystemExit(f"{r}: meta.json names {k}, so the cache carries context or catalogue files; mix_caches mixes "
+                                 f"tiles.f16 and sigma.f16 only and would leave the mix without them")
     sa, sb = (m.pop("row_stamp", None) for m in metas)
     for k in DEFINING:
         if metas[0].get(k) != metas[1].get(k):
