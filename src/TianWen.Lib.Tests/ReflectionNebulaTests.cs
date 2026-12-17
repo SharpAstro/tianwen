@@ -119,6 +119,39 @@ public class ReflectionNebulaTests
         }
     }
 
+    /// <summary>A width that is zero, negative or not a number is an unmeasured star: the light is the unblurred one, never NaN.</summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-2.5)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void AWidthThatIsNotPositiveLeavesTheLightUnblurred(double fwhm)
+    {
+        var plain = ReflectionNebulae.Texture(64, (32, 32), 0.6, 0.4, 2.0, new Random(5));
+        var given = ReflectionNebulae.Texture(64, (32, 32), 0.6, 0.4, 2.0, new Random(5), psfFwhmPx: fwhm);
+        given.ShouldAllBe(static v => float.IsFinite(v));
+        given.ShouldBe(plain);
+    }
+
+    /// <summary>In R15's context the square is wider than the tile and the blur is read there as in a cell drawn alone: the tile's
+    /// own pixels agree with the whole-cell draw round the same centre.</summary>
+    [Fact]
+    public void ABlurredTextureInAContextHoldsTheTileAsACellDrawnAloneDoes()
+    {
+        const int tile = 96, draw = 128, offset = 16;
+        var alone = ReflectionNebulae.Texture(tile, (48, 48), 0.6, 0.4, 2.0, new Random(5), psfFwhmPx: 3.0);
+        var inContext = ReflectionNebulae.Texture(draw, (48, 48), 0.6, 0.4, 2.0, new Random(5), new TileInDraw(tile, offset, offset), psfFwhmPx: 3.0);
+        inContext.ShouldAllBe(static v => float.IsFinite(v));
+        for (var i = 0; i < tile; i += 5)
+        {
+            for (var j = 0; j < tile; j += 5)
+            {
+                var c = inContext[((j + offset) * draw) + i + offset];
+                alone[(j * tile) + i].ShouldBe(c, 2e-3f * c);
+            }
+        }
+    }
+
     [Fact]
     public void ANebulaNeverRaisesAPixelPastHalfItsClipAndItsRowSaysTheLevelDrawn()
     {

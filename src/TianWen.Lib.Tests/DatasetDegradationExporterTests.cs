@@ -3697,6 +3697,20 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
+        public async Task TheReflectionBlurIsRefusedWithoutReflectionNebulae()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var synthetic = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "reflection-psf-refused"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 1,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true);
+            var ex = await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { ReflectionThroughPsf = true }, logger: null, TestContext.Current.CancellationToken));
+            ex.Message.ShouldContain("ReflectionNebulae");
+        }
+
+        [Fact]
         public void AGiantKeepsOffASyntheticGalaxyToWhereItsTaperBegins()
         {
             var giants = new GiantStarDraw(0.5);
@@ -4203,6 +4217,7 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.KeptCores), options with { KeptCores = true }),
                 (nameof(DatasetDegradationExporter.Options.BurntCores), options with { BurntCores = 0.15 }),
                 (nameof(DatasetDegradationExporter.Options.SyntheticGalaxies), options with { SyntheticGalaxies = 0.15 }),
+                (nameof(DatasetDegradationExporter.Options.ReflectionThroughPsf), options with { ReflectionThroughPsf = true }),
                 (nameof(DatasetDegradationExporter.Options.FaintStarFloor), options with { FaintStarFloor = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseCorrelation), options with { ChannelNoiseCorrelation = true }),
                 (nameof(DatasetDegradationExporter.Options.ChannelNoiseStructure), options with { ChannelNoiseStructure = true }),

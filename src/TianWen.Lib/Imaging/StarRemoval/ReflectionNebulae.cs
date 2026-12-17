@@ -287,7 +287,9 @@ public sealed class ReflectionNebulae
         // The blurred texture, drawn this much wider than the cell on every side, so no edge of the blur reaches it.
         var margin = 0;
         float[]? blurred = null;
-        if (psfFwhmPx is { } fwhm)
+        // A width that is not a positive number (a star whose FWHM was never measured) leaves the light unblurred: the
+        // Gaussian of sigma 0 or NaN would put NaN through the plane, the ring mean and the recorded nebula.
+        if (psfFwhmPx is { } fwhm && double.IsFinite(fwhm) && fwhm > 0)
         {
             var sigma = fwhm * FwhmToSigma;
             margin = (int)Math.Ceiling(4.0 * sigma) + 1;
