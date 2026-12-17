@@ -2,7 +2,7 @@
 
 The Python side of the model-training programme (`docs/plans/model-training-roadmap.md`): the
 scripts that prepare caches, train, gate, score, export and fixture the in-house models. Nothing here
-is built or tested by `dotnet`. The .NET side consumes only an exported `.onnx` plus a parity fixture,
+is built or tested by `dotnet`; `run_tests.py` runs the Python tests. The .NET side consumes only an exported `.onnx` plus a parity fixture,
 and the tiles these scripts train on come from the C# exporter (`DatasetTileExporter`), which is why
 "trained on the bytes as stored" is the contract on both sides.
 
@@ -65,6 +65,10 @@ wrong tiles; and the ship scripts import their siblings directly instead of thro
 
 Install once with `pip install -r requirements.txt`, then run the torch one-liner from that file.
 An arch list without `sm_61` means the cu130 wheel got in and training would fall to the CPU.
+
+**Test a change with `python training/run_tests.py`**, which CI also runs for every change under this folder; a part of a file's
+name runs that file alone. They use the CPU, whatever the machine has. What they hold, and the rules for a new one:
+`docs/architecture/testing.md`, "The trainer's tests".
 
 **Where this machine keeps things is one settings file**, `machine-paths.json` in TianWen's data folder
 (`%LOCALAPPDATA%/TianWen` on Windows, `~/.local/share/TianWen` on Linux, `~/Library/Application Support/TianWen` on

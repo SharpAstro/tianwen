@@ -8,8 +8,7 @@ namespace TianWen.Lib.Imaging.Workbench;
 
 /// <summary>
 /// The enhance laid out as a chain of the single steps (the enhance retrofit, 2026-11-26): the project images whose last
-/// result is the one-step enhance's, on the input's scale (the enhance writes on [0, 1]; every step writes on its input's
-/// scale, so an input in ADU gives a chain in ADU, the enhance's result times <see cref="EnhanceStart.DividedBy"/>), each step kept in the store on its own, so changing one setting runs that step and the
+/// result is the one-step enhance's (both write on their input's scale, #2202, #2804), each step kept in the store on its own, so changing one setting runs that step and the
 /// ones after it, not the whole enhance.
 /// </summary>
 /// <remarks>

@@ -1331,8 +1331,8 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     /// <see cref="ScaleFloatValuesToUnit"/>, and an image that says it is on a unit scale whose highlights stand above
     /// 1.0 divided by its peak as well (<see cref="ModelRangeDivisor"/>), for a model that takes <c>[0, 1]</c>. That is
     /// what such an image got before it could say its scale (#2504), so the programs that hand one to their models (the
-    /// enhance pipeline, at <c>SharpenPipeline.ProcessAsync</c>, for every route) are as they were; the result is on
-    /// <c>[0, 1]</c>, not on the input's scale.
+    /// enhance pipeline, at <c>SharpenPipeline.ProcessAsync</c>, for every route) are as they were; the pipeline's result is on
+    /// <c>[0, 1]</c> and says what it divided by (<c>SharpenResult.ModelRangeDivisor</c>), so a writer multiplies it back (#2804).
     /// </summary>
     internal Image ScaleFloatValuesIntoModelRange() => ModelInputDivisor == 1f ? this : ScaledByUnitScaleDivisor();
 
@@ -1447,6 +1447,18 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
         => source.IsUnitReferred
             ? this
             : MultipliedBy(source.UnitScaleDivisor, imageMeta.Rescale(source.UnitScaleDivisor) with { UnitReferred = false }, unitReferred: false);
+
+    /// <summary>
+    /// This image, a LINEAR result of the enhance program run on <paramref name="source"/>, back on the scale <paramref name="source"/>
+    /// came in (#2804). <paramref name="modelRangeDivisor"/> is <see cref="Enhancement.SharpenResult.ModelRangeDivisor"/>: what the pipeline
+    /// divided a unit-referred input with a lifted star (#2504) by for its models, which this multiplies by; where it is 1 this is
+    /// <see cref="BackOnTheScaleOf"/>. Not part of <see cref="BackOnTheScaleOf"/>, as flatten, the tone steps and the gradient step never
+    /// divided by it (the gradient step multiplies back itself). A stretched result stays on [0, 1] and is not passed here.
+    /// </summary>
+    public Image BackOnTheScaleOfAnEnhanceOf(Image source, float modelRangeDivisor)
+        => modelRangeDivisor > 1f
+            ? MultipliedBy(modelRangeDivisor, imageMeta.Rescale(modelRangeDivisor) with { UnitReferred = true })
+            : BackOnTheScaleOf(source);
 
     /// <summary>
     /// This image, a step's result made from <paramref name="source"/>, drawn from [0, 1] the way <paramref name="source"/> would be:

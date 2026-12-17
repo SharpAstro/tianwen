@@ -336,17 +336,23 @@ public sealed class SharpenPipeline(
 
         // Every model takes [0, 1]: GraXpert's background model and TianWen's ONNX denoiser, deconvolvers and star remover
         // refuse a peak above 1.5. A deblurred master that says it is on a unit scale with a star above 1.0 (#2504) is
-        // divided by its peak here, once, for every route (the enhance step, image sharpen, the viewer, the node's enhance
-        // endpoint), as such a file was before it could say its scale; the result is on [0, 1]. Any other image is as it
+        // divided here, once, by ModelInputDivisor (the sensor full scale where it stands above the peak, else the peak), for every
+        // route (the enhance step, image sharpen, the viewer, the node's enhance endpoint), as such a file was before it could say
+        // its scale. The pipeline's result is on [0, 1] and SharpenResult.ModelRangeDivisor says what it was divided by, for the
+        // writer to multiply back. Any other image is as it
         // came. OWNERSHIP as the debayer below: the divided copy is pipeline-owned and becomes the working source, and the
         // image it was made from stays the caller's (or is the sanitiser's copy of it).
-        if (source.ModelRangeDivisor > 1f)
+        var modelRangeDivisor = source.ModelRangeDivisor;
+        if (modelRangeDivisor > 1f)
         {
             var declared = source;
             source = declared.ScaleFloatValuesIntoModelRange();
+            // Report the divisor that was applied, not the peak: ScaleFloatValuesIntoModelRange divides by ModelInputDivisor, which
+            // is the stated SATURATE where that stands above the peak, and the writer must multiply back by what was divided.
+            modelRangeDivisor = declared.ModelInputDivisor;
             logger?.LogInformation(
-                "SharpenPipeline: the input says it is on a unit scale, with highlights up to {Peak}; divided by its peak for the models, which take [0, 1].",
-                declared.MaxValue);
+                "SharpenPipeline: the input says it is on a unit scale, with highlights up to {Peak}; divided by {Divisor} (the sensor full scale where it stands above the peak, else the peak) for the models, which take [0, 1].",
+                declared.MaxValue, modelRangeDivisor);
         }
 
         // A raw CFA mosaic is debayered ONCE, here, before any step sees it -- every enhancer in
@@ -1123,7 +1129,8 @@ public sealed class SharpenPipeline(
             GradientCorrected: gradientCorrected,
             InputNoise: inputNoise,
             FinalNoise: finalNoise,
-            AppliedWhiteBalance: appliedWhiteBalance);
+            AppliedWhiteBalance: appliedWhiteBalance,
+            ModelRangeDivisor: modelRangeDivisor);
     }
 
     /// <summary>The mean of a per-channel noise profile, 0 for an empty one.</summary>
@@ -2261,6 +2268,9 @@ public enum RecombineMode
 /// <param name="AppliedWhiteBalance">The white balance a <see cref="WhiteBalanceStep"/> multiplied into the source, as every
 /// returned plate's metadata records it (<see cref="ColourCalibration.Applied"/>), or null when the run applied none. A host
 /// shows the plates with no white balance of its own when it is set.</param>
+/// <param name="ModelRangeDivisor">What the pipeline divided its input by for the models (a unit-referred master with a lifted star,
+/// #2504), 1 where it divided nothing. The plates are on [0, 1]; a writer of a linear result multiplies them back by it
+/// (<see cref="Image.BackOnTheScaleOfAnEnhanceOf"/>), a stretched result stays as it is.</param>
 public sealed record SharpenResult(
     Image? Final,
     Image? Starless,
@@ -2271,4 +2281,5 @@ public sealed record SharpenResult(
     Image? GradientCorrected = null,
     ImmutableArray<float> InputNoise = default,
     ImmutableArray<float> FinalNoise = default,
-    ColourCalibration? AppliedWhiteBalance = null);
+    ColourCalibration? AppliedWhiteBalance = null,
+    float ModelRangeDivisor = 1f);

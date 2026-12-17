@@ -104,10 +104,10 @@ the end (#1368).
 before the session looked for it, and the next one started over it. The finished frame is fetched first now, and a meridian flip that
 comes before the fetch saves it too, waiting up to 30 s for a camera that is still reading out (#2706).
 
-**`image flatten` keeps its input's scale.** A master in ADU (an older one, another program's, a 16-bit file) came back on a 0 to 1
-scale, its `--save-gradient` background too, and nothing said so. Both are in ADU now, as `deblur`, `denoise` and `remove-stars` write
-theirs, and a workbench's gradient steps run again once. `image sharpen` still writes on 0 to 1, and says so when its input was in ADU
-(#2202).
+**`image flatten` and `image sharpen` keep their input's scale.** A master in ADU (an older one, another program's, a 16-bit file) came
+back on a 0 to 1 scale, `flatten`'s `--save-gradient` background too, and nothing said so. They are in ADU now, as `deblur`, `denoise` and
+`remove-stars` write theirs, and a workbench's gradient and enhance steps run again once. A stretched result (`sharpen --dual-stretch`,
+`--stretch-mode`) is a picture's and stays on 0 to 1. The node's enhance endpoint and a deblurred master with a lifted star keep their input's scale too. A master `tianwen stack` writes is on 0 to 1 already and does not change (#2202, #2804).
 
 **A cooling setpoint a camera cannot take is refused, not dropped** (#426). A native camera (ZWO, QHY, ToupTek and the others)
 ignored a setpoint outside its range without a word, cut fractions off (-9.9 became -9) and never looked at the vendor SDK's answer.

@@ -135,7 +135,13 @@ internal sealed class HostedImageEnhancer(
                 if (result.Final is { } final)
                 {
                     // The cards the CLI and the workbench write: SWMODIFY and what served each step of the program.
-                    final.WriteToFitsFile(outputPath, wcs, new EnhanceOperation(pipe).HeaderOf(options, program));
+                    // Back on the scale the file came in (#2804), as the CLI and the workbench step write it.
+                    var written = final.BackOnTheScaleOfAnEnhanceOf(src, result.ModelRangeDivisor);
+                    written.WriteToFitsFile(outputPath, wcs, new EnhanceOperation(pipe).HeaderOf(options, program));
+                    if (!ReferenceEquals(written, final))
+                    {
+                        written.Release();
+                    }
                     ok = true;
                 }
                 else

@@ -8,7 +8,6 @@ file it always was.
 """
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +16,7 @@ import warnings
 import numpy as np
 
 import n2n_smoke as S
+from script_run import run_script
 
 try:
     import torch
@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - a machine with no torch wheel
 
 if torch is not None:
     # Outside the try above: with torch present, a missing or broken helper module is a failure, never a skip.
-    from test_n2n_save_best import ENV, build_cache, command, same, weights
+    from test_n2n_save_best import build_cache, command, same, weights
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLOUR = [f"synthetic-cluster|m|c{n:04d}|measured" for n in range(1, 5)]
@@ -59,10 +59,10 @@ def build_export(root):
 
 
 def prepare(root, cache, *extra, lists=("train.txt", "val.txt")):
-    return subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
-                           "--cache", cache, "--train-from-list", os.path.join(root, lists[0]),
-                           "--val-from-list", os.path.join(root, lists[1]), "--cells-per-session", "4",
-                           "--val-cells-per-session", "4", *extra], capture_output=True, text=True, cwd=HERE)
+    return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
+                       "--cache", cache, "--train-from-list", os.path.join(root, lists[0]),
+                       "--val-from-list", os.path.join(root, lists[1]), "--cells-per-session", "4",
+                       "--val-cells-per-session", "4", *extra], cwd=HERE)
 
 
 MONO_LISTS = ("train-mono.txt", "val-mono.txt")
@@ -225,7 +225,7 @@ class MonoCacheTrainingTests(unittest.TestCase):
         cls.root.cleanup()
 
     def train(self, out, steps, *extra):
-        done = subprocess.run(command(self.cache, out, steps, 0, *extra), capture_output=True, text=True, cwd=HERE, env=ENV)
+        done = run_script(command(self.cache, out, steps, 0, *extra), cwd=HERE)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done
 
