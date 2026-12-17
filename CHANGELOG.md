@@ -42,6 +42,11 @@ on the new one restores the same assembly twice (CS0433). The old ids are deprec
 SharpAstro.TianWen.Devices.Native now packs a README of its own, about the five vendors' drivers, instead of the
 repo README, which never mentioned it.
 
+**A light in a `.fits.gz` file is found by the archive scan.** The scan reads each file's header alone, and FITS.Lib 7.0's
+header-only read could not pass over a gzipped file's pixels: the scan took the error for a bad file and left every `.fits.gz`
+light out without a word. TianWen takes SharpAstro.FITS 7.1, which reads past them (FITS.Lib#15), and `tianwen image info`
+no longer reads a gzipped file's pixels to show its headers.
+
 **One staged strategy** (#2735): `Float16StagedStrategy` and `FootprintStagedStrategy` repeated the same staging,
 cache and integration code; both are now `StagedStrategy.Float16` and `StagedStrategy.Footprint`. The two old public
 classes stay as `[Obsolete]` forwarders with their old constructors, so a consumer still compiles; they will go in
