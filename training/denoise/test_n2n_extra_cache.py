@@ -13,6 +13,7 @@ import unittest
 import numpy as np
 
 import n2n_smoke as S
+from script_run import run_script
 
 
 def fake_cache(cells, slots, draws, channels=3, side=4, seed=0):
@@ -238,7 +239,6 @@ class CompactCache(unittest.TestCase):
     tiles and planes as the export wrote them."""
 
     def test_a_one_draw_export_packs_into_two_slots(self):
-        import subprocess
         import sys
         rng = np.random.default_rng(4)
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as cache:
@@ -259,9 +259,9 @@ class CompactCache(unittest.TestCase):
                 with open(os.path.join(root, name), "w", encoding="utf-8") as fh:
                     fh.write(session + "\n")
             here = os.path.dirname(os.path.abspath(__file__))
-            done = subprocess.run([sys.executable, os.path.join(here, "n2n_smoke.py"), "--prepare", "--compact", "--root", root, "--cache", cache,
+            done = run_script([sys.executable, os.path.join(here, "n2n_smoke.py"), "--prepare", "--compact", "--root", root, "--cache", cache,
                                    "--train-from-list", os.path.join(root, "train.txt"), "--val-from-list", os.path.join(root, "val.txt"),
-                                   "--cells-per-session", "16", "--val-cells-per-session", "16"], capture_output=True, text=True, cwd=here)
+                                   "--cells-per-session", "16", "--val-cells-per-session", "16"], cwd=here)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             meta = json.load(open(os.path.join(cache, "meta.json"), encoding="utf-8"))
             self.assertEqual((meta["slots"], meta["draws"], meta["train_cells"], meta["val_cells"]), (2, 1, 1, 1))

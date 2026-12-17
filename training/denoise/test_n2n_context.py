@@ -23,6 +23,7 @@ import numpy as np
 import torch
 
 import n2n_smoke as S
+from script_run import run_script
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The CPU, so two runs of one seed agree to the bit ("-1", not "": Windows drops a variable set to the empty string).
@@ -70,18 +71,17 @@ def build_export(root, sessions=COLOUR, mono=(), draws=2, context=True, drop=Non
 
 
 def prepare(root, cache, *extra):
-    return subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
+    return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
                            "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
                            "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "4",
-                           "--val-cells-per-session", "4", *extra], capture_output=True, text=True, cwd=HERE)
+                           "--val-cells-per-session", "4", *extra], cwd=HERE)
 
 
 def train(cache, out, steps, *extra):
-    return subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic",
+    return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic",
                            "--loss", "l2", "--upsample", "--cond-map", *NET, "--batch", "2", "--schedule", "plateau",
                            "--val-every", "2", "--patience", "100000", "--max-decays", "1", "--gate-every", "0", "--seed", "0",
-                           "--steps", str(steps), "--log-every", "1", "--out", out, *extra],
-                          capture_output=True, text=True, cwd=HERE, env=ENV)
+                           "--steps", str(steps), "--log-every", "1", "--out", out, *extra], cwd=HERE)
 
 
 def read_meta(cache):
@@ -473,8 +473,8 @@ class Trainer(unittest.TestCase):
         self.assertIn("holds none", done.stderr)
 
     def test_without_cond_map_or_with_the_gate_it_is_refused(self):
-        done = subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["ctx"],
-                               "--synthetic", "--context", "--steps", "1"], capture_output=True, text=True, cwd=HERE, env=ENV)
+        done = run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["ctx"],
+                               "--synthetic", "--context", "--steps", "1"], cwd=HERE)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("it needs --cond-map", done.stderr)
         done = train(self.caches["ctx"], "gated.pt", 1, "--context", "--gate-every", "5")
@@ -598,9 +598,8 @@ class Export(unittest.TestCase):
         weak["model"]["ctx.proj.weight"] = weak["model"]["ctx.proj.weight"] * cls.JOIN_GAIN
         torch.save(weak, os.path.join(cls.cache, "strong.pt"))
         for name in ("plain.pt", "ctx.pt", "strong.pt"):
-            runs.append(subprocess.run([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cls.cache, "--ckpt",
-                                        name, "--eval", cls.cache, "--out", cls.out, "--tiles", "3"],
-                                       capture_output=True, text=True, cwd=HERE, env=ENV))
+            runs.append(run_script([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cls.cache, "--ckpt",
+                                        name, "--eval", cls.cache, "--out", cls.out, "--tiles", "3"], cwd=HERE))
         cls.runs = runs
 
     @classmethod

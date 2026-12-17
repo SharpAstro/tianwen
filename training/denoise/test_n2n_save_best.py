@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 import n2n_smoke as S
+from script_run import run_script
 from test_n2n_init_from import META, args
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -59,10 +60,10 @@ def build_cache(root, cache):
     for name, part in (("train.txt", sessions[:4]), ("val.txt", sessions[4:])):
         with open(os.path.join(root, name), "w", encoding="utf-8") as fh:
             fh.write("".join(s + "\n" for s in part))
-    return subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
+    return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
                            "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
                            "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "16",
-                           "--val-cells-per-session", "16"], capture_output=True, text=True, cwd=HERE)
+                           "--val-cells-per-session", "16"], cwd=HERE)
 
 
 class Helpers(unittest.TestCase):
@@ -108,7 +109,7 @@ class EndToEnd(unittest.TestCase):
         return os.path.join(self.cache, name)
 
     def train(self, out, steps, min_improve, *extra, ok=True):
-        done = subprocess.run(command(self.cache, out, steps, min_improve, *extra), capture_output=True, text=True, cwd=HERE, env=ENV)
+        done = run_script(command(self.cache, out, steps, min_improve, *extra), cwd=HERE)
         if ok:
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done
@@ -220,10 +221,9 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(f"its best step ({best_step}) lies before that resume", done.stdout)
 
     def test_a_schedule_that_reads_no_held_out_objective_refuses_it(self):
-        refused = subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.cache, "--synthetic",
+        refused = run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.cache, "--synthetic",
                                   "--loss", "l2", "--upsample", "--cond-map", "--base", "8", "--batch", "2", "--schedule", "cosine",
-                                  "--steps", "10", "--gate-every", "0", "--seed", "0", "--out", "cosine.pt", "--save-best"],
-                                 capture_output=True, text=True, cwd=HERE, env=ENV)
+                                  "--steps", "10", "--gate-every", "0", "--seed", "0", "--out", "cosine.pt", "--save-best"], cwd=HERE)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("--save-best needs --schedule plateau", refused.stdout + refused.stderr)
         self.assertFalse(os.path.exists(self.path("cosine.pt")))

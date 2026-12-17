@@ -102,3 +102,37 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   contract and it moved under us: `StretchUboChangeDetectionTests` passed for as long as an ALTERING
   test happened to run immediately before the one that needed it, and the xunit 3.2.2 to 4.x upgrade
   reordered the class and turned it red in Release only.
+
+## The trainer's tests (`training/`)
+
+The star remover's and the denoiser's trainer is Python (`training/README.md`), and its tests are too. Until 2026-12-17 nothing
+ran them but the person changing the trainer, and two had been failing since the last help text was written: an unescaped percent
+sign stopped `n2n_smoke.py --help`, which argparse formats only when asked for.
+
+    python training/run_tests.py            # every file, one after another
+    python training/run_tests.py functional # the files whose name holds that word
+
+- **CI runs them as `test-training` in `dotnet.yml`**, for a change that touches `training/` or that workflow, and `gate` requires it
+  there. Any other PR gets a skipped job: `plan`'s `training` output, read from the same list of changed files as
+  `designs-only`, says which it is, and `gate` takes a skip only when that output is `false`. The merge queue and a push
+  whose tree its PR tested skip it as they skip the .NET suites.
+- **The CPU only, here and there.** Two runs of one seed agree to the bit on a CPU, and most of these tests compare runs to the
+  bit. The job installs `training/requirements.txt` with torch's CUDA build read as the CPU build of the same version, so there
+  is one list of pins.
+- **`test_n2n_functional.py` is the trainer from end to end**, through a star remover round's own command line: a made-up export,
+  `--prepare`, a few steps with the catalogue, a teacher's cache, its mask, the grey share and `--init-from`, a stop and a
+  resume, the ONNX export and one tile through it. What it holds: the cache is the export to the bit; a pixel under the mask
+  moves nothing, and the same pixel of another cell does; a resumed run is the run not stopped; the exported graph is the
+  checkpoint; a cache with a row missing, left over or moved is refused.
+- **A check that has never been seen to fail proves nothing.** Each of those is also given the fault it is there for (a changed
+  pixel, a mask of ones, one lost part of the resume state, other weights) and has to see it, in the same file. A new check
+  there brings its fault with it.
+- **A cache's rows are stamped.** The tiles, noise planes and catalogue planes are three files read by row number, and nothing
+  noticed a row moved in one of them: the trainer trained on, each draw beside another cell's planes. `--prepare` now writes
+  a stamp of every row into `meta.json` and `--train` reads them back before its first step (51 s for a round's 757 cells from
+  a busy hard disk, 0.6 s once the file is in memory). A cache prepared before has its files' sizes checked, and the log
+  says that is all.
+- **A run of a few steps goes through `script_run.run_script`**, which runs the script's own `__main__` in the test's process
+  and answers as `subprocess.run` does. A tiny run is 1 to 2 s and starting Python and torch for it was 2 to 3 s more, over a
+  hundred times: that was most of the time of the four slowest files. The weights are the same to the bit. A run that has to
+  be killed still gets a process of its own.

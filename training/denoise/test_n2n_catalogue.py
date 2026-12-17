@@ -16,12 +16,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import warnings
 
 import numpy as np
 import torch
 
 import n2n_smoke as S
+from script_run import run_script
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The CPU, so two runs of one seed agree to the bit ("-1", not "": Windows drops a variable set to the empty string).
@@ -90,18 +92,17 @@ def build_export(root, sessions=COLOUR, mono=(), draws=2, catalogue=True, drop=N
 
 
 def prepare(root, cache, *extra):
-    return subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
+    return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--prepare", "--compact", "--root", root,
                            "--cache", cache, "--train-from-list", os.path.join(root, "train.txt"),
                            "--val-from-list", os.path.join(root, "val.txt"), "--cells-per-session", "4",
-                           "--val-cells-per-session", "4", *extra], capture_output=True, text=True, cwd=HERE)
+                           "--val-cells-per-session", "4", *extra], cwd=HERE)
 
 
 def train(cache, out, steps, *extra):
-    return subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic",
+    return run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", cache, "--synthetic",
                            "--loss", "l2", "--upsample", "--cond-map", *NET, "--batch", "2", "--schedule", "plateau",
                            "--val-every", "2", "--patience", "100000", "--max-decays", "1", "--gate-every", "0", "--seed", "0",
-                           "--steps", str(steps), "--log-every", "1", "--out", out, *extra],
-                          capture_output=True, text=True, cwd=HERE, env=ENV)
+                           "--steps", str(steps), "--log-every", "1", "--out", out, *extra], cwd=HERE)
 
 
 def read_meta(cache):
@@ -412,8 +413,8 @@ class Trainer(unittest.TestCase):
         self.assertIn("holds none", done.stderr)
 
     def test_without_cond_map_or_with_the_gate_or_a_stray_share_it_is_refused(self):
-        done = subprocess.run([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["cat"],
-                               "--synthetic", "--catalogue", "--steps", "1"], capture_output=True, text=True, cwd=HERE, env=ENV)
+        done = run_script([sys.executable, os.path.join(HERE, "n2n_smoke.py"), "--train", "--cache", self.caches["cat"],
+                               "--synthetic", "--catalogue", "--steps", "1"], cwd=HERE)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("it needs --cond-map", done.stderr)
         self.assertIn("--gate-every 0", train(self.caches["cat"], "gated.pt", 1, "--catalogue", "--gate-every", "5").stderr)
@@ -469,18 +470,12 @@ class Trainer(unittest.TestCase):
     def train_keeping(self, cache, out, steps, *extra):
         """train(), but the run's resume checkpoint is renamed to <out stem>.resume.pt.kept instead of removed at the end, so
         a test can read the state a checkpoint holds, or put it back and resume from it."""
-        script = os.path.join(HERE, "n2n_smoke.py")
-        code = ("import os, sys, runpy\n"
-                "real = os.remove\n"
-                "def rm(p, *a, **k):\n"
-                "    real(p, *a, **k) if not str(p).endswith('.resume.pt') else os.replace(p, str(p) + '.kept')\n"
-                "os.remove = rm\n"
-                "sys.argv = sys.argv[1:]\n"
-                "runpy.run_path(sys.argv[0], run_name='__main__')\n")
-        base = [script, "--train", "--cache", cache, "--synthetic", "--loss", "l2", "--upsample", "--cond-map", *NET,
-                "--batch", "2", "--schedule", "plateau", "--val-every", "2", "--patience", "100000", "--max-decays", "1",
-                "--gate-every", "0", "--seed", "0", "--steps", str(steps), "--log-every", "1", "--out", out, *extra]
-        return subprocess.run([sys.executable, "-c", code, *base], capture_output=True, text=True, cwd=HERE, env=ENV)
+        real = os.remove
+
+        def remove(path, *a, **kw):
+            os.replace(path, str(path) + ".kept") if str(path).endswith(".resume.pt") else real(path, *a, **kw)
+        with mock.patch("os.remove", remove):
+            return train(cache, out, steps, *extra)
 
     def kept(self, cache, out):
         return torch.load(os.path.join(cache, out.replace(".pt", ".resume.pt.kept")), map_location="cpu", weights_only=False)
@@ -634,9 +629,8 @@ class Export(unittest.TestCase):
         torch.save(both, os.path.join(cls.both, "both_strong.pt"))
         for cache, name in ((cls.cache, "plain.pt"), (cls.cache, "zero.pt"), (cls.cache, "strong.pt"),
                             (cls.both, "both_strong.pt")):
-            runs.append(subprocess.run([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cache, "--ckpt",
-                                        name, "--eval", cache, "--out", cls.out, "--tiles", "4"],
-                                       capture_output=True, text=True, cwd=HERE, env=ENV))
+            runs.append(run_script([sys.executable, os.path.join(HERE, "n2n_export.py"), "--cache", cache, "--ckpt",
+                                        name, "--eval", cache, "--out", cls.out, "--tiles", "4"], cwd=HERE))
         cls.runs = runs
 
     @classmethod

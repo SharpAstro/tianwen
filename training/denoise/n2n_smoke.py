@@ -339,6 +339,98 @@ def open_catalogue(cache, meta):
                      shape=(int(meta["cells"]), int(meta["catalogue_draws"]), CATALOGUE_CHANNELS, TILE, TILE))
 
 
+# A cache's files are read by row: cell i's tiles, its planes and its catalogue planes are row i of three files, and the only
+# thing that said so was that --prepare had written them together. A row moved or lost in one of them trained on, silently,
+# each draw beside another cell's planes. So --prepare stamps each cell's row of each file into meta.json, and training
+# reads the stamps back before its first step (check_cache_rows).
+ROW_STAMP_KEY = "row_stamp"
+ROW_STAMP_STEP = 16                # every 16th pixel row of a block is in its stamp: it reaches every object a plane draws
+
+
+def cache_blocks(cache, meta):
+    """{file: (its shape, the block of cell i that its stamp reads)} for every file `meta` says the cache holds and a row of
+    which is a cell. Of the draws one is stamped, 1 + i modulo their count, the same one in each file; the truth always."""
+    n, slots = int(meta["cells"]), int(meta.get("slots", SLOTS_SUBS_ONLY))
+    draws = int(meta.get("draws", SUBS_PER_CELL))
+    # A pair cache fills no draw slot: its two nights are the half slots, and the first of them stands for the draw.
+    draw_slot = (lambda i: 1 + i % draws) if draws else (lambda i: SLOT_HALF_A if slots > SLOT_HALF_A else SLOT_MASTER)
+    out = {"tiles.f16": ((n, slots, int(meta.get("channels", 3)), TILE, TILE), lambda i: [(SLOT_MASTER,), (draw_slot(i),)])}
+    if meta.get("sigma_planes"):
+        out[SIGMA_FILE] = ((n, slots, TILE, TILE), lambda i: [(draw_slot(i),)])
+    if meta.get("context_px"):
+        side, held = int(meta["context_px"]) // int(meta["context_down"]), int(meta["context_draws"])
+        out[CONTEXT_FILE] = ((n, held, int(meta.get("channels", 3)), side, side), lambda i: [(i % held,)])
+        if os.path.exists(os.path.join(cache, CONTEXT_SIGMA_FILE)):
+            out[CONTEXT_SIGMA_FILE] = ((n, held, side, side), lambda i: [(i % held,)])
+    if meta.get("catalogue_version"):
+        drawn = int(meta["catalogue_draws"])
+        out[CATALOGUE_FILE] = ((n, drawn, CATALOGUE_CHANNELS, TILE, TILE), lambda i: [(i % drawn,)])
+    return out
+
+
+def check_cache_sizes(cache, meta):
+    """Stops at a file that is not exactly the size `meta` states: a memmap of a file too long opens without a word, and
+    reads every row after the gap from the wrong place."""
+    for name, (shape, _) in cache_blocks(cache, meta).items():
+        path, want = os.path.join(cache, name), int(np.prod(shape, dtype=np.int64)) * 2
+        if os.path.getsize(path) != want:
+            raise SystemExit(f"{path} is {os.path.getsize(path)} bytes and {shape[0]} cells are {want}: rows are missing or "
+                             f"left over, so every row after them is another cell's. Prepare the cache again")
+
+
+def row_stamps(cache, meta):
+    """{file: one stamp a cell}: 16 hex digits of the SHA-256 of the cell's key and every ROW_STAMP_STEP-th pixel row of the
+    blocks cache_blocks names."""
+    check_cache_sizes(cache, meta)
+    keys = [json.dumps(k, separators=(",", ":")).encode("utf-8") for k in meta["keys"]]
+    if len(keys) != int(meta["cells"]):
+        raise SystemExit(f"{cache}: meta.json states {meta['cells']} cells and lists {len(keys)} keys")
+    out = {}
+    for name, (shape, blocks) in cache_blocks(cache, meta).items():
+        mm = np.memmap(os.path.join(cache, name), dtype=np.float16, mode="r", shape=shape)
+        out[name] = []
+        for i, key in enumerate(keys):
+            h = hashlib.sha256(key)
+            for block in blocks(i):
+                h.update(np.ascontiguousarray(mm[(i, *block)][..., ::ROW_STAMP_STEP, :]).tobytes())
+            out[name].append(h.hexdigest()[:16])
+    return out
+
+
+def stamp_rows(cache):
+    """Writes the stamps of a cache as it stands into its meta.json: --prepare's last act, and what a script that edits a
+    copied cache's tiles on purpose calls after it."""
+    path = os.path.join(cache, "meta.json")
+    with open(path, encoding="utf-8") as fh:
+        meta = json.load(fh)
+    meta[ROW_STAMP_KEY] = row_stamps(cache, meta)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, indent=1)
+
+
+def check_cache_rows(cache, meta):
+    """Stops a run on a cache whose rows are not the ones --prepare wrote, naming the file and the first such cell. A cache
+    from before the stamps has its files' sizes checked and says that is all."""
+    t0 = time.perf_counter()
+    stated = meta.get(ROW_STAMP_KEY)
+    if stated is None:
+        check_cache_sizes(cache, meta)
+        print(f"rows of {cache}: NOT checked (prepared before the stamps), the files' sizes are as stated", flush=True)
+        return
+    found = row_stamps(cache, meta)
+    if sorted(found) != sorted(stated):
+        raise SystemExit(f"{cache}: stamped for {sorted(stated)}, and it holds {sorted(found)}. Prepare the cache again")
+    for name, stamps in found.items():
+        off = [i for i, (a, b) in enumerate(zip(stamps, stated[name])) if a != b]
+        if off or len(stamps) != len(stated[name]):
+            at = off[0] if off else min(len(stamps), len(stated[name]))
+            raise SystemExit(f"{os.path.join(cache, name)}: {len(off)} of {len(stamps)} rows are not the ones --prepare wrote, the "
+                             f"first is cell {at} ({meta['keys'][at]}). They were moved, cut or changed since. Prepare the cache "
+                             f"again, or, after a change made on purpose, stamp it (n2n_smoke.stamp_rows)")
+    print(f"rows of {cache}: {meta['cells']} cells of {len(found)} files are the ones --prepare wrote "
+          f"({time.perf_counter() - t0:.1f} s)", flush=True)
+
+
 def load_catalogue_versions(root, manifest):
     """{tile: CatalogueVersion} for every manifest row that states one (R16's draw rows); empty for an export drawn
     without the catalogue."""
@@ -1187,6 +1279,7 @@ class ExtraCache:
             raise SystemExit(f"--extra-cache {cache} holds real subs; only an injected (synthetic) cache has a truth to train toward")
         if int(meta.get("channels", 3)) != channels:
             raise SystemExit(f"--extra-cache {cache} holds {meta.get('channels', 3)} channels, the main cache {channels}")
+        check_cache_rows(cache, meta)
         if meta.get(BLACK_POINT_KEY) != black_point:
             raise SystemExit(f"--extra-cache {cache} is stretched from {describe_black_point(meta.get(BLACK_POINT_KEY))}, "
                              f"the main cache from {describe_black_point(black_point)}")
@@ -2119,6 +2212,7 @@ def prepare(args):
         print("  stretch statistics and unit range read over each master's well-covered area")
     with open(os.path.join(args.cache, "meta.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=1)
+    stamp_rows(args.cache)
     gb = os.path.getsize(path) / 2**30
     print(f"cached {n} cells ({gb:.2f} GiB) in {(time.perf_counter()-t0)/60:.1f} min -> {path}")
     prepare_stars(args.cache, args.star_max)
@@ -2852,6 +2946,9 @@ def train(args):
     import torch
     import torch.nn as nn
 
+    # Before open_cache, whose memmap of a file too short says only that memory ran out.
+    with open(os.path.join(args.cache, "meta.json"), encoding="utf-8") as fh:
+        check_cache_rows(args.cache, json.load(fh))
     mm, meta = open_cache(args.cache)
     n = meta["cells"]
     if args.half_only:
@@ -4778,7 +4875,7 @@ if __name__ == "__main__":
                    help="R15 (#2702): with --context, the context branch (its encoder and its join, the ctx. parameters) "
                         "trains at this rate in an optimiser group of its own while the trunk keeps --lr; the schedule scales "
                         "each group from its own rate. The cheap test of 2026-12-11 found a branch joined at zero barely grows "
-                        "at a fine-tune's 5e-5 (0.4 to 2.6 % of the gradient after 3,000 steps). Off by default: one group at "
+                        "at a fine-tune's 5e-5 (0.4 to 2.6 %% of the gradient after 3,000 steps). Off by default: one group at "
                         "--lr, as before; part of the resume fingerprint when set")
     p.add_argument("--context", action="store_true",
                    help="R15 (#2702): also feed the net each draw's context, the window round its tile some times down with its "

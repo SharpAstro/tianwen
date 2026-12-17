@@ -54,7 +54,8 @@ jobs:
     outputs:
       version-prefix: ${{ steps.resolve-version.outputs.prefix }}
       tested-on-pr: ${{ steps.tested-on-pr.outputs.tested-on-pr }}
-      designs-only: ${{ steps.designs-only.outputs.designs-only }}
+      designs-only: ${{ steps.touches.outputs.designs-only }}
+      training: ${{ steps.touches.outputs.training }}
     # The repo's default token is read-only for contents alone; the tested-on-pr step below also reads
     # the PR a pushed commit came from and that PR's workflow runs. Stated per job, so no other job gains
     # anything.
@@ -109,14 +110,19 @@ jobs:
     # unchanged tree. Asked of GitHub's compare of the change's base and head: the PR's, the merge group's (every PR
     # queued ahead of it included) or the push's. A file anywhere else, a compare too long to list in full (300 files),
     # an API error or a release run builds and tests as ever.
-    - name: Does the change touch designs alone
-      id: designs-only
+    #
+    # The same list says whether the change touches training/, whose Python tests (test-training) run for such a change
+    # alone: the .NET suites run none of them. A change to this file runs them too, and so does a list that
+    # could not be read.
+    - name: What does the change touch
+      id: touches
       env:
         GH_TOKEN: ${{ github.token }}
         BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
       run: |
         only=false
+        training=false
         if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -n "$BASE" ] && [ "${BASE#0000000}" = "$BASE" ]; then
           if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" \
               --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(more files than one compare lists)" end'); then
@@ -124,12 +130,17 @@ jobs:
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^docs/designs/'; then
               only=true
             fi
+            if printf '%s\n' "$files" | grep -qE '^(training/|\.github/workflows/dotnet\.yml$|\(more files)'; then
+              training=true
+            fi
           else
             echo "the compare of $BASE...$HEAD did not answer"
+            training=true
           fi
         fi
-        echo "designs-only=$only"
+        echo "designs-only=$only, training=$training"
         echo "designs-only=$only" >> "$GITHUB_OUTPUT"
+        echo "training=$training" >> "$GITHUB_OUTPUT"
     - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
@@ -152,6 +163,32 @@ jobs:
         esac
         echo "prefix=${MM}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
         echo "Resolved VERSION_PREFIX=${MM}.${{ github.run_number }}"
+
+  # The Python tests of training/ (the star remover's and the denoiser's trainer), for a change that touches them. No .NET
+  # build and no LFS; the CPU only, as the tests themselves insist. The pins are training/requirements.txt's, with torch's
+  # CUDA build read as its CPU build of the same version. docs/architecture/testing.md, "The trainer's tests".
+  test-training:
+    timeout-minutes: 15
+    needs: plan
+    if: ${{ needs.plan.outputs.training == 'true' && needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: false
+        lfs: false
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.13'
+    - name: Install the pinned packages, torch's CPU build
+      run: |
+        sed 's/cu126/cpu/g' training/requirements.txt > "$RUNNER_TEMP/requirements.txt"
+        python -m pip install --disable-pip-version-check --no-cache-dir --only-binary :all: -r "$RUNNER_TEMP/requirements.txt"
+        python -c "import torch; print(torch.__version__, torch.get_num_threads(), 'threads')"
+    - name: Run the tests
+      run: python training/run_tests.py --jobs 4
 
   build:
     timeout-minutes: 20   # healthy 3m18s
@@ -1404,13 +1441,13 @@ jobs:
   # (plan's designs-only) skips build and every test job, and passes.
   gate:
     timeout-minutes: 5
-    needs: [plan, build, build-linux, test-unit, test-unit-debug, test-functional, build-windows, test-windows]
+    needs: [plan, build, build-linux, test-unit, test-unit-debug, test-functional, build-windows, test-windows, test-training]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
     - name: Build and tests passed
       run: |
-        echo "plan: ${{ needs.plan.result }}, build: ${{ needs.build.result }}, build-linux: ${{ needs.build-linux.result }}, test-unit: ${{ needs.test-unit.result }}, test-unit-debug: ${{ needs.test-unit-debug.result }}, test-functional: ${{ needs.test-functional.result }}, build-windows: ${{ needs.build-windows.result }}, test-windows: ${{ needs.test-windows.result }}, event: ${{ github.event_name }}, tested-on-pr: ${{ needs.build.outputs.tested-on-pr }}, designs-only: ${{ needs.plan.outputs.designs-only }}"
+        echo "plan: ${{ needs.plan.result }}, build: ${{ needs.build.result }}, build-linux: ${{ needs.build-linux.result }}, test-unit: ${{ needs.test-unit.result }}, test-unit-debug: ${{ needs.test-unit-debug.result }}, test-functional: ${{ needs.test-functional.result }}, build-windows: ${{ needs.build-windows.result }}, test-windows: ${{ needs.test-windows.result }}, test-training: ${{ needs.test-training.result }}, event: ${{ github.event_name }}, tested-on-pr: ${{ needs.build.outputs.tested-on-pr }}, designs-only: ${{ needs.plan.outputs.designs-only }}, training: ${{ needs.plan.outputs.training }}"
         ok() { [ "$1" = success ] || { [ "$1" = skipped ] && { [ "${{ github.event_name }}" = merge_group ] || [ "${{ needs.build.outputs.tested-on-pr }}" = true ] || [ "${{ needs.plan.outputs.designs-only }}" = true ]; }; }; }
         refused=0
         # Each need is judged on its own, so the annotation names the job that refused the gate and what its result means.
@@ -1436,6 +1473,9 @@ jobs:
         ok "${{ needs.test-unit-debug.result }}" || refuse test-unit-debug "${{ needs.test-unit-debug.result }}"
         ok "${{ needs.test-functional.result }}" || refuse test-functional "${{ needs.test-functional.result }}"
         ok "${{ needs.test-windows.result }}" || refuse test-windows "${{ needs.test-windows.result }}"
+        # Skipped is right for a change that leaves training/ alone, and only plan says which change that is.
+        ok "${{ needs.test-training.result }}" || { [ "${{ needs.test-training.result }}" = skipped ] && [ "${{ needs.plan.outputs.training }}" = false ]; } \
+          || refuse test-training "${{ needs.test-training.result }}"
         exit $refused
 
   publish-nuget:

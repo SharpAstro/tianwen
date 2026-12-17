@@ -12,7 +12,7 @@ Glue only: nothing is computed from the pixels. A stop file <out>/mix.stop ends 
 import json, os, shutil, sys
 import numpy as np
 
-SHARED = ["meta.json", "stars.json", "stars.npy", "empty.npy", "sigma_has.npy"]
+SHARED = ["stars.json", "stars.npy", "empty.npy", "sigma_has.npy"]
 BLOCK = 64  # cells a write
 
 
@@ -37,6 +37,18 @@ def verify(out, n):
     raise SystemExit(0 if ok else 1)
 
 
+def mixed_meta(a, b, pick):
+    """The mix's meta.json: the one the two sources share, with each cell's row stamps (n2n_smoke.check_cache_rows) from the
+    source the cell is taken from, whole as the cell is. Sources whose metadata differ in anything else are refused."""
+    metas = [json.load(open(f"{r}/meta.json", encoding="utf-8")) for r in (a, b)]
+    sa, sb = (m.pop("row_stamp", None) for m in metas)
+    if metas[0] != metas[1] or (sa is None) != (sb is None) or sorted(sa or ()) != sorted(sb or ()):
+        raise SystemExit("meta.json differs between the two caches: they are not the same cells")
+    if sa is not None:
+        metas[0]["row_stamp"] = {f: [sb[f][i] if p else sa[f][i] for i, p in enumerate(pick)] for f in sa}
+    return metas[0]
+
+
 def main():
     if "--verify" in sys.argv:
         verify(sys.argv[sys.argv.index("--verify") + 1], int(sys.argv[sys.argv.index("--cells") + 1]) if "--cells" in sys.argv else 40)
@@ -54,6 +66,9 @@ def main():
     cells = json.load(open(f"{a}/meta.json"))["cells"]
     os.makedirs(out, exist_ok=True)
     pick = np.random.default_rng(seed).permutation(cells) < cells // 2  # True: the cell is b's; exactly half of them
+    meta = mixed_meta(a, b, pick)
+    with open(f"{out}/meta.json", "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, indent=1)
     for f in SHARED:
         shutil.copyfile(f"{a}/{f}", f"{out}/{f}")
     for f in ["tiles.f16", "sigma.f16"]:
