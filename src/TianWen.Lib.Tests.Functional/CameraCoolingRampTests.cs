@@ -178,7 +178,7 @@ public class CameraCoolingRampTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// #1839: a camera that takes whole degrees only (every DAL camera truncates a fractional setpoint toward zero) is held
+    /// #1839: a camera that takes whole degrees only (every DAL camera takes whole degrees and rounds a fractional setpoint to the nearest, as the fake does) is held
     /// to the ceiling by timing whole-degree steps, in both directions and through 0 C, and the ramp still finishes.
     /// </summary>
     [Theory(Timeout = 60_000)]
@@ -395,15 +395,173 @@ public class CameraCoolingRampTests(ITestOutputHelper output)
         took.ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(drop / defaultRate) + 4 * OneStep);
     }
 
+    /// <summary>
+    /// A hot night: the heat sink is warmer than the camera's warmest setpoint. The step past it was dropped without a word, and now
+    /// that the driver refuses one, a ramp that still asked would fail the warm-up. It stops at the warmest setpoint and is done (#426).
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWarmUpPastTheCamerasWarmestSetpointEndsThereAndIsDone(bool wholeDegree)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await ConnectedCameraAsync(ct);
+        if (wholeDegree)
+        {
+            camera.MakeWholeDegreeSetpoint();
+        }
+        camera.MakeSetpointRange(-40, 14);
+        await SettleAtAsync(camera, 5, ct);
+        var givenBefore = camera.SetpointsGiven.Count;
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(18, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.WarmUpPowerThreshold, SetupointDirection.Up, EquipmentWarmUpTests.RecordingClock([]), logger, afterStep: null, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeTrue("the sensor is as warm as this camera's cooler can make it");
+        (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(14, 0.5);
+        camera.SetpointsGiven.Skip(givenBefore).ShouldAllBe(g => g.SetpointC <= 14);
+        logger.Warnings.ShouldHaveSingleItem().ShouldContain("takes a setpoint from -40 to 14 °C, not 18 °C; the ramp goes to 14 °C");
+    }
+
+    /// <summary>A cool-down below the camera's coldest setpoint goes to the coldest, and does not claim it got where it was asked.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACoolDownBelowTheCamerasColdestSetpointGoesToTheColdestAndSaysItDidNotGetThere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await ConnectedCameraAsync(ct);
+        camera.MakeSetpointRange(-5, 30);
+        await SettleAtAsync(camera, 0, ct);
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(-12, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), logger, afterStep: null, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeFalse("-12 was asked for");
+        (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(-5, 0.5);
+        logger.Warnings.ShouldNotContain(w => w.Contains("safety cap"), "it ends on its own at the coldest setpoint");
+    }
+
+    /// <summary>A sensor warmer than the warmest setpoint (a closed car in summer): one step below itself is still outside the range.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACoolDownFromAboveTheCamerasWarmestSetpointStartsAtTheWarmest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await ConnectedCameraAsync(ct);
+        await SettleAtAsync(camera, 18, ct);
+        camera.MakeSetpointRange(-40, 12);
+        var givenBefore = camera.SetpointsGiven.Count;
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(5, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), FakeExternal.CreateLogger(output), afterStep: null, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeTrue();
+        camera.SetpointsGiven.Skip(givenBefore).First().SetpointC.ShouldBe(12);
+    }
+
+    /// <summary>A setpoint the camera fails to take is said and asked again; it neither ends a warm-up nor switches a cooler on without one.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ASetpointTheCameraFailsToTakeIsAskedAgainAndTheCoolerWaitsForIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var camera = await ConnectedCameraAsync(ct);
+        camera.MakeNextSetpointsFail(2);
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+        var coolerAfterStep = new List<bool>();
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(12, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), logger,
+            afterStep: async (_, stepped, token) => coolerAfterStep.Add(await stepped.GetCoolerOnAsync(token)), onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeTrue("the third step's setpoint is taken, and the ramp goes on from there");
+        coolerAfterStep.Take(3).ShouldBe([false, false, true], "the cooler is switched on once the camera holds its setpoint");
+        logger.Warnings.ShouldBeEmpty("and it ends on its own, not on the cap");
+    }
+
+    /// <summary>A whole-degree camera is asked again at its next setpoint step, and its own log says each refusal.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AWholeDegreeCameraThatFailsToTakeASetpointIsAskedAgainAtItsNextSetpointStepAndSaysSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cameraLog = new WarningLogger(FakeExternal.CreateLogger(output));
+        var camera = await ConnectedCameraAsync(ct, new FixedLoggerProvider(cameraLog));
+        camera.MakeWholeDegreeSetpoint();
+        await SettleAtAsync(camera, 10, ct);
+        camera.MakeNextSetpointsFail(2);
+        var givenBefore = camera.SetpointsGiven.Count;
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+        var sleeps = new List<TimeSpan>();
+        // What the camera was asked, and when (the clock's slept time so far), seen after each step: a refusal is a new warning, a taken set a new setpoint.
+        var asks = new List<TimeSpan>();
+        var seenWarnings = 0;
+        var seenGiven = givenBefore;
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(8, SetpointTempKind.Normal), 2.0,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock(sleeps), logger,
+            afterStep: (_, _, _) =>
+            {
+                var warnings = cameraLog.Warnings.Count(w => w.Contains("did not take the setpoint"));
+                var given = camera.SetpointsGiven.Count;
+                if (warnings != seenWarnings || given != seenGiven)
+                {
+                    asks.Add(TimeSpan.FromTicks(sleeps.Sum(s => s.Ticks)));
+                    seenWarnings = warnings;
+                    seenGiven = given;
+                }
+                return ValueTask.CompletedTask;
+            }, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeTrue("the third ask is taken");
+        // 2 C/min on whole degrees is a setpoint every 30 s: the two refusals and the taken set come a hold apart, two 15 s steps between each.
+        asks.Take(3).ShouldBe([TimeSpan.Zero, 2 * OneStep, 4 * OneStep], "asked at its setpoint steps, not on every step");
+        cameraLog.Warnings.Count(w => w.Contains("did not take the setpoint")).ShouldBe(2, "each refusal is said, in the camera's own log");
+        camera.SetpointsGiven.Count.ShouldBeGreaterThan(givenBefore, "a setpoint was taken in the end");
+        logger.Warnings.ShouldNotContain(w => w.Contains("safety cap"));
+    }
+
+    /// <summary>A camera that refuses every setpoint is let go after three in a row, alone: the other reaches its target, nothing is thrown, the ramp answers false.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACameraThatRefusesEverySetpointIsLetGoAloneAndTheOtherReachesItsTarget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var refusingLog = new WarningLogger(FakeExternal.CreateLogger(output));
+        var refusing = await ConnectedCameraAsync(ct, new FixedLoggerProvider(refusingLog));
+        refusing.MakeNextSetpointsFail(100);
+        var working = await ConnectedCameraAsync(ct);
+        await SettleAtAsync(working, 10, ct);
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+
+        var reached = await CameraCoolingRamp.RunAsync([refusing, working], new SetpointTemp(8, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), logger, afterStep: null, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeFalse("one camera never got its target");
+        (await working.GetCCDTemperatureAsync(ct)).ShouldBe(8, 0.5);
+        refusingLog.Warnings.Count(w => w.Contains("giving up on it")).ShouldBe(1, "one warning, naming the camera and the last error");
+        refusingLog.Warnings.Single(w => w.Contains("giving up on it")).ShouldContain("Simulated failure");
+        logger.Warnings.ShouldNotContain(w => w.Contains("safety cap"), "the ramp ended on its own");
+    }
+
+    private sealed class FixedLoggerProvider(ILogger logger) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void Dispose()
+        {
+        }
+    }
+
     /// <summary>Cooling starts above, and warming below, the fake's 20 C heat sink, so the cooler is working throughout.</summary>
     private static int StartOf(SetupointDirection direction) => direction is SetupointDirection.Down ? 10 : -10;
 
     private static double ThresholdOf(SetupointDirection direction)
         => direction is SetupointDirection.Down ? CameraCoolingRamp.CoolDownPowerThreshold : CameraCoolingRamp.WarmUpPowerThreshold;
 
-    private async Task<FakeCameraDriver> ConnectedCameraAsync(CancellationToken cancellationToken)
+    private async Task<FakeCameraDriver> ConnectedCameraAsync(CancellationToken cancellationToken, ILoggerProvider? cameraLogsTo = null)
     {
-        var hub = new FakeExternal(output).BuildServiceProvider().GetRequiredService<IDeviceHub>();
+        var services = cameraLogsTo is null
+            ? new FakeExternal(output).BuildServiceProvider()
+            : new FakeExternal(output).BuildServiceProvider(cameraLogsTo, LogLevel.Warning);
+        var hub = services.GetRequiredService<IDeviceHub>();
         return (FakeCameraDriver)await hub.ConnectAsync(new FakeDevice(DeviceType.Camera, 1), cancellationToken);
     }
 
