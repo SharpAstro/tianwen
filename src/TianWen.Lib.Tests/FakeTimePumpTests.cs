@@ -141,7 +141,13 @@ namespace TianWen.Lib.Tests
                 TimeSpan.FromHours(1),
                 onIteration: iteration =>
                 {
-                    pumpAtReParkWait[iteration - 1].TrySetResult();
+                    // An advance that released nothing (the loop slow to its first park) puts iterations one ahead of the
+                    // sleeps: release every gate up to this one, capped at the last (TrySetResult is idempotent). Such a
+                    // step only lets one re-park come early, and never fails the test.
+                    for (var i = 0; i < Math.Min(iteration, Sleeps); i++)
+                    {
+                        pumpAtReParkWait[i].TrySetResult();
+                    }
                     return ValueTask.CompletedTask;
                 },
                 progress: () => Interlocked.Read(ref sleeps),
