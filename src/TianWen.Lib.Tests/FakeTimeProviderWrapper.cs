@@ -106,6 +106,26 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <inheritdoc cref="ReParkWaitsRunOut"/>
     public TimeSpan ReParkWaited { get; private set; }
 
+    /// <summary>The dwell of an advance once the loop has gone half its budget without progress: a stalled off-clock poll gets real time to come back.</summary>
+    private static readonly TimeSpan StalledDwell = TimeSpan.FromMilliseconds(5);
+
+    /// <summary>How many of the <see cref="DwellsTaken"/> were in the stalled second half of a budget, and so waited <see cref="StalledDwell"/>.</summary>
+    public int StalledDwells { get; private set; }
+
+    /// <summary>
+    /// How many advances of this provider's pumps slept a dwell, and how many went without it because the advance
+    /// released a sleep that then parked again, whatever timers it fired, while the loop was still within the first half of
+    /// its budget without progress (the dwell in <see cref="PumpUntilCompletedAsync"/> says why).
+    /// A test asserts on the two counts, never on a time. Read once the pump has returned.
+    /// </summary>
+    public int DwellsTaken { get; private set; }
+
+    /// <inheritdoc cref="DwellsTaken"/>
+    public int DwellsSkipped { get; private set; }
+
+    /// <summary>Every parked sleep an advance has released (<see cref="ReleaseDueParks"/>), from any thread that advanced the clock.</summary>
+    private long _parksReleased;
+
     /// <summary>
     /// Waits until <paramref name="done"/> holds or <paramref name="bound"/> has passed, ASLEEP between looks: it looks again
     /// when a sleep parks or leaves its park (<see cref="NextParkChange"/>, which is what every <paramref name="done"/> the pump
@@ -165,41 +185,28 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     public int WaitUntilPasses { get; private set; }
 
     /// <summary>
-    /// Waits until the thread pool has no queued work, <paramref name="isDone"/> holds or <see cref="SettleBound"/> has passed.
-    /// The pool raises no event, so this gives the queue one turn (a single <c>Task.Yield</c>, which puts the rest of this wait
-    /// at the back of the pool's queue) and then looks again each millisecond.
+    /// Gives the thread pool's queued work one turn, when there is any and <paramref name="isDone"/> does not hold: a single
+    /// <c>Task.Yield</c>, which puts the rest of the pump at the back of the pool's queue, behind everything queued before it.
     /// </summary>
-    private static async ValueTask WaitForQuietPoolAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    /// <remarks>
+    /// It used to look again each millisecond after that turn until the queue was empty, for 2 ms at most. The queue is the
+    /// whole process's, and on a loaded runner other tests' work keeps it busy, so that wait ran to its bound on about one
+    /// advance in four and each 1 ms look cost about 8 ms on Windows: 28 to 31 s of the 90 s that
+    /// <c>SessionImagingTests.GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly</c> took in a whole Windows suite,
+    /// 0.4 s without it (<c>docs/architecture/session-test-harness.md</c>, "What the pump does not wait for").
+    /// </remarks>
+    private static async ValueTask GiveThePoolATurnAsync(Func<bool> isDone, CancellationToken cancellationToken)
     {
-        var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
-        var gaveTurn = false;
-        while (ThreadPool.PendingWorkItemCount != 0 && !isDone())
+        if (ThreadPool.PendingWorkItemCount != 0 && !isDone() && !cancellationToken.IsCancellationRequested)
         {
-            var left = SettleBound - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
-            if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
-            {
-                return;
-            }
-
-            if (!gaveTurn)
-            {
-                gaveTurn = true;
-                await Task.Yield();
-            }
-            else
-            {
-                await WaitForAnyAsync(left < LookAgain ? left : LookAgain, change: null, ends, cancellationToken);
-            }
+            await Task.Yield();
         }
     }
 
-    /// <summary>How often <see cref="WaitForQuietPoolAsync"/> looks at the pool's queue again.</summary>
-    private static readonly TimeSpan LookAgain = TimeSpan.FromMilliseconds(1);
-
-    /// <summary>Sleeps until <see cref="MinimumDwell"/> has passed since <paramref name="advancedAt"/>, or until <paramref name="ends"/> ends.</summary>
-    private static async ValueTask DwellAsync(long advancedAt, Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    /// <summary>Sleeps until <paramref name="dwell"/> (<see cref="MinimumDwell"/>, or <see cref="StalledDwell"/> in the stalled half) has passed since <paramref name="advancedAt"/>, or until <paramref name="ends"/> ends.</summary>
+    private static async ValueTask DwellAsync(long advancedAt, TimeSpan dwell, Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
     {
-        var left = MinimumDwell - global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt);
+        var left = dwell - global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt);
         if (isDone() || left <= TimeSpan.Zero || cancellationToken.IsCancellationRequested)
         {
             return;
@@ -491,7 +498,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// this provider alone, so unlike the pool's process-wide queue it measures this loop and nothing else, and the
     /// wait ends the moment the count is back. It is not always back: an advance that released two parks, one of which
     /// ends without parking again, pays the whole bound, so a long bound costs wall-clock time on every such advance
-    /// (<see cref="ReParkWaitsRunOut"/> counts them). The pool-quiet wait keeps its 2 ms bound.
+    /// (<see cref="ReParkWaitsRunOut"/> counts them). It does not bound the pool's turn, which is one yield whatever it is.
     /// <paramref name="advance"/> is how the clock is moved when the caller must not let the pump do it inline: a timer
     /// an advance fires can run the code under test on the advancing thread, and that code may block there (a test that
     /// holds a session at an event). It is given the step and returns when the clock has moved; null advances inline.
@@ -566,12 +573,12 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // phases that have no waiter at all.
             await WaitUntilAsync(() => WaiterCount > 0 || isDone(), PacingBound, ends, cancellationToken);
 
-            // And until the pool has no queued work. What a timer woke (the imaging loop's PeriodicTimer), and a loop
+            // And give the pool's queued work its turn. What a timer woke (the imaging loop's PeriodicTimer), and a loop
             // just started with Task.Run, are parked on nothing the pump can see, and a parked device keeps the waiter
             // count above zero regardless. The old pump's 11 ms delays let such work run by accident; without this a
             // loop was overtaken by a hundred advances before it ran once (FakeTimePumpTests' healthy loop saw no
-            // tick, #1017's shape). Bounded short: other tests' work shares the pool.
-            await WaitForQuietPoolAsync(isDone, ends, cancellationToken);
+            // tick, #1017's shape). One turn and no more: other tests' work shares the pool, and never empties it.
+            await GiveThePoolATurnAsync(isDone, cancellationToken);
 
             if (isDone() || cancellationToken.IsCancellationRequested)
             {
@@ -595,6 +602,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             }
 
             var waitersBefore = WaiterCount;
+            var releasedBefore = Interlocked.Read(ref _parksReleased);
             var advancedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
             var step = NextStep(finest, coarsest);
             if (advance is null)
@@ -625,7 +633,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // released two parks of which one ends without parking (one axis's pulse wait while the other's runs on),
             // which a guide loop does every few seconds of fake time (#1910): the count never climbs back.
             var reParkStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
-            if (!await WaitUntilAsync(() => WaiterCount >= waitersBefore || isDone(), settle, ends, cancellationToken, countsBoundWakes: true))
+            var reParked = await WaitUntilAsync(() => WaiterCount >= waitersBefore || isDone(), settle, ends, cancellationToken, countsBoundWakes: true);
+            if (!reParked)
             {
                 ReParkWaitsRunOut++;
             }
@@ -637,7 +646,45 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // pump's two 11 ms delays were this dwell by accident; this is it on purpose, at a twentieth of the cost.
             // Without it the clock outruns the loop: a wait that ended at once in its place (#2081's experiment, off
             // Windows) failed FakeTimePumpTests' WithAProgressProbeTheSameLoopIsAllowedToFinish.
-            await DwellAsync(advancedAt, isDone, ends, cancellationToken);
+            //
+            // Except after an advance that released a sleep which has parked again: then the pump HAS seen the loop reach its
+            // next wait, which is all the dwell stands in for. An advance that released nothing (only timers fired, the case
+            // above) or whose sleep did not park again keeps it. On Windows a 1 ms dwell costs about 8 ms on a loaded runner,
+            // and it was 50 s of the 90 s GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly took in a whole suite.
+            //
+            // A timer that fired in the same advance does not keep the dwell either: what it woke gets the pool's turn at the
+            // top of the next pass, and its loop, if it then stops moving, gets the dwell back by the rule below. Keeping the
+            // dwell after every step that fired a timer was tried in this change's review and measured on CI, on Windows: the
+            // high-altitude test took 28.1 s counting every fire and 23.1 s counting one-shot timers only (a camera's exposure,
+            // a guider's frame), against 6.0 s without, and SessionImagingTests 224 s and 218 s against 100 s. No test has
+            // failed without it: the experiment ran the whole functional suite twice per OS with the dwell skipped (four runs),
+            // and the CI of this change's first head that carried this skip rule and the half-budget rule below was green on
+            // every leg (the heads before it were red: a seen-failing commit, and one that failed DALCameraSdkGateTests for
+            // lack of that rule). That head dwelled 1 ms in the stalled half, not StalledDwell's 5 ms.
+            //
+            // And only while the loop moves: once it has gone half its budget without progress, every advance dwells again,
+            // and for StalledDwell, not the minimum.
+            // The count is of fake time pumped without progress; with no progress probe it is all the time pumped, so such a
+            // caller loses the skip after half its budget.
+            // A sleep that parks again can be a poll for work the clock cannot see, a vendor SDK's call on a thread of its own
+            // that ends in real time: DALCameraSdkGateTests' reset polls every 20 ms of fake time for a stream's frame read to
+            // come back, and without dwells all hundred advances of its 10 s budget passed in 8 ms, before the read had, and the
+            // pump called it a stall (CI run 50252516138). A loop that progresses resets the count, so a session's imaging loop,
+            // which ticks every few seconds against a budget of hours, never gets there.
+            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
+            {
+                DwellsSkipped++;
+            }
+            else
+            {
+                DwellsTaken++;
+                var stalledHalf = stalledFor >= maxFakeTime / 2;
+                if (stalledHalf)
+                {
+                    StalledDwells++;
+                }
+                await DwellAsync(advancedAt, stalledHalf ? StalledDwell : MinimumDwell, isDone, ends, cancellationToken);
+            }
 
             // Charge the budget only while the loop is NOT moving. The probe is read AFTER the wait
             // above, so a loop whose continuation merely had to wait its turn on the pool counts as
@@ -737,6 +784,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             {
                 park.Release();
             }
+            Interlocked.Add(ref _parksReleased, due.Count);
         }
     }
 
