@@ -197,8 +197,8 @@ public class MirrorParityTests(ITestOutputHelper output)
                 // compared inside AdvanceAsync and does not end the segment, so when the last held frame landed in one, the
                 // rest of the observation went on at the one-tick step: about 600 advances instead of about 135, each paying
                 // the pump's 50 ms pacing bound (nothing parks in a SleepAsync while the session images), and the test took
-                // 32 s instead of 10. That was 1 run in 60, then 3 in 40, on Linux, and once in a whole Windows suite
-                // (#2081's follow-up, measured on the experiment branch exp/mirror-slow-steps).
+                // 32 s instead of 10. That was 1 run in 60, then 3 in 40, on Linux, and once in 3 whole Windows suites; with
+                // this, none in 120, though the last frame still landed inside an advance in 8 of them (#2825).
                 var ticking = Ticking();
                 await ctx.TimeProvider.PumpUntilAsync(
                     () => holds.HasReached || ended.IsCompleted || Ticking() != ticking,
