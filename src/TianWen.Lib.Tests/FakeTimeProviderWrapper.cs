@@ -652,8 +652,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // come back, and without dwells all hundred advances of its 10 s budget passed in 8 ms, before the read had, and the
             // pump called it a stall (CI run 50252516138). A loop that progresses resets the count, so a session's imaging loop,
             // which ticks every few seconds against a budget of hours, never gets there.
-            // SEEN-FAILING, reverted in the next commit: the stall half no longer brings the dwell back.
-            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && (stalledFor < maxFakeTime / 2 || DwellsTaken >= 0))
+            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
             {
                 DwellsSkipped++;
             }
