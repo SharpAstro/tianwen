@@ -415,8 +415,9 @@ long _lastShutdownRedrawTimestamp = 0;
 long _lastSlowFrameLogTimestamp = 0;
 
 // One literal for the window's clear and for the image pane the viewer tab hosts, for the reason stated
-// on ImageRendererBase.CanvasBackground: a partial frame is not cleared, so the pane paints its own ground
-// and the two colours have to be the same one.
+// on ImageRendererBase.CanvasBackground: SdlVulkan 9.2 clears a narrowed frame's region to the frame's clear
+// colour, but the pane still paints its own ground so the letterbox is a stated colour, and the two colours
+// have to be the same one.
 var canvasBackground = new RGBAColor32(0x12, 0x12, 0x18, 0xff);
 guiRenderer.CanvasBackground = canvasBackground;
 

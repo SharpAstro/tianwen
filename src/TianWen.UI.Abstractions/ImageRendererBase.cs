@@ -1767,10 +1767,10 @@ namespace TianWen.UI.Abstractions
             // The pane paints its own ground before anything is drawn into it, exactly as every panel in
             // this widget does. Two things depend on it, and the second is why it exists at all: the
             // letterbox around a fitted image has to be a stated colour rather than whatever the window
-            // was cleared to, and a PARTIAL frame is not cleared at all. The host loads the previous image
-            // and scissors to the damage box (VulkanContext.BeginFrameRenderPass takes the load-op pass),
-            // so a pixel nobody draws keeps what it had; without this fill, a dragged A/B divider left its
-            // bar behind everywhere the picture does not reach (P24).
+            // was cleared to, and a PARTIAL frame's region is cleared only to the frame's clear colour (SdlVulkan
+            // 9.2), which is not necessarily this one. The host loads the previous image and scissors to the
+            // damage box, so before 9.2 a pixel nobody drew kept what it had, and a dragged A/B divider left
+            // its bar behind everywhere the picture does not reach (P24); the fill stays for the stated colour.
             FillRect(area.X, area.Y, area.Width, area.Height, CanvasBackground);
 
             // The sky the frame was taken from, drawn into the same ground the letterbox uses and
