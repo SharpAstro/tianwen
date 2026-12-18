@@ -116,7 +116,10 @@ TIANWEN_DATA_ROOT=$HOME/twd DISPLAY=:0 ./tianwen-gui
 - **Read the load from `/proc/<pid>/stat`** (`utime + stime`, in clock ticks) over 30 s or more, as a share of one
   core. The rasteriser's threads are named `llvmpipe-N` under `/proc/<pid>/task`.
 - **`TIANWEN_FRAME_LOG=1` says why**: every 5 s the GUI's log (`<data root>/Logs/<date>/GUI_*.log`) carries a
-  `Frames in 5 s on <tab>` line with the full and partial frame counts and each cause's count. It works in Release.
+  `Frames in 5 s on <tab>` line. Its fields: frames drawn full and partial (and how many of those were the clock alone);
+  `asked full=`, `narrow=`, `tick=`, `time-driven=` and `moving=`, the causes the loop's frame schedule counted; the time-driven
+  interval used and what a full frame costs in CPU; `settling=` and `flagged=` (tianwen's own); the frames that found each redraw flag
+  set; the atlas hover counts; the cost of the redraw checks, frames, process, GC and paints. It works in Release.
 - **Switch tabs by clicking**, `xdotool mousemove --window <id> 40 <y>` then `xdotool click 1`, and confirm by the
   window title, which names the tab. Key chords sent with `xdotool key` do not arrive. Park the pointer and keep the
   real one off the window: a pointer moving over it is a frame per move, and shows in the log as `move=`.
