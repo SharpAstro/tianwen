@@ -15,6 +15,7 @@ using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.StarRemoval;
+using TianWen.Lib.Stat;
 
 namespace TianWen.AI.Imaging.Onnx;
 
@@ -297,6 +298,9 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// (<see cref="EnhanceOptions.Catalogue"/>).</summary>
     public bool TakesCatalogue => _models.Any(static m => m.Catalogue is not null);
 
+    /// <summary>The noise plane is read from <see cref="EnhanceOptions.StandardError"/> where it is given.</summary>
+    public bool TakesMeasuredNoise => true;
+
     public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         => Task.Run(() => Remove(input, scene: null, standardError: null, cancellationToken), cancellationToken);
 
@@ -575,9 +579,8 @@ internal static class StarRemoverRunner
         }
     }
 
-    /// <summary>A black point's rule in words, for a log line.</summary>
     /// <summary>
-    /// The most a frame's measured noise may be of its estimate at each channel's background before it is refused. The estimate
+    /// The most a channel's median measured noise (over the whole frame) may be of its estimate's sigma at the background before it is refused. The estimate
     /// reads the frame with its stars and structure in, so it can only overstate the grain between them: on the real-read
     /// nights (#2831) a sound standard error was 0.35 to 0.99 of it, while one the stack got wrong (a sky drift read as noise)
     /// was 1.6 to 5.4. A measurement far above the estimate is not the grain, and a model told it would leave faint stars.
@@ -586,7 +589,9 @@ internal static class StarRemoverRunner
 
     /// <summary>
     /// Whether the frame's measured noise is taken (<see cref="MeasuredNoiseCeiling"/>): every channel's median measured over
-    /// its estimate at the background (<paramref name="ratios"/>) is at most the ceiling. A channel with no measurement refuses it.
+    /// its estimate's sigma at the background ADU (<paramref name="ratios"/>) is at most the ceiling. The median is over every
+    /// finite pixel of the frame, not only its sky, so a frame that is mostly bright nebula reads high and may be refused (a
+    /// warning, then the estimate: a missed gain, never a wrong plane). A channel with no measurement refuses it.
     /// </summary>
     internal static bool AcceptsMeasuredNoise(Image standardError, IReadOnlyList<LinearDegradation.NoiseCalibration> calibrations, out double[] ratios)
     {
@@ -600,26 +605,30 @@ internal static class StarRemoverRunner
         return accepted;
     }
 
-    // A channel's median measured noise (finite pixels) over its estimated calibration's sigma at its background, both in the frame's units.
+    // A channel's median measured noise (positive finite pixels of the whole frame) over its estimated calibration's sigma at its
+    // background, both in the frame's units. The median is a selection (NthSmallest) over one compacted copy, never a sort.
     private static double MeasuredOverEstimated(Image standardError, int channel, LinearDegradation.NoiseCalibration calibration)
     {
-        var finite = new List<float>();
-        foreach (var v in standardError.GetChannelSpan(channel))
+        var channelSpan = standardError.GetChannelSpan(channel);
+        var buffer = new float[channelSpan.Length];
+        var count = StatisticsHelper.CompactFinite(channelSpan, buffer);
+        var kept = 0;
+        for (var i = 0; i < count; i++)
         {
-            if (float.IsFinite(v) && v > 0f)
+            if (buffer[i] > 0f)
             {
-                finite.Add(v);
+                buffer[kept++] = buffer[i];
             }
         }
         var estimated = calibration.SigmaAt(calibration.BackgroundAdu, N2nLinearRunner.MasterPlaneDepth);
-        if (finite.Count == 0 || !(estimated > 0))
+        if (kept == 0 || !(estimated > 0))
         {
             return double.NaN;
         }
-        finite.Sort();
-        return finite[finite.Count / 2] / estimated;
+        return StatisticsHelper.NthSmallest(buffer.AsSpan(0, kept), kept / 2) / estimated;
     }
 
+    /// <summary>A black point's rule in words, for a log line.</summary>
     internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
         => sigma is { } depth
             ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")

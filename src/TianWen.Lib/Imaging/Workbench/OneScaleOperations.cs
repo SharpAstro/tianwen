@@ -641,7 +641,18 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         var catalogStars = coreOptions is null
             ? null
             : await CoreCatalogue.ReadAsync(settings.Catalogue, wcs, masters[0].Width, masters[0].Height, objectDb, say, cancellationToken);
-        var measured = settings.MeasuredNoise ? MeasuredNoiseOf(members, masters, say) : null;
+        Image?[]? measured = null;
+        if (settings.MeasuredNoise)
+        {
+            if (chosen.TakesMeasuredNoise)
+            {
+                measured = MeasuredNoiseOf(members, masters, say);
+            }
+            else
+            {
+                say?.Invoke($"{chosen.Name} reads no measured noise (only TianWen's own model does), so --measured-noise changes nothing");
+            }
+        }
         Image[] starless, stars;
         ExtendedCoreMask[]? cores;
         double[]? filled;
