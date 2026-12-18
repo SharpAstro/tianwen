@@ -176,6 +176,13 @@ internal sealed partial class ImageSubCommand
                 + "--no-protect-cores and --no-fill-digs, "
                 + "to read the remover's own overshoot: a score of the light a plate added over its input needs it.",
         };
+        var noMeasuredNoiseOpt = new Option<bool>("--no-measured-noise")
+        {
+            Description = "Estimate TianWen's own model's noise plane from the frame, as before #2831. By default it is read from the standard "
+                + "error the stack measured beside each master (<master>.stderr.fits.gz), each pixel held at or under the estimate: the "
+                + "estimate reads the frame with its stars in, which on a crowded field states more noise than lies between the stars "
+                + "and leaves faint stars as grain. A master without one is estimated either way, and said.",
+        };
         var blackPointSigmaOpt = new Option<double?>(BlackPointOption.Name)
         {
             Description = "With --model, for measurement only: stretch the frame with each channel's black point this many sky-noise "
@@ -200,7 +207,7 @@ internal sealed partial class ImageSubCommand
             + "go through on one scale, so a scale measured between two of them still holds between their plates.")
         {
             Arguments = { mastersArg },
-            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noFillDigsOpt, keepOvershootOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
+            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noFillDigsOpt, keepOvershootOpt, noMeasuredNoiseOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
         };
         var removeStars = new RemoveStarsOperation(starRemover, objectDb);
         cmd.SetAction(async (parseResult, ct) =>
@@ -279,6 +286,7 @@ internal sealed partial class ImageSubCommand
                 Catalogue = CoreCatalogue.Parse(parseResult.GetValue(coreCatalogueOpt)),
                 FillDigs = !parseResult.GetValue(noFillDigsOpt),
                 KeepOvershoot = parseResult.GetValue(keepOvershootOpt),
+                MeasuredNoise = !parseResult.GetValue(noMeasuredNoiseOpt),
             };
             // Weights named on the command line are a remover of this run's own, and closed with it; otherwise the registered one.
             using var own = parseResult.GetValue(modelOpt) is { Length: > 0 } models

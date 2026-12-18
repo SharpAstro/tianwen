@@ -171,11 +171,54 @@ public static class StretchedNoise
         IReadOnlyList<ChannelStretch> stretches,
         float levelSigmaPx = DefaultLevelSigmaPx,
         float planeSigmaPx = DefaultPlaneSigmaPx)
+        => MeasuredPlane(stretchedChannels, linearSigmaChannels, width, height, stretches, atMost: null, depthScale: 0, levelSigmaPx, planeSigmaPx);
+
+    /// <summary>A bounded measurement under this share of the model's sigma is no measurement (a scatter of nothing): a sound one
+    /// is a third of it or more (#2831's ten nights read 0.35 to 0.99 at the background).</summary>
+    public const double UnmeasuredBelow = 1e-3;
+
+    /// <summary>
+    /// <see cref="MeasuredPlane(IReadOnlyList{float[]}, IReadOnlyList{float[]}, int, int, IReadOnlyList{ChannelStretch}, float, float)"/>
+    /// with each pixel's measured noise held at or under the noise MODEL's there (<paramref name="atMost"/>, as
+    /// <see cref="Plane(IReadOnlyList{float[]}, int, int, IReadOnlyList{ChannelStretch}, IReadOnlyList{LinearDegradation.NoiseCalibration}, double, float, float)"/>
+    /// reads it at the same level), channel by channel, before the channels are combined.
+    /// </summary>
+    /// <remarks>
+    /// A model estimated from the frame with its stars in can only overstate the grain between them, so where the measurement
+    /// is lower it is the better reading, and where it is higher it measured something that is not the grain: at a star, the
+    /// star moving and changing with the seeing from frame to frame (a drizzle stack's most of all), which a model trained on
+    /// planes made from the noise model never saw there and which made the star remover keep bright stars whole (#2831); over a
+    /// whole frame, a stack that read the sky's drift as noise (#2833). The model's term at a star is the one every training
+    /// tile paired with a star.
+    /// </remarks>
+    /// <param name="stretchedChannels">The tile's stretched channels, row-major.</param>
+    /// <param name="linearSigmaChannels">The tile's linear standard error per channel, as the other overload takes it.</param>
+    /// <param name="width">Tile width.</param>
+    /// <param name="height">Tile height.</param>
+    /// <param name="stretches">Each channel's stretch.</param>
+    /// <param name="atMost">Each channel's noise model, the bound; null for none.</param>
+    /// <param name="depthScale">The model's depth as a multiple of one sub's.</param>
+    /// <param name="levelSigmaPx">Low-pass of the level (<see cref="DefaultLevelSigmaPx"/>).</param>
+    /// <param name="planeSigmaPx">Low-pass of the plane (<see cref="DefaultPlaneSigmaPx"/>).</param>
+    public static float[] MeasuredPlane(
+        IReadOnlyList<float[]> stretchedChannels,
+        IReadOnlyList<float[]> linearSigmaChannels,
+        int width,
+        int height,
+        IReadOnlyList<ChannelStretch> stretches,
+        IReadOnlyList<LinearDegradation.NoiseCalibration>? atMost,
+        double depthScale,
+        float levelSigmaPx = DefaultLevelSigmaPx,
+        float planeSigmaPx = DefaultPlaneSigmaPx)
     {
         var channels = stretchedChannels.Count;
         ArgumentOutOfRangeException.ThrowIfZero(channels);
         ArgumentOutOfRangeException.ThrowIfNotEqual(stretches.Count, channels);
         ArgumentOutOfRangeException.ThrowIfNotEqual(linearSigmaChannels.Count, channels);
+        if (atMost is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfNotEqual(atMost.Count, channels);
+        }
         var n = width * height;
         var sumSq = new double[n];
         for (var c = 0; c < channels; c++)
@@ -192,6 +235,15 @@ public static class StretchedNoise
                 var y = Math.Clamp(level[i], 0.0, 1.0);
                 var shifted = Image.MidtonesTransferFunction(1.0 - stretch.MidtonesBalance, y);
                 var s = Image.MidtonesTransferFunctionSlope(stretch.MidtonesBalance, shifted) * filled[i];
+                if (atMost is not null)
+                {
+                    // A pixel with no measurement reads as the model, never as zero noise: NaN (fewer than two samples kept; a
+                    // one-frame stack's channel is all NaN), and a scatter of nothing, which is clipping or empty samples at a
+                    // frame's edge and not a noise reading (the stack writes it as its lowest code).
+                    var model = SigmaAt(level[i], stretch, atMost[c], depthScale);
+                    var measured = Image.MidtonesTransferFunctionSlope(stretch.MidtonesBalance, shifted) * sigma[i];
+                    s = float.IsFinite(sigma[i]) && measured > UnmeasuredBelow * model ? Math.Min(measured, model) : model;
+                }
                 sumSq[i] += s * s;
             }
         }
@@ -587,7 +639,7 @@ public static class StretchedNoise
 
     /// <summary>
     /// A measured LINEAR standard error smoothed at the plane's own scale (<see cref="DefaultPlaneSigmaPx"/>, NaN filled
-    /// as <see cref="MeasuredPlane"/> fills it): what a check against the half pairs divides by, so it judges the error a
+    /// as <see cref="MeasuredPlane(IReadOnlyList{float[]}, IReadOnlyList{float[]}, int, int, IReadOnlyList{ChannelStretch}, float, float)"/> fills it): what a check against the half pairs divides by, so it judges the error a
     /// model is shown rather than one pixel's reading of it, whose sampling noise alone inflates a per-pixel ratio
     /// (E16c step 2).
     /// </summary>

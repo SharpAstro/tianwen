@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -42,10 +43,59 @@ public static class NarrowbandCombination
     /// <summary><see cref="StarlessAsync(IReadOnlyList{Image}, IStarRemover, CancellationToken)"/> with the remover run under
     /// <paramref name="options"/> (its backend and tuning) and reporting to <paramref name="progress"/>: how the enhance
     /// program runs it.</summary>
-    public static async Task<Image[]> StarlessAsync(IReadOnlyList<Image> planes, IStarRemover remover, EnhanceOptions options,
+    public static Task<Image[]> StarlessAsync(IReadOnlyList<Image> planes, IStarRemover remover, EnhanceOptions options,
         IProgress<float>? progress, CancellationToken cancellationToken = default)
-        => (await ThroughOneScaleAsync(planes, input => remover.EnhanceAsync(input, options, progress, cancellationToken), headroom: 1f,
-            declaresUnitScale: false, cancellationToken)).Planes;
+        => StarlessAsync(planes, remover, options, standardErrors: null, progress, cancellationToken);
+
+    /// <summary>
+    /// <see cref="StarlessAsync(IReadOnlyList{Image}, IStarRemover, EnhanceOptions, IProgress{float}?, CancellationToken)"/> with
+    /// each plane's measured noise (<paramref name="standardErrors"/>, one per plane, null for none): the remover is handed a
+    /// plane's standard error divided by the divisor that plane was, so the two stay on one scale
+    /// (<see cref="EnhanceOptions.StandardError"/>).
+    /// </summary>
+    public static async Task<Image[]> StarlessAsync(IReadOnlyList<Image> planes, IStarRemover remover, EnhanceOptions options,
+        IReadOnlyList<Image?>? standardErrors, IProgress<float>? progress, CancellationToken cancellationToken = default)
+    {
+        if (standardErrors is not null && standardErrors.Count != planes.Count)
+        {
+            throw new ArgumentException($"one standard error a plane ({planes.Count}), null for none; got {standardErrors.Count}", nameof(standardErrors));
+        }
+        return (await ThroughOneScaleAsync(planes, async (i, divisor, input) =>
+        {
+            if (standardErrors?[i] is not { } measured)
+            {
+                return await remover.EnhanceAsync(input, options, progress, cancellationToken);
+            }
+            var scaled = DividedBy(measured, divisor);
+            try
+            {
+                return await remover.EnhanceAsync(input, options with { StandardError = scaled }, progress, cancellationToken);
+            }
+            finally
+            {
+                scaled.Release();
+            }
+        }, headroom: 1f, declaresUnitScale: false, cancellationToken)).Planes;
+    }
+
+    // A plane's measured noise on the scale its plane was handed at: every value over the one divisor, NaN (none measured) kept.
+    private static Image DividedBy(Image image, float divisor)
+    {
+        var (channels, width, height) = image.Shape;
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            var src = image.GetChannelSpan(c);
+            var dst = new float[height, width];
+            var flat = MemoryMarshal.CreateSpan(ref dst[0, 0], width * height);
+            for (var k = 0; k < flat.Length; k++)
+            {
+                flat[k] = src[k] / divisor;
+            }
+            planes[c] = dst;
+        }
+        return new Image(planes, BitDepth.Float32, image.MaxValue / divisor, image.MinValue / divisor, 0f, image.ImageMeta);
+    }
 
     /// <summary>
     /// Every plane split into its starless plate and its stars (the plane less the plate) on one scale
@@ -115,15 +165,27 @@ public static class NarrowbandCombination
     /// guarded split, its cores protected and its plate held at or under its plane): the split above with the remover run under
     /// <paramref name="options"/> and reporting to <paramref name="progress"/>.
     /// </summary>
-    public static async Task<(Image[] Starless, Image[] Stars, ExtendedCoreMask[]? Cores, double[]? DigFillShare)> SplitStarsAsync(
+    public static Task<(Image[] Starless, Image[] Stars, ExtendedCoreMask[]? Cores, double[]? DigFillShare)> SplitStarsAsync(
         IReadOnlyList<Image> planes, IStarRemover remover, ExtendedCoreMask.Options? protectCores, bool fillDigs,
         IReadOnlyList<FrameStar>? catalogStars, bool holdAtOrUnderPlane, EnhanceOptions options, IProgress<float>? progress,
         CancellationToken cancellationToken = default)
+        => SplitStarsAsync(planes, remover, protectCores, fillDigs, catalogStars, holdAtOrUnderPlane, options, standardErrors: null, progress,
+            cancellationToken);
+
+    /// <summary>
+    /// The one star removal with each plane's MEASURED noise (<paramref name="standardErrors"/>, one per plane in their order,
+    /// null for a plane that has none, E16c step 2): the remover is handed each plane's standard error put on that plane's
+    /// input scale (<see cref="EnhanceOptions.StandardError"/>, <see cref="StarlessAsync(IReadOnlyList{Image}, IStarRemover, EnhanceOptions, IReadOnlyList{Image?}?, IProgress{float}?, CancellationToken)"/>).
+    /// </summary>
+    public static async Task<(Image[] Starless, Image[] Stars, ExtendedCoreMask[]? Cores, double[]? DigFillShare)> SplitStarsAsync(
+        IReadOnlyList<Image> planes, IStarRemover remover, ExtendedCoreMask.Options? protectCores, bool fillDigs,
+        IReadOnlyList<FrameStar>? catalogStars, bool holdAtOrUnderPlane, EnhanceOptions options, IReadOnlyList<Image?>? standardErrors,
+        IProgress<float>? progress, CancellationToken cancellationToken = default)
     {
         // One choice of backend for the run and for its dig fill (IStarRemover.ChooseFor): a dispatcher asked twice can
         // answer twice, and then our plate goes unfilled or StarXTerminator's is filled.
         var chosen = remover.ChooseFor(options);
-        var starless = await StarlessAsync(planes, chosen, options, progress, cancellationToken);
+        var starless = await StarlessAsync(planes, chosen, options, standardErrors, progress, cancellationToken);
         var cores = protectCores is null ? null : new ExtendedCoreMask[planes.Count];
         var filled = fillDigs && chosen.TakesDigFill ? new double[planes.Count] : null;
         var stars = new Image[planes.Count];
@@ -300,7 +362,7 @@ public static class NarrowbandCombination
             return denoiser.EnhanceAsync(input, variant, options, progress, cancellationToken);
         }
 
-        var current = (await ThroughOneScaleAsync(planes, (k, input) => Pass(coverages[k], input), headroom: 1f, declaresUnitScale: false, cancellationToken)).Planes;
+        var current = (await ThroughOneScaleAsync(planes, (k, _, input) => Pass(coverages[k], input), headroom: 1f, declaresUnitScale: false, cancellationToken)).Planes;
         var stated = options.Tuning?.DenoiseIterations;
         var passes = Math.Clamp(stated ?? SharpenPipeline.MaxDenoisePasses, 1, SharpenPipeline.MaxDenoisePasses);
         var noise = new MultiScaleNoise?[current.Length];
@@ -317,7 +379,7 @@ public static class NarrowbandCombination
 
         for (var pass = 2; pass <= passes && going.Count > 0; pass++)
         {
-            var (next, _, passedThrough) = await ThroughOneScaleAsync([.. going.Select(i => current[i])], (k, input) => Pass(coverages[going[k]], input), headroom: 1f,
+            var (next, _, passedThrough) = await ThroughOneScaleAsync([.. going.Select(i => current[i])], (k, _, input) => Pass(coverages[going[k]], input), headroom: 1f,
                 declaresUnitScale: false, cancellationToken);
             if (passedThrough)
             {
@@ -398,11 +460,12 @@ public static class NarrowbandCombination
     private static Task<(Image[] Planes, long AtCeiling, bool PassedThrough)> ThroughOneScaleAsync(
         IReadOnlyList<Image> planes, Func<Image, Task<Image>> enhance, float headroom, bool declaresUnitScale,
         CancellationToken cancellationToken)
-        => ThroughOneScaleAsync(planes, (_, input) => enhance(input), headroom, declaresUnitScale, cancellationToken);
+        => ThroughOneScaleAsync(planes, (_, _, input) => enhance(input), headroom, declaresUnitScale, cancellationToken);
 
-    // As above, `enhance` also told the index of the plane in `planes` it is handed, for a call that carries something per plane.
+    // As above, `enhance` also told the index of the plane in `planes` it is handed and the divisor every plane was put on its
+    // input's scale by, for a call that carries something per plane (a plane's coverage, its measured noise).
     private static async Task<(Image[] Planes, long AtCeiling, bool PassedThrough)> ThroughOneScaleAsync(
-        IReadOnlyList<Image> planes, Func<int, Image, Task<Image>> enhance, float headroom, bool declaresUnitScale,
+        IReadOnlyList<Image> planes, Func<int, float, Image, Task<Image>> enhance, float headroom, bool declaresUnitScale,
         CancellationToken cancellationToken)
     {
         var peak = 0f;
@@ -451,7 +514,7 @@ public static class NarrowbandCombination
                 scaled[c] = dst;
             }
             var input = new Image(scaled, BitDepth.Float32, 1f / headroom, 0f, 0f, plane.ImageMeta);
-            var output = await enhance(i, input);
+            var output = await enhance(i, divisor, input);
             if (ReferenceEquals(output, input))
             {
                 passedThrough++;
