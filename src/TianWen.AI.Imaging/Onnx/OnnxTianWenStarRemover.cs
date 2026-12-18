@@ -768,20 +768,25 @@ internal static class StarRemoverRunner
                 string.Join(" / ", balances.Select(static b => b.ToString("G6", System.Globalization.CultureInfo.InvariantCulture))));
         }
         var (stretches, calibrations) = N2nLinearRunner.FrameNoise(input, stretchApplied, origMin, balances, absent);
-        if (standardError is not null)
+        if (standardError is not null && logger is not null)
         {
             // The measured noise against the estimate at each channel's background: under 1 where the estimate, read with the
             // stars in, overstates the noise between them. Over 1 the measurement is not the grain (#2833), and every pixel of it
-            // is held at the estimate's (N2nLinearRunner.ChunkMeasuredPlane), so the frame is planed as if estimated.
+            // is held at the estimate's (N2nLinearRunner.ChunkMeasuredPlane), so the frame is planed as if estimated. A diagnostic
+            // only, so it costs nothing with no logger. NaN is a channel with no measurement at all: it reads as the estimate.
             var ratios = Enumerable.Range(0, channels).Select(c => MeasuredOverEstimated(standardError, c, calibrations[c])).ToArray();
             var said = string.Join(" / ", ratios.Select(static r => r.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
-            if (ratios.All(static r => r <= 1.0))
+            if (ratios.Any(static r => double.IsNaN(r)))
             {
-                logger?.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), each pixel at most the estimate's; the frame's median measured over its estimate at the background {Ratios}", said);
+                logger.LogWarning("StarRemoverRunner: a channel of the stack's standard error has no measurement (no pixel finite and positive), and reads as the estimate does ({Ratios})", said);
+            }
+            else if (ratios.All(static r => r <= 1.0))
+            {
+                logger.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), each pixel at most the estimate's; the frame's median measured over its estimate at the background {Ratios}", said);
             }
             else
             {
-                logger?.LogWarning("StarRemoverRunner: the frame's median measured noise stands above its estimate at the background ({Ratios}), which can only overstate the grain between the stars: the measurement is held at the estimate wherever it is above it", said);
+                logger.LogWarning("StarRemoverRunner: the frame's median measured noise stands above its estimate at the background ({Ratios}), which can only overstate the grain between the stars: the measurement is held at the estimate wherever it is above it", said);
             }
         }
 
