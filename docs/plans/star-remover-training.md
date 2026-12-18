@@ -15977,8 +15977,8 @@ less the plate) put through the finder's Gaussian at the plate's PSF and read ag
 (a 33 px high-pass, the same Gaussian, the robust spread in a 101 px box away from every catalogued star; `sig_true.py`, a
 scratch script). Against the significance the builder recorded, the ratio is 1.50 in the 10 to 20 band over all ten masters, 0.94 to 2.34 by
 master (Lagoon-Trifid 2023-06-16 1.61, eta Carinae 2022-12-24 2.34, the SMC 2024-10-02 0.94); it is 1.44 at 7 to 10 and 1.34 at 5 to 7,
-held down by the Eddington bias of a star found at the threshold (it was lifted by its noise). So the builder's 5 sigma is about 6.7 to 7.5
-sigma of the grain there, and a star at 5 to 7 of the grain is left on the plate. They are real stars, not noise: on the
+held down by the Eddington bias of a star found at the threshold (it was lifted by its noise). So, pooled over the ten masters, the builder's 5 sigma is about 6.7 to 7.5
+sigma of the grain there (by master it runs from about 4.7 on the SMC, at 0.94, to about 11.7 on eta Carinae, at 2.34), and a star at 5 to 7 of the grain is left on the plate. They are real stars, not noise: on the
 plates, peaks of 6 times the true pixel noise (true pixel noise, not the filtered plane the 5 to 7 above is read in: different
 units) outnumber dips of 6, which noise makes as often, by 11 to 1 on Lagoon-Trifid.
 An earlier version of this paragraph derived the factor from the builder's `LocalSigma` against the grain (1.1 to 1.6 on
