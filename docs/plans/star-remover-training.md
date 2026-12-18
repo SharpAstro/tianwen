@@ -1188,8 +1188,10 @@ rms fell round every refill, and the next round's test there was stricter and it
 same star a round earlier. Read once, the disc is gone. On the four masters read (Lagoon-Trifid 2023-06-16, eta Carinae 2022-12-24, the
 SMC 2024-10-02, M42 2021-11-28) the inpainted area falls a little on each, and the peaks and dips on smooth sky,
 counted at 4, 5 and 6 times the true pixel noise, stay within 1.2 % of the plate main built. The plate's own holes count
-rises (Lagoon 612 to 794, eta Carinae 1,859 to 2,415) because it judges a core against the rms read after the sweep,
-which the fills lowered: it is not a measure of the change. Leaving the filled pixels out of the rms instead was
+(`ChannelHoleDepth`, `HoleNullRate`) judges a core against the same noise the sweep read before its first round, never
+a re-read after the fills, which are smoother than the grain they replace and would lower it. An earlier build re-read
+the noise after the sweep and its holes count rose (Lagoon 612 to 794, eta Carinae 1,859 to 2,415); those figures belong
+to that build, and the count on this one has not been re-measured, so none is quoted. Leaving the filled pixels out of the rms instead was
 measured and not adopted: where fills are dense, the map read a nebula's noise from the darker sky beside it and
 filled more (eta Carinae's disc came back, and M42's core edge was smeared).
 
