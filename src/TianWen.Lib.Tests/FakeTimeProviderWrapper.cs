@@ -108,8 +108,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
     /// <summary>
     /// How many advances of this provider's pumps slept the minimum dwell, and how many went without it because the advance
-    /// released a sleep that then parked again (the dwell in <see cref="PumpUntilCompletedAsync"/> says why). A test asserts on
-    /// the two counts, never on a time. Read once the pump has returned.
+    /// released a sleep that then parked again while the loop was still within the first half of its budget without progress
+    /// (the dwell in <see cref="PumpUntilCompletedAsync"/> says why). A test asserts on the two counts, never on a time. Read
+    /// once the pump has returned.
     /// </summary>
     public int DwellsTaken { get; private set; }
 
@@ -644,7 +645,14 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // next wait, which is all the dwell stands in for. An advance that released nothing (only timers fired, the case
             // above) or whose sleep did not park again keeps it. On Windows a 1 ms dwell costs about 8 ms on a loaded runner,
             // and it was 50 s of the 90 s GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly took in a whole suite.
-            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore)
+            //
+            // And only while the loop moves: once it has gone half its budget without progress, every advance dwells again.
+            // A sleep that parks again can be a poll for work the clock cannot see, a vendor SDK's call on a thread of its own
+            // that ends in real time: DALCameraSdkGateTests' reset polls every 20 ms of fake time for a stream's frame read to
+            // come back, and without dwells all hundred advances of its 10 s budget passed in 8 ms, before the read had, and the
+            // pump called it a stall (CI run 50252516138). A loop that progresses resets the count, so a session's imaging loop,
+            // which ticks every few seconds against a budget of hours, never gets there.
+            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
             {
                 DwellsSkipped++;
             }

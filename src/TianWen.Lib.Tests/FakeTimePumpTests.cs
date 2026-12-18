@@ -279,6 +279,69 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A loop that has gone half its budget without progress gets its dwells back, though its sleep parks again on every
+        /// advance: that sleep can be a poll for work the clock cannot see, ending in real time on a thread of its own, and the
+        /// pump must give it real time before it calls a stall. <c>DALCameraSdkGateTests</c>' reset polls every 20 ms of fake
+        /// time for a vendor call to come back, and with no dwell at all its whole 10 s budget went by in 8 ms. Here a poll
+        /// that never sees its work done runs the budget out: 100 advances of the 100 ms finest step, and the last 50, at least,
+        /// dwell. Counted, never timed.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AStalledLoopDwellsForTheSecondHalfOfItsBudget()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            async Task PollAsync()
+            {
+                try
+                {
+                    while (true)
+                    {
+                        await time.SleepAsync(TimeSpan.FromMilliseconds(20), cts.Token);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The test is over; the work this poll waits for never comes.
+                }
+            }
+            // Parked before the first await returns, so the first step is the poll's and every step is the 100 ms finest one.
+            var poll = PollAsync();
+            time.WaiterCount.ShouldBe(1);
+            var advances = 0;
+
+            try
+            {
+                await Should.ThrowAsync<TimeoutException>(() => time.PumpUntilAsync(
+                    () => false,
+                    TimeSpan.FromSeconds(10),
+                    onIteration: iteration =>
+                    {
+                        advances = iteration;
+                        return ValueTask.CompletedTask;
+                    },
+                    progress: static () => 0,
+                    cancellationToken: ct,
+                    // Far above any re-park on a loaded runner: a re-park wait that ran out dwells anyway, and would count here.
+                    settleBound: TimeSpan.FromSeconds(10)));
+
+                advances.ShouldBe(100, "10 s of budget at the 100 ms finest step");
+                time.DwellsTaken.ShouldBeGreaterThanOrEqualTo(advances / 2,
+                    "the second half of a stalled loop's budget dwells, so work off the clock has real time before the pump calls the stall");
+                (time.DwellsTaken + time.DwellsSkipped).ShouldBe(advances);
+            }
+            finally
+            {
+                await cts.CancelAsync();
+                await poll;
+            }
+        }
+
+        /// <summary>
         /// The dwell stays after an advance that released no sleep: only timers fired, and nothing the pump can see says the
         /// work they woke has reached its next wait. That is the case the dwell is for
         /// (<see cref="WithAProgressProbeTheSameLoopIsAllowedToFinish"/> fails without it). A day-long park keeps the pacing wait
