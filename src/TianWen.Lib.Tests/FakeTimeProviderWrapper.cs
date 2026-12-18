@@ -203,7 +203,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         }
     }
 
-    /// <summary>Sleeps until <see cref="MinimumDwell"/> has passed since <paramref name="advancedAt"/>, or until <paramref name="ends"/> ends.</summary>
+    /// <summary>Sleeps until <paramref name="dwell"/> (<see cref="MinimumDwell"/>, or <see cref="StalledDwell"/> in the stalled half) has passed since <paramref name="advancedAt"/>, or until <paramref name="ends"/> ends.</summary>
     private static async ValueTask DwellAsync(long advancedAt, TimeSpan dwell, Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
     {
         var left = dwell - global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt);
@@ -657,7 +657,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // dwell after every step that fired a timer was tried in this change's review and measured on CI, on Windows: the
             // high-altitude test took 28.1 s counting every fire and 23.1 s counting one-shot timers only (a camera's exposure,
             // a guider's frame), against 6.0 s without, and SessionImagingTests 224 s and 218 s against 100 s. No test has
-            // failed without it, in the whole functional suite run eight times before this change and on its CI.
+            // failed without it: the experiment ran the whole functional suite twice per OS with the dwell skipped (four runs), and this
+            // change's CI at its first head, which had the same skip rule, was green on every leg.
             //
             // And only while the loop moves: once it has gone half its budget without progress, every advance dwells again,
             // and for StalledDwell, not the minimum.
