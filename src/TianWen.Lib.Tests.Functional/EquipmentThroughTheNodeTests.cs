@@ -30,7 +30,7 @@ public class EquipmentThroughTheNodeTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         await h.Hub.DisconnectAsync(h.FocuserUri, force: true, ct);
-        await h.Local.RefreshDevicesNowAsync(ct);
+        await h.UntilDevicesReadAsync(ct);
         h.Local.IsConnected(h.FocuserUri).ShouldBeFalse();
 
         h.Post(new ConnectDeviceSignal(h.FocuserUri));
@@ -203,7 +203,7 @@ public class EquipmentThroughTheNodeTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         h.AppState.ActiveTab = GuiTab.Equipment;
-        await h.Local.RefreshDevicesNowAsync(ct);
+        await h.UntilDevicesReadAsync(ct);
         var key = h.CameraUri.DeviceKey;
 
         h.Handler.PollCameraTelemetry();
