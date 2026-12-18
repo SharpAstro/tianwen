@@ -173,17 +173,9 @@ public static class StretchedNoise
         float planeSigmaPx = DefaultPlaneSigmaPx)
         => MeasuredPlane(stretchedChannels, linearSigmaChannels, width, height, stretches, atMost: null, depthScale: 0, levelSigmaPx, planeSigmaPx);
 
-    private static bool HasFinite(float[] values)
-    {
-        foreach (var v in values)
-        {
-            if (float.IsFinite(v))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
+    /// <summary>A bounded measurement under this share of the model's sigma is no measurement (a scatter of nothing): a sound one
+    /// is a third of it or more (#2831's ten nights read 0.35 to 0.99 at the background).</summary>
+    internal const double UnmeasuredBelow = 1e-3;
 
     /// <summary>
     /// <see cref="MeasuredPlane(IReadOnlyList{float[]}, IReadOnlyList{float[]}, int, int, IReadOnlyList{ChannelStretch}, float, float)"/>
@@ -238,9 +230,6 @@ public static class StretchedNoise
             var filled = WithoutNaN(sigma);
             var level = levelSigmaPx > 0 ? Image.SeparableGaussianBlur(WithoutNaN(src), width, height, levelSigmaPx) : WithoutNaN(src);
             var stretch = stretches[c];
-            // A channel with no finite measurement (a one-frame stack's standard error is all NaN) says nothing, so it
-            // reads as the model does, never as zero noise.
-            var unmeasured = atMost is not null && !HasFinite(sigma);
             for (var i = 0; i < n; i++)
             {
                 var y = Math.Clamp(level[i], 0.0, 1.0);
@@ -248,8 +237,12 @@ public static class StretchedNoise
                 var s = Image.MidtonesTransferFunctionSlope(stretch.MidtonesBalance, shifted) * filled[i];
                 if (atMost is not null)
                 {
+                    // A pixel with no measurement reads as the model, never as zero noise: NaN (fewer than two samples kept; a
+                    // one-frame stack's channel is all NaN), and a scatter of nothing, which is clipping or empty samples at a
+                    // frame's edge and not a noise reading (the stack writes it as its lowest code).
                     var model = SigmaAt(level[i], stretch, atMost[c], depthScale);
-                    s = unmeasured ? model : Math.Min(s, model);
+                    var measured = Image.MidtonesTransferFunctionSlope(stretch.MidtonesBalance, shifted) * sigma[i];
+                    s = float.IsFinite(sigma[i]) && measured > UnmeasuredBelow * model ? Math.Min(measured, model) : model;
                 }
                 sumSq[i] += s * s;
             }

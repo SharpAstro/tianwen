@@ -103,6 +103,25 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
         var row = (size / 2) * size;
         (plane[row + 4] / estimated[row + 4]).ShouldBe(1f, 0.01f, "the star's side keeps the estimate");
         (plane[row + size - 4] / estimated[row + size - 4]).ShouldBe(0.6f, 0.01f, "the grain's side takes the measurement");
+
+        // No measurement is never zero noise: a channel all NaN (a one-frame stack) and a scatter of nothing (clipping, or empty
+        // samples at a frame's edge, which the stack writes as its lowest code) both read as the estimate.
+        var none = N2nLinearRunner.ChunkMeasuredPlane(chw, Enumerable.Repeat(float.NaN, n).ToArray(), 1, size, size, stretches, calibrations);
+        for (var i = 0; i < n; i++)
+        {
+            none[i].ShouldBe(estimated[i], estimated[i] * 1e-5f, "a channel with no measurement reads as the estimate");
+        }
+        var zeroHalf = new float[n];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                zeroHalf[(y * size) + x] = x < size / 2 ? MathF.Exp(-32.767f) : model * 0.6f;
+            }
+        }
+        var zero = N2nLinearRunner.ChunkMeasuredPlane(chw, zeroHalf, 1, size, size, stretches, calibrations);
+        (zero[row + 4] / estimated[row + 4]).ShouldBe(1f, 0.01f, "a scatter of nothing reads as the estimate");
+        (zero[row + size - 4] / estimated[row + size - 4]).ShouldBe(0.6f, 0.01f, "the measured side is unchanged");
     }
 
     /// <summary>
