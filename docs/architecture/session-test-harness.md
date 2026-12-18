@@ -205,7 +205,12 @@ and for nothing else**: `GuiNodeHarness.ActUntilAsync` makes the gesture again w
 transition is in flight, never for a refusal (a leased device, a wrong signal), which is what such a test is FOR
 (`GuiNodeHarnessAskAgainTests`). The harness's own connect asks again the same way: the launcher asks the node on its
 socket within 2 s, and a 5.9 s GC pause lost a whole test's start to "No answer within 2s" (j4184). Once an ask after a no-answer connects, the harness clears the notes the unanswered asks left, so the test starts with the feed a clean start has. A row also captures its device's connection when it is built, so a test builds the
-tab only after `UntilDevicesReadAsync`: the harness has no host loop to read the devices every two seconds.
+tab only after `UntilDevicesReadAsync`: the harness has no host loop to read the devices every two seconds. That wait,
+and any wait for the view to learn a device, is on what the view holds of each device (connected or not, and who leases
+it: `GuiNodeHarness.DevicesTheViewHasWrong`), never on a read's answer, which says whether the read CHANGED what the view
+shows (#2130), not whether the node answered. The node's `DEVICE-STATE` pushes can tell the view everything before the
+read lands, and once a run leases the mount nothing moves, so every read answers false: taken for no answer, that waited
+out a click test's 30 s (#2828).
 **A stall is said, never guessed**: a node's log with 8 to 16 s between two lines that are milliseconds apart in
 every other run, on CI and on a busy desktop alike, is the process or its pool not running, which a wait that logs
 only when its own loop runs cannot tell from a hang. `StallWatch` (started first and disposed last by
