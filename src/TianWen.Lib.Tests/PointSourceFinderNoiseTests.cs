@@ -165,4 +165,40 @@ public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
         mask[30, 30].ShouldBeFalse("the middle is clear");
         mask[30, 39].ShouldBeFalse("past the margin of the absent pixel");
     }
+
+    [Fact]
+    public void ASmoothFillDoesNotLowerTheNoiseTheSweepReadsAtIt()
+    {
+        const int w = 256;
+        const float sigma = 0.01f;
+        var rng = new Random(7);
+        var plane = new float[w * w];
+        for (var i = 0; i < plane.Length; i++)
+        {
+            plane[i] = 0.1f + sigma * (float)Gaussian(rng);
+        }
+        // A refill 18 px in radius drawn with a third of the grain, as the eta Carinae refills were.
+        var filled = new BitMatrix(w, w);
+        for (var y = 0; y < w; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                if ((x - 128) * (x - 128) + (y - 128) * (y - 128) <= 18 * 18)
+                {
+                    filled[y, x] = true;
+                    plane[y * w + x] = 0.1f + sigma / 3f * (float)Gaussian(rng);
+                }
+            }
+        }
+        var block = PointSourceFinder.SkyBlockFor(2.5);
+
+        var counted = ClassicalStarRemover.SweepNoise(plane, w, w, null, new BitMatrix(w, w), block)[128 * w + 128];
+        var skipped = ClassicalStarRemover.SweepNoise(plane, w, w, null, filled, block)[128 * w + 128];
+        TestContext.Current.TestOutputHelper?.WriteLine($"noise at the fill's centre: counting it {counted:G4}, skipping it {skipped:G4}, true {sigma}");
+
+        counted.ShouldBeLessThan(0.75f * sigma, "the trap this guards: the fill counted lowers the noise read at it");
+        skipped.ShouldBeInRange(0.9f * sigma, 1.1f * sigma);
+    }
+
+    private static double Gaussian(Random rng) => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
 }
