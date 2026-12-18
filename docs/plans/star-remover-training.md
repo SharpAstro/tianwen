@@ -15911,25 +15911,33 @@ is keeps faint stars as grain. No training arm could reach this; the mismatch ex
 
 **The fix.** `remove-stars --measured-noise` (`RemoveStarsSettings.MeasuredNoise`, off by default; S5 of the denoiser plan's
 "E16c step 2", for this runner) reads each master's standard error from the stack's sidecar, puts it on the scale its plane is
-handed at, and builds every window's plane from it (`StretchedNoise.MeasuredPlane`). A master with no sidecar keeps the
-estimate, and the command says so. A measurement more than 1.5 times the estimate at the background
-(`StarRemoverRunner.MeasuredNoiseCeiling`) is refused and logged: the estimate can only overstate the grain, and the runner's
-measured-over-estimated ratio agreed night by night with the plate-over-record ratio above (0.35 to 0.99) except on one night
-whose sidecar is wrong (5.3, #2833).
+handed at, and builds every window's plane from it (`StretchedNoise.MeasuredPlane`), **each pixel held at or under the
+estimate's there**. A master with no sidecar keeps the estimate, and the command says so.
 
-**Read** (R25wc s0, the 10 real nights, the planted test as before; the night of #2833 left out):
+**Why the bound.** The first build took the measurement everywhere, and the 1:1 sheets showed it keeping bright stars whole on a
+drizzled night (eta Carinae 2023-02-24): at a star the stack's scatter holds the star moving and changing with the seeing from
+frame to frame, far above any noise a training tile paired with a star, so the model kept the star as grain. A check between the
+stars could not see it; a check of each bright star's light could (the 300 brightest per night: the worst kept 0.32 and 0.24 more
+of its light; with the bound 0.06 or less, the median 0.00). The estimate reads the frame with its stars in, so it can only
+overstate the grain: where the measurement is lower it is the better reading, where it is higher it measured something else.
+The same rule covers a sidecar wrong over the whole frame (#2833: 5 to 6 times the grain on one session's three masters of 195),
+which falls back to the estimate. The runner logs each frame's measured over estimated at the background; on the 10 nights it
+agreed with the plate-over-record ratio above (0.35 to 0.99), and read 5.3 on #2833's.
 
-| Faint stars left, 9 nights | bright nebula (n 1,102) | dark sky (n 1,047) |
+**Read** (R25wc s0, the 10 real nights, the planted test as before, the build with the bound):
+
+| Faint stars left, 10 nights | bright nebula (n 1,293) | dark sky (n 1,167) |
 |---|---|---|
-| StarXTerminator | 34.6 % | 24.1 % |
-| the estimated plane | 38.5 % | 41.4 % |
-| the measured plane | 38.7 % | 33.4 % |
+| StarXTerminator | 39.5 % | 24.8 % |
+| the estimated plane | 39.1 % | 40.7 % |
+| the measured plane | 39.3 % | 33.2 % |
 
-On eta Carinae 2022-12-24, the night of the replay, dark sky goes from 34.5 to 3.4 % (StarXTerminator 3.4 %). Bright nebula
-does not move: there the shot noise the estimate models dominates its over-read.
+Dark sky is the same or better on every night; on eta Carinae 2022-12-24, the night of the replay, it goes from 34.5 to 3.4 %
+(StarXTerminator 3.4 %). Bright nebula does not move: there the shot noise the estimate models dominates its over-read. Between
+the stars the plate changes by at most 0.03 of the noise on four nights' bright nebula and dark sky.
 
 **What it does not reach.** A master TianWen did not stack has no sidecar and keeps the estimate; that includes the held-out
-Andromeda, Tarantula and Sagittarius masters. The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
+Andromeda, Tarantula and Sagittarius masters (Andromeda's plate is the same to the last bit with and without the option). The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
 the half pairs; the remover reads it as it is, opt-in. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
 62 %) barely moves, and flat ground at the training relation still leaves 11.5 % against our tiles' 4 %: something else holds
 there.
