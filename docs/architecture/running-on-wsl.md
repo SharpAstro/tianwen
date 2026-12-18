@@ -122,7 +122,8 @@ TIANWEN_DATA_ROOT=$HOME/twd DISPLAY=:0 ./tianwen-gui
   set; the atlas hover counts; the cost of the redraw checks, frames, process, GC and paints. It works in Release.
 - **Switch tabs by clicking**, `xdotool mousemove --window <id> 40 <y>` then `xdotool click 1`, and confirm by the
   window title, which names the tab. Key chords sent with `xdotool key` do not arrive. Park the pointer and keep the
-  real one off the window: a pointer moving over it is a frame per move, and shows in the log as `move=`.
+  real one off the window: a pointer moving over it is a frame per move, and shows in the log as `asked narrow=` when the tab
+  stated the move's rectangle and `asked full=` when a taken move stated none.
 - Measured on the 10.1 release at 1200x800 (2026-11-16): every tab idled at 1 to 3 % of a core but the Sky Map,
   which sat at 15 %, a full frame a second for the sky's drift and another for the clock. The atlas is now drawn
   when its sky has moved a pixel (`GuiTimeCadence.SkyDrift`; half a pixel until 2026-11-25) and no time-driven frame is drawn faster than the

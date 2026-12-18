@@ -462,6 +462,11 @@ pilot's windows use it too. The sections above name the types as they were then;
   - The caret's frame is narrowed by the loop on a tab where `MayNarrow` is true (the caret's rectangle comes from the loop, not from
     `BeginFrame`'s `caret` argument); on any other tab it is a full frame.
   - Cost pacing no longer counts a settling frame twice: the settling frame is a due time the loop spends, not a second time-driven cause.
+  - The settling frame is a due time, so it is drawn at the later of itself and the last full frame plus the cost pace: on a slow
+    renderer it comes after more than a second, where `GuiFrameScheduler` drew it at its due time.
+  - A time-driven interval is counted from the last full frame of any cause; it was counted from the last time-driven or changed frame.
+  - `flagged=` counts frames on a tab that may be narrowed that found a redraw flag set when they began, including one the check had
+    already seen, not only a narrowed frame lost to a flag.
   - The log line's counts are the loop's (asked full, narrow, tick, time-driven, moving) in place of `GuiFrameReasons`' per-cause counts.
 - **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
   narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.

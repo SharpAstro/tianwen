@@ -31,8 +31,8 @@ public sealed class GuiFrameScheduler(long ticksPerSecond)
     public static readonly TimeSpan SettlingDelay = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Frames that could have been narrowed and were drawn in full for a redraw flag set since the check: for a log line,
-    /// never for a decision.
+    /// Frames on a tab that may be narrowed that found a redraw flag set when they began (whether the check had seen it or
+    /// a writer set it since): for a log line, never for a decision.
     /// </summary>
     public int FlaggedFrames { get; private set; }
 
