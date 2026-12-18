@@ -158,9 +158,21 @@ public class MirrorParityTests(ITestOutputHelper output)
         // the 10 s gcd of its 20 s and 30 s subs, never under a second (Session.ImagingLoopAsync).
         var tick = TimeSpan.FromSeconds(1);
         var step = TimeSpan.FromSeconds(5);
+        bool Ticking() => ctx.Session.Phase is SessionPhase.Observing && Volatile.Read(ref framesHeld) < FramesHeld;
+
+        var tickAdvancesAfterHeld = 0;
 
         async Task AdvanceAsync(TimeSpan by)
         {
+            // The regression guard: an advance shorter than the coarse step that STARTS once the held frames are in, while
+            // observing. The pump also takes short advances to the next due timer (a guide pulse's park, mostly), so a healthy
+            // run has some: measured in 389 runs, 10 to 19 when the test runs alone, but up to 92 inside a whole functional suite,
+            // as CI runs it. The slow shape (the tick step for the whole observation) measured 598 to 602 in all 5 slow runs.
+            // The bound of 300 is over three times the loaded maximum and half the slow shape (#2825).
+            if (by < step && ctx.Session.Phase is SessionPhase.Observing && Volatile.Read(ref framesHeld) >= FramesHeld)
+            {
+                Interlocked.Increment(ref tickAdvancesAfterHeld);
+            }
             var advance = Task.Run(() => ctx.TimeProvider.Advance(by), ct);
             while (!advance.IsCompleted)
             {
@@ -191,9 +203,16 @@ public class MirrorParityTests(ITestOutputHelper output)
                 // raised through PhaseChanged), so the step is chosen here. The stall bound is in fake time, as it is for
                 // every pumped test, and far past the longest stretch the imaging loop does not tick (the whole of
                 // Finalising is 7 minutes).
-                var ticking = ctx.Session.Phase is SessionPhase.Observing && Volatile.Read(ref framesHeld) < FramesHeld;
+                //
+                // A segment also ends when the step it was chosen for no longer applies. A hold reached DURING an advance is
+                // compared inside AdvanceAsync and does not end the segment, so when the last held frame landed in one, the
+                // rest of the observation went on at the one-tick step: about 600 advances instead of about 135, each paying
+                // the pump's 50 ms pacing bound (nothing parks in a SleepAsync while the session images), and the test took
+                // 32 s instead of 10. That was 1 run in 60, then 3 in 40, on Linux, and once in 3 whole Windows suites; with
+                // this, none in 120, though the last frame still landed inside an advance in 8 of them (#2825).
+                var ticking = Ticking();
                 await ctx.TimeProvider.PumpUntilAsync(
-                    () => holds.HasReached || ended.IsCompleted,
+                    () => holds.HasReached || ended.IsCompleted || Ticking() != ticking,
                     maxFakeTime: TimeSpan.FromHours(2),
                     progress: () => ctx.Session.ImagingLoopTicks,
                     finestStep: ticking ? tick : null,
@@ -246,6 +265,8 @@ public class MirrorParityTests(ITestOutputHelper output)
             $"the session wrote {ctx.Session.TotalFramesWritten} frames in {ctx.Session.ImagingLoopTicks} imaging ticks ({ctx.Session.FetchesGivenUp} fetches given up), "
             + $"and compared at: {string.Join("; ", compared)}");
 
+        Volatile.Read(ref tickAdvancesAfterHeld).ShouldBeLessThan(300,
+            "once the held frames are in, the pump relaxes to the coarse step; one-tick advances after that are the 32 s shape (#2825)");
         unexplained.ShouldBeEmpty("a mirror renders these differently, and no P5b part names them");
         KnownGaps.Keys.Where(g => !diverged.Contains(g)).ShouldBeEmpty("these agree now: delete them from KnownGaps");
     }
