@@ -10,6 +10,7 @@ using TianWen.Lib.Tests;
 using Xunit;
 
 using System.Collections.Concurrent;
+using System.Threading;
 using System.Linq;
 
 namespace TianWen.Lib.Tests.Functional;
@@ -17,7 +18,20 @@ namespace TianWen.Lib.Tests.Functional;
 // EXPERIMENT, not for main: the dual-plate filter test, traced. On a failure it prints the fake wheel's moves and the
 // clock's live timers.
 [Collection("Session")]
-public class ExperimentFilterTrace(ITestOutputHelper output)
+public class ExperimentFilterTraceControl(ITestOutputHelper output)
+{
+    [Fact(Timeout = 3_000_000)]
+    public Task AsItIs() => new ExperimentFilterTrace(output).RunAsync("as it is", waitForCallbacks: false, runs: 150);
+}
+
+[Collection("Session")]
+public class ExperimentFilterTraceWaits(ITestOutputHelper output)
+{
+    [Fact(Timeout = 3_000_000)]
+    public Task WaitingForCallbacks() => new ExperimentFilterTrace(output).RunAsync("waiting for callbacks", waitForCallbacks: true, runs: 300);
+}
+
+internal sealed class ExperimentFilterTrace(ITestOutputHelper output)
 {
     private static readonly Target HorseheadM42 = new Target(5.63, -3.67, "Horsehead+M42", null);
 
@@ -27,8 +41,7 @@ public class ExperimentFilterTrace(ITestOutputHelper output)
 
     private const int TrueBestFocusPosition = 1000;
 
-    [Fact(Timeout = 3_000_000)]
-    public async Task DualPlateFilterTraced()
+    public async Task RunAsync(string name, bool waitForCallbacks, int runs)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -36,8 +49,14 @@ public class ExperimentFilterTrace(ITestOutputHelper output)
             return;
         }
 
-        const int runs = 300;
+        FakeTimeProviderWrapper.ExperimentWaitForCallbacks = waitForCallbacks;
+        Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentAdvancesBehindACallback, 0);
+        Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentCallbackWaitsRunOut, 0);
+        Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentLongestCallbackTicks, 0);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var failures = 0;
+        try
+        {
         for (var i = 0; i < runs; i++)
         {
             var trace = new ConcurrentQueue<string>();
@@ -64,7 +83,17 @@ public class ExperimentFilterTrace(ITestOutputHelper output)
             }
         }
 
-        Report($"EXP traced dual-plate filter skip=True: {failures}/{runs} failed");
+        }
+        finally
+        {
+            FakeTimeProviderWrapper.ExperimentWaitForCallbacks = false;
+        }
+
+        Report($"EXP traced dual-plate filter, {name}: {failures}/{runs} failed in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F0} s; "
+            + $"advances asked for while a callback ran on another thread: {Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentAdvancesBehindACallback)}; "
+            + $"waits for callbacks that ran out (5 s): {Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentCallbackWaitsRunOut)}; "
+            + $"longest callback: {TimeSpan.FromTicks(Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentLongestCallbackTicks)).TotalMilliseconds:F1} ms "
+            + $"({FakeTimeProviderWrapper.ExperimentLongestCallbackName})");
     }
 
     private void Report(string line)

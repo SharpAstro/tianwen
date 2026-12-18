@@ -660,7 +660,7 @@ jobs:
 
   # The functional suite on Linux x64, sharded as test-unit is (#2054), from build-linux's x64 build.
   test-functional:
-    timeout-minutes: 15   # each shard is meant to stay under 10 minutes; unsharded, the suite tested for 8 min
+    timeout-minutes: 35   # EXPERIMENT branch only: room for 450 repeated runs
     needs: [plan, build-linux]
     if: needs.plan.outputs.tested-on-pr != 'true' && github.event_name != 'merge_group' && needs.plan.outputs.designs-only != 'true'
     strategy:

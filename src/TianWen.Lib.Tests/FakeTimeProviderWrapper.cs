@@ -360,7 +360,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
     /// <summary>The clock's now and every live timer with its due time relative to now, for a failure message of a wait on something else (a fake device's write).</summary>
     public string DescribeLiveTimers()
-        => $"Fake now is {_fake.GetUtcNow():O}. Live timers: {_recording.DescribeTimers(_fake.GetUtcNow().UtcTicks)}";
+        => $"Fake now is {_fake.GetUtcNow():O}. Live timers: {_recording.DescribeTimers(_fake.GetUtcNow().UtcTicks)}. Callbacks in flight: {_recording.DescribeInFlight()}";
 
     /// <summary>
     /// The failure of a wait whose token ended: it names what was awaited and lists every live timer with its due time
@@ -601,6 +601,15 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 break;
             }
 
+            if (_recording.InFlight > 0)
+            {
+                Interlocked.Increment(ref ExperimentAdvancesBehindACallback);
+                if (ExperimentWaitForCallbacks)
+                {
+                    await WaitForCallbacksAsync(isDone, ends, cancellationToken);
+                }
+            }
+
             var waitersBefore = WaiterCount;
             var releasedBefore = Interlocked.Read(ref _parksReleased);
             var advancedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
@@ -727,6 +736,37 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 "EXP after the loop: a timer callback threw, and FakeTimeProvider fires no timer after that. The inner exception is the callback's.", died);
         }
         return pumped;
+    }
+
+    /// <summary>EXPERIMENT: whether the pump waits for the timer callbacks running on other threads before it advances.</summary>
+    public static bool ExperimentWaitForCallbacks { get; set; }
+
+    public static long ExperimentAdvancesBehindACallback;
+    public static long ExperimentLongestCallbackTicks;
+    public static string? ExperimentLongestCallbackName;
+    public static long ExperimentCallbackWaitsRunOut;
+
+    private async ValueTask WaitForCallbacksAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    {
+        var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            // Taken BEFORE the look, as WaitUntilAsync does.
+            var change = _recording.NextChange;
+            if (_recording.InFlight == 0 || isDone())
+            {
+                return;
+            }
+
+            var left = TimeSpan.FromSeconds(5) - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
+            if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
+            {
+                Interlocked.Increment(ref ExperimentCallbackWaitsRunOut);
+                return;
+            }
+
+            await WaitForAnyAsync(left, change, ends, cancellationToken);
+        }
     }
 
     /// <summary>EXPERIMENT: whether the pump skips its dwell after an advance whose sleep parked again.</summary>
@@ -1047,13 +1087,49 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             {
                 var due = timer.NextDue;
                 var when = due == long.MaxValue ? "never due" : $"due in {TimeSpan.FromTicks(due - now)}";
-                parts.Add(timer.IsPeriodic ? $"periodic ({when})" : $"one-shot ({when})");
+                parts.Add(timer.IsPeriodic ? $"periodic {timer.CallbackName} ({when})" : $"one-shot {timer.CallbackName} ({when})");
             }
 
             return parts.Count == 0 ? "none" : string.Join("; ", parts);
         }
 
         private void Forget(RecordedTimer timer) => _timers.TryRemove(timer, out _);
+
+        // EXPERIMENT: the timer callbacks running now, on which thread and since when (real time).
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<RecordedTimer, (int Thread, long Entered)> _firing = new();
+        private int _inFlight;
+
+        public int InFlight => Volatile.Read(ref _inFlight);
+
+        internal void EnterCallback(RecordedTimer timer, long entered)
+        {
+            _firing[timer] = (Environment.CurrentManagedThreadId, entered);
+            Interlocked.Increment(ref _inFlight);
+        }
+
+        internal void ExitCallback(RecordedTimer timer, long entered)
+        {
+            _firing.TryRemove(timer, out _);
+            Interlocked.Decrement(ref _inFlight);
+            var took = global::System.Diagnostics.Stopwatch.GetElapsedTime(entered).Ticks;
+            if (took > Interlocked.Read(ref ExperimentLongestCallbackTicks))
+            {
+                Interlocked.Exchange(ref ExperimentLongestCallbackTicks, took);
+                ExperimentLongestCallbackName = timer.CallbackName;
+            }
+            NoteChange();
+        }
+
+        public string DescribeInFlight()
+        {
+            var parts = new System.Collections.Generic.List<string>();
+            foreach (var (timer, (thread, entered)) in _firing)
+            {
+                parts.Add($"{timer.CallbackName} on t{thread} for {global::System.Diagnostics.Stopwatch.GetElapsedTime(entered).TotalMilliseconds:F1} ms");
+            }
+
+            return parts.Count == 0 ? "none" : string.Join("; ", parts);
+        }
 
         private Exception? _callbackFailure;
 
@@ -1107,6 +1183,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 Volatile.Write(ref _nextDue, period > 0 && due != long.MaxValue ? due + period : long.MaxValue);
                 Interlocked.Increment(ref owner._fires);
                 Interlocked.Increment(ref _fired);
+                var entered = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                owner.EnterCallback(this, entered);
                 try
                 {
                     callback(state);
@@ -1116,7 +1194,14 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                     Interlocked.CompareExchange(ref owner._callbackFailure, ex, null);
                     throw;
                 }
+                finally
+                {
+                    owner.ExitCallback(this, entered);
+                }
             }
+
+            /// <summary>EXPERIMENT: what the callback is, for a description.</summary>
+            public string CallbackName => $"{callback.Target?.GetType().Name ?? callback.Method.DeclaringType?.Name}.{callback.Method.Name}";
 
             private long _fired;
 
