@@ -433,3 +433,27 @@ check cannot tell it from a clock tick or a pointer move and would narrow it, le
 passes it only while the loop's phase differs from the one the last whole paint drew, so a caret at rest costs the clock-alone tick once a
 second, and a blinking one a narrowed frame (clock plus caret) at each flip. Once the renderer arms it as a cause of its own, the caret
 rectangle in `BeginFrame` can go.
+
+## The schedule moved into the loop (#2838)
+
+The generic part of the GUI's frame decision is SdlVulkan.Renderer 9.2's (`FrameSchedule`, `LoopFrameSchedule`, SdlVulkan.Renderer #244), so
+pilot's windows use it too. The sections above name the types as they were then; this is where each went.
+
+- **Gone from tianwen:** `GuiFrameReasons`, `GuiFrameInputs`, `FrameCauseCounts`, and `GuiFrameScheduler`'s `Check`, `NextTimedNeed`,
+  `PacedForCost` and its cost reading, the clock's tick, the narrowing and the caret. `GuiTimeCadence` (per-tab intervals, `SkyDrift`,
+  `MayNarrow`) kept its file, now `GuiTimeCadence.cs`.
+- **The GUI tells the loop its causes** (`Program.cs`): `DeclareTick(GuiTimeCadence.Second)` once, `TickRect` after each paint,
+  `TimeDrivenInterval = GuiTimeCadence.Interval(...)` at each check, `RequestRedraw(RectF32)` for a pointer move's rectangle (inside its own
+  dispatch, `GuiEventHandlerBase.TakeMoveStated`) and for the tab's settle (`SettlePointer`), `SetTimeDrivenDueIn` for the settling frame. A
+  check that answers true is a full cause. The loop narrows a frame only when every cause since the last one stated a rectangle; a taken move
+  that states none is full; it tells motion (`Ui.IsMoving`) and the caret's frame itself.
+- **What stays tianwen's** (`GuiFrameScheduler`, pure): `MustBeFull` (a tab where `MayNarrow` is false, a redraw flag set since the check, a
+  closing window), made after the loop set the damage in `OnBeforeFrame` with `MarkFullFrameDamage`; `TickRect` (the clock's rectangle on a
+  tab that may be narrowed, none elsewhere, so the loop draws that tick full); and the settling frame (`EndFrame`). The settling frame is told
+  to the loop as a due time a second out, which the full frame that reaches it spends; a frame that is full for a cause of its own cancels it,
+  and what the settling frame's own clear dropped asks for no other. A frame at or after the due time counts as the settling one, so a
+  different cause landing in the same frame hides one dropped raise, which the next change draws anyway.
+- **The log line** (`TIANWEN_FRAME_LOG`) takes the loop's `TakeFrameScheduleCounts` (frames drawn full and narrowed, asked full, narrow, tick,
+  time-driven and moving, the interval used, a full frame's cost) beside tianwen's own (clock alone, flagged, settling, flags per frame).
+- **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
+  narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.

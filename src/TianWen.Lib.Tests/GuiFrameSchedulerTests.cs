@@ -333,7 +333,15 @@ public class GuiFrameSchedulerTests
                     DropARaiseOnTheNextFullFrame = false;
                     if (Frames.EndFrame(_clock.GetTimestamp(), isFull, dropped, out var dueIn))
                     {
-                        Schedule.SetTimeDrivenDueIn(dueIn);
+                        // The loop's form: a due time, or none to cancel.
+                        if (dueIn is { } delay)
+                        {
+                            Schedule.SetTimeDrivenDueIn(delay);
+                        }
+                        else
+                        {
+                            Schedule.TimeDrivenDue = null;
+                        }
                     }
                 }
 
