@@ -232,6 +232,97 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// No dwell after an advance that released a sleep which then parked again: the pump has seen the loop reach its next
+        /// wait, which is all the dwell stands in for. A loop that sleeps a second at a time, five times, is released by five
+        /// advances, and each goes without the dwell (the last sleep ends the loop instead of parking, which the pump's
+        /// condition sees). An advance that released nothing, while the loop was still on its way to its first park, keeps
+        /// it. Counted, never timed: on a loaded Windows runner each 1 ms dwell cost about 8 ms, 50 s of the 90 s that
+        /// <c>GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly</c> took in a whole suite.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AnAdvanceWhoseSleepParksAgainSleepsNoDwell()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            const int Sleeps = 5;
+            var sleeps = 0L;
+            var loop = Task.Run(async () =>
+            {
+                for (var i = 0; i < Sleeps; i++)
+                {
+                    await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
+                    Interlocked.Increment(ref sleeps);
+                }
+            }, CancellationToken.None);
+            var advances = 0;
+
+            await time.PumpUntilAsync(
+                () => Interlocked.Read(ref sleeps) >= Sleeps,
+                TimeSpan.FromHours(1),
+                onIteration: iteration =>
+                {
+                    advances = iteration;
+                    return ValueTask.CompletedTask;
+                },
+                progress: () => Interlocked.Read(ref sleeps),
+                cancellationToken: ct,
+                // Far above any re-park on a loaded runner: a re-park wait that ran out keeps its dwell, and this test is not about that.
+                settleBound: TimeSpan.FromSeconds(10),
+                ends: loop);
+            await loop;
+
+            time.DwellsSkipped.ShouldBe(Sleeps, "each advance that released the loop's sleep saw it park again (or end), so none of them dwells");
+            (time.DwellsTaken + time.DwellsSkipped).ShouldBe(advances, "every advance either dwells or goes without");
+        }
+
+        /// <summary>
+        /// The dwell stays after an advance that released no sleep: only timers fired, and nothing the pump can see says the
+        /// work they woke has reached its next wait. That is the case the dwell is for
+        /// (<see cref="WithAProgressProbeTheSameLoopIsAllowedToFinish"/> fails without it). A day-long park keeps the pacing wait
+        /// satisfied, as a session's devices do, and is never released.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AnAdvanceThatReleasedNoSleepKeepsItsDwell()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var parked = ParkedDeviceAsync(time, cts.Token);
+            var fired = 0;
+            using var timer = time.System.CreateTimer(_ => Interlocked.Increment(ref fired), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            var advances = 0;
+
+            try
+            {
+                await time.PumpUntilAsync(
+                    () => Volatile.Read(ref fired) >= 3,
+                    TimeSpan.FromHours(1),
+                    onIteration: iteration =>
+                    {
+                        advances = iteration;
+                        return ValueTask.CompletedTask;
+                    },
+                    coarsestStep: TimeSpan.FromSeconds(1),
+                    cancellationToken: ct);
+
+                advances.ShouldBeGreaterThan(0);
+                time.DwellsSkipped.ShouldBe(0, "no advance released a sleep, so every one dwells");
+                time.DwellsTaken.ShouldBe(advances);
+            }
+            finally
+            {
+                await cts.CancelAsync();
+                await parked;
+            }
+        }
+
+        /// <summary>
         /// The same loop, the same budget, the same runner -- only now the pump can see it moving, so
         /// the budget resets on progress and the loop is allowed to finish. Fake time spent will
         /// exceed <see cref="Budget"/> several times over, which is the point.

@@ -71,11 +71,14 @@ looks at its condition and, while it does not hold, sleeps until a sleep parks o
 ends, or the wait's bound runs out, and looks again. The waits, and why each is there:
 - after an advance, the released sleeps leave their parks before the clock moves on, so a poll reads the instant
   it was released at;
-- before an advance, the pool's queued work is picked up, so what a timer woke (the imaging loop's tick) runs. The
-  pool raises no event, so this wait gives the queue one turn and then looks again each millisecond, for 2 ms at most;
+- before an advance, the pool's queued work gets one turn (a single `Task.Yield`), so what a timer woke (the imaging
+  loop's tick) runs. The pool raises no event, and its queue is the whole process's, so the pump does not wait for it
+  to empty (below);
 - a 1 ms minimum dwell per advance, because nothing observable says a loop just started, or still being
   compiled, has reached its first wait: without it a healthy `PeriodicTimer` loop was overtaken by a whole
-  budget of advances, in 18 ms, before it ticked once. The old delays were that dwell by accident.
+  budget of advances, in 18 ms, before it ticked once. The old delays were that dwell by accident. An advance that
+  released a sleep which then parked again goes without it: the pump has seen the loop reach its next wait
+  (`DwellsTaken`, `DwellsSkipped`).
 
 **Until #2081 the pump waited by YIELDING** (#1122): a 1 ms `Task.Delay` measured about 11 ms on a win-arm64 laptop
 even with `WindowsTimerResolution` held, a parked sleep polled with one, and the pump paid two per advance, about
@@ -95,6 +98,33 @@ timer, rounded up to whole milliseconds (`HighResolutionWait.CoarseDelayAsync`; 
 wait under 1 ms would end at once). The tests' own work fills the Windows runner's cores, so no CPU was saved there
 either. One wait per advance, with the dwell first, was slower again on Windows (951 s, and one test ran out of its
 2 minutes). The owner chose the sleep at that cost over a pump that spins.
+
+**What the pump does not wait for** (#2081 follow-up). Two of those pauses still cost Windows most of a test, and the
+pump now skips them where they wait for nothing. In a whole Windows functional suite,
+`GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly` took 71 to 92 s against its 120 s timeout (9 to 14 s
+before the sleep, and 10 s when run alone). Over its 6,200 advances, 51 s went to the 1 ms dwell (about 8 ms each on
+the loaded runner, up to 138 ms) and 28 to 31 s to the pool-quiet wait. That wait looked at the queue each millisecond
+for up to 2 ms after its one turn, and on about one advance in four the queue never emptied, since other tests' work
+fills it. So:
+- the pool's work gets its one turn and no more;
+- the dwell is skipped after an advance that released a sleep which then parked again, and kept after one that only
+  fired timers, the case it is for.
+
+Measured on CI (an experiment branch, never merged: the whole functional suite twice in each mode per OS, and the
+pumped unit classes three times):
+
+| | Before | After |
+|---|---:|---:|
+| `GivenHighMinAltitude...`, Windows | 88.6 s, 91.9 s | 7.2 s, 7.6 s |
+| its dwell / pool-quiet time, Windows | 50.5 s / 28 to 31 s | under 0.1 s / 0.4 s |
+| `GivenHighMinAltitude...`, Linux | 11.6 s, 11.7 s | 3.5 s, 3.8 s |
+| Windows suite, test times summed | 1,875 s, 1,857 s | 1,491 s, 1,520 s |
+| Windows suite, first start to last end | 727 s, 708 s | 648 s, 676 s |
+| Linux suite, first start to last end | 599 s, 598 s | 605 s, 607 s |
+
+No pumped test failed. The cost is on Windows: tests on the real clock that start a node and run beside the pumped
+ones (`NodeGuidingTests`, `RigSiteTests`, `LocalNodeLauncherTests`) took about 7 s where they took about 2 s, since a pump
+that does not pause keeps a core. Each is far below its timeout.
 
 Measured on the 52 pumped session tests (`SessionPhase`, `SessionImaging`, `SessionObservationLoop`,
 `SessionFilter`, `SessionScoutAndProbe`), win-arm64, against the fixed-step pump the day before: **4m06 to
