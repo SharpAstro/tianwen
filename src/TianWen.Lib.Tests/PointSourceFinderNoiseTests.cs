@@ -7,15 +7,18 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// <see cref="PointSourceFinder.FindMeasuringNoise"/> against fields whose truth is known (#2203, 2026-12-19): on noise alone
-/// it reads the noise as <see cref="PointSourceFinder.Find"/> does and finds what it finds; in a field crowded with stars,
-/// where the finder's noise is counted with the stars in, it reads a lower noise and finds the faint stars the finder missed,
-/// without a flood of noise peaks. And the builder keeps a source under the threshold only on smooth sky.
+/// <see cref="PointSourceFinder.FindAgainstGrain"/>, the starless builder's grain pass (#2203, 2026-12-19), against fields
+/// whose truth is known: its grain is the noise through the finder's filter, read away from the known sources so the bumps a
+/// subtraction left there do not lift it; it finds faint stars at its threshold of that grain and no noise peaks; and the
+/// builder takes what it finds on smooth sky only.
 /// </summary>
 public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
 {
     private const int Size = 768;
     private const double Fwhm = 2.3548;
+
+    // White noise of unit sigma through the finder's Gaussian (sigma 1 px): 1 / (2 sqrt(pi)).
+    private static readonly double FilteredNoise = 1.0 / (2.0 * Math.Sqrt(Math.PI));
 
     private static float[] WhiteNoise(Random rng, int n)
     {
@@ -44,63 +47,83 @@ public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
         }
     }
 
-    private static int FoundNear(PointSource[] sources, (double X, double Y)[] stars, double within)
-        => stars.Count(s => sources.Any(f => (f.X - s.X) * (f.X - s.X) + (f.Y - s.Y) * (f.Y - s.Y) <= within * within));
+    private static bool Near(PointSource f, (float X, float Y) s, double within)
+        => (f.X - s.X) * (f.X - s.X) + (f.Y - s.Y) * (f.Y - s.Y) <= within * within;
 
     [Fact]
-    public void OnNoiseAloneTheNoiseMeasuredAwayFromTheSourcesIsTheFindersAndSoAreTheSources()
+    public void OnNoiseAloneTheGrainIsTheFilteredNoiseAndNothingIsFound()
     {
         var plane = WhiteNoise(new Random(11), Size * Size);
 
-        var (plain, _) = PointSourceFinder.Find(plane, Size, Size, null, Fwhm, 5f);
-        var (measured, _, scale) = PointSourceFinder.FindMeasuringNoise(plane, Size, Size, null, Fwhm, 5f);
+        var (found, grain) = PointSourceFinder.FindAgainstGrain(plane, Size, Size, null, Fwhm, 6f, [], 33);
 
-        output.WriteLine($"noise alone: scale {scale:F3}, found {plain.Length} plain, {measured.Length} measuring");
-        scale.ShouldBeGreaterThan(0.95f, "on noise alone the finder's noise is the noise");
-        scale.ShouldBeLessThanOrEqualTo(1f, "the noise is never read higher than the finder reads it");
-        measured.Length.ShouldBeLessThanOrEqualTo(plain.Length + 2, "no flood of noise peaks where the finder was right");
+        output.WriteLine($"noise alone: grain {grain:F4} against {FilteredNoise:F4}, found {found.Length}");
+        grain.ShouldBe((float)FilteredNoise, FilteredNoise * 0.05, "the grain is the noise through the finder's filter");
+        found.Length.ShouldBe(0, "no noise peak stands at 6 sigma of the grain on 0.6 Mpx");
     }
 
     [Fact]
-    public void InACrowdedFieldTheNoiseMeasuredAwayFromTheStarsIsLowerAndTheFaintStarsTheFinderMissedAreFound()
+    public void TheBumpsASubtractionLeftAtTheKnownSourcesDoNotLiftTheGrainAndTheFaintStarsAreFound()
     {
         var rng = new Random(5);
         var plane = WhiteNoise(rng, Size * Size);
-        // A crowd that lifts the filtered plane's spread over its noise: 9,000 stars from a third of the noise to 40 times it.
-        var crowd = new (double X, double Y)[9000];
-        for (var i = 0; i < crowd.Length; i++)
+        // 3,000 known sources whose subtraction left a bump of twice the noise each: what a residual looks like.
+        var known = new (float X, float Y)[3000];
+        for (var i = 0; i < known.Length; i++)
         {
-            crowd[i] = (8 + rng.NextDouble() * (Size - 16), 8 + rng.NextDouble() * (Size - 16));
-            Star(plane, crowd[i].X, crowd[i].Y, Math.Exp(Math.Log(0.33) + rng.NextDouble() * (Math.Log(40) - Math.Log(0.33))));
+            known[i] = ((float)(8 + rng.NextDouble() * (Size - 16)), (float)(8 + rng.NextDouble() * (Size - 16)));
+            Star(plane, known[i].X, known[i].Y, 2.0);
         }
-        // Faint stars on a grid, each 3.2 times the noise at its peak: about 5.6 sigma through the finder's filter on
-        // white noise (half the peak over the filtered noise, 1 / (2 sqrt(pi)) of the pixel's).
-        var faint = (from gy in Enumerable.Range(0, 14) from gx in Enumerable.Range(0, 14) select (X: 30.5 + gx * 51.0, Y: 30.5 + gy * 51.0)).ToArray();
+        // Faint stars on a grid, away from every known source, each 5.5 times the noise at its peak. Through the filter a
+        // star keeps half its peak, and on a half-pixel centre 0.88 of that: about 8.5 sigma of the grain, so one in 200
+        // falls under 6 by its noise. (At 4.5 it was about 7, and one in six did, 2026-12-19.)
+        var faint = (from gy in Enumerable.Range(0, 14) from gx in Enumerable.Range(0, 14) select ((float)(30.5 + gx * 51.0), (float)(30.5 + gy * 51.0)))
+            .Where(s => known.All(k => (k.X - s.Item1) * (k.X - s.Item1) + (k.Y - s.Item2) * (k.Y - s.Item2) > 64.0)).ToArray();
         foreach (var (x, y) in faint)
         {
-            Star(plane, x, y, 3.2);
+            Star(plane, x, y, 5.5);
         }
 
-        var (plain, _) = PointSourceFinder.Find(plane, Size, Size, null, Fwhm, 5f);
-        var (measured, _, scale) = PointSourceFinder.FindMeasuringNoise(plane, Size, Size, null, Fwhm, 5f);
-        var plainFaint = FoundNear(plain, faint, 1.5);
-        var measuredFaint = FoundNear(measured, faint, 1.5);
-        // A source near no star at all, the crowd's or the grid's, is a noise peak taken for a star.
-        var stars = crowd.Concat(faint).ToArray();
-        var falseFound = measured.Count(f => !stars.Any(s => (f.X - s.X) * (f.X - s.X) + (f.Y - s.Y) * (f.Y - s.Y) <= 9.0));
+        var (found, grain) = PointSourceFinder.FindAgainstGrain(plane, Size, Size, null, Fwhm, 6f, known, 33);
+        var (unmasked, liftedGrain) = PointSourceFinder.FindAgainstGrain(plane, Size, Size, null, Fwhm, 6f, [], 33);
+        var faintFound = faint.Count(s => found.Any(f => Near(f, s, 1.5)));
+        var stray = found.Count(f => !faint.Any(s => Near(f, s, 3)) && !known.Any(k => Near(f, k, 3)));
 
-        output.WriteLine($"crowded: scale {scale:F3}; faint found {plainFaint} plain, {measuredFaint} measuring of {faint.Length}; " +
-            $"sources {plain.Length} plain, {measured.Length} measuring; measuring found {falseFound} near no star");
-        scale.ShouldBeLessThan(0.9f, "the crowd lifts the finder's noise over what is measured away from the stars");
-        // Measured 2026-12-19: scale 0.687, 13 of the 196 found by the finder and 49 by this, none near no star. The local rms
-        // map is the crowd's too, so most stay hidden; what is asked is that the gain is clear, not that it is all of them.
-        measuredFaint.ShouldBeGreaterThanOrEqualTo(2 * plainFaint, "the faint stars the crowd's noise hid are found");
-        (measuredFaint - plainFaint).ShouldBeGreaterThanOrEqualTo(faint.Length / 8, "a clear share of them");
-        falseFound.ShouldBeLessThanOrEqualTo(measured.Length / 100, "and not at the price of noise peaks");
+        foreach (var s in faint.Where(s => !found.Any(f => Near(f, s, 1.5))))
+        {
+            var nearest = found.Length > 0 ? found.Min(f => Math.Sqrt((f.X - s.Item1) * (f.X - s.Item1) + (f.Y - s.Item2) * (f.Y - s.Item2))) : double.NaN;
+            var nearestKnown = known.Min(k => Math.Sqrt((k.X - s.Item1) * (k.X - s.Item1) + (k.Y - s.Item2) * (k.Y - s.Item2)));
+            output.WriteLine($"  missed ({s.Item1}, {s.Item2}): nearest found {nearest:F1} px, nearest known {nearestKnown:F1} px");
+        }
+        output.WriteLine($"residual: grain {grain:F4} (unmasked {liftedGrain:F4}) against {FilteredNoise:F4}; faint found {faintFound} of {faint.Length}; " +
+            $"{found.Length} sources, {stray} near nothing placed");
+        grain.ShouldBe((float)FilteredNoise, FilteredNoise * 0.08, "the known sources' bumps are masked out of the grain");
+        liftedGrain.ShouldBeGreaterThan(grain, "unmasked, the bumps lift it");
+        faintFound.ShouldBeGreaterThanOrEqualTo((int)(0.95 * faint.Length), "the faint stars at 8.5 sigma of the grain are found");
+        stray.ShouldBe(0, "and no noise peak with them");
     }
 
     [Fact]
-    public void TheBuilderKeepsASourceUnderTheThresholdOnlyOnSmoothSky()
+    public void AnAbsentBorderIsNotReadAsAStepInTheSky()
+    {
+        var plane = WhiteNoise(new Random(3), Size * Size);
+        var absent = new BitMatrix(Size, Size);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < 40; x++)
+            {
+                absent[y, x] = true;
+                plane[y * Size + x] = 0f;
+            }
+        }
+
+        var (found, _) = PointSourceFinder.FindAgainstGrain(plane, Size, Size, absent, Fwhm, 6f, [], 33);
+
+        found.Length.ShouldBe(0, "the sky beside an absent border is weighted from present pixels only");
+    }
+
+    [Fact]
+    public void TheBuilderTakesAGrainPassSourceOnlyOnSmoothSky()
     {
         const int w = 40;
         var spread = new float[w * w];
@@ -112,13 +135,12 @@ public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
         var texture = new TextureField(spread, noise, w);
         PointSource[] sources =
         [
-            new(10, 10, 10, 10, 6f, 1f), // above the threshold: kept wherever it is
-            new(20, 20, 20, 20, 4f, 1f), // under it on smooth sky: kept
-            new(30, 30, 30, 30, 4f, 1f), // under it on texture: dropped
+            new(20, 20, 20, 20, 7f, 1f), // smooth sky: taken
+            new(30, 30, 30, 30, 7f, 1f), // texture: left
         ];
 
-        var kept = ClassicalStarRemover.SmoothOrAboveThreshold(sources, texture, 5f);
+        var kept = ClassicalStarRemover.OnSmoothSky(sources, texture);
 
-        kept.Select(static s => (s.PeakX, s.PeakY)).ShouldBe([(10, 10), (20, 20)]);
+        kept.Select(static s => (s.PeakX, s.PeakY)).ShouldBe([(20, 20)]);
     }
 }

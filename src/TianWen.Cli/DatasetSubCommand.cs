@@ -989,11 +989,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "Not with --profiles-only, which builds no plate.",
         };
 
-        var noiseAwayOpt = new Option<bool>("--noise-away-from-sources")
+        var grainPassOpt = new Option<float?>("--grain-pass")
         {
-            Description = "On smooth sky, take the detection threshold in the noise measured away from the sources, not in the " +
-                          "finder's noise counted with the stars in (which reads 1.1 to 2.3 times it, #2203); on a nebula's texture " +
-                          "the threshold stays as it was. A plate built with it differs from one without.",
+            Description = "After the residual passes, find again on the residual against its grain at this many sigma and take " +
+                          "what it finds on smooth sky only (#2203; the finder's own threshold reads about 1.5 times too high there). " +
+                          "Off by default; a plate built with it differs from one without.",
         };
 
         var command = new Command("starless-plates",
@@ -1002,7 +1002,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Resumes: a master already in the store is skipped. Create <out>/" + DatasetStarlessReport.StopFileName +
             " to stop before the next master.")
         {
-            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, detectionSigmaOpt, noiseAwayOpt },
+            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, detectionSigmaOpt, grainPassOpt },
         };
         // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
         command.Validators.Add(result =>
@@ -1012,9 +1012,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 result.AddError("--detection-sigma cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
             }
-            if (result.GetValue(noiseAwayOpt) && result.GetValue(profilesOnlyOpt))
+            if (result.GetResult(grainPassOpt) is not null && result.GetValue(profilesOnlyOpt))
             {
-                result.AddError("--noise-away-from-sources cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
+                result.AddError("--grain-pass cannot be combined with --profiles-only: no plate is built.");
+            }
+            if (result.GetResult(grainPassOpt) is not null && result.GetValue(grainPassOpt) is not (> 0f and < float.PositiveInfinity))
+            {
+                result.AddError("--grain-pass must be a finite number above 0.");
             }
         });
 
@@ -1048,12 +1052,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 new DatasetStarlessReport.RunOptions(files.ToImmutable(), parseResult.Required(outOpt),
                     WritePlates: !parseResult.GetValue(noPlatesOpt), ProbeHoles: parseResult.GetValue(probeOpt), Force: parseResult.GetValue(forceOpt),
                     ProfilesOnly: parseResult.GetValue(profilesOnlyOpt),
-                    Plate: parseResult.GetValue(detectionSigmaOpt) is null && !parseResult.GetValue(noiseAwayOpt)
+                    Plate: parseResult.GetValue(detectionSigmaOpt) is null && parseResult.GetValue(grainPassOpt) is null
                         ? null
                         : StarlessPlateOptions.Default with
                         {
                             DetectionSigma = parseResult.GetValue(detectionSigmaOpt) ?? StarlessPlateOptions.Default.DetectionSigma,
-                            NoiseAwayFromSources = parseResult.GetValue(noiseAwayOpt),
+                            GrainPassSigma = parseResult.GetValue(grainPassOpt) ?? 0f,
                         }),
                 logger,
                 progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),

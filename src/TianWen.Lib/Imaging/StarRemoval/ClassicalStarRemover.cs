@@ -402,13 +402,19 @@ public static class ClassicalStarRemover
     }
 
     /// <summary>
-    /// The sources <see cref="StarlessPlateOptions.NoiseAwayFromSources"/> keeps: every one at or above
-    /// <paramref name="thresholdSigma"/> in the finder's own units, and one under it only where the sky is smooth (texture
-    /// under <see cref="StarlessSpeckles.TextureEdges"/>' second edge). On a nebula's texture the finder's noise is high by
-    /// design, and a lower threshold there takes the texture for stars (#2203 step 1, M42), so there it stays as it was.
+    /// The sources on smooth sky (texture under <see cref="StarlessSpeckles.TextureEdges"/>' second edge), the only ones a
+    /// grain pass (<see cref="StarlessPlateOptions.GrainPassSigma"/>) takes: on a nebula's texture a lower threshold takes
+    /// the texture for stars (#2203 step 1, M42).
     /// </summary>
-    internal static PointSource[] SmoothOrAboveThreshold(PointSource[] sources, TextureField texture, float thresholdSigma)
-        => [.. sources.Where(s => s.Significance >= thresholdSigma || texture.At(s.PeakX, s.PeakY) < StarlessSpeckles.TextureEdges[1])];
+    internal static PointSource[] OnSmoothSky(PointSource[] sources, TextureField texture)
+        => [.. sources.Where(s => texture.At(s.PeakX, s.PeakY) < StarlessSpeckles.TextureEdges[1])];
+
+    /// <summary>How many grain passes run at most (<see cref="StarlessPlateOptions.GrainPassSigma"/>).</summary>
+    internal const int GrainPasses = 2;
+
+    /// <summary>The grain pass's sky: a box of this many pixels, wider than the finder's 16 px blocks so it does not take a
+    /// crowd of faint stars for sky, narrow enough to follow a gradient.</summary>
+    internal const int GrainHighPass = 33;
 
     private sealed class Builder(
         Image image, StarlessPlateOptions options, MoffatPsf lumPsf, float[] fwhm, float[] beta,
@@ -559,19 +565,11 @@ public static class ClassicalStarRemover
             var previousAdded = found.Length;
             for (var pass = 0; options.SecondPass && pass < MaxResidualPasses; pass++)
             {
-                var residualFound = options.NoiseAwayFromSources
-                    ? SmoothOrAboveThreshold(PointSourceFinder.FindMeasuringNoise(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma).Sources, _texture, options.DetectionSigma)
-                    : PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma).Sources;
+                var (residualFound, _) = PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
                 var known = sources.ToArray();
                 var seen = new PointGrid(known, lumPsf.Fwhm);
                 var fresh = residualFound.Where(r => !seen.AnyWithin(r.X, r.Y, lumPsf.Fwhm)).ToArray();
-                var freshFits = new Fit[fresh.Length];
-                var freshCrowded = Crowding(fresh, known);
-                RunTiled(fresh.Length, i => (fresh[i].X, fresh[i].Y), (i, ground) => freshFits[i] = InsideGiant(fresh[i], giants)
-                    ? new Fit { X = fresh[i].X, Y = fresh[i].Y, Width = 1.0, Outcome = StarFitOutcome.Merged, ChannelAmplitudes = new double[_channels], Significance = fresh[i].Significance, Ground = ground }
-                    : FitAndSubtract(fresh[i], null, freshCrowded[i], ground));
-                sources.AddRange(fresh);
-                fitList.AddRange(freshFits);
+                FitFresh(fresh, known);
                 logger?.LogDebug("ClassicalStarRemover: residual pass {Pass}: {Fresh} new sources.", pass + 1, fresh.Length);
                 ct.ThrowIfCancellationRequested();
                 if (fresh.Length < FindPassStop * previousAdded)
@@ -581,6 +579,36 @@ public static class ClassicalStarRemover
                 previousAdded = fresh.Length;
             }
             ct.ThrowIfCancellationRequested();
+
+            // The grain passes (#2203): the residual found again against its grain, on smooth sky only.
+            for (var pass = 0; options.GrainPassSigma > 0f && pass < GrainPasses; pass++)
+            {
+                var known = sources.ToArray();
+                var (grainFound, grain) = PointSourceFinder.FindAgainstGrain(_lum, _width, _height, _absent, lumPsf.Fwhm, options.GrainPassSigma,
+                    [.. known.Select(static k => (k.X, k.Y))], GrainHighPass);
+                var seen = new PointGrid(known, lumPsf.Fwhm);
+                var fresh = OnSmoothSky(grainFound.Where(r => !seen.AnyWithin(r.X, r.Y, lumPsf.Fwhm)).ToArray(), _texture);
+                FitFresh(fresh, known);
+                logger?.LogInformation("ClassicalStarRemover: grain pass {Pass}: {Fresh} new sources on smooth sky at {Sigma} sigma of the grain ({Grain:G4}).",
+                    pass + 1, fresh.Length, options.GrainPassSigma, grain);
+                ct.ThrowIfCancellationRequested();
+                if (fresh.Length == 0)
+                {
+                    break;
+                }
+            }
+
+            // Sources found after the first pass, fitted and subtracted against everything already known.
+            void FitFresh(PointSource[] fresh, PointSource[] known)
+            {
+                var freshFits = new Fit[fresh.Length];
+                var freshCrowded = Crowding(fresh, known);
+                RunTiled(fresh.Length, i => (fresh[i].X, fresh[i].Y), (i, ground) => freshFits[i] = InsideGiant(fresh[i], giants)
+                    ? new Fit { X = fresh[i].X, Y = fresh[i].Y, Width = 1.0, Outcome = StarFitOutcome.Merged, ChannelAmplitudes = new double[_channels], Significance = fresh[i].Significance, Ground = ground }
+                    : FitAndSubtract(fresh[i], null, freshCrowded[i], ground));
+                sources.AddRange(fresh);
+                fitList.AddRange(freshFits);
+            }
 
             // Refinement over everything found, twice: each star back in, fitted again with every neighbour (brighter
             // or fainter, first pass or second) already out, and its crowding judged on the complete list, so the
@@ -690,25 +718,8 @@ public static class ClassicalStarRemover
                 }
             }
 
-            PointSource[] found;
-            BackgroundMap skyMap;
-            var noiseScale = 1f;
-            if (options.NoiseAwayFromSources)
-            {
-                (found, skyMap, noiseScale) = PointSourceFinder.FindMeasuringNoise(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
-            }
-            else
-            {
-                (found, skyMap) = PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
-            }
+            var (found, skyMap) = PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
             _texture = TextureField.FromSkyMap(skyMap, _lum, _width, _height, _absent, lumPsf.Fwhm);
-            if (options.NoiseAwayFromSources)
-            {
-                var all = found.Length;
-                found = SmoothOrAboveThreshold(found, _texture, options.DetectionSigma);
-                logger?.LogInformation("ClassicalStarRemover: the noise away from the sources reads {Scale:F3} of the finder's; {Found} sources, {Dropped} more on texture held to {Sigma} sigma.",
-                    noiseScale, found.Length, all - found.Length, options.DetectionSigma);
-            }
             _rms = _texture.Spread;
             _holeNoise = _texture.Noise;
             _sky = new float[n];

@@ -50,44 +50,112 @@ internal static class PointSourceFinder
     }
 
     /// <summary>
-    /// <see cref="Find"/> with the filtered plane's noise measured away from the sources: the sources found at
-    /// <paramref name="thresholdSigma"/> are masked and the plane's robust spread read on what is left, twice, and the
-    /// sources are then found at <paramref name="thresholdSigma"/> times that spread. <see cref="Find"/>'s noise is the
-    /// spread of every pixel, stars and the faint ones below the threshold included, capped at
-    /// <see cref="ConfusionSafety"/> times what the differences predict; on smooth sky it reads 1.1 to 2.3 times the noise
-    /// measured away from the stars (#2203, 2026-12-19), so its 5 sigma was 5.5 to 12 of the noise. The significances stay
-    /// in <see cref="Find"/>'s units, so a source it found reads the same, and a source only this finds reads under
-    /// <paramref name="thresholdSigma"/>. <c>NoiseScale</c> is the spread, at most 1: the noise is never read higher than
-    /// <see cref="Find"/> reads it.
+    /// The point sources of a starless builder's residual against its GRAIN (#2203, 2026-12-19): the plane less a smooth sky
+    /// of <paramref name="highPass"/> pixels (a normalised box, absent pixels weighted out), through the finder's Gaussian,
+    /// over that filtered plane's robust spread away from every <paramref name="known"/> source. <see cref="Find"/> divides
+    /// by a local rms map and a frame-wide spread made with the stars in, at a sky of 16 px blocks, and so reads a crowded
+    /// field's unresolved faint stars as noise and sky: on ten training masters the true significance of its subtracted
+    /// stars on smooth sky is 0.94 to 2.34 times what it recorded (median 1.50). On a residual the known stars are out, so
+    /// the spread away from them is the grain. Significances are in that grain; <c>Grain</c> is it (NaN when it cannot be read).
     /// </summary>
-    public static (PointSource[] Sources, BackgroundMap Sky, float NoiseScale) FindMeasuringNoise(
-        ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, double fwhm, float thresholdSigma)
+    public static (PointSource[] Sources, float Grain) FindAgainstGrain(
+        ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, double fwhm, float thresholdSigma,
+        ReadOnlySpan<(float X, float Y)> known, int highPass)
     {
-        var (filtered, above, sky) = Normalised(plane, width, height, absent, fwhm);
-        if (filtered is null)
+        var n = width * height;
+        var clean = new float[n];
+        var weight = new float[n];
+        for (var i = 0; i < n; i++)
         {
-            return (Array.Empty<PointSource>(), sky, 1f);
-        }
-        var scale = 1f;
-        var radius = Math.Max(3, (int)Math.Ceiling(3.0 * fwhm));
-        for (var round = 0; round < NoiseRounds; round++)
-        {
-            var found = Detect(filtered, above, width, height, absent, fwhm, thresholdSigma * scale);
-            var spread = RobustSigmaAway(filtered, found, radius, width, height, absent);
-            if (!(spread > 0f))
+            var v = plane[i];
+            if (float.IsFinite(v) && !IsAbsent(absent, i, width))
             {
-                break;
+                clean[i] = v;
+                weight[i] = 1f;
             }
-            scale = Math.Min(1f, spread);
         }
-        return (Detect(filtered, above, width, height, absent, fwhm, thresholdSigma * scale), sky, scale);
+        var lowSum = BoxBlur(clean, width, height, highPass / 2);
+        var lowWeight = BoxBlur(weight, width, height, highPass / 2);
+        var above = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            above[i] = weight[i] > 0f && lowWeight[i] > 0f ? clean[i] - lowSum[i] / lowWeight[i] : 0f;
+        }
+        var filtered = Image.SeparableGaussianBlur(above, width, height, (float)Math.Max(0.5, fwhm / 2.3548));
+        var grain = RobustSigmaAway(filtered, known, Math.Max(3, (int)Math.Ceiling(3.0 * fwhm)), width, height, absent);
+        if (!(grain > 0f))
+        {
+            return (Array.Empty<PointSource>(), float.NaN);
+        }
+        for (var i = 0; i < n; i++)
+        {
+            filtered[i] /= grain;
+        }
+        return (Detect(filtered, above, width, height, absent, fwhm, thresholdSigma), grain);
     }
 
-    /// <summary>How many times <see cref="FindMeasuringNoise"/> masks what it found and reads the noise again.</summary>
-    internal const int NoiseRounds = 2;
+    // A box mean of half-width r by running sums along rows then columns (a sum over the box, not divided: the caller
+    // divides by the same sum of the weights).
+    private static float[] BoxBlur(float[] src, int width, int height, int r)
+    {
+        var rows = new float[src.Length];
+        for (var y = 0; y < height; y++)
+        {
+            double acc = 0;
+            var row = y * width;
+            for (var x = -r; x <= r; x++)
+            {
+                if (x >= 0 && x < width)
+                {
+                    acc += src[row + x];
+                }
+            }
+            for (var x = 0; x < width; x++)
+            {
+                rows[row + x] = (float)acc;
+                var add = x + r + 1;
+                var sub = x - r;
+                if (add < width)
+                {
+                    acc += src[row + add];
+                }
+                if (sub >= 0)
+                {
+                    acc -= src[row + sub];
+                }
+            }
+        }
+        var dst = new float[src.Length];
+        for (var x = 0; x < width; x++)
+        {
+            double acc = 0;
+            for (var y = -r; y <= r; y++)
+            {
+                if (y >= 0 && y < height)
+                {
+                    acc += rows[y * width + x];
+                }
+            }
+            for (var y = 0; y < height; y++)
+            {
+                dst[y * width + x] = (float)acc;
+                var add = y + r + 1;
+                var sub = y - r;
+                if (add < height)
+                {
+                    acc += rows[add * width + x];
+                }
+                if (sub >= 0)
+                {
+                    acc -= rows[sub * width + x];
+                }
+            }
+        }
+        return dst;
+    }
 
     // The local sky, the filtered plane in its own robust noise (null when there is no noise to read), and the plane above
-    // the sky: Find's first half, which FindMeasuringNoise shares.
+    // the sky: Find's first half.
     private static (float[]? Filtered, float[] Above, BackgroundMap Sky) Normalised(
         ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, double fwhm)
     {
@@ -412,23 +480,25 @@ internal static class PointSourceFinder
         return 1.4826f * StatisticsHelper.UpperMedianAndMad(CollectionsMarshal.AsSpan(sample)).Mad;
     }
 
-    // 1.4826 x the MAD about the median, over every fourth present pixel farther than the radius from every source.
-    internal static float RobustSigmaAway(float[] values, PointSource[] sources, int radius, int width, int height, BitMatrix? absent)
+    // 1.4826 x the MAD about the median, over every fourth present pixel farther than the radius from every position given.
+    internal static float RobustSigmaAway(float[] values, ReadOnlySpan<(float X, float Y)> sources, int radius, int width, int height, BitMatrix? absent)
     {
         var near = new BitMatrix(height, width);
         var r2 = radius * radius;
-        foreach (var source in sources)
+        foreach (var (sx, sy) in sources)
         {
+            var px = (int)MathF.Round(sx);
+            var py = (int)MathF.Round(sy);
             for (var dy = -radius; dy <= radius; dy++)
             {
-                var y = source.PeakY + dy;
+                var y = py + dy;
                 if (y < 0 || y >= height)
                 {
                     continue;
                 }
                 for (var dx = -radius; dx <= radius; dx++)
                 {
-                    var x = source.PeakX + dx;
+                    var x = px + dx;
                     if (x >= 0 && x < width && dx * dx + dy * dy <= r2)
                     {
                         near[y, x] = true;
