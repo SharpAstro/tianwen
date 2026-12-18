@@ -31,10 +31,11 @@ public class TuiEquipmentSlotClickTests(ITestOutputHelper output)
     private const int Rows = 40;
 
     /// <summary>
-    /// The real tab, rendered once over a terminal with 1x1-pixel cells so a mouse point IS a cell, after the view has read the
-    /// node's devices. A row captures its device's connection when it is BUILT and a toggle posts the opposite, and the view
-    /// learns the devices only from a read: the first, which ends the discovery the harness waits for, can be one a loaded
-    /// runner left unanswered, and a row built then offers [On] for a mount the node holds, so a click connects it.
+    /// The real tab, rendered once over a terminal with 1x1-pixel cells so a mouse point IS a cell, once the view holds what
+    /// the node holds of its devices. A row captures its device's connection when it is BUILT and a toggle posts the opposite,
+    /// and the view learns the devices from a read or the node's pushes: the first read, which ends the discovery the harness
+    /// waits for, can be one a loaded runner left unanswered, and a row built then offers [On] for a mount the node holds, so a
+    /// click connects it.
     /// </summary>
     private static async Task<TuiEquipmentTab> OpenTabAsync(GuiNodeHarness h, CancellationToken ct)
     {
