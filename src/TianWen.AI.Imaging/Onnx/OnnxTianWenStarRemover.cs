@@ -576,30 +576,6 @@ internal static class StarRemoverRunner
     }
 
     /// <summary>A black point's rule in words, for a log line.</summary>
-    /// <summary>
-    /// The most a frame's measured noise may be of its estimate at each channel's background before it is refused. The estimate
-    /// reads the frame with its stars and structure in, so it can only overstate the grain between them: on the real-read
-    /// nights (#2831) a sound standard error was 0.35 to 0.99 of it, while one the stack got wrong (a sky drift read as noise)
-    /// was 1.6 to 5.4. A measurement far above the estimate is not the grain, and a model told it would leave faint stars.
-    /// </summary>
-    internal const double MeasuredNoiseCeiling = 1.5;
-
-    /// <summary>
-    /// Whether the frame's measured noise is taken (<see cref="MeasuredNoiseCeiling"/>): every channel's median measured over
-    /// its estimate at the background (<paramref name="ratios"/>) is at most the ceiling. A channel with no measurement refuses it.
-    /// </summary>
-    internal static bool AcceptsMeasuredNoise(Image standardError, IReadOnlyList<LinearDegradation.NoiseCalibration> calibrations, out double[] ratios)
-    {
-        ratios = new double[calibrations.Count];
-        var accepted = true;
-        for (var c = 0; c < ratios.Length; c++)
-        {
-            ratios[c] = MeasuredOverEstimated(standardError, c, calibrations[c]);
-            accepted &= ratios[c] <= MeasuredNoiseCeiling;
-        }
-        return accepted;
-    }
-
     // A channel's median measured noise (finite pixels) over its estimated calibration's sigma at its background, both in the frame's units.
     private static double MeasuredOverEstimated(Image standardError, int channel, LinearDegradation.NoiseCalibration calibration)
     {
@@ -786,16 +762,18 @@ internal static class StarRemoverRunner
         var (stretches, calibrations) = N2nLinearRunner.FrameNoise(input, stretchApplied, origMin, balances, absent);
         if (standardError is not null)
         {
-            var accepted = AcceptsMeasuredNoise(standardError, calibrations, out var ratios);
+            // The measured noise against the estimate at each channel's background: under 1 where the estimate, read with the
+            // stars in, overstates the noise between them. Over 1 the measurement is not the grain (#2833), and every pixel of it
+            // is held at the estimate's (N2nLinearRunner.ChunkMeasuredPlane), so the frame is planed as if estimated.
+            var ratios = Enumerable.Range(0, channels).Select(c => MeasuredOverEstimated(standardError, c, calibrations[c])).ToArray();
             var said = string.Join(" / ", ratios.Select(static r => r.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
-            if (accepted)
+            if (ratios.All(static r => r <= 1.0))
             {
-                logger?.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), not estimated; measured over estimated at the background {Ratios}", said);
+                logger?.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), each pixel at most the estimate's; measured over estimated at the background {Ratios}", said);
             }
             else
             {
-                logger?.LogWarning("StarRemoverRunner: the frame's measured noise is refused and its plane estimated: measured over estimated at the background {Ratios}, where a measurement of the grain between the stars is at most {Ceiling} of an estimate read with them in", said, MeasuredNoiseCeiling);
-                standardError = null;
+                logger?.LogWarning("StarRemoverRunner: the frame's measured noise stands above its estimate at the background ({Ratios}), which can only overstate the grain between the stars: the measurement is held at the estimate wherever it is above it", said);
             }
         }
 
@@ -824,7 +802,7 @@ internal static class StarRemoverRunner
         // edge as the rule says, never mirrored as the tile is.
         var contextFeed = models.Select(static m => m.Context).FirstOrDefault(static c => c is not null) is { } contextShape
             ? ContextFeed.Build(stretched,
-                standardError is null ? N2nLinearRunner.FramePlane(stretched, stretches, calibrations) : N2nLinearRunner.FrameMeasuredPlane(stretched, standardError, stretches),
+                standardError is null ? N2nLinearRunner.FramePlane(stretched, stretches, calibrations) : N2nLinearRunner.FrameMeasuredPlane(stretched, standardError, stretches, calibrations),
                 tile, contextShape.Px, contextShape.Down,
                 xs[0] - pad, xs[^1] - pad, ys[0] - pad, ys[^1] - pad, views)
             : null;
@@ -875,7 +853,7 @@ internal static class StarRemoverRunner
                             paddedError[c].AsSpan((y0 + y) * pw + x0, tile).CopyTo(sigmaChw.AsSpan(c * n + y * tile, tile));
                         }
                     }
-                    plane = N2nLinearRunner.ChunkMeasuredPlane(tileChw, sigmaChw, channels, tile, tile, stretches);
+                    plane = N2nLinearRunner.ChunkMeasuredPlane(tileChw, sigmaChw, channels, tile, tile, stretches, calibrations);
                 }
                 else
                 {

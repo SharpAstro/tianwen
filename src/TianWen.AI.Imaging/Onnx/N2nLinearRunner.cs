@@ -303,13 +303,16 @@ internal static class N2nLinearRunner
     }
 
     /// <summary>
-    /// <see cref="ChunkPlane"/> from the frame's MEASURED noise (E16c step 2, S5): <see cref="StretchedNoise.MeasuredPlane"/>
+    /// <see cref="ChunkPlane"/> from the frame's MEASURED noise (E16c step 2, S5): <c>StretchedNoise.MeasuredPlane</c> with its bound
     /// over the chunk's stretched channels and its standard error per channel (<paramref name="sigmaChw"/>, CHW, cut at the
-    /// same place and padded the same way, in the units the stretch was measured in, NaN where none was measured). The
-    /// estimate reads the frame with its stars in; the measurement is the noise between them.
+    /// same place and padded the same way, in the units the stretch was measured in, NaN where none was measured), each pixel
+    /// held at or under what <see cref="ChunkPlane"/> reads there from <paramref name="calibrations"/>. The estimate reads the
+    /// frame with its stars in; the measurement is the noise between them, and at a star it is the star's own scatter over the
+    /// frames, which no training tile paired with a star.
     /// </summary>
     internal static float[] ChunkMeasuredPlane(
-        ReadOnlySpan<float> chw, ReadOnlySpan<float> sigmaChw, int channels, int tileW, int tileH, StretchedNoise.ChannelStretch[] stretches)
+        ReadOnlySpan<float> chw, ReadOnlySpan<float> sigmaChw, int channels, int tileW, int tileH, StretchedNoise.ChannelStretch[] stretches,
+        LinearDegradation.NoiseCalibration[] calibrations)
     {
         var n = tileW * tileH;
         var planes = new float[channels][];
@@ -319,14 +322,15 @@ internal static class N2nLinearRunner
             planes[c] = chw.Slice(c * n, n).ToArray();
             sigmas[c] = sigmaChw.Slice(c * n, n).ToArray();
         }
-        return StretchedNoise.MeasuredPlane(planes, sigmas, tileW, tileH, stretches);
+        return StretchedNoise.MeasuredPlane(planes, sigmas, tileW, tileH, stretches, calibrations, MasterPlaneDepth);
     }
 
     /// <summary>
     /// <see cref="FramePlane"/> from the frame's measured noise (<paramref name="standardError"/>, on the frame's grid and in
     /// its units), as <see cref="ChunkMeasuredPlane"/> makes a chunk's.
     /// </summary>
-    internal static float[] FrameMeasuredPlane(Image stretched, Image standardError, StretchedNoise.ChannelStretch[] stretches)
+    internal static float[] FrameMeasuredPlane(Image stretched, Image standardError, StretchedNoise.ChannelStretch[] stretches,
+        LinearDegradation.NoiseCalibration[] calibrations)
     {
         var (channels, width, height) = stretched.Shape;
         var planes = new float[channels][];
@@ -336,7 +340,7 @@ internal static class N2nLinearRunner
             planes[c] = stretched.GetChannelSpan(c).ToArray();
             sigmas[c] = standardError.GetChannelSpan(c).ToArray();
         }
-        return StretchedNoise.MeasuredPlane(planes, sigmas, width, height, stretches);
+        return StretchedNoise.MeasuredPlane(planes, sigmas, width, height, stretches, calibrations, MasterPlaneDepth);
     }
 
     /// <summary>

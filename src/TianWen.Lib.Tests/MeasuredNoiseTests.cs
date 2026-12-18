@@ -55,32 +55,54 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
         }
 
         var estimated = N2nLinearRunner.ChunkPlane(chw, channels, size, size, stretches, calibrations);
-        var measured = N2nLinearRunner.ChunkMeasuredPlane(chw, sigma, channels, size, size, stretches);
+        var measured = N2nLinearRunner.ChunkMeasuredPlane(chw, sigma, channels, size, size, stretches, calibrations);
         for (var i = 0; i < n; i++)
         {
             measured[i].ShouldBe(estimated[i], estimated[i] * 1e-5f);
         }
 
-        var lower = N2nLinearRunner.ChunkMeasuredPlane(chw, [.. sigma.Select(static s => s * 0.6f)], channels, size, size, stretches);
+        var lower = N2nLinearRunner.ChunkMeasuredPlane(chw, [.. sigma.Select(static s => s * 0.6f)], channels, size, size, stretches, calibrations);
         (lower[(n / 2) + (size / 2)] / estimated[(n / 2) + (size / 2)]).ShouldBe(0.6f, 1e-4f);
     }
 
     /// <summary>
-    /// The runner refuses a measured noise far above its own estimate (#2831): the estimate reads the frame with its stars in,
-    /// so it can only overstate the grain between them, and a standard error five times it (a stack that read the sky's drift
-    /// as noise) is not the grain. A sound one, under the estimate, is taken; a channel with no measurement refuses it.
+    /// Where the measurement stands above the estimate it is not the grain (#2831): at a star, the star's own scatter over the
+    /// frames; over a frame, a stack that read the sky's drift as noise (#2833). The runner's plane holds each pixel at the
+    /// estimate's there, so a measurement five times the estimate gives the estimated plane, and one that is five times it on
+    /// one side of the tile and 0.6 times it on the other gives the estimate's plane on the first side and 0.6 of it on the
+    /// second, well clear of the step.
     /// </summary>
     [Fact]
-    public void TheRunnerRefusesAMeasuredNoiseFarAboveItsEstimate()
+    public void TheRunnersPlaneHoldsTheMeasurementAtOrUnderTheEstimate()
     {
-        var calibration = new LinearDegradation.NoiseCalibration(0.0, 0.02, 0.004, 40);
-        var sigma = (float)calibration.SigmaAt(calibration.BackgroundAdu, N2nLinearRunner.MasterPlaneDepth);
+        const int size = 64;
+        const float level = 0.3f;
+        var n = size * size;
+        StretchedNoise.ChannelStretch[] stretches = [new(0.08, 0.001)];
+        LinearDegradation.NoiseCalibration[] calibrations = [new(0.0, 0.02, 0.004, 40)];
+        var chw = Enumerable.Repeat(level, n).ToArray();
+        var linear = Image.MidtonesTransferFunction(1.0 - stretches[0].MidtonesBalance, level) + stretches[0].OrigMin;
+        var model = (float)calibrations[0].SigmaAt(linear, N2nLinearRunner.MasterPlaneDepth);
+        var estimated = N2nLinearRunner.ChunkPlane(chw, 1, size, size, stretches, calibrations);
 
-        StarRemoverRunner.AcceptsMeasuredNoise(Flat(sigma * 0.6f), [calibration], out var sound).ShouldBeTrue();
-        sound[0].ShouldBe(0.6, 1e-4);
-        StarRemoverRunner.AcceptsMeasuredNoise(Flat(sigma * 5f), [calibration], out var drifted).ShouldBeFalse();
-        drifted[0].ShouldBe(5.0, 1e-4);
-        StarRemoverRunner.AcceptsMeasuredNoise(Flat(float.NaN), [calibration], out _).ShouldBeFalse("no measurement is no reason to trust one");
+        var high = N2nLinearRunner.ChunkMeasuredPlane(chw, Enumerable.Repeat(model * 5f, n).ToArray(), 1, size, size, stretches, calibrations);
+        for (var i = 0; i < n; i++)
+        {
+            high[i].ShouldBe(estimated[i], estimated[i] * 1e-5f, "five times the estimate is held at the estimate");
+        }
+
+        var split = new float[n];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                split[(y * size) + x] = x < size / 2 ? model * 5f : model * 0.6f;
+            }
+        }
+        var plane = N2nLinearRunner.ChunkMeasuredPlane(chw, split, 1, size, size, stretches, calibrations);
+        var row = (size / 2) * size;
+        (plane[row + 4] / estimated[row + 4]).ShouldBe(1f, 0.01f, "the star's side keeps the estimate");
+        (plane[row + size - 4] / estimated[row + size - 4]).ShouldBe(0.6f, 0.01f, "the grain's side takes the measurement");
     }
 
     /// <summary>

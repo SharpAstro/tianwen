@@ -177,7 +177,7 @@ public static class DatasetTileExporter
     {
         /// <summary>
         /// True where <see cref="SigmaTile"/> was cut from the frame's MEASURED standard error
-        /// (<see cref="StretchedNoise.MeasuredPlane"/>, E16c step 2: a master or half-master whose integration measured
+        /// (<see cref="StretchedNoise.MeasuredPlane(IReadOnlyList{float[]}, IReadOnlyList{float[]}, int, int, IReadOnlyList{StretchedNoise.ChannelStretch}, float, float)"/>, E16c step 2: a master or half-master whose integration measured
         /// it), false where it was estimated from the frame (<see cref="NoiseSigma"/>'s calibration: a sub, or a master
         /// integrated before the measurement existed); null with no plane.
         /// </summary>
