@@ -167,7 +167,7 @@ namespace TianWen.Lib.Tests
         /// <summary>
         /// An <c>ends</c> task that has already ended is not waited on again: with a condition that stays false, a wait that
         /// kept waiting on the done task would return at once on every pass and spin to its bound (#2081). The waits are counted
-        /// instead of timed: a sleeping wait needs about two passes (the timer, then the bound check), a spinning one hundreds.
+        /// instead of timed: a sleeping wait needs about two passes (the timer, then the bound check), a spinning one over a thousand.
         /// <para>
         /// The wait that has to sleep is the re-park wait, on a 5 ms bound (the whole test costs 10 to 15 ms): two sleeps are parked, the first advance releases the
         /// short one and nothing parks again, so the count stays below what it was before the advance until the bound. The long
