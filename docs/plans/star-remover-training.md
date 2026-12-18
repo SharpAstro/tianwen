@@ -15923,7 +15923,7 @@ of its light; with the bound 0.06 or less, the median 0.00). The estimate reads 
 overstate the grain: where the measurement is lower it is the better reading, where it is higher it measured something else.
 The same rule covers a sidecar wrong over the whole frame (#2833: 5 to 6 times the grain on one session's three masters of 195),
 which falls back to the estimate. A pixel with no measurement reads as the estimate too, never as zero noise: NaN where the
-stack kept fewer than two samples, and a scatter of nothing (clipped or empty samples, 0.2 to 1.3 % of a frame; #2833). The runner logs each frame's median measured over estimated at the background; on the 10 nights it
+stack kept fewer than two samples, and a scatter of nothing (clipped or empty samples, written by the stack as its lowest code and read back as under 1e-3 of the estimate). The runner logs each frame's median measured over estimated at the background, over the pixels the plane counts as measured; on the 10 nights it
 agreed with the plate-over-record ratio above (0.35 to 0.99), and read 5.3 on #2833's.
 
 **Read** (R25wc s0, the 10 real nights, the planted test as before, the build with the bound):
@@ -15943,7 +15943,7 @@ Andromeda, Tarantula and Sagittarius masters (Andromeda's plate is the same to t
 Only `remove-stars` and its workbench step read the sidecar so far: the enhance pipeline splits stars on a frame that may be
 deblurred (whose noise the stack did not measure), and `image combine` on a luminance made of several channels (whose noise is
 none of their sidecars), so both keep the estimate until the measurement is carried through those steps. The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
-the half pairs; the remover reads it as it is, opt-in. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
+the half pairs; the remover reads it as it is, by default. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
 62 %) barely moves, and flat ground at the training relation still leaves 11.5 % against our tiles' 4 %: something else holds
 there.
 

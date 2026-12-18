@@ -175,7 +175,7 @@ public static class StretchedNoise
 
     /// <summary>A bounded measurement under this share of the model's sigma is no measurement (a scatter of nothing): a sound one
     /// is a third of it or more (#2831's ten nights read 0.35 to 0.99 at the background).</summary>
-    internal const double UnmeasuredBelow = 1e-3;
+    public const double UnmeasuredBelow = 1e-3;
 
     /// <summary>
     /// <see cref="MeasuredPlane(IReadOnlyList{float[]}, IReadOnlyList{float[]}, int, int, IReadOnlyList{ChannelStretch}, float, float)"/>

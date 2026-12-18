@@ -579,7 +579,7 @@ internal static class StarRemoverRunner
         }
     }
 
-    // A channel's median measured noise (positive finite pixels of the whole frame) over its estimated calibration's sigma at its
+    // A channel's median measured noise (finite pixels of the whole frame over StretchedNoise.UnmeasuredBelow of the estimate) over its estimated calibration's sigma at its
     // background, both in the frame's units: what the log reports, and never a gate (each pixel is bounded on its own). The
     // median is a selection (NthSmallest) over one compacted copy, never a sort.
     private static double MeasuredOverEstimated(Image standardError, int channel, LinearDegradation.NoiseCalibration calibration)
@@ -587,16 +587,22 @@ internal static class StarRemoverRunner
         var channelSpan = standardError.GetChannelSpan(channel);
         var buffer = new float[channelSpan.Length];
         var count = StatisticsHelper.CompactFinite(channelSpan, buffer);
+        var estimated = calibration.SigmaAt(calibration.BackgroundAdu, N2nLinearRunner.MasterPlaneDepth);
+        if (!(estimated > 0))
+        {
+            return double.NaN;
+        }
+        // The same pixels the plane counts as measured: a scatter of nothing (the lowest code, about 6e-15) reads as the estimate there.
+        var floor = StretchedNoise.UnmeasuredBelow * estimated;
         var kept = 0;
         for (var i = 0; i < count; i++)
         {
-            if (float.IsFinite(buffer[i]) && buffer[i] > 0f)
+            if (float.IsFinite(buffer[i]) && buffer[i] > floor)
             {
                 buffer[kept++] = buffer[i];
             }
         }
-        var estimated = calibration.SigmaAt(calibration.BackgroundAdu, N2nLinearRunner.MasterPlaneDepth);
-        if (kept == 0 || !(estimated > 0))
+        if (kept == 0)
         {
             return double.NaN;
         }
