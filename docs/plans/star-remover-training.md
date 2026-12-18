@@ -15948,10 +15948,38 @@ the stars the plate changes by at most 0.03 of the noise on four nights' bright 
 Andromeda, Tarantula and Sagittarius masters (Andromeda's plate is the same to the last bit with and without the option).
 Only `remove-stars` and its workbench step read the sidecar so far: the enhance pipeline splits stars on a frame that may be
 deblurred (whose noise the stack did not measure), and `image combine` on a luminance made of several channels (whose noise is
-none of their sidecars), so both keep the estimate until the measurement is carried through those steps. The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
+none of their sidecars), so both keep the estimate until the measurement is carried through those steps (#2839). The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
 the half pairs; the remover reads it as it is, by default. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
 62 %) barely moves, and flat ground at the training relation still leaves 11.5 % against our tiles' 4 %: something else holds
 there.
+
+**Where the dark-sky gap stands after it (2026-12-19).** The ten-night read split by each planted star's peak over the local
+noise (the two control seeds' mean, 1,168 dark-sky stars, in quartiles; `peaks.py` re-plants each night with the read's seed):
+
+| peak over local noise | StarXTerminator leaves | the estimated plane | the measured plane |
+|---|---|---|---|
+| 2.3 to 4.5 | 47.6 % | 64.4 % | 58.0 % |
+| 4.5 to 5.9 | 27.4 % | 50.3 % | 42.5 % |
+| 5.9 to 7.7 | 15.8 % | 33.6 % | 21.4 % |
+| 7.7 to 16.7 | 8.2 % | 15.1 % | 12.2 % |
+
+Both leave more as a star gets fainter; ours starts leaving them about 1 to 1.5 noise units brighter, and the measured plane
+closes part of that in every band. Two nights hold most of what is left:
+- **Lagoon-Trifid 2023-06-16** (24.6 % against 2.5 %). At 1:1, scaled to each crop's grain, every star that can be seen is
+  taken; what stays is the planted 2 to 3 grain bumps (`look_lag2.py`). R25nb, with the dual-band nights added, leaves 24.6 %
+  there too, and the width input about 30 %.
+- **The OSC Orion 2021-11-28**, whose sidecar already sits at the grain (0.93 to 0.95), so the plane was right there.
+
+**The plate builder's 5 sigma is not 5 sigma of the grain on smooth sky (#2203).** The builder's `LocalSigma` (the `sigma`
+column of each `_plate.stars.csv`) against the starless plate's own grain round the star (a 9 px high-pass, robust spread in a
+41 px box), 3,000 stars on each of ten masters (`plate_sigma.py`): on smooth sky (texture under 1.15) it is 1.1 to 1.6 times
+the grain on nine of ten (Lagoon-Trifid 2023-06-16 1.14, eta Carinae 2022-12-24 1.42, eta Carinae 2023-02-24 1.55, the SMC
+2024-10-02 1.29; the mono Orion 0.88 the one under). The builder's 5 sigma is about 5.5 to 8 sigma of the grain there, and #2203's
+4 sigma was about 4.5 to 6: the band where the gap above is largest. On texture it is 1.9 to 3 times the grain, by design, so
+#2203's finding that a lower threshold takes M42's nebula texture is not explained by it. The stack's standard error is not the
+reference here: in luminance on a colour camera it reads 0.47 to 0.96 of the grain, the channels' noise being tied by the
+demosaic. **The arm this suggests,** not yet tried: the threshold lowered on smooth sky only, by the measured factor, checked on
+plates first (leftovers on smooth sky, holes, 1:1) before any training.
 
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
