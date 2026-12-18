@@ -46,8 +46,8 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
 
     private GuiNodeHarness(NodeHarness node, ServiceProvider services, CancellationTokenSource cts, GuiAppState appState,
         ViewContexts contexts, SkyMapState skyMap, EquipmentTabState equipment, SignalBus bus, BackgroundTaskTracker tracker,
-        Uri mountUri, Uri cameraUri, Uri focuserUri, AppSignalHandler handler, PlannerState planner, SessionTabState session, Profile profile,
-        StallWatch stalls)
+        Uri mountUri, Uri cameraUri, Uri focuserUri, Uri? filterWheelUri, AppSignalHandler handler, PlannerState planner, SessionTabState session,
+        Profile profile, StallWatch stalls)
     {
         _stalls = stalls;
         Node = node;
@@ -65,6 +65,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
         MountUri = mountUri;
         CameraUri = cameraUri;
         FocuserUri = focuserUri;
+        FilterWheelUri = filterWheelUri;
         Profile = profile;
         PendingBefore = tracker.PendingCount;
     }
@@ -94,6 +95,9 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     public Uri MountUri { get; }
     public Uri CameraUri { get; }
     public Uri FocuserUri { get; }
+
+    /// <summary>The rig's filter wheel, when it was started with one; null otherwise.</summary>
+    public Uri? FilterWheelUri { get; }
 
     /// <summary>The profile the node runs, as it was saved.</summary>
     public Profile Profile { get; }
@@ -173,7 +177,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             }
 
             return new GuiNodeHarness(node, services, cts, appState, contexts, skyMap, equipment, bus, tracker,
-                mount.DeviceUri, camera.DeviceUri, focuser.DeviceUri, handler, planner, session, profile, stalls);
+                mount.DeviceUri, camera.DeviceUri, focuser.DeviceUri, wheel?.DeviceUri, handler, planner, session, profile, stalls);
         }
         catch
         {
@@ -410,16 +414,62 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads the node's devices into the view, asking again until one read is answered: what a window's host does every two
-    /// seconds and this harness has no loop to do. A row built before a read says every device is off, whatever the node
+    /// Waits until the view holds what the node holds of each of this harness's devices, connected or not and leased by whom:
+    /// what a row of the Equipment tab is built from. A row built before then says every device is off, whatever the node
     /// holds, and a click on it then asks the node to CONNECT a device it holds, which is nothing a test would be looking for.
+    /// <para>
+    /// Each pass asks for a read, what a window's host does every two seconds and this harness has no loop to do, so a read the
+    /// node left unanswered is asked again. The wait is on the view, never on the read's answer: that says whether the read
+    /// CHANGED what the view shows (#2130), and the node's pushes (<c>DEVICE-STATE</c>, for each device's first reading and
+    /// every change, a lease included) can have told the view everything before the read lands. Every read then answers
+    /// false for as long as nothing moves, and nothing does once a run leases the mount, which the node then no longer
+    /// reads: taken for "not answered", that waited out a click test's whole 30 s (#2828).
+    /// </para>
     /// </summary>
     public Task UntilDevicesReadAsync(CancellationToken ct) =>
-        NodeWait.UntilAsync("the view to read the node's devices", async token =>
+        NodeWait.UntilAsync("the view to hold what the node holds of its devices", async token =>
         {
-            var read = await Local.RefreshDevicesNowAsync(token);
-            return (read, read ? $"{Local.Devices.Count} device(s) read" : "not answered yet");
+            await Local.RefreshDevicesNowAsync(token);
+            var wrong = DevicesTheViewHasWrong();
+            return (wrong.Count == 0, wrong.Count == 0 ? $"{Local.Devices.Count} device(s) held" : string.Join("; ", wrong));
         }, ct);
+
+    /// <summary>The harness's devices: the mount, the camera, the focuser, and the wheel when the rig has one.</summary>
+    public IEnumerable<Uri> DeviceUris
+    {
+        get
+        {
+            yield return MountUri;
+            yield return CameraUri;
+            yield return FocuserUri;
+            if (FilterWheelUri is { } wheel)
+            {
+                yield return wheel;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each of the harness's devices whose connection or lease the view holds otherwise than the node does, said as each holds
+    /// it; empty once the view agrees with the node on all of them.
+    /// </summary>
+    internal List<string> DevicesTheViewHasWrong()
+    {
+        var wrong = new List<string>();
+        foreach (var uri in DeviceUris)
+        {
+            var node = (Connected: Hub.IsConnected(uri), LeaseOwner: Hub.TryGetLease(uri, out var lease) ? lease.OwnerLabel : null);
+            var view = Local.Device(uri) is { } held ? (held.Connected, held.LeaseOwner) : (false, null as string);
+            if (view != node)
+            {
+                wrong.Add($"{uri.Host}{uri.AbsolutePath}: the view holds it {Said(view)}, the node {Said(node)}");
+            }
+        }
+        return wrong;
+
+        static string Said((bool Connected, string? LeaseOwner) state)
+            => (state.Connected ? "connected" : "not connected") + (state.LeaseOwner is { } owner ? $", leased by {owner}" : "");
+    }
 
     /// <summary>
     /// Does what a user does, and again as a user would when the window did not answer. <paramref name="act"/> is the
