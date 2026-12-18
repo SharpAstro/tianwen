@@ -114,8 +114,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
     /// <summary>
     /// How many advances of this provider's pumps slept a dwell, and how many went without it because the advance
-    /// released a sleep that then parked again, with no one-shot timer firing in the same advance, while the loop was still
-    /// within the first half of its budget without progress (the dwell in <see cref="PumpUntilCompletedAsync"/> says why).
+    /// released a sleep that then parked again, whatever timers it fired, while the loop was still within the first half of
+    /// its budget without progress (the dwell in <see cref="PumpUntilCompletedAsync"/> says why).
     /// A test asserts on the two counts, never on a time. Read once the pump has returned.
     /// </summary>
     public int DwellsTaken { get; private set; }
@@ -206,7 +206,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <summary>Sleeps until <see cref="MinimumDwell"/> has passed since <paramref name="advancedAt"/>, or until <paramref name="ends"/> ends.</summary>
     private static async ValueTask DwellAsync(long advancedAt, TimeSpan dwell, Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
     {
-        var left = dwell -global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt);
+        var left = dwell - global::System.Diagnostics.Stopwatch.GetElapsedTime(advancedAt);
         if (isDone() || left <= TimeSpan.Zero || cancellationToken.IsCancellationRequested)
         {
             return;
@@ -603,7 +603,6 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
             var waitersBefore = WaiterCount;
             var releasedBefore = Interlocked.Read(ref _parksReleased);
-            var firesBefore = _recording.OneShotFires;
             var advancedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
             var step = NextStep(finest, coarsest);
             if (advance is null)
@@ -653,10 +652,12 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // above) or whose sleep did not park again keeps it. On Windows a 1 ms dwell costs about 8 ms on a loaded runner,
             // and it was 50 s of the 90 s GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly took in a whole suite.
             //
-            // Nor when a one-shot timer fired in the same advance, whatever else it released: what it woke has only the single
-            // yield at the top of the next pass, and the dwell is what gives it real time. A periodic tick (the imaging loop's
-            // PeriodicTimer, every 5 s of fake time) does not count: it coalesces and the next pass sees it, and counting it
-            // made about a third of GivenHighMinAltitude's steps dwell.
+            // A timer that fired in the same advance does not keep the dwell either: what it woke gets the pool's turn at the
+            // top of the next pass, and its loop, if it then stops moving, gets the dwell back by the rule below. Keeping the
+            // dwell after every step that fired a timer was tried in this change's review and measured on CI, on Windows: the
+            // high-altitude test took 28.1 s counting every fire and 23.1 s counting one-shot timers only (a camera's exposure,
+            // a guider's frame), against 6.0 s without, and SessionImagingTests 224 s and 218 s against 100 s. No test has
+            // failed without it, in the whole functional suite run eight times before this change and on its CI.
             //
             // And only while the loop moves: once it has gone half its budget without progress, every advance dwells again,
             // and for StalledDwell, not the minimum.
@@ -667,7 +668,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // come back, and without dwells all hundred advances of its 10 s budget passed in 8 ms, before the read had, and the
             // pump called it a stall (CI run 50252516138). A loop that progresses resets the count, so a session's imaging loop,
             // which ticks every few seconds against a budget of hours, never gets there.
-            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && _recording.OneShotFires == firesBefore && stalledFor < maxFakeTime / 2)
+            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
             {
                 DwellsSkipped++;
             }
@@ -1055,11 +1056,6 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         /// <summary>How many times a timer made here has fired, periodic ones included.</summary>
         public long Fires => Interlocked.Read(ref _fires);
 
-        private long _oneShotFires;
-
-        /// <summary>How many times a one-shot timer made here has fired. A periodic tick is left out: it coalesces, and the next pass sees it.</summary>
-        public long OneShotFires => Interlocked.Read(ref _oneShotFires);
-
         internal sealed class RecordedTimer(RecordingTimeProvider owner, TimerCallback callback, object? state) : ITimer
         {
 
@@ -1097,10 +1093,6 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 var due = NextDue;
                 Volatile.Write(ref _nextDue, period > 0 && due != long.MaxValue ? due + period : long.MaxValue);
                 Interlocked.Increment(ref owner._fires);
-                if (period <= 0)
-                {
-                    Interlocked.Increment(ref owner._oneShotFires);
-                }
                 Interlocked.Increment(ref _fired);
                 try
                 {

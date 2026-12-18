@@ -344,53 +344,17 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
-        /// A periodic tick does not keep the dwell: it coalesces and the next pass sees it, so an advance that only ticked a
-        /// periodic timer and released a sleep that parked again goes without, as the imaging loop's 5 s ticker does for a
-        /// third of a long session's steps. The same loop as the one-shot case above, with the timer periodic: both advances
-        /// skip. Counted, never timed.
+        /// A timer that fires in the same advance does not keep the dwell when the advance also released a sleep that parked
+        /// again, one-shot or periodic: what the timer woke gets the pool's turn at the top of the next pass. A loop sleeps a
+        /// second twice, and a timer is due at the first second, so the first advance does both; the second only ends the loop.
+        /// Neither dwells. Keeping the dwell after a step that fired a timer was tried in review and measured on CI: on Windows
+        /// it took the high-altitude session test from 6.0 s to 23.1 s (one-shot timers only) and 28.1 s (every fire), with no
+        /// failure it prevented. Counted, never timed.
         /// </summary>
-        [Fact(Timeout = 60_000)]
-        public async Task AnAdvanceThatOnlyTicksAPeriodicTimerSkipsItsDwell()
-        {
-            var ct = TestContext.Current.CancellationToken;
-            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
-            {
-                ExternalTimePump = true
-            };
-            var sleeps = 0L;
-            async Task LoopAsync()
-            {
-                for (var i = 0; i < 2; i++)
-                {
-                    await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
-                    Interlocked.Increment(ref sleeps);
-                }
-            }
-            var loop = LoopAsync();
-            time.WaiterCount.ShouldBe(1);
-            using var timer = time.System.CreateTimer(static _ => { }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-
-            await time.PumpUntilAsync(
-                () => Interlocked.Read(ref sleeps) >= 2,
-                TimeSpan.FromHours(1),
-                progress: () => Interlocked.Read(ref sleeps),
-                cancellationToken: ct,
-                settleBound: TimeSpan.FromSeconds(10),
-                ends: loop);
-            await loop;
-
-            time.DwellsTaken.ShouldBe(0, "a periodic tick alone keeps no dwell");
-            time.DwellsSkipped.ShouldBe(2);
-        }
-
-        /// <summary>
-        /// The dwell stays after an advance that fired a timer even when it also released a sleep that parked again: what the
-        /// timer woke has only the single yield at the top of the next pass otherwise. A loop sleeps a second twice, and a
-        /// one-shot timer is due at the first second: the first advance does both and dwells, the second only ends the loop
-        /// and goes without. Counted, never timed.
-        /// </summary>
-        [Fact(Timeout = 60_000)]
-        public async Task AnAdvanceThatFiresATimerAndReleasesASleepStillDwells()
+        [Theory(Timeout = 60_000)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AnAdvanceThatFiresATimerAndReleasesASleepThatParksAgainSkipsItsDwell(bool periodic)
         {
             var ct = TestContext.Current.CancellationToken;
             var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
@@ -409,7 +373,9 @@ namespace TianWen.Lib.Tests
             // Parked before the first await returns, so the first step lands on the second at which both are due.
             var loop = LoopAsync();
             time.WaiterCount.ShouldBe(1);
-            using var timer = time.System.CreateTimer(static _ => { }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            var fired = 0;
+            using var timer = time.System.CreateTimer(_ => Interlocked.Increment(ref fired), null, TimeSpan.FromSeconds(1),
+                periodic ? TimeSpan.FromSeconds(1) : Timeout.InfiniteTimeSpan);
 
             await time.PumpUntilAsync(
                 () => Interlocked.Read(ref sleeps) >= 2,
@@ -420,8 +386,9 @@ namespace TianWen.Lib.Tests
                 ends: loop);
             await loop;
 
-            time.DwellsTaken.ShouldBe(1, "the advance that fired the timer dwells, though its sleep parked again");
-            time.DwellsSkipped.ShouldBe(1, "the advance that only ended the loop goes without");
+            Volatile.Read(ref fired).ShouldBeGreaterThan(0, "the first advance fired the timer, so the step under test is a mixed one");
+            time.DwellsTaken.ShouldBe(0, "a timer fired beside a sleep that parked again keeps no dwell");
+            time.DwellsSkipped.ShouldBe(2);
         }
 
         /// <summary>

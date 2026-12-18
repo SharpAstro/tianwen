@@ -77,8 +77,8 @@ ends, or the wait's bound runs out, and looks again. The waits, and why each is 
 - a 1 ms minimum dwell per advance, because nothing observable says a loop just started, or still being
   compiled, has reached its first wait: without it a healthy `PeriodicTimer` loop was overtaken by a whole
   budget of advances, in 18 ms, before it ticked once. The old delays were that dwell by accident. An advance that
-  released a sleep which then parked again, with no one-shot timer firing in the same advance, goes without it, since the
-  pump has seen the loop reach its next wait, but only while the loop moves: once it has gone half its budget without
+  released a sleep which then parked again goes without it, whatever timers it fired, since the pump has seen the loop
+  reach its next wait, but only while the loop moves: once it has gone half its budget without
   progress, every advance dwells again, for 5 ms (`StalledDwell`) instead of 1 ms, so an off-clock poll gets real time
   before the pump calls a stall (`DwellsTaken`, `DwellsSkipped`, `StalledDwells`).
 
@@ -109,10 +109,12 @@ the loaded runner, up to 138 ms) and 28 to 31 s to the pool-quiet wait. That wai
 for up to 2 ms after its one turn, and on about one advance in four the queue never emptied, since other tests' work
 fills it. So:
 - the pool's work gets its one turn and no more;
-- the dwell is skipped after an advance that released a sleep which then parked again, and kept after one that fired
-  a one-shot timer, whether or not it also released a sleep, the case it is for. A periodic tick does not keep it: it
-  coalesces and the next pass sees it, and the imaging loop's 5 s ticker would otherwise make about a third of a long
-  session's steps dwell;
+- the dwell is skipped after an advance that released a sleep which then parked again, whatever timers the advance
+  fired, and kept after one that only fired timers, the case it is for. Keeping it after any step that fired a timer was
+  tried in review and measured on CI, on Windows: the high-altitude test took 28.1 s counting every fire and 23.1 s
+  counting one-shot timers only (a camera's exposure, a guider's frame), against 6.0 s without, and `SessionImagingTests`
+  224 s and 218 s against 100 s. What a timer woke gets the pool's turn at the top of the next pass, and no test failed
+  without the gate;
 - and it comes back, at 5 ms, once the loop has gone half its budget without progress (with no progress probe the count
   is all the fake time pumped, so such a caller loses the skip after half its budget). A sleep that parks again can be a poll
   for work the clock cannot see: `DALCameraSdkGateTests`' reset polls every 20 ms of fake time for a vendor call that
