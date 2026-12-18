@@ -668,7 +668,7 @@ public static class ClassicalStarRemover
             ct.ThrowIfCancellationRequested();
 
             // The grain passes (#2203): the residual found again against its grain, on smooth sky only.
-            var grainPrevious = int.MaxValue;
+            var grainPrevious = 0;
             for (var pass = 0; options.GrainPassSigma > 0f && pass < GrainPasses; pass++)
             {
                 var known = sources.ToArray();
@@ -682,7 +682,7 @@ public static class ClassicalStarRemover
                 logger?.LogInformation("ClassicalStarRemover: grain pass {Pass}: {Fresh} new sources on smooth sky at {Sigma} sigma of the grain ({Grain:G4}).",
                     pass + 1, fresh.Length, options.GrainPassSigma, grain);
                 ct.ThrowIfCancellationRequested();
-                if (fresh.Length == 0 || fresh.Length < FindPassStop * grainPrevious)
+                if (fresh.Length == 0 || (pass > 0 && fresh.Length < FindPassStop * grainPrevious))
                 {
                     break;
                 }
