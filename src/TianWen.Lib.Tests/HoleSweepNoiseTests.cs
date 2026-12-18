@@ -13,7 +13,8 @@ namespace TianWen.Lib.Tests;
 /// the next round's test there was stricter and its refill wider. On eta Carinae 2022-12-24 a bright star's refill grew 12,
 /// 18 and 40 px over three rounds as the noise read at its centre fell from 0.0029 to 0.0009, filling a disc of the nebula.
 /// The runaway needs a real plate (a refill smoother than a bright nebula's grain), so these tests hold its two halves: the
-/// measure the sweep reads falls over a smooth fill, and the sweep reads it once.
+/// first is a premise check (the measure the sweep reads falls over a smooth fill; it passes with or without the fix), the
+/// second is the guard (the sweep reads the noise once, and the report reads that same noise).
 /// </summary>
 public class HoleSweepNoiseTests
 {
@@ -64,6 +65,8 @@ public class HoleSweepNoiseTests
         rounds.ShouldBeGreaterThan(0, "the sweep runs HoleSweepRounds rounds");
         read.ShouldBeLessThan(rounds, "the noise is read once, before the rounds");
         body.IndexOf("ChannelRms(", read + 1, StringComparison.Ordinal).ShouldBe(-1, "and not again inside them");
+        body.ShouldContain("_channelRms = ChannelRms()", customMessage: "the report reads the noise the sweep read");
+        text.Split("_channelRms = ChannelRms()").Length.ShouldBe(2, "and nothing re-reads it after the sweep");
     }
 
     private static double Gaussian(Random rng) => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
