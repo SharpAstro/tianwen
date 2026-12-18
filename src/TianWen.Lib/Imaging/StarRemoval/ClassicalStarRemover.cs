@@ -471,31 +471,6 @@ public static class ClassicalStarRemover
         }
     }
 
-    /// <summary>
-    /// The per-pixel noise the hole sweep tests a star's core against: the background map's spread, capped by the
-    /// pixel-to-pixel differences (a dug core on a nebula sat 5 sigma of the pixels' own noise under the plate round it
-    /// and read as 3 against the map's spread, so it was left), both read on the pixels the plate still holds from the
-    /// input. A pixel the fill drew (<paramref name="filled"/>) is left out like an absent one: a fill is smoother than
-    /// the grain it replaces, so counting it lowered the noise round every refill, the next round's test was stricter
-    /// there and its refill wider. On eta Carinae a bright star's refill grew 12, 18 and 40 px over three rounds as the
-    /// noise read at its centre fell from 0.0029 to 0.0009 (#2203, 2026-12-19).
-    /// </summary>
-    internal static float[] SweepNoise(float[] plane, int width, int height, BitMatrix? absent, BitMatrix filled, int block)
-    {
-        var skip = new BitMatrix(height, width);
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                skip[y, x] = filled[y, x] || (absent is { } gone && gone[y, x]);
-            }
-        }
-        var rms = new float[width * height];
-        BackgroundMap.Estimate(plane, width, height, skip, new BackgroundMapOptions(BlockSize: block)).FillRms(rms);
-        PointSourceFinder.CapByDifferenceNoise(rms, plane, width, height, skip, block);
-        return rms;
-    }
-
     /// <summary>Discs of the given radius round the given centres, clipped to the frame.</summary>
     internal static BitMatrix Footprints(ReadOnlySpan<(double X, double Y, int Radius)> discs, int width, int height)
     {
@@ -780,7 +755,7 @@ public static class ClassicalStarRemover
             var dugCores = SweepHoles(fitList, inpainted);
             // With a grain pass, a remnant is looked for only where a bright star was subtracted (#2203; BrightFootprints says why).
             CleanRemnants(options.GrainPassSigma > 0f ? BrightFootprints(fitList) : subtracted, inpainted);
-            _channelRms = ChannelRms(inpainted);
+            _channelRms = ChannelRms();
 
             var stars = Describe(sources, fitList, secondFrom, inpainted);
             var statistics = Measure(stars, inpainted, subtracted, correlation, dugCores, sw);
@@ -2226,14 +2201,17 @@ public static class ClassicalStarRemover
             }
         }
 
-        // The hole tests' noise (the sweep, the reported depth), per channel, read on the pixels the plate still holds from
-        // the input (SweepNoise).
-        private float[][] ChannelRms(BitMatrix filled)
+        private float[][] ChannelRms()
         {
             var rms = new float[_channels][];
             for (var c = 0; c < _channels; c++)
             {
-                rms[c] = SweepNoise(_work[c], _width, _height, _absent, filled, PointSourceFinder.SkyBlockFor(lumPsf.Fwhm));
+                var map = BackgroundMap.Estimate(_work[c], _width, _height, _absent, new BackgroundMapOptions(BlockSize: PointSourceFinder.SkyBlockFor(lumPsf.Fwhm)));
+                rms[c] = new float[_width * _height];
+                map.FillRms(rms[c]);
+                // The hole tests' noise (the sweep, the reported depth): a dug core on a nebula sat 5 sigma of the pixels'
+                // own noise under the plate round it and read as 3 against the map's spread, so it was left.
+                PointSourceFinder.CapByDifferenceNoise(rms[c], _work[c], _width, _height, _absent, PointSourceFinder.SkyBlockFor(lumPsf.Fwhm));
             }
             return rms;
         }
@@ -2252,7 +2230,7 @@ public static class ClassicalStarRemover
             for (var round = 0; round < HoleSweepRounds; round++)
             {
                 ct.ThrowIfCancellationRequested();
-                var rms = ChannelRms(inpainted);
+                var rms = ChannelRms();
                 var discs = new System.Collections.Concurrent.ConcurrentBag<(int X, int Y, double R)>();
                 var dug = new System.Collections.Concurrent.ConcurrentBag<(int X, int Y)>();
                 ParallelFor.Run(fits.Count, k =>
@@ -2275,11 +2253,6 @@ public static class ClassicalStarRemover
                     }
                     if (grow > 0)
                     {
-                        if (grow >= 8.0)
-                        {
-                            logger?.LogDebug("ClassicalStarRemover: hole sweep {Round} at ({X:F0}, {Y:F0}), significance {Significance:F1}, rms {Rms:G4}, refilled {Radius:F0} px.",
-                                round + 1, f.X, f.Y, f.Significance, rms[0][(int)Math.Clamp(Math.Round(f.Y), 0, _height - 1) * _width + (int)Math.Clamp(Math.Round(f.X), 0, _width - 1)], grow);
-                        }
                         discs.Add(((int)Math.Round(f.X), (int)Math.Round(f.Y), grow));
                     }
                     else if (dugCore)
@@ -2349,8 +2322,6 @@ public static class ClassicalStarRemover
                     var sigma = Math.Max(sky.RmsAt(l.PeakX, l.PeakY), 1e-12);
                     var radius = Math.Max(2.0 * lumPsf.Fwhm, LumPsf(1.0).RadiusAtLevel(l.Peak, sigma)) + 1.0;
                     StampDisc(added, (int)Math.Round(l.X), (int)Math.Round(l.Y), Math.Min(radius, 40.0));
-                    logger?.LogDebug("ClassicalStarRemover: remnant round {Round} at ({X:F0}, {Y:F0}), {Significance:F1} sigma, refilled {Radius:F0} px.",
-                        round + 1, l.X, l.Y, l.Significance, Math.Min(radius, 40.0));
                     any = true;
                 }
                 if (!any)
