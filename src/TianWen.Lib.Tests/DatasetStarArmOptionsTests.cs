@@ -1,4 +1,5 @@
 using Shouldly;
+using TianWen.AI.Imaging;
 using TianWen.Cli;
 using TianWen.Lib.Imaging.StarRemoval;
 using Xunit;
@@ -100,5 +101,37 @@ public class DatasetStarArmOptionsTests
         DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: false, giantStars: true, starsMode: true).ShouldNotBeNull().ShouldContain("--catalogue");
         DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: false, starsMode: true).ShouldNotBeNull().ShouldContain("--giant-stars");
         DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: true, starsMode: false).ShouldNotBeNull().ShouldContain("--mode stars");
+    }
+
+    [Theory]
+    [InlineData(DatasetDegradationExporter.DegradationMode.Noise, 1.1, null, "--max-field-swelling")]
+    [InlineData(DatasetDegradationExporter.DegradationMode.Noise, null, "0.12,1.4", "--star-width-spread")]
+    public void TheStarWidthOptionsAreRefusedOutsideStarsMode(DatasetDegradationExporter.DegradationMode mode, double? swelling, string? spread, string name)
+        => DatasetSubCommand.StarWidthOptionsError(mode, swelling, spread).ShouldNotBeNull().ShouldContain(name);
+
+    [Fact]
+    public void TheStarWidthOptionsAreAllowedInStarsModeAndWhenNotGiven()
+    {
+        DatasetSubCommand.StarWidthOptionsError(DatasetDegradationExporter.DegradationMode.Stars, 1.1, "0.12,1.4").ShouldBeNull();
+        DatasetSubCommand.StarWidthOptionsError(DatasetDegradationExporter.DegradationMode.Noise, null, null).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("0.12,1.4", true)]
+    [InlineData("0.5,1.59", true)]
+    [InlineData("0.12", false)]
+    [InlineData("0.12,1.4,2", false)]
+    [InlineData("0,1.4", false)]
+    [InlineData("0.6,1.4", false)]
+    [InlineData("0.12,1", false)]
+    [InlineData("0.12,1.6", false)]
+    [InlineData("a,b", false)]
+    public void TheWidthSpreadIsSigmaCommaWidestInItsRanges(string text, bool valid)
+    {
+        DatasetSubCommand.TryParseStarWidthSpread(text, out var spread).ShouldBe(valid);
+        if (valid)
+        {
+            spread.ShouldNotBeNull();
+        }
     }
 }
