@@ -879,7 +879,7 @@ namespace TianWen.UI.Abstractions
             }
 
             // A backdrop view (the orrery's) has no ground: on the CPU surface it is the map's own star field through that view
-            // (SkyMapRenderer's, the field the terminal map draws), and on a GPU host the override draws it through its pipeline.
+            // (SkyMapRenderer.DrawBackdropStars), and on a GPU host the override draws it through its pipeline.
             if (State.Backdrop is { } backdrop)
             {
                 if (Renderer.Surface is RgbaImage image)
