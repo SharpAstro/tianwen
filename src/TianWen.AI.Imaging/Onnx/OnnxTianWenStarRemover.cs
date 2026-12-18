@@ -615,7 +615,7 @@ internal static class StarRemoverRunner
         var kept = 0;
         for (var i = 0; i < count; i++)
         {
-            if (buffer[i] > 0f)
+            if (float.IsFinite(buffer[i]) && buffer[i] > 0f)
             {
                 buffer[kept++] = buffer[i];
             }
