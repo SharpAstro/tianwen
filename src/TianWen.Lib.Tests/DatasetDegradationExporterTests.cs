@@ -3884,6 +3884,37 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>#2824: --max-field-swelling reads a night's drawn width from its field profile, so a night with none (or a Moffat
+        /// asked for, which draws no field profile at all) is refused naming the session, the option and the fix; a night whose faint
+        /// stars cannot be read is refused too, rather than passed unchecked.</summary>
+        [Fact]
+        public async Task AFieldSwellingBarOnANightThatCannotBeReadRefusesTheNight()
+        {
+            var bake = BuildBakeWithHalves();
+            var ct = TestContext.Current.CancellationToken;
+            var (noProfileRoot, _) = await BuildPlatesStoreAsync(bake, fieldProfile: false);
+            var noProfile = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "swelling-no-profile"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: noProfileRoot,
+                Profile: StarProfileFamily.Moffat, MaxFieldSwelling: 1.2);
+            var errors = new ErrorLines();
+            (await DatasetDegradationExporter.RunAsync(noProfile, errors, ct)).Failed.ShouldBe(1);
+            var text = string.Join('\n', errors.Lines);
+            text.ShouldContain(SessionId);
+            text.ShouldContain("--max-field-swelling");
+            text.ShouldContain("--profiles-only");
+
+            // With a profile but no faint stars to read it against (the fixture's catalogue has none): refused as unreadable.
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var unreadable = noProfile with { OutDir = Path.Combine(_root, "swelling-unreadable"), PlatesRoot = platesRoot, Profile = StarProfileFamily.Field };
+            var unreadableErrors = new ErrorLines();
+            (await DatasetDegradationExporter.RunAsync(unreadable, unreadableErrors, ct)).Failed.ShouldBe(1);
+            var unreadableText = string.Join('\n', unreadableErrors.Lines);
+            unreadableText.ShouldContain(SessionId);
+            unreadableText.ShouldContain("--max-field-swelling");
+            unreadableText.ShouldContain("too few isolated faint stars");
+        }
+
         [Fact]
         public async Task ReflectionNebulaeAreRefusedWithoutASyntheticBackgroundOrGiantsAndGiantsAtZeroWithoutThem()
         {
