@@ -298,13 +298,27 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     public bool TakesCatalogue => _models.Any(static m => m.Catalogue is not null);
 
     public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
-        => Task.Run(() => Remove(input, scene: null, cancellationToken), cancellationToken);
+        => Task.Run(() => Remove(input, scene: null, standardError: null, cancellationToken), cancellationToken);
 
     /// <summary>With the frame's catalogue scene (<see cref="EnhanceOptions.Catalogue"/>) for a model that reads one.</summary>
     public Task<Image> EnhanceAsync(Image input, EnhanceOptions options, IProgress<float>? progress = null, CancellationToken cancellationToken = default)
-        => Task.Run(() => Remove(input, options.Catalogue, cancellationToken), cancellationToken);
+        => Task.Run(() => Remove(input, options.Catalogue, options.StandardError, cancellationToken), cancellationToken);
 
-    private Image Remove(Image input, CatalogueScene? scene, CancellationToken ct)
+    // A one-channel frame's measured noise in `count` channels, as its frame is put in three for a colour model.
+    private static Image Replicated(Image image, int count)
+    {
+        var (_, width, height) = image.Shape;
+        var src = image.GetChannelSpan(0);
+        var planes = new float[count][,];
+        for (var c = 0; c < count; c++)
+        {
+            planes[c] = new float[height, width];
+            src.CopyTo(MemoryMarshal.CreateSpan(ref planes[c][0, 0], width * height));
+        }
+        return new Image(planes, BitDepth.Float32, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+    }
+
+    private Image Remove(Image input, CatalogueScene? scene, Image? standardError, CancellationToken ct)
     {
         var catalogue = TakesCatalogue
             ? StarRemoverRunner.SceneFor(scene, _models.Where(static m => m.Catalogue is not null).Select(static m => (m.Name, m.Catalogue?.BlankShare ?? 0.0)), _logger)
@@ -318,7 +332,8 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
         switch (input.ChannelCount)
         {
             case 3:
-                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct, catalogue);
+                return StarRemoverRunner.Run(input, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct, catalogue,
+                    standardError);
             case 1 when _monoAsRgb:
                 _logger?.LogInformation("{Name}: a mono frame put in all three channels, the mean of the three taken back (R7 and R9c were trained so; the R2 line was not)", Name);
                 var (_, w, h) = input.Shape;
@@ -330,7 +345,18 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
                     grey.CopyTo(MemoryMarshal.CreateSpan(ref rgb[c][0, 0], w * h));
                 }
                 var colour = new Image(rgb, BitDepth.Float32, input.MaxValue, input.MinValue, input.Pedestal, input.ImageMeta);
-                var starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct, catalogue);
+                // The measured noise goes with its frame: the one channel in all three.
+                var colourError = standardError is null ? null : Replicated(standardError, 3);
+                Image starless;
+                try
+                {
+                    starless = StarRemoverRunner.Run(colour, _models, _views, _blackPointSigma, _wellCoveredStretch, _blackPointQuantile, _logger, ct, catalogue,
+                        colourError);
+                }
+                finally
+                {
+                    colourError?.Release();
+                }
                 var mean = new float[h, w];
                 var dst = MemoryMarshal.CreateSpan(ref mean[0, 0], w * h);
                 ReadOnlySpan<float> r = starless.GetChannelSpan(0), g = starless.GetChannelSpan(1), b = starless.GetChannelSpan(2);
@@ -550,6 +576,50 @@ internal static class StarRemoverRunner
     }
 
     /// <summary>A black point's rule in words, for a log line.</summary>
+    /// <summary>
+    /// The most a frame's measured noise may be of its estimate at each channel's background before it is refused. The estimate
+    /// reads the frame with its stars and structure in, so it can only overstate the grain between them: on the real-read
+    /// nights (#2831) a sound standard error was 0.35 to 0.99 of it, while one the stack got wrong (a sky drift read as noise)
+    /// was 1.6 to 5.4. A measurement far above the estimate is not the grain, and a model told it would leave faint stars.
+    /// </summary>
+    internal const double MeasuredNoiseCeiling = 1.5;
+
+    /// <summary>
+    /// Whether the frame's measured noise is taken (<see cref="MeasuredNoiseCeiling"/>): every channel's median measured over
+    /// its estimate at the background (<paramref name="ratios"/>) is at most the ceiling. A channel with no measurement refuses it.
+    /// </summary>
+    internal static bool AcceptsMeasuredNoise(Image standardError, IReadOnlyList<LinearDegradation.NoiseCalibration> calibrations, out double[] ratios)
+    {
+        ratios = new double[calibrations.Count];
+        var accepted = true;
+        for (var c = 0; c < ratios.Length; c++)
+        {
+            ratios[c] = MeasuredOverEstimated(standardError, c, calibrations[c]);
+            accepted &= ratios[c] <= MeasuredNoiseCeiling;
+        }
+        return accepted;
+    }
+
+    // A channel's median measured noise (finite pixels) over its estimated calibration's sigma at its background, both in the frame's units.
+    private static double MeasuredOverEstimated(Image standardError, int channel, LinearDegradation.NoiseCalibration calibration)
+    {
+        var finite = new List<float>();
+        foreach (var v in standardError.GetChannelSpan(channel))
+        {
+            if (float.IsFinite(v) && v > 0f)
+            {
+                finite.Add(v);
+            }
+        }
+        var estimated = calibration.SigmaAt(calibration.BackgroundAdu, N2nLinearRunner.MasterPlaneDepth);
+        if (finite.Count == 0 || !(estimated > 0))
+        {
+            return double.NaN;
+        }
+        finite.Sort();
+        return finite[finite.Count / 2] / estimated;
+    }
+
     internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
         => sigma is { } depth
             ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")
@@ -680,10 +750,17 @@ internal static class StarRemoverRunner
     /// (<see cref="WellCoveredStretch"/>, from the autocrop estimate). <paramref name="blackPointQuantile"/> is the third
     /// rule, the black point at that quantile of each channel's pixels (R11), never set with a depth.</summary>
     /// <remarks>A catalogue model (R16) is fed each window's planes of <paramref name="catalogue"/> (<see cref="SceneFor"/>
-    /// chose it: the frame's, or the blank scene).</remarks>
+    /// chose it: the frame's, or the blank scene).
+    /// <para>With <paramref name="standardError"/> (the frame's measured noise, E16c step 2's S5: on its grid and in its units,
+    /// NaN where none was measured) every window's plane is read from it (<see cref="N2nLinearRunner.ChunkMeasuredPlane"/>)
+    /// instead of from the frame's estimated calibration, which reads the frame with its stars in.</para></remarks>
     public static Image Run(Image input, ImmutableArray<Model> models, int viewCount, double? blackPointSigma, bool wellCoveredStretch,
-        double? blackPointQuantile, ILogger? logger, CancellationToken ct, CatalogueScene? catalogue = null)
+        double? blackPointQuantile, ILogger? logger, CancellationToken ct, CatalogueScene? catalogue = null, Image? standardError = null)
     {
+        if (standardError is not null && standardError.Shape != input.Shape)
+        {
+            throw new ArgumentException($"the measured noise is {standardError.Shape} and the frame {input.Shape}: one grid, one channel each", nameof(standardError));
+        }
         var (channels, width, height) = input.Shape;
         var tile = models[0].Tile;
         var rim = AiNafnetInputs.StitchBorderPx;
@@ -707,6 +784,20 @@ internal static class StarRemoverRunner
                 string.Join(" / ", balances.Select(static b => b.ToString("G6", System.Globalization.CultureInfo.InvariantCulture))));
         }
         var (stretches, calibrations) = N2nLinearRunner.FrameNoise(input, stretchApplied, origMin, balances, absent);
+        if (standardError is not null)
+        {
+            var accepted = AcceptsMeasuredNoise(standardError, calibrations, out var ratios);
+            var said = string.Join(" / ", ratios.Select(static r => r.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
+            if (accepted)
+            {
+                logger?.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), not estimated; measured over estimated at the background {Ratios}", said);
+            }
+            else
+            {
+                logger?.LogWarning("StarRemoverRunner: the frame's measured noise is refused and its plane estimated: measured over estimated at the background {Ratios}, where a measurement of the grain between the stars is at most {Ceiling} of an estimate read with them in", said, MeasuredNoiseCeiling);
+                standardError = null;
+            }
+        }
 
         var pw = width + 2 * pad;
         var ph = height + 2 * pad;
@@ -715,6 +806,16 @@ internal static class StarRemoverRunner
         {
             padded[c] = MirrorPad(stretched.GetChannelSpan(c), width, height, pad);
         }
+        // The measured noise, padded as the frame is, so each window's is cut where its tile is.
+        float[][]? paddedError = null;
+        if (standardError is { } measuredNoise)
+        {
+            paddedError = new float[channels][];
+            for (var c = 0; c < channels; c++)
+            {
+                paddedError[c] = MirrorPad(measuredNoise.GetChannelSpan(c), width, height, pad);
+            }
+        }
         var xs = Origins(pw, tile, step);
         var ys = Origins(ph, tile, step);
 
@@ -722,7 +823,9 @@ internal static class StarRemoverRunner
         // context cut from them at the window's place on the frame (its padded origin less the pad), clamped at the frame's
         // edge as the rule says, never mirrored as the tile is.
         var contextFeed = models.Select(static m => m.Context).FirstOrDefault(static c => c is not null) is { } contextShape
-            ? ContextFeed.Build(stretched, N2nLinearRunner.FramePlane(stretched, stretches, calibrations), tile, contextShape.Px, contextShape.Down,
+            ? ContextFeed.Build(stretched,
+                standardError is null ? N2nLinearRunner.FramePlane(stretched, stretches, calibrations) : N2nLinearRunner.FrameMeasuredPlane(stretched, standardError, stretches),
+                tile, contextShape.Px, contextShape.Down,
                 xs[0] - pad, xs[^1] - pad, ys[0] - pad, ys[^1] - pad, views)
             : null;
 
@@ -735,6 +838,7 @@ internal static class StarRemoverRunner
         }
         var weightSum = new float[pw * ph];
         var tileChw = new float[channels * n];
+        var sigmaChw = paddedError is null ? null : new float[channels * n];
         var batchImage = new float[v * channels * n];
         var batchPlane = new float[v * n];
         var mean = new float[channels * n];
@@ -761,7 +865,22 @@ internal static class StarRemoverRunner
                     }
                 }
                 // The plane is made once from the tile as it is, and turned with it, as the eval's stored planes were.
-                var plane = N2nLinearRunner.ChunkPlane(tileChw, channels, tile, tile, stretches, calibrations);
+                float[] plane;
+                if (paddedError is not null && sigmaChw is not null)
+                {
+                    for (var c = 0; c < channels; c++)
+                    {
+                        for (var y = 0; y < tile; y++)
+                        {
+                            paddedError[c].AsSpan((y0 + y) * pw + x0, tile).CopyTo(sigmaChw.AsSpan(c * n + y * tile, tile));
+                        }
+                    }
+                    plane = N2nLinearRunner.ChunkMeasuredPlane(tileChw, sigmaChw, channels, tile, tile, stretches);
+                }
+                else
+                {
+                    plane = N2nLinearRunner.ChunkPlane(tileChw, channels, tile, tile, stretches, calibrations);
+                }
                 for (var k = 0; k < v; k++)
                 {
                     var map = maps[k];

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.StarRemoval;
 
 namespace TianWen.Lib.Imaging.Workbench;
@@ -567,6 +568,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             line.Add("--keep-overshoot");
         }
 
+        if (settings.MeasuredNoise)
+        {
+            line.Add("--measured-noise");
+        }
+
         return line.ToImmutable();
     }
 
@@ -635,8 +641,23 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         var catalogStars = coreOptions is null
             ? null
             : await CoreCatalogue.ReadAsync(settings.Catalogue, wcs, masters[0].Width, masters[0].Height, objectDb, say, cancellationToken);
-        var (starless, stars, cores, filled) = await NarrowbandCombination.SplitStarsAsync(
-            masters, chosen, coreOptions, fillDigs: settings.FillDigs, catalogStars, holdAtOrUnderPlane: !settings.KeepOvershoot, options, progress: null, cancellationToken);
+        var measured = settings.MeasuredNoise ? MeasuredNoiseOf(members, masters, say) : null;
+        Image[] starless, stars;
+        ExtendedCoreMask[]? cores;
+        double[]? filled;
+        try
+        {
+            (starless, stars, cores, filled) = await NarrowbandCombination.SplitStarsAsync(
+                masters, chosen, coreOptions, fillDigs: settings.FillDigs, catalogStars, holdAtOrUnderPlane: !settings.KeepOvershoot, options, measured,
+                progress: null, cancellationToken);
+        }
+        finally
+        {
+            foreach (var map in measured ?? [])
+            {
+                map?.Release();
+            }
+        }
         for (var i = 0; i < starless.Length; i++)
         {
             if (filled is not null)
@@ -659,6 +680,40 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         }
 
         return OperationOutcome.Done;
+    }
+
+    /// <summary>
+    /// Each member's MEASURED noise for <see cref="RemoveStarsSettings.MeasuredNoise"/> (E16c step 2's S5): the stack's
+    /// standard error beside its file (<see cref="IntegrationFitsWriter.TryReadStandardErrorMap"/>), in its master's units,
+    /// where it is on its master's grid; null otherwise (no file, a derived input, no sidecar, another grid), so that
+    /// member's plane is estimated. Each case said in one line.
+    /// </summary>
+    internal static Image?[] MeasuredNoiseOf(IReadOnlyList<OperationInput> members, IReadOnlyList<Image> masters, Action<string>? say)
+    {
+        var errors = new Image?[members.Count];
+        for (var i = 0; i < members.Count; i++)
+        {
+            var member = members[i];
+            if (member.IsDerived || member.Path is not { } path)
+            {
+                say?.Invoke($"{member.Name}: made by an earlier step, so no measured noise is beside it; its plane is estimated");
+                continue;
+            }
+            if (!IntegrationFitsWriter.TryReadStandardErrorMap(path, out var map))
+            {
+                say?.Invoke($"{member.Name}: no standard error beside it; its plane is estimated");
+                continue;
+            }
+            if (map.Shape != masters[i].Shape)
+            {
+                say?.Invoke($"{member.Name}: its standard error is {map.Shape} and its master {masters[i].Shape}; its plane is estimated");
+                map.Release();
+                continue;
+            }
+            say?.Invoke($"{member.Name}: its plane is read from its measured noise (the standard error beside it)");
+            errors[i] = map;
+        }
+        return errors;
     }
 
     /// <summary>

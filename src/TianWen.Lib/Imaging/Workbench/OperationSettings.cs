@@ -228,6 +228,15 @@ public sealed record RemoveStarsSettings
 
     /// <summary>Leave the plate as the remover wrote it (<c>--keep-overshoot</c>).</summary>
     public bool KeepOvershoot { get; set; }
+
+    /// <summary>
+    /// Give TianWen's own model the noise the stack MEASURED beside each master (its standard-error sidecar,
+    /// <c>--measured-noise</c>, E16c step 2's S5): its conditioning plane is read from that where the sidecar exists, and
+    /// estimated from the frame where it does not. The estimate reads the frame with its stars in, which on a crowded field
+    /// states 1.1 to 2 times the noise between the stars (#1786), and a model told the noise is that high leaves faint stars as
+    /// grain. Off by default.
+    /// </summary>
+    public bool MeasuredNoise { get; set; }
 }
 
 /// <summary>The channel a colour composition's linear fit puts the others on.</summary>

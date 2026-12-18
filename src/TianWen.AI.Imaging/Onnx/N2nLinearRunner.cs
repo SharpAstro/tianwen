@@ -303,6 +303,43 @@ internal static class N2nLinearRunner
     }
 
     /// <summary>
+    /// <see cref="ChunkPlane"/> from the frame's MEASURED noise (E16c step 2, S5): <see cref="StretchedNoise.MeasuredPlane"/>
+    /// over the chunk's stretched channels and its standard error per channel (<paramref name="sigmaChw"/>, CHW, cut at the
+    /// same place and padded the same way, in the units the stretch was measured in, NaN where none was measured). The
+    /// estimate reads the frame with its stars in; the measurement is the noise between them.
+    /// </summary>
+    internal static float[] ChunkMeasuredPlane(
+        ReadOnlySpan<float> chw, ReadOnlySpan<float> sigmaChw, int channels, int tileW, int tileH, StretchedNoise.ChannelStretch[] stretches)
+    {
+        var n = tileW * tileH;
+        var planes = new float[channels][];
+        var sigmas = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            planes[c] = chw.Slice(c * n, n).ToArray();
+            sigmas[c] = sigmaChw.Slice(c * n, n).ToArray();
+        }
+        return StretchedNoise.MeasuredPlane(planes, sigmas, tileW, tileH, stretches);
+    }
+
+    /// <summary>
+    /// <see cref="FramePlane"/> from the frame's measured noise (<paramref name="standardError"/>, on the frame's grid and in
+    /// its units), as <see cref="ChunkMeasuredPlane"/> makes a chunk's.
+    /// </summary>
+    internal static float[] FrameMeasuredPlane(Image stretched, Image standardError, StretchedNoise.ChannelStretch[] stretches)
+    {
+        var (channels, width, height) = stretched.Shape;
+        var planes = new float[channels][];
+        var sigmas = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            planes[c] = stretched.GetChannelSpan(c).ToArray();
+            sigmas[c] = standardError.GetChannelSpan(c).ToArray();
+        }
+        return StretchedNoise.MeasuredPlane(planes, sigmas, width, height, stretches);
+    }
+
+    /// <summary>
     /// The plane of a whole stretched frame, as <see cref="ChunkPlane"/> makes a chunk's (the same function, the same
     /// depth): what a context model's context plane is cut from (R15, <c>ContextWindow</c>), where every window needs the
     /// plane far beyond its own tile.
