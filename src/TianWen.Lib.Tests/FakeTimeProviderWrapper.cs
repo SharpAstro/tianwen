@@ -1125,7 +1125,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             var parts = new System.Collections.Generic.List<string>();
             foreach (var (timer, (thread, entered)) in _firing)
             {
-                parts.Add($"{timer.CallbackName} on t{thread} for {global::System.Diagnostics.Stopwatch.GetElapsedTime(entered).TotalMilliseconds:F1} ms");
+                var ms = global::System.Diagnostics.Stopwatch.GetElapsedTime(entered).TotalMilliseconds;
+                parts.Add($"{timer.CallbackName} on t{thread} for {ms:F1} ms");
             }
 
             return parts.Count == 0 ? "none" : string.Join("; ", parts);
