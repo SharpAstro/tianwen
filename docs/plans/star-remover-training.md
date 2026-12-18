@@ -15891,6 +15891,49 @@ places, brightness and colours and an export without it is unchanged.
 **Registered on #2824 as R25sp:** this round's short export with `--star-width-spread 0.12,1.4`, the control's line, two seeds.
 **Result: in training (2026-12-18).**
 
+#### The runner's noise plane, read from the stack's measurement (#2831, 2026-12-18)
+
+Tracked by #2831. Why the model leaves faint stars on real dark sky that it takes on its own tiles: the control (R25wc s0) leaves
+2 to 3 % of drawn faint stars at 20 to 50 times the noise on its tiles' dark ground, and 40 % of the same strength planted into
+the 10 real nights (StarXTerminator 25 %).
+
+**What it is.** The runner's inputs on eta Carinae 2022-12-24 were replayed with one changed at a time (a scratch build dumped
+each window's feed; the replay matched the runner to 2e-7). The photo's own star stamps on our tiles' dark ground are left 4 to
+10 %, so the stars are not it. Neither are the fine scales (white or correlated grain in their place: 41 and 44 %), the catalogue
+(cleared: 35 %) or the colour cast (flat ground: 25 %). The noise plane is: on flat grey ground with white grain, a plane at R
+times the grain's stretched sigma leaves 10.3 % at R 50, 11.5 % at 63 (the relation every training tile has), 17.2 % at 80 and
+25.3 % at 100. The runner's plane on this photo stood at 87.
+
+**Why.** The runner estimates its plane from the photo with its stars in, which on a crowded field reads more noise than lies
+between them (#1786): the plate's noise over the master's record is 0.53 to 0.95 on the 10 nights. Every recipe draws its grain
+at the level its plane states, so the model learned that the plane is the grain, and a plane that states more noise than there
+is keeps faint stars as grain. No training arm could reach this; the mismatch exists only at inference.
+
+**The fix.** `remove-stars --measured-noise` (`RemoveStarsSettings.MeasuredNoise`, off by default; S5 of the denoiser plan's
+"E16c step 2", for this runner) reads each master's standard error from the stack's sidecar, puts it on the scale its plane is
+handed at, and builds every window's plane from it (`StretchedNoise.MeasuredPlane`). A master with no sidecar keeps the
+estimate, and the command says so. A measurement more than 1.5 times the estimate at the background
+(`StarRemoverRunner.MeasuredNoiseCeiling`) is refused and logged: the estimate can only overstate the grain, and the runner's
+measured-over-estimated ratio agreed night by night with the plate-over-record ratio above (0.35 to 0.99) except on one night
+whose sidecar is wrong (5.3, #2833).
+
+**Read** (R25wc s0, the 10 real nights, the planted test as before; the night of #2833 left out):
+
+| Faint stars left, 9 nights | bright nebula (n 1,102) | dark sky (n 1,047) |
+|---|---|---|
+| StarXTerminator | 34.6 % | 24.1 % |
+| the estimated plane | 38.5 % | 41.4 % |
+| the measured plane | 38.7 % | 33.4 % |
+
+On eta Carinae 2022-12-24, the night of the replay, dark sky goes from 34.5 to 3.4 % (StarXTerminator 3.4 %). Bright nebula
+does not move: there the shot noise the estimate models dominates its over-read.
+
+**What it does not reach.** A master TianWen did not stack has no sidecar and keeps the estimate; that includes the held-out
+Andromeda, Tarantula and Sagittarius masters. The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
+the half pairs; the remover reads it as it is, opt-in. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
+62 %) barely moves, and flat ground at the training relation still leaves 11.5 % against our tiles' 4 %: something else holds
+there.
+
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
 R12 (#2687; scripts in `retrain/r12/`, its scoring in `retrain/r12/score/`, the guards in `retrain/r12/guards/`). The
