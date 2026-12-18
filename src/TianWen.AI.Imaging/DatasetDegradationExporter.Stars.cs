@@ -118,6 +118,16 @@ public static partial class DatasetDegradationExporter
         }
     }
 
+    /// <summary>#2824: refuses a night whose drawn stars come out wider than <paramref name="maxSwelling"/> times its own faint stars.</summary>
+    internal static void RefuseSwollenNight(string sessionId, FaintStarWidth.Reading swelling, double maxSwelling)
+    {
+        if (swelling.Swelling > maxSwelling)
+        {
+            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+                $"{sessionId}: its drawn stars come out {swelling.Swelling:F2} times as wide as its own faint stars, over --max-field-swelling {maxSwelling}: its field profile was fitted on swollen bright stars (#2824)"));
+        }
+    }
+
     /// <summary>One injected star, in the cell's coordinates (pixel centres at integers), per channel where it varies. A
     /// <paramref name="Lobe"/> is part of the star before it (<see cref="InjectedStar.Lobe"/>): the eval does not score it.
     /// <paramref name="HaloGain"/> is each channel's wing factor where the export drew one (R2s2), null where it drew the
@@ -833,11 +843,7 @@ public static partial class DatasetDegradationExporter
                     string.Join(" / ", swelling.DrawnFwhm.Select(static w => w.ToString("F2", CultureInfo.InvariantCulture))),
                     string.Join(" / ", swelling.FaintFwhm.Select(static w => w.ToString("F2", CultureInfo.InvariantCulture))),
                     string.Join(" / ", swelling.FaintFits));
-                if (swelling.Swelling > maxSwelling)
-                {
-                    throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
-                        $"{sessionId}: its drawn stars come out {swelling.Swelling:F2} times as wide as its own faint stars, over --max-field-swelling {maxSwelling}: its field profile was fitted on swollen bright stars (#2824)"));
-                }
+                RefuseSwollenNight(sessionId, swelling, maxSwelling);
             }
             if (options.SaturatedByLevel)
             {
