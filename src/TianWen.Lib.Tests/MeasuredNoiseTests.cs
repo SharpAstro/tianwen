@@ -176,6 +176,17 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
         remover.Seen.TryDequeue(out var estimated).ShouldBeTrue();
         float.IsNaN(estimated).ShouldBeTrue("a master with no sidecar is estimated");
         said.ShouldContain(line => line.Contains("no standard error beside it; its plane is estimated"));
+
+        // A remover that reads no measured noise (RC-Astro): the sidecar is not read and the run says so once.
+        var deaf = new NoiseRecorder { TakesMeasuredNoise = false };
+        var (deafCommand, deafSaid) = ImageCommand(deaf);
+        var deafExit = await deafCommand.Parse(["remove-stars", withSidecar, "--no-protect-cores", "--no-fill-digs", "--no-stars", "--measured-noise", "-o", Path.Combine(dir, "deaf.fits")])
+            .InvokeAsync(cancellationToken: ct);
+        deafExit.ShouldBe(0);
+        deaf.Seen.TryDequeue(out var deafSeen).ShouldBeTrue();
+        float.IsNaN(deafSeen).ShouldBeTrue("a remover that reads no measured noise is handed none");
+        deafSaid.ShouldContain(line => line.Contains("reads no measured noise"));
+        deafSaid.ShouldNotContain(line => line.Contains("its plane is read from its measured noise"));
     }
 
     /// <summary>The operation's own command line carries the setting, so an edit list's step and the verb run alike.</summary>
@@ -237,6 +248,8 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
     private sealed class NoiseRecorder : IStarRemover
     {
         public string Name => "Test/noise-recorder";
+
+        public bool TakesMeasuredNoise { get; init; } = true;
 
         public ConcurrentQueue<float> Seen { get; } = new();
 

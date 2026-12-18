@@ -38,6 +38,12 @@ public interface IStarRemover : IImageEnhancer
     bool TakesCatalogue => false;
 
     /// <summary>
+    /// Whether this remover reads the stack's measured noise (<see cref="EnhanceOptions.StandardError"/>) for its noise plane:
+    /// true only for TianWen's own model. RC-Astro ignores it, so a caller that would read the sidecars asks first.
+    /// </summary>
+    bool TakesMeasuredNoise => false;
+
+    /// <summary>
     /// The remover <paramref name="options"/> run, chosen ONCE: this one for a remover that is one model; for a dispatcher
     /// that chooses its backend per run (StarXTerminator where it serves, else TianWen's own), that backend. The split
     /// (<c>NarrowbandCombination.SplitStarsAsync</c>) runs what this returns and asks the same remover whether its plate

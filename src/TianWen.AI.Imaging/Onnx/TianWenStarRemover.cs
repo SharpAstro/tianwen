@@ -64,6 +64,9 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
     /// <summary>The model digs under the stars it takes, so the split fills the digs after it (#2204).</summary>
     public bool TakesDigFill => true;
 
+    /// <summary>The model's noise plane is read from the stack's measured standard error where it is given (<see cref="EnhanceOptions.StandardError"/>).</summary>
+    public bool TakesMeasuredNoise => true;
+
     /// <summary>
     /// Serves a mono or a colour frame whose weights resolve with a contract beside them. Answered by file probes, never a
     /// session build or a hash, so the canonical program can ask it before any inference; a contract that is present but

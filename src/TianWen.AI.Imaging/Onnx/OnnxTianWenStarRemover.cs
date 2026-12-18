@@ -15,6 +15,7 @@ using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.StarRemoval;
+using TianWen.Lib.Stat;
 
 namespace TianWen.AI.Imaging.Onnx;
 
@@ -297,6 +298,9 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// (<see cref="EnhanceOptions.Catalogue"/>).</summary>
     public bool TakesCatalogue => _models.Any(static m => m.Catalogue is not null);
 
+    /// <summary>The noise plane is read from <see cref="EnhanceOptions.StandardError"/> where it is given.</summary>
+    public bool TakesMeasuredNoise => true;
+
     public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         => Task.Run(() => Remove(input, scene: null, standardError: null, cancellationToken), cancellationToken);
 
@@ -575,27 +579,31 @@ internal static class StarRemoverRunner
         }
     }
 
-    /// <summary>A black point's rule in words, for a log line.</summary>
-    // A channel's median measured noise (finite pixels) over its estimated calibration's sigma at its background, both in the frame's units.
+    // A channel's median measured noise (positive finite pixels of the whole frame) over its estimated calibration's sigma at its
+    // background, both in the frame's units: what the log reports, and never a gate (each pixel is bounded on its own). The
+    // median is a selection (NthSmallest) over one compacted copy, never a sort.
     private static double MeasuredOverEstimated(Image standardError, int channel, LinearDegradation.NoiseCalibration calibration)
     {
-        var finite = new List<float>();
-        foreach (var v in standardError.GetChannelSpan(channel))
+        var channelSpan = standardError.GetChannelSpan(channel);
+        var buffer = new float[channelSpan.Length];
+        var count = StatisticsHelper.CompactFinite(channelSpan, buffer);
+        var kept = 0;
+        for (var i = 0; i < count; i++)
         {
-            if (float.IsFinite(v) && v > 0f)
+            if (float.IsFinite(buffer[i]) && buffer[i] > 0f)
             {
-                finite.Add(v);
+                buffer[kept++] = buffer[i];
             }
         }
         var estimated = calibration.SigmaAt(calibration.BackgroundAdu, N2nLinearRunner.MasterPlaneDepth);
-        if (finite.Count == 0 || !(estimated > 0))
+        if (kept == 0 || !(estimated > 0))
         {
             return double.NaN;
         }
-        finite.Sort();
-        return finite[finite.Count / 2] / estimated;
+        return StatisticsHelper.NthSmallest(buffer.AsSpan(0, kept), kept / 2) / estimated;
     }
 
+    /// <summary>A black point's rule in words, for a log line.</summary>
     internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
         => sigma is { } depth
             ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")
@@ -769,11 +777,11 @@ internal static class StarRemoverRunner
             var said = string.Join(" / ", ratios.Select(static r => r.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
             if (ratios.All(static r => r <= 1.0))
             {
-                logger?.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), each pixel at most the estimate's; measured over estimated at the background {Ratios}", said);
+                logger?.LogInformation("StarRemoverRunner: the plane is read from the frame's measured noise (its standard error), each pixel at most the estimate's; the frame's median measured over its estimate at the background {Ratios}", said);
             }
             else
             {
-                logger?.LogWarning("StarRemoverRunner: the frame's measured noise stands above its estimate at the background ({Ratios}), which can only overstate the grain between the stars: the measurement is held at the estimate wherever it is above it", said);
+                logger?.LogWarning("StarRemoverRunner: the frame's median measured noise stands above its estimate at the background ({Ratios}), which can only overstate the grain between the stars: the measurement is held at the estimate wherever it is above it", said);
             }
         }
 
