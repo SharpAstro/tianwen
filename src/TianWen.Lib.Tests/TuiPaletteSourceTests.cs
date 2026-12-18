@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Cli.Tui;
 using TianWen.Lib.IO;

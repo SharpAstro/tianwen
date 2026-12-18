@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Planetary;
 

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using NSubstitute;
 using Shouldly;
 using TianWen.Cli.Tui;

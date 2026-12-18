@@ -1,3 +1,4 @@
+using SharpAstro.Raster;
 ﻿using DIR.Lib;
 using LAN.Lib;
 using Microsoft.Extensions.DependencyInjection;

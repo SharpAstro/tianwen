@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
@@ -78,8 +78,8 @@ public static class PlateSolveAnnotator
             imageMaxValue: image.MaxValue,
             imageUnitReferred: image.IsUnitReferred);
 
-        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-        image.RenderStretchedRgba(uniforms, renderer.Surface.Pixels.AsSpan());
+        var renderer = new RgbaImage(width, height);
+        image.RenderStretchedRgba(uniforms, renderer.Pixels.AsSpan());
 
         // 2. Walk each detected star, find its nearest catalog candidate, draw the overlay.
         var matchRadiusDeg = matchRadiusArcsec / 3600.0;
@@ -90,7 +90,7 @@ public static class PlateSolveAnnotator
             ct.ThrowIfCancellationRequested();
 
             // Detected centroid -- green circle.
-            DrawCircle(renderer, star.XCentroid, star.YCentroid, DetectedRadiusPx, DetectedColor);
+            DrawDetectedMark(renderer, star.XCentroid, star.YCentroid);
 
             // A centroid is already in the frame the WCS answers in; there is nothing to add to it.
             var sky = wcs.PixelToSky(star.XCentroid, star.YCentroid);
@@ -125,39 +125,61 @@ public static class PlateSolveAnnotator
             // what the photometric fit actually saw.
             var accepted = bestDistDeg <= matchRadiusDeg && bestHasBmv && bestHasVmag;
 
-            DrawCross(renderer,
-                (float)(proj.X - 1), (float)(proj.Y - 1),
-                CrossArmPx,
-                accepted ? CatalogAccepted : CatalogRejected);
-
             // Line from detected -> catalog, coloured by miss magnitude. Three bands so
             // the typical residual scale jumps out: green=match, yellow=close-but-rejected,
             // red=way off (lens distortion / wrong-star).
-            var lineColor = bestDistDeg <= matchRadiusDeg ? LineMatch
-                : bestDistDeg <= matchRadiusDeg * 3 ? LineClose
-                : LineFar;
-            renderer.DrawLine(
-                star.XCentroid, star.YCentroid,
-                (float)(proj.X - 1), (float)(proj.Y - 1),
-                lineColor, thickness: 1);
+            var band = bestDistDeg <= matchRadiusDeg ? ResidualBand.Within
+                : bestDistDeg <= matchRadiusDeg * 3 ? ResidualBand.Close
+                : ResidualBand.Far;
+            DrawCatalogMark(renderer, star.XCentroid, star.YCentroid, proj.X, proj.Y, accepted, band);
         }
 
         // 3. Encode PNG with cICP sRGB (same colour signal the master previews carry,
         // 4 bytes instead of ~600-byte iCCP profile per PNG-3 §6.1 priority order).
-        var png = PngWriter.Encode(renderer.Surface.Pixels, width, height, new PngWriteOptions { Cicp = CicpChunk.Srgb });
+        var png = PngWriter.Encode(renderer.Pixels, width, height, new PngWriteOptions { Cicp = CicpChunk.Srgb });
         await File.WriteAllBytesAsync(outputPath, png, ct);
     }
 
-    private static void DrawCircle(RgbaImageRenderer renderer, float cx, float cy, int radius, RGBAColor32 color)
+    /// <summary>How far a catalog projection landed from its detected star, in multiples of the match tolerance.</summary>
+    internal enum ResidualBand { Within, Close, Far }
+
+    /// <summary>The circle at a detected centroid, drawn for every star.</summary>
+    internal static void DrawDetectedMark(RgbaImage renderer, float x, float y)
+        => DrawCircle(renderer, x, y, DetectedRadiusPx, DetectedColor);
+
+    /// <summary>
+    /// The cross at the projected catalog position and the residual line back to the detected centroid.
+    /// The projection is still shifted by 1 px (proj - 1), as the matching loop always did.
+    /// </summary>
+    internal static void DrawCatalogMark(RgbaImage renderer, float detectedX, float detectedY, double projX, double projY, bool accepted, ResidualBand band)
+    {
+        DrawCross(renderer,
+            (float)(projX - 1), (float)(projY - 1),
+            CrossArmPx,
+            accepted ? CatalogAccepted : CatalogRejected);
+
+        var lineColor = band switch
+        {
+            ResidualBand.Within => LineMatch,
+            ResidualBand.Close => LineClose,
+            _ => LineFar
+        };
+        renderer.DrawLine(
+            detectedX, detectedY,
+            (float)(projX - 1), (float)(projY - 1),
+            lineColor, thickness: 1);
+    }
+
+    private static void DrawCircle(RgbaImage renderer, float cx, float cy, int radius, RGBAColor32 color)
     {
         var x0 = (int)MathF.Round(cx) - radius;
         var y0 = (int)MathF.Round(cy) - radius;
         var x1 = x0 + 2 * radius;
         var y1 = y0 + 2 * radius;
-        renderer.DrawEllipse(new RectInt(new PointInt(x0, y0), new PointInt(x1, y1)), color, strokeWidth: 1f);
+        renderer.DrawEllipse(x0, y0, x1, y1, color, 1f);
     }
 
-    private static void DrawCross(RgbaImageRenderer renderer, float cx, float cy, int armPx, RGBAColor32 color)
+    private static void DrawCross(RgbaImage renderer, float cx, float cy, int armPx, RGBAColor32 color)
     {
         var xi = (int)MathF.Round(cx);
         var yi = (int)MathF.Round(cy);

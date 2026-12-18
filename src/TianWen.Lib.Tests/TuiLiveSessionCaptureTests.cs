@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Cli.Tui;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing.PolarAlignment;

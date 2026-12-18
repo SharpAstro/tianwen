@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
 using TianWen.UI.Abstractions;

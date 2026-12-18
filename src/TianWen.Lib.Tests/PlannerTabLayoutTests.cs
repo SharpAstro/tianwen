@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using NSubstitute;
 using Shouldly;

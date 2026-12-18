@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Grading;
 using TianWen.Lib.Imaging.Workbench;

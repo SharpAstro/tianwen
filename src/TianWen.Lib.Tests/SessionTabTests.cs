@@ -2,6 +2,7 @@
 using System.Linq;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;

@@ -1,5 +1,5 @@
-using DIR.Lib;
 using Shouldly;
+using SharpAstro.Raster;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -143,8 +143,8 @@ public class FindBestFocusTests(ITestOutputHelper testOutputHelper)
     {
         // Transparent canvas (alpha=0) so the V-curve and dots render on top of nothing; 
         // matches the prior MagickImage(MagickColors.Transparent, 1000, 1000) setup.
-        using var renderer = new RgbaImageRenderer(1000, 1000);
-        renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 0));
+        var renderer = new RgbaImage(1000, 1000);
+        renderer.Clear(new RGBAColor32(0, 0, 0, 0));
         var xMargin = (int)Math.Ceiling(renderer.Width * 0.1);
         var yMargin = (int)Math.Ceiling(renderer.Height * 0.1);
 
@@ -153,7 +153,7 @@ public class FindBestFocusTests(ITestOutputHelper testOutputHelper)
         var outputDir = SharedTestData.CreateTempTestOutputDir(callerName);
         var fullPath = Path.Combine(outputDir, fileName);
 
-        var pngBytes = DisplayImageWriter.EncodePng(renderer.Surface.Pixels, renderer.Surface.Width, renderer.Surface.Height);
+        var pngBytes = DisplayImageWriter.EncodePng(renderer.Pixels, renderer.Width, renderer.Height);
         await File.WriteAllBytesAsync(fullPath, pngBytes);
 
         testOutputHelper.WriteLine("Result: " + solution);

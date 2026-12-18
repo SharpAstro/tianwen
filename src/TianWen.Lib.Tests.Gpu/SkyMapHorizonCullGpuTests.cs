@@ -1,4 +1,5 @@
 using DIR.Lib;
+using SharpAstro.Raster;
 using SdlVulkan.Renderer;
 using System;
 using System.Threading;

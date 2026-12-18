@@ -1180,6 +1180,22 @@ trigger, and over the refilled stars of those bands the core's depth spreads wid
 the sweep's rms (pits 5.4 % and 0.3 %, 5,957 stars refilled, inpaint 9.25 %, holes 158) and at 3 sigma of it (1.2 %
 and 0.3 %, 13,951, 10.64 %, 238).
 
+**The sweep reads its noise once, before its first round, and the report reads the same (#2203).** It read its per-pixel
+rms (`ChannelRms`) again each round, from the plate after the round before's refills. A refill is smoother than the grain it
+replaces, so the rms fell round every refill, and the next round's test there was stricter and its refill wider. On eta
+Carinae 2022-12-24 a bright star's refill grew 12, 18 and 40 px over the three rounds as the rms read at its centre fell from
+0.0029 to 0.0009, and filled a disc of the nebula; it was found while a pass for fainter stars (#2203) tipped the same star a
+round earlier. The report (`ChannelHoleDepth`, `HoleNullRate`) read the rms once more after the sweep, so it judged the
+cores the sweep left against the noise the fills had lowered, and counted holes the sweep could not see. Now one read,
+before the sweep's first round, serves both. On a 384 px crop of
+that master round the star (`HoleSweepNoiseTests`), 4,631 of the 5,652 pixels 15 to 45 px from it were inpainted before and
+2,466 after. On the four masters read (Lagoon-Trifid 2023-06-16, eta Carinae 2022-12-24, the SMC 2024-10-02, M42 2021-11-28)
+the inpainted area falls a little on each, the peaks and dips on smooth sky, counted at 4, 5 and 6 times the true pixel noise,
+stay within 1.2 % of the plate main built, and the plate's holes count falls (Lagoon 612 to 560, eta Carinae 1,859 to 1,642,
+the SMC 3,140 to 3,127, M42 533 to 529). Leaving the filled pixels out of the rms instead was measured and not adopted: where
+fills are dense, the map read a nebula's noise from the darker sky beside it and filled more (eta Carinae's disc came back,
+and M42's core edge was smeared).
+
 **Each run records what built it.** `tianwen dataset starless-plates` appends one line to
 `stats/starless-plates.provenance.jsonl`, beside the store, as it starts: the library's version and commit (the one
 the bake's launcher reads off the binary), the start time and the builder's options. A run resumed under another
@@ -15948,10 +15964,52 @@ the stars the plate changes by at most 0.03 of the noise on four nights' bright 
 Andromeda, Tarantula and Sagittarius masters (Andromeda's plate is the same to the last bit with and without the option).
 Only `remove-stars` and its workbench step read the sidecar so far: the enhance pipeline splits stars on a frame that may be
 deblurred (whose noise the stack did not measure), and `image combine` on a luminance made of several channels (whose noise is
-none of their sidecars), so both keep the estimate until the measurement is carried through those steps. The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
+none of their sidecars), so both keep the estimate until the measurement is carried through those steps (#2839). The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
 the half pairs; the remover reads it as it is, by default. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
 62 %) barely moves, and flat ground at the training relation still leaves 11.5 % against our tiles' 4 %: something else holds
 there.
+
+**Where the dark-sky gap stands after it (2026-12-18).** The ten-night read split by each planted star's peak over the local
+noise (the two control seeds' mean, 1,168 dark-sky stars, in quartiles; `peaks.py`, a scratch script not in the tree, re-plants
+each night with the read's seed):
+
+| peak over local noise | StarXTerminator leaves | the estimated plane | the measured plane |
+|---|---|---|---|
+| 2.3 to 4.5 | 47.6 % | 64.4 % | 58.0 % |
+| 4.5 to 5.9 | 27.4 % | 50.3 % | 42.5 % |
+| 5.9 to 7.7 | 15.8 % | 33.6 % | 21.4 % |
+| 7.7 to 16.7 | 8.2 % | 15.1 % | 12.2 % |
+
+Both leave more as a star gets fainter; ours starts leaving them about 1 to 1.5 noise units brighter, and the measured plane
+closes part of that in every band. Two nights hold most of what is left:
+- **Lagoon-Trifid 2023-06-16** (24.6 % against 2.5 %). At 1:1, scaled to each crop's grain, every star that can be seen is
+  taken; what stays is the planted 2 to 3 grain bumps (`look_lag2.py`, a scratch script). R25nb, with the dual-band nights added, leaves 24.6 %
+  there too, and the width input about 30 %.
+- **The OSC Orion 2021-11-28**, whose sidecar already sits at the grain (0.93 to 0.95), so the plane was right there.
+
+**The plate builder's 5 sigma is not 5 sigma of the grain on smooth sky (#2203; measured 2026-12-19).** Measured directly, on ten masters: each
+subtracted, unsaturated star the builder recorded at 5 to 20 sigma on smooth sky (texture under 1.15) has its light (the master
+less the plate) put through the finder's Gaussian at the plate's PSF and read against the plate's own filtered grain round it
+(a 33 px high-pass, the same Gaussian, the robust spread in a 101 px box away from every catalogued star; `sig_true.py`, a
+scratch script). Against the significance the builder recorded, the ratio is 1.50 in the 10 to 20 band over all ten masters, 0.94 to 2.34 by
+master (Lagoon-Trifid 2023-06-16 1.61, eta Carinae 2022-12-24 2.34, the SMC 2024-10-02 0.94); it is 1.44 at 7 to 10 and 1.34 at 5 to 7,
+held down by the Eddington bias of a star found at the threshold (it was lifted by its noise). So, pooled over the ten masters, the builder's 5 sigma is about 6.7 to 7.5
+sigma of the grain there (by master it runs from about 4.7 on the SMC, at 0.94, to about 11.7 on eta Carinae, at 2.34), and a star at 5 to 7 of the grain is left on the plate. They are real stars, not noise: on the
+plates, peaks of 6 times the true pixel noise (true pixel noise, not the filtered plane the 5 to 7 above is read in: different
+units) outnumber dips of 6, which noise makes as often, by 11 to 1 on Lagoon-Trifid.
+An earlier version of this paragraph derived the factor from the builder's `LocalSigma` against the grain (1.1 to 1.6 on
+smooth sky, `plate_sigma.py`, a scratch script not in the tree). That ratio does not carry over: the finder divides by its rms map and then normalises by the
+robust spread of that quotient, so a uniform overstatement of the rms cancels (pilot's review of #2840). The direct ratio above
+is the measurement to use.
+
+**What was tried instead of a lowered threshold (2026-12-19).** Lowering the builder's threshold over the whole frame was rejected before
+(#2203's step 1: it takes M42's nebula texture), so the builder gets a grain pass (`--grain-pass`, off by default, on the
+`smooth-sky-threshold` branch). After its own passes it looks again on smooth sky against the grain of the residual, outside every subtracted star's
+reach, and fits what it finds. Against the same build without it, on four masters, it takes 25 % (Lagoon-Trifid 2023-06-16),
+11 % (eta Carinae 2022-12-24) and 14 % (the SMC 2024-10-02) of the peaks left at 6 times the true pixel noise on smooth sky (M42
+2021-11-28: 802 to 829, up). Its dips of 6 are fewer or level on three of four masters (Lagoon-Trifid 1,540 to 1,173, the SMC 431
+to 416) and 23 more on eta Carinae (1,395 to 1,418). Building it found a runaway in the hole sweep that every plate had: #2841. R25g,
+registered on #2203, tests in training whether plates without those stars teach the model to leave fewer.
 
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 

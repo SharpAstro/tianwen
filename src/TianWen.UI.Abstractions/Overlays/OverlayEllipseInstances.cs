@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.SOFA;
 
 namespace TianWen.UI.Abstractions.Overlays;

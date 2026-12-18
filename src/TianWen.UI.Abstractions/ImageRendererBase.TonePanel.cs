@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Immutable;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Imaging.Planetary;
 using TianWen.Lib.Imaging;
 

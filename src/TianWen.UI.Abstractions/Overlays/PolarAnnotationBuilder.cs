@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Sequencing.PolarAlignment;
 

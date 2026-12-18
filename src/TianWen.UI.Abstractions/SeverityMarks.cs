@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Globalization;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Sequencing;
 
 namespace TianWen.UI.Abstractions
