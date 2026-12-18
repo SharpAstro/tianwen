@@ -2084,10 +2084,16 @@ public static class ClassicalStarRemover
         {
             // Each index is written by its own iteration only.
             var dugAlone = new bool[fits.Count];
+            // One noise for every round, read before the first. Read again each round it counted the round before's refills,
+            // which are smoother than the grain they replace, so it fell round every refill and the next round's test there
+            // was stricter and its refill wider: on eta Carinae a bright star's refill grew 12, 18 and 40 px over three
+            // rounds as the noise read at its centre fell from 0.0029 to 0.0009 (#2203, 2026-12-19). Leaving the filled
+            // pixels out of the measure instead read a nebula's noise from the darker sky beside it where fills are dense,
+            // and filled more.
+            var rms = ChannelRms();
             for (var round = 0; round < HoleSweepRounds; round++)
             {
                 ct.ThrowIfCancellationRequested();
-                var rms = ChannelRms();
                 var discs = new System.Collections.Concurrent.ConcurrentBag<(int X, int Y, double R)>();
                 var dug = new System.Collections.Concurrent.ConcurrentBag<(int X, int Y)>();
                 ParallelFor.Run(fits.Count, k =>
