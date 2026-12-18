@@ -15971,25 +15971,28 @@ closes part of that in every band. Two nights hold most of what is left:
   there too, and the width input about 30 %.
 - **The OSC Orion 2021-11-28**, whose sidecar already sits at the grain (0.93 to 0.95), so the plane was right there.
 
-**The plate builder's 5 sigma is not 5 sigma of the grain on smooth sky (#2203).** Measured directly, on ten masters: each
+**The plate builder's 5 sigma is not 5 sigma of the grain on smooth sky (#2203; measured 2026-12-19).** Measured directly, on ten masters: each
 subtracted, unsaturated star the builder recorded at 5 to 20 sigma on smooth sky (texture under 1.15) has its light (the master
 less the plate) put through the finder's Gaussian at the plate's PSF and read against the plate's own filtered grain round it
 (a 33 px high-pass, the same Gaussian, the robust spread in a 101 px box away from every catalogued star; `sig_true.py`, a
-scratch script). Against the significance the builder recorded, the ratio is 1.50 over all ten masters, 0.94 to 2.34 by master
-(Lagoon-Trifid 2023-06-16 1.61, eta Carinae 2022-12-24 2.34, the SMC 2024-10-02 0.94). So the builder's 5 sigma is about 7.5
+scratch script). Against the significance the builder recorded, the ratio is 1.50 in the 10 to 20 band over all ten masters, 0.94 to 2.34 by
+master (Lagoon-Trifid 2023-06-16 1.61, eta Carinae 2022-12-24 2.34, the SMC 2024-10-02 0.94); it is 1.44 at 7 to 10 and 1.34 at 5 to 7,
+held down by the Eddington bias of a star found at the threshold (it was lifted by its noise). So the builder's 5 sigma is about 6.7 to 7.5
 sigma of the grain there, and a star at 5 to 7 of the grain is left on the plate. They are real stars, not noise: on the
-plates, peaks of 6 times the true pixel noise outnumber dips of 6, which noise makes as often, by 11 to 1 on Lagoon-Trifid.
+plates, peaks of 6 times the true pixel noise (true pixel noise, not the filtered plane the 5 to 7 above is read in: different
+units) outnumber dips of 6, which noise makes as often, by 11 to 1 on Lagoon-Trifid.
 An earlier version of this paragraph derived the factor from the builder's `LocalSigma` against the grain (1.1 to 1.6 on
-smooth sky, `plate_sigma.py`). That ratio does not carry over: the finder divides by its rms map and then normalises by the
+smooth sky, `plate_sigma.py`, a scratch script not in the tree). That ratio does not carry over: the finder divides by its rms map and then normalises by the
 robust spread of that quotient, so a uniform overstatement of the rms cancels (pilot's review of #2840). The direct ratio above
 is the measurement to use.
 
-**What was tried instead of a lowered threshold.** Lowering the builder's threshold over the whole frame was rejected before
-(#2203's step 1: it takes M42's nebula texture), so the builder gets a grain pass (`--grain-pass`, off by default, on #2203's
-branch). After its own passes it looks again on smooth sky against the grain of the residual, outside every subtracted star's
+**What was tried instead of a lowered threshold (2026-12-19).** Lowering the builder's threshold over the whole frame was rejected before
+(#2203's step 1: it takes M42's nebula texture), so the builder gets a grain pass (`--grain-pass`, off by default, on the
+`smooth-sky-threshold` branch). After its own passes it looks again on smooth sky against the grain of the residual, outside every subtracted star's
 reach, and fits what it finds. Against the same build without it, on four masters, it takes 25 % (Lagoon-Trifid 2023-06-16),
 11 % (eta Carinae 2022-12-24) and 14 % (the SMC 2024-10-02) of the peaks left at 6 times the true pixel noise on smooth sky (M42
-2021-11-28, with few, none), and adds no dips. Building it found a runaway in the hole sweep that every plate had: #2841. R25g,
+2021-11-28: 802 to 829, up). Its dips of 6 are fewer or level on three of four masters (Lagoon-Trifid 1,540 to 1,173, the SMC 431
+to 416) and 23 more on eta Carinae (1,395 to 1,418). Building it found a runaway in the hole sweep that every plate had: #2841. R25g,
 registered on #2203, tests in training whether plates without those stars teach the model to leave fewer.
 
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
