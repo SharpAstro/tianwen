@@ -1385,6 +1385,37 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         return catalogue ? null : "--giants-listed-by-size lists the giants in the catalogue planes; give --catalogue too";
     }
 
+    /// <summary>#2824: the refusal of <c>--max-field-swelling</c> or <c>--star-width-spread</c> outside <c>--mode stars</c>, which would
+    /// otherwise drop them without a word; null where there is none.</summary>
+    internal static string? StarWidthOptionsError(DatasetDegradationExporter.DegradationMode mode, double? maxFieldSwelling, string? starWidthSpread)
+    {
+        if (mode == DatasetDegradationExporter.DegradationMode.Stars)
+        {
+            return null;
+        }
+        if (maxFieldSwelling is not null)
+        {
+            return "--max-field-swelling reads the drawn stars' width; it needs --mode stars";
+        }
+        return starWidthSpread is not null ? "--star-width-spread draws injected stars; it needs --mode stars" : null;
+    }
+
+    /// <summary>#2824: <c>--star-width-spread</c>'s <c>sigma,widest</c>: sigma in (0, 0.5], widest in (1, the narrowest knot).</summary>
+    internal static bool TryParseStarWidthSpread(string text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out StarWidthSpread? spread)
+    {
+        spread = null;
+        var parts = text.Split(',');
+        if (parts.Length != 2
+            || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var sigma)
+            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var widest)
+            || !(sigma > 0.0 && sigma <= 0.5) || !(widest > 1.0 && widest < StarWidthSpread.NarrowestKnotWidths))
+        {
+            return false;
+        }
+        spread = new StarWidthSpread(sigma, widest);
+        return true;
+    }
+
     /// <summary>
     /// #2794: why <c>--reflection-offset</c>, <c>--reflection-wide-colour</c> or <c>--reflection-through-psf</c> cannot go as given, or
     /// null: each shapes the nebulae of <c>--reflection-nebulae</c>, so each needs it.
@@ -2473,6 +2504,21 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "With --reflection-nebulae (#2794): the nebula blurred by the width of the session's own stars, as the telescope and " +
                           "the air blur everything in a photo. Off: its detail goes down to single pixels, finer than any photo's.",
         };
+        var maxFieldSwellingOpt = new Option<double?>("--max-field-swelling")
+        {
+            Description = "--mode stars (#2824): each night's field profile drawn alone read against its own faint stars (significance " +
+                          "5 to 30) on the master, one fitter for both, logged in the file log; a night whose ratio is over this is refused, " +
+                          "named (its profile was fitted on swollen bright stars, and every drawn star would be as wide). Only the wide side is refused: " +
+                          "a night drawn too narrow is read in the log and left to the per-night correction. Off by default.",
+        };
+        var starWidthSpreadOpt = new Option<string?>("--star-width-spread")
+        {
+            Description = "--mode stars (#2824): sigma,widest: each plain and faint drawn star at a width of its own, its field width times a " +
+                          "log-normal factor of that sigma (in (0, 0.5]) held within [1/widest, widest] (widest under 1.6, the narrowest knot), " +
+                          "the same for its colours, its light kept. A real frame's stars span about 0.87 to 1.20 times its median width, where " +
+                          "every star of a tile was drawn at one. From a stream of its own, so the stars keep their places, brightness and " +
+                          "colours; each star's widths are in injections.jsonl (FwhmPx). Off by default.",
+        };
         var giantAureoleOpt = new Option<string?>("--giant-aureole")
         {
             Description = "With --giant-stars (R11): betaMin,betaMax,at3Min,at3Max: the giant's far wing, its Moffat exponent drawn uniform " +
@@ -2605,7 +2651,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -3036,6 +3082,26 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var reflectionWideColour = parseResult.GetValue(reflectionWideColourOpt);
             var reflectionNebulae = parseResult.GetValue(reflectionNebulaeOpt);
             var reflectionThroughPsf = parseResult.GetValue(reflectionThroughPsfOpt);
+            var maxFieldSwelling = parseResult.GetValue(maxFieldSwellingOpt);
+            if (StarWidthOptionsError(mode, maxFieldSwelling, parseResult.GetValue(starWidthSpreadOpt)) is { } starWidthError)
+            {
+                consoleHost.WriteError(starWidthError);
+                return 1;
+            }
+            StarWidthSpread? starWidthSpread = null;
+            if (parseResult.GetValue(starWidthSpreadOpt) is { } spreadText)
+            {
+                if (!TryParseStarWidthSpread(spreadText, out starWidthSpread))
+                {
+                    consoleHost.WriteError($"--star-width-spread is sigma,widest: sigma in (0, 0.5], widest in (1, {StarWidthSpread.NarrowestKnotWidths})");
+                    return 1;
+                }
+            }
+            if (maxFieldSwelling is { } swellingBar && !(swellingBar >= 1.0))
+            {
+                consoleHost.WriteError("--max-field-swelling is a ratio of widths, 1 or more");
+                return 1;
+            }
             if (ReflectionShapeConflict(reflectionOffset is not null, reflectionWideColour, reflectionThroughPsf, reflectionNebulae is not null) is { } reflectionShapeError)
             {
                 consoleHost.WriteError(reflectionShapeError);
@@ -3280,6 +3346,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 ReflectionOffset: reflectionOffset,
                 ReflectionWideColour: reflectionWideColour,
                 ReflectionThroughPsf: reflectionThroughPsf,
+                MaxFieldSwelling: maxFieldSwelling,
+                StarWidthSpread: starWidthSpread,
                 StarSpikeAngleDeg: starSpikeAngle,
                 SpikesByOptics: spikesByOptics,
                 GiantsListedBySize: giantsListedBySize,

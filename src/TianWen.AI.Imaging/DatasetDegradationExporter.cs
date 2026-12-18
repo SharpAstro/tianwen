@@ -655,6 +655,14 @@ namespace TianWen.AI.Imaging
         /// <param name="ReflectionThroughPsf">With <paramref name="ReflectionNebulae"/>: the nebula blurred by the width of the
         /// session's own stars, as the photo is (<see cref="TianWen.Lib.Imaging.StarRemoval.ReflectionNebulae.PsfFwhmPx"/>). False,
         /// its detail goes down to single pixels, as every export before drew it.</param>
+        /// <param name="StarWidthSpread">Stars mode (#2824): each plain and faint drawn star at a width of its own, its light kept
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.StarWidthSpread"/>), from a stream of its own, so the stars keep their places,
+        /// brightness and colours; each star's widths are in injections.jsonl (FwhmPx). Null, every star at its field's width, as
+        /// every export before.</param>
+        /// <param name="MaxFieldSwelling">Stars mode (#2824): each night's field profile drawn alone is read against its own faint
+        /// stars on the master, one fitter for both (<see cref="TianWen.Lib.Imaging.StarRemoval.FaintStarWidth"/>), logged, and a
+        /// night whose ratio is over this refused, named: its profile was fitted on swollen bright stars and every drawn star
+        /// would be as wide. Null, nothing is measured, as every export before.</param>
         /// <param name="StarSpikeAngleDeg">R14, with <paramref name="StarSpikes"/>: every session's spikes at this angle, degrees from
         /// +x, in place of the one its stars show; for a rig whose spider is known, or whose stars are too few or too small to
         /// read. Null, measured per session.</param>
@@ -810,7 +818,9 @@ namespace TianWen.AI.Imaging
             bool SaturatedByLevel = false,
             bool StarBetaFromPhotos = false,
             bool ColoursFromBright = false,
-            bool ReflectionThroughPsf = false);
+            bool ReflectionThroughPsf = false,
+            double? MaxFieldSwelling = null,
+            TianWen.Lib.Imaging.StarRemoval.StarWidthSpread? StarWidthSpread = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

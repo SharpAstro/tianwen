@@ -2915,6 +2915,52 @@ namespace TianWen.Lib.Tests
             ReadInjectionRows(moffat.OutDir).SelectMany(static i => i.Stars).ShouldAllBe(static s => s.FwhmPx.All(static f => f == PlateFwhm));
         }
 
+        /// <summary>
+        /// #2824: the swelling bar reads the night's field profile, so a plate without one is refused under it even where the
+        /// PSF store's Moffat draws; a width spread draws each plain star at its own width, its light kept, every star where the
+        /// export without it puts it.
+        /// </summary>
+        [Fact]
+        public async Task TheSwellingBarNeedsTheFieldProfileAndAWidthSpreadDrawsEachStarAtItsOwnWidth()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake, fieldProfile: false);
+            var plain = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "spread-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, Profile: StarProfileFamily.Moffat);
+            var barred = plain with { OutDir = Path.Combine(_root, "swelling-no-profile"), MaxFieldSwelling = 1.2 };
+            (await DatasetDegradationExporter.RunAsync(barred, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(1,
+                "the bar reads the field profile, which this plate has none of");
+
+            var spread = new StarWidthSpread(0.12, 1.4);
+            var wide = plain with { OutDir = Path.Combine(_root, "spread-on"), StarWidthSpread = spread };
+            (await DatasetDegradationExporter.RunAsync(plain, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(wide, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            var a = ReadInjectionRows(plain.OutDir).SelectMany(static i => i.Stars).ToArray();
+            var b = ReadInjectionRows(wide.OutDir).SelectMany(static i => i.Stars).ToArray();
+            b.Length.ShouldBe(a.Length);
+            a.Length.ShouldBeGreaterThan(10, "premise: the export draws stars");
+            var factors = new List<double>();
+            for (var i = 0; i < a.Length; i++)
+            {
+                (b[i].X, b[i].Y, b[i].Saturated).ShouldBe((a[i].X, a[i].Y, a[i].Saturated));
+                if (a[i].Saturated)
+                {
+                    b[i].FwhmPx.ShouldBe(a[i].FwhmPx, "a saturated star keeps its width");
+                    continue;
+                }
+                var factor = b[i].FwhmPx[0] / a[i].FwhmPx[0];
+                factor.ShouldBeInRange((1.0 / spread.MaxFactor) - 1e-3, spread.MaxFactor + 1e-3);
+                for (var c = 0; c < a[i].FwhmPx.Length; c++)
+                {
+                    (b[i].FwhmPx[c] / a[i].FwhmPx[c]).ShouldBe(factor, 1e-3, "one factor for every colour");
+                    b[i].Amplitude[c].ShouldBe(a[i].Amplitude[c] / (factor * factor), 1e-3 * a[i].Amplitude[c], "its light kept");
+                }
+                factors.Add(factor);
+            }
+            factors.Distinct().Count().ShouldBeGreaterThan(factors.Count / 2, "each star its own width");
+        }
+
         /// <summary>H3's control: at-site placement puts every star on a site the plate builder subtracted.</summary>
         [Fact]
         public async Task AnAtSiteStarsDrawPutsEveryStarOnASubtractedSite()
@@ -3838,6 +3884,37 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>#2824: --max-field-swelling reads a night's drawn width from its field profile, so a night with none (or a Moffat
+        /// asked for, which draws no field profile at all) is refused naming the session, the option and the fix; a night whose faint
+        /// stars cannot be read is refused too, rather than passed unchecked.</summary>
+        [Fact]
+        public async Task AFieldSwellingBarOnANightThatCannotBeReadRefusesTheNight()
+        {
+            var bake = BuildBakeWithHalves();
+            var ct = TestContext.Current.CancellationToken;
+            var (noProfileRoot, _) = await BuildPlatesStoreAsync(bake, fieldProfile: false);
+            var noProfile = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "swelling-no-profile"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: noProfileRoot,
+                Profile: StarProfileFamily.Moffat, MaxFieldSwelling: 1.2);
+            var errors = new ErrorLines();
+            (await DatasetDegradationExporter.RunAsync(noProfile, errors, ct)).Failed.ShouldBe(1);
+            var text = string.Join('\n', errors.Lines);
+            text.ShouldContain(SessionId);
+            text.ShouldContain("--max-field-swelling");
+            text.ShouldContain("--profiles-only");
+
+            // With a profile but no faint stars to read it against (the fixture's catalogue has none): refused as unreadable.
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var unreadable = noProfile with { OutDir = Path.Combine(_root, "swelling-unreadable"), PlatesRoot = platesRoot, Profile = StarProfileFamily.Field };
+            var unreadableErrors = new ErrorLines();
+            (await DatasetDegradationExporter.RunAsync(unreadable, unreadableErrors, ct)).Failed.ShouldBe(1);
+            var unreadableText = string.Join('\n', unreadableErrors.Lines);
+            unreadableText.ShouldContain(SessionId);
+            unreadableText.ShouldContain("--max-field-swelling");
+            unreadableText.ShouldContain("too few isolated faint stars");
+        }
+
         [Fact]
         public async Task ReflectionNebulaeAreRefusedWithoutASyntheticBackgroundOrGiantsAndGiantsAtZeroWithoutThem()
         {
@@ -4211,6 +4288,8 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.HaloOverPlate), options with { HaloOverPlate = true }),
                 (nameof(DatasetDegradationExporter.Options.StarBeta), options with { StarBeta = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
+                (nameof(DatasetDegradationExporter.Options.StarWidthSpread), options with { StarWidthSpread = new StarWidthSpread(0.12, 1.4) }),
+                (nameof(DatasetDegradationExporter.Options.MaxFieldSwelling), options with { MaxFieldSwelling = 1.1 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaFromPhotos), options with { StarBetaFromPhotos = true }),
                 (nameof(DatasetDegradationExporter.Options.ColoursFromBright), options with { ColoursFromBright = true }),
                 (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),
