@@ -4211,6 +4211,8 @@ namespace TianWen.Lib.Tests
                 (nameof(DatasetDegradationExporter.Options.HaloOverPlate), options with { HaloOverPlate = true }),
                 (nameof(DatasetDegradationExporter.Options.StarBeta), options with { StarBeta = 3.0 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaDraw), options with { StarBetaDraw = new StarBetaDraw(0.5, 2.0, 6.0, 1.0) }),
+                (nameof(DatasetDegradationExporter.Options.StarWidthSpread), options with { StarWidthSpread = new StarWidthSpread(0.12, 1.4) }),
+                (nameof(DatasetDegradationExporter.Options.MaxFieldSwelling), options with { MaxFieldSwelling = 1.1 }),
                 (nameof(DatasetDegradationExporter.Options.StarBetaFromPhotos), options with { StarBetaFromPhotos = true }),
                 (nameof(DatasetDegradationExporter.Options.ColoursFromBright), options with { ColoursFromBright = true }),
                 (nameof(DatasetDegradationExporter.Options.GiantStars), options with { GiantStars = new GiantStarDraw(0.5) }),

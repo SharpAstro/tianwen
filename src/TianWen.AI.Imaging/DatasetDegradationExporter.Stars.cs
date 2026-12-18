@@ -60,7 +60,7 @@ public static partial class DatasetDegradationExporter
         int ClipExceeded);
 
     /// <summary>What one session's draws collect for its <see cref="InjectionMeasureRow"/>.</summary>
-    private sealed class InjectionMeasures
+    internal sealed class InjectionMeasures
     {
         public InjectionMeasures(int channels)
         {
@@ -95,7 +95,9 @@ public static partial class DatasetDegradationExporter
 
         public int ClipExceeded { get; set; }
 
-        private readonly Dictionary<int, (double FwhmPx, double Beta)?> _reference = new Dictionary<int, (double FwhmPx, double Beta)?>();
+        // Keyed by the drawn width as well as the channel: under --star-width-spread each star has a FWHM of its own, and the
+        // reference a star is read back against is that of its own drawn width, not the first star's.
+        private readonly Dictionary<(int Channel, double FwhmPx, double Beta), (double FwhmPx, double Beta)?> _reference = new();
 
         // What a star of this channel's profile is read back against: its drawn FWHM and beta for a Moffat or a Gaussian, the
         // noise-free fit of the profile alone for the field profile, which is no single Moffat (InjectionMeasure.ReferenceFit).
@@ -105,10 +107,11 @@ public static partial class DatasetDegradationExporter
             {
                 return (drawn.FwhmPx, drawn.Beta);
             }
-            if (!_reference.TryGetValue(channel, out var reference))
+            var key = (channel, drawn.FwhmPx, drawn.Beta);
+            if (!_reference.TryGetValue(key, out var reference))
             {
                 reference = InjectionMeasure.ReferenceFit(drawn);
-                _reference[channel] = reference;
+                _reference[key] = reference;
             }
             return reference;
         }
@@ -812,8 +815,13 @@ public static partial class DatasetDegradationExporter
                 throw new InvalidOperationException(
                     $"{sessionId}: the plate has no field profile ({stars.ProfilePath(sessionId)}); give the store its profiles with tianwen dataset starless-plates --profiles-only");
             }
-            if (options.MaxFieldSwelling is { } maxSwelling && field is not null)
+            if (options.MaxFieldSwelling is { } maxSwelling)
             {
+                if (field is null)
+                {
+                    throw new InvalidOperationException(
+                        $"{sessionId}: the plate has no field profile ({stars.ProfilePath(sessionId)}) to read its drawn width from, --max-field-swelling; give the store its profiles with tianwen dataset starless-plates --profiles-only");
+                }
                 // #2824: the field profile is fitted on the night's brightest stars and every star is drawn with it, so a night
                 // whose brightest stars are swollen draws all its stars that wide.
                 var swelling = FaintStarWidth.Measure(catalogue, master, plate, field)

@@ -1065,6 +1065,62 @@ public class StarInjectionTests(ITestOutputHelper output)
         sd.ShouldBeInRange(0.06, 0.16, "the factors spread about 1 as the sigma says");
     }
 
+    /// <summary>
+    /// #2824: a faint star (under the catalogue's limit, drawn from the luminosity function) is widened as a plain star is:
+    /// one factor on its profiles and its peaks, its place, significance and colour the plain plan's.
+    /// </summary>
+    [Fact]
+    public void AWidthSpreadWidensTheFaintStarsAndMovesNone()
+    {
+        var population = BuildPowerLawPopulation(3.0);
+        var spread = new StarWidthSpread(0.12, 1.4);
+        var plain = population.Plan(0, 0, 512, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(5), faintRng: new Random(6));
+        var wide = population.Plan(0, 0, 512, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(5), faintRng: new Random(6),
+            widthSpread: spread, widthRng: new Random(7));
+
+        plain.Faint.Length.ShouldBeGreaterThan(20, "premise: the cell has faint stars");
+        wide.Faint.Length.ShouldBe(plain.Faint.Length);
+        var widened = 0;
+        for (var i = 0; i < plain.Faint.Length; i++)
+        {
+            var (w, p) = (wide.Faint[i], plain.Faint[i]);
+            (w.X, w.Y, w.Faint).ShouldBe((p.X, p.Y, true));
+            var factor = w.Profiles[0].FwhmPx / p.Profiles[0].FwhmPx;
+            factor.ShouldBeInRange(1.0 / spread.MaxFactor - 1e-12, spread.MaxFactor + 1e-12);
+            w.Amplitudes[0].ShouldBe(p.Amplitudes[0] / (factor * factor), 1e-12 * p.Amplitudes[0], "the peak that keeps its light");
+            if (Math.Abs(factor - 1.0) > 1e-6)
+            {
+                widened++;
+            }
+        }
+        widened.ShouldBeGreaterThan(plain.Faint.Length / 2);
+    }
+
+    /// <summary>
+    /// #2824: a star's lobes are part of it, so they take its factor, and widen and keep their light with it.
+    /// </summary>
+    [Fact]
+    public void AWidthSpreadGivesAStarAndItsLobesOneFactorAndKeepsTheirLight()
+    {
+        var (catalogue, image) = LobeCatalogue();
+        ImmutableArray<FittedStar> pair = [catalogue[0], catalogue[1]];
+        var population = InjectionPopulation.Build(pair, image, image, 1.0, [(2.5, 3.0)], null, lobes: true);
+        var spread = new StarWidthSpread(0.3, 1.4);
+        var plain = population.Plan(0, 0, 256, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(11));
+        var wide = population.Plan(0, 0, 256, 0, InjectionPlacement.Random, StarProfileFamily.Moffat, 0.0, new Random(11),
+            widthSpread: spread, widthRng: new Random(4));
+
+        wide.Stars.Length.ShouldBe(2);
+        var (star, lobe) = (wide.Stars[0], wide.Stars[1]);
+        lobe.Lobe.ShouldBeTrue();
+        (lobe.X, lobe.Y).ShouldBe((plain.Stars[1].X, plain.Stars[1].Y), "the lobe keeps its offset");
+        var factor = star.Profiles[0].FwhmPx / plain.Stars[0].Profiles[0].FwhmPx;
+        Math.Abs(factor - 1.0).ShouldBeGreaterThan(1e-3, "premise: this seed moves the star");
+        (lobe.Profiles[0].FwhmPx / plain.Stars[1].Profiles[0].FwhmPx).ShouldBe(factor, 1e-12, "one factor on a star and its lobe");
+        star.Amplitudes[0].ShouldBe(plain.Stars[0].Amplitudes[0] / (factor * factor), 1e-9);
+        lobe.Amplitudes[0].ShouldBe(plain.Stars[1].Amplitudes[0] / (factor * factor), 1e-9, "the lobe's light is kept too");
+    }
+
     [Fact]
     public void AWidenedStarKeepsItsLightAndTheSpreadHoldsItsBounds()
     {
@@ -1084,6 +1140,15 @@ public class StarInjectionTests(ITestOutputHelper output)
         var widened = StarWidthSpread.Widen([round], 1.3)[0];
         widened.FwhmPx.ShouldBe(2.4 * 1.3, 1e-12);
         Light(widened, StarWidthSpread.KeepLight([1.0], 1.3)[0]).ShouldBe(Light(round, 1.0), Light(round, 1.0) * 0.01);
+
+        // The halo table follows the width: a field profile with a table keeps its light too.
+        var alpha = 2.4 / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / 3.0) - 1.0));
+        var withTable = new StarProfile(StarProfileFamily.Field, 2.4, 3.0, 1.0, 0.0,
+            Halo: [.. Enumerable.Range(0, 40).Select(static b => (float)(0.004 * Math.Exp(-b / 12.0)))], HaloAlpha: alpha);
+        var widenedTable = StarWidthSpread.Widen([withTable], 1.3)[0];
+        widenedTable.Halo.ShouldBe(withTable.Halo, "the table is a fraction of the peak per bin and is read at the radius over the width");
+        Light(widenedTable, StarWidthSpread.KeepLight([1.0], 1.3)[0]).ShouldBe(Light(withTable, 1.0), Light(withTable, 1.0) * 0.02);
+        Light(withTable, 1.0).ShouldBeGreaterThan(Light(round, 1.0), "premise: the table adds light");
 
         var spread = new StarWidthSpread(0.3, 1.25);
         var rng = new Random(3);

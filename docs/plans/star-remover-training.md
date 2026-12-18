@@ -15861,7 +15861,7 @@ profile, drawn alone with its halo table (`InjectionMeasure.ReferenceFit`), agai
 colour to the file log and refuses a night over the bar, by name. Over the 96 training nights it reads: median 1.00, half of them
 0.98 to 1.02; 8 drawn more than 10 % too wide (the two LMC luminance nights 1.36 and 1.35, eta Carinae H-alpha 1.23, Vela
 2025-01-30 1.22, eta Carinae 2022-12-24 1.19, the Rim Nebula 1.18, the drizzled LMC 1.17 and the drizzled SMC 1.16); 11 with a
-colour drawn more than 10 % too narrow (the comet 12P night 0.79, whose stack follows the comet). An earlier form fitted the
+colour drawn more than 10 % too narrow (the comet 12P night 0.79, whose stack follows the comet). Only the wide side is refused: the bar is a maximum, a night drawn too narrow is read in the log (every colour's ratio is printed) and left to the per-night correction (each night's drawn profile scaled to its faint stars' width), which this change does not make. An earlier form fitted the
 bright stars themselves and could not see the swelling: on the SMC only 86 of 300 fitted, the narrow ones.
 
 **Every star of a tile at one width.** On our 136 bright tiles, through the control (R25wc s0 and R25n s1, the same 4,152 faint
