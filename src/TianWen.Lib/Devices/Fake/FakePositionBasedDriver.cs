@@ -37,6 +37,17 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
     /// </summary>
     private MovingState? _currentMove;
 
+    /// <summary>EXPERIMENT: when set, a filter wheel's moves are traced here.</summary>
+    internal static System.Collections.Concurrent.ConcurrentQueue<string>? ExperimentTrace;
+
+    private void Trace(string what)
+    {
+        if (ExperimentTrace is { } trace && this is FakeFilterWheelDriver)
+        {
+            trace.Enqueue($"{TimeProvider.GetUtcNow():HH:mm:ss.fffffff} t{Environment.CurrentManagedThreadId} wheel#{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this)} {what}");
+        }
+    }
+
     /// <summary>Whether a move is under way.</summary>
     protected bool IsMoving => Volatile.Read(ref _currentMove) is not null;
 
@@ -58,10 +69,20 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
             var timer = TimeProvider.CreateTimer(MovingTimerCallback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             state.Timer = timer;
 
+            Trace($"begin {currentPosition}->{position} timer#{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(timer)}");
             // The move this one replaces loses its timer here; its callbacks already running return at the identity check.
-            Interlocked.Exchange(ref _currentMove, state)?.Timer?.Dispose();
+            if (Interlocked.Exchange(ref _currentMove, state) is { } replaced)
+            {
+                Trace("replaces a move");
+                replaced.Timer?.Dispose();
+            }
 
-            timer.Change(TickPeriod, TickPeriod);
+            var taken = timer.Change(TickPeriod, TickPeriod);
+            Trace($"armed taken={taken}");
+        }
+        else
+        {
+            Trace($"begin {position}: already there");
         }
 
         return Task.CompletedTask;
@@ -69,6 +90,7 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
 
     protected virtual Task BeginStopMovingAsync(CancellationToken cancellationToken = default)
     {
+        Trace("stop");
         Interlocked.Exchange(ref _currentMove, null)?.Timer?.Dispose();
         return Task.CompletedTask;
     }
@@ -79,6 +101,7 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
         // of a move a newer move replaced: it must not step or end the newer move, which has a timer and clock of its own.
         if (state is not MovingState move || !ReferenceEquals(Volatile.Read(ref _currentMove), move))
         {
+            Trace("tick of a move that is not current");
             return;
         }
 
@@ -88,6 +111,7 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
         // Never past the target: a late callback owing more steps than are left takes only what is left.
         var steps = Math.Min(move.TakeEarnedSteps(TimeProvider), Math.Abs(remaining));
         var nextPosition = currentPosition + (int)(Math.Sign(remaining) * steps);
+        Trace($"tick {currentPosition}->{nextPosition} steps={steps}");
 
         if (steps > 0 && Interlocked.CompareExchange(ref _position, nextPosition, currentPosition) != currentPosition)
         {
@@ -102,6 +126,7 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
             // and that move stays current, with its own timer untouched. This move's timer goes either way.
             Interlocked.CompareExchange(ref _currentMove, null, move);
             move.Timer?.Dispose();
+            Trace("end");
         }
     }
 
@@ -111,6 +136,7 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
 
         if (disposing)
         {
+            Trace("dispose");
             Interlocked.Exchange(ref _currentMove, null)?.Timer?.Dispose();
         }
     }
