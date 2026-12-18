@@ -158,6 +158,7 @@ public class MirrorParityTests(ITestOutputHelper output)
         // the 10 s gcd of its 20 s and 30 s subs, never under a second (Session.ImagingLoopAsync).
         var tick = TimeSpan.FromSeconds(1);
         var step = TimeSpan.FromSeconds(5);
+        bool Ticking() => ctx.Session.Phase is SessionPhase.Observing && Volatile.Read(ref framesHeld) < FramesHeld;
 
         async Task AdvanceAsync(TimeSpan by)
         {
@@ -191,9 +192,16 @@ public class MirrorParityTests(ITestOutputHelper output)
                 // raised through PhaseChanged), so the step is chosen here. The stall bound is in fake time, as it is for
                 // every pumped test, and far past the longest stretch the imaging loop does not tick (the whole of
                 // Finalising is 7 minutes).
-                var ticking = ctx.Session.Phase is SessionPhase.Observing && Volatile.Read(ref framesHeld) < FramesHeld;
+                //
+                // A segment also ends when the step it was chosen for no longer applies. A hold reached DURING an advance is
+                // compared inside AdvanceAsync and does not end the segment, so when the last held frame landed in one, the
+                // rest of the observation went on at the one-tick step: about 600 advances instead of about 135, each paying
+                // the pump's 50 ms pacing bound (nothing parks in a SleepAsync while the session images), and the test took
+                // 32 s instead of 10. That was 1 run in 60, then 3 in 40, on Linux, and once in a whole Windows suite
+                // (#2081's follow-up, measured on the experiment branch exp/mirror-slow-steps).
+                var ticking = Ticking();
                 await ctx.TimeProvider.PumpUntilAsync(
-                    () => holds.HasReached || ended.IsCompleted,
+                    () => holds.HasReached || ended.IsCompleted || Ticking() != ticking,
                     maxFakeTime: TimeSpan.FromHours(2),
                     progress: () => ctx.Session.ImagingLoopTicks,
                     finestStep: ticking ? tick : null,
