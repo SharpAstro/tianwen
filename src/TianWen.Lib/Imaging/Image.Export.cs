@@ -31,7 +31,7 @@ public partial class Image
 
     /// <summary>
     /// Writes the image to <paramref name="path"/> as a 32-bit IEEE-float TIFF via
-    /// DIR.Lib (no Magick.NET on this path). Bayer images are debayered first with
+    /// SharpAstro.Tiff (no Magick.NET on this path). Bayer images are debayered first with
     /// <paramref name="debayerAlgorithm"/>; mono / 3-channel images pass through.
     ///
     /// File values are in the [0, 1] scene-linear convention. The

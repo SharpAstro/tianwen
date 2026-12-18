@@ -89,6 +89,7 @@
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Tiff\SharpAstro.Tiff.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Exif\SharpAstro.Exif.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj')
+      AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Raster\SharpAstro.Raster.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Color.Icc\SharpAstro.Color.Icc.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Jxr\SharpAstro.Jxr.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Jpeg.IccInjector\SharpAstro.Jpeg.IccInjector.csproj')

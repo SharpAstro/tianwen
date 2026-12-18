@@ -1,7 +1,7 @@
 using System;
 using System.Security.Cryptography;
-using DIR.Lib;
 using Shouldly;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
@@ -11,9 +11,9 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// Pins the exact RGBA bytes of the two drawings TianWen.Lib makes through DIR.Lib's <see cref="RgbaImageRenderer"/>:
+/// Pins the exact RGBA bytes of the two drawings TianWen.Lib makes through SharpAstro.Raster's <see cref="RgbaImage"/>:
 /// the plate-solve annotation's star marks and the focus V-curve chart (#2826). The digest constants were taken on
-/// SharpAstro.DIR 12.0's RgbaImageRenderer and must NOT change when the drawing moves to SharpAstro.Raster: that
+/// SharpAstro.DIR 12.0's RgbaImageRenderer (the drawing before #2826 moved) and must NOT change when the drawing moves to SharpAstro.Raster: that
 /// move is only proved when these same digests still hold.
 /// Everything is in memory: an opaque flat background (no stretch, no WCS, no catalog, no file), mark positions
 /// whose fractions stay well away from .0 and .5 so rounding and truncation cannot flip between platforms.
@@ -25,13 +25,13 @@ public class AnnotationPixelPinTests
 
     private static readonly RGBAColor32 Background = new(60, 60, 60, 255);
 
-    private static string Digest(RgbaImageRenderer renderer) =>
-        Convert.ToHexString(SHA256.HashData(renderer.Surface.Pixels.AsSpan()));
+    private static string Digest(RgbaImage renderer) =>
+        Convert.ToHexString(SHA256.HashData(renderer.Pixels.AsSpan()));
 
     /// <summary>Pixels equal to <paramref name="c"/> in every channel, within <paramref name="tol"/>.</summary>
-    private static int Count(RgbaImageRenderer renderer, RGBAColor32 c, int tol = 0)
+    private static int Count(RgbaImage renderer, RGBAColor32 c, int tol = 0)
     {
-        var px = renderer.Surface.Pixels.AsSpan();
+        var px = renderer.Pixels.AsSpan();
         var n = 0;
         for (var i = 0; i + 3 < px.Length; i += 4)
         {
@@ -54,8 +54,8 @@ public class AnnotationPixelPinTests
     [Fact]
     public void AnnotationMarksDrawTheSamePixels()
     {
-        using var renderer = new RgbaImageRenderer(400, 300);
-        renderer.Surface.Clear(Background);
+        var renderer = new RgbaImage(400, 300);
+        renderer.Clear(Background);
 
         // Detected circle on its own.
         PlateSolveAnnotator.DrawDetectedMark(renderer, 40.3f, 40.7f);
@@ -89,8 +89,8 @@ public class AnnotationPixelPinTests
         }
         var solution = new FocusSolution(5000.0, 2.0, 600.0, 0.01, 7);
 
-        using var renderer = new RgbaImageRenderer(400, 300);
-        renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 0));
+        var renderer = new RgbaImage(400, 300);
+        renderer.Clear(new RGBAColor32(0, 0, 0, 0));
         map.Draw(solution, 4000, 6000, renderer, xMargin: 40, yMargin: 30);
 
         var orange = new RGBAColor32(0xFF, 0x45, 0x00, 0xFF);

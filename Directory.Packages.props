@@ -4,7 +4,7 @@
 
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
 
-    <SharpAstroCodecsVersion>3.43.*</SharpAstroCodecsVersion>
+    <SharpAstroCodecsVersion>3.46.*</SharpAstroCodecsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0" />
@@ -75,6 +75,7 @@
     <PackageVersion Include="SharpAstro.Tiff" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Exif" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Png" Version="$(SharpAstroCodecsVersion)" />
+    <PackageVersion Include="SharpAstro.Raster" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Color.Icc" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Jpeg.IccInjector" Version="$(SharpAstroCodecsVersion)" />
 
