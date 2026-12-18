@@ -1185,8 +1185,9 @@ rms (`ChannelRms`) again each round, from the plate after the round before's ref
 replaces, so the rms fell round every refill, and the next round's test there was stricter and its refill wider. On eta
 Carinae 2022-12-24 a bright star's refill grew 12, 18 and 40 px over the three rounds as the rms read at its centre fell from
 0.0029 to 0.0009, and filled a disc of the nebula; it was found while a pass for fainter stars (#2203) tipped the same star a
-round earlier. The report read the rms once more after the sweep, so it judged the cores the sweep left against the noise the
-fills had lowered, and counted holes the sweep could not see. Now one read, before the sweep, serves both. On a 384 px crop of
+round earlier. The report (`ChannelHoleDepth`, `HoleNullRate`) read the rms once more after the sweep, so it judged the
+cores the sweep left against the noise the fills had lowered, and counted holes the sweep could not see. Now one read,
+before the sweep's first round, serves both. On a 384 px crop of
 that master round the star (`HoleSweepNoiseTests`), 4,631 of the 5,652 pixels 15 to 45 px from it were inpainted before and
 2,466 after. On the four masters read (Lagoon-Trifid 2023-06-16, eta Carinae 2022-12-24, the SMC 2024-10-02, M42 2021-11-28)
 the inpainted area falls a little on each, the peaks and dips on smooth sky, counted at 4, 5 and 6 times the true pixel noise,

@@ -14,8 +14,9 @@ namespace TianWen.Lib.Tests;
 /// the next round's test there was stricter and its refill wider. On eta Carinae 2022-12-24 a bright star's refill grew 12,
 /// 18 and 40 px over three rounds as the noise read at its centre fell from 0.0029 to 0.0009, filling a disc of the nebula.
 /// The runaway needs a real plate (a refill smoother than a bright nebula's grain): a 384 px crop of that master round the
-/// star (its header cut to the cards that describe the pixels) shows it, and the measure's fall over a smooth fill and the
-/// one read are held apart as well.
+/// star (its header cut to the cards that describe the pixels) shows it, and fails on the code before the fix. Beside it, a
+/// premise check (the measure the sweep reads falls over a smooth fill; it passes with or without the fix) and the guard (the
+/// sweep reads the noise once, and the report reads that same noise).
 /// </summary>
 public class HoleSweepNoiseTests
 {
@@ -79,21 +80,26 @@ public class HoleSweepNoiseTests
     }
 
     [Fact]
-    public void TheBuilderReadsItsHoleNoiseOnceForTheSweepAndTheReport()
+    public void TheHoleSweepReadsItsNoiseOnceBeforeItsRounds()
     {
         if (ChromeMeasuresThroughTheEngineTests.FindSourceRoot() is not { } root)
         {
             return;
         }
         var text = File.ReadAllText(Path.Combine(root, "TianWen.Lib", "Imaging", "StarRemoval", "ClassicalStarRemover.cs"));
-        var calls = text.Split("ChannelRms()").Length - 2;   // less the method's own declaration
-        calls.ShouldBe(1, "the hole noise is read once, before the sweep: not in its rounds, nor again after its fills for the report");
-        var read = text.IndexOf("var sweepNoise = ChannelRms();", StringComparison.Ordinal);
-        var sweep = text.IndexOf("SweepHoles(fitList, inpainted, sweepNoise)", StringComparison.Ordinal);
-        var report = text.IndexOf("_channelRms = sweepNoise;", StringComparison.Ordinal);
-        read.ShouldBeGreaterThan(0, "the build reads the sweep's noise into sweepNoise");
-        sweep.ShouldBeGreaterThan(read, "the sweep is handed that noise");
-        report.ShouldBeGreaterThan(sweep, "and the report judges the cores against the same noise");
+        var start = text.IndexOf("private int SweepHoles(", StringComparison.Ordinal);
+        start.ShouldBeGreaterThan(0, "the sweep was renamed: point this guard at it");
+        var end = text.IndexOf("\n        private ", start + 1, StringComparison.Ordinal);
+        var body = text[start..end];
+
+        var read = body.IndexOf("ChannelRms(", StringComparison.Ordinal);
+        var rounds = body.IndexOf("round < HoleSweepRounds", StringComparison.Ordinal);
+        read.ShouldBeGreaterThan(0, "the sweep reads its noise through ChannelRms");
+        rounds.ShouldBeGreaterThan(0, "the sweep runs HoleSweepRounds rounds");
+        read.ShouldBeLessThan(rounds, "the noise is read once, before the rounds");
+        body.IndexOf("ChannelRms(", read + 1, StringComparison.Ordinal).ShouldBe(-1, "and not again inside them");
+        body.ShouldContain("_channelRms = ChannelRms()", customMessage: "the report reads the noise the sweep read");
+        text.Split("_channelRms = ChannelRms()").Length.ShouldBe(2, "and nothing re-reads it after the sweep");
     }
 
     private static double Gaussian(Random rng) => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
