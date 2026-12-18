@@ -39,7 +39,11 @@ pixels (`AnnotationPixelPinTests`), so a consumer that took DIR.Lib only through
 
 It is a major release because of one public signature: `MetricSampleMap.Draw` takes `SharpAstro.Raster`'s `RgbaImage`
 instead of DIR.Lib's `RgbaImageRenderer`. A caller passes the Raster image and nothing else changes. The UI projects
-stay on `SharpAstro.DIR` 12.0 until DIR.Lib 13 is released (part 2 of the issue).
+are on the DIR.Lib 14.0 family (`SharpAstro.DIR` 14.0, Console 7.0, SdlVulkan 9.0, WebGl 3.0, Canon.SDK 6.0) and take
+`RgbaImage` and `RGBAColor32` from `SharpAstro.Raster`.
+
+`SharpAstro.TianWen` now takes the whole `SharpAstro.*` codec family at 4.1.*, so a consumer pinned to a 3.x codec
+package gets a version conflict and must move to 4.1.* together with it.
 
 ## 11.0
 
