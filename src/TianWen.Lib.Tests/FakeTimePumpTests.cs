@@ -167,7 +167,13 @@ namespace TianWen.Lib.Tests
         /// <summary>
         /// An <c>ends</c> task that has already ended is not waited on again: with a condition that stays false, a wait that
         /// kept waiting on the done task would return at once on every pass and spin to its bound (#2081). The waits are counted
-        /// instead of timed: a sleeping wait needs about two passes (the timer, then the bound check), a spinning one thousands.
+        /// instead of timed: a sleeping wait needs about two passes (the timer, then the bound check), a spinning one hundreds.
+        /// <para>
+        /// The wait that has to sleep is the re-park wait, on a 5 ms bound: two sleeps are parked, the first advance releases the
+        /// short one and nothing parks again, so the count stays below what it was before the advance until the bound. The long
+        /// sleep keeps the pacing wait satisfied, so no wait here sleeps to the pump's 50 ms pacing bound, which an earlier form
+        /// of this test paid twice (about 100 ms of real time against about 5 ms now).
+        /// </para>
         /// </summary>
         [Fact(Timeout = 60_000)]
         public async Task AnEndsThatHasEndedIsNotSpunOn()
@@ -177,6 +183,11 @@ namespace TianWen.Lib.Tests
             {
                 ExternalTimePump = true
             };
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            // Both park before SleepAsync first awaits, so both are counted before the pump starts.
+            var released = time.SleepAsync(TimeSpan.FromSeconds(1), ct).AsTask();
+            var held = time.SleepAsync(TimeSpan.FromDays(1), cts.Token).AsTask();
+            time.WaiterCount.ShouldBe(2);
             var iterations = 0;
 
             await time.PumpUntilAsync(
@@ -188,11 +199,23 @@ namespace TianWen.Lib.Tests
                     return ValueTask.CompletedTask;
                 },
                 cancellationToken: ct,
+                settleBound: TimeSpan.FromMilliseconds(5),
                 ends: Task.CompletedTask);
+            await released;
 
-            time.WaitUntilCalls.ShouldBeGreaterThan(0);
+            time.ReParkWaitsRunOut.ShouldBe(1, "the first advance's re-park wait sleeps to its bound with its loop ended: the case under test");
             time.WaitUntilPasses.ShouldBeLessThanOrEqualTo(time.WaitUntilCalls * 3,
                 "a wait whose loop has ended sleeps on its change and its timer; passes far above the waits are a spin");
+
+            await cts.CancelAsync();
+            try
+            {
+                await held;
+            }
+            catch (OperationCanceledException)
+            {
+                // The test is over; this is the only way out of a day-long park.
+            }
         }
 
         /// <summary>
