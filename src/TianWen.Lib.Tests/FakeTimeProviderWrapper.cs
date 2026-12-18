@@ -644,8 +644,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // next wait, which is all the dwell stands in for. An advance that released nothing (only timers fired, the case
             // above) or whose sleep did not park again keeps it. On Windows a 1 ms dwell costs about 8 ms on a loaded runner,
             // and it was 50 s of the 90 s GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly took in a whole suite.
-            // SEEN-FAILING, reverted in the next commit: DwellsTaken is never below 0, so every advance dwells as before.
-            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && DwellsTaken < 0)
+            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore)
             {
                 DwellsSkipped++;
             }
