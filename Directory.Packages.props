@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
 
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
 
@@ -87,6 +88,9 @@
     <PackageVersion Include="SharpAstro.Exr" Version="$(SharpAstroCodecsVersion)" />
 
     <PackageVersion Include="SharpAstro.Codecs" Version="$(SharpAstroCodecsVersion)" />
+    <PackageVersion Include="SharpAstro.Svg" Version="$(SharpAstroCodecsVersion)" />
+    <PackageVersion Include="SharpAstro.Vector" Version="$(SharpAstroCodecsVersion)" />
+    <PackageVersion Include="SharpAstro.Codecs.Abstractions" Version="$(SharpAstroCodecsVersion)" />
 
     <PackageVersion Include="SharpAstro.Console" Version="7.0.*" />
     <PackageVersion Include="SharpAstro.Console.Debug" Version="7.0.*" />

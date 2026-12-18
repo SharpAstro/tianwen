@@ -271,7 +271,7 @@ internal static class Profiling
 
     /// <summary>
     /// Times a full layout-driven tab render vs. a single paint-owning chart control, over the CPU
-    /// <see cref="SharpAstro.Raster.RgbaImageRenderer"/> (no GPU). Font is left empty so text draws no-op --
+    /// <see cref="DIR.Lib.RgbaImageRenderer"/> (no GPU). Font is left empty so text draws no-op --
     /// glyph rasterisation is identical before/after the refactor, so isolating the layout-tree build +
     /// arrange + fill cost is what answers the perf question. Prints us/frame and bytes/frame for each.
     /// </summary>
@@ -279,7 +279,7 @@ internal static class Profiling
     {
         var state = BuildGuidingLiveState();
         var timeProvider = new BenchTimeProvider();
-        using var renderer = new SharpAstro.Raster.RgbaImageRenderer(1280, 800);
+        using var renderer = new DIR.Lib.RgbaImageRenderer(1280, 800);
         var tab = new TianWen.UI.Abstractions.GuiderTab<SharpAstro.Raster.RgbaImage>(renderer)
         {
             DpiScale = 1f,
