@@ -412,6 +412,65 @@ public static class ClassicalStarRemover
     internal static PointSource[] GrainPassTakes(PointSource[] sources, TextureField texture, BitMatrix reached)
         => [.. sources.Where(s => texture.At(s.PeakX, s.PeakY) < StarlessSpeckles.TextureEdges[1] && !reached[s.PeakY, s.PeakX])];
 
+    /// <summary>
+    /// Marks every pixel within <paramref name="margin"/> of the frame's edge or of an absent pixel: there a grain pass's
+    /// sky box is cut and a stack's last columns are noisier, and the pass found a line of sources along the ASI294's last
+    /// columns (x 4140 to 4143 of 4144, 2026-12-19).
+    /// </summary>
+    internal static void AddEdges(BitMatrix mask, BitMatrix? absent, int margin)
+    {
+        var height = mask.GetLength(0);
+        var width = mask.GetLength(1);
+        // Absent pixels dilated by the margin: a running count along each row, then along each column, so the cost is the
+        // frame's, not each absent pixel's box.
+        var rows = new int[width * height];
+        if (absent is { } gone)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var count = 0;
+                for (var x = -margin; x < width; x++)
+                {
+                    var add = x + margin;
+                    if (add < width && gone[y, add])
+                    {
+                        count++;
+                    }
+                    var sub = x - margin - 1;
+                    if (sub >= 0 && gone[y, sub])
+                    {
+                        count--;
+                    }
+                    if (x >= 0)
+                    {
+                        rows[y * width + x] = count;
+                    }
+                }
+            }
+        }
+        for (var x = 0; x < width; x++)
+        {
+            var count = 0;
+            for (var y = -margin; y < height; y++)
+            {
+                var add = y + margin;
+                if (add < height && rows[add * width + x] > 0)
+                {
+                    count++;
+                }
+                var sub = y - margin - 1;
+                if (sub >= 0 && rows[sub * width + x] > 0)
+                {
+                    count--;
+                }
+                if (y >= 0 && (count > 0 || x < margin || y < margin || x >= width - margin || y >= height - margin))
+                {
+                    mask[y, x] = true;
+                }
+            }
+        }
+    }
+
     /// <summary>Discs of the given radius round the given centres, clipped to the frame.</summary>
     internal static BitMatrix Footprints(ReadOnlySpan<(double X, double Y, int Radius)> discs, int width, int height)
     {
@@ -435,8 +494,10 @@ public static class ClassicalStarRemover
         return mask;
     }
 
-    /// <summary>How many grain passes run at most (<see cref="StarlessPlateOptions.GrainPassSigma"/>).</summary>
-    internal const int GrainPasses = 2;
+    /// <summary>How many grain passes run at most (<see cref="StarlessPlateOptions.GrainPassSigma"/>); they stop sooner when
+    /// one adds under <see cref="FindPassStop"/> of what the one before it added, as the residual passes do. Two left the
+    /// second finding 30 to 45 % of the first (2026-12-19).</summary>
+    internal const int GrainPasses = 4;
 
     /// <summary>The grain pass's sky: a box of this many pixels, wider than the finder's 16 px blocks so it does not take a
     /// crowd of faint stars for sky, narrow enough to follow a gradient.</summary>
@@ -607,6 +668,7 @@ public static class ClassicalStarRemover
             ct.ThrowIfCancellationRequested();
 
             // The grain passes (#2203): the residual found again against its grain, on smooth sky only.
+            var grainPrevious = int.MaxValue;
             for (var pass = 0; options.GrainPassSigma > 0f && pass < GrainPasses; pass++)
             {
                 var known = sources.ToArray();
@@ -614,15 +676,17 @@ public static class ClassicalStarRemover
                     [.. known.Select(static k => (k.X, k.Y))], GrainHighPass);
                 var seen = new PointGrid(known, lumPsf.Fwhm);
                 var reached = Footprints([.. fitList.Where(static f => f.Outcome == StarFitOutcome.Subtracted || f.Saturated).Select(f => (f.X, f.Y, Reach(f)))], _width, _height);
+                AddEdges(reached, _absent, GrainHighPass / 2);
                 var fresh = GrainPassTakes(grainFound.Where(r => !seen.AnyWithin(r.X, r.Y, lumPsf.Fwhm)).ToArray(), _texture, reached);
                 FitFresh(fresh, known);
                 logger?.LogInformation("ClassicalStarRemover: grain pass {Pass}: {Fresh} new sources on smooth sky at {Sigma} sigma of the grain ({Grain:G4}).",
                     pass + 1, fresh.Length, options.GrainPassSigma, grain);
                 ct.ThrowIfCancellationRequested();
-                if (fresh.Length == 0)
+                if (fresh.Length == 0 || fresh.Length < FindPassStop * grainPrevious)
                 {
                     break;
                 }
+                grainPrevious = fresh.Length;
             }
 
             // How far a subtracted star's own light still stands above the noise: a grain pass finds nothing inside it. A

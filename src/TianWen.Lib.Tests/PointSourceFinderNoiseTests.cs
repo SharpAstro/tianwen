@@ -147,4 +147,22 @@ public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
 
         kept.Select(static s => (s.PeakX, s.PeakY)).ShouldBe([(20, 20), (17, 30)]);
     }
+
+    [Fact]
+    public void TheGrainPassKeepsAMarginFromTheFramesEdgeAndFromAbsentPixels()
+    {
+        const int w = 60;
+        var absent = new BitMatrix(w, w);
+        absent[30, 45] = true;
+        var mask = new BitMatrix(w, w);
+
+        ClassicalStarRemover.AddEdges(mask, absent, 5);
+
+        mask[2, 30].ShouldBeTrue("near the top edge");
+        mask[30, 57].ShouldBeTrue("near the right edge");
+        mask[30, 41].ShouldBeTrue("within the margin of the absent pixel");
+        mask[34, 49].ShouldBeTrue("its box, not a disc");
+        mask[30, 30].ShouldBeFalse("the middle is clear");
+        mask[30, 39].ShouldBeFalse("past the margin of the absent pixel");
+    }
 }
