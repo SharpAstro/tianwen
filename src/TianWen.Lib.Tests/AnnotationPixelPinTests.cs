@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using Shouldly;
 using SharpAstro.Raster;
@@ -77,6 +79,40 @@ public class AnnotationPixelPinTests
         Count(renderer, OverBackground(255, 64, 64, 220), 3).ShouldBeGreaterThan(300, "far lines");
 
         Digest(renderer).ShouldBe(AnnotationDigest);
+    }
+
+    /// <summary>
+    /// The detected circle is centred on the pixel its star rounds to, mirror-symmetric about it across and down. Raster
+    /// draws an ellipse inscribed in its box, so a box an even number of pixels wide centres it on a pixel corner, half a
+    /// pixel up and left of the star.
+    /// </summary>
+    [Fact]
+    public void TheDetectedCircleIsCentredOnItsStarsPixel()
+    {
+        var renderer = new RgbaImage(80, 80);
+        renderer.Clear(Background);
+        PlateSolveAnnotator.DrawDetectedMark(renderer, 40.3f, 40.7f); // the pixel (40, 41)
+
+        var green = new RGBAColor32(0, 255, 0, 255);
+        var lit = new HashSet<(int X, int Y)>();
+        var px = renderer.Pixels.AsSpan();
+        for (var y = 0; y < renderer.Height; y++)
+        {
+            for (var x = 0; x < renderer.Width; x++)
+            {
+                var i = ((y * renderer.Width) + x) * 4;
+                if (px[i] == green.Red && px[i + 1] == green.Green && px[i + 2] == green.Blue && px[i + 3] == green.Alpha)
+                {
+                    lit.Add((x, y));
+                }
+            }
+        }
+
+        lit.Count.ShouldBeGreaterThan(30, "the circle is drawn");
+        lit.Min(p => p.X).ShouldBe(80 - lit.Max(p => p.X), "the circle's columns are centred on the star's column, 40");
+        lit.Min(p => p.Y).ShouldBe(82 - lit.Max(p => p.Y), "the circle's rows are centred on the star's row, 41");
+        lit.Where(p => !lit.Contains((80 - p.X, p.Y)) || !lit.Contains((p.X, 82 - p.Y)))
+            .ShouldBeEmpty("every pixel of the circle has its mirror across the star's column and its row");
     }
 
     [Fact]
