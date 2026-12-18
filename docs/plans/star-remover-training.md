@@ -15935,7 +15935,9 @@ agreed with the plate-over-record ratio above (0.35 to 0.99), and read 5.3 on #2
 | the measured plane | 39.3 % | 33.2 % |
 
 Dark sky is the same or better on every night; on eta Carinae 2022-12-24, the night of the replay, it goes from 34.5 to 3.4 %
-(StarXTerminator 3.4 %). Bright nebula does not move: there the shot noise the estimate models dominates its over-read. Between
+(StarXTerminator 3.4 %). **On the owner's eight held-out nights** (never training; the full masters TianWen stacked that still
+carry their sidecar, today's plate the reference both arms are read against, since they have no starless answer): dark sky
+18.2 to 15.6 % left (n 960), the same or better on every night; bright nebula 8.9 and 8.9 % (n 56). Bright nebula does not move: there the shot noise the estimate models dominates its over-read. Between
 the stars the plate changes by at most 0.03 of the noise on four nights' bright nebula and dark sky.
 
 **What it does not reach.** A master TianWen did not stack has no sidecar and keeps the estimate; that includes the held-out

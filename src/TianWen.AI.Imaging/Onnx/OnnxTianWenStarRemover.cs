@@ -579,9 +579,10 @@ internal static class StarRemoverRunner
         }
     }
 
-    // A channel's median measured noise (finite pixels of the whole frame over StretchedNoise.UnmeasuredBelow of the estimate) over its estimated calibration's sigma at its
-    // background, both in the frame's units: what the log reports, and never a gate (each pixel is bounded on its own). The
-    // median is a selection (NthSmallest) over one compacted copy, never a sort.
+    // A channel's median measured noise over its estimated calibration's sigma at its background, both in the frame's units, the
+    // median taken over the pixels that count as measured (finite and above StretchedNoise.UnmeasuredBelow times that sigma); NaN
+    // when none does or there is no estimate to divide by. What the log reports, never a gate (each pixel is bounded on its own).
+    // The median is a selection (NthSmallest) over one compacted copy, never a sort.
     private static double MeasuredOverEstimated(Image standardError, int channel, LinearDegradation.NoiseCalibration calibration)
     {
         var channelSpan = standardError.GetChannelSpan(channel);
@@ -779,12 +780,12 @@ internal static class StarRemoverRunner
             // The measured noise against the estimate at each channel's background: under 1 where the estimate, read with the
             // stars in, overstates the noise between them. Over 1 the measurement is not the grain (#2833), and every pixel of it
             // is held at the estimate's (N2nLinearRunner.ChunkMeasuredPlane), so the frame is planed as if estimated. A diagnostic
-            // only, so it costs nothing with no logger. NaN is a channel with no measurement at all: it reads as the estimate.
+            // only, so it costs nothing with no logger. NaN is a channel with no usable ratio: no pixel counts as measured (each reads as the estimate), or no estimate.
             var ratios = Enumerable.Range(0, channels).Select(c => MeasuredOverEstimated(standardError, c, calibrations[c])).ToArray();
             var said = string.Join(" / ", ratios.Select(static r => r.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
             if (ratios.Any(static r => double.IsNaN(r)))
             {
-                logger.LogWarning("StarRemoverRunner: a channel of the stack's standard error has no measurement (no pixel finite and positive), and reads as the estimate does ({Ratios})", said);
+                logger.LogWarning("StarRemoverRunner: a channel of the stack's standard error has no usable measurement (no pixel above the unmeasured floor, or no estimate to compare it with); where it has none the plane reads as the estimate ({Ratios})", said);
             }
             else if (ratios.All(static r => r <= 1.0))
             {
