@@ -753,8 +753,7 @@ public static class ClassicalStarRemover
             var correlation = FillHoles(inpainted);
             RefreshLuminance();
             var dugCores = SweepHoles(fitList, inpainted);
-            // With a grain pass, a remnant is looked for only where a bright star was subtracted (#2203; BrightFootprints says why).
-            CleanRemnants(options.GrainPassSigma > 0f ? BrightFootprints(fitList) : subtracted, inpainted);
+            CleanRemnants(subtracted, inpainted);
             _channelRms = ChannelRms();
 
             var stars = Describe(sources, fitList, secondFrom, inpainted);
@@ -2303,14 +2302,6 @@ public static class ClassicalStarRemover
         // to where it falls to the noise. A bright star found as several pieces, its brightest fitted 9 px off its centre
         // and the others called a knot and given up, left a bright blob the per-star sweep (which reads each star's own
         // core) never looked at. A compact source away from every star (a knot) is not touched. Two rounds.
-        // The footprints of the stars the remnant clean was written for, a bright star found as several pieces: those subtracted
-        // at RemnantSigma or more. With a grain pass the clean looks only there. Inside every star's footprint (a crowded
-        // nebula is nearly all footprint), once the grain pass had taken the faint stars the finished plate's finder read a
-        // lower noise, a nebula knot passed RemnantCleanSigma and was refilled out to the 40 px cap: a disc of eta Carinae's
-        // bright nebula, 2,924 px newly inpainted with no grain-pass source within 60 px (#2203, 2026-12-19).
-        private BitMatrix BrightFootprints(List<Fit> fits)
-            => Footprints([.. fits.Where(static f => f.Outcome == StarFitOutcome.Subtracted && f.Significance >= RemnantSigma).Select(static f => (f.X, f.Y, f.SubtractRadius))], _width, _height);
-
         private void CleanRemnants(BitMatrix subtracted, BitMatrix inpainted)
         {
             for (var round = 0; round < 2; round++)
