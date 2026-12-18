@@ -95,20 +95,23 @@ public static partial class DatasetDegradationExporter
 
         public int ClipExceeded { get; set; }
 
-        private readonly Dictionary<int, (double FwhmPx, double Beta)?> _reference = new Dictionary<int, (double FwhmPx, double Beta)?>();
+        private readonly Dictionary<(int Channel, double FwhmPx, double Beta, double HaloLogGain), (double FwhmPx, double Beta)?> _reference = [];
 
         // What a star of this channel's profile is read back against: its drawn FWHM and beta for a Moffat or a Gaussian, the
         // noise-free fit of the profile alone for the field profile, which is no single Moffat (InjectionMeasure.ReferenceFit).
+        // Kept per profile, not per channel: a star width spread (#2824) draws each star at its own width and a beta draw each
+        // cell at its own beta, so the first star's reference is not the next one's.
         public (double FwhmPx, double Beta)? ReferenceFor(int channel, StarProfile drawn)
         {
             if (drawn.Family != StarProfileFamily.Field)
             {
                 return (drawn.FwhmPx, drawn.Beta);
             }
-            if (!_reference.TryGetValue(channel, out var reference))
+            var key = (channel, drawn.FwhmPx, drawn.Beta, drawn.HaloLogGain);
+            if (!_reference.TryGetValue(key, out var reference))
             {
                 reference = InjectionMeasure.ReferenceFit(drawn);
-                _reference[channel] = reference;
+                _reference[key] = reference;
             }
             return reference;
         }
@@ -812,8 +815,13 @@ public static partial class DatasetDegradationExporter
                 throw new InvalidOperationException(
                     $"{sessionId}: the plate has no field profile ({stars.ProfilePath(sessionId)}); give the store its profiles with tianwen dataset starless-plates --profiles-only");
             }
-            if (options.MaxFieldSwelling is { } maxSwelling && field is not null)
+            if (options.MaxFieldSwelling is { } maxSwelling)
             {
+                if (field is null)
+                {
+                    throw new InvalidOperationException(
+                        $"{sessionId}: the plate has no field profile ({stars.ProfilePath(sessionId)}) to read its drawn width against its faint stars (--max-field-swelling); give the store its profiles with tianwen dataset starless-plates --profiles-only");
+                }
                 // #2824: the field profile is fitted on the night's brightest stars and every star is drawn with it, so a night
                 // whose brightest stars are swollen draws all its stars that wide.
                 var swelling = FaintStarWidth.Measure(catalogue, master, plate, field)
