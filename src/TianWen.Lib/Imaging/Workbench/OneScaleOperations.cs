@@ -494,9 +494,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// itself a hole (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a master's own hole at a clipped core is no
     /// longer copied into the plate; the same settings give other pixels on such a master. Version 5 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 6 (2026-12-18, #2831, the owner's word): TianWen's own model reads its noise plane
+    /// from the standard error the stack measured beside each master by default (<see cref="RemoveStarsSettings.MeasuredNoise"/>);
+    /// the same settings give other pixels on a master with that sidecar.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 5, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 6, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "
@@ -568,9 +570,9 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             line.Add("--keep-overshoot");
         }
 
-        if (settings.MeasuredNoise)
+        if (!settings.MeasuredNoise)
         {
-            line.Add("--measured-noise");
+            line.Add("--no-measured-noise");
         }
 
         return line.ToImmutable();
@@ -641,18 +643,9 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         var catalogStars = coreOptions is null
             ? null
             : await CoreCatalogue.ReadAsync(settings.Catalogue, wcs, masters[0].Width, masters[0].Height, objectDb, say, cancellationToken);
-        Image?[]? measured = null;
-        if (settings.MeasuredNoise)
-        {
-            if (chosen.TakesMeasuredNoise)
-            {
-                measured = MeasuredNoiseOf(members, masters, say);
-            }
-            else
-            {
-                say?.Invoke($"{chosen.Name} reads no measured noise (only TianWen's own model does), so --measured-noise changes nothing");
-            }
-        }
+        // Only TianWen's own model reads it (IStarRemover.TakesMeasuredNoise); another remover is handed none, and since the setting
+        // is on by default nothing is said about it.
+        var measured = settings.MeasuredNoise && chosen.TakesMeasuredNoise ? MeasuredNoiseOf(members, masters, say) : null;
         Image[] starless, stars;
         ExtendedCoreMask[]? cores;
         double[]? filled;

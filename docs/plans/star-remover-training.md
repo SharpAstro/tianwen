@@ -15909,7 +15909,8 @@ between them (#1786): the plate's noise over the master's record is 0.53 to 0.95
 at the level its plane states, so the model learned that the plane is the grain, and a plane that states more noise than there
 is keeps faint stars as grain. No training arm could reach this; the mismatch exists only at inference.
 
-**The fix.** `remove-stars --measured-noise` (`RemoveStarsSettings.MeasuredNoise`, off by default; S5 of the denoiser plan's
+**The fix.** `remove-stars` reads the measured noise by default (`RemoveStarsSettings.MeasuredNoise`, on since the owner's word of
+2026-12-18 after the sheets and the read below; `--no-measured-noise` turns it off; S5 of the denoiser plan's
 "E16c step 2", for this runner) reads each master's standard error from the stack's sidecar, puts it on the scale its plane is
 handed at, and builds every window's plane from it (`StretchedNoise.MeasuredPlane`), **each pixel held at or under the
 estimate's there**. A master with no sidecar keeps the estimate, and the command says so.
@@ -15937,7 +15938,10 @@ Dark sky is the same or better on every night; on eta Carinae 2022-12-24, the ni
 the stars the plate changes by at most 0.03 of the noise on four nights' bright nebula and dark sky.
 
 **What it does not reach.** A master TianWen did not stack has no sidecar and keeps the estimate; that includes the held-out
-Andromeda, Tarantula and Sagittarius masters (Andromeda's plate is the same to the last bit with and without the option). The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
+Andromeda, Tarantula and Sagittarius masters (Andromeda's plate is the same to the last bit with and without the option).
+Only `remove-stars` and its workbench step read the sidecar so far: the enhance pipeline splits stars on a frame that may be
+deblurred (whose noise the stack did not measure), and `image combine` on a luminance made of several channels (whose noise is
+none of their sidecars), so both keep the estimate until the measurement is carried through those steps. The denoiser plan's S4 read found a demosaiced master's measured error 11 % under
 the half pairs; the remover reads it as it is, opt-in. The Orion nights' dark sky (77.5 and 70 % left, StarXTerminator 53 and
 62 %) barely moves, and flat ground at the training relation still leaves 11.5 % against our tiles' 4 %: something else holds
 there.

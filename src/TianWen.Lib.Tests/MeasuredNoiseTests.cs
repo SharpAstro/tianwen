@@ -22,7 +22,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// <c>remove-stars --measured-noise</c> (E16c step 2's S5): TianWen's own model reads its noise plane from the standard error
+/// <c>remove-stars</c>' measured noise (E16c step 2's S5, on by default since the owner's word of 2026-12-18): TianWen's own model reads its noise plane from the standard error
 /// the stack measured beside a master, not from an estimate read with the frame's stars in. The runner's measured plane is its
 /// estimated plane with the measurement in the model's place; the split hands each plane its measured noise on that plane's
 /// input scale; the operation reads the sidecar beside each file, and says where there is none.
@@ -132,12 +132,12 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// <c>remove-stars --measured-noise</c> reads the standard error the stack wrote beside the master
-    /// (<see cref="IntegrationFitsWriter.WriteStandardErrorMap"/>) and hands it to the remover; without the flag it hands none,
-    /// and a master with no sidecar is estimated and said.
+    /// <c>remove-stars</c> reads the standard error the stack wrote beside the master
+    /// (<see cref="IntegrationFitsWriter.WriteStandardErrorMap"/>) and hands it to the remover by default; with
+    /// <c>--no-measured-noise</c> it hands none, and a master with no sidecar is estimated and said.
     /// </summary>
     [Fact(Timeout = 120_000)]
-    public async Task RemoveStarsReadsTheMeasuredNoiseBesideTheMasterOnlyWhenAsked()
+    public async Task RemoveStarsReadsTheMeasuredNoiseBesideTheMasterUnlessTurnedOff()
     {
         var ct = TestContext.Current.CancellationToken;
         var dir = _folders.Create("measured-noise-verb-").FullName;
@@ -163,40 +163,41 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
             exit.ShouldBe(0);
         }
 
-        await RunAsync(withSidecar, "plain");
+        await RunAsync(withSidecar, "plain", "--no-measured-noise");
         remover.Seen.TryDequeue(out var plain).ShouldBeTrue();
-        float.IsNaN(plain).ShouldBeTrue("without --measured-noise the remover is handed no measured noise");
+        float.IsNaN(plain).ShouldBeTrue("with --no-measured-noise the remover is handed no measured noise");
 
-        await RunAsync(withSidecar, "measured", "--measured-noise");
+        await RunAsync(withSidecar, "measured");
         remover.Seen.TryDequeue(out var measured).ShouldBeTrue();
         measured.ShouldBe(centre, centre * 2e-3f, "the sidecar's standard error, read back in the master's units");
         said.ShouldContain(line => line.Contains("its plane is read from its measured noise"));
 
-        await RunAsync(without, "estimated", "--measured-noise");
+        await RunAsync(without, "estimated");
         remover.Seen.TryDequeue(out var estimated).ShouldBeTrue();
         float.IsNaN(estimated).ShouldBeTrue("a master with no sidecar is estimated");
         said.ShouldContain(line => line.Contains("no standard error beside it; its plane is estimated"));
 
-        // A remover that reads no measured noise (RC-Astro): the sidecar is not read and the run says so once.
+        // A remover that reads no measured noise (RC-Astro): the sidecar is not read, and with the setting on by default nothing is said.
         var deaf = new NoiseRecorder { TakesMeasuredNoise = false };
         var (deafCommand, deafSaid) = ImageCommand(deaf);
-        var deafExit = await deafCommand.Parse(["remove-stars", withSidecar, "--no-protect-cores", "--no-fill-digs", "--no-stars", "--measured-noise", "-o", Path.Combine(dir, "deaf.fits")])
+        var deafExit = await deafCommand.Parse(["remove-stars", withSidecar, "--no-protect-cores", "--no-fill-digs", "--no-stars", "-o", Path.Combine(dir, "deaf.fits")])
             .InvokeAsync(cancellationToken: ct);
         deafExit.ShouldBe(0);
         deaf.Seen.TryDequeue(out var deafSeen).ShouldBeTrue();
         float.IsNaN(deafSeen).ShouldBeTrue("a remover that reads no measured noise is handed none");
-        deafSaid.ShouldContain(line => line.Contains("reads no measured noise"));
         deafSaid.ShouldNotContain(line => line.Contains("its plane is read from its measured noise"));
     }
 
-    /// <summary>The operation's own command line carries the setting, so an edit list's step and the verb run alike.</summary>
+    /// <summary>The operation's own command line carries the setting, so an edit list's step and the verb run alike: on by default,
+    /// so only its opt-out is written.</summary>
     [Fact]
     public void TheSettingIsOnTheOperationsCommandLine()
     {
         var operation = new RemoveStarsOperation(new NoiseRecorder());
         var outputs = new[] { new StepOutputs("out.fits") };
-        operation.CommandLine(new RemoveStarsSettings(), ["in.fits"], outputs).ShouldNotContain("--measured-noise");
-        operation.CommandLine(new RemoveStarsSettings { MeasuredNoise = true }, ["in.fits"], outputs).ShouldContain("--measured-noise");
+        new RemoveStarsSettings().MeasuredNoise.ShouldBeTrue("on by default, the owner's word of 2026-12-18");
+        operation.CommandLine(new RemoveStarsSettings(), ["in.fits"], outputs).ShouldNotContain("--no-measured-noise");
+        operation.CommandLine(new RemoveStarsSettings { MeasuredNoise = false }, ["in.fits"], outputs).ShouldContain("--no-measured-noise");
     }
 
     private static Image Ramp(float from, float to)
