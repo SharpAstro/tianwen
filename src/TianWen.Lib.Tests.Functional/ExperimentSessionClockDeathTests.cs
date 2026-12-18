@@ -54,11 +54,11 @@ internal static class Experiment
 
         var took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         output.WriteLine($"EXP {name} skip={skip}: {failures.Count}/{runs} failed in {took.TotalSeconds:F0} s");
-        Console.WriteLine($"EXP {name} skip={skip}: {failures.Count}/{runs} failed in {took.TotalSeconds:F0} s");
+        System.Console.WriteLine($"EXP {name} skip={skip}: {failures.Count}/{runs} failed in {took.TotalSeconds:F0} s");
         foreach (var failure in failures)
         {
             output.WriteLine("EXP   " + failure);
-            Console.WriteLine("EXP   " + failure);
+            System.Console.WriteLine("EXP   " + failure);
         }
     }
 }
