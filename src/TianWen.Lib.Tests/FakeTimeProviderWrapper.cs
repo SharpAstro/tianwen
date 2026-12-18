@@ -218,11 +218,10 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     {
         // A loop that has ended wakes nothing any more: its task is done at every look, so waiting on it again would return
         // at once, every pass, and the wait would spin to its bound instead of sleeping.
-        // SEEN-FAILING, for one CI run only: the fix is off, to see AnEndsThatHasEndedIsNotSpunOn fail without it.
-        // if (ends is { IsCompleted: true })
-        // {
-        //     ends = null;
-        // }
+        if (ends is { IsCompleted: true })
+        {
+            ends = null;
+        }
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var timer = HighResolutionWait.CoarseDelayAsync(look, stop.Token);
