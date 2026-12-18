@@ -15888,6 +15888,9 @@ light kept (the peak divided by the factor squared; the halo table follows the w
 and saturated stars keep the profiles they were measured against. It draws from a stream of its own, so the stars keep their
 places, brightness and colours and an export without it is unchanged.
 
+**Registered on #2824 as R25sp:** this round's short export with `--star-width-spread 0.12,1.4`, the control's line, two seeds.
+**Result: in training (2026-12-18).**
+
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
 R12 (#2687; scripts in `retrain/r12/`, its scoring in `retrain/r12/score/`, the guards in `retrain/r12/guards/`). The
@@ -15967,6 +15970,8 @@ synthetic galaxies, #2697), 400 of 400 tiles and all 200 / 160 / 160 rows of its
 | `--reflection-offset min,max` | the nebula lit from a place min to max of its scales from its star, its level still the drawn one on the star's 40 px ring | the same |
 | `--reflection-wide-colour` | the nebula's red and green over blue from 0.25 to 1.6 and 0.5 to 1.3, blue through neutral to brown | the same |
 | `--reflection-through-psf` (#2794, 2026-12-18) | the nebula blurred by the width of the session's own stars | [below](#a-painted-nebula-blurred-as-the-photo-is-2026-12-18) |
+| `--max-field-swelling ratio` (#2824, 2026-12-18) | each night's field profile, drawn alone, read against its own faint stars and logged; a night over the ratio refused | [below](#drawn-star-widths-each-nights-own-and-each-stars-2824-2026-12-18) |
+| `--star-width-spread sigma,widest` (#2824, 2026-12-18) | each plain and faint star at its field width times its own log-normal factor, its light kept | the same |
 
 How the pieces work:
 - **Spikes go into the star's profile** (`StarProfile.Spikes`, a `DiffractionSpikes`). Every way a star is drawn draws them,
