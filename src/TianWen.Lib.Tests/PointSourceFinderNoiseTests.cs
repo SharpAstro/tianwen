@@ -123,7 +123,7 @@ public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheBuilderTakesAGrainPassSourceOnlyOnSmoothSky()
+    public void TheBuilderTakesAGrainPassSourceOnlyOnSmoothSkyAndOutsideEverySubtractedStarsReach()
     {
         const int w = 40;
         var spread = new float[w * w];
@@ -133,14 +133,18 @@ public sealed class PointSourceFinderNoiseTests(ITestOutputHelper output)
         // Texture 1.5 at (30, 30): a nebula's, over the smooth class's edge of 1.2.
         spread[30 * w + 30] = 1.5f;
         var texture = new TextureField(spread, noise, w);
+        // A bright star at (10, 30) whose light reaches 6 px.
+        var reached = ClassicalStarRemover.Footprints([(10.0, 30.0, 6)], w, w);
         PointSource[] sources =
         [
-            new(20, 20, 20, 20, 7f, 1f), // smooth sky: taken
+            new(20, 20, 20, 20, 7f, 1f), // smooth sky, nothing reaches it: taken
             new(30, 30, 30, 30, 7f, 1f), // texture: left
+            new(14, 30, 14, 30, 2000f, 1f), // inside the bright star's reach (its own core found again): left
+            new(17, 30, 17, 30, 7f, 1f), // smooth sky just past its reach: taken
         ];
 
-        var kept = ClassicalStarRemover.OnSmoothSky(sources, texture);
+        var kept = ClassicalStarRemover.GrainPassTakes(sources, texture, reached);
 
-        kept.Select(static s => (s.PeakX, s.PeakY)).ShouldBe([(20, 20)]);
+        kept.Select(static s => (s.PeakX, s.PeakY)).ShouldBe([(20, 20), (17, 30)]);
     }
 }

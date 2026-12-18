@@ -402,12 +402,38 @@ public static class ClassicalStarRemover
     }
 
     /// <summary>
-    /// The sources on smooth sky (texture under <see cref="StarlessSpeckles.TextureEdges"/>' second edge), the only ones a
-    /// grain pass (<see cref="StarlessPlateOptions.GrainPassSigma"/>) takes: on a nebula's texture a lower threshold takes
-    /// the texture for stars (#2203 step 1, M42).
+    /// The sources a grain pass (<see cref="StarlessPlateOptions.GrainPassSigma"/>) takes: on smooth sky (texture under
+    /// <see cref="StarlessSpeckles.TextureEdges"/>' second edge), since on a nebula's texture a lower threshold takes the
+    /// texture for stars (#2203 step 1, M42); and outside every subtracted star's reach (<paramref name="reached"/>), since
+    /// there a bump is what that star's subtraction left. Without the second, the pass found the inpainted cores of M42's and
+    /// eta Carinae's saturated stars again, 1,900 to 2,600 sigma of the grain beside their recorded centres, and subtracted
+    /// them a second time: blobs of 18,000 to 24,000 px at -28 to -55 times the noise (2026-12-19).
     /// </summary>
-    internal static PointSource[] OnSmoothSky(PointSource[] sources, TextureField texture)
-        => [.. sources.Where(s => texture.At(s.PeakX, s.PeakY) < StarlessSpeckles.TextureEdges[1])];
+    internal static PointSource[] GrainPassTakes(PointSource[] sources, TextureField texture, BitMatrix reached)
+        => [.. sources.Where(s => texture.At(s.PeakX, s.PeakY) < StarlessSpeckles.TextureEdges[1] && !reached[s.PeakY, s.PeakX])];
+
+    /// <summary>Discs of the given radius round the given centres, clipped to the frame.</summary>
+    internal static BitMatrix Footprints(ReadOnlySpan<(double X, double Y, int Radius)> discs, int width, int height)
+    {
+        var mask = new BitMatrix(height, width);
+        foreach (var (x, y, radius) in discs)
+        {
+            var cx = (int)Math.Round(x);
+            var cy = (int)Math.Round(y);
+            var r2 = radius * radius;
+            for (var py = Math.Max(0, cy - radius); py <= Math.Min(height - 1, cy + radius); py++)
+            {
+                for (var px = Math.Max(0, cx - radius); px <= Math.Min(width - 1, cx + radius); px++)
+                {
+                    if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= r2)
+                    {
+                        mask[py, px] = true;
+                    }
+                }
+            }
+        }
+        return mask;
+    }
 
     /// <summary>How many grain passes run at most (<see cref="StarlessPlateOptions.GrainPassSigma"/>).</summary>
     internal const int GrainPasses = 2;
@@ -587,7 +613,8 @@ public static class ClassicalStarRemover
                 var (grainFound, grain) = PointSourceFinder.FindAgainstGrain(_lum, _width, _height, _absent, lumPsf.Fwhm, options.GrainPassSigma,
                     [.. known.Select(static k => (k.X, k.Y))], GrainHighPass);
                 var seen = new PointGrid(known, lumPsf.Fwhm);
-                var fresh = OnSmoothSky(grainFound.Where(r => !seen.AnyWithin(r.X, r.Y, lumPsf.Fwhm)).ToArray(), _texture);
+                var reached = Footprints([.. fitList.Where(static f => f.Outcome == StarFitOutcome.Subtracted || f.Saturated).Select(f => (f.X, f.Y, Reach(f)))], _width, _height);
+                var fresh = GrainPassTakes(grainFound.Where(r => !seen.AnyWithin(r.X, r.Y, lumPsf.Fwhm)).ToArray(), _texture, reached);
                 FitFresh(fresh, known);
                 logger?.LogInformation("ClassicalStarRemover: grain pass {Pass}: {Fresh} new sources on smooth sky at {Sigma} sigma of the grain ({Grain:G4}).",
                     pass + 1, fresh.Length, options.GrainPassSigma, grain);
@@ -596,6 +623,18 @@ public static class ClassicalStarRemover
                 {
                     break;
                 }
+            }
+
+            // How far a subtracted star's own light still stands above the noise: a grain pass finds nothing inside it. A
+            // saturated star's model is fitted on its wings, so its whole subtraction is its reach.
+            int Reach(Fit f)
+            {
+                var cx = (int)Math.Round(f.X);
+                var cy = (int)Math.Round(f.Y);
+                var noise = cx >= 0 && cx < _width && cy >= 0 && cy < _height ? _holeNoise[cy * _width + cx] : float.NaN;
+                return f.Saturated || !(noise > 0f)
+                    ? f.SubtractRadius
+                    : (int)Math.Ceiling(Math.Min(f.SubtractRadius, LumPsf(f.Width, f.Beta).RadiusAtLevel(f.Amplitude, noise)));
             }
 
             // Sources found after the first pass, fitted and subtracted against everything already known.
