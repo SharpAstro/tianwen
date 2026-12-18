@@ -597,6 +597,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
             var waitersBefore = WaiterCount;
             var releasedBefore = Interlocked.Read(ref _parksReleased);
+            var firesBefore = _recording.Fires;
             var advancedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
             var step = NextStep(finest, coarsest);
             if (advance is null)
@@ -646,13 +647,18 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // above) or whose sleep did not park again keeps it. On Windows a 1 ms dwell costs about 8 ms on a loaded runner,
             // and it was 50 s of the 90 s GivenHighMinAltitudeWhenTargetDropsBelowThenImagingStopsEarly took in a whole suite.
             //
+            // Nor when a timer fired in the same advance, whatever else it released: what a timer woke (the imaging loop's
+            // PeriodicTimer) has only the single yield at the top of the next pass, and the dwell is what gives it real time.
+            //
             // And only while the loop moves: once it has gone half its budget without progress, every advance dwells again.
+            // The count is of fake time pumped without progress; with no progress probe it is all the time pumped, so such a
+            // caller loses the skip after half its budget.
             // A sleep that parks again can be a poll for work the clock cannot see, a vendor SDK's call on a thread of its own
             // that ends in real time: DALCameraSdkGateTests' reset polls every 20 ms of fake time for a stream's frame read to
             // come back, and without dwells all hundred advances of its 10 s budget passed in 8 ms, before the read had, and the
             // pump called it a stall (CI run 50252516138). A loop that progresses resets the count, so a session's imaging loop,
             // which ticks every few seconds against a budget of hours, never gets there.
-            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
+            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && _recording.Fires == firesBefore && stalledFor < maxFakeTime / 2)
             {
                 DwellsSkipped++;
             }

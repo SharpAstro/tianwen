@@ -108,9 +108,10 @@ the loaded runner, up to 138 ms) and 28 to 31 s to the pool-quiet wait. That wai
 for up to 2 ms after its one turn, and on about one advance in four the queue never emptied, since other tests' work
 fills it. So:
 - the pool's work gets its one turn and no more;
-- the dwell is skipped after an advance that released a sleep which then parked again, and kept after one that only
-  fired timers, the case it is for;
-- and it comes back once the loop has gone half its budget without progress. A sleep that parks again can be a poll
+- the dwell is skipped after an advance that released a sleep which then parked again, and kept after one that fired
+  a timer, whether or not it also released a sleep, the case it is for;
+- and it comes back once the loop has gone half its budget without progress (with no progress probe the count is all
+  the fake time pumped, so such a caller loses the skip after half its budget). A sleep that parks again can be a poll
   for work the clock cannot see: `DALCameraSdkGateTests`' reset polls every 20 ms of fake time for a vendor call that
   ends in real time on the stream's own thread, and with no dwell at all the 100 advances of its 10 s budget went by in
   8 ms, before the call had, and the pump called a stall. A session's imaging loop ticks every few seconds against a
@@ -326,7 +327,7 @@ failing run; the 26" RA excursion (about 1.7 s of sidereal drift) in each of the
 
 **The change.** `PumpUntilAsync` takes an optional `settleBound`. After an advance the pump waits for the loop to park again
 (`WaiterCount` back at its earlier level; the count is per `FakeTimeProviderWrapper`, so it measures that test's loops only)
-and ends the wait the moment it does. The pool-quiet wait keeps the 2 ms default, since the pool's pending count is
+and ends the wait the moment it does. At the time of that change the pool-quiet wait kept the 2 ms default (the #2081 follow-up replaced it with one yield), since the pool's pending count is
 process-wide and a neighbouring test would otherwise stretch it. No test bound was widened (3.0" settle and 5.0" sustained
 stand).
 

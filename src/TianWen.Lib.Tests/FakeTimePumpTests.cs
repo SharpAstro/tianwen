@@ -342,6 +342,47 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// The dwell stays after an advance that fired a timer even when it also released a sleep that parked again: what the
+        /// timer woke has only the single yield at the top of the next pass otherwise. A loop sleeps a second twice, and a
+        /// one-shot timer is due at the first second: the first advance does both and dwells, the second only ends the loop
+        /// and goes without. Counted, never timed.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AnAdvanceThatFiresATimerAndReleasesASleepStillDwells()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            var sleeps = 0L;
+            async Task LoopAsync()
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
+                    Interlocked.Increment(ref sleeps);
+                }
+            }
+            // Parked before the first await returns, so the first step lands on the second at which both are due.
+            var loop = LoopAsync();
+            time.WaiterCount.ShouldBe(1);
+            using var timer = time.System.CreateTimer(static _ => { }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+
+            await time.PumpUntilAsync(
+                () => Interlocked.Read(ref sleeps) >= 2,
+                TimeSpan.FromHours(1),
+                progress: () => Interlocked.Read(ref sleeps),
+                cancellationToken: ct,
+                settleBound: TimeSpan.FromSeconds(10),
+                ends: loop);
+            await loop;
+
+            time.DwellsTaken.ShouldBe(1, "the advance that fired the timer dwells, though its sleep parked again");
+            time.DwellsSkipped.ShouldBe(1, "the advance that only ended the loop goes without");
+        }
+
+        /// <summary>
         /// The dwell stays after an advance that released no sleep: only timers fired, and nothing the pump can see says the
         /// work they woke has reached its next wait. That is the case the dwell is for
         /// (<see cref="WithAProgressProbeTheSameLoopIsAllowedToFinish"/> fails without it). A day-long park keeps the pacing wait
