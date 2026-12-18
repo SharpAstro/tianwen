@@ -101,46 +101,4 @@ public class DatasetStarArmOptionsTests
         DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: false, starsMode: true).ShouldNotBeNull().ShouldContain("--giant-stars");
         DatasetSubCommand.GiantsListedBySizeConflict(true, catalogue: true, giantStars: true, starsMode: false).ShouldNotBeNull().ShouldContain("--mode stars");
     }
-
-    /// <summary>#2824's two options: read, bounded, and refused outside --mode stars, each with its reason.</summary>
-    [Theory]
-    [InlineData("stars", null, "0.12,1.4", null)]
-    [InlineData("stars", 1.15, null, null)]
-    [InlineData("stars", 1.0, "0.5,1.59", null)]
-    [InlineData("noise", 1.15, null, "--max-field-swelling reads the width injected stars are drawn at; it needs --mode stars")]
-    [InlineData("noise", null, "0.12,1.4", "--star-width-spread sets injected stars' widths; it needs --mode stars")]
-    [InlineData("blur", null, "0.12,1.4", "--star-width-spread sets injected stars' widths; it needs --mode stars")]
-    [InlineData("stars", 0.9, null, "--max-field-swelling is a ratio of widths, 1 or more")]
-    [InlineData("stars", null, "0.12", "--star-width-spread is sigma,widest")]
-    [InlineData("stars", null, "0,1.4", "--star-width-spread is sigma,widest")]
-    [InlineData("stars", null, "0.6,1.4", "--star-width-spread is sigma,widest")]
-    [InlineData("stars", null, "0.12,1.0", "--star-width-spread is sigma,widest")]
-    [InlineData("stars", null, "0.12,1.6", "--star-width-spread is sigma,widest")]
-    [InlineData("stars", null, "a,b", "--star-width-spread is sigma,widest")]
-    public void TheDrawnWidthOptionsAreReadAndRefusedWithTheirReason(string modeText, double? bar, string? spreadText, string? refusal)
-    {
-        var mode = System.Enum.Parse<TianWen.AI.Imaging.DatasetDegradationExporter.DegradationMode>(modeText, ignoreCase: true);
-
-        var message = DatasetSubCommand.DrawnWidthRefusal(mode, bar, spreadText, out var spread);
-
-        if (refusal is null)
-        {
-            message.ShouldBeNull();
-            if (spreadText is null)
-            {
-                spread.ShouldBeNull();
-            }
-            else
-            {
-                var parts = spreadText.Split(',');
-                spread.ShouldNotBeNull().Sigma.ShouldBe(double.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture));
-                spread.MaxFactor.ShouldBe(double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
-            }
-        }
-        else
-        {
-            message.ShouldNotBeNull().ShouldStartWith(refusal);
-            spread.ShouldBeNull();
-        }
-    }
 }

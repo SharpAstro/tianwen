@@ -1462,44 +1462,6 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
     /// The stars arm's flags that cannot be given together (wing cut, channel relations, chromatic width and the wing relation
     /// clamp), as the message to print, or null when the given set is allowed.
     /// </summary>
-    /// <summary>
-    /// #2824's two options read and checked: <paramref name="maxFieldSwelling"/> (a ratio of widths, 1 or more) and
-    /// <paramref name="spreadText"/> (<c>sigma,widest</c>, into <paramref name="spread"/>), both only with --mode stars. Null
-    /// where they are good, else the message.
-    /// </summary>
-    internal static string? DrawnWidthRefusal(DatasetDegradationExporter.DegradationMode mode, double? maxFieldSwelling, string? spreadText,
-        out StarWidthSpread? spread)
-    {
-        spread = null;
-        if (maxFieldSwelling is not null && mode != DatasetDegradationExporter.DegradationMode.Stars)
-        {
-            return "--max-field-swelling reads the width injected stars are drawn at; it needs --mode stars";
-        }
-        if (maxFieldSwelling is { } bar && !(bar >= 1.0))
-        {
-            return "--max-field-swelling is a ratio of widths, 1 or more";
-        }
-        if (spreadText is null)
-        {
-            return null;
-        }
-        if (mode != DatasetDegradationExporter.DegradationMode.Stars)
-        {
-            return "--star-width-spread sets injected stars' widths; it needs --mode stars";
-        }
-        var parts = spreadText.Split(',');
-        if (parts.Length != 2
-            || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var sigma)
-            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var widest)
-            || !(sigma > 0.0 && sigma <= 0.5) || !(widest > 1.0 && widest < StarWidthSpread.NarrowestKnotWidths))
-        {
-            return string.Create(CultureInfo.InvariantCulture,
-                $"--star-width-spread is sigma,widest: sigma in (0, 0.5], widest in (1, {StarWidthSpread.NarrowestKnotWidths})");
-        }
-        spread = new StarWidthSpread(sigma, widest);
-        return null;
-    }
-
     internal static string? StarArmConflict(bool clampWingRelations, bool channelWingCut, bool chromaticWidth, bool channelRelations)
     {
         if (clampWingRelations && channelWingCut)
@@ -2515,8 +2477,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "--mode stars (#2824): each night's field profile drawn alone read against its own faint stars (significance " +
                           "5 to 30) on the master, one fitter for both, logged in the file log; a night whose ratio is over this is refused, " +
-                          "named (its profile was fitted on swollen bright stars, and every drawn star would be as wide). The bar is a maximum: a " +
-                          "night drawn narrower than its faint stars (a stack that follows a comet) is logged, not refused. Off by default.",
+                          "named (its profile was fitted on swollen bright stars, and every drawn star would be as wide). Off by default.",
         };
         var starWidthSpreadOpt = new Option<string?>("--star-width-spread")
         {
@@ -3090,9 +3051,23 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var reflectionNebulae = parseResult.GetValue(reflectionNebulaeOpt);
             var reflectionThroughPsf = parseResult.GetValue(reflectionThroughPsfOpt);
             var maxFieldSwelling = parseResult.GetValue(maxFieldSwellingOpt);
-            if (DrawnWidthRefusal(mode, maxFieldSwelling, parseResult.GetValue(starWidthSpreadOpt), out var starWidthSpread) is { } drawnWidthError)
+            StarWidthSpread? starWidthSpread = null;
+            if (parseResult.GetValue(starWidthSpreadOpt) is { } spreadText)
             {
-                consoleHost.WriteError(drawnWidthError);
+                var parts = spreadText.Split(',');
+                if (parts.Length != 2
+                    || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var spreadSigma)
+                    || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var spreadWidest)
+                    || !(spreadSigma > 0.0 && spreadSigma <= 0.5) || !(spreadWidest > 1.0 && spreadWidest < StarWidthSpread.NarrowestKnotWidths))
+                {
+                    consoleHost.WriteError($"--star-width-spread is sigma,widest: sigma in (0, 0.5], widest in (1, {StarWidthSpread.NarrowestKnotWidths})");
+                    return 1;
+                }
+                starWidthSpread = new StarWidthSpread(spreadSigma, spreadWidest);
+            }
+            if (maxFieldSwelling is { } swellingBar && !(swellingBar >= 1.0))
+            {
+                consoleHost.WriteError("--max-field-swelling is a ratio of widths, 1 or more");
                 return 1;
             }
             if (ReflectionShapeConflict(reflectionOffset is not null, reflectionWideColour, reflectionThroughPsf, reflectionNebulae is not null) is { } reflectionShapeError)
