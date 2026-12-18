@@ -15889,7 +15889,11 @@ and saturated stars keep the profiles they were measured against. It draws from 
 places, brightness and colours and an export without it is unchanged.
 
 **Registered on #2824 as R25sp:** this round's short export with `--star-width-spread 0.12,1.4`, the control's line, two seeds.
-**Result: in training (2026-12-18).**
+**Result (2026-12-18): fails, no candidate.** On the tiles with one star made wider: narrow nights at 1.2x 51.8 % left (bar 35 %), wide
+nights 72.7 % (bar 55 %). The audit found the input sound (12 % of the drawn stars over 1.15x) and the premise wrong: the control
+already draws an apparent width spread of 0.92 to 1.20 through its seeing and placement. On the held-out masters it leaves 30.5 % of
+the planted faint stars (controls 29.7 %), digs more (median +0.084 / +0.059 against +0.203 / +0.164) and fails the clipped-star
+guard as the controls do.
 
 #### The runner's noise plane, read from the stack's measurement (#2831, 2026-12-18)
 
