@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Weather;

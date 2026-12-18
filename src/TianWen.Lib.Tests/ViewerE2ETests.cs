@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Ser;
 using Shouldly;
 using TianWen.UI.Abstractions;

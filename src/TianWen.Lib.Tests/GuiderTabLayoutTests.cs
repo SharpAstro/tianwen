@@ -4,6 +4,7 @@ using System.Linq;
 using System.Collections.Immutable;
 using System.IO;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using TianWen.Hosting.Dto;

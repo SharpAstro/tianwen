@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Devices;
 using TianWen.UI.Abstractions;
 using TianWen.Lib;

@@ -1,3 +1,4 @@
+using SharpAstro.Raster;
 ﻿using DIR.Lib;
 using Shouldly;
 using System.Threading.Tasks;

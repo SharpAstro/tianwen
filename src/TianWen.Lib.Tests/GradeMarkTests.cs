@@ -1,3 +1,4 @@
+using SharpAstro.Raster;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -8,7 +9,7 @@ using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.UI.Abstractions;
 using Xunit;
-using TestRenderer = TianWen.UI.Abstractions.ImageRendererBase<DIR.Lib.RgbaImage>;
+using TestRenderer = TianWen.UI.Abstractions.ImageRendererBase<SharpAstro.Raster.RgbaImage>;
 
 namespace TianWen.Lib.Tests;
 

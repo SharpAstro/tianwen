@@ -2,6 +2,7 @@
 using System.Globalization;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;

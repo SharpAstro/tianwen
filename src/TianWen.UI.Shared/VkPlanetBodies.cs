@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SdlVulkan.Renderer;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Planetary;
